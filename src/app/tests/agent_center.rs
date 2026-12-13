@@ -245,15 +245,32 @@ fn a_search_started_before_the_scan_can_pick_by_title_prompt_branch_directory_or
         assert!(app.input.is_empty());
         assert_eq!(
             app.on_key(key(KeyCode::Enter)),
-            Action::ResumeSession("two".into()),
+            Action::SwitchChat(ChatTarget::Saved("two".into())),
             "{query}"
         );
-        assert!(app.agent_center.is_none());
+        assert!(app.agent_center.is_some());
     }
 }
 
 #[test]
-fn switching_is_refused_until_main_agent_shell_and_queued_work_have_settled() {
+fn a_pending_open_cannot_accidentally_dispatch_a_second_action() {
+    let mut app = App::new();
+    open(&mut app);
+    saved(&mut app);
+    app.on_key(key(KeyCode::End));
+    let action = app.on_key(key(KeyCode::Enter));
+    assert_eq!(action, Action::SwitchChat(ChatTarget::Saved("two".into())));
+    assert_eq!(app.view, View::AgentCenter);
+    for code in [KeyCode::Enter, KeyCode::Char('n'), KeyCode::Char('a')] {
+        assert_eq!(app.on_key(key(code)), Action::None);
+    }
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
+    assert_eq!(app.view, View::Conversation);
+    assert!(app.input.is_empty());
+}
+
+#[test]
+fn switching_is_allowed_and_preserves_main_agent_shell_and_queued_work() {
     let mut main = App::new();
     main.begin_stream();
     let mut agents = App::new();
@@ -264,19 +281,32 @@ fn switching_is_refused_until_main_agent_shell_and_queued_work_have_settled() {
         open(&mut app);
         saved(&mut app);
         app.on_key(backtab());
-        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::SwitchChat(ChatTarget::Saved("one".into()))
+        );
         assert_eq!(app.view, View::AgentCenter);
         assert!(
-            app.agent_center
-                .as_ref()
-                .unwrap()
-                .notice
-                .as_ref()
-                .unwrap()
-                .failed
+            app.turn_active()
+                || !app.agents.is_empty()
+                || !app.background.is_empty()
+                || !app.queued.is_empty()
         );
-        assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
     }
+}
+
+#[test]
+fn new_chat_is_a_list_action_not_search_text_or_an_interruption() {
+    let mut app = App::new();
+    app.begin_stream();
+    open(&mut app);
+    type_chars(&mut app, "/n");
+    assert_eq!(app.view, View::AgentCenter);
+    app.on_key(key(KeyCode::Esc));
+    let action = app.on_key(key(KeyCode::Char('n')));
+    assert_eq!(action, Action::SwitchChat(ChatTarget::New));
+    assert_eq!(app.view, View::Conversation);
+    assert!(app.turn_active());
 }
 
 #[test]
@@ -302,7 +332,7 @@ fn archive_needs_confirmation_and_a_successful_move_to_remove_the_saved_row() {
     }
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::ResumeSession("two".into())
+        Action::SwitchChat(ChatTarget::Saved("two".into()))
     );
 }
 
@@ -348,6 +378,7 @@ fn a_clipboard_read_landing_under_the_center_stays_with_its_original_chat() {
     saved(&mut app);
     app.on_key(key(KeyCode::End));
     app.attach_image("late.png".into());
+    assert_eq!(app.on_key(key(KeyCode::Char('n'))), Action::None);
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
     assert_eq!(app.input.text(), "[Image #1]");
@@ -363,4 +394,110 @@ fn a_search_paste_cannot_emit_terminal_controls_or_task_shortcuts() {
     let center = app.agent_center.as_ref().unwrap();
     assert_eq!(center.search.as_ref().unwrap().text(), "x a ?");
     assert!(center.help.is_none() && !center.confirming);
+}
+
+#[test]
+fn a_read_only_chat_can_return_to_a_live_writer_but_never_owns_it() {
+    let mut other = App::new();
+    other.record_user_message("watch weather");
+    other.begin_stream();
+    let mut app = App::new();
+    app.show_open_elsewhere();
+    other_chat(&mut app, &other);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenAgentCenter);
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
+    assert!(app.open_elsewhere.is_some());
+    open(&mut app);
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SwitchChat(ChatTarget::Live("live-1".into()))
+    );
+    assert!(app.open_elsewhere.is_some());
+}
+
+#[test]
+fn resume_does_not_offer_writers_this_terminal_owns_even_after_lazy_creation() {
+    let mut other = App::new();
+    other.record_user_message("a busy chat");
+    other.begin_stream();
+    let mut app = App::new();
+    let mut by_id = summary("alias", "writer");
+    by_id.id = "live-1".into();
+    let by_path = summary("task", "writer");
+    app.sync_live_chat(&other, &by_id.id, None);
+    app.sync_live_chat(&other, &by_id.id, Some(&by_path.path));
+    let saved = summary("third", "inactive");
+    app.open_resume_picker(vec![by_id, by_path, saved.clone()], String::new());
+    assert_eq!(app.resume_picker.unwrap().sessions, [saved]);
+}
+
+// Simulate a worker returning a chat that is already running here.
+fn other_chat(app: &mut App, other: &App) {
+    let mut chat = summary("task", other.center_prompt().unwrap());
+    chat.id = "live-1".into();
+    app.sync_live_chat(other, &chat.id, Some(&chat.path));
+    app.set_center_sessions(vec![chat]);
+}
+
+#[test]
+fn a_busy_chat_owns_one_live_row_and_protects_the_checkout_until_it_finishes() {
+    let mut other = App::new();
+    other.record_user_message("watch weather");
+    other.begin_stream();
+    let mut app = App::new();
+    open(&mut app);
+    other_chat(&mut app, &other);
+    assert!(app.worktree_refusal().is_some());
+    let tasks = app.agent_center.as_ref().unwrap().tasks(&app);
+    assert_eq!(tasks.counts, [2, 0, 1, 1, 0]);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Char('a')));
+    assert!(!app.agent_center.as_ref().unwrap().confirming);
+    other.end_turn(1);
+    other_chat(&mut app, &other);
+    assert!(app.worktree_refusal().is_none());
+    assert_eq!(
+        app.agent_center.as_ref().unwrap().tasks(&app).counts,
+        [2, 0, 0, 2, 0]
+    );
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::SwitchChat(ChatTarget::Live("live-1".into()))
+    );
+}
+
+#[test]
+fn a_live_chat_summarizes_its_agents_and_routes_an_unanswered_prompt_by_chat_id() {
+    let mut other = App::new();
+    other.record_user_message("watch weather");
+    other.start_agent_group(true, &agent_specs(true));
+    let mut app = App::new();
+    open(&mut app);
+    other_chat(&mut app, &other);
+    type_chars(&mut app, "/weather");
+    assert_eq!(
+        app.agent_center.as_ref().unwrap().tasks(&app).counts,
+        [1, 0, 1, 0, 0]
+    );
+    other.open_permission(PermissionRequest {
+        id: "blocked".into(),
+        kind: PermissionKind::Write,
+        target: "file".into(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: Some("a1".into()),
+        check_failure: None,
+    });
+    other_chat(&mut app, &other);
+    assert_eq!(
+        app.agent_center.as_ref().unwrap().tasks(&app).counts,
+        [1, 1, 0, 0, 0]
+    );
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SwitchChat(ChatTarget::Live("live-1".into()))
+    );
+    assert_eq!(other.permission().unwrap().request.id, "blocked");
 }

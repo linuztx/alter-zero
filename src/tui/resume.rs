@@ -79,6 +79,7 @@ pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 pub(crate) enum SessionRead {
     Excerpt(u64, PathBuf, ResumeExcerpt),
     Inventory(u64, Vec<SessionSummary>),
+    Opened(u64, Result<Box<super::startup::LoadedSession>, String>),
 }
 
 /// A worker's answer for the transcript preview: the picker it was asked
@@ -673,7 +674,11 @@ impl Session<'_> {
         self.resume_round = self.resume_round.wrapping_add(1);
         let round = self.resume_round;
         let root = self.recorder.root().map(Path::to_path_buf);
-        let exclude = self.recorder.active_path().map(Path::to_path_buf);
+        let exclude = self
+            .recorder
+            .active_path()
+            .or_else(|| self.recorder.read_only_path())
+            .map(Path::to_path_buf);
         let active = self.recorder.conversation_id().to_owned();
         let titles = Titles::shown(self.app.settings().thread_title);
         let tx = self.session_read_tx.clone();
@@ -759,6 +764,11 @@ impl Session<'_> {
     /// highlight may have moved on: start its next read if needed.
     pub(crate) fn on_session_read(&mut self, read: SessionRead) {
         match read {
+            SessionRead::Opened(round, result) if round == self.resume_round => {
+                if self.app.finish_center_open() {
+                    self.switch_chat = Some(super::chats::Focus::Saved(result));
+                }
+            }
             SessionRead::Inventory(round, sessions)
                 if self.app.view == View::AgentCenter && round == self.resume_round =>
             {
@@ -1263,6 +1273,11 @@ impl Session<'_> {
     /// target, an unknown commit, or a disabled store all leave the working
     /// directory untouched.
     fn restore_to(&self, target: Option<&str>, label: &str) -> bool {
+        // All chats share the checkout. Neither /resume nor Esc Esc can
+        // replace files while another chat still owns work here.
+        if self.app.other_chat_busy() {
+            return false;
+        }
         match target {
             Some(commit) => {
                 let commit = commit.to_string();

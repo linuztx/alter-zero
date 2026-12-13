@@ -28,6 +28,27 @@ ones yourself if they hold anything sensitive. Images you paste are kept beside
 them in `~/.alter-zero/image-cache/`, which is capped at 512 MiB; the oldest
 sessions' images are removed first.
 
+## Switch chats while work continues
+
+Press **←** on an empty composer or run
+[`/agents`](using-subagents.md#agent-command-center), even mid-turn. In the
+list, press **Enter** or **→** to open a saved chat or return to a
+**Live chat**. Press **n** to start fresh.
+
+Busy chats keep running. A chat that finishes while you're away stays
+**Ready** until you visit it. If you leave an idle, recorded chat, it can
+return to the saved list instead. Quitting Alter Zero stops all chats.
+
+**All chats share the current checkout**, even ones saved elsewhere. Switching
+through `/agents` never restores files. Edits are visible across chats, so
+avoid having two chats change the same files at once.
+
+**Inactive** lists up to 200 recent unarchived chats across directories.
+Press **a** then **y** to archive a saved chat; bring it back under **Archived**
+in `/resume`. You can't archive a **Live chat**. A chat locked by another
+terminal opens [read-only](#a-conversation-open-in-another-terminal) and
+can't be archived either.
+
 ## Resume a conversation
 
 | Where you are | How |
@@ -78,18 +99,13 @@ directory before the title.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 
-`/resume` works between turns, not while one is running. The picker reads the
-200 most recent conversations, and as many archived ones. It can't delete
-one; to do that, delete its file. `-c` and `-r` with an id don't find an
-archived conversation; put it back first, or give `-r` its file's path.
+`/resume` works between turns in the current chat. To switch mid-turn, use
+[`/agents`](#switch-chats-while-work-continues).
 
-To browse while a turn runs, press **←** on an empty composer or run
-[`/agents`](using-subagents.md#agent-command-center). **Inactive** lists up to
-200 recent unarchived chats from `/resume` across all directories,
-excluding the current chat. **Inactive** means not loaded here; another
-terminal may still have the chat open. **Enter** resumes it as usual if
-nothing is running or queued here. **a** then **y** archives a saved chat;
-restore it under **Archived** in `/resume`.
+The `/resume` picker reads the 200 most recent conversations, and as many
+archived ones. It can't delete one; to do that, delete its file. `-c` and
+`-r` with an id don't find an archived conversation; put it back first, or
+give `-r` its file's path.
 
 `-r` also accepts a unique start of an id, or a session file's path. To send a
 message straight into the conversation you reopen, add it after the id. `-r`
@@ -109,10 +125,10 @@ What a resumed conversation brings back:
   directory now uses another. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
   the environment win over it. If its provider is no longer signed in, you're
   told to run `/login`, and the session continues on the current model.
-- With checkpoints on, your files as the session left them. That restore
-  overwrites anything changed since, so see
-  [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
-  first.
+- With [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
+  on, `/resume` can also restore the session's files, **only when no other
+  chat is working**. A restore overwrites changes made since the checkpoint,
+  including edits from other chats.
 
 Resuming doesn't change directory. Start Alter Zero in the project the
 conversation belongs to.
@@ -136,11 +152,12 @@ was:
 | **r** | Try again. Once you've closed the conversation in the other terminal, it opens here, with any turns added there since. Until then the notice stays and says *Still open in another app* |
 | **f** | Fork it: continue here in a new conversation that starts as a copy. The other terminal keeps the original |
 | **n** | Leave it to the other terminal and start a new, empty conversation here, as `/clear` does |
+| **←** | Return to the command center if you have other live chats here |
 | **Esc** | Pick another conversation from `/resume` |
 | **q**, **Ctrl+C** | Quit |
 
-Nothing is sent, changed or saved while the notice is up. A message given on
-the command line (`az -c "now update the changelog"`) waits in the
+While the notice is up, this copy of the chat stays read-only. A message
+given on the command line (`az -c "now update the changelog"`) waits in the
 composer until the conversation opens here, or until **n** starts a new one
 to send it in. A headless run (`-p`) can't wait, so it stops with an error
 naming the conversation instead.
@@ -150,7 +167,8 @@ naming the conversation instead.
 **Esc Esc** on an empty composer takes back a message and everything after it
 ([how](everyday-use.md#rewind-to-an-earlier-message)). The message returns to
 the composer, the agent forgets the removed part, and the saved file is
-rewritten to match. Files on disk only go back with it when checkpoints are on.
+rewritten to match. Rewinding restores files only when checkpoints are on
+and no other chat is working.
 
 ## Fork a conversation
 
@@ -208,9 +226,8 @@ started.
 files and says so; ignored files, such as build output, go with it. The
 repository's main checkout, and the one the session is in, can't be removed.
 
-`/worktree` works between turns, but not while a background shell or a
-subagent is running, since those run in the current checkout: stop them, or
-let them finish, first.
+`/worktree` works between turns, only when no other chat, background shell
+or subagent is working. Let them finish or stop them first.
 
 ## Start fresh
 
@@ -298,6 +315,6 @@ does. Set `ALTER_ZERO_SCRATCHPAD=0` to go without one, or
 
 - [Everyday use](everyday-use.md): interrupting, rewinding and steering.
 - [Permissions and safety](permissions-and-safety.md#undo-file-changes-with-checkpoints):
-  checkpoints, which make rewinding and resuming restore files too.
+  what checkpoints save and when they can restore files.
 - [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left):
   `/usage` for subscription limits.

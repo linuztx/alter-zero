@@ -49,6 +49,7 @@ use alter_zero::stream::StreamEvent;
 use alter_zero::term::InlineViewport;
 use alter_zero::ui;
 
+use super::chats::Screen;
 use super::history_store::InputHistoryStore;
 use super::models::{HookSetup, ModelSession};
 use super::permission::PermissionStore;
@@ -86,6 +87,19 @@ impl<'t> Session<'t> {
         carried: Option<Carried>,
         launch_dir: Option<&Path>,
     ) -> io::Result<Self> {
+        Self::assemble(Screen::Attached(term), startup, carried, launch_dir, None)
+    }
+
+    /// A second interactive chat is neither another process launch nor a
+    /// print-mode session. Build independent gates, registries and workers,
+    /// but leave the terminal and launch-only services with the current chat.
+    pub(super) fn assemble(
+        term: Screen<'t>,
+        startup: Startup,
+        carried: Option<Carried>,
+        launch_dir: Option<&Path>,
+        peer: Option<&Self>,
+    ) -> io::Result<Self> {
         let Startup {
             session: startup,
             prompt,
@@ -102,7 +116,7 @@ impl<'t> Session<'t> {
             ),
             None => (None, None, None, None),
         };
-        let switched = landing.is_some();
+        let switched = landing.is_some() || peer.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
         // shown and nobody to ask. Its prompt is the headless loop's to
         // submit; what it changes here is what a screen alone needs.
@@ -136,14 +150,16 @@ impl<'t> Session<'t> {
         let hist_store = InputHistoryStore::new();
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
-        let history_load = (!headless).then(|| hist_store.load_in_background());
+        let history_load = (!headless && peer.is_none()).then(|| hist_store.load_in_background());
         // The directory the run started in keys every per-directory file below
         // (docs/config/per-directory-state.md) — the two looks here, the `/model`
         // selection and `/settings` knobs further down, the permission rules.
         // It is the working directory, except after a `/worktree` switch, which
         // carries it over (docs/sessions/worktree.md).
         let cwd = std::env::current_dir().unwrap_or_default();
-        let started_in = carried_start.unwrap_or_else(|| cwd.clone());
+        let started_in = carried_start
+            .or_else(|| peer.map(|chat| chat.started_in.clone()))
+            .unwrap_or_else(|| cwd.clone());
         let project = started_in.display().to_string();
         // The banner mascot (docs/screen/mascot.md): this directory's saved `/mascot`
         // choice — or, launched in for the first time, the last choice made
@@ -174,7 +190,9 @@ impl<'t> Session<'t> {
         if let Some(theme) = config::load_theme(config::theme_json_path().as_deref()) {
             app.set_theme(theme);
         }
-        alter_zero::ui::activate_theme(app.theme());
+        if peer.is_none() {
+            alter_zero::ui::activate_theme(app.theme());
+        }
         // How a reply's `[label](url)` links read (docs/rendering/links.md *Labelled
         // links*): the label alone where this terminal is known to open
         // hyperlinks, `label (url)` anywhere else — decided once, from the
@@ -182,7 +200,7 @@ impl<'t> Session<'t> {
         // before anything is rendered, so a resumed transcript and the first
         // reply agree. A headless run draws nothing that carries a hyperlink
         // and keeps the renderer's default, the address spelled out.
-        if !headless {
+        if !headless && peer.is_none() {
             alter_zero::links::set_target_display(alter_zero::links::detect_target_display(
                 |name| std::env::var(name).ok(),
                 term.terminal_name(),
@@ -228,12 +246,16 @@ impl<'t> Session<'t> {
         let paste_dir = config::paste_store_dir(&session_id);
         // The store is durable, so it needs a bound: the oldest sessions'
         // folders go once it outgrows its cap (docs/input/image-paste.md).
-        config::sweep_image_cache(&paste_dir);
+        if peer.is_none() {
+            config::sweep_image_cache(&paste_dir);
+        }
         // Beside it, `images/` (docs/rendering/images.md "Memory"): the backend re-sends
         // every attached picture on every later turn, so the shrunk copy it
         // builds is kept here and read back instead of being decoded from the
         // original each time.
-        alter_zero::images::set_payload_cache_dir(config::prepare_image_cache(&session_tmp));
+        if peer.is_none() {
+            alter_zero::images::set_payload_cache_dir(config::prepare_image_cache(&session_tmp));
+        }
 
         // The background-shell registry (docs/tools/background.md): processes launched
         // by the model's `run_in_background` bash calls (or moved back with
@@ -262,14 +284,21 @@ impl<'t> Session<'t> {
         // the `!` runner and every backend build, so a command's output is
         // redacted from the first call. A file that won't parse is a red
         // toast below and an empty store — never a silent one.
-        let (secrets, secrets_error) = match config::secrets_json_path()
-            .map(|path| alter_zero::llm::keystore::load_secrets_file(&path))
-        {
-            Some(Ok(store)) => (store, None),
-            Some(Err(error)) => (alter_zero::secrets::SecretStore::new(), Some(error)),
-            None => (alter_zero::secrets::SecretStore::new(), None),
+        let (secrets, secrets_error) = if let Some(peer) = peer {
+            (peer.secrets.clone(), None)
+        } else {
+            let (secrets, secrets_error) = match config::secrets_json_path()
+                .map(|path| alter_zero::llm::keystore::load_secrets_file(&path))
+            {
+                Some(Ok(store)) => (store, None),
+                Some(Err(error)) => (alter_zero::secrets::SecretStore::new(), Some(error)),
+                None => (alter_zero::secrets::SecretStore::new(), None),
+            };
+            (
+                alter_zero::secrets::SecretRegistry::new(secrets),
+                secrets_error,
+            )
         };
-        let secrets = alter_zero::secrets::SecretRegistry::new(secrets);
 
         // The subagent registry (docs/agents/agent-tool.md): the model's `agent` tool
         // launches run their own loops on their own threads, reporting on a
@@ -706,6 +735,7 @@ impl<'t> Session<'t> {
         let cwd_display = ui::display_cwd(&cwd, home.as_deref());
         let mut session = Self {
             term,
+            switch_chat: None,
             app,
             models,
             render: ui::StreamRender::new(),
@@ -730,7 +760,8 @@ impl<'t> Session<'t> {
             // A headless run creates none: building one opens the controlling
             // terminal, which a cron job or a CI step does not have. A
             // `/worktree` switch hands on the last session's, never a second.
-            events: carried_events.unwrap_or_else(|| (!headless).then(EventStream::new)),
+            events: carried_events
+                .unwrap_or_else(|| (!headless && peer.is_none()).then(EventStream::new)),
             headless,
             headless_verbose,
             round_budget,
@@ -843,7 +874,22 @@ impl<'t> Session<'t> {
         // First of the startup's toasts: an update is news, not a problem, so
         // any of the reports below covers it.
         session.report_builtin_updates(&builtin_syncs);
-        session.seed_checkpoints(refusal, checkpoints_wanted)?;
+        if let Some(peer) = peer {
+            // Same checkout, same preflight verdict. A saved chat brings
+            // its own checkpoint chain; only a new chat needs a baseline.
+            if !peer.checkpoints.is_capable() {
+                session.checkpoints.disable();
+                session.sync_setting_availability();
+            } else if startup.is_none()
+                && let Some(commit) = session.checkpoints.snapshot("session start")
+            {
+                session
+                    .recorder
+                    .record_checkpoint(checkpoint::Checkpoint { after: 0, commit });
+            }
+        } else {
+            session.seed_checkpoints(refusal, checkpoints_wanted)?;
+        }
         // After the checkpoint toast, so a session with both problems ends up
         // showing the hooks one — the actionable typo beats the size refusal.
         session.report_hooks_error(hooks_error);
@@ -881,6 +927,11 @@ impl<'t> Session<'t> {
         // it asks about runs until it is answered, and the SessionStart
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
+        if peer.is_some() {
+            // Focus will do the sole purge rebuild on the real viewport.
+            session.models.fire_session_start();
+            return Ok(session);
+        }
         if switched {
             session.paint_landing(landing_toast)?;
         } else {
@@ -971,7 +1022,9 @@ impl<'t> Session<'t> {
         // reservation is pure and reads it, so a picture drawn on the very
         // first frame (a `/resume`d conversation's image read) is already the
         // right size (`docs/rendering/images.md`).
-        self.sync_image_policy();
+        if !self.term.parked() {
+            self.sync_image_policy();
+        }
         // The footer's model name + cwd, formatted here at the boundary (the
         // set_clock pattern: the pure core never reads the environment) —
         // docs/screen/footer.md — together with the system prompts and the gauge.
@@ -1238,8 +1291,9 @@ impl<'t> Session<'t> {
                 // pipeline the tree is whatever the pipeline made it, and
                 // reverting it to the conversation's last checkpoint would
                 // undo that silently (docs/cli/headless.md *Resume*).
-                let restored =
-                    !self.headless && self.restore_final_checkpoint(&session_checkpoints);
+                let restored = !self.headless
+                    && !self.term.parked()
+                    && self.restore_final_checkpoint(&session_checkpoints);
                 let count = items.len();
                 self.app.load_session(items);
                 // …under the name its file records, on the first frame
@@ -1505,7 +1559,9 @@ impl<'t> Session<'t> {
         // …and mark the prompt now open as on screen, which is when its
         // `Notification` hook fires — never for one settled while it queued
         // behind another (docs/extensions/hooks.md).
-        self.permissions.mark_shown(&self.app);
+        if !self.term.parked() {
+            self.permissions.mark_shown(&self.app);
+        }
         // …and any ask request dropped the same way, resolved as a decline so
         // the blocked thread wakes with the stop-and-wait result rather than
         // parking forever (docs/tools/ask.md).
@@ -1543,7 +1599,9 @@ impl<'t> Session<'t> {
         // swapped it in. The overlay still never opens cold — and the
         // grammar-highlight that pays for that no longer runs here, between
         // two keystrokes (docs/performance/input-latency.md).
-        self.warm_transcript();
+        if !self.term.parked() {
+            self.warm_transcript();
+        }
         // Reap detached backend threads (interrupt / `/clear` abandonments) that
         // have finished. `is_finished()` never blocks, so this can't stall the
         // loop; a thread still parked in its final network read is left until it

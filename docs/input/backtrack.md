@@ -91,7 +91,7 @@ true (`esc to quit` ↔ `esc esc to edit previous`).
    history recall (cursor at the end, palette/shell-mode re-derived).
 
 The key arm returns `Action::ConfirmBacktrack` (a dedicated action, not
-`ToggleToolView` — the loop also resets the code to that point's checkpoint,
+`ToggleToolView` — unless another chat is busy, the loop also resets the code to that point's checkpoint,
 `docs/sessions/checkpoint.md`), then runs `exit_overlay` + a **`ReflowClear::Purge`**
 `repaint_conversation`, which rebuilds the inline view **from the truncated
 history** (invariant 3's repaint — truncation is just a shorter tail; an empty

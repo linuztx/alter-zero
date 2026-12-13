@@ -7,7 +7,8 @@
 //! `r` asks the boundary to try the lock again, `f` to fork the conversation
 //! into a copy of its own, `n` leaves it to its holder for a new
 //! conversation (`/clear`'s), Esc opens the `/resume` picker (codex's command
-//! center), `q` and Ctrl+C quit, and Ctrl+O / Ctrl+D still open the
+//! center), ← returns to other live chats here, `q` and Ctrl+C quit,
+//! and Ctrl+O / Ctrl+D still open the
 //! transcript and the context — reading is what the view is for. Every other
 //! key is swallowed, so nothing typed reaches the draft behind it.
 //!
@@ -84,6 +85,11 @@ impl App {
             return Action::None;
         }
         match key.code {
+            // There is no editable composer on this page. Don't strand a
+            // running chat behind another process's read-only notice.
+            KeyCode::Left if key.modifiers.is_empty() && !self.live_chats.is_empty() => {
+                self.open_agent_center()
+            }
             KeyCode::Char('r' | 'R') => Action::RetrySession,
             KeyCode::Char('f' | 'F') => Action::ForkSession,
             KeyCode::Char('n' | 'N') => {

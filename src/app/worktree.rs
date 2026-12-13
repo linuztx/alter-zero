@@ -283,7 +283,7 @@ impl App {
     /// be running: no turn, no background shell, no subagent.
     #[must_use]
     pub fn worktree_refusal(&self) -> Option<&'static str> {
-        if self.turn_active() {
+        if self.turn_active() || self.other_chat_busy() {
             Some(WORKTREE_BUSY_NOTICE)
         } else if !self.background.is_empty()
             || self.agents.iter().any(|agent| !agent.status.is_final())

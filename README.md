@@ -252,7 +252,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 - **Review at the approval prompt.** Inspect proposed file content, diffs, and commands before approving them. Approve once, allow a rule for the project, or reject with instructions using **Tab**. **Ctrl+E** asks for a command explanation.
 - **Four permission modes.** `manual` asks before file changes and commands; `edit` allows file changes; `auto`, the default, adds a reviewer for routine commands; `master` runs unattended. Cycle modes with **Shift+Tab** and keep rules per project.
 - **Run it without a screen.** `alter-zero -p "…"` answers one prompt for a script, a cron job or a CI step: the answer on stdout, or JSON with `--output-format`, and an exit status to branch on. Nothing waits for a reply; `--permission-mode` decides what runs unasked. See [Scripting and CI](docs/guides/scripting-and-ci.md).
-- **Checkpoints and rewind.** Enable checkpoints per directory to snapshot your working files in a separate store. **Esc Esc** returns to an earlier message and, when a checkpoint is available, restores the files with it.
+- **Checkpoints and rewind.** Enable checkpoints per directory to snapshot your working files in a separate store. **Esc Esc** returns to an earlier message and restores files from a checkpoint if available and no other chat is working.
 - **Nothing runs on its own unseen.** When the app starts, it lists any new or changed hook, yours or a project's, and any new project MCP server, showing exactly what each runs. A hook runs only once you trust it, a server only once you enable it, and `/hooks` and `/mcp` change either later.
 - **Credentials by placeholder.** Store a credential with `/secrets` and the agent can use its placeholder without seeing the value. See [how secrets are stored and used](docs/slash-commands/secrets.md).
 
@@ -301,7 +301,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
-| `/agents` | Open the [agent command center](docs/guides/using-subagents.md#agent-command-center) for live agents and saved chats |
+| `/agents` | Open the [agent command center](docs/guides/using-subagents.md#agent-command-center) to switch between live chats, agents and saved chats |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
@@ -343,7 +343,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `Shift+Tab` | Cycle the permission mode |
 | `Ctrl+B` | Move a running command or agent to the background |
 | `↓` (empty composer) | Manage background shells and agents |
-| `←` (empty composer) | Open the agent command center, even while the agent works |
+| `←` (empty composer) | Switch chats while work continues; press `n` in the list for a new chat |
 | `Ctrl+V` | Paste an image |
 | `!` | Run a shell command |
 | `@` | Pick a file path |

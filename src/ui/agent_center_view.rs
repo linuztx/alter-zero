@@ -81,7 +81,7 @@ fn name(app: &App, task: &Task<'_>) -> String {
                 |s| format!("Main{FOOTER_SEPARATOR}{}", clean(s)),
             ),
         Source::Agent(a) => clean(&a.description),
-        Source::Saved(s) => clean(s.name()),
+        Source::Live(s) | Source::Saved(s) => clean(s.name()),
     }
 }
 
@@ -174,8 +174,12 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
             Some(a.id.as_str()),
             a.prompt.as_str(),
         ),
-        Source::Saved(s) => (
-            "Saved chat",
+        Source::Live(s) | Source::Saved(s) => (
+            if matches!(task.source, Source::Live(_)) {
+                CENTER_LIVE_CHAT
+            } else {
+                "Saved chat"
+            },
             s.branch.as_deref(),
             Some(s.id.as_str()),
             s.preview.as_str(),
@@ -193,6 +197,7 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
             format_elapsed(a.runtime.as_secs()),
             agent_counters_clause(a.tool_uses, a.tokens)
         )),
+        Source::Live(_) => {}
         Source::Saved(s) => facts.push_str(&format!(
             "{FOOTER_SEPARATOR}{}",
             relative_age(s.updated_secs)
@@ -256,12 +261,16 @@ fn hint(key: &'static str, label: &'static str, rank: u8) -> Hint {
 }
 
 fn footer(center: &AgentCenter, selected: Option<&Task<'_>>, width: u16) -> Line<'static> {
+    if center.opening {
+        return hint_line(&[hint("esc", "cancel", 0)], width);
+    }
     if center.confirming {
         return hint_line(&[hint("y", "archive", 0), hint("esc", "cancel", 0)], width);
     }
     let mut keys = vec![hint("↑↓", "move", 3), hint("tab", "filter", 4)];
     if center.search.is_none() {
         keys.push(hint("/", "search", 2));
+        keys.push(hint("n", CENTER_NEW_CHAT, 3));
         match selected.map(|t| t.source) {
             Some(Source::Agent(a)) if !a.status.is_final() => keys.push(hint("x", "stop", 5)),
             Some(Source::Saved(_)) => keys.push(hint("a", "archive", 5)),
@@ -357,7 +366,9 @@ pub fn render_agent_center(area: Rect, buf: &mut Buffer, app: &App) -> usize {
         head.push(filters(center, &tasks, w));
     }
     if h >= 4 {
-        if center.confirming {
+        if center.opening {
+            head.push(model_placeholder_row(CENTER_OPENING, menu_dim_color(), w));
+        } else if center.confirming {
             head.push(model_placeholder_row(
                 "Archive this saved chat? Restore it from /resume",
                 menu_selected_color(),

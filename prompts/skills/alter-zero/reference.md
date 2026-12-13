@@ -20,7 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
-| `/agents` | Open the agent command center for live agents and saved chats |
+| `/agents` | Switch chats and agents while work continues in the same checkout, without restoring files |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -56,13 +56,13 @@ that starts with `!` runs a shell command.
 | ↑ / ↓ | Recall earlier input |
 | Ctrl+R | Search earlier input |
 | Esc | Interrupt the running turn |
-| Esc Esc | Step back to an earlier message, restoring files when a checkpoint has them |
+| Esc Esc | Step back to an earlier message; restore files if checkpointed and no other chat is working |
 | Ctrl+O | Open the full transcript |
 | Ctrl+D | Show the context sent to the model |
 | Ctrl+T | Cycle the thinking level |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
-| ← in an empty composer | Open the agent command center, even mid-turn. Tab filters, / searches, Enter opens, ? lists keys |
+| ← in an empty composer | Open the agent command center, even mid-turn. Tab filters, / searches, Enter opens, n starts a new chat, ? lists keys |
 | ↓ in an empty composer | Manage background shells and agents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |

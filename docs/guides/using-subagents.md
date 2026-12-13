@@ -59,14 +59,26 @@ Press **←** on an empty composer or run `/agents` (`/ag`), even while the
 agent works or before the first subagent starts. The footer shows
 `← for agents` when the model row has room.
 
-The full-screen list starts on **All**, with your current chat selected.
-Press **Tab** for **Needs you**: unanswered questions, active or queued
-approvals and failed agents. These take priority over **Working** (starting
-or running) and **Ready** (idle or finished). **Inactive** lists
-[saved chats across directories](saving-and-resuming.md#resume-a-conversation).
+The full-screen list opens on **All**, with your current chat selected. Use
+**↑/↓** then **Enter** or **→** to open the main chat, a subagent or a saved
+chat. In the list, **n** starts a fresh chat. Opening a row never answers a
+pending prompt.
 
-Press `/` to search or **Ctrl+G** to group by directory or status. Use
-**↑/↓** and **Enter** to switch chats without answering a prompt. Here **x**
+Busy chats keep running. Each **Live chat** row summarizes one other chat
+and its subagents. You can return to that chat with **Enter** or **→**, but
+can't archive it from the list. Press **Tab** to filter:
+
+- **Needs you**: unanswered questions, pending approvals or failed agents.
+  These take priority over **Working**.
+- **Working**: starting or running.
+- **Ready**: idle or finished. A chat that finishes while you're away stays
+  here until you visit it.
+- **Inactive**: saved chats across directories that aren't live here.
+
+[Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
+through `/agents` never restores files. All chats share the current checkout.
+
+Press `/` to search or **Ctrl+G** to group by directory or status. Here **x**
 stops the selected running subagent; only the **↓** list lets you clear a
 finished one. Press `?` for [all the keys](commands-and-keys.md#agent-command-center).
 
@@ -93,7 +105,7 @@ isn't surprised by the results.
 - Asking the main agent to stop it works too.
 - **Esc** in the main conversation stops the subagents the main agent is
   waiting for. Background agents keep running.
-- `/clear` and quitting stop them all.
+- `/clear` stops the subagents in this chat. Quitting stops all chats.
 
 Up to 16 finished agents stay available to message again. None survive a
 restart.

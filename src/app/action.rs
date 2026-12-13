@@ -15,6 +15,9 @@ pub enum Action {
     OpenAgentCenter,
     /// Catch up on the conversation beneath the task list.
     CloseAgentCenter,
+    /// Focus another conversation without restoring the checkout or
+    /// interrupting this chat's work (`docs/agents/agent-center.md`).
+    SwitchChat(ChatTarget),
     /// Load the repository's changes and open the full-screen review.
     OpenDiffReview,
     /// Reload the open review without changing Git's index or working tree.

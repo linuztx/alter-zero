@@ -318,18 +318,17 @@ refused.
 
 `/worktree` is refused, with a toast, while:
 
-- a turn is running (`/worktree is disabled while a task is in progress`), as
-  `/resume` and `/fork` are;
+- a turn is running in the current chat, as for `/resume` and `/fork`
+  (`/worktree is disabled while a task is in progress`);
 - a background shell or a subagent is still running
-  (`/worktree is disabled while background shells or agents are running`).
-  They run in this checkout, and a switch would have to kill them; the user
-  decides that, from the background manager or the agent roster.
+  (`/worktree is disabled while background shells or agents are running`);
+- another chat is still working. All chats in `/agents` share the current
+  checkout, even chats saved elsewhere (`docs/agents/agent-center.md`).
 
-The working directory is shared by the whole process, so these gates are what
-make the change safe: nothing that resolves a relative path is running when
-it moves.
+Stop the work or let it finish first. Changing the working directory would
+change where relative paths lead for every chat.
 
-The switch checks both again as it happens, since a shell can start while
+The switch checks again as it happens, since a shell can start while
 the page is open. When the directory a switch would land in has gone since
 the page read it, the switch is refused with an error toast.
 

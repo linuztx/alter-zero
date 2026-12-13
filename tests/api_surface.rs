@@ -21,6 +21,7 @@ use alter_zero::app::{
     AgentGroupLive,
     AgentNotice,
     AgentStop,
+    ChatTarget,
     App,
     ArchiveChoice,
     ArchiveConfirm,

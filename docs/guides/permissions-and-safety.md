@@ -271,6 +271,9 @@ its index and branches are never touched.
 - `/resume`, `--continue` and `--resume` put back the files as the resumed
   session left them: `Restored files to this session's checkpoint`.
 
+Switching through `/agents` never restores files. While another chat is
+working, `/resume` and **Esc Esc** change only the conversation, not the files.
+
 A restore asks for no confirmation. It resets the whole working directory,
 including edits you made yourself since that point. The state just before the
 restore is saved in the store, but you can only get it back with Git commands.

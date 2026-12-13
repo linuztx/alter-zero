@@ -54,7 +54,7 @@ impl Session<'_> {
             AskClock::Idle => self.app.set_ask_remaining(None),
             AskClock::Running(left) => {
                 self.app.set_ask_remaining(Some(left));
-                let next = if self.app.view.is_overlay() {
+                let next = if self.term.parked() || self.app.view.is_overlay() {
                     left.min(ASK_OVERLAY_TICK_MAX)
                 } else {
                     left.min(ASK_TICK_INTERVAL)

@@ -1137,6 +1137,9 @@ pub(super) const RESUME_SEARCH_PLACEHOLDER: &str = "Type to search";
 
 // `/agents`, the live sibling of `/resume` (docs/agents/agent-center.md).
 pub(super) const CENTER_TITLE: &str = "Agent command center";
+pub(super) const CENTER_NEW_CHAT: &str = "new chat";
+pub(super) const CENTER_LIVE_CHAT: &str = "Live chat";
+pub(super) const CENTER_OPENING: &str = "Opening chat…";
 pub(super) const CENTER_HELP_TITLE: &str = "Task shortcuts";
 pub(super) const CENTER_HELP_KEY_WIDTH: usize = 19;
 pub(super) const CENTER_SPLIT: u16 = 100;

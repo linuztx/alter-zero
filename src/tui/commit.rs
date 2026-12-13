@@ -54,7 +54,7 @@ impl Session<'_> {
     /// tearing it, so it waits in history for the flow-exit rebuild
     /// (`docs/architecture/view-flow.md`).
     pub(crate) fn commits_allowed(&self) -> bool {
-        self.app.agent_view.is_none() && self.flowed_view.is_none()
+        !self.term.parked() && self.app.agent_view.is_none() && self.flowed_view.is_none()
     }
 
     /// Raise a transient toast and arm its expiry: set the text, stamp the

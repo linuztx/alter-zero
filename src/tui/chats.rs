@@ -1,0 +1,205 @@
+//! One screen, many interactive conversations (`docs/agents/agent-center.md`).
+//! Like `/worktree`, a switch hands on the sole reader. Unlike `/worktree`,
+//! it does not end a busy conversation. The loop keeps driving its original
+//! channels and recorder; the next focus rebuilds from its own history.
+
+use std::io;
+use std::mem::swap;
+use std::ops::{Deref, DerefMut};
+
+use alter_zero::app::{ChatTarget, ToastKind, View};
+use alter_zero::term::InlineViewport;
+
+use super::Session;
+use super::resume::SessionRead;
+use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags, take_session};
+
+/// A destination ready to focus, as distinct from a picker's request to
+/// load one. A saved conversation arrives with its writer lock already held.
+pub(super) enum Focus {
+    New,
+    Live(String),
+    Saved(Result<Box<LoadedSession>, String>),
+}
+
+/// `main` owns the real viewport even on error. A parked chat has a no-I/O
+/// sink for the occasional unconditional repaint, *not* unattended `-p`
+/// semantics: questions and approvals still block their own tool thread.
+pub(super) enum Screen<'t> {
+    Attached(&'t mut InlineViewport),
+    Parked(Box<InlineViewport>),
+}
+
+impl Screen<'_> {
+    pub(super) fn parked(&self) -> bool {
+        matches!(self, Self::Parked(_))
+    }
+}
+
+impl Deref for Screen<'_> {
+    type Target = InlineViewport;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Attached(term) => term,
+            Self::Parked(term) => term,
+        }
+    }
+}
+
+impl DerefMut for Screen<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Attached(term) => term,
+            Self::Parked(term) => term,
+        }
+    }
+}
+
+impl<'t> Session<'t> {
+    /// Keep servicing turns, deadlines and Esc during the potentially long
+    /// rollout read. A late answer drops its lock with the answer itself.
+    pub(super) fn request_chat(&mut self, target: ChatTarget) {
+        self.switch_chat = match target {
+            ChatTarget::New => Some(Focus::New),
+            ChatTarget::Live(id) => Some(Focus::Live(id)),
+            ChatTarget::Saved(path) => {
+                let round = self.resume_round;
+                let tx = self.session_read_tx.clone();
+                std::thread::spawn(move || {
+                    let loaded = take_session(path, false).map(Box::new);
+                    let _ = tx.send(SessionRead::Opened(round, loaded));
+                });
+                None
+            }
+        };
+    }
+
+    /// A stream delta normally changes nothing visible in another chat.
+    pub(super) fn show_peer(&mut self, peer: &Self) {
+        if self.app.sync_live_chat(
+            &peer.app,
+            peer.recorder.conversation_id(),
+            peer.recorder.active_path(),
+        ) && self.app.view == View::AgentCenter
+        {
+            self.frame.schedule_frame();
+        }
+    }
+
+    /// Only called after the key's bookkeeping. Take the destination first:
+    /// a stale selection or a missing file must leave the source intact.
+    pub(super) fn focus_chat(
+        &mut self,
+        target: Focus,
+        peers: &mut Vec<Self>,
+        prompt: &SystemPromptFlags,
+    ) -> io::Result<()> {
+        let mut next = match self.take_chat(target, peers, prompt) {
+            Ok(next) => next,
+            Err(reason) => {
+                self.term.exit_overlay()?;
+                self.toast(reason, ToastKind::Error);
+                return self.overlay_return_repaint();
+            }
+        };
+        // Don't reveal the old chat while loading a conversation or
+        // starting its backend. Invalidate a late /diff overlay as well.
+        self.diff_generation = self.diff_generation.wrapping_add(1);
+        self.overlay_resized = false;
+        self.app.clear_live_chats();
+        self.app.close_agent_view();
+        // The terminal, its process-level services and input recall follow
+        // focus. No turn, gate, worker or recording channel crosses chats.
+        swap(&mut self.term, &mut next.term);
+        swap(&mut self.events, &mut next.events);
+        swap(&mut self.herdr, &mut next.herdr);
+        swap(&mut self.clipboard_lease, &mut next.clipboard_lease);
+        swap(&mut self.app.input_history, &mut next.app.input_history);
+        swap(&mut self.hist_store, &mut next.hist_store);
+        swap(&mut self.telemetry_tx, &mut next.telemetry_tx);
+        swap(&mut self.telemetry_rx, &mut next.telemetry_rx);
+        swap(&mut self.telemetry_attempted, &mut next.telemetry_attempted);
+        swap(&mut self.update_tx, &mut next.update_tx);
+        swap(&mut self.update_rx, &mut next.update_rx);
+        swap(&mut self.update_attempted, &mut next.update_attempted);
+        swap(
+            &mut self.update_notice_pending,
+            &mut next.update_notice_pending,
+        );
+        next.app.set_theme(self.app.theme());
+        next.app.settings_mut().telemetry = self.app.settings().telemetry;
+        next.app.settings_mut().update_check = self.app.settings().update_check;
+        swap(self, &mut next);
+
+        // An idle chat is recoverable from disk; a live or unsaved one is
+        // not. A chat finishing out of focus stays Ready until revisited.
+        if next.recorder.read_only_path().is_some()
+            || (next.app.chat_is_idle()
+                && next.app.input.is_empty()
+                && next.inflight.is_none()
+                && (next.app.history.is_empty() || next.recorder.active_path().is_some()))
+        {
+            next.wind_down("resume");
+        } else {
+            peers.push(next);
+        }
+        for peer in peers {
+            self.show_peer(peer);
+        }
+        self.sync_git_branch();
+        self.sync_secrets();
+        self.sync_setting_availability();
+        self.sync_image_policy();
+        self.note_user_activity();
+        self.update_status_times();
+        self.after_iteration();
+        self.term.exit_overlay()?;
+        self.repaint_active_view()?;
+        self.frame.schedule_frame();
+        Ok(())
+    }
+
+    fn take_chat(
+        &self,
+        target: Focus,
+        peers: &mut Vec<Self>,
+        prompt: &SystemPromptFlags,
+    ) -> Result<Self, String> {
+        let session = match target {
+            Focus::Live(id) => {
+                let index = peers
+                    .iter()
+                    .position(|chat| chat.recorder.conversation_id() == id)
+                    .ok_or("Chat no longer open — pick it again")?;
+                return Ok(peers.remove(index));
+            }
+            Focus::Saved(result) => {
+                let loaded = result?;
+                if let Some(index) = peers
+                    .iter()
+                    .position(|chat| chat.recorder.conversation_id() == loaded.rollout.meta.id)
+                {
+                    return Ok(peers.remove(index));
+                }
+                Some(StartupSession::Load(loaded))
+            }
+            Focus::New => None,
+        };
+        let startup = Startup {
+            session,
+            prompt: None,
+            permission_mode: self.permissions.mode(),
+            print: None,
+            system_prompt: prompt.clone(),
+        };
+        Self::assemble(
+            Screen::Parked(Box::new(InlineViewport::headless())),
+            startup,
+            None,
+            None,
+            Some(self),
+        )
+        .map_err(|err| format!("Couldn't open chat: {err}"))
+    }
+}

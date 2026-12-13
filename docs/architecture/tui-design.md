@@ -349,6 +349,12 @@ it.
 - Typing filters a search-line picker, so its own actions take Ctrl (Ctrl+R
   refreshes `/model`, Ctrl+U updates a plugin); a page without one binds
   letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
+- In `/agents`, Enter opens the selected row even mid-turn. In the list
+  (not search or help), → also opens it and `n` starts a fresh chat. A
+  `Live chat` row summarizes another chat and its agents (`Needs you`,
+  `Working` or `Ready`). It opens that chat; only saved rows offer archive.
+  While a saved chat reads, `Opening chat…` replaces the search and the
+  only hint is `esc cancel`.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
@@ -492,7 +498,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
-| `agent_center_view` | ← or `/agents` | pager picker, `resume_view`; counted chips, `ctrl+g` groups, `?` help | keyed | `docs/agents/agent-center.md` |
+| `agent_center_view` | ← on an empty composer or `/agents` | pager picker, `resume_view`; counted chips, `Live chat` and saved rows, `ctrl+g` groups, `?` help | keyed | `docs/agents/agent-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
@@ -510,7 +516,7 @@ says why. A new page adds its row in the same commit.
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |
-| `open_elsewhere_view` | open elsewhere | notice; sheds | keyed | `docs/sessions/session-lock.md` |
+| `open_elsewhere_view` | open elsewhere | notice; sheds; ← to other live chats | keyed | `docs/sessions/session-lock.md` |
 | `permission_view` | permission prompt | modal (the first) | keyed | `docs/tools/permissions.md` |
 | `plugins_view` | `/plugins` | picker, ask chips; pages `mcp_view` | mixed; pages spoken | `docs/extensions/plugins.md` |
 | `resume_view` | `/resume` | pager picker | keyed | `docs/sessions/resume.md` |

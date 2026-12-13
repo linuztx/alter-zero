@@ -8,24 +8,24 @@ to an earlier message — while the code on disk stayed wherever the latest work
 left it. So resuming last week's session showed you last week's messages over
 today's files: the transcript and the code disagreed.
 
-**Checkpoints** close that gap. Every turn snapshots the whole working directory
-into an isolated git store, keyed to the conversation length. When you rewind the
-conversation — resume a saved session, or backtrack to an earlier message — the
-files are restored to how they looked at that point. This is Claude Code's
-"checkpointing" / codex's `ThreadRollback`, adapted to this codebase's split of
-pure logic from boundary I/O.
+With **checkpoints** on, every turn snapshots the working directory into an
+isolated git store, keyed to the conversation length. `/resume` and backtrack
+can restore those files **only when no other chat is working**. Otherwise
+only the conversation changes.
+
+Switching through `/agents` **never restores files**, even when opening a
+saved chat. All chats share the current checkout, so a snapshot can include
+edits from other chats (`docs/agents/agent-center.md`).
 
 ## What you get
 
-- **Backtrack resets the code.** Esc-Esc to a previous user message and press
-  Enter: history truncates to that message *and* the working directory is
-  restored to its state when you first sent it (the end of the previous turn, or
-  the pristine tree for the very first message). A `Reset files to the checkpoint
+- **Backtrack** (Esc-Esc, then Enter) rewinds the conversation to a previous
+  user message. A file restore goes back to the end of the previous turn, or
+  the pristine tree for the first message. A `Reset files to the checkpoint
   for that message` toast confirms it.
-- **Resume resets the code.** Pick a saved session in the `/resume` picker: its
-  transcript loads *and* the working directory is restored to that session's
-  **final** checkpoint — even if the files diverged since. A `Restored files to
-  this session's checkpoint` toast confirms it.
+- **`/resume`** loads a saved conversation between turns. A file restore uses
+  that session's **final** checkpoint, even if the files diverged since. A
+  `Restored files to this session's checkpoint` toast confirms it.
 - **Your real git is never touched.** Snapshots live in a private object store
   under `~/.alter-zero/checkpoints`, with its own `GIT_DIR`, index, config, and
   branch. Your `.git`, staging area, branches, and commits are never read or
@@ -47,7 +47,7 @@ isolated-store commit `commit`. Checkpoints are recorded:
   state. This is exactly what a later backtrack to the *next* message, or a
   resume, wants.
 
-Both rewinds funnel through one pure decision, `checkpoint::restore_target`:
+When a restore is allowed, both rewinds use `checkpoint::restore_target`:
 
 ```
 restore_target(checkpoints, target_len) = the commit of the checkpoint with the
@@ -331,10 +331,10 @@ store-local file), no prompts, all stdio detached.
   over the file's own checkpoints; `start_new` (`/clear`) clears them and a fresh
   pristine snapshot re-seeds the chain.
 - **Restore triggers.** The `ResumeSession` arm reads the file's checkpoints
-  (the load's one pass, `session::parse_rollout`), backs up the current tree,
-  and restores the final one before the purge-repaint. The new
-  `ConfirmBacktrack` action (the Enter arm of the backtrack preview now
-  returns it instead of `ToggleToolView`) restores
+  (the load's one pass, `session::parse_rollout`). On an ordinary `/resume`
+  with no other chat working, it backs up the current tree and restores the
+  final checkpoint before the purge-repaint. `ConfirmBacktrack` likewise
+  skips the file restore while another chat works. Otherwise it restores
   `restore_target(recorder.checkpoints(), history.len())` before a
   **purge-rebuild** repaint (backtrack shrinks history, so — like `/resume` — an
   in-place overwrite would leave the dropped exchange stale in scrollback;

@@ -381,7 +381,8 @@ impl App {
     /// alternate screen. `cwd` (the meta-line format) seeds the default `Cwd`
     /// filter. Any `?` band or in-flight backtrack gesture is abandoned, like
     /// the Ctrl+O toggle. See `docs/sessions/resume.md`.
-    pub fn open_resume_picker(&mut self, sessions: Vec<SessionSummary>, cwd: String) {
+    pub fn open_resume_picker(&mut self, mut sessions: Vec<SessionSummary>, cwd: String) {
+        self.omit_live_chats(&mut sessions);
         self.shortcuts_open = false;
         self.backtrack = Backtrack::default();
         self.resume_picker = Some(ResumePicker {

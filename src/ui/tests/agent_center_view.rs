@@ -37,6 +37,20 @@ fn paint(app: &App, w: u16, h: u16) -> String {
 }
 
 #[test]
+fn saved_chat_read_offers_cancel_not_another_open() {
+    let mut app = center();
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.view, crate::app::View::AgentCenter);
+    let text = paint(&app, 90, 14);
+    assert!(
+        text.contains("Opening chat…") && text.contains("esc cancel"),
+        "{text}"
+    );
+    assert!(!text.contains("archive") && !text.contains("enter resume"));
+}
+
+#[test]
 fn wide_list_has_live_counts_groups_details_and_the_selected_chat() {
     let mut app = center();
     let text = paint(&app, 128, 24);
@@ -56,6 +70,7 @@ fn wide_list_has_live_counts_groups_details_and_the_selected_chat() {
         "demo-model",
         "Explain the compiler",
         "? help",
+        "n new chat",
     ] {
         assert!(text.contains(expected), "missing {expected} in:\n{text}");
     }
@@ -152,4 +167,29 @@ fn a_short_help_page_scrolls_without_moving_the_task_or_overprinting_the_hint() 
     );
     press(&mut app, KeyCode::Esc);
     assert!(paint(&app, 70, 7).contains("› Main"));
+}
+
+#[test]
+fn a_background_chat_is_live_not_archivable_or_the_current_model() {
+    let mut app = center();
+    let mut other = App::new();
+    other.record_user_message("Debug streams");
+    other.begin_stream();
+    app.sync_live_chat(&other, "live-1", Some(std::path::Path::new("task")));
+    app.set_center_sessions(vec![SessionSummary {
+        path: "task".into(),
+        preview: "Debug streams".into(),
+        ..Default::default()
+    }]);
+    press(&mut app, KeyCode::End);
+    let screen = paint(&app, 134, 20);
+    for expected in [
+        "› Debug streams",
+        "Live chat · Working",
+        "Working 2",
+        "Inactive 0",
+    ] {
+        assert!(screen.contains(expected), "{expected}: {screen}");
+    }
+    assert!(!screen.contains("archive") && !screen.contains("demo-model"));
 }

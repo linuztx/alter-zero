@@ -186,6 +186,7 @@ impl Session<'_> {
             Action::ToggleContextDebug => self.toggle_context_debug()?,
             Action::ConfirmBacktrack => self.confirm_backtrack()?,
             Action::OpenAgentCenter => self.open_agent_center()?,
+            Action::SwitchChat(target) => self.request_chat(target),
             Action::CloseAgentCenter => {
                 self.term.exit_overlay()?;
                 self.overlay_return_repaint()?;

@@ -15,11 +15,20 @@ recorder, the date-dir walk + head-scan listing), `tui/src/resume_picker.rs`
 `tui/src/app/session_lifecycle.rs` (the swap-the-live-session flow), and the
 `SlashCommand::Resume` entry in `tui/src/slash_command.rs`.
 
-`/agents` (`docs/agents/agent-center.md`) shares the dated-folder scan,
-archive move and resume path, but scans on a worker while the live rows
-are already usable. The center lists only unarchived sessions. The two
-pickers share one round-tagged read channel for the center's list and
-`/resume`'s expanded row; neither takes an answer for the other.
+`/resume` works between turns in the current chat. With checkpoints on, it
+can restore files only when no other chat is working
+(`docs/sessions/checkpoint.md`).
+
+`/agents` (`docs/agents/agent-center.md`) opens unarchived chats even mid-turn
+and **never restores files**. Busy chats keep running in the current checkout.
+Return to one through its **Live chat** row, not a second copy of its file.
+Neither picker can archive a live chat. Both respect a lock held by another
+instance and open that chat read-only (`docs/sessions/session-lock.md`).
+
+The center shares the dated-folder scan and archive move, but scans on a
+worker while the live rows are already usable. The two pickers share one
+round-tagged read channel for the center's list and `/resume`'s expanded
+row; neither takes an answer for the other.
 
 ## What codex does (findings)
 
@@ -391,7 +400,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   pastes and the row keys (Ctrl+O, Ctrl+E, Ctrl+A) rest; Ctrl+C still
   closes the picker.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
-  `CommandEffect::Resume`. Running it while a turn is active returns
+  `CommandEffect::Resume`. Running it during this chat's turn returns
   `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
   rejects mid-task; it swaps the whole conversation, racing the stream), *not* a
   committed message (updated 2026-07-08; was `Action::ErrorNotice`, see
@@ -562,8 +571,8 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `view != Conversation`; the draw branch gains a
   `View::ResumePicker => term.draw_overlay(ui::render_resume_picker)` arm.
   Scrollback commits were already gated on `view == Conversation`, so nothing
-  can write the alt screen while the picker is up (invariant 4 holds — and no
-  turn is running anyway).
+  can write the alt screen while the picker is up (invariant 4), even if
+  another chat is working.
 
 ### Rendering (ui/resume_view.rs)
 
@@ -795,8 +804,8 @@ Ctrl+O's two-line rows, in place of those:
   and quitting a session that recorded anything prints the
   `--resume {id}` hint.
 - **No cwd prompt**: codex offers to chdir to the session's recorded cwd.
-  Ours records `cwd` in the meta (forward-compatible) but resumes in place —
-  the dummy backend has no cwd-dependent behaviour to protect.
+  Both `/resume` and `/agents` keep the current checkout, even for a chat
+  saved elsewhere.
 - **Timestamps inside items are display strings** (`hh:mm AM/PM`, possibly
   empty) — they round-trip verbatim; only the line/meta stamps are
   machine-readable UTC. Codex records RFC3339 everywhere.

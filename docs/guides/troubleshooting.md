@@ -270,7 +270,9 @@ the one `--resume` takes, and the one the other terminal prints when it quits.
 ### A rewind or resume undid my own edits
 
 With checkpoints on, rewinding and resuming reset the whole working directory
-to the snapshot, including your own changes since then. The state from just
+to the snapshot, including your own changes since then. Switching via `/agents`
+never restores files, and `/resume` and rewind skip the restore while another
+chat is working. The state from just
 before the restore is kept in the checkpoint store under
 `~/.alter-zero/checkpoints/`, as a Git history you can recover files from
 ([how checkpoints work](../sessions/checkpoint.md)).

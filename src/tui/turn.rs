@@ -138,9 +138,12 @@ impl Session<'_> {
         // exactly its heaviest users. Here rather than on every event because
         // a *turn* is what "used it today" means, and on the common path it
         // is a date read and a string compare that touch no file.
-        self.telemetry_day_check();
-        // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
-        self.update_day_check();
+        // The focused chat owns the process's daily checks, never a queued
+        // follow-up in a background chat.
+        if !self.term.parked() {
+            self.telemetry_day_check();
+            self.update_day_check();
+        }
         // The whole conversation — the just-recorded user message included —
         // rides the request so a real model keeps its context across turns (the
         // AGENTS.md instructions in front); the image paths also travel the

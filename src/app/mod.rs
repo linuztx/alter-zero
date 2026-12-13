@@ -82,6 +82,7 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::agent_center::ChatTarget;
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
@@ -446,6 +447,9 @@ pub struct App {
     pub view: View,
     /// Navigation only — agent state always comes from the live roster.
     pub(crate) agent_center: Option<agent_center::AgentCenter>,
+    /// Small projections of the other interactive sessions this terminal
+    /// owns. No transcript copies; the loop publishes changes by chat id.
+    live_chats: Vec<agent_center::LiveChat>,
     /// The Git review snapshot and navigation state, released on close.
     diff_review: Option<DiffReview>,
     /// The tool-output view's vertical scroll offset, in lines from the top.

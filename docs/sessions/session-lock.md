@@ -125,7 +125,9 @@ and its next rewrite would drop what the other wrote. It is held exactly while
 this process may write the file.
 
 The `/resume` listing leaves out the recorder's own file (`list_sessions`'s
-`exclude`), so a process never asks for the conversation it holds. Two opens
+`exclude`). Both pickers also omit every other live writer's path and id.
+Switching focus in `/agents` keeps the busy chat's recorder and lock; a
+return to its live row never locks or re-reads it (`docs/agents/agent-center.md`). Two opens
 of one file are kept apart even in one process, so it would find itself "open
 in another app".
 
@@ -178,9 +180,10 @@ to a new conversation as codex's command center does:
 
 | Key | Does |
 | --- | --- |
-| `r` | `Action::RetrySession`: take the lock again. Taken, the conversation is resumed as a `/resume` pick resumes it, **re-read from disk** (the other process may have added turns since it was shown), with its checkpoint restore, its model and its `SessionStart`; the composer returns with any draft in it. Still taken elsewhere, the transcript is re-read and repainted (it may have grown) under a `Still open in another app` toast |
+| `r` | `Action::RetrySession`: take the lock again. Taken, the conversation is resumed as a `/resume` pick resumes it, **re-read from disk** (the other process may have added turns since it was shown), with its checkpoint restore (unless another chat is busy), its model and its `SessionStart`; the composer returns with any draft in it. Still taken elsewhere, the transcript is re-read and repainted (it may have grown) under a `Still open in another app` toast |
 | `f` | `Action::ForkSession`: continue in a copy. The file is re-read, the conversation reloaded on its own model, and the recorder starts a new conversation (`start_fork`) whose first `sync` writes the whole history to a new file under a new id, its meta naming the original (`forked_from`, `docs/sessions/fork.md`). The original keeps its owner. Each pasted picture its messages carry gets a file of the fork's own in this process's paste folder (`own_pictures`, `clipboard::own_image`): a hard link where the filesystem allows one, else a copy. Each conversation deletes the pictures its rewinds and edits let go of (`docs/input/image-paste.md`), so a path the two shared would let either delete the other's. The working tree is left as it is (it is the other process's), and a checkpoint at the fork point lets a backtrack in the fork come back to it. A `Forked into a new conversation` toast confirms it |
 | `n` | `Action::Clear`: leave the conversation to its holder and start a new one here, as `/clear` does (`App::clear_conversation` closes the notice with the slate). The transcript goes with a purge rebuild, the composer comes back with any held draft or `[PROMPT]` in it, and the next turn records a file of its own. No `SessionEnd` for the conversation shown; `SessionStart(clear)` for the new one |
+| ← | When another chat is live in this terminal, open `/agents` to return to it. Closing the center leaves this conversation read-only |
 | Esc | `Action::OpenResumePicker`: the `/resume` picker, to pick another conversation. Dismissed, it returns to the notice |
 | `q`, Ctrl+C | `Action::Quit`. No resume hint is printed: this process recorded nothing |
 | Ctrl+O, Ctrl+D | The transcript and context views, as from the modals (`App::on_key_overlay_toggle`). They are a look: the transcript's Esc closes it rather than beginning the edit-previous rewind (`App::overlay_esc_backtracks`), which would cut the holder's conversation on screen, recall one of its messages over the held draft and delete the pictures of the messages after it, files the holder still sends |

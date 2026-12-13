@@ -23,13 +23,13 @@ does nothing; add a space and more text to send it as a message instead.
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
-| `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
-| `/agents` | Open the agent command center. `/ag` is enough; `/a` still selects `/archive` | [Subagents](using-subagents.md#agent-command-center) |
+| `/resume` | Resume a saved chat between turns. Checkpoints can restore files only when no other chat is working | [Sessions](saving-and-resuming.md#resume-a-conversation) |
+| `/agents` | Switch chats or start a new one in the agent command center, even mid-turn. `/ag` is enough; `/a` still selects `/archive` | [Subagents](using-subagents.md#agent-command-center) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
-| `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
+| `/worktree` | Continue or start fresh in a separate git checkout, or switch to or remove one. Unavailable while any chat, background shell or agent is working | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
@@ -44,7 +44,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/sponsor` | Sponsor the developer or get in touch | |
 | `/discord` | Join the community on Discord | |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
-| `/quit` | Exit the app | |
+| `/quit` | Exit the app, stopping all chats | |
 
 ## Keys in the composer
 
@@ -105,7 +105,7 @@ After **Esc Esc**, the transcript opens with your last message highlighted.
 | --- | --- |
 | **Esc**, **←** | Older message |
 | **→** | Newer message |
-| **Enter** | Rewind to the highlighted message |
+| **Enter** | Rewind to the highlighted message. While another chat is working, files stay as they are |
 | **q**, **Ctrl+O** | Cancel |
 
 ## The transcript and context views
@@ -223,7 +223,10 @@ the list.
 
 ## Agent command center
 
-**←** on an empty composer or `/agents` opens the full-screen list. While
+**←** on an empty composer or `/agents` opens the full-screen list, even
+mid-turn. Each **Live chat** row summarizes another chat and its agents.
+[Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
+keeps work running in the current checkout and never restores files. While
 searching, letters and pastes go into the search.
 
 | Key | What it does |
@@ -234,11 +237,12 @@ searching, letters and pastes go into the search.
 | **Tab** / **Shift+Tab** | Cycle forward or back through **All**, **Needs you**, **Working**, **Ready**, **Inactive** |
 | **Ctrl+G** | Group by **Directory** or **Status** |
 | `/` | Search by title, prompt preview, directory, branch or ID. For saved chats, type at least four characters from the start of the ID |
-| **Enter** (or **→** outside search) | Open the main chat or a subagent, or resume a saved chat if nothing is running or queued |
+| **Enter** (or **→** in the list) | Open the main chat, a subagent or a saved chat. On a **Live chat** row, return to that conversation |
+| **n** (list only, not search or help) | Start a fresh chat without stopping the current one |
 | **x** | Stop only the selected running subagent |
-| **a** then **y** | Archive a saved chat. Restore it in `/resume` under **Archived** |
+| **a** then **y** | Archive a saved chat, never a **Live chat** or one open elsewhere. Restore it in `/resume` under **Archived** |
 | `?` | Show help; ↑/↓ scroll it on a short screen |
-| **Esc** | Clear the search or leave help, then close |
+| **Esc** | Cancel opening a saved chat, or clear the search or leave help, then close |
 | **Ctrl+C** | Close the center without quitting |
 
 ## The `/diff` viewer

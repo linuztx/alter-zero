@@ -1,6 +1,6 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
+//! Each chat’s sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
@@ -23,7 +23,7 @@
 //! channels, then [`Session::after_iteration`] for the loop-bottom bookkeeping.
 //! That works — receiver and handler on the same struct — because `select!`
 //! scopes its futures: each one it builds borrows a *distinct field*
-//! ([`Sources`] names the data channels' fields one by one for that reason),
+//! ([`Session::sources`] splits these borrows for every chat),
 //! and all of them are dropped before the winning branch's body runs, so that
 //! body is free to take `&mut session`. A handler that needs to drain a second
 //! channel reads it the same way (`try_recv` returns an owned value, so no
@@ -66,7 +66,7 @@ use super::actions::Flow;
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
 use super::resume::{PreviewResult, SessionRead};
-use super::startup::Startup;
+use super::startup::{Startup, SystemPromptFlags};
 use super::usage::UsageResult;
 use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch};
 use super::worktree::{NextSession, WorktreeResult};
@@ -96,7 +96,20 @@ pub(crate) async fn run(
     let mut carried = None;
     loop {
         let mut session = Session::bootstrap(&mut *term, startup, carried.take(), launch_dir)?;
-        let Some(next) = drive(&mut session).await? else {
+        let mut peers = Vec::new();
+        let result = drive(&mut session, &mut peers, &system_prompt).await;
+        // A directory change is only offered when every peer is idle. A
+        // quit (or terminal error) must tear down *all* the owners, too.
+        for chat in peers {
+            chat.shutdown();
+        }
+        let Some(next) = (match result {
+            Ok(next) => next,
+            Err(error) => {
+                session.shutdown();
+                return Err(error);
+            }
+        }) else {
             return Ok(session.shutdown());
         };
         let (next_startup, next_carried) = session.hand_over(next, system_prompt.clone());
@@ -107,7 +120,11 @@ pub(crate) async fn run(
 
 /// Run `session`'s loop until it ends: `None` for a quit, or the session a
 /// `/worktree` switch asked for.
-async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
+async fn drive<'t>(
+    session: &mut Session<'t>,
+    peers: &mut Vec<Session<'t>>,
+    prompt: &SystemPromptFlags,
+) -> io::Result<Option<NextSession>> {
     // Keys typed while `InlineViewport::init`'s startup read waited on the
     // terminal: that read took them in, so they go first — through the same
     // handler, and ahead of anything the EventStream reads (`term::query`).
@@ -116,15 +133,20 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
             return Ok(session.take_next_session());
         }
         session.after_iteration();
+        if let Some(target) = session.switch_chat.take() {
+            session.focus_chat(target, peers, prompt)?;
+        }
     }
+    let mut cursor = 0;
     loop {
+        let (events, draw, sources) = session.sources();
         tokio::select! {
             biased;
 
             // 1. Terminal input, ahead of everything: a key waits behind
             //    nothing. The branch always matches (it binds the Option), so
             //    `select!` can never run out of armed branches.
-            maybe_read = next_event(&mut session.events) => {
+            maybe_read = next_event(events) => {
                 // Stdin closing (or `read?` bailing below) can leave the loop
                 // with an overlay still up — no exit_overlay runs on these
                 // paths, so main's term.restore() leaves the alternate screen
@@ -139,46 +161,109 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
             //    refresh the injected times, then paint. The scheduler emits
             //    at most one per frame floor, so painting first costs the
             //    sources below nothing they would notice.
-            Some(()) = session.draw_rx.recv() => session.on_draw_tick()?,
+            Some(()) = draw.recv() => session.on_draw_tick()?,
 
-            // 3. Every other source, fairly among themselves.
-            wake = next_wake(Sources {
-                reply: &mut session.reply_rx,
-                file: &mut session.file_rx,
-                image: &mut session.img_rx,
-                diff: &mut session.diff_rx,
-                session_read: &mut session.session_read_rx,
-                preview: &mut session.preview_rx,
-                device: &mut session.device_rx,
-                usage: &mut session.usage_rx,
-                plugin: &mut session.plugin_rx,
-                model: &mut session.model_rx,
-                probe: &mut session.probe_rx,
-                probe_pending: session.models.probe_pending(),
-                background: &mut session.bg_rx,
-                agent: &mut session.agent_rx,
-                mcp: &mut session.mcp_rx,
-                compaction: &mut session.compaction_rx,
-                title: &mut session.title_rx,
-                telemetry: &mut session.telemetry_rx,
-                update: &mut session.update_rx,
-                transcript: &mut session.transcript_rx,
-                transcript_open: session.transcript_worker.is_some(),
-                worktree: &mut session.worktree_rx,
-            }) => {
+            // 3. Fair between the focused chat and its peers, and among
+            //    the workers within each chat. Only the owner folds a wake.
+            (owner, wake) = next_chat(sources, peers, &mut cursor) => {
+                if let Some(index) = owner {
+                    let chat = &mut peers[index];
+                    chat.on_wake(wake)?;
+                    chat.after_iteration();
+                    session.show_peer(chat);
+                    continue;
+                }
                 if session.on_wake(wake)? == Flow::Quit {
                     break;
                 }
             }
         }
         session.after_iteration();
+        if let Some(target) = session.switch_chat.take() {
+            session.focus_chat(target, peers, prompt)?;
+        }
     }
     Ok(session.take_next_session())
+}
+
+impl Session<'_> {
+    fn sources(
+        &mut self,
+    ) -> (
+        &mut Option<ratatui::crossterm::event::EventStream>,
+        &mut UnboundedReceiver<()>,
+        Sources<'_>,
+    ) {
+        (
+            &mut self.events,
+            &mut self.draw_rx,
+            Sources {
+                reply: &mut self.reply_rx,
+                file: &mut self.file_rx,
+                image: &mut self.img_rx,
+                diff: &mut self.diff_rx,
+                session_read: &mut self.session_read_rx,
+                preview: &mut self.preview_rx,
+                device: &mut self.device_rx,
+                usage: &mut self.usage_rx,
+                plugin: &mut self.plugin_rx,
+                model: &mut self.model_rx,
+                probe: &mut self.probe_rx,
+                probe_pending: self.models.probe_pending(),
+                background: &mut self.bg_rx,
+                agent: &mut self.agent_rx,
+                mcp: &mut self.mcp_rx,
+                compaction: &mut self.compaction_rx,
+                title: &mut self.title_rx,
+                telemetry: &mut self.telemetry_rx,
+                update: &mut self.update_rx,
+                transcript: &mut self.transcript_rx,
+                transcript_open: self.transcript_worker.is_some(),
+                worktree: &mut self.worktree_rx,
+            },
+        )
+    }
+}
+
+/// No per-turn forwarder, polling timer or second event loop. Each recv
+/// registers this task's waker and is cancellation-safe. Start just past
+/// the last peer served so one chat's flood cannot starve another.
+async fn next_chat(
+    focused: Sources<'_>,
+    peers: &mut [Session<'_>],
+    cursor: &mut usize,
+) -> (Option<usize>, Wake) {
+    if peers.is_empty() {
+        return (None, next_wake(focused).await);
+    }
+    let background = std::future::poll_fn(|cx| {
+        for offset in 0..peers.len() {
+            let index = (*cursor + offset) % peers.len();
+            let (_, draw, sources) = peers[index].sources();
+            let event = std::pin::pin!(async {
+                tokio::select! {
+                    Some(()) = draw.recv() => Wake::BackgroundTick,
+                    wake = next_wake(sources) => wake,
+                }
+            });
+            if let std::task::Poll::Ready(wake) = event.poll(cx) {
+                *cursor = index + 1;
+                return std::task::Poll::Ready((Some(index), wake));
+            }
+        }
+        std::task::Poll::Pending
+    });
+    tokio::select! {
+        wake = next_wake(focused) => (None, wake),
+        pair = background => pair,
+    }
 }
 
 /// What woke the loop besides a key or a frame — one event off one of the
 /// data channels ([`next_wake`]).
 enum Wake {
+    /// Hidden conversations keep deadlines, never paint or animate.
+    BackgroundTick,
     /// A streamed reply event. App state is always updated; lines are only
     /// committed to scrollback in the conversation view (in an overlay we
     /// hold off and repaint on return).
@@ -305,6 +390,11 @@ impl Session<'_> {
     /// ends: a `/worktree` creation's answer switches into the new checkout.
     fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
         match wake {
+            Wake::BackgroundTick => {
+                self.tick_agent_roster();
+                self.tick_ask_clock();
+                self.schedule_roster_frames();
+            }
             Wake::Reply(event) => self.on_reply_event(event),
             Wake::File(result) => self.on_file_matches(result),
             Wake::Image(result) => self.on_image_paste(result),

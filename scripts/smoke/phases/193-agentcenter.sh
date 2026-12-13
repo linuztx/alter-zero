@@ -5,8 +5,8 @@
 # screen, not the draft's cursor keys. Walk it from an empty conversation,
 # through help, a resize and a filter, then with all three kinds of task at
 # once. Phase 54's background demo leaves both agents running indefinitely:
-# no race with a linger timer, and /clear makes the lead idle before we
-# search for and resume the older of the two conversations it recorded.
+# visit a saved chat, switch back to the still-live roster, then /clear and
+# find the same saved chat again by search.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -92,25 +92,57 @@ lead="$(wait_summaries 20 "$S193" 1 -S -80)" || fail "the lead never finished la
 dump "the lead with two background agents" "$lead"
 expect_has "$lead" -F "$A193_AGENT" "the background demo never put Warsaw on the roster"
 
-# The disk scan can finish after the first paint. Wait for the saved row.
-keys "$S193" Left
-mixed="$(wait_pane 5 "$S193" -F "$A193_SAVED")" || fail "the center never listed the earlier chat"
-dump "Main, two working agents and one saved chat" "$mixed"
-for chip in "All 4" "Working 2" "Ready 1" "Inactive 1" "Needs you 0"; do
-	expect_has "$mixed" -F "$chip" "the combined list is missing '$chip'"
-done
-awk '/› Main/ {main = NR} /Warsaw +Working/ {first = NR} /Manila +Working/ {second = NR}
-     /juniper table +Inactive/ {saved = NR}
-     END {exit !(main && main < first && first < second && second < saved)}' <<<"$mixed" ||
-	fail "expected selected Main, then Warsaw, Manila and the inactive chat in that order"
+# Expect the same roster both times: leaving the idle, recorded table
+# conversation should put it back among the saved chats. Wait for the scan.
+a193_roster() {
+	local mixed chip status_list
+	keys "$S193" Left
+	mixed="$(wait_pane 5 "$S193" -E "$A193_SAVED +Inactive")" || fail "the center never listed the table as saved"
+	dump "$1" "$mixed"
+	for chip in "All 4" "Working 2" "Ready 1" "Inactive 1" "Needs you 0"; do
+		expect_has "$mixed" -F "$chip" "the combined list is missing '$chip'"
+	done
+	awk '/› Main/ {main = NR} /Warsaw +Working/ {first = NR} /Manila +Working/ {second = NR}
+	     /juniper table +Inactive/ {saved = NR}
+	     END {exit !(main && main < first && first < second && second < saved)}' <<<"$mixed" ||
+		fail "expected selected Main, then Warsaw, Manila and the inactive chat in that order"
 
-# A saved row does not get to tear down live agents. Regroup while the
-# saved row is highlighted; switching the grouping must keep that row.
-keys "$S193" End C-g
-status_list="$(wait_pane 5 "$S193" -F "Group: Status")" || fail "Ctrl+G did not group by status"
-expect_has "$status_list" -F "› $A193_SAVED" "regrouping changed the highlighted task"
+	# Regroup while the saved row is highlighted; the selection must stick.
+	keys "$S193" End C-g
+	status_list="$(wait_pane 5 "$S193" -F "Group: Status")" || fail "Ctrl+G did not group by status"
+	expect_has "$status_list" -F "› $A193_SAVED" "regrouping changed the highlighted task"
+}
+
+# With both recordings live, Inactive 0 means nothing until the scan ends.
+a193_scanned() {
+	parked="$(pane "$S193")"
+	has "$parked" -F "$A193_TITLE" && lacks "$parked" -F "Loading saved chats"
+}
+
+a193_roster "Main, two working agents and one saved chat"
 keys "$S193" Enter
-wait_for 5 "$S193" -F "Wait for active and queued work" || fail "Enter replaced live work with a saved chat"
+if table="$(wait_pane 5 "$S193" -S -80 -- -F "❯ $A193_SAVED")"; then
+	dump "Enter — the table while the agents work" "$table"
+	expect_has "$table" -F "$SETTLED_REPLY" "the saved answer did not return"
+	expect_lacks "$table" -F "$A193_LEAD" "the lead's transcript leaked into the table"
+	keys "$S193" Left
+	poll 5 a193_scanned || fail "the table's center never finished loading"
+	dump "← — the other chat's whole roster is one live task" "$parked"
+	expect_has "$parked" -E "› Main · $A193_SAVED +Ready" "the table is not the current, ready Main"
+	expect_has "$parked" -E "^ +$A193_LEAD +Working" "the parked lead is not Working for its agents"
+	for chip in "All 2" "Working 1" "Ready 1" "Inactive 0"; do
+		expect_has "$parked" -F "$chip" "the two live chats are missing '$chip'"
+	done
+	keys "$S193" Down Enter
+	live="$(wait_pane 5 "$S193" -S -80 -- -F "❯ $A193_LEAD")" || fail "↓ Enter did not switch back to the lead"
+	dump "↓ Enter — the original roster" "$live"
+	expect_has "$live" -F "● main" "the lead lost its roster"
+	expect_lacks "$live" -F "❯ $A193_SAVED" "the table leaked into the lead"
+	a193_roster "both agents still working, the idle table saved again"
+else
+	dump "Enter on the saved table" "$table"
+	fail "Enter did not open '$A193_SAVED' while both agents were working"
+fi
 keys "$S193" C-g Home
 wait_for 5 "$S193" -F "› Main" || fail "Home did not return to Main"
 keys "$S193" Down Enter

@@ -30,6 +30,7 @@
 //! |--------|-------|
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
+//! | [`chats`] | Switching live conversations without replacing their work (`docs/agents/agent-center.md`). |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
 //! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
 //! | [`stream`] | Folding one streamed reply event into `App` + scrollback. |
@@ -75,7 +76,6 @@ use alter_zero::clipboard::ClipboardLease;
 use alter_zero::frame::FrameRequester;
 use alter_zero::paste::PasteBurst;
 use alter_zero::stream::{CancelToken, StreamEvent};
-use alter_zero::term::InlineViewport;
 use alter_zero::ui;
 
 use self::history_store::{HistoryLoad, InputHistoryStore};
@@ -89,6 +89,7 @@ pub(crate) mod agent;
 pub(crate) mod ask;
 pub(crate) mod background;
 pub(crate) mod bootstrap;
+pub(crate) mod chats;
 pub(crate) mod commit;
 pub(crate) mod compaction;
 pub(crate) mod config;
@@ -145,7 +146,10 @@ pub(crate) mod worktree;
 pub(crate) struct Session<'t> {
     /// The custom inline viewport: scrollback commits, the live region, the
     /// alternate-screen overlays.
-    term: &'t mut InlineViewport,
+    term: chats::Screen<'t>,
+    /// A request from the center, handled after the key releases its borrow
+    /// so the loop can move this whole session, never individual workers.
+    switch_chat: Option<chats::Focus>,
     /// The pure conversation state — the only thing that *decides* anything.
     app: App,
     /// Who replies, and how (`docs/llm/llm.md`).

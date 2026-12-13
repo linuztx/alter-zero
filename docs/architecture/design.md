@@ -924,11 +924,17 @@ an installer.
   appear at once. A `tui::resume` worker scans the latest 200 unarchived
   `/resume` records across directories, excluding the current file. Only
   the open round accepts the result. No new config or service.
-  Selection follows main, agent id or rollout path, not row number. Enter
-  switches views or, with nothing running or queued, resumes a saved chat
-  with the usual lock and checkpoint rules. `x` stops only a running
-  subagent; `a` then `y` archives only a saved chat. Inline commits queue
-  until the overlay closes (invariant 4).
+  Selection follows Main, agent id, live chat id or rollout path, never row
+  number. Enter opens a task and `n` starts a new chat even during a turn.
+  `x` stops only a running subagent; `a` then `y` archives only a saved chat.
+  A switch transfers the viewport and sole reader, not the conversation's
+  work: the loop keeps servicing every chat's channels, gates, queue and
+  recorder. Only the current chat paints; returning purge-rebuilds its
+  history and in-flight reply. The other chats appear as one row each,
+  including those waiting for an answer or finished since the last visit.
+  All share one checkout. The center never restores files. While another
+  chat is busy, `/resume` and backtrack skip checkout restores and
+  `/worktree` cannot move the process. Quitting ends all chats.
 - **The agent tools** (`docs/agents/agent-tools.md`): every agent has an id the
   model is handed, and `agent`'s companions work it the way the bash family
   works a session — `agentsend` messages a running agent or resumes a
@@ -1154,7 +1160,7 @@ logic is unit-testable without a real terminal.
 | `builtins.rs` | **The built-in skills and agent types kept current** (`docs/extensions/builtin-updates.md`): the shipped history (`prompts/shipped.sha256` — every version of every built-in file, `ShippedHistory`), the `.alter-zero-builtins.json` record of each file's base and of the `.new` offered beside it (`Manifest`), the pure `plan_sync` over an injected read of the seeded directory (seed what is missing, replace an unedited copy an older release wrote, offer an edited one this release's version as `<file>.new` when the release changed it — only where the `.new` is missing or the program's own, and only when the launch can show the card — retire a file no longer shipped from a built-in nobody edited, unless it is a link, and tidy a recorded offer once its file is as a release wrote it; `Reach::SeedOnly` for an `ALTER_ZERO_AGENTS_DIR` override, which is only seeded), the executor `sync` (temp file + rename, the mode kept, a symlink written through, the record written last and only when it changed; a copy compared with the binary's own before it is hashed, this release's hashes taken by `build.rs` — `built_hash`) and the toast's and card's wording. | Yes |
 | `term.rs`   | The custom inline viewport over `CrosstermBackend`: dynamic content-anchored height, `insert_before` (queues scrollback lines for the next frame — `docs/architecture/flicker.md`), `draw` (pending-flush + re-pin + diff + cursor, one synchronized update; the region is repainted **in place**, never blanked first, and only the rows the previous region left below it are cleared — `docs/architecture/slow-stream.md`), `reflow` (tail rebuild + live-region paint, one frame), the alternate-screen overlay (`enter_overlay`/`exit_overlay`/`draw_overlay`), init/restore (restore flushes leftovers), and the OSC 8 link emitter (`draw_cells` — the choke point every cell write goes through: strips the link-id carrier, brackets marked runs so a wrapped URL opens whole — `docs/rendering/links.md`). | No (I/O boundary) |
 | `main.rs`   | The 77-line shell: the detached-exec hook (first statement — `docs/tools/tty-detach.md`), the `--continue`/`--resume` resolution, `InlineViewport::init`, `tui::event_loop::run`, `restore` + the exit hint. | No (I/O boundary) |
-| `tui/`      | The terminal shell, 20 area modules over one **`Session`** struct (`docs/architecture/module-layout.md`): the single-threaded **async (tokio) `select!`** loop over nine sources (`event_loop`), the `Action` dispatch (`actions`), turn lifecycle (`turn`), the reply and subagent folds (`stream`, `agent`), background shells (`background`), the permission gate's session rules (`permission`), drawing and repaints (`view`, `commit`), the backend selection (`models`, `config`), assembly and teardown (`bootstrap`, `startup`), the on-disk mirrors (`recorder`, `resume`, `history_store`), the `!` runner (`shell`), the off-thread workers (`workers`), and the raw impurities — clocks, dates, ids (`host`). | No (I/O boundary) |
+| `tui/`      | The terminal shell, area modules over one **`Session`** per live chat (`chats`) (`docs/architecture/module-layout.md`): the single-threaded **async (tokio) `select!`** loop over the shared terminal and each chat’s sources (`event_loop`), the `Action` dispatch (`actions`), turn lifecycle (`turn`), the reply and subagent folds (`stream`, `agent`), background shells (`background`), the permission gate's session rules (`permission`), drawing and repaints (`view`, `commit`), the backend selection (`models`, `config`), assembly and teardown (`bootstrap`, `startup`), the on-disk mirrors (`recorder`, `resume`, `history_store`), the `!` runner (`shell`), the off-thread workers (`workers`), and the raw impurities — clocks, dates, ids (`host`). | No (I/O boundary) |
 
 The real backend also retains one bounded request prefix (`llm::wire_history`)
 to preserve provider tool IDs and parallel-call grouping across human turns.
@@ -1388,8 +1394,8 @@ of each.
    streamed — or *finished* — under the overlay keeps every row in the
    terminal (`smoke.sh` Phases 81 and 82; the retired regenerate-from-history
    return could re-emit at most one screenful, which silently dropped the rest
-   — the scrollback-hole bug). The one view that truly *defers* commits is an
-   open **agent session view** covering the inline screen (the one gate,
+   — the scrollback-hole bug). A **background chat**, a flowed page and an
+   open **agent session view** truly *defer* commits (the one gate,
    `tui::commit::Session::commits_allowed` — its screen shows a different
    conversation, and its returns purge-rebuild from history; an open
    permission prompt is deliberately *not* on the list — a commit beneath it

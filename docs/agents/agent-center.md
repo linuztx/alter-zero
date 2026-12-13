@@ -35,11 +35,15 @@ server or infer another process's activity from a file timestamp.
   It leaves out both the active path and the live conversation ID in case a
   first recording appears during the scan. An answer for a closed picker, a
   previous opening or the other picker cannot change the screen.
+  Enter on a saved row takes the lock and parses the rollout on a worker
+  too. Esc cancels the switch. Only the same round still waiting for it can
+  adopt the result. A discarded result drops its lock, and a draft that
+  arrived meanwhile stays in its original chat.
 
 ## Interaction and safety
 
 The `App` owns the selection, filter, grouping and query. Select by identity
-(main, agent id, rollout path), never an index that can come to name a
+(Main, agent id, live chat id, rollout path), never an index that can come to name a
 different task while the user reads. The first selection is the conversation
 already on screen. ↑/↓ move, Home/End and Page Up/Down travel, Tab/Shift+Tab
 filter, Ctrl+G toggles Directory / Status, `/` searches and `?` shows the
@@ -51,13 +55,46 @@ answer; opening a row never answers it. A clipboard read can finish after
 the center opens: if that puts a draft in the composer, return to review it
 before switching transcripts.
 
-Enter returns to the lead, opens a subagent or uses the ordinary `/resume`
-path (including the checkpoint and session-lock rules). Never replace a
-conversation out from under running or queued work. `x` stops a running
-subagent via the roster's cancellation path; it cannot clear a finished row.
+Enter returns to the lead, opens a subagent or switches conversations. `n`
+starts a new conversation here. Like Codex's root views, switching changes
+which chat owns the screen, not which chat is allowed to make progress.
+Each busy chat keeps its whole interactive `Session`: the backend, gates,
+queues, workers, partial output, recorder and writer lock stay together.
+The same loop drains them all. Only the focused chat has the real viewport,
+stdin reader and pane reporter. Returning rebuilds the screen from that
+chat, including any partial answer. A background row summarizes the whole
+chat (including subagents), not a second copy of its history. It stays live
+through completion until visited. Leaving an idle, recorded conversation
+can release it to the saved list instead. Quitting stops all chats.
+
+A switch through the center **never restores a checkpoint**. All the chats
+work in the current checkout. Keep `/resume` as the explicit, between-turn
+restore route, but don't restore files or move the process to a different
+worktree under another chat's work. Never open a live writer twice or
+archive its file. `x` stops a running subagent via the roster's cancellation path; it cannot clear a finished row.
 `a` then `y` puts a saved session away via `/resume`'s locked archive move.
 Any other key cancels the confirmation. The archive is recoverable in
 `/resume`. No bulk or remote actions.
+
+## Runtime ownership
+
+`src/tui/chats.rs` hands the real viewport, reader, input recall, clipboard
+lease, update and telemetry checks and herdr reporter to the new owner.
+The original session keeps its own `App`, stream, scratchpad, permission
+and ask gates, and live subagents. A parked viewport is a sink, not `-p`:
+a command still waits for approval and only the focused chat can answer it.
+The shared secret registry keeps redaction current across chats.
+
+`src/tui/event_loop.rs` prioritizes keys and the visible draw tick. Among
+other events it chooses fairly between the foreground and the remaining
+chats, rotating the starting peer after each background wake. The original
+receivers wake the loop directly. A hidden frame tick services the roster
+and question deadlines without re-arming an animation. Normal turn-end
+and loop-bottom work still runs for the owner, including draining its queue
+and writing its own recording. The focused `App` gets only a row per peer;
+a status or title change can repaint an open center, not the transcript.
+Live ids and paths are removed from both disk lists. An idle chat with no
+recording and a non-empty history cannot be reloaded, so it stays resident.
 
 Like `/resume`, this is an alternate-screen picker. Share its chip, selection
 and keyed-hint dress; shrink from side-by-side details to a single list with

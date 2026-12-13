@@ -35,18 +35,38 @@ pub(crate) const SHORTCUTS: &[(&str, &str)] = &[
     ("ctrl+g", "Group by directory or status"),
     ("/", "Search tasks, projects and IDs"),
     ("enter / →", "Open the task or resume a saved chat"),
+    ("n", "Start a new chat"),
     ("x", "Stop a running subagent"),
     ("a then y", "Archive a saved chat"),
     ("esc", "Clear search or close"),
     ("ctrl+c", "Close the command center"),
 ];
 
+/// Where the command center should put the terminal next. A saved chat is
+/// opened by path; a resident chat is never read back or locked again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatTarget {
+    New,
+    Saved(PathBuf),
+    Live(String),
+}
+
 /// An index would change meaning as the roster settles or its rows expire.
 #[derive(Debug)]
 enum Target {
     Main,
     Agent(String),
+    Live(String),
     Saved(PathBuf),
+}
+
+/// As much of another running conversation as a picker needs. Its status
+/// covers the whole roster, unlike Main in the focused conversation.
+#[derive(Debug)]
+pub(super) struct LiveChat {
+    row: SessionSummary,
+    status: Filter,
+    busy: bool,
 }
 
 #[derive(Debug, Default)]
@@ -61,12 +81,16 @@ pub(crate) struct AgentCenter {
     page: usize,
     pub notice: Option<ResumeNotice>,
     pub confirming: bool,
+    /// A worker is taking the lock and reading a saved chat. Only cancel
+    /// can act until it returns; key repeats must not start another read.
+    pub opening: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Source<'a> {
     Main,
     Agent(&'a AgentRun),
+    Live(&'a SessionSummary),
     Saved(&'a SessionSummary),
 }
 
@@ -81,6 +105,7 @@ impl Task<'_> {
         match self.source {
             Source::Main => Target::Main,
             Source::Agent(a) => Target::Agent(a.id.clone()),
+            Source::Live(s) => Target::Live(s.id.clone()),
             Source::Saved(s) => Target::Saved(s.path.clone()),
         }
     }
@@ -89,6 +114,7 @@ impl Task<'_> {
         match (self.source, target) {
             (Source::Main, Target::Main) => true,
             (Source::Agent(a), Target::Agent(id)) => a.id == *id,
+            (Source::Live(s), Target::Live(id)) => s.id == *id,
             (Source::Saved(s), Target::Saved(path)) => s.path == *path,
             _ => false,
         }
@@ -97,7 +123,7 @@ impl Task<'_> {
     fn contains(&self, app: &App, query: &str) -> bool {
         let has = |text: &str| text.to_lowercase().contains(query);
         match self.source {
-            Source::Saved(s) => resume::matches_query(s, query, 0),
+            Source::Live(s) | Source::Saved(s) => resume::matches_query(s, query, 0),
             _ if has(self.directory) || app.git_branch().is_some_and(has) => true,
             Source::Agent(a) => {
                 has(&a.id) || has(&a.description) || has(&a.agent_type) || has(preview(&a.prompt))
@@ -146,6 +172,11 @@ impl AgentCenter {
                 status: app.center_status(agent),
                 directory: here,
             });
+        let chats = app.live_chats.iter().map(|chat| Task {
+            source: Source::Live(&chat.row),
+            status: chat.status,
+            directory: &chat.row.cwd,
+        });
         let saved = self.sessions.iter().flatten().map(|s| Task {
             source: Source::Saved(s),
             status: Filter::Inactive,
@@ -153,6 +184,7 @@ impl AgentCenter {
         });
         let mut counts = [0; FILTERS.len()];
         let mut rows: Vec<_> = live
+            .chain(chats)
             .chain(saved)
             .filter(|row| query.is_empty() || row.contains(app, &query))
             .filter(|row| {
@@ -188,6 +220,13 @@ impl AgentCenter {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             return Action::CloseAgentCenter;
+        }
+        if self.opening {
+            return if key.code == KeyCode::Esc {
+                Action::CloseAgentCenter
+            } else {
+                Action::None
+            };
         }
         if self.confirming {
             self.confirming = false;
@@ -255,6 +294,11 @@ impl AgentCenter {
             return Action::None;
         }
         match key.code {
+            KeyCode::Char('n') if key.modifiers.is_empty() => {
+                if !self.draft_arrived(app) {
+                    return Action::SwitchChat(ChatTarget::New);
+                }
+            }
             KeyCode::Char('/') if !ctrl => self.search = Some(TextArea::new()),
             KeyCode::Char('?') if !ctrl => self.help = Some(0),
             _ => return self.navigate(app, key),
@@ -262,11 +306,20 @@ impl AgentCenter {
         Action::None
     }
 
+    // A clipboard worker may have finished under the overlay. Don't
+    // silently carry its draft to another chat or discard it on exit.
+    fn draft_arrived(&mut self, app: &App) -> bool {
+        if app.input.is_empty() || app.modal_open() {
+            return false;
+        }
+        self.notice = Some(ResumeNotice {
+            text: "A draft arrived — close the center to review it".into(),
+            failed: true,
+        });
+        true
+    }
+
     fn navigate(&mut self, app: &App, key: KeyEvent) -> Action {
-        let Tasks { rows, selected, .. } = self.tasks(app);
-        let Some(last) = rows.len().checked_sub(1) else {
-            return Action::None;
-        };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let plain = key.modifiers.is_empty() && self.search.is_none();
         let code = match key.code {
@@ -278,6 +331,13 @@ impl AgentCenter {
             KeyCode::Char('G') if !ctrl && self.search.is_none() => KeyCode::End,
             KeyCode::Right if plain => KeyCode::Enter,
             code => code,
+        };
+        if code == KeyCode::Enter && self.draft_arrived(app) {
+            return Action::None;
+        }
+        let Tasks { rows, selected, .. } = self.tasks(app);
+        let Some(last) = rows.len().checked_sub(1) else {
+            return Action::None;
         };
         let index = match code {
             KeyCode::Up => selected.map_or(last, |i| wrap_step(i, rows.len(), -1)),
@@ -291,23 +351,11 @@ impl AgentCenter {
                     return Action::None;
                 };
                 match (code, rows[i].source) {
-                    // A clipboard worker may have finished under the overlay.
-                    // Do not silently carry its draft to a different chat.
-                    (KeyCode::Enter, _) if !app.input.is_empty() && !app.modal_open() => {
-                        self.notice = Some(ResumeNotice {
-                            text: "A draft arrived — close the center to review it".into(),
-                            failed: true,
-                        });
+                    (KeyCode::Enter, Source::Live(s)) => {
+                        return Action::SwitchChat(ChatTarget::Live(s.id.clone()));
                     }
-                    (KeyCode::Enter, Source::Saved(s)) if app.center_can_switch() => {
-                        return Action::ResumeSession(s.path.clone());
-                    }
-                    (KeyCode::Enter, Source::Saved(_)) => {
-                        self.notice = Some(ResumeNotice {
-                            text: "Wait for active and queued work to finish before resuming"
-                                .into(),
-                            failed: true,
-                        });
+                    (KeyCode::Enter, Source::Saved(s)) => {
+                        return Action::SwitchChat(ChatTarget::Saved(s.path.clone()));
                     }
                     (KeyCode::Enter, Source::Main) if app.agent_view.is_some() => {
                         return Action::LeaveAgentView;
@@ -367,7 +415,7 @@ impl App {
 
     /// Recheck at Enter: a completion may have started a follow-up since
     /// the last paint. Switching a transcript is not permission to stop it.
-    fn center_can_switch(&self) -> bool {
+    pub fn chat_is_idle(&self) -> bool {
         !self.turn_active()
             && self.background.is_empty()
             && !self.agents.iter().any(agent_busy)
@@ -377,6 +425,81 @@ impl App {
             && self.pending_bg.is_empty()
             && !self.has_pending_agent_notices()
             && self.background_compaction().is_none()
+    }
+
+    /// Publish only the fields a different chat can see. On a streaming
+    /// event the common case compares the existing status and borrows the
+    /// title: no allocation, inventory scan or request for a new frame.
+    pub fn sync_live_chat(&mut self, other: &Self, id: &str, path: Option<&Path>) -> bool {
+        let busy = !other.chat_is_idle();
+        let status = if other.modal_open()
+            || other.has_pending_asks()
+            || !other.pending_permissions().is_empty()
+            || other.agents.iter().any(|a| a.status == AgentStatus::Failed)
+        {
+            Filter::NeedsYou
+        } else if busy {
+            Filter::Working
+        } else {
+            Filter::Ready
+        };
+        let title = other.thread_title();
+        if let Some(chat) = self.live_chats.iter_mut().find(|chat| chat.row.id == id) {
+            chat.busy = busy;
+            // A new file can materialize after the first projection, even
+            // when the status and title have not changed.
+            if let Some(path) = path
+                && chat.row.path != path
+            {
+                chat.row.path = path.to_path_buf();
+            }
+            if chat.status == status && chat.row.title.as_deref() == title {
+                return false;
+            }
+            chat.status = status;
+            chat.row.title = title.map(str::to_owned);
+        } else {
+            self.live_chats.push(LiveChat {
+                row: SessionSummary {
+                    id: id.to_owned(),
+                    path: path.unwrap_or_else(|| Path::new("")).to_path_buf(),
+                    cwd: other
+                        .path_display()
+                        .cwd()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    preview: other.center_prompt().unwrap_or(id).to_owned(),
+                    title: title.map(str::to_owned),
+                    branch: other.git_branch().map(str::to_owned),
+                    ..SessionSummary::default()
+                },
+                status,
+                busy,
+            });
+        }
+        true
+    }
+
+    /// Focus changed: the next owner receives the new set of peers.
+    pub fn clear_live_chats(&mut self) {
+        self.live_chats.clear();
+    }
+
+    /// A checkout restore or directory change must not pull the ground out
+    /// from under a turn, an unanswered prompt or queued work in another chat.
+    #[must_use]
+    pub fn other_chat_busy(&self) -> bool {
+        self.live_chats.iter().any(|chat| chat.busy)
+    }
+
+    /// Both pickers must omit other live writers, including one whose first
+    /// file appeared while the directory scan was running.
+    pub(super) fn omit_live_chats(&self, sessions: &mut Vec<SessionSummary>) {
+        sessions.retain(|s| {
+            !self.live_chats.iter().any(|c| {
+                c.row.id == s.id || (!c.row.path.as_os_str().is_empty() && c.row.path == s.path)
+            })
+        });
     }
 
     /// Plain Left and its footer invitation agree: a draft, even a space,
@@ -406,7 +529,8 @@ impl App {
 
     /// Install the open round's directory listing without losing a search
     /// or moving off an agent the user picked during the scan.
-    pub fn set_center_sessions(&mut self, sessions: Vec<SessionSummary>) {
+    pub fn set_center_sessions(&mut self, mut sessions: Vec<SessionSummary>) {
+        self.omit_live_chats(&mut sessions);
         if let Some(mut center) = self.agent_center.take() {
             center.sessions = Some(sessions);
             if center.selected.is_none() {
@@ -427,7 +551,9 @@ impl App {
     /// A bracketed paste never runs a task shortcut or edits the underlying draft.
     pub fn paste_into_center_search(&mut self, text: &str) {
         if let Some(mut center) = self.agent_center.take() {
-            if let Some(search) = &mut center.search {
+            if !center.opening
+                && let Some(search) = &mut center.search
+            {
                 let flat = preview(text)
                     .split_whitespace()
                     .collect::<Vec<_>>()
@@ -460,13 +586,33 @@ impl App {
         self.agent_center = Some(center);
     }
 
+    /// Only the still-open center can receive its saved chat. An image paste
+    /// may have landed after Enter; leave its owner and draft intact.
+    pub fn finish_center_open(&mut self) -> bool {
+        let Some(mut center) = self.agent_center.take() else {
+            return false;
+        };
+        if !center.opening || center.draft_arrived(self) {
+            center.opening = false;
+            self.agent_center = Some(center);
+            return false;
+        }
+        self.view = View::Conversation;
+        true
+    }
+
     pub(super) fn on_key_agent_center(&mut self, key: KeyEvent) -> Action {
         let mut center = self.agent_center.take().expect("the center owns the keys");
         let action = center.handle(self, key);
         match &action {
             Action::ViewAgent(id) => self.open_agent_view(id),
             Action::LeaveAgentView => self.close_agent_view(),
-            Action::CloseAgentCenter | Action::ResumeSession(_) => {}
+            Action::SwitchChat(ChatTarget::Saved(_)) => {
+                center.opening = true;
+                self.agent_center = Some(center);
+                return action;
+            }
+            Action::CloseAgentCenter | Action::SwitchChat(_) => {}
             _ => {
                 self.agent_center = Some(center);
                 return action;
