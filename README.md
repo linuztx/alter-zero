@@ -444,6 +444,17 @@ Prefer GitHub? Sponsor the developer at [github.com/sponsors/linuztx](https://gi
 
 Thank you.
 
+Alter Zero receives code reviews from [CodeRabbit](https://www.coderabbit.ai) through its open-source program.
+
+<p>
+  <a href="https://www.coderabbit.ai">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://www.coderabbit.ai/content/assets/logo-for-dark-backgrounds-media.png">
+      <img src="https://www.coderabbit.ai/content/assets/logo-for-light-backgrounds-media.png" alt="CodeRabbit" height="28">
+    </picture>
+  </a>
+</p>
+
 ## License
 
 Alter Zero is released under the [Apache License 2.0](LICENSE). Copyright 2026 [linuztx](https://github.com/linuztx).
