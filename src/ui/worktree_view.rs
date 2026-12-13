@@ -13,8 +13,8 @@
 //! `docs/architecture/view-flow.md`).
 
 use super::model_view::{
-    compact_page, first_page_that_fits, list_window, model_compact_list, model_placeholder_row,
-    model_rule, model_wrapped_rows, picker_header,
+    compact_page, first_page_that_fits, framed, list_window, model_compact_list,
+    model_placeholder_row, model_rule, model_wrapped_rows, picker_header,
 };
 use super::theme::*;
 use super::wrap::clamp_spans;
@@ -26,28 +26,9 @@ use crate::app::{
 };
 use crate::worktree::short_commit;
 
-/// A screen's blocks, joined by [`framed`].
-type Blocks = Vec<Vec<Line<'static>>>;
-
 /// The rows a windowed list of checkouts spends on everything but its rows:
 /// the two rules, the title, the two overflow slots and the hint.
 const WINDOW_CHROME: usize = 6;
-
-/// Join `blocks` between the family's rules with exactly one blank row
-/// between two of them, so none ever stacks and none hugs a rule
-/// (`docs/architecture/view-flow.md` *The frame hugs its content*). An empty
-/// block takes no row.
-fn framed(blocks: Blocks, width: u16) -> Vec<Line<'static>> {
-    let mut lines = vec![model_rule(width)];
-    for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {
-        if i > 0 {
-            lines.push(Line::default());
-        }
-        lines.extend(block);
-    }
-    lines.push(model_rule(width));
-    lines
-}
 
 /// `text` wrapped in the family's dim — no rows at all for no text, so an
 /// empty block leaves no gap in the frame.

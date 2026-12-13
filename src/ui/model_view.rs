@@ -37,6 +37,22 @@ pub(super) fn picker_header(title: &str, subtitle: &str, width: u16) -> Vec<Line
     lines
 }
 
+/// Join `blocks` between the family's rules with exactly one blank row
+/// between two of them, so none ever stacks and none hugs a rule
+/// (`docs/architecture/view-flow.md` *The frame hugs its content*). An empty
+/// block takes no row. The menu pages' frame (`/worktree`'s).
+pub(super) fn framed(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
+    let mut lines = vec![model_rule(width)];
+    for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {
+        if i > 0 {
+            lines.push(Line::default());
+        }
+        lines.extend(block);
+    }
+    lines.push(model_rule(width));
+    lines
+}
+
 /// A search-line picker's page: the top rule, the `header` and the gap
 /// under it (when there is one), the `search` line, the `body` — everything
 /// after the search line, its tail included — and the bottom rule. No blank
