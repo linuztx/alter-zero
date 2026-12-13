@@ -61,14 +61,16 @@ once the conversation has started a subagent; the list under the footer says
 subagent, the finished ones that have left the list under the footer too,
 each with its status — **Working**, **Ready**, **Done**, **Failed** or
 **Stopped** — and how long it ran. Under the list is what the highlighted one
-is doing, or how it ended.
+is doing, or how it ended. Below them come your other conversations, which
+you can switch to even while one is working
+([Sessions](saving-and-resuming.md#switch-while-a-conversation-works)).
 
 | Key | What it does |
 | --- | --- |
 | **↑** / **↓** | Choose |
 | **Enter** | Switch to it: open that agent's view, or, on `main`, go back to the main conversation |
 | **x** | Stop a running agent, or clear a finished one |
-| **Tab** / **Shift+Tab** | Show all of them, or only the working, ready or inactive ones |
+| **Tab** / **Shift+Tab** | Show all of them, or only the ones that need you, are working, are ready or are inactive |
 | **Esc** | Close |
 
 **←** works inside an agent's view too, and in the list under the footer it

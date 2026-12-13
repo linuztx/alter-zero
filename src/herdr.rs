@@ -250,7 +250,7 @@ pub fn agent_busy(run: &AgentRun) -> bool {
 /// A permission prompt in a line: its title over what it names — the file
 /// as the screen shows it (`paths`), the command, the server's tool, the
 /// program a session runs.
-fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> String {
+pub(crate) fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> String {
     let subject = match request.kind {
         PermissionKind::Write | PermissionKind::Edit => paths.display(&request.target),
         PermissionKind::Bash | PermissionKind::PowerShell => request.target.clone(),
@@ -264,7 +264,7 @@ fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> Strin
 }
 
 /// A question modal in a line: the first question, and how many follow it.
-fn question_message(questions: &[AskQuestion]) -> String {
+pub(crate) fn question_message(questions: &[AskQuestion]) -> String {
     let first = questions.first().map_or("", |q| q.question.as_str());
     match questions.len() {
         0 | 1 => format!("Question: {first}"),

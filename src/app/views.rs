@@ -357,7 +357,10 @@ impl App {
     /// shell's ticking runtime, the agent roster's counters and linger sweep,
     /// the `/model` picker's `updated 2h ago` (`docs/llm/model-cache.md`) —
     /// and the `/spinner` picker's live page, whose every row and preview
-    /// turn at the status cadence with no turn running (`docs/screen/spinner.md`).
+    /// turn at the status cadence with no turn running (`docs/screen/spinner.md`),
+    /// and an open agent command center's rows for the other live
+    /// conversations, whose turns count on with none running here
+    /// (`docs/sessions/live-conversations.md`).
     /// Under an alternate-screen overlay none of that is on screen, and the
     /// overlay's own content changes only when an event lands — every event
     /// source schedules its own frame, so nothing goes stale. Re-arming there
@@ -373,7 +376,8 @@ impl App {
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()
-                || !self.agents().is_empty())
+                || !self.agents().is_empty()
+                || (self.agent_center.is_some() && !self.other_conversations.is_empty()))
     }
 
     /// Settle the tool-view scroll for a draw given the largest offset the current

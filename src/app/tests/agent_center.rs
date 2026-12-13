@@ -43,21 +43,29 @@ fn finish(app: &mut App, id: &str, answer: &str) {
     app.apply_agent_event(id, &StreamEvent::StreamDone);
 }
 
-/// The ids the open center lists, `main` for the main row.
-fn listed(app: &App) -> Vec<String> {
-    let tab = app.agent_center.as_ref().expect("the center is open").tab;
-    app.agent_center_rows(tab)
-        .iter()
-        .map(|row| row.agent_id().unwrap_or("main").to_string())
-        .collect()
+/// A row as the assertions name it: `main`, an agent's id, `conversation
+/// {id}` for another live conversation, `saved {title}` for a saved one.
+fn row_name(row: &AgentCenterRow<'_>) -> String {
+    match row.session {
+        CenterSession::Main => "main".to_string(),
+        CenterSession::Agent(run) => run.id.clone(),
+        CenterSession::Conversation(live) => format!("conversation {}", live.id),
+        CenterSession::Saved(saved) => format!("saved {}", saved.title),
+    }
 }
 
-/// The id of the row the open center highlights, `main` for the main row.
+/// The rows the open center lists, by [`row_name`].
+fn listed(app: &App) -> Vec<String> {
+    let tab = app.agent_center.as_ref().expect("the center is open").tab;
+    app.agent_center_rows(tab).iter().map(row_name).collect()
+}
+
+/// The row the open center highlights, by [`row_name`].
 fn highlighted(app: &App) -> String {
     let tab = app.agent_center.as_ref().expect("the center is open").tab;
     let rows = app.agent_center_rows(tab);
     let index = app.agent_center_selected().expect("a row is highlighted");
-    rows[index].agent_id().unwrap_or("main").to_string()
+    row_name(&rows[index])
 }
 
 fn open(app: &mut App) {
@@ -221,13 +229,7 @@ fn a_rows_status_says_how_it_is_and_its_tab_where_it_is() {
     let rows = app.agent_center_rows(AgentCenterTab::All);
     let shape: Vec<(String, AgentCenterStatus, AgentCenterTab)> = rows
         .iter()
-        .map(|row| {
-            (
-                row.agent_id().unwrap_or("main").to_string(),
-                row.status,
-                row.tab,
-            )
-        })
+        .map(|row| (row_name(row), row.status, row.tab))
         .collect();
     assert_eq!(
         shape,
@@ -302,13 +304,26 @@ fn the_status_words_read_as_the_page_shows_them() {
         AgentCenterStatus::Done,
         AgentCenterStatus::Failed,
         AgentCenterStatus::Stopped,
+        AgentCenterStatus::NeedsInput,
+        AgentCenterStatus::Inactive,
     ]
     .iter()
     .map(|status| status.label())
     .collect();
-    assert_eq!(words, ["Working", "Ready", "Done", "Failed", "Stopped"]);
+    assert_eq!(
+        words,
+        [
+            "Working",
+            "Ready",
+            "Done",
+            "Failed",
+            "Stopped",
+            "Needs input",
+            "Inactive"
+        ]
+    );
     let tabs: Vec<&str> = AgentCenterTab::ALL.iter().map(|tab| tab.label()).collect();
-    assert_eq!(tabs, ["All", "Working", "Ready", "Inactive"]);
+    assert_eq!(tabs, ["All", "Needs you", "Working", "Ready", "Inactive"]);
 }
 
 #[test]
@@ -316,6 +331,8 @@ fn tab_and_shift_tab_walk_the_filters_and_wrap() {
     let mut app = two_agents();
     open(&mut app);
     let tab = |app: &App| app.agent_center.as_ref().unwrap().tab;
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(tab(&app), AgentCenterTab::NeedsYou);
     app.on_key(key(KeyCode::Tab));
     assert_eq!(tab(&app), AgentCenterTab::Working);
     app.on_key(key(KeyCode::Tab));
@@ -332,6 +349,11 @@ fn a_tab_lists_only_its_rows() {
     let mut app = two_agents();
     finish(&mut app, "a1", "sunny");
     open(&mut app);
+    app.on_key(key(KeyCode::Tab));
+    assert!(
+        listed(&app).is_empty(),
+        "Needs you: no other conversation waits"
+    );
     app.on_key(key(KeyCode::Tab));
     assert_eq!(listed(&app), ["a2"], "Working: main is idle");
     app.on_key(key(KeyCode::Tab));
@@ -402,6 +424,8 @@ fn a_tab_without_the_highlighted_row_starts_on_its_first_row() {
     open(&mut app);
     app.on_key(key(KeyCode::Down));
     assert_eq!(highlighted(&app), "a1");
+    app.on_key(key(KeyCode::Tab));
+    assert!(listed(&app).is_empty(), "Needs you lists nothing here");
     app.on_key(key(KeyCode::Tab));
     assert_eq!(listed(&app), ["a2"]);
     assert_eq!(highlighted(&app), "a2");
@@ -572,4 +596,266 @@ fn the_page_blanks_the_ctrl_b_hint_it_would_swallow() {
     assert_eq!(app.background_hint_elapsed(), None);
     app.close_agent_center();
     assert!(app.background_hint_elapsed().is_some());
+}
+
+// ===== the other conversations (docs/sessions/live-conversations.md) =====
+
+fn live(id: u64, title: &str, state: LiveState) -> LiveConversation {
+    LiveConversation {
+        id,
+        title: title.to_string(),
+        state,
+        elapsed: None,
+        detail: String::new(),
+    }
+}
+
+/// `conversation` with its turn running, a minute in.
+fn running(conversation: LiveConversation) -> LiveConversation {
+    LiveConversation {
+        elapsed: Some(std::time::Duration::from_secs(60)),
+        ..conversation
+    }
+}
+
+fn saved(title: &str) -> SavedConversation {
+    SavedConversation {
+        path: PathBuf::from(format!("/rollouts/{title}.jsonl")),
+        title: title.to_string(),
+        age_secs: 3_600,
+    }
+}
+
+/// [`two_agents`] beside three other live conversations — one working, one
+/// waiting for the user, one ready — and two saved ones, as the boundary
+/// would hand them over.
+fn among_others() -> App {
+    let mut app = two_agents();
+    app.set_other_conversations(vec![
+        running(live(1, "refactor the tests", LiveState::Working)),
+        // Its turn waits on the prompt it raised.
+        running(live(2, "port the toast table", LiveState::NeedsInput)),
+        live(3, "add the changelog entry", LiveState::Ready),
+    ]);
+    let round = app.next_saved_round();
+    app.set_saved_conversations(round, vec![saved("newer"), saved("older")]);
+    app
+}
+
+#[test]
+fn other_conversations_follow_the_agents_waiting_first_then_the_saved() {
+    let mut app = among_others();
+    open(&mut app);
+    // `open` asked for a new listing; the boundary answers it.
+    let round = app.saved_round;
+    app.set_saved_conversations(round, vec![saved("newer"), saved("older")]);
+    assert_eq!(
+        listed(&app),
+        [
+            "main",
+            "a1",
+            "a2",
+            "conversation 2",
+            "conversation 1",
+            "conversation 3",
+            "saved newer",
+            "saved older",
+        ]
+    );
+}
+
+#[test]
+fn a_conversations_status_and_tab_follow_what_it_is_doing() {
+    let app = among_others();
+    let shape: Vec<(String, AgentCenterStatus, AgentCenterTab)> = app
+        .agent_center_rows(AgentCenterTab::All)
+        .iter()
+        .skip(3)
+        .map(|row| (row_name(row), row.status, row.tab))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (
+                "conversation 2".to_string(),
+                AgentCenterStatus::NeedsInput,
+                AgentCenterTab::NeedsYou
+            ),
+            (
+                "conversation 1".to_string(),
+                AgentCenterStatus::Working,
+                AgentCenterTab::Working
+            ),
+            (
+                "conversation 3".to_string(),
+                AgentCenterStatus::Ready,
+                AgentCenterTab::Ready
+            ),
+            (
+                "saved newer".to_string(),
+                AgentCenterStatus::Inactive,
+                AgentCenterTab::Inactive
+            ),
+            (
+                "saved older".to_string(),
+                AgentCenterStatus::Inactive,
+                AgentCenterTab::Inactive
+            ),
+        ]
+    );
+    assert_eq!(AgentCenterStatus::NeedsInput.label(), "Needs input");
+    assert_eq!(AgentCenterStatus::Inactive.label(), "Inactive");
+}
+
+#[test]
+fn the_needs_you_tab_lists_the_conversations_waiting_for_you() {
+    let mut app = among_others();
+    open(&mut app);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(
+        app.agent_center.as_ref().map(|center| center.tab),
+        Some(AgentCenterTab::NeedsYou)
+    );
+    assert_eq!(listed(&app), ["conversation 2"]);
+}
+
+#[test]
+fn another_live_conversation_alone_opens_the_center() {
+    let mut app = App::new();
+    exchange(&mut app, "hi", "hello");
+    assert!(!app.agent_center_openable(), "nothing to list yet");
+    app.set_other_conversations(vec![live(1, "elsewhere", LiveState::Working)]);
+    assert!(app.agent_center_openable());
+    open(&mut app);
+    assert_eq!(listed(&app)[..2], ["main", "conversation 1"]);
+    let mut slash = App::new();
+    slash.set_other_conversations(vec![live(1, "elsewhere", LiveState::Ready)]);
+    type_str(&mut slash, "/agents");
+    assert_eq!(slash.on_key(key(KeyCode::Enter)), Action::OpenAgentCenter);
+}
+
+#[test]
+fn saved_conversations_alone_do_not_open_it() {
+    let mut app = App::new();
+    exchange(&mut app, "hi", "hello");
+    let round = app.next_saved_round();
+    app.set_saved_conversations(round, vec![saved("earlier")]);
+    assert!(
+        !app.agent_center_openable(),
+        "/resume is the way to a saved conversation when nothing is live"
+    );
+}
+
+#[test]
+fn opening_the_center_asks_for_a_fresh_listing_of_the_saved_ones() {
+    let mut app = among_others();
+    let before = app.saved_round;
+    open(&mut app);
+    assert_ne!(app.saved_round, before, "the open asks again");
+    app.set_saved_conversations(before, vec![saved("stale")]);
+    assert!(
+        !listed(&app).contains(&"saved stale".to_string()),
+        "a listing asked for before the open is dropped"
+    );
+}
+
+#[test]
+fn enter_on_another_conversation_switches_to_it() {
+    let mut app = among_others();
+    open(&mut app);
+    // The last rows are the two saved ones, the open's listing not yet in.
+    app.on_key(key(KeyCode::End));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(highlighted(&app), "conversation 3");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SwitchConversation(3)
+    );
+    assert!(app.agent_center.is_none(), "the page closes");
+}
+
+#[test]
+fn enter_on_a_saved_conversation_opens_it() {
+    let mut app = among_others();
+    open(&mut app);
+    let round = app.saved_round;
+    app.set_saved_conversations(round, vec![saved("newer"), saved("older")]);
+    app.on_key(key(KeyCode::End));
+    assert_eq!(highlighted(&app), "saved older");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::OpenConversation(PathBuf::from("/rollouts/older.jsonl"))
+    );
+    assert!(app.agent_center.is_none());
+}
+
+#[test]
+fn x_stops_a_conversation_whose_turn_runs_and_closes_a_ready_one() {
+    let mut app = among_others();
+    open(&mut app);
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert_eq!(highlighted(&app), "conversation 2");
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopConversation(2),
+        "a turn waiting on its prompt is still running"
+    );
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopConversation(1)
+    );
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(highlighted(&app), "conversation 3");
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::CloseConversation(3)
+    );
+    assert!(app.agent_center.is_some(), "the page stays open");
+}
+
+#[test]
+fn x_closes_a_conversation_that_works_with_no_turn_running() {
+    // Its agents or shells run, and no turn would answer an interrupt.
+    let mut app = two_agents();
+    app.set_other_conversations(vec![live(1, "watch the logs", LiveState::Working)]);
+    open(&mut app);
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert_eq!(highlighted(&app), "conversation 1");
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::CloseConversation(1)
+    );
+}
+
+#[test]
+fn x_on_a_saved_conversation_does_nothing() {
+    let mut app = among_others();
+    open(&mut app);
+    let round = app.saved_round;
+    app.set_saved_conversations(round, vec![saved("newer")]);
+    app.on_key(key(KeyCode::End));
+    assert_eq!(highlighted(&app), "saved newer");
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+}
+
+#[test]
+fn the_highlight_follows_a_conversation_whose_state_moves_it() {
+    let mut app = among_others();
+    open(&mut app);
+    for _ in 0..4 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert_eq!(highlighted(&app), "conversation 1");
+    app.set_other_conversations(vec![
+        live(1, "refactor the tests", LiveState::NeedsInput),
+        live(2, "port the toast table", LiveState::NeedsInput),
+        live(3, "add the changelog entry", LiveState::Ready),
+    ]);
+    assert_eq!(highlighted(&app), "conversation 1", "kept by id");
 }

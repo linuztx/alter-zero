@@ -461,6 +461,22 @@ pub enum Action {
     /// or Enter on the session already in view): [`App::agent_center`] is
     /// already cleared; the loop repaints the collapsed region.
     CloseAgentCenter,
+    /// Enter on another live conversation's row: the page is closed, and
+    /// the loop parks the conversation on screen — or closes it, idle —
+    /// and shows the one named by its id
+    /// (`docs/sessions/live-conversations.md`).
+    SwitchConversation(u64),
+    /// Enter on a saved conversation's row: the page is closed, and the loop
+    /// opens that rollout beside the conversation on screen, which it parks
+    /// or closes as a switch does.
+    OpenConversation(PathBuf),
+    /// `x` on another live conversation that is still working: the loop
+    /// stops its turn, as Esc would on screen; the page stays open.
+    StopConversation(u64),
+    /// `x` on another live conversation with nothing running: the loop
+    /// closes it as leaving an idle conversation does — its rollout kept,
+    /// one Enter away under the saved ones; the page stays open.
+    CloseConversation(u64),
     /// `/worktree` opened its page on `Reading the repository…`: the loop
     /// reads the repository's checkouts on a worker and answers through
     /// [`App::worktree_read`] under `round`. See `docs/sessions/worktree.md`.

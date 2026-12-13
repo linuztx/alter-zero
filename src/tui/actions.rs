@@ -22,7 +22,8 @@
 use ratatui::crossterm::event::{Event, KeyEventKind};
 
 use alter_zero::app::{
-    ARCHIVED_NOTICE, Action, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE, ToastKind, View,
+    ARCHIVED_NOTICE, Action, CHECKPOINT_HELD_NOTICE, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE,
+    ToastKind, View,
 };
 use alter_zero::checkpoint;
 use alter_zero::clipboard;
@@ -349,15 +350,28 @@ impl Session<'_> {
             }
             Action::ArchiveConversation => self.archive_conversation()?,
             Action::OpenAgentCenter => {
-                // The pure open already happened (the rows are derived from
-                // the roster — nothing to fetch); after_key schedules the
-                // frame (docs/agents/command-center.md).
+                // The pure open already happened (the agents' rows are
+                // derived from the roster); after_key schedules the frame
+                // (docs/agents/command-center.md). The other live
+                // conversations are summed up afresh, and this directory's
+                // saved ones listed on a worker for the round the page
+                // opened under (docs/sessions/live-conversations.md).
+                self.publish_conversations();
+                self.list_saved_conversations();
             }
             Action::CloseAgentCenter => {
                 // Esc/Ctrl+C dismissed the page, or Enter picked the session
                 // already in view: nothing to reap; the region collapses
                 // back to the composer on the next draw.
             }
+            // Another live conversation, or a saved one, takes the screen
+            // (docs/sessions/live-conversations.md).
+            Action::SwitchConversation(id) => self.switch_conversation(id)?,
+            Action::OpenConversation(path) => {
+                self.open_conversation(path)?;
+            }
+            Action::StopConversation(id) => self.stop_conversation(id)?,
+            Action::CloseConversation(id) => self.close_conversation(id),
             // The `/worktree` page (docs/sessions/worktree.md): its git runs
             // on workers, answering with the round they were asked under.
             Action::ReadWorktrees { round } => self.read_worktrees(round),
@@ -470,7 +484,7 @@ impl Session<'_> {
     /// fresh reply channel, so any stale event it still emits (a final chunk, or a
     /// ToolStart that would otherwise wedge a phantom running tool) lands on the
     /// dropped receiver and can't reach the next turn. See `docs/input/interrupt.md`.
-    fn interrupt_turn(&mut self) -> std::io::Result<()> {
+    pub(super) fn interrupt_turn(&mut self) -> std::io::Result<()> {
         // The turn's clock, read before `abandon_inflight` stops it: a kept
         // turn's receipt says how long the turn ran (docs/input/interrupt.md).
         let elapsed = self
@@ -623,8 +637,12 @@ impl Session<'_> {
         self.stop_title_job();
         self.render.reset();
         // …and the pictures the wiped conversation kept encoded for the wire
-        // (`docs/performance/memory.md`): nothing re-sends them now.
-        alter_zero::images::clear_attachments();
+        // (`docs/performance/memory.md`): nothing re-sends them now — unless
+        // a parked conversation still does, whose turns would encode them
+        // again (docs/sessions/live-conversations.md).
+        if self.parked.is_empty() {
+            alter_zero::images::clear_attachments();
+        }
         // A fresh slate kills the background shells too (clear_conversation
         // already forgot them, so their Exited events find nothing and owe no
         // notice — docs/tools/background.md). Notes already posted for the wiped
@@ -647,9 +665,14 @@ impl Session<'_> {
         self.swept_agent_view = None;
         // …and the permission gate: `clear_conversation` dropped the prompt, the
         // cancelled threads reap themselves, so no unclaimed decision may linger
-        // for the next turn (docs/tools/permissions.md). The ask gate's board goes
-        // the same way (docs/tools/ask.md).
-        self.permissions.clear();
+        // for the next turn (docs/tools/permissions.md). The gate is the
+        // process's, so a decision posted for a parked conversation's prompt
+        // stays for its thread to claim (docs/sessions/live-conversations.md).
+        // The ask gate's board is this conversation's own, and goes the same
+        // way (docs/tools/ask.md).
+        if self.parked.is_empty() {
+            self.permissions.clear();
+        }
         self.ask.clear();
         // …and the task list: `clear_conversation` wiped App's snapshot; the
         // shared registry follows so the model's next `tasklist` agrees
@@ -817,7 +840,14 @@ impl Session<'_> {
     /// reflog). The loop-bottom `recorder.sync` sees history shrink and rewrites
     /// the file, dropping the rewound-away checkpoints in lockstep.
     fn confirm_backtrack(&mut self) -> std::io::Result<()> {
-        let restored = self.restore_checkpoint_at(self.app.history.len());
+        // While another conversation is live here, the files stay as they
+        // are: it works on them too, and only the conversation rewinds
+        // (docs/sessions/live-conversations.md).
+        let len = self.app.history.len();
+        let held = !self.parked.is_empty()
+            && self.checkpoints.is_enabled()
+            && checkpoint::restore_target(self.recorder.checkpoints(), len).is_some();
+        let restored = self.parked.is_empty() && self.restore_checkpoint_at(len);
         // `App::confirm_backtrack` already rewound the checklist to the
         // snapshot at the cut; the shared registry follows
         // (docs/tools/task-tools.md).
@@ -837,6 +867,8 @@ impl Session<'_> {
         self.repaint_conversation()?;
         if restored {
             self.toast(CHECKPOINT_REWOUND_NOTICE, ToastKind::Info);
+        } else if held {
+            self.toast(CHECKPOINT_HELD_NOTICE, ToastKind::Info);
         }
         Ok(())
     }

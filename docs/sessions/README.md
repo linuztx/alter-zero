@@ -5,7 +5,8 @@ Conversations on disk: every session is recorded to a rollout JSONL file that
 `/archive` puts away, the records an analysis can read from it, the
 filesystem checkpoints that let a rewind reset the code, the model a
 conversation remembers, the lock that keeps a conversation to one
-alter-zero at a time, and `/worktree`, which moves the session into another
+alter-zero at a time, several conversations live at once with the others
+working out of sight, and `/worktree`, which moves the session into another
 checkout of the repository.
 
 | Page | What it covers | Code |
@@ -17,6 +18,7 @@ checkout of the repository.
 | [checkpoint.md](checkpoint.md) | Filesystem checkpoints: a rewind or `/resume` resets the code, not just the transcript | `src/checkpoint.rs` |
 | [session-model.md](session-model.md) | A conversation remembers the model it ran on across `/resume` | `src/llm/settings.rs`, `src/session.rs`, `src/tui/models.rs` |
 | [session-lock.md](session-lock.md) | One alter-zero per conversation: the lock, and the read-only view under the open-elsewhere notice | `src/tui/session_lock.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` |
+| [live-conversations.md](live-conversations.md) | Several conversations live at once: switching while one works, parking, Needs you, quitting them all | `src/app/live.rs`, `src/tui/live.rs`, `src/app/agent_center.rs`, `src/ui/agent_center_view.rs` |
 | [worktree.md](worktree.md) | `/worktree`: continue or start a conversation in a separate git worktree, browse and remove checkouts | `src/worktree.rs`, `src/app/worktree.rs`, `src/ui/worktree_view.rs`, `src/tui/worktree.rs`, `src/tui/event_loop.rs`, `src/env_paths.rs` |
 
 Related: the command-line ways in (`--continue`, `--resume`) are

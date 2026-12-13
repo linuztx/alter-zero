@@ -385,13 +385,14 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   pastes and the row keys (Ctrl+O, Ctrl+E, Ctrl+A) rest; Ctrl+C still
   closes the picker.
 - `COMMANDS` gains `resume` ("Resume a saved chat") →
-  `CommandEffect::Resume`. Running it while a turn is active returns
-  `Action::Toast(RESUME_BUSY_NOTICE)` — a transient toast above the box (codex
-  rejects mid-task; it swaps the whole conversation, racing the stream), *not* a
-  committed message (updated 2026-07-08; was `Action::ErrorNotice`, see
-  `docs/screen/toast.md`). Idle it returns `Action::OpenResumePicker` — the *loop* scans
-  the disk and calls `App::open_resume_picker(sessions)` (sets the view, resets
-  the backtrack prime, like `toggle_tool_view`).
+  `CommandEffect::Resume`, which returns `Action::OpenResumePicker` whether
+  or not a turn runs — the *loop* scans the disk and calls
+  `App::open_resume_picker(sessions)` (sets the view, resets the backtrack
+  prime, like `toggle_tool_view`). It used to answer mid-turn with a toast,
+  since a pick swapped the whole conversation out from under the stream;
+  now a pick opens the conversation beside the one on screen, which is
+  parked while it works and closed when idle
+  (`docs/sessions/live-conversations.md`), so there is nothing to race.
 - `on_key_resume_picker`: ↑/↓ (and the composer's Ctrl+P/Ctrl+N) wrapping
   moves (`wrap_step`); PageUp/PageDown by a page, `ResumePicker::page`:
   the sessions the list shows at once, which the boundary measures at each
@@ -841,8 +842,8 @@ Ctrl+O's two-line rows, in place of those:
   fragment a mid-file read starts in, takes only a title record (not a
   message quoting one, a malformed record, bad bytes or a torn tail) and
   cleans it; a session is named by its title, else its first message.
-- `app`: the `/resume` palette entry runs to `OpenResumePicker` idle and a
-  `Toast(RESUME_BUSY_NOTICE)` mid-turn (2026-07-08; was `ErrorNotice`);
+- `app`: the `/resume` palette entry runs to `OpenResumePicker`, mid-turn
+  too (`docs/sessions/live-conversations.md`);
   `open_resume_picker` enters the view (and resets a
   primed backtrack) with the defaults (filter `Cwd`, sort `Updated`,
   focus `Filter`); picker keys — ↑/↓ and Ctrl+P/Ctrl+N wrap,

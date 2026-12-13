@@ -30,16 +30,9 @@ pub const COPY_OK_NOTICE: &str = "Copied last message to clipboard";
 /// act on. See `docs/slash-commands/copy.md`, `docs/screen/toast.md`.
 pub const COPY_EMPTY_NOTICE: &str = "No agent response to copy";
 
-/// The transient toast shown when `/resume` is run while a turn is active —
-/// codex blocks the command mid-task (`slash_command_blocked_by_active_task`)
-/// instead of racing the stream (it would swap the whole conversation). Shown as
-/// an [`Action::Toast`] rather than a committed message — a soft rejection the
-/// user needn't keep. See `docs/sessions/resume.md` / `docs/screen/toast.md`.
-pub const RESUME_BUSY_NOTICE: &str = "/resume is disabled while a task is in progress";
-
 /// The transient toast shown when `/fork` is run while a turn is active —
 /// codex refuses its `/fork` mid-task too: the copy would be taken of a
-/// conversation the stream is still writing. The `/resume` toast pattern.
+/// conversation the stream is still writing. The `/compact` toast pattern.
 /// See `docs/sessions/fork.md` / `docs/screen/toast.md`.
 pub const FORK_BUSY_NOTICE: &str = "/fork is disabled while a task is in progress";
 
@@ -64,7 +57,8 @@ pub const INIT_BUSY_NOTICE: &str = "/init is disabled while a task is in progres
 
 /// The transient toast shown when `/compact` is run while a turn is active —
 /// codex disables it during a task (`available_during_task`); ours rejects with
-/// the `/resume` toast pattern. See `docs/context/compact.md` / `docs/screen/toast.md`.
+/// a transient toast, as `/fork` and `/init` do. See `docs/context/compact.md`
+/// / `docs/screen/toast.md`.
 pub const COMPACT_BUSY_NOTICE: &str = "/compact is disabled while a task is in progress";
 
 /// The transient toast shown when `/compact` finds nothing to summarize — an
@@ -118,9 +112,9 @@ pub enum CommandEffect {
     /// with an [`ARCHIVE_EMPTY_NOTICE`] toast before the user has said
     /// anything. See `docs/sessions/archive.md`.
     Archive,
-    /// Open the `/resume` session picker — or reject with a
-    /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
-    /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
+    /// Open the `/resume` session picker, mid-turn too: the conversation
+    /// picked opens beside this one, which keeps working out of sight. See
+    /// `docs/sessions/resume.md` and `docs/sessions/live-conversations.md`.
     Resume,
     /// Continue in a copy of the conversation (`/fork`, codex's): the loop
     /// records it on to a file of its own under a new id, and the original
@@ -136,9 +130,10 @@ pub enum CommandEffect {
     /// subagent runs. See `docs/sessions/worktree.md`.
     Worktree,
     /// Open the agent command center: the conversation and every agent it
-    /// started, to switch the screen to any of them (`/agents`, codex's).
-    /// Rejected with an [`AGENT_CENTER_EMPTY_NOTICE`] toast when there is no
-    /// agent to list. See `docs/agents/command-center.md`.
+    /// started, then the other conversations, to switch the screen to any
+    /// of them (`/agents`, codex's). Rejected with an
+    /// [`AGENT_CENTER_EMPTY_NOTICE`] toast when there is no agent and no
+    /// other live conversation to list. See `docs/agents/command-center.md`.
     Agents,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
@@ -639,17 +634,10 @@ impl App {
                     Action::OpenArchiveConfirm
                 }
             }
-            CommandEffect::Resume => {
-                // Codex blocks /resume while a task runs (it swaps the whole
-                // conversation, racing the stream); the rejection is a transient
-                // toast. Idle, the *loop* scans the sessions dir and opens the
-                // picker. See docs/sessions/resume.md / docs/screen/toast.md.
-                if self.turn_active() {
-                    Action::Toast(RESUME_BUSY_NOTICE.to_string())
-                } else {
-                    Action::OpenResumePicker
-                }
-            }
+            // The *loop* scans the sessions dir and opens the picker. Mid-turn
+            // too: the conversation picked opens beside this one, which keeps
+            // working out of sight (docs/sessions/live-conversations.md).
+            CommandEffect::Resume => Action::OpenResumePicker,
             CommandEffect::Fork => {
                 // Codex refuses /fork while a task runs, and before there is
                 // a turn to fork. Idle, the *loop* moves the recording on to
@@ -675,7 +663,7 @@ impl App {
             CommandEffect::Agents => {
                 // Works mid-turn, as every page does: it only replaces the
                 // composer (docs/agents/command-center.md).
-                if self.has_center_agents() {
+                if self.has_center_rows() {
                     self.open_agent_center();
                     Action::OpenAgentCenter
                 } else {

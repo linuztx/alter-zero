@@ -35,13 +35,17 @@ there" and fades it after a few seconds.
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
 | `/login` write fails | `Couldn't write {path}: {e}` | error |
-| `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
+| another conversation starts waiting for the user (`docs/sessions/live-conversations.md`) | `Conversation "{title}" needs you` | info |
+| another conversation settles | `Conversation "{title}" finished · {time}` | info |
+| a quit while another conversation works | `{n} other conversation(s) still working — ctrl+c again to quit` | info |
+| a rewind while another conversation is live | `Can't reset files: another conversation is live` | info |
+| `/worktree` while another conversation is live | `/worktree is disabled while other conversations are open` | info |
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
 
-The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
-`/help`) were all committed as scrollback messages before this design; the
+The original rows (`/copy`, `/model`, `/login`, the retired `/resume` busy
+notice, and the retired `/help`) were all committed as scrollback messages before this design; the
 later `/init` and `/compact` rows were born as toasts. Either way they surface
 as toasts and leave no trace in `history` (so they never appear in the Ctrl+O
 transcript or a `/resume` rollout). Idle `/help` was the one exception: its
@@ -52,8 +56,10 @@ commits a message any more.
 
 ## `/model` and `/login` now work mid-turn
 
-`/resume` still blocks while a turn is active (it swaps the whole conversation —
-racing the stream). But `/model` and `/login` only replace the composer with
+`/resume` used to block while a turn was active (it swapped the whole
+conversation, racing the stream); it now opens the conversation picked beside
+the one on screen, which works on out of sight
+(`docs/sessions/live-conversations.md`). `/model` and `/login` only replace the composer with
 their inline picker; they never touch the running turn. So they now **open
 regardless of turn state** (the old `MODEL_BUSY_NOTICE` / `LOGIN_BUSY_NOTICE`
 rejections are gone). Two consequences:

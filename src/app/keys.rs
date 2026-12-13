@@ -10,7 +10,16 @@
 use super::*;
 
 impl App {
+    /// Route a key press to whatever owns it and say what the boundary must
+    /// do — behind the quit guard, which answers a quit with a toast while
+    /// another conversation still works (`App::guard_quit`).
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
+        let primed = std::mem::take(&mut self.quit_primed);
+        let action = self.route_key(key);
+        self.guard_quit(action, primed)
+    }
+
+    fn route_key(&mut self, key: KeyEvent) -> Action {
         // Someone is at the keyboard — all the banner mascot asks of a key
         // (docs/screen/mascot-animation.md *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);

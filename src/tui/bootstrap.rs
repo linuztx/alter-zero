@@ -53,7 +53,6 @@ use super::history_store::InputHistoryStore;
 use super::models::{HookSetup, ModelSession};
 use super::permission::PermissionStore;
 use super::recorder::SessionRecorder;
-use super::shell::{SHELL_POLL_INTERVAL, SHELL_QUIT_KILL_WINDOW};
 use super::startup::{LoadedSession, Startup, StartupSession};
 use super::view::RESIZE_REFLOW_MAX_ROWS;
 use super::workers::{ModelFetch, ProbeFetch, spawn_file_search_worker, spawn_transcript_worker};
@@ -640,6 +639,9 @@ impl<'t> Session<'t> {
         // The thread title's answers arrive here, beside the turn's
         // (docs/screen/thread-title.md).
         let (title_tx, title_rx) = tokio::sync::mpsc::unbounded_channel();
+        // The command center's listing of this directory's saved
+        // conversations (docs/sessions/live-conversations.md).
+        let (saved_tx, saved_rx) = tokio::sync::mpsc::unbounded_channel();
         // The capability probe's own channel, so a concurrently-open `/model`
         // picker can't confuse the results (docs/llm/reasoning.md).
         // Spawned once the startup directive is applied (`spawn_pending_probe`
@@ -838,6 +840,19 @@ impl<'t> Session<'t> {
             cwd,
             cwd_display,
             started_in,
+            // One conversation live so far: the one on screen
+            // (docs/sessions/live-conversations.md).
+            parked: Vec::new(),
+            conversation_id: 0,
+            next_conversation_id: 0,
+            offscreen: InlineViewport::headless(),
+            idle_frame: frame::channel().0,
+            out_of_sight: false,
+            parked_turn: 0,
+            tasks_dir: scratchpad::tasks_dir(&session_tmp),
+            detach_helper: std::env::current_exe().ok(),
+            saved_tx,
+            saved_rx,
         };
         session.seed_app(settings);
         // First of the startup's toasts: an update is news, not a problem, so
@@ -1218,6 +1233,8 @@ impl<'t> Session<'t> {
                 // (docs/sessions/session-lock.md). A headless run never gets
                 // here: it refused the conversation before reading it.
                 let Ok(lock) = lock else {
+                    // The startup conversation it replaces never began
+                    // (its SessionStart still waits), so nothing ends.
                     self.show_read_only(path, rollout.items, rollout.title);
                     super::view::recheck_pictures(&self.app.history);
                     return false;
@@ -1392,68 +1409,38 @@ impl<'t> Session<'t> {
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.
         self.settle_input_history();
-        // The quit arms break before the loop-bottom sync — catch the last
-        // change.
-        self.sync_rollout();
-        // …and let the conversation go, its last record written: another
-        // alter-zero's R takes it now, not after the hooks and teardown below
-        // (docs/sessions/session-lock.md).
-        self.recorder.let_go();
+        // Every conversation parked out of sight ends first, each as the one
+        // on screen ends below (docs/sessions/live-conversations.md).
+        self.wind_down_parked(reason);
+        // The one on screen: the quit arms break before the loop-bottom sync,
+        // so its last change is caught, its file let go — another
+        // alter-zero's R takes it now, not after the hooks and teardown
+        // (docs/sessions/session-lock.md) — and everything of it stopped:
+        // the in-flight reply, never `join()`ed (the interrupt-lag freeze;
+        // a `!` command's runner gets a bounded window to kill its child),
+        // the background summary, the thread title's request, every
+        // background shell (synchronous group kills, so quitting can't
+        // orphan a `ping` — docs/tools/background.md) and every subagent
+        // (docs/agents/agent-tool.md). Then `SessionEnd`, under the sink's
+        // own 2 s budget, so none of their hooks lands after the end and a
+        // quit never hangs on a hook; a conversation shown read-only never
+        // began here, so it does not end (docs/sessions/session-lock.md).
+        self.wind_down_conversation(reason);
         let inputs = self.app.take_unpersisted_inputs();
         self.hist_store.append(&inputs);
         // …and the tip walk's position, for a quit that drew a tip on its way
         // out (docs/screen/tips.md).
         self.sync_tip_cursor();
-        // Stop any in-flight reply on the way out, but don't `join()` it: joining
-        // would couple the terminal restore to the backend's worst case (the
-        // interrupt-lag freeze, on the quit path). The process exits right after
-        // `term.restore()`, reaping any detached thread — the backend's and its
-        // transport thread alike.
-        if let Some((cancel, handle)) = self.inflight.take() {
-            cancel.cancel();
-            // A `!` shell turn's child is a separate PROCESS: the runner thread
-            // dies with this process before its 20ms cancel poll can run, so the
-            // reparented `sh -c` child would outlive the TUI (Esc and /clear kill
-            // it only because the app stays alive long enough for the poll). Give
-            // the runner a bounded window to observe the cancel and kill/reap the
-            // child. A backend network thread is still never joined — the wait
-            // applies only to the local shell runner, and it is bounded so a
-            // wedged kill can't stall the quit.
-            if self.app.status().is_some_and(|status| status.shell) {
-                let deadline = std::time::Instant::now() + SHELL_QUIT_KILL_WINDOW;
-                while !handle.is_finished() && std::time::Instant::now() < deadline {
-                    std::thread::sleep(SHELL_POLL_INTERVAL / 2);
-                }
-            }
-        }
         // Cancel every /model fetch still out (each detached worker exits on
         // its cancel, and nothing it read is kept), and the /usage page's
         // reads likewise.
         self.models.cancel_model_fetches();
         self.cancel_usage_fetch();
-        // …and the background summary, which nothing will read
-        // (docs/context/background-compaction.md).
-        self.let_go_of_compaction();
-        // …and the thread title's request, likewise (docs/screen/thread-title.md).
-        self.stop_title_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
         self.cancel_plugin_job();
         self.cancel_worktree_job();
-        // Kill every background shell on the way out — the sweep is synchronous
-        // (direct process-group kills), so quitting can't orphan a `ping`
-        // (docs/tools/background.md) — and cancel every subagent (their threads observe
-        // the token and die with the process either way; the cancel stops their
-        // in-flight requests promptly — docs/agents/agent-tool.md).
-        self.registry.kill_all();
-        self.agent_registry.kill_all();
-        // SessionEnd (docs/extensions/hooks.md): after the turn and the agents were
-        // cancelled above, so none of their hooks can land after the
-        // session's end — and under the sink's own 2 s budget, so a quit
-        // never hangs on a hook. A conversation shown read-only never began
-        // here, so it does not end (docs/sessions/session-lock.md).
-        self.end_shown_conversation(reason);
         // Tear down the MCP connections (docs/extensions/mcp.md): drops every transport
         // — killing the stdio children synchronously — and cancels a running
         // auth flow, so quitting can't orphan a server process.
@@ -1466,59 +1453,25 @@ impl<'t> Session<'t> {
         self.settle_worktree_jobs();
     }
 
-    /// The loop-bottom bookkeeping, run after every event: the context gauge's
-    /// re-read, the auto-compact check, the abandoned-permission release, the
-    /// three on-disk mirrors (the rollout, the input history, the tip walk's
-    /// position), the herdr pane's state, the transcript worker's next jobs,
-    /// and the detached-thread sweep.
+    /// The loop-bottom bookkeeping, run after every event: the conversation
+    /// on screen's share ([`Session::after_conversation_iteration`]), then the
+    /// screen's — the deferred notices, the prompt's on-screen mark, the
+    /// herdr pane's state, the input history and the tip walk's position, an
+    /// open `/context` page, the transcript worker's next jobs — and the
+    /// detached-thread sweep.
     pub(crate) fn after_iteration(&mut self) {
-        // The context gauge (docs/context/token-estimate.md): whatever this iteration
-        // added to the history — a message sent, a tool's output — shows on
-        // the footer now, at its calibrated estimate on top of the last usage
-        // report, rather than when the next request is counted. Two integer
-        // compares when the history did not move (every streamed chunk), and
-        // an estimate of only what joined when it did. Before background
-        // compaction's tick, which reads it. The tool set first: every request
-        // carries its schemas, and a set that changed (an MCP server
-        // connecting, the Tools knob) re-reads the gauge — a pointer compare
-        // when it did not.
-        self.app
-            .set_tool_definitions(self.models.backend().tool_definitions());
-        self.app.sync_context_used();
-        // Background compaction (docs/context/background-compaction.md): the slot
-        // follows the gauge's window, a summary whose history moved is let
-        // go, and between turns a held summary lands here — the next turn
-        // starts compacted — or one starts once the conversation is past the
-        // start line. A running turn compacts at its own round tops.
-        self.tick_background_compaction(/*idle_start=*/ true);
+        self.after_conversation_iteration();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();
         // …and the built-in card a bare `--resume` held behind its picker
         // (docs/extensions/builtin-updates.md).
         self.flush_builtin_offers();
-        // Release any permission request dropped without an answer (Esc,
-        // `/clear`): the tool thread parked on it would otherwise wait for a
-        // decision that is never coming — a cancelled turn's reaps itself, but a
-        // background agent's has nothing to cancel it (docs/tools/permissions.md).
-        self.permissions.release_abandoned(&mut self.app);
-        // …and mark the prompt now open as on screen, which is when its
+        // Mark the prompt now open as on screen, which is when its
         // `Notification` hook fires — never for one settled while it queued
-        // behind another (docs/extensions/hooks.md).
+        // behind another, nor for one a parked conversation holds until the
+        // user switches to it (docs/extensions/hooks.md).
         self.permissions.mark_shown(&self.app);
-        // …and any ask request dropped the same way, resolved as a decline so
-        // the blocked thread wakes with the stop-and-wait result rather than
-        // parking forever (docs/tools/ask.md).
-        for id in self.app.take_abandoned_asks() {
-            self.ask
-                .resolve(&id, alter_zero::ask::AskDecision::Declined);
-        }
-        // Mirror the finished history to the session file (docs/sessions/resume.md):
-        // append what this iteration added, rewrite on a backtrack truncation,
-        // nothing when unchanged — so streaming chunks (which never touch history)
-        // cost no I/O. The conversation's title rides along
-        // (docs/screen/thread-title.md).
-        self.sync_rollout();
         // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports
         // the session id its file was just created under. A compare when
@@ -1549,6 +1502,51 @@ impl<'t> Session<'t> {
         // loop; a thread still parked in its final network read is left until it
         // exits on its own. See `Session::abandon_inflight` / docs/input/interrupt.md.
         self.reaping.retain(|handle| !handle.is_finished());
+    }
+
+    /// The loop bottom's share that belongs to the conversation swapped in —
+    /// the one on screen, or a parked one whose event was just handled
+    /// (`docs/sessions/live-conversations.md`): the context gauge's re-read,
+    /// the auto-compact check, the abandoned prompts' release, and the
+    /// rollout's mirror.
+    pub(crate) fn after_conversation_iteration(&mut self) {
+        // The context gauge (docs/context/token-estimate.md): whatever this iteration
+        // added to the history — a message sent, a tool's output — shows on
+        // the footer now, at its calibrated estimate on top of the last usage
+        // report, rather than when the next request is counted. Two integer
+        // compares when the history did not move (every streamed chunk), and
+        // an estimate of only what joined when it did. Before background
+        // compaction's tick, which reads it. The tool set first: every request
+        // carries its schemas, and a set that changed (an MCP server
+        // connecting, the Tools knob) re-reads the gauge — a pointer compare
+        // when it did not.
+        self.app
+            .set_tool_definitions(self.models.backend().tool_definitions());
+        self.app.sync_context_used();
+        // Background compaction (docs/context/background-compaction.md): the slot
+        // follows the gauge's window, a summary whose history moved is let
+        // go, and between turns a held summary lands here — the next turn
+        // starts compacted — or one starts once the conversation is past the
+        // start line. A running turn compacts at its own round tops.
+        self.tick_background_compaction(/*idle_start=*/ true);
+        // Release any permission request dropped without an answer (Esc,
+        // `/clear`): the tool thread parked on it would otherwise wait for a
+        // decision that is never coming — a cancelled turn's reaps itself, but a
+        // background agent's has nothing to cancel it (docs/tools/permissions.md).
+        self.permissions.release_abandoned(&mut self.app);
+        // …and any ask request dropped the same way, resolved as a decline so
+        // the blocked thread wakes with the stop-and-wait result rather than
+        // parking forever (docs/tools/ask.md).
+        for id in self.app.take_abandoned_asks() {
+            self.ask
+                .resolve(&id, alter_zero::ask::AskDecision::Declined);
+        }
+        // Mirror the finished history to the session file (docs/sessions/resume.md):
+        // append what this iteration added, rewrite on a backtrack truncation,
+        // nothing when unchanged — so streaming chunks (which never touch history)
+        // cost no I/O. The conversation's title rides along
+        // (docs/screen/thread-title.md).
+        self.sync_rollout();
     }
 
     /// Hand the transcript worker the history items the Ctrl+O cache does

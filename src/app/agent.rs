@@ -1371,10 +1371,11 @@ impl App {
             // `←` opens the command center on the row the `❯` is on
             // (docs/agents/command-center.md).
             KeyCode::Left if key.modifiers.is_empty() => {
-                let id = selected
+                let key = selected
                     .checked_sub(1)
-                    .and_then(|index| self.visible_agents().get(index).map(|a| a.id.clone()));
-                self.open_agent_center_on(id);
+                    .and_then(|index| self.visible_agents().get(index).map(|a| a.id.clone()))
+                    .map_or(CenterKey::Main, CenterKey::Agent);
+                self.open_agent_center_on(key);
                 Some(Action::OpenAgentCenter)
             }
             KeyCode::Char('x') if selected > 0 => {

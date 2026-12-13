@@ -1063,6 +1063,9 @@ impl Session<'_> {
         // page keeping its own slow frame (docs/slash-commands/usage.md).
         self.tick_usage_page();
         self.tick_plugins_page();
+        // …and the command center's other conversations, whose turns' times
+        // move with the clock (docs/sessions/live-conversations.md).
+        self.refresh_conversations();
         self.draw_active_view()?;
         // What the region shows next changes with the clock alone: the status
         // line's animation, a bullet's blink, the roster's counters, the ↓

@@ -25,6 +25,16 @@ release heading when a version is cut.
   an inactive agent comes back when you open it. The list under the footer
   says `← for agents` while ← would open it
   ([docs](docs/agents/command-center.md)).
+- **Switch conversations while one works.** `/resume` now works mid-turn,
+  and the agent command center lists your other conversations below this
+  one's agents: the ones open in this Alter Zero, then the ten newest saved
+  in this directory. Switching to one leaves the conversation you were in
+  working in the background, its turn, subagents and shells running and
+  saved as they go; one you leave idle is closed as before. A toast says when
+  a background conversation needs your approval or finishes, and its row
+  waits under **Needs you** until you switch to it and answer. Quitting with
+  a conversation still working asks for a second Ctrl+C
+  ([docs](docs/sessions/live-conversations.md)).
 
 ## [0.23.0] - 2026-12-13
 

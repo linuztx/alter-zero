@@ -338,8 +338,11 @@ tmux kill-session -t "$S139" 2>/dev/null
 # (docs/agents/command-center.md *Short and narrow terminals*): on 12 rows
 # its details go and the rest fits; on 7 its blurb and tabs go too, its
 # title standing over the rows — the highlighted one, where the hidden
-# caret sits, always on screen.
-launch "$S139" 90 12
+# caret sits, always on screen. Each runs in a directory of its own: the
+# page lists the directory's saved conversations too
+# (docs/sessions/live-conversations.md), and the sessions above saved theirs
+# in the repo's.
+launch -c "$(work_dir center12)" "$S139" 90 12 "$APP_ABS"
 submit "$S139" "call background agents for the weather"
 wait_summaries 20.1 "$S139" 1 -S -60 >/dev/null || fail "the agents' turn never settled on 12 rows"
 keys "$S139" Left
@@ -351,13 +354,14 @@ expect_has "$short_center" -E '^ +All \(3\) ' "the command center lost its tabs 
 expect_has "$short_center" -E '^  ❯ ● main ' "the command center lost its highlighted row on 12 rows"
 expect_eq "$(printf '%s\n' "$short_center" | grep -c 'general-purpose  Fetch')" "2" "the command center lost an agent's row on 12 rows"
 expect_lacks "$short_center" -F "Both reported back" "the command center kept its details on 12 rows"
+expect_has "$short_center" -F "This conversation, its agents and the others here." "the command center lost its blurb on 12 rows"
 keys "$S139" Down
 wait_for 5 "$S139" -E '^  ❯ ◯ general-purpose  Fetch' || fail "↓ did not move the command center's highlight on 12 rows"
 expect_eq "$(tmux display-message -p -t "$S139" '#{cursor_x},#{cursor_y}')" "2,7" "the command center's caret is not seated on its highlighted row"
 tmux send-keys -t "$S139" Escape
 wait_for 5 "$S139" -E "$FOOTER_RE" || fail "Esc did not close the command center on 12 rows"
 tmux kill-session -t "$S139" 2>/dev/null
-launch "$S139" 90 7
+launch -c "$(work_dir center7)" "$S139" 90 7 "$APP_ABS"
 submit "$S139" "call background agents for the weather"
 wait_summaries 20.1 "$S139" 1 -S -60 >/dev/null || fail "the agents' turn never settled on 7 rows"
 keys "$S139" Left
@@ -366,7 +370,7 @@ echo "==== Phase 139: the agent command center on 7 rows ===="
 printf '%s\n' "$tiny_center"
 expect_eq "$(printf '%s\n' "$tiny_center" | sed -n 2p | sed 's/[[:space:]]*$//')" "  Agent command center" "the command center on 7 rows does not put its title under the rule"
 expect_has "$tiny_center" -E '^  ❯ ● main ' "the command center on 7 rows lost its highlighted row"
-expect_lacks "$tiny_center" -F "The conversation and the agents it started" "the command center on 7 rows kept its blurb"
+expect_lacks "$tiny_center" -F "This conversation, its agents" "the command center on 7 rows kept its blurb"
 tmux send-keys -t "$S139" Escape
 wait_for 5 "$S139" -E "$FOOTER_RE" || fail "Esc did not close the command center on 7 rows"
 tmux kill-session -t "$S139" 2>/dev/null

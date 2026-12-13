@@ -84,6 +84,17 @@ pub struct UsageLedger {
 }
 
 impl UsageLedger {
+    /// Add another ledger's requests and figures to this one's — two
+    /// conversations' counts since launch, summed when a switch moves the
+    /// screen from one to the other (`docs/sessions/live-conversations.md`).
+    pub const fn add(&mut self, other: &Self) {
+        self.requests = self.requests.saturating_add(other.requests);
+        self.input = self.input.saturating_add(other.input);
+        self.output = self.output.saturating_add(other.output);
+        self.cached = self.cached.saturating_add(other.cached);
+        self.cache_write = self.cache_write.saturating_add(other.cache_write);
+    }
+
     /// Add one request's usage frame.
     pub fn record(&mut self, usage: &TokenUsage) {
         self.requests = self.requests.saturating_add(1);

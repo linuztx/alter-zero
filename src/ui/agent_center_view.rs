@@ -4,10 +4,13 @@
 //! ([`super::background_view`]) — running things to view and stop, the `❯`
 //! on the highlighted row, the spoken hint — in `/worktree`'s frame and
 //! shedding ([`super::worktree_view`]), under `/plugins`' tab strip
-//! ([`chip_strip`]). [`agent_center_view_lines`] builds the whole framed
-//! body line by line, so the height is content-driven and falls out as
-//! `lines.len()`; on a terminal too short for it the details yield first,
-//! then the rows window round the highlight (`first_page_that_fits`,
+//! ([`chip_strip`]). Two blocks of rows: the conversation on screen and the
+//! agents it started, then the other conversations of this directory, live
+//! and saved (`docs/sessions/live-conversations.md`).
+//! [`agent_center_view_lines`] builds the whole framed body line by line, so
+//! the height is content-driven and falls out as `lines.len()`; on a
+//! terminal too short for it the details yield first, then the rows window
+//! round the highlight (`first_page_that_fits`,
 //! `docs/architecture/view-flow.md`).
 
 use super::model_view::{
@@ -19,7 +22,7 @@ use super::tool::shown_args;
 use super::wrap::{clamp_spans, cols, ellipsize};
 use super::*;
 
-use crate::app::{AgentCenterRow, AgentCenterStatus, AgentCenterTab};
+use crate::app::{AgentCenterRow, AgentCenterStatus, AgentCenterTab, CenterSession};
 
 /// A page's blocks, joined by [`framed`].
 type Blocks = Vec<Vec<Line<'static>>>;
@@ -29,12 +32,14 @@ type Blocks = Vec<Vec<Line<'static>>>;
 const WINDOW_CHROME: usize = 7;
 
 /// Every status word, for the status column's width.
-const STATUSES: [AgentCenterStatus; 5] = [
+const STATUSES: [AgentCenterStatus; 7] = [
+    AgentCenterStatus::NeedsInput,
     AgentCenterStatus::Working,
     AgentCenterStatus::Ready,
     AgentCenterStatus::Done,
     AgentCenterStatus::Failed,
     AgentCenterStatus::Stopped,
+    AgentCenterStatus::Inactive,
 ];
 
 /// Join `blocks` between the family's rules with exactly one blank row
@@ -53,14 +58,13 @@ fn framed(blocks: Blocks, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-/// Which of a row's optional columns show at a width, and how wide the
-/// kind column is — the same for every row, so no column moves.
+/// Which of a row's optional columns show at a width, and how wide each is
+/// — the same for every row, so no column moves. A shed column is `None`.
 #[derive(Debug, Clone, Copy)]
 struct Columns {
-    /// The kind column's width, or `None` once it is shed.
     kind: Option<usize>,
-    status: bool,
-    time: bool,
+    status: Option<usize>,
+    time: Option<usize>,
 }
 
 impl Columns {
@@ -71,11 +75,11 @@ impl Columns {
         if let Some(kind) = self.kind {
             fixed += kind + gap;
         }
-        if self.status {
-            fixed += gap + status_cols();
+        if let Some(status) = self.status {
+            fixed += gap + status;
         }
-        if self.time {
-            fixed += gap + AGENT_CENTER_TIME_COLS;
+        if let Some(time) = self.time {
+            fixed += gap + time;
         }
         fixed
     }
@@ -83,16 +87,20 @@ impl Columns {
     /// The columns at `width`, sized from `all` — every row the page could
     /// list, whatever its tab — shedding the kind, then the time, then the
     /// status while the title would be narrower than its minimum.
-    fn fit(all: &[AgentCenterRow<'_>], width: u16) -> Self {
+    fn fit(app: &App, all: &[AgentCenterRow<'_>], width: u16) -> Self {
         let kind = all
             .iter()
             .map(|row| cols(row_kind(row)).min(AGENT_CENTER_KIND_MAX_COLS))
             .max()
             .unwrap_or(0);
+        let time = all
+            .iter()
+            .map(|row| cols(&row_time(app, row)))
+            .fold(AGENT_CENTER_TIME_COLS, usize::max);
         let mut columns = Self {
             kind: Some(kind),
-            status: true,
-            time: true,
+            status: Some(status_cols(all)),
+            time: Some(time),
         };
         let fits =
             |columns: Self| usize::from(width) >= columns.fixed() + AGENT_CENTER_TITLE_MIN_COLS;
@@ -103,28 +111,42 @@ impl Columns {
         if fits(columns) {
             return columns;
         }
-        columns.time = false;
+        columns.time = None;
         if fits(columns) {
             return columns;
         }
-        columns.status = false;
+        columns.status = None;
         columns
     }
 }
 
-/// The status column's width: the widest status word.
-fn status_cols() -> usize {
+/// The status column's width: the widest status word any row of `all`
+/// could come to show — `Needs input` only beside another live
+/// conversation, `Inactive` only beside a saved one — so a row changing
+/// state never moves the column.
+fn status_cols(all: &[AgentCenterRow<'_>]) -> usize {
+    let listed = |pick: fn(&CenterSession<'_>) -> bool| all.iter().any(|row| pick(&row.session));
+    let live = listed(|session| matches!(session, CenterSession::Conversation(_)));
+    let saved = listed(|session| matches!(session, CenterSession::Saved(_)));
     STATUSES
         .iter()
+        .filter(|status| match status {
+            AgentCenterStatus::NeedsInput => live,
+            AgentCenterStatus::Inactive => saved,
+            _ => true,
+        })
         .map(|status| cols(status.label()))
         .max()
         .unwrap_or(0)
 }
 
-/// What the kind column says: `main`, or the agent's type.
+/// What the kind column says: `main`, the agent's type, or `conversation`.
 fn row_kind<'a>(row: &AgentCenterRow<'a>) -> &'a str {
-    row.run
-        .map_or(AGENT_CENTER_MAIN_KIND, |run| run.agent_type.as_str())
+    match row.session {
+        CenterSession::Main => AGENT_CENTER_MAIN_KIND,
+        CenterSession::Agent(run) => run.agent_type.as_str(),
+        CenterSession::Conversation(_) | CenterSession::Saved(_) => AGENT_CENTER_CONVERSATION_KIND,
+    }
 }
 
 /// The main conversation's first message, flattened to one line.
@@ -133,37 +155,52 @@ fn first_message(app: &App) -> String {
 }
 
 /// What the title column says: the thread's title or its first message for
-/// main, the description for an agent.
+/// main, the description for an agent, the title the boundary or the
+/// listing gave another conversation.
 fn row_title(app: &App, row: &AgentCenterRow<'_>) -> String {
-    match row.run {
-        Some(run) => run.description.clone(),
-        None => app
+    match row.session {
+        CenterSession::Main => app
             .thread_title()
             .map_or_else(|| first_message(app), str::to_string),
+        CenterSession::Agent(run) => run.description.clone(),
+        CenterSession::Conversation(live) => live.title.clone(),
+        CenterSession::Saved(saved) => saved.title.clone(),
     }
 }
 
-/// What the time column says: how long main's turn has run, blank while it
-/// is idle; how long an agent ran, live until it settles.
+/// What the time column says: how long main's or another conversation's
+/// turn has run, blank while it is idle; how long an agent ran, live until
+/// it settles; how long ago a saved conversation was written, as `/resume`
+/// says it (`session::relative_age`).
 fn row_time(app: &App, row: &AgentCenterRow<'_>) -> String {
-    match row.run {
-        Some(run) => format_elapsed(run.runtime.as_secs()),
-        None => app
+    match row.session {
+        CenterSession::Main => app
             .status()
             .map(|status| format_elapsed(status.elapsed.as_secs()))
             .unwrap_or_default(),
+        CenterSession::Agent(run) => format_elapsed(run.runtime.as_secs()),
+        CenterSession::Conversation(live) => live
+            .elapsed
+            .map(|elapsed| format_elapsed(elapsed.as_secs()))
+            .unwrap_or_default(),
+        CenterSession::Saved(saved) => crate::session::relative_age(saved.age_secs),
     }
 }
 
-/// Is the row the session on screen?
+/// Is the row the session on screen? Another conversation never is.
 fn in_view(app: &App, row: &AgentCenterRow<'_>) -> bool {
-    app.agent_view.as_deref() == row.agent_id()
+    match row.session {
+        CenterSession::Main => app.agent_view.is_none(),
+        CenterSession::Agent(run) => app.agent_view.as_deref() == Some(run.id.as_str()),
+        CenterSession::Conversation(_) | CenterSession::Saved(_) => false,
+    }
 }
 
 /// One row: `❯ ● general-purpose  Fetch Warsaw weather   Working  1m 5s` —
 /// the marker, kind and title in the accent on the highlighted row, the
-/// title bold; the bullet in the roster's colours; the status and the time
-/// dim; an inactive agent's title dim.
+/// title bold; the bullet in the roster's colours, amber while a
+/// conversation waits for the user; the status and the time dim; an
+/// inactive row's title dim.
 fn row_line(
     app: &App,
     row: &AgentCenterRow<'_>,
@@ -185,6 +222,7 @@ fn row_line(
         AgentCenterStatus::Failed | AgentCenterStatus::Stopped => {
             Style::new().fg(tool_fail_color())
         }
+        AgentCenterStatus::NeedsInput => Style::new().fg(status_retry_color()),
         _ if viewed => Style::new()
             .fg(tool_output_color())
             .add_modifier(Modifier::BOLD),
@@ -214,26 +252,18 @@ fn row_line(
     };
     let pad = room.saturating_sub(cols(&title));
     spans.push(Span::styled(title, title_style));
-    if columns.status || columns.time {
+    if columns.status.is_some() || columns.time.is_some() {
         spans.push(Span::raw(" ".repeat(pad)));
     }
-    if columns.status {
+    if let Some(width) = columns.status {
         spans.push(Span::styled(
-            format!(
-                "{AGENT_CENTER_COLUMN_GAP}{:<width$}",
-                row.status.label(),
-                width = status_cols()
-            ),
+            format!("{AGENT_CENTER_COLUMN_GAP}{:<width$}", row.status.label()),
             dim,
         ));
     }
-    if columns.time {
+    if let Some(width) = columns.time {
         spans.push(Span::styled(
-            format!(
-                "{AGENT_CENTER_COLUMN_GAP}{:>width$}",
-                row_time(app, row),
-                width = AGENT_CENTER_TIME_COLS
-            ),
+            format!("{AGENT_CENTER_COLUMN_GAP}{:>width$}", row_time(app, row)),
             dim,
         ));
     }
@@ -243,6 +273,7 @@ fn row_line(
 /// What an empty tab says in the rows' place.
 const fn no_rows(tab: AgentCenterTab) -> &'static str {
     match tab {
+        AgentCenterTab::NeedsYou => AGENT_CENTER_NO_NEEDS_YOU,
         AgentCenterTab::Working => AGENT_CENTER_NO_WORKING,
         AgentCenterTab::Inactive => AGENT_CENTER_NO_INACTIVE,
         // `All` always lists main, so it is never empty.
@@ -350,10 +381,18 @@ fn rendered_opening(text: &str) -> String {
 
 /// The highlighted row's details: what main said last — its row already
 /// names it, so never its title again; for an agent what it is doing, or
-/// how it ended, over its facts.
+/// how it ended, over its facts; for another live conversation what the
+/// boundary says it is doing, or how its last reply opens, rendered as
+/// main's is; nothing for a saved one.
 fn details(app: &App, row: &AgentCenterRow<'_>, width: u16) -> Vec<Line<'static>> {
-    let Some(run) = row.run else {
-        return capped_rows(&last_reply_opening(app), width);
+    let run = match row.session {
+        CenterSession::Main => return capped_rows(&last_reply_opening(app), width),
+        CenterSession::Conversation(live) if row.status == AgentCenterStatus::Ready => {
+            return capped_rows(&rendered_opening(&live.detail), width);
+        }
+        CenterSession::Conversation(live) => return capped_rows(&live.detail, width),
+        CenterSession::Saved(_) => return Vec::new(),
+        CenterSession::Agent(run) => run,
     };
     let latest = match row.status {
         AgentCenterStatus::Working => {
@@ -366,7 +405,9 @@ fn details(app: &App, row: &AgentCenterRow<'_>, width: u16) -> Vec<Line<'static>
             .unwrap_or_default(),
         AgentCenterStatus::Failed => run.error.clone().unwrap_or_default(),
         AgentCenterStatus::Stopped => AGENT_CENTER_STOPPED.to_string(),
-        AgentCenterStatus::Ready => String::new(),
+        AgentCenterStatus::Ready | AgentCenterStatus::NeedsInput | AgentCenterStatus::Inactive => {
+            String::new()
+        }
     };
     let mut lines = capped_rows(&latest, width);
     lines.push(model_placeholder_row(
@@ -381,18 +422,24 @@ fn details(app: &App, row: &AgentCenterRow<'_>, width: u16) -> Vec<Line<'static>
 /// now, whole clauses dropped least needed first until it fits — `Esc to
 /// close` always stays. A tab with no rows offers only its tabs and Esc.
 fn hint_line(row: Option<&AgentCenterRow<'_>>, width: u16) -> Line<'static> {
-    let x = row.filter(|row| row.run.is_some()).map(|row| {
-        if row.status == AgentCenterStatus::Working {
-            AGENT_CENTER_HINT_STOP
-        } else {
-            AGENT_CENTER_HINT_CLEAR
-        }
+    let enter = row.map(|row| match row.session {
+        CenterSession::Main | CenterSession::Agent(_) => AGENT_CENTER_HINT_VIEW,
+        CenterSession::Conversation(_) => AGENT_CENTER_HINT_SWITCH,
+        CenterSession::Saved(_) => AGENT_CENTER_HINT_OPEN,
+    });
+    // The key arm's own predicate (`AgentCenterRow::stoppable`), so the hint
+    // never offers what `x` won't do.
+    let x = row.and_then(|row| match row.session {
+        _ if row.stoppable() => Some(AGENT_CENTER_HINT_STOP),
+        CenterSession::Agent(_) => Some(AGENT_CENTER_HINT_CLEAR),
+        CenterSession::Conversation(_) => Some(AGENT_CENTER_HINT_CLOSE_ROW),
+        CenterSession::Main | CenterSession::Saved(_) => None,
     });
     let on_a_row = row.is_some();
     // (clause, drop rank — lowest goes first; `None` never goes)
     let clauses: [(Option<&str>, Option<u8>); 5] = [
         (on_a_row.then_some(AGENT_CENTER_HINT_MOVE), Some(1)),
-        (on_a_row.then_some(AGENT_CENTER_HINT_VIEW), Some(3)),
+        (enter, Some(3)),
         (x, Some(2)),
         (Some(AGENT_CENTER_HINT_FILTER), Some(0)),
         (Some(AGENT_CENTER_HINT_CLOSE), None),
@@ -428,21 +475,42 @@ pub fn agent_center_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'
     let all = app.agent_center_rows(AgentCenterTab::All);
     let rows = app.agent_center_rows(center.tab);
     let selected = app.agent_center_selected();
-    let columns = Columns::fit(&all, width);
+    let columns = Columns::fit(app, &all, width);
     let row = |i: usize| row_line(app, &rows[i], Some(i) == selected, columns, width);
     let placeholder = || model_placeholder_row(no_rows(center.tab), model_meta_color(), width);
     let header = || picker_header(AGENT_CENTER_TITLE, AGENT_CENTER_BLURB, width);
     let strip = || vec![tab_strip(center.tab, &all, width)];
-    let every_row = || {
+    // This conversation's rows, then the others' (`framed` drops an empty
+    // block, so a page of one block has no blank between).
+    let others = rows
+        .iter()
+        .position(|row| {
+            matches!(
+                row.session,
+                CenterSession::Conversation(_) | CenterSession::Saved(_)
+            )
+        })
+        .unwrap_or(rows.len());
+    let row_blocks = || {
         if rows.is_empty() {
-            vec![placeholder()]
+            vec![vec![placeholder()], Vec::new()]
         } else {
-            (0..rows.len()).map(row).collect()
+            vec![
+                (0..others).map(row).collect(),
+                (others..rows.len()).map(row).collect(),
+            ]
         }
     };
+
     let highlighted = selected.and_then(|i| rows.get(i));
     let details = || highlighted.map_or_else(Vec::new, |row| details(app, row, width));
     let hint = || vec![hint_line(highlighted, width)];
+    let page = |detail_rows: Vec<Line<'static>>| {
+        let mut blocks = vec![header(), strip()];
+        blocks.extend(row_blocks());
+        blocks.extend([detail_rows, hint()]);
+        framed(blocks, width)
+    };
     let window = |max: usize| {
         if rows.is_empty() {
             return placeholder_window(&[placeholder()], max);
@@ -466,13 +534,8 @@ pub fn agent_center_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'
     first_page_that_fits(
         height,
         &[
-            &|| {
-                framed(
-                    vec![header(), strip(), every_row(), details(), hint()],
-                    width,
-                )
-            },
-            &|| framed(vec![header(), strip(), every_row(), hint()], width),
+            &|| page(details()),
+            &|| page(Vec::new()),
             &windowed,
             &|| compact_page(height, &title_line, &window, &tail, width),
         ],

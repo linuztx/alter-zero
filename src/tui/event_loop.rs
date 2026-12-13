@@ -1,13 +1,16 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
+//! Twenty-one sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, the background summary's worker, the telemetry ping's
 //! report, the update check's, the rows the transcript worker has
-//! rendered, and the `/worktree` page's git runs.
+//! rendered, the `/worktree` page's git runs, the command center's listing
+//! of saved conversations, and every parked conversation's own reply,
+//! agent, shell, summary, title and probe channels, polled in turn
+//! ([`next_parked`], `docs/sessions/live-conversations.md`).
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -41,13 +44,15 @@
 //! frame scheduler ───► draw-tick ────┤  second
 //! reply backend ─────► tokio mpsc ───┤
 //! file / image / model workers ──────┼─► select! ─► Session::on_* ─► schedule_frame
-//! background shells + subagents ─────┘  fairly, among themselves
+//! background shells + subagents ─────┤  fairly, among themselves
+//! parked conversations ──────────────┘  (each swapped in to be handled)
 //!                                    └─ re-arm for when the screen next moves
 //!                                       (ui::animation_frame_in: none if still)
 //! ```
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::task::Poll;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_stream::StreamExt;
@@ -64,6 +69,7 @@ use alter_zero::ui;
 use super::Session;
 use super::actions::Flow;
 use super::diff::DiffResult;
+use super::live::{Conversation, SavedListing};
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
@@ -165,6 +171,9 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 transcript: &mut session.transcript_rx,
                 transcript_open: session.transcript_worker.is_some(),
                 worktree: &mut session.worktree_rx,
+                saved: &mut session.saved_rx,
+                parked: &mut session.parked,
+                rotation: session.parked_turn,
             }) => {
                 if session.on_wake(wake)? == Flow::Quit {
                     break;
@@ -230,6 +239,13 @@ enum Wake {
     Transcript(Option<ui::RenderedTranscriptItem>),
     /// A `/worktree` git run answered (`docs/sessions/worktree.md`).
     Worktree(WorktreeResult),
+    /// This directory's saved conversations, listed for the command center
+    /// (`docs/sessions/live-conversations.md`).
+    Saved(SavedListing),
+    /// An event of the parked conversation at this index in
+    /// [`Session::parked`] — one of the wakes a conversation's own channels
+    /// raise ([`next_parked`]).
+    Parked(usize, Box<Wake>),
 }
 
 /// The data channels [`next_wake`] waits on — each receiver borrowed by its
@@ -263,6 +279,12 @@ struct Sources<'a> {
     /// has none, and its closed channel is nobody's news.
     transcript_open: bool,
     worktree: &'a mut UnboundedReceiver<WorktreeResult>,
+    saved: &'a mut UnboundedReceiver<SavedListing>,
+    /// The conversations parked out of sight, whose own channels are polled
+    /// beside the screen's ([`next_parked`]).
+    parked: &'a mut [Conversation],
+    /// Which of them is polled first.
+    rotation: usize,
 }
 
 /// The next event off any data channel. `select!` polls these branches in
@@ -292,6 +314,10 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         // No `Some(…)` pattern: this channel closing is itself the event.
         done = sources.transcript.recv(), if sources.transcript_open => Wake::Transcript(done),
         Some(result) = sources.worktree.recv() => Wake::Worktree(result),
+        Some(listing) = sources.saved.recv() => Wake::Saved(listing),
+        (index, wake) = next_parked(sources.parked, sources.rotation) => {
+            Wake::Parked(index, Box::new(wake))
+        }
         // Every channel closed (the session holds a sender of each, so this
         // is the teardown's own business): nothing more will arrive, and the
         // loop goes on serving keys and frames.
@@ -332,8 +358,69 @@ impl Session<'_> {
                 return Err(io::Error::other("the transcript worker stopped"));
             }
             Wake::Worktree(result) => return self.on_worktree_result(result),
+            Wake::Saved(listing) => self.on_saved_listing(listing),
+            Wake::Parked(index, wake) => return self.on_parked(index, *wake),
         }
         Ok(Flow::Continue)
+    }
+
+    /// One event of a parked conversation, handled with that conversation
+    /// swapped in, out of sight — by the very handler its wake routes to on
+    /// screen, then the conversation's share of the loop bottom — and the
+    /// screen told what it now says (`docs/sessions/live-conversations.md`).
+    fn on_parked(&mut self, index: usize, wake: Wake) -> io::Result<Flow> {
+        self.parked_turn = self.parked_turn.wrapping_add(1);
+        let flow = self.with_parked(index, |session| {
+            let flow = session.on_wake(wake);
+            session.after_conversation_iteration();
+            flow
+        });
+        self.publish_conversations();
+        flow
+    }
+}
+
+/// The next event off any parked conversation's own channels — its reply,
+/// its agents and shells, its background summary, its thread title, its
+/// capability probe while that is out — or never, while none is parked.
+/// The conversation polled first turns with `rotation`, and so does the
+/// channel within it, so no conversation's flood holds another's back.
+async fn next_parked(parked: &mut [Conversation], rotation: usize) -> (usize, Wake) {
+    /// How many channels a conversation's events come in on.
+    const CHANNELS: usize = 6;
+    std::future::poll_fn(|cx| {
+        let count = parked.len();
+        for step in 0..count {
+            let index = (rotation + step) % count;
+            let conv = &mut parked[index];
+            for channel in 0..CHANNELS {
+                let wake = match (rotation + channel) % CHANNELS {
+                    0 => ready(conv.reply_rx.poll_recv(cx)).map(Wake::Reply),
+                    1 => ready(conv.agent_rx.poll_recv(cx)).map(Wake::Agent),
+                    2 => ready(conv.bg_rx.poll_recv(cx)).map(Wake::Background),
+                    3 => ready(conv.compaction_rx.poll_recv(cx)).map(Wake::Compaction),
+                    4 => ready(conv.title_rx.poll_recv(cx)).map(Wake::Title),
+                    _ if conv.model.probe_pending() => {
+                        ready(conv.probe_rx.poll_recv(cx)).map(Wake::Probe)
+                    }
+                    _ => None,
+                };
+                if let Some(wake) = wake {
+                    return Poll::Ready((index, wake));
+                }
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+/// What a channel had ready, if anything: a closed one has nothing — its
+/// conversation holds every sender, so only a teardown closes one.
+fn ready<T>(poll: Poll<Option<T>>) -> Option<T> {
+    match poll {
+        Poll::Ready(value) => value,
+        Poll::Pending => None,
     }
 }
 

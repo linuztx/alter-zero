@@ -184,6 +184,33 @@ fn slash_worktree_with_a_background_shell_running_is_a_toast() {
 }
 
 #[test]
+fn slash_worktree_waits_for_the_other_live_conversations_to_close() {
+    // A switch moves the whole process, so every conversation live in it:
+    // refused while another is open, even a ready one
+    // (docs/sessions/live-conversations.md).
+    let mut app = App::new();
+    app.set_other_conversations(vec![crate::app::LiveConversation {
+        id: 1,
+        title: "refactor the tests".into(),
+        state: crate::app::LiveState::Ready,
+        elapsed: None,
+        detail: String::new(),
+    }]);
+    type_chars(&mut app, "/worktree");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast(WORKTREE_LIVE_NOTICE.to_string())
+    );
+    assert!(app.worktree_page.is_none());
+    app.set_other_conversations(Vec::new());
+    type_chars(&mut app, "/worktree");
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ReadWorktrees { .. }
+    ));
+}
+
+#[test]
 fn slash_worktree_waits_for_background_agents_to_finish() {
     let mut app = App::new();
     app.record_user_message("check the weather");

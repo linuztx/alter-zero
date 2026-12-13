@@ -1602,7 +1602,7 @@ pub struct AgentCall {
 /// the **capitalized server** over the tool instead (`Deepwiki:
 /// ask_question`); a call with nothing to say after the colon is the bare
 /// name.
-fn activity_line(name: &str, args: &str, detail: Option<&str>) -> String {
+pub(crate) fn activity_line(name: &str, args: &str, detail: Option<&str>) -> String {
     if let Some(detail) = detail {
         return format!("{name}: {detail}");
     }

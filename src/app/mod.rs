@@ -46,6 +46,7 @@ mod file_picker;
 mod hooks_menu;
 mod input_history;
 mod keys;
+mod live;
 mod login;
 mod look;
 mod mascot;
@@ -84,15 +85,18 @@ pub use self::agent::{
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
 pub use self::agent_center::{
     AGENT_CENTER_EMPTY_NOTICE, AgentCenter, AgentCenterRow, AgentCenterStatus, AgentCenterTab,
+    CenterKey, CenterSession,
 };
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
-pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
+pub use self::backtrack::{
+    Backtrack, CHECKPOINT_HELD_NOTICE, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE,
+};
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
     CommandEffect, CommandMenu, FORK_BUSY_NOTICE, FORK_EMPTY_NOTICE, INIT_BUSY_NOTICE, INIT_PROMPT,
-    RESUME_BUSY_NOTICE, SlashCommand, command_query, matching_commands,
+    SlashCommand, command_query, matching_commands,
 };
 pub use self::compact::{BackgroundCompaction, COMPACT_VERB, Compaction, CompactionRow};
 pub(crate) use self::compact::{estimate_messages_tokens, message_tokens};
@@ -107,6 +111,9 @@ pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_f
 pub use self::file_picker::FileSearch;
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
+pub use self::live::{
+    LIVE_UNTITLED, LIVE_WORKING_DETAIL, LiveConversation, LiveState, SavedConversation,
+};
 pub use self::login::{
     DeviceLogin, DeviceStatus, KeyOnboarding, KeyStep, LocalChoice, LoginMethod, ProviderChoice,
     ServerPage, ServerSave, ServerTest, SigninKind, SubscriptionChoice, TokenAsk,
@@ -178,9 +185,9 @@ pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
 };
 pub use self::worktree::{
-    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
-    WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WORKTREE_LIVE_NOTICE,
+    WorktreeAction, WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated,
+    WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently
@@ -1067,6 +1074,22 @@ pub struct App {
     /// `Some` while the page is open in the composer's place. See
     /// `docs/agents/command-center.md`.
     pub agent_center: Option<AgentCenter>,
+    /// The other conversations live in this process, as the boundary last
+    /// summarized them after one of their events or a switch — the command
+    /// center's second block, and what the quit guard counts
+    /// (`docs/sessions/live-conversations.md`).
+    other_conversations: Vec<live::LiveConversation>,
+    /// This directory's saved conversations, newest first, as the listing
+    /// for [`saved_round`](Self::saved_round) answered — the command
+    /// center's last rows.
+    saved_conversations: Vec<live::SavedConversation>,
+    /// The saved-conversation listing's round, bumped by each listing asked
+    /// for, so a late answer to an older one is dropped.
+    saved_round: u64,
+    /// A quit was asked for while another conversation still works, and
+    /// answered with a toast: the next quit key goes through. Any other key
+    /// lets it down.
+    quit_primed: bool,
     /// Background-agent completions held until the lead reads them —
     /// settled beside [`pending_bg`](Self::pending_bg) (same sites, same
     /// rules).

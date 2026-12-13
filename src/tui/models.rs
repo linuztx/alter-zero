@@ -138,6 +138,82 @@ pub(crate) struct ModelSession {
     /// recorded model the same way (`docs/sessions/session-model.md`).
     env_provider: Option<String>,
     env_model: Option<String>,
+    /// The conversation on screen's own half — its selection, its backend
+    /// and the handles that backend was built over — which a switch swaps
+    /// for a parked conversation's ([`Self::swap_conversation`],
+    /// `docs/sessions/live-conversations.md`).
+    conv: ModelConversation,
+    /// Bumped by every change of the shared knobs a backend is built from
+    /// (a `/settings` row, the skills, an MCP server's tools): a parked
+    /// conversation's backend, built at an older one, is rebuilt when it is
+    /// next swapped in ([`Self::ensure_current`]).
+    knobs_generation: u64,
+    /// The session's scratchpad, which every offline demo backend writes its
+    /// scratchpad demo into (`docs/tools/tool-groups.md` *Scratchpad edits*).
+    scratchpad: Option<std::path::PathBuf>,
+    /// How far refusals have stepped native tool loading, per provider and
+    /// model (`docs/tools/tool-search.md` *When a wire refuses*) — re-attached
+    /// on every rebuild, so a refusal one build paid for is not paid again by
+    /// the next.
+    native_levels: alter_zero::llm::tool_search::NativeLevels,
+    permissions: Option<PermissionGate>,
+    /// A headless run's reply budget (`--max-turns`, `docs/cli/headless.md`),
+    /// re-attached on every rebuild like the registries; `None` in the TUI.
+    round_budget: Option<alter_zero::llm::agent::RoundBudget>,
+    /// The subagent definitions (`docs/agents/subagents.md`) — the shared handle
+    /// every rebuild re-attaches, so a type the per-turn rescan found is
+    /// launchable without one.
+    subagents: alter_zero::subagents::SubagentRegistry,
+    /// The discovered skills (`docs/extensions/skills.md`) — enables the `skill` tool on
+    /// every rebuild, held even when the `/settings` **Skills** row is off so
+    /// turning it back on needs no rescan. `skills_enabled` is the knob.
+    skills: alter_zero::skills::SkillRegistry,
+    /// Whether the `skill` tool is offered at all — the `/settings` **Skills**
+    /// knob, read by every rebuild so a mid-session switch sticks.
+    skills_enabled: bool,
+    /// The `imagegen` tool's setup (`docs/tools/imagegen.md`) — the shared ChatGPT
+    /// Codex sign-in, kept current here, and where images are saved. Offered
+    /// whatever provider the session runs on, while the sign-in is stored and
+    /// [`Self::imagegen_enabled`] is on.
+    imagegen: Option<alter_zero::llm::imagegen::ImagegenSetup>,
+    /// The `/settings` **Image generation** row (`docs/tools/imagegen.md`), read by
+    /// every build so a mid-session switch sticks.
+    imagegen_enabled: bool,
+    /// The session's MCP manager (`docs/extensions/mcp.md`) — `None` when the feature is
+    /// off. Re-attached on every rebuild like the registries; each
+    /// conversation's backend tracks the *last build's* offered wire-name
+    /// set, so [`Self::refresh_mcp`] rebuilds only when a connection change
+    /// actually flipped what the request carries.
+    mcp: Option<alter_zero::llm::mcp::McpManager>,
+    /// The user's lifecycle hooks (`docs/extensions/hooks.md`), re-attached on every
+    /// rebuild like the registries above. Held as the *setup* rather than a
+    /// built sink because a payload names the model, and a `/model` switch
+    /// must not leave a stale name on the wire — `session_backend` builds the
+    /// sink from the config it is handed. Its per-conversation handles and
+    /// id are the conversation on screen's: a switch swaps them with the
+    /// rest of its half.
+    hooks: Option<HookSetup>,
+    /// Whether the startup review is holding `SessionStart` back
+    /// (`docs/config/config-review.md`): its sources stay queued until
+    /// [`Self::release_session_start`], so a hook trusted on the review's
+    /// first page still hears the `startup` it was configured for.
+    session_start_held: bool,
+    /// The `/model` list fetches still out, one live ticket per provider
+    /// (`docs/llm/model-cache.md`): a fetch outlives the picker that started it,
+    /// a reopen waits on it, and a `/login` save retires it.
+    fetch_ledger: FetchLedger,
+    /// The thinking state [`Self::resolve`] recovered from `config.json`, handed
+    /// to `App` once at bootstrap.
+    thinking_seed: Option<Thinking>,
+}
+
+/// One conversation's half of the model state
+/// (`docs/sessions/live-conversations.md`): the selection its turns run on,
+/// the backend built for it and the handles that backend was built over.
+/// The conversation on screen's sits in [`ModelSession`]; a parked one's is
+/// held with the rest of that conversation, and a switch swaps the two
+/// ([`ModelSession::swap_conversation`]).
+pub(crate) struct ModelConversation {
     /// The live selection: which provider, which model, what it can do.
     active_provider: Option<String>,
     active_model: String,
@@ -160,8 +236,8 @@ pub(crate) struct ModelSession {
     /// answered used to write the empty "lists no tier" marker, which the
     /// next launch read as a reason never to probe again.
     speed_known: bool,
-    /// The session's own selection — the pair the live backend runs plus
-    /// what the session knows about it — which the rollout records so a
+    /// The conversation's own selection — the pair the live backend runs
+    /// plus what the session knows about it — which the rollout records so a
     /// resume brings the conversation back on it (`docs/sessions/session-model.md`).
     /// `None` on the dummy (and the stalled test backend).
     session_selection: Option<ModelSelection>,
@@ -175,101 +251,76 @@ pub(crate) struct ModelSession {
     /// selected still yields a "usable" config — for `active_model`, which is
     /// then whatever the dummy answers as. Deriving a one-off backend from that
     /// sent `POST /chat/completions` for `dummy_model_name` and failed the turn
-    /// (`Self::compact_backend`).
+    /// (`ModelSession::compact_backend`).
     real_backend: bool,
-    /// The shared attachment set every rebuild must re-attach (see the module
-    /// doc). Cheap `Arc` clones of the loop's own registries.
+    /// The conversation's attachment set every rebuild must re-attach (see
+    /// the module doc). Cheap `Arc` clones of its own registries.
     registry: BackgroundRegistry,
     agents: AgentRegistry,
-    /// The session's mid-turn message queue (`docs/input/queue.md`) — re-attached
-    /// on every rebuild like the registries, so a `/model` switch or a
-    /// `/settings` change never leaves the loop pushing into a queue no
+    /// The conversation's mid-turn message queue (`docs/input/queue.md`) —
+    /// re-attached on every rebuild like the registries, so a `/model` switch
+    /// or a `/settings` change never leaves the loop pushing into a queue no
     /// backend is draining.
     steer: alter_zero::steer::SteerQueue,
     /// Background compaction's slot (`docs/context/background-compaction.md`) —
     /// re-attached on every rebuild like the steer queue, so a turn started
     /// on the backend a `/model` switch built still compacts against the
-    /// session's one job.
+    /// conversation's one job.
     compaction: alter_zero::compaction::CompactionSlot,
-    /// How far refusals have stepped native tool loading, per provider and
-    /// model (`docs/tools/tool-search.md` *When a wire refuses*) — re-attached
-    /// on every rebuild, so a refusal one build paid for is not paid again by
-    /// the next.
-    native_levels: alter_zero::llm::tool_search::NativeLevels,
-    permissions: Option<PermissionGate>,
     /// The `AskUserQuestion` gate — `None` in a headless run, where nobody
     /// could answer, so the tool is never offered (`docs/cli/headless.md`).
+    /// The conversation's own: its modal posts the answers.
     ask: Option<alter_zero::ask::AskGate>,
-    /// A headless run's reply budget (`--max-turns`, `docs/cli/headless.md`),
-    /// re-attached on every rebuild like the registries; `None` in the TUI.
-    round_budget: Option<alter_zero::llm::agent::RoundBudget>,
-    /// The shared task list (docs/tools/task-tools.md) — enables the four task
-    /// tools on every rebuild.
+    /// The conversation's task list (docs/tools/task-tools.md) — enables the
+    /// four task tools on every rebuild.
     tasks: alter_zero::tasks::TaskRegistry,
-    /// The subagent definitions (`docs/agents/subagents.md`) — the shared handle
-    /// every rebuild re-attaches, so a type the per-turn rescan found is
-    /// launchable without one.
-    subagents: alter_zero::subagents::SubagentRegistry,
-    /// The discovered skills (`docs/extensions/skills.md`) — enables the `skill` tool on
-    /// every rebuild, held even when the `/settings` **Skills** row is off so
-    /// turning it back on needs no rescan. `skills_enabled` is the knob.
-    skills: alter_zero::skills::SkillRegistry,
-    /// Whether the `skill` tool is offered at all — the `/settings` **Skills**
-    /// knob, read by every rebuild so a mid-session switch sticks.
-    skills_enabled: bool,
     /// Whether the **live** backend was built with the `skill` tool on it.
     ///
     /// Tracked rather than re-derived, because it is the *last build's*
-    /// verdict: [`Self::refresh_skills`] runs on every turn now (the per-turn
-    /// rescan) and only the turns where this disagrees with
-    /// [`Self::skills_offered`] need a rebuild. Re-deriving both sides would
-    /// make them equal by construction and rebuild either never or always.
+    /// verdict: [`ModelSession::refresh_skills`] runs on every turn now (the
+    /// per-turn rescan) and only the turns where this disagrees with
+    /// [`ModelSession::skills_offered`] need a rebuild. Re-deriving both
+    /// sides would make them equal by construction and rebuild either never
+    /// or always.
     skills_attached: bool,
-    /// The `imagegen` tool's setup (`docs/tools/imagegen.md`) — the shared ChatGPT
-    /// Codex sign-in, kept current here, and where images are saved. Offered
-    /// whatever provider the session runs on, while the sign-in is stored and
-    /// [`Self::imagegen_enabled`] is on.
-    imagegen: Option<alter_zero::llm::imagegen::ImagegenSetup>,
-    /// The `/settings` **Image generation** row (`docs/tools/imagegen.md`), read by
-    /// every build so a mid-session switch sticks.
-    imagegen_enabled: bool,
     /// Whether the **live** backend was built with the `imagegen` tool — the
-    /// last build's verdict, tracked for [`Self::refresh_imagegen`] exactly as
-    /// `skills_attached` is for the skills.
+    /// last build's verdict, tracked for [`ModelSession::refresh_imagegen`]
+    /// exactly as `skills_attached` is for the skills.
     imagegen_attached: bool,
-    /// The session's MCP manager (`docs/extensions/mcp.md`) — `None` when the feature is
-    /// off. Re-attached on every rebuild like the registries above; the
-    /// tracked `mcp_fingerprint` is the *last build's* offered wire-name set,
-    /// so [`Self::refresh_mcp`] rebuilds only when a connection change
-    /// actually flipped what the request carries.
-    mcp: Option<alter_zero::llm::mcp::McpManager>,
+    /// The *last build's* offered MCP wire-name set
+    /// ([`ModelSession::refresh_mcp`]).
     mcp_fingerprint: Vec<String>,
-    /// The user's lifecycle hooks (`docs/extensions/hooks.md`), re-attached on every
-    /// rebuild like the registries above. Held as the *setup* rather than a
-    /// built sink because a payload names the model, and a `/model` switch
-    /// must not leave a stale name on the wire — `session_backend` builds the
-    /// sink from the config it is handed.
-    hooks: Option<HookSetup>,
-    /// Whether the startup review is holding `SessionStart` back
-    /// (`docs/config/config-review.md`): its sources stay queued until
-    /// [`Self::release_session_start`], so a hook trusted on the review's
-    /// first page still hears the `startup` it was configured for.
-    session_start_held: bool,
-    /// The `/model` list fetches still out, one live ticket per provider
-    /// (`docs/llm/model-cache.md`): a fetch outlives the picker that started it,
-    /// a reopen waits on it, and a `/login` save retires it.
-    fetch_ledger: FetchLedger,
-    /// Whether the startup capability probe is still outstanding — the gate on
-    /// its `select!` branch. Cleared by the first result, or by a `/model`
-    /// switch that learned the same facts first-hand.
+    /// The hook state that names this conversation — its transcript cell,
+    /// its queued `SessionStart` sources and run, its synthetic-turn mark —
+    /// and the payload id until its recorder publishes one: held here while
+    /// it is parked, in the shared [`HookSetup`] while it is on screen.
+    hook_handles: alter_zero::llm::hooks::HookHandles,
+    hook_session_id: String,
+    /// Whether the capability probe is still outstanding — the gate on its
+    /// `select!` branch. Cleared by the first result, or by a `/model` switch
+    /// that learned the same facts first-hand.
     probe_pending: bool,
-    /// The thinking state [`Self::resolve`] recovered from `config.json`, handed
-    /// to `App` once at bootstrap.
-    thinking_seed: Option<Thinking>,
-    /// The capability probe bootstrap should spawn: the active provider's **id**
-    /// (the `select!` arm matches it against `active_provider`) and the config to
+    /// The capability probe to spawn: the active provider's **id** (the
+    /// `select!` arm matches it against `active_provider`) and the config to
     /// fetch with. Taken once.
     probe: Option<(String, Option<ModelConfig>)>,
+    /// The [`ModelSession::knobs_generation`] the backend was built at.
+    built_generation: u64,
+}
+
+impl ModelConversation {
+    /// The cell the hooks read this conversation's id and transcript from,
+    /// which its recorder publishes into ([`SessionRecorder::with_conversation`](super::recorder::SessionRecorder::with_conversation)).
+    pub(crate) fn hook_conversation(&self) -> alter_zero::llm::hooks::ConversationCell {
+        self.hook_handles.conversation.clone()
+    }
+
+    /// Whether this conversation's capability probe is still out — the gate
+    /// on its channel while it is parked, as [`ModelSession::probe_pending`]
+    /// is on screen.
+    pub(crate) const fn probe_pending(&self) -> bool {
+        self.probe_pending
+    }
 }
 
 impl ModelSession {
@@ -556,38 +607,14 @@ impl ModelSession {
                 round_budget,
                 imagegen.as_ref().filter(|_| imagegen_offered),
             )),
-            (None, None) => {
-                // The subagent registry rides the dummy too: the "subagent"
-                // demo streams a launched agent's own round on that channel,
-                // which is the only offline way to drive the agent session
-                // view (`docs/agents/agent-view-streaming.md`).
-                let dummy = DummyAi::with_startup_delay(config::startup_delay())
-                    // …and the per-chunk pace, so `ALTER_ZERO_CHUNK_DELAY_MS`
-                    // makes the demo stream as slowly as a struggling model
-                    // (docs/architecture/slow-stream.md).
-                    .with_chunk_delay(config::chunk_delay())
-                    // …and the session's scratchpad, where its scratchpad demo
-                    // writes (docs/tools/tool-groups.md *Scratchpad edits*).
-                    .with_scratchpad(scratchpad.map(Path::to_path_buf))
-                    .with_agents(agents.clone())
-                    // …and the mid-turn queue, so the offline demo takes a
-                    // queued message once its tool round resolves, exactly as
-                    // a real round boundary does (docs/input/queue.md) — and the
-                    // notice board beside it, so a background notice that
-                    // lands mid-turn settles where the turn reads it
-                    // (docs/tools/background.md).
-                    .with_steer(steer.clone())
-                    .with_background(registry.clone());
-                // The asking demo only where somebody can answer it.
-                let dummy = match ask {
-                    Some(gate) => dummy.with_ask(gate.clone()),
-                    None => dummy,
-                };
-                Box::new(match permissions {
-                    Some(gate) => dummy.with_permissions(gate.clone()),
-                    None => dummy,
-                })
-            }
+            (None, None) => Box::new(dummy_backend(
+                scratchpad,
+                agents,
+                steer,
+                registry,
+                ask,
+                permissions,
+            )),
         };
         // The active model tracks what the backend actually answers as, so a
         // dummy fallback shows `dummy_model_name`.
@@ -644,45 +671,53 @@ impl ModelSession {
             env_context_window,
             env_provider,
             env_model: env_model_pin,
-            active_provider,
-            active_model,
-            active_vision: real_backend.then_some(saved_vision).flatten(),
-            active_context: real_backend.then_some(saved_context).flatten(),
-            active_thinking: startup_thinking.as_ref().map(|(_, mode)| *mode),
-            active_speed: real_backend.then_some(startup_speed).flatten(),
-            speed_known: real_backend && saved_speed.is_some(),
-            session_selection,
-            backend,
-            real_backend,
-            registry: registry.clone(),
-            agents: agents.clone(),
-            steer: steer.clone(),
-            compaction: compaction.clone(),
+            conv: ModelConversation {
+                active_provider,
+                active_model,
+                active_vision: real_backend.then_some(saved_vision).flatten(),
+                active_context: real_backend.then_some(saved_context).flatten(),
+                active_thinking: startup_thinking.as_ref().map(|(_, mode)| *mode),
+                active_speed: real_backend.then_some(startup_speed).flatten(),
+                speed_known: real_backend && saved_speed.is_some(),
+                session_selection,
+                backend,
+                real_backend,
+                registry: registry.clone(),
+                agents: agents.clone(),
+                steer: steer.clone(),
+                compaction: compaction.clone(),
+                ask: ask.cloned(),
+                tasks: tasks.clone(),
+                // What the backend built just above was handed: the same three
+                // gates, so the first `refresh_skills` measures a real change
+                // rather than the difference between two spellings of "on".
+                skills_attached: real_backend && tools && skills_enabled && skills.has_enabled(),
+                imagegen_attached: imagegen_offered,
+                mcp_fingerprint: mcp
+                    .map(alter_zero::llm::mcp::McpManager::fingerprint)
+                    .unwrap_or_default(),
+                // On screen, its hook state is the setup's own.
+                hook_handles: alter_zero::llm::hooks::HookHandles::default(),
+                hook_session_id: String::new(),
+                probe_pending: probe.is_some(),
+                probe,
+                built_generation: 0,
+            },
+            knobs_generation: 0,
+            scratchpad: scratchpad.map(Path::to_path_buf),
             native_levels,
             permissions: permissions.cloned(),
-            ask: ask.cloned(),
             round_budget: round_budget.cloned(),
-            tasks: tasks.clone(),
             subagents,
-            // What the backend built just above was handed: the same three
-            // gates, so the first `refresh_skills` measures a real change
-            // rather than the difference between two spellings of "on".
-            skills_attached: real_backend && tools && skills_enabled && skills.has_enabled(),
             skills,
             skills_enabled,
             imagegen,
             imagegen_enabled,
-            imagegen_attached: imagegen_offered,
-            mcp_fingerprint: mcp
-                .map(alter_zero::llm::mcp::McpManager::fingerprint)
-                .unwrap_or_default(),
             mcp: mcp.cloned(),
             hooks,
             fetch_ledger: FetchLedger::default(),
-            probe_pending: probe.is_some(),
             session_start_held: false,
             thinking_seed: real_backend.then_some(startup_thinking).flatten(),
-            probe,
         }
     }
 
@@ -690,31 +725,31 @@ impl ModelSession {
 
     /// The backend a turn spawns on.
     pub(crate) fn backend(&self) -> &dyn ReplySource {
-        self.backend.as_ref()
+        self.conv.backend.as_ref()
     }
 
     /// Whether a real model answers — not the offline demo — which a
     /// headless run requires unless the demo was asked for
     /// (`docs/cli/headless.md`).
     pub(crate) const fn is_real(&self) -> bool {
-        self.real_backend
+        self.conv.real_backend
     }
 
     /// The model id the footer shows (`docs/screen/footer.md`).
     pub(crate) fn model_name(&self) -> String {
-        self.backend.model_name()
+        self.conv.backend.model_name()
     }
 
     /// The active model's id as the *selection* names it — what a rebuild and
     /// the `/model` picker's "current" marker key off.
     pub(crate) fn active_model(&self) -> &str {
-        &self.active_model
+        &self.conv.active_model
     }
 
     /// The footer gauge + auto-compact window: the env override wins, else the
     /// active model's known window (`docs/context/compact.md`).
     pub(crate) fn context_window(&self) -> Option<u64> {
-        self.env_context_window.or(self.active_context)
+        self.env_context_window.or(self.conv.active_context)
     }
 
     /// The window a **subagent's** gauge runs against
@@ -735,7 +770,7 @@ impl ModelSession {
     /// Whether the active model is known **not** to accept images — the Ctrl+V
     /// paste warning's gate (`docs/tools/tools.md`).
     pub(crate) fn is_blind(&self) -> bool {
-        self.active_vision == Some(false)
+        self.conv.active_vision == Some(false)
     }
 
     /// Is this the test-only stalled backend? It ignores scripted replies, so
@@ -747,7 +782,7 @@ impl ModelSession {
     /// Is the startup capability probe still outstanding? Gates its `select!`
     /// branch, so a late result can't undo a `/model` switch that raced it.
     pub(crate) fn probe_pending(&self) -> bool {
-        self.probe_pending
+        self.conv.probe_pending
     }
 
     /// The `~`-relative `.env` path the `/login` hint names.
@@ -781,6 +816,7 @@ impl ModelSession {
     /// to say it again.
     pub(crate) fn reload_providers(&mut self) -> Vec<String> {
         let in_use = self
+            .conv
             .active_provider
             .as_deref()
             .and_then(|id| Some((id, self.providers.get(id)?)));
@@ -908,7 +944,7 @@ impl ModelSession {
     /// The active provider id, for the `/model` picker's "switch within this
     /// provider" default.
     pub(crate) fn active_provider(&self) -> Option<&str> {
-        self.active_provider.as_deref()
+        self.conv.active_provider.as_deref()
     }
 
     /// The thinking state recovered from `config.json`, handed to `App` once.
@@ -920,18 +956,18 @@ impl ModelSession {
     /// every switch, probe and startup (`docs/llm/fast-mode.md`). `None` when the
     /// model lists no tier or none is known yet.
     pub(crate) fn speed_state(&self) -> Option<SpeedState> {
-        self.active_speed.clone()
+        self.conv.active_speed.clone()
     }
 
     /// The selected speed tier's wire id — what every rebuild threads into
     /// the request (`None` = standard).
     fn active_tier(&self) -> Option<String> {
-        self.active_speed.as_ref().and_then(|s| s.tier.clone())
+        self.conv.active_speed.as_ref().and_then(|s| s.tier.clone())
     }
 
     /// The capability probe to spawn at bootstrap, if one is due.
     pub(crate) fn take_probe(&mut self) -> Option<(String, Option<ModelConfig>)> {
-        self.probe.take()
+        self.conv.probe.take()
     }
 
     // ----- rebuilding -----
@@ -980,14 +1016,16 @@ impl ModelSession {
         // Recorded here because this is the one place a backend is actually
         // built — `set_tools`, a `/model` switch and a skill toggle all land
         // on it, and any of them can change the verdict.
-        self.skills_attached = self.skills_offered();
-        self.imagegen_attached = self.imagegen_offered();
-        self.mcp_fingerprint = self
+        self.conv.skills_attached = self.skills_offered();
+        self.conv.imagegen_attached = self.imagegen_offered();
+        self.conv.mcp_fingerprint = self
             .mcp
             .as_ref()
             .map(alter_zero::llm::mcp::McpManager::fingerprint)
             .unwrap_or_default();
-        self.backend = Box::new(session_backend(
+        // Built over every shared knob as they stand now.
+        self.conv.built_generation = self.knobs_generation;
+        self.conv.backend = Box::new(session_backend(
             cfg,
             self.system_prompt.clone(),
             self.prompt_context.clone(),
@@ -995,44 +1033,162 @@ impl ModelSession {
             self.max_retries,
             self.max_tool_calls,
             self.tool_search,
-            &self.registry,
-            &self.agents,
-            &self.steer,
-            &self.compaction,
+            &self.conv.registry,
+            &self.conv.agents,
+            &self.conv.steer,
+            &self.conv.compaction,
             &self.native_levels,
             self.permissions.as_ref(),
-            self.ask.as_ref(),
-            &self.tasks,
+            self.conv.ask.as_ref(),
+            &self.conv.tasks,
             self.skills_enabled.then_some(&self.skills),
             &self.subagents,
             self.mcp.as_ref(),
             self.hooks.as_ref(),
             self.round_budget.as_ref(),
-            self.imagegen.as_ref().filter(|_| self.imagegen_attached),
+            self.imagegen
+                .as_ref()
+                .filter(|_| self.conv.imagegen_attached),
         ));
     }
 
     /// Rebuild the *current* selection's backend — what every `/settings` knob
     /// that changes the request's shape needs. A no-op on the dummy (there is
     /// no request to reshape) and on a selection whose config isn't usable.
-    /// See `docs/config/settings.md`.
+    /// See `docs/config/settings.md`. What it reflects is shared, so every
+    /// parked conversation's backend is stale from here on, and is rebuilt
+    /// when it is next swapped in ([`Self::ensure_current`]).
     fn rebuild_current(&mut self) {
-        if !self.real_backend {
+        self.knobs_generation = self.knobs_generation.wrapping_add(1);
+        self.rebuild_active();
+    }
+
+    /// Rebuild the conversation on screen's backend over the shared knobs as
+    /// they stand — [`Self::rebuild_current`]'s work, for a conversation that
+    /// alone is behind.
+    fn rebuild_active(&mut self) {
+        // Nothing to reshape on the dummy: it is as current as it gets.
+        self.conv.built_generation = self.knobs_generation;
+        if !self.conv.real_backend {
             return;
         }
-        if let Some(provider) = self.active_provider.clone()
+        if let Some(provider) = self.conv.active_provider.clone()
             && let Some(cfg) = self
                 .config_for(
                     &provider,
-                    &self.active_model.clone(),
-                    self.active_thinking,
-                    self.active_vision,
-                    self.active_context,
+                    &self.conv.active_model.clone(),
+                    self.conv.active_thinking,
+                    self.conv.active_vision,
+                    self.conv.active_context,
                     self.active_tier(),
                 )
                 .filter(ModelConfig::is_usable)
         {
             self.rebuild(cfg);
+        }
+    }
+
+    // ----- the conversations live beside this one -----
+
+    /// Swap the conversation on screen's half for `other`'s — a parked
+    /// conversation's, or a new one's — so every method here reads the
+    /// conversation swapped in (`docs/sessions/live-conversations.md`). The
+    /// hook state that names a conversation moves with it: the shared setup
+    /// holds the one on screen's.
+    pub(crate) fn swap_conversation(&mut self, other: &mut ModelConversation) {
+        std::mem::swap(&mut self.conv, other);
+        if let Some(setup) = self.hooks.as_mut() {
+            // The one arriving brought its handles; the one leaving left its
+            // own in the setup.
+            std::mem::swap(&mut setup.handles, &mut self.conv.hook_handles);
+            std::mem::swap(&mut setup.session_id, &mut self.conv.hook_session_id);
+            std::mem::swap(&mut self.conv.hook_handles, &mut other.hook_handles);
+            std::mem::swap(&mut self.conv.hook_session_id, &mut other.hook_session_id);
+        }
+    }
+
+    /// A new conversation's half: the selection the conversation on screen
+    /// runs, a backend of its own built over `handles` — its registries,
+    /// queue, compaction slot, ask gate and task list — and hook state that
+    /// names it alone. Nothing process-wide is set, and `config.json` is not
+    /// written: a resume retargets it to the model its file records
+    /// ([`Self::restore`]).
+    pub(crate) fn new_conversation(&mut self, handles: ConversationHandles) -> ModelConversation {
+        let hook_handles = self
+            .hooks
+            .as_ref()
+            .map(|setup| alter_zero::llm::hooks::HookHandles {
+                // The gate and the Notification lane are the process's.
+                gate: setup.handles.gate.clone(),
+                notifications: setup.handles.notifications.clone(),
+                ..alter_zero::llm::hooks::HookHandles::default()
+            })
+            .unwrap_or_default();
+        let hook_session_id = self
+            .hooks
+            .as_ref()
+            .map(|setup| setup.session_id.clone())
+            .unwrap_or_default();
+        let mut fresh = ModelConversation {
+            active_provider: self.conv.active_provider.clone(),
+            active_model: self.conv.active_model.clone(),
+            active_vision: self.conv.active_vision,
+            active_context: self.conv.active_context,
+            active_thinking: self.conv.active_thinking,
+            active_speed: self.conv.active_speed.clone(),
+            speed_known: self.conv.speed_known,
+            session_selection: self.conv.session_selection.clone(),
+            // Replaced below, once the new half is the one swapped in.
+            backend: Box::new(DummyAi::default()),
+            real_backend: self.conv.real_backend,
+            registry: handles.registry,
+            agents: handles.agents,
+            steer: handles.steer,
+            compaction: handles.compaction,
+            ask: handles.ask,
+            tasks: handles.tasks,
+            skills_attached: false,
+            imagegen_attached: false,
+            mcp_fingerprint: Vec::new(),
+            hook_handles,
+            hook_session_id,
+            probe_pending: false,
+            probe: None,
+            built_generation: self.knobs_generation,
+        };
+        self.swap_conversation(&mut fresh);
+        self.build_backend();
+        self.swap_conversation(&mut fresh);
+        fresh
+    }
+
+    /// Build the conversation on screen's backend from nothing: the stalled
+    /// test backend, a real model over its selection, or the offline demo.
+    fn build_backend(&mut self) {
+        if let Some(ms) = self.stall_ms {
+            self.conv.backend = Box::new(stream::StallAi::new(Duration::from_millis(ms)));
+            return;
+        }
+        if self.conv.real_backend {
+            self.rebuild_active();
+            return;
+        }
+        self.conv.built_generation = self.knobs_generation;
+        self.conv.backend = Box::new(dummy_backend(
+            self.scratchpad.as_deref(),
+            &self.conv.agents,
+            &self.conv.steer,
+            &self.conv.registry,
+            self.conv.ask.as_ref(),
+            self.permissions.as_ref(),
+        ));
+    }
+
+    /// Catch the conversation on screen's backend up with a knob that moved
+    /// while it was parked — a compare when nothing did.
+    pub(crate) fn ensure_current(&mut self) {
+        if self.conv.built_generation != self.knobs_generation {
+            self.rebuild_active();
         }
     }
 
@@ -1091,7 +1247,7 @@ impl ModelSession {
     /// without a real backend — the offline demo runs no hooks, so it fires
     /// no boundary events either — or without hooks to run.
     fn boundary_hooks(&self) -> Option<alter_zero::llm::hooks::CommandHooks> {
-        if !self.real_backend {
+        if !self.conv.real_backend {
             return None;
         }
         self.hooks
@@ -1225,7 +1381,7 @@ impl ModelSession {
     /// is attached to every real build, so this is the tools knob plus the
     /// dummy, which scripts its agent demo rather than being offered a spec.
     pub(crate) fn agents_offered(&self) -> bool {
-        self.real_backend && self.tools
+        self.conv.real_backend && self.tools
     }
 
     /// Whether a build right now would put the `skill` spec on the wire: the
@@ -1233,7 +1389,7 @@ impl ModelSession {
     /// **Skills** row, and something actually enabled), plus the dummy — which
     /// is never handed the registry, so it can never be out of date.
     fn skills_offered(&self) -> bool {
-        self.real_backend && self.tools && self.skills_enabled && self.skills.has_enabled()
+        self.conv.real_backend && self.tools && self.skills_enabled && self.skills.has_enabled()
     }
 
     /// Re-attach the registry after its contents moved — the `/skills` menu
@@ -1248,7 +1404,7 @@ impl ModelSession {
     /// turn — an unconditional rebuild would re-derive the whole backend on
     /// each one for nothing.
     pub(crate) fn refresh_skills(&mut self) {
-        if self.skills_offered() != self.skills_attached {
+        if self.skills_offered() != self.conv.skills_attached {
             self.rebuild_current();
         }
     }
@@ -1259,7 +1415,7 @@ impl ModelSession {
     /// provider the session itself runs on. Also what the skills walk
     /// withholds the seeded `imagegen` skill by.
     pub(crate) fn imagegen_offered(&self) -> bool {
-        self.real_backend && self.tools && self.imagegen_enabled && self.chatgpt_signed_in()
+        self.conv.real_backend && self.tools && self.imagegen_enabled && self.chatgpt_signed_in()
     }
 
     /// Whether a ChatGPT Codex sign-in is stored for the tool to make images
@@ -1275,7 +1431,7 @@ impl ModelSession {
     /// prompt prefix.
     pub(crate) fn set_imagegen(&mut self, enabled: bool) {
         self.imagegen_enabled = enabled;
-        if self.imagegen_offered() != self.imagegen_attached {
+        if self.imagegen_offered() != self.conv.imagegen_attached {
             self.rebuild_current();
         }
     }
@@ -1299,7 +1455,7 @@ impl ModelSession {
     /// (`docs/tools/imagegen.md`, `refresh_skills`'s posture).
     pub(crate) fn refresh_imagegen(&mut self) {
         self.sync_imagegen_signin();
-        if self.imagegen_offered() != self.imagegen_attached {
+        if self.imagegen_offered() != self.conv.imagegen_attached {
             self.rebuild_current();
         }
     }
@@ -1314,7 +1470,7 @@ impl ModelSession {
     /// fingerprinted because the set is a list rather than a bool).
     pub(crate) fn refresh_mcp(&mut self) {
         let Some(manager) = &self.mcp else { return };
-        if manager.fingerprint() != self.mcp_fingerprint {
+        if manager.fingerprint() != self.conv.mcp_fingerprint {
             self.rebuild_current();
         }
     }
@@ -1378,29 +1534,32 @@ impl ModelSession {
         self.rebuild(cfg);
         // The picked row names a model the provider serves, so from here on the
         // one-off backends may derive from it.
-        self.real_backend = true;
-        self.active_provider = Some(provider.to_string());
-        self.active_model = id.to_string();
-        self.active_vision = vision;
-        self.active_context = context;
-        self.active_thinking = mode;
-        self.active_speed = speed;
-        self.speed_known = true;
+        self.conv.real_backend = true;
+        self.conv.active_provider = Some(provider.to_string());
+        self.conv.active_model = id.to_string();
+        self.conv.active_vision = vision;
+        self.conv.active_context = context;
+        self.conv.active_thinking = mode;
+        self.conv.active_speed = speed;
+        self.conv.speed_known = true;
         // The switch knows its support first-hand — a still-in-flight startup
         // probe is stale.
-        self.probe_pending = false;
+        self.conv.probe_pending = false;
         self.persisted_selection = Some((provider.to_string(), id.to_string()));
         let selection = ModelSelection::new(provider, id)
             .with_thinking(Some(config::thinking_settings_of(thinking)))
             .with_vision(vision)
             .with_context(context)
-            .with_speed(SpeedSettings::recorded(true, self.active_speed.as_ref()));
+            .with_speed(SpeedSettings::recorded(
+                true,
+                self.conv.active_speed.as_ref(),
+            ));
         // This directory's choice from now on — and the last one made
         // anywhere, which is what the next new directory starts with.
         config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
         // …and this session's own, which its rollout records
         // (docs/sessions/session-model.md).
-        self.session_selection = Some(selection);
+        self.conv.session_selection = Some(selection);
         // A session that ran the offline demo until now — a `/login`, then a
         // pick — has its `startup` still queued: it fires now, on the backend
         // that makes it real (docs/extensions/hooks.md). A no-op for one already real.
@@ -1434,7 +1593,7 @@ impl ModelSession {
         // probe still queued for it stays queued rather than being replaced
         // by an identical one. The whole selection is compared, not the
         // pair: a record carrying another Ctrl+T mode still restores.
-        if self.session_selection.as_ref() == Some(recorded) {
+        if self.conv.session_selection.as_ref() == Some(recorded) {
             return Restore::AlreadyActive;
         }
         // Outer None = support unknown (probe); Some(None) = a known
@@ -1465,19 +1624,19 @@ impl ModelSession {
             return Restore::Unusable;
         };
         self.rebuild(cfg);
-        self.real_backend = true;
-        self.active_provider = Some(recorded.provider.clone());
-        self.active_model = recorded.model.clone();
-        self.active_vision = recorded.vision;
-        self.active_context = recorded.context;
-        self.active_thinking = mode;
-        self.active_speed = speed;
-        self.speed_known = recorded.speed.is_some();
-        self.session_selection = Some(recorded.clone());
+        self.conv.real_backend = true;
+        self.conv.active_provider = Some(recorded.provider.clone());
+        self.conv.active_model = recorded.model.clone();
+        self.conv.active_vision = recorded.vision;
+        self.conv.active_context = recorded.context;
+        self.conv.active_thinking = mode;
+        self.conv.active_speed = speed;
+        self.conv.speed_known = recorded.speed.is_some();
+        self.conv.session_selection = Some(recorded.clone());
         // What the record never learned, the probe finds out — the startup
         // rule (docs/llm/reasoning.md, docs/tools/tools.md, docs/llm/fast-mode.md). It
         // replaces any probe still queued for the model this one supersedes.
-        self.probe = (llm::reasoning::probe_due(thinking.as_ref())
+        self.conv.probe = (llm::reasoning::probe_due(thinking.as_ref())
             || recorded.vision.is_none()
             || recorded.speed.is_none())
         .then(|| {
@@ -1494,32 +1653,32 @@ impl ModelSession {
             );
             (recorded.provider.clone(), cfg)
         });
-        self.probe_pending = self.probe.is_some();
+        self.conv.probe_pending = self.conv.probe.is_some();
         Restore::Restored(seed)
     }
 
     /// The session's own selection, for the rollout's `model` record
     /// (`docs/sessions/session-model.md`); `None` on the dummy.
     pub(crate) fn session_selection(&self) -> Option<&ModelSelection> {
-        self.session_selection.as_ref()
+        self.conv.session_selection.as_ref()
     }
 
     /// Rebind the *next* turn's backend so a Ctrl+T thinking mode rides its
     /// request (the running turn streams on its own thread, untouched — the
     /// `/model` pattern). A model with no usable config is left alone.
     pub(crate) fn rebind_thinking(&mut self, mode: ThinkingMode) {
-        if !self.real_backend {
+        if !self.conv.real_backend {
             return; // nothing to rebind: the dummy has no request to carry a mode
         }
-        self.active_thinking = Some(mode);
-        if let Some(provider) = self.active_provider.clone()
+        self.conv.active_thinking = Some(mode);
+        if let Some(provider) = self.conv.active_provider.clone()
             && let Some(cfg) = self
                 .config_for(
                     &provider,
-                    &self.active_model.clone(),
+                    &self.conv.active_model.clone(),
                     Some(mode),
-                    self.active_vision,
-                    self.active_context,
+                    self.conv.active_vision,
+                    self.conv.active_context,
                     self.active_tier(),
                 )
                 .filter(ModelConfig::is_usable)
@@ -1534,21 +1693,21 @@ impl ModelSession {
     /// tier's wire id, `None` for standard; a model listing no tier has no
     /// state to move and is left alone.
     pub(crate) fn rebind_speed(&mut self, tier: Option<String>) {
-        if !self.real_backend {
+        if !self.conv.real_backend {
             return; // nothing to rebind: the dummy has no request to carry a tier
         }
-        let Some(speed) = self.active_speed.as_mut() else {
+        let Some(speed) = self.conv.active_speed.as_mut() else {
             return;
         };
         speed.tier = tier;
-        if let Some(provider) = self.active_provider.clone()
+        if let Some(provider) = self.conv.active_provider.clone()
             && let Some(cfg) = self
                 .config_for(
                     &provider,
-                    &self.active_model.clone(),
-                    self.active_thinking,
-                    self.active_vision,
-                    self.active_context,
+                    &self.conv.active_model.clone(),
+                    self.conv.active_thinking,
+                    self.conv.active_vision,
+                    self.conv.active_context,
                     self.active_tier(),
                 )
                 .filter(ModelConfig::is_usable)
@@ -1565,31 +1724,31 @@ impl ModelSession {
     /// a resumed conversation on a model other than the entry's still keeps
     /// its facts fresh in its rollout.
     pub(crate) fn persist(&mut self, thinking: Option<&Thinking>) {
-        if !self.real_backend {
+        if !self.conv.real_backend {
             return; // the dummy has no selection to describe
         }
-        let Some(provider) = self.active_provider.clone() else {
+        let Some(provider) = self.conv.active_provider.clone() else {
             return;
         };
-        let selection = ModelSelection::new(&provider, &self.active_model)
+        let selection = ModelSelection::new(&provider, &self.conv.active_model)
             .with_thinking(Some(config::thinking_settings_of(thinking)))
-            .with_vision(self.active_vision)
-            .with_context(self.active_context)
+            .with_vision(self.conv.active_vision)
+            .with_context(self.conv.active_context)
             // Nothing at all while the tiers are still unknown — the empty
             // blob would stop the next launch's probe
             // (`SpeedSettings::recorded`, docs/llm/fast-mode.md).
             .with_speed(SpeedSettings::recorded(
-                self.speed_known,
-                self.active_speed.as_ref(),
+                self.conv.speed_known,
+                self.conv.active_speed.as_ref(),
             ));
         if self
             .persisted_selection
             .as_ref()
-            .is_some_and(|(p, m)| *p == provider && *m == self.active_model)
+            .is_some_and(|(p, m)| *p == provider && *m == self.conv.active_model)
         {
             config::save_capabilities(self.settings_path.as_deref(), &self.project, &selection);
         }
-        self.session_selection = Some(selection);
+        self.conv.session_selection = Some(selection);
     }
 
     /// Apply the capability probe's answer for `provider` (`docs/llm/reasoning.md`,
@@ -1615,19 +1774,19 @@ impl ModelSession {
         models: &[ModelEntry],
         known: Option<Thinking>,
     ) -> Option<Option<Thinking>> {
-        if self.active_provider.as_deref() != Some(provider) {
+        if self.conv.active_provider.as_deref() != Some(provider) {
             return None;
         }
-        let entry = models.iter().find(|m| m.id == self.active_model);
+        let entry = models.iter().find(|m| m.id == self.conv.active_model);
         let thinking =
             llm::reasoning::after_probe(known, entry.map(|entry| entry.reasoning.clone()));
-        let vision = entry.map_or(self.active_vision, |entry| entry.vision);
-        let context = entry.map_or(self.active_context, |entry| entry.context);
+        let vision = entry.map_or(self.conv.active_vision, |entry| entry.vision);
+        let context = entry.map_or(self.conv.active_context, |entry| entry.context);
         // The listed speed tiers, keeping the current /fast choice only when
         // the record still offers it (docs/llm/fast-mode.md).
         let speed = match entry {
             Some(entry) => SpeedState::new(entry.service_tiers.clone(), self.active_tier()),
-            None => self.active_speed.clone(),
+            None => self.conv.active_speed.clone(),
         };
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
         // Rebind when something actually changes a request: a thinking mode to
@@ -1640,7 +1799,7 @@ impl ModelSession {
         // (docs/tools/tool-search.md *When tools defer*).
         let splits_again = self.tool_search.splits_again(
             self.env_context_window.is_some(),
-            self.active_context,
+            self.conv.active_context,
             context,
         );
         let window_matters =
@@ -1650,7 +1809,7 @@ impl ModelSession {
             && let Some(cfg) = self
                 .config_for(
                     provider,
-                    &self.active_model.clone(),
+                    &self.conv.active_model.clone(),
                     thinking.as_ref().map(|(_, mode)| *mode),
                     vision,
                     context,
@@ -1660,11 +1819,11 @@ impl ModelSession {
         {
             self.rebuild(cfg);
         }
-        self.active_vision = vision;
-        self.active_context = context;
-        self.active_thinking = thinking.as_ref().map(|(_, mode)| *mode);
-        self.active_speed = speed;
-        self.speed_known = true;
+        self.conv.active_vision = vision;
+        self.conv.active_context = context;
+        self.conv.active_thinking = thinking.as_ref().map(|(_, mode)| *mode);
+        self.conv.active_speed = speed;
+        self.conv.speed_known = true;
         self.persist(thinking.as_ref());
         Some(thinking)
     }
@@ -1688,18 +1847,19 @@ impl ModelSession {
         thinking: Option<ThinkingMode>,
         auto: bool,
     ) -> Option<LlmBackend> {
-        if !self.real_backend {
+        if !self.conv.real_backend {
             return None;
         }
-        self.active_provider
+        self.conv
+            .active_provider
             .as_deref()
             .and_then(|provider| {
                 self.config_for(
                     provider,
-                    &self.active_model,
+                    &self.conv.active_model,
                     thinking,
-                    self.active_vision,
-                    self.active_context,
+                    self.conv.active_vision,
+                    self.conv.active_context,
                     self.active_tier(),
                 )
             })
@@ -1757,7 +1917,7 @@ impl ModelSession {
             .into_iter()
             .filter(|c| c.configured)
         {
-            let cfg = self.config_for(&choice.id, &self.active_model, None, None, None, None);
+            let cfg = self.config_for(&choice.id, &self.conv.active_model, None, None, None, None);
             // No config, no source: its fetch reports why, as it always did.
             let source = cfg
                 .as_ref()
@@ -1814,10 +1974,16 @@ impl ModelSession {
                 .into_iter()
                 .filter(|choice| choice.configured)
                 .filter_map(|choice| {
-                    let cfg =
-                        self.config_for(&choice.id, &self.active_model, None, None, None, None)?;
-                    let in_use = self.real_backend
-                        && self.active_provider.as_deref() == Some(choice.id.as_str());
+                    let cfg = self.config_for(
+                        &choice.id,
+                        &self.conv.active_model,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )?;
+                    let in_use = self.conv.real_backend
+                        && self.conv.active_provider.as_deref() == Some(choice.id.as_str());
                     Some((
                         UsageTarget {
                             provider: choice.id,
@@ -1849,7 +2015,7 @@ impl ModelSession {
 
     /// Clear the capability-probe gate: its answer arrived (or is now moot).
     pub(crate) fn settle_probe(&mut self) {
-        self.probe_pending = false;
+        self.conv.probe_pending = false;
     }
 
     /// Persist an API key to the `.env` store and refresh the in-memory copy,
@@ -2015,6 +2181,54 @@ impl HookSetup {
 /// The ChatGPT Codex sign-in as a config the `imagegen` tool can mint with
 /// (`docs/tools/imagegen.md`) — `None` while no token is stored under the
 /// provider's own variable.
+/// The offline demo backend over a conversation's handles: the subagent
+/// registry, so the "subagent" demo streams a launched agent's own round on
+/// its channel — the only offline way to drive the agent session view
+/// (`docs/agents/agent-view-streaming.md`); the mid-turn queue and the notice
+/// board, so it takes a queued message, and settles a background notice
+/// that lands mid-turn, where a real round boundary does
+/// (`docs/input/queue.md`, `docs/tools/background.md`); and the gates.
+fn dummy_backend(
+    scratchpad: Option<&Path>,
+    agents: &AgentRegistry,
+    steer: &alter_zero::steer::SteerQueue,
+    registry: &BackgroundRegistry,
+    ask: Option<&alter_zero::ask::AskGate>,
+    permissions: Option<&PermissionGate>,
+) -> DummyAi {
+    let dummy = DummyAi::with_startup_delay(config::startup_delay())
+        // …and the per-chunk pace, so `ALTER_ZERO_CHUNK_DELAY_MS` makes the
+        // demo stream as slowly as a struggling model
+        // (docs/architecture/slow-stream.md).
+        .with_chunk_delay(config::chunk_delay())
+        // …and the session's scratchpad, where its scratchpad demo writes
+        // (docs/tools/tool-groups.md *Scratchpad edits*).
+        .with_scratchpad(scratchpad.map(Path::to_path_buf))
+        .with_agents(agents.clone())
+        .with_steer(steer.clone())
+        .with_background(registry.clone());
+    // The asking demo only where somebody can answer it.
+    let dummy = match ask {
+        Some(gate) => dummy.with_ask(gate.clone()),
+        None => dummy,
+    };
+    match permissions {
+        Some(gate) => dummy.with_permissions(gate.clone()),
+        None => dummy,
+    }
+}
+
+/// The handles a new conversation's backend is built over — its own, made
+/// with the rest of the conversation (`docs/sessions/live-conversations.md`).
+pub(crate) struct ConversationHandles {
+    pub(crate) registry: BackgroundRegistry,
+    pub(crate) agents: AgentRegistry,
+    pub(crate) steer: alter_zero::steer::SteerQueue,
+    pub(crate) compaction: alter_zero::compaction::CompactionSlot,
+    pub(crate) ask: Option<alter_zero::ask::AskGate>,
+    pub(crate) tasks: alter_zero::tasks::TaskRegistry,
+}
+
 fn chatgpt_signin_config(
     providers: &llm::ProvidersFile,
     env_file: &llm::EnvFile,

@@ -238,8 +238,8 @@ impl Session<'_> {
         // Parallel agents ask before any of them is answered, so "don't ask
         // again" has to reach the requests already queued behind this one — else
         // three agents running the same command ask three times after you said
-        // not to.
-        self.permissions.approve_covered(&mut self.app);
+        // not to — and those a parked conversation holds.
+        self.approve_covered_everywhere();
         self.frame.schedule_frame();
     }
 
@@ -250,7 +250,7 @@ impl Session<'_> {
     /// prompt), and persist this project's entry. See `docs/tools/permissions.md`.
     pub(crate) fn set_permission_mode(&mut self, mode: PermissionMode) {
         self.permissions.set_mode(mode);
-        self.permissions.approve_covered(&mut self.app);
+        self.approve_covered_everywhere();
         self.toast(
             match mode {
                 PermissionMode::Edit => {

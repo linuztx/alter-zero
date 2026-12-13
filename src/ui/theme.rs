@@ -4027,10 +4027,14 @@ pub(super) const AGENT_CENTER_TITLE: &str = "Agent command center";
 
 /// The dim line under the title: what the page holds and what Enter does.
 pub(super) const AGENT_CENTER_BLURB: &str =
-    "The conversation and the agents it started. Enter switches to one.";
+    "This conversation, its agents and the others here. Enter switches to one.";
 
 /// The kind column of the main row — the roster's name for it.
 pub(super) const AGENT_CENTER_MAIN_KIND: &str = AGENT_MAIN_LABEL;
+
+/// The kind column of another conversation's row, live or saved
+/// (`docs/sessions/live-conversations.md`).
+pub(super) const AGENT_CENTER_CONVERSATION_KIND: &str = "conversation";
 
 /// The widest the kind column grows; a longer agent type is `…`-cut.
 pub(super) const AGENT_CENTER_KIND_MAX_COLS: usize = 20;
@@ -4042,8 +4046,10 @@ pub(super) const AGENT_CENTER_TITLE_MIN_COLS: usize = 12;
 /// Blank columns between two of a row's columns.
 pub(super) const AGENT_CENTER_COLUMN_GAP: &str = "  ";
 
-/// The time column's width, right-aligned: `format_elapsed`'s widest
-/// reading under a hundred hours (`59m 59s`, `23h 59m`).
+/// The time column's narrowest width, right-aligned: `format_elapsed`'s
+/// widest reading under a hundred hours (`59m 59s`, `23h 59m`), and
+/// `session::relative_age`'s under a hundred days (`99d ago`). A wider
+/// reading on any row widens the column for every row.
 pub(super) const AGENT_CENTER_TIME_COLS: usize = 7;
 
 /// The most rows the highlighted row's first detail wraps to before its
@@ -4063,25 +4069,40 @@ pub(super) const AGENT_CENTER_ID_LABEL: &str = "Agent ";
 /// The detail under a stopped agent.
 pub(super) const AGENT_CENTER_STOPPED: &str = "Stopped before it finished";
 
-/// What an empty tab shows in the rows' place.
-pub(super) const AGENT_CENTER_NO_WORKING: &str = "No working agents";
+/// What an empty tab shows in the rows' place. The rows are main, agents
+/// and conversations alike, so it names them all as sessions.
+pub(super) const AGENT_CENTER_NO_NEEDS_YOU: &str = "No sessions need you";
 
-pub(super) const AGENT_CENTER_NO_READY: &str = "No ready agents";
+pub(super) const AGENT_CENTER_NO_WORKING: &str = "No working sessions";
 
-pub(super) const AGENT_CENTER_NO_INACTIVE: &str = "No inactive agents";
+pub(super) const AGENT_CENTER_NO_READY: &str = "No ready sessions";
+
+pub(super) const AGENT_CENTER_NO_INACTIVE: &str = "No inactive sessions";
 
 /// The hint's clauses, the ↓ manager's words (`BG_LIST_HINTS`), joined by
 /// [`FOOTER_SEPARATOR`] in this order; a narrow terminal drops
 /// [`AGENT_CENTER_HINT_FILTER`], then [`AGENT_CENTER_HINT_MOVE`], then the
-/// `x` clause, then [`AGENT_CENTER_HINT_VIEW`], and keeps
+/// `x` clause, then the Enter clause, and keeps
 /// [`AGENT_CENTER_HINT_CLOSE`].
 pub(super) const AGENT_CENTER_HINT_MOVE: &str = "↑/↓ to select";
 
+/// Enter on main or an agent.
 pub(super) const AGENT_CENTER_HINT_VIEW: &str = "Enter to view";
 
+/// Enter on another live conversation.
+pub(super) const AGENT_CENTER_HINT_SWITCH: &str = "Enter to switch";
+
+/// Enter on a saved conversation.
+pub(super) const AGENT_CENTER_HINT_OPEN: &str = "Enter to open";
+
+/// `x` on a working agent, or on a conversation that works or waits.
 pub(super) const AGENT_CENTER_HINT_STOP: &str = "x to stop";
 
+/// `x` on a settled agent.
 pub(super) const AGENT_CENTER_HINT_CLEAR: &str = "x to clear";
+
+/// `x` on a ready conversation: it leaves the live ones, saved.
+pub(super) const AGENT_CENTER_HINT_CLOSE_ROW: &str = "x to close";
 
 pub(super) const AGENT_CENTER_HINT_FILTER: &str = "Tab to filter";
 

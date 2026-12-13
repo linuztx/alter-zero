@@ -537,7 +537,7 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
 /// What a resume found to say once the screen is repainted: whether the
 /// working tree went back to the conversation's final checkpoint, and why
 /// its model could not be restored.
-struct Resumed {
+pub(super) struct Resumed {
     restored: bool,
     failure: Option<String>,
 }
@@ -623,7 +623,7 @@ fn read_transcript(path: &Path, job: &SessionTranscriptJob, cancel: &CancelToken
 /// Read + parse the rollout at `path` in one pass, a line at a time
 /// (docs/performance/memory.md): `None` for a file that cannot be read, is
 /// not UTF-8, or is not a session file.
-fn read_rollout(path: &Path) -> Option<Rollout> {
+pub(super) fn read_rollout(path: &Path) -> Option<Rollout> {
     std::fs::File::open(path)
         .ok()
         .and_then(|file| session::parse_rollout(std::io::BufReader::new(file)).ok())
@@ -899,51 +899,28 @@ impl Session<'_> {
         self.overlay_return_repaint()
     }
 
-    /// Enter on a picker row: take the conversation, then read + parse its
-    /// rollout here (the I/O). Taken, it swaps in and the file is adopted for
-    /// further recording; held by another alter-zero, it swaps in read-only
-    /// under the open-elsewhere notice (`docs/sessions/session-lock.md`); a
-    /// failed read leaves the current conversation unharmed under a red notice
-    /// (codex). Either way the overlay closes and the inline view catches up.
+    /// Enter on a picker row: the picker closes, and the conversation picked
+    /// opens beside the one on screen, which is parked while it works and
+    /// closed when it does not (`docs/sessions/live-conversations.md`). Taken,
+    /// the conversation's file is adopted for further recording; held by
+    /// another alter-zero, it is shown read-only under the open-elsewhere
+    /// notice (`docs/sessions/session-lock.md`); already live here, it is
+    /// switched to; a failed read leaves the screen's conversation as it
+    /// was, under a red notice (codex).
     pub(crate) fn resume_session(&mut self, path: PathBuf) -> std::io::Result<()> {
         // The picker closes either way, its preview with it, and a preview
         // read still out is stopped.
         self.resume_preview = None;
         self.settle_resume_transcript();
-        // The lock before the read, so what is read is what this process will
-        // extend: read first, and the holder could append and quit in between,
-        // leaving a stale read whose next rewrite drops what it wrote.
-        let lock = session_lock::acquire(&path);
-        let Some(rollout) = read_rollout(&path) else {
-            self.app.close_resume_picker();
-            self.term.exit_overlay()?;
-            self.overlay_return_repaint()?;
-            self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
-            return Ok(());
-        };
-        let resumed = match lock {
-            Ok(lock) => Some(self.take_conversation(path, rollout, lock)),
-            Err(OpenElsewhere) => {
-                self.show_read_only(path, rollout.items, rollout.title);
-                None
-            }
-        };
+        self.app.close_resume_picker();
         self.term.exit_overlay()?;
-        // A resumed session REPLACES the whole conversation: purge-rebuild
-        // (like /clear) so the loaded history fills scrollback — a plain
-        // catch-up would leave the old chat above it, and the resumed
-        // session's earlier turns were never committed in this run. The
-        // loaded pictures — a paste's size, a file gone since the session was
-        // recorded — are looked for by this rebuild, which is what lays the
-        // history out (`docs/rendering/images.md`). An open agent session view
-        // closes: the user picked a conversation, so the main screen is what
-        // they land on (the roster keeps its agents). A resize that landed
-        // under the picker is consumed by the purge.
-        self.overlay_resized = false;
-        self.app.close_agent_view();
-        self.repaint_conversation()?;
-        if let Some(resumed) = resumed {
-            self.toast_resumed(resumed);
+        // A conversation that took the screen was rebuilt onto it — a purge
+        // rebuild, which consumes a resize that landed under the picker and
+        // looks for the loaded pictures (`docs/rendering/images.md`).
+        // Otherwise the screen is the one the picker covered: the ordinary
+        // return catches it up.
+        if !self.open_conversation(path)? {
+            self.overlay_return_repaint()?;
         }
         Ok(())
     }
@@ -951,12 +928,14 @@ impl Session<'_> {
     /// Make the conversation in `rollout` — read from `path` under `lock` —
     /// this process's own: the resume proper, shared by a `/resume` pick and
     /// a retry that took the lock (`docs/sessions/resume.md`). The caller
-    /// repaints, then raises what it found ([`Session::toast_resumed`]).
-    fn take_conversation(
+    /// ends the conversation it replaces first, if one began, repaints, then
+    /// raises what it found ([`Session::toast_resumed`]).
+    pub(super) fn take_conversation(
         &mut self,
         path: PathBuf,
         rollout: Rollout,
         lock: Option<SessionLock>,
+        restore: bool,
     ) -> Resumed {
         // One pass over the file read it, a line at a time: the transcript and
         // every sidecar came out of it together, and the file was never held
@@ -972,16 +951,14 @@ impl Session<'_> {
             torn,
         } = rollout;
         let count = items.len();
-        // The conversation being replaced ends for the hooks — SessionEnd
-        // (resume), Claude Code's reason for a switch — before anything of it
-        // is swapped out, so the event names it (docs/extensions/hooks.md).
-        self.end_shown_conversation("resume");
         // The code-reset side of resume (docs/sessions/checkpoint.md): restore the cwd to
         // the session's *final* checkpoint so the files match the transcript
         // being loaded. Back up the current tree first (recoverable via the
         // store's reflog); an unknown commit (a session from a different cwd) or
-        // no checkpoints leave the code untouched.
-        let restored = self.restore_final_checkpoint(&session_checkpoints);
+        // no checkpoints leave the code untouched — and so does `restore`
+        // unset: another conversation live here works on the same files
+        // (docs/sessions/live-conversations.md).
+        let restored = restore && self.restore_final_checkpoint(&session_checkpoints);
         self.app.load_session(items);
         // …under the name its file records (docs/screen/thread-title.md).
         self.app.restore_thread_title(title.clone());
@@ -1026,7 +1003,7 @@ impl Session<'_> {
     }
 
     /// What a resume found to say, raised once the screen is repainted.
-    fn toast_resumed(&mut self, resumed: Resumed) {
+    pub(super) fn toast_resumed(&mut self, resumed: Resumed) {
         if resumed.restored {
             self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
         }
@@ -1041,16 +1018,15 @@ impl Session<'_> {
     /// (`docs/sessions/session-lock.md`): loaded the way any resume loads a
     /// transcript, but with nothing restored (the working tree and the model
     /// are the other process's), nothing written, and nothing begun for the
-    /// hooks — under the `title` its file records. The caller paints.
+    /// hooks — under the `title` its file records. The caller ends the
+    /// conversation it replaces first, if one began, and paints.
     pub(crate) fn show_read_only(
         &mut self,
         path: PathBuf,
         items: Vec<HistoryItem>,
         title: Option<String>,
     ) {
-        // The conversation it replaces ends for the hooks; the one shown has
-        // not begun in this process, so none begins.
-        self.end_shown_conversation("resume");
+        // The one shown has not begun in this process, so none begins.
         self.app.load_session(items);
         // Shown under its own name, which nothing here asks again
         // (docs/screen/thread-title.md).
@@ -1084,9 +1060,18 @@ impl Session<'_> {
             self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
             return Ok(());
         };
+        // The conversation it replaces ends for the hooks — SessionEnd
+        // (resume), Claude Code's reason for a switch — before anything of it
+        // is swapped out, so the event names it (docs/extensions/hooks.md):
+        // nothing, for the read-only one on screen, which never began here.
+        self.end_shown_conversation("resume");
         match lock {
             Ok(lock) => {
-                let resumed = self.take_conversation(path, rollout, lock);
+                // The working tree comes back to the conversation's last
+                // checkpoint only while no other conversation is live here
+                // (docs/sessions/live-conversations.md).
+                let alone = self.parked.is_empty();
+                let resumed = self.take_conversation(path, rollout, lock, alone);
                 self.repaint_conversation()?;
                 self.toast_resumed(resumed);
             }

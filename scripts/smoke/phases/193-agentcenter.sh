@@ -14,7 +14,8 @@
 #      the page on that agent, its bullet filled as the session in view;
 #   4. Enter on main takes the screen back to the main conversation;
 #   5. /agents opens it too; Tab walks the filters to Inactive, which says it
-#      is empty; Esc closes it and the composer comes back.
+#      is empty — with no other conversation live and none saved in this
+#      directory; Esc closes it and the composer comes back.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -36,8 +37,8 @@ dump "the roster offers ← for agents" "$a193_roster"
 keys "$S193" Left
 a193_open="$(wait_pane 5 "$S193" -F "$A193_TITLE")" || fail "← did not open the command center"
 dump "← — the command center, on main" "$a193_open"
-expect_has "$a193_open" -F "The conversation and the agents it started. Enter switches to one." "the subtitle is missing"
-expect_has "$a193_open" -E '^ +All \(3\) +Working \([0-9]\) +Ready \([0-9]\) +Inactive \(0\)' "the tab strip does not count main and both agents"
+expect_has "$a193_open" -F "This conversation, its agents and the others here. Enter switches to one." "the subtitle is missing"
+expect_has "$a193_open" -E '^ +All \(3\) +Needs you \(0\) +Working \([0-9]\) +Ready \([0-9]\) +Inactive \(0\)' "the tab strip does not count main and both agents"
 expect_has "$a193_open" -E '^  ❯ ● main +call background agents for the weather +Ready' "the page did not open on main, the session in view"
 expect_eq "$(printf '%s\n' "$a193_open" | grep -cF "$A193_KIND")" "2" "the page does not list both agents"
 expect_has "$a193_open" -E '^  ↑/↓ to select · Enter to view · Tab to filter · Esc to close$' "main's hint offers a key it does not take"
@@ -80,14 +81,14 @@ expect_lacks "$a193_main" -F "$A193_TITLE" "Enter on main left the page open"
 expect_has "$a193_main" -F "2 background agents launched" "Enter on main did not take the screen back to the main conversation"
 expect_lacks "$a193_main" -F "What is the current weather and time in Manila" "the agent's session is still on screen"
 
-# 5. /agents; Tab to Inactive; Esc.
+# 5. /agents; Tab past Needs you, Working and Ready to Inactive; Esc.
 type_text "$S193" "/agents"
 wait_for 5 "$S193" -F "Open the agent command center" || fail "the palette never listed /agents"
 keys "$S193" Enter
 wait_for 5 "$S193" -F "$A193_TITLE" || fail "/agents did not open the command center"
-keys "$S193" Tab Tab Tab
-a193_inactive="$(wait_pane 5 "$S193" -F "No inactive agents")" || fail "Tab did not walk the filters to an empty Inactive"
-dump "/agents, Tab ×3 — Inactive" "$a193_inactive"
+keys "$S193" Tab Tab Tab Tab
+a193_inactive="$(wait_pane 5 "$S193" -F "No inactive sessions")" || fail "Tab did not walk the filters to an empty Inactive"
+dump "/agents, Tab ×4 — Inactive" "$a193_inactive"
 expect_lacks "$a193_inactive" -F "$A193_KIND" "the Inactive filter lists agents still on the roster"
 expect_has "$a193_inactive" -E '^  Tab to filter · Esc to close$' "an empty filter's hint offers keys with nothing to act on"
 keys "$S193" Escape

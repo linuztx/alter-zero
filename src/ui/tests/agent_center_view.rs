@@ -1,14 +1,16 @@
 //! The agent command center page (`docs/agents/command-center.md`).
 
 use super::*;
-use crate::app::{AgentCenterTab, AgentStop};
+use crate::app::{AgentCenterTab, AgentStop, LiveConversation, LiveState, SavedConversation};
 use crate::stream::{AgentCallDone, AgentSpec, StreamEvent};
 use crate::ui::agent_center_view::agent_center_view_lines;
 use crate::ui::theme::{
-    model_id_color, model_meta_color, model_selected_color, tool_fail_color, tool_ok_color,
+    model_id_color, model_meta_color, model_selected_color, status_retry_color, tool_fail_color,
+    tool_ok_color,
 };
 use crate::ui::wrap::cols;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::time::Duration;
 
 fn spec(id: &str, description: &str) -> AgentSpec {
     AgentSpec {
@@ -105,6 +107,24 @@ fn span_with<'a>(line: &'a Line<'static>, needle: &str) -> &'a Span<'static> {
 // ===== the frame =====
 
 #[test]
+fn the_subtitle_is_one_row_at_eighty_columns() {
+    // The family's header is a title over one dim line
+    // (`docs/architecture/tui-design.md` *Pages*); a second row would cost
+    // the page its blurb on a terminal short enough to need every row.
+    let texts = texts(&open(two_agents(), 0), 80);
+    let title = texts
+        .iter()
+        .position(|t| t.contains("Agent command center"))
+        .expect("the title");
+    assert!(
+        texts[title + 1]
+            .trim_end()
+            .ends_with("Enter switches to one."),
+        "{texts:#?}"
+    );
+}
+
+#[test]
 fn closed_builds_nothing() {
     let app = two_agents();
     assert!(agent_center_view_lines(&app, 80, 40).is_empty());
@@ -119,8 +139,9 @@ fn the_page_is_framed_with_its_header_tabs_rows_details_and_hint() {
     assert_frame_hugs_content("the command center", &lines);
     for expect in [
         "Agent command center",
-        "The conversation and the agents it started. Enter switches to one.",
+        "This conversation, its agents and the others here. Enter switches to one.",
         " All (3) ",
+        " Needs you (0) ",
         " Working (2) ",
         " Ready (1) ",
         " Inactive (0) ",
@@ -312,7 +333,9 @@ fn a_narrow_row_sheds_kind_then_time_then_status() {
 #[test]
 fn the_strip_lights_the_current_tab() {
     let mut app = open(two_agents(), 0);
-    app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    for _ in 0..2 {
+        app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    }
     assert_eq!(
         app.agent_center.as_ref().unwrap().tab,
         AgentCenterTab::Working
@@ -327,17 +350,320 @@ fn the_strip_lights_the_current_tab() {
 
 #[test]
 fn an_empty_tab_says_so_in_the_rows_place() {
-    let mut app = open(two_agents(), 0);
-    for _ in 0..3 {
-        app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    // The rows are main, agents and conversations alike: a placeholder names
+    // them all as sessions.
+    let mut done = two_agents();
+    finish(&mut done, "a1", "Sunny.");
+    finish(&mut done, "a2", "Rainy.");
+    for (mut app, tabs, tab, expect) in [
+        (
+            open(two_agents(), 0),
+            1,
+            AgentCenterTab::NeedsYou,
+            "No sessions need you",
+        ),
+        (
+            open(done, 0),
+            2,
+            AgentCenterTab::Working,
+            "No working sessions",
+        ),
+        (
+            open(two_agents(), 0),
+            4,
+            AgentCenterTab::Inactive,
+            "No inactive sessions",
+        ),
+    ] {
+        for _ in 0..tabs {
+            app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        }
+        assert_eq!(app.agent_center.as_ref().unwrap().tab, tab);
+        let lines = agent_center_view_lines(&app, 100, 200);
+        assert_shows(&texts(&app, 100), expect);
+        assert_frame_hugs_content("an empty tab", &lines);
     }
-    assert_eq!(
-        app.agent_center.as_ref().unwrap().tab,
-        AgentCenterTab::Inactive
-    );
+}
+
+// ===== other conversations =====
+
+fn live(id: u64, title: &str, state: LiveState) -> LiveConversation {
+    LiveConversation {
+        id,
+        title: title.to_string(),
+        state,
+        elapsed: None,
+        detail: String::new(),
+    }
+}
+
+fn saved(title: &str, age_secs: u64) -> SavedConversation {
+    SavedConversation {
+        path: format!("/rollouts/{title}.jsonl").into(),
+        title: title.to_string(),
+        age_secs,
+    }
+}
+
+/// [`two_agents`] beside three other live conversations — one working for
+/// 1m 5s, one waiting for the user, one ready — and a saved one last written
+/// 3h ago. The page lists main, the two agents, then the waiting one, the
+/// working one, the ready one and the saved one.
+fn among_others() -> App {
+    let mut app = two_agents();
+    app.set_other_conversations(vec![
+        LiveConversation {
+            elapsed: Some(Duration::from_secs(65)),
+            detail: "Running cargo test".into(),
+            ..live(1, "refactor the tests", LiveState::Working)
+        },
+        LiveConversation {
+            // Its turn waits on the prompt it raised.
+            elapsed: Some(Duration::from_secs(20)),
+            detail: "Waiting for approval: write src/ui/toast.rs".into(),
+            ..live(2, "port the toast table", LiveState::NeedsInput)
+        },
+        live(3, "add the changelog entry", LiveState::Ready),
+    ]);
+    let round = app.next_saved_round();
+    app.set_saved_conversations(round, vec![saved("fix the wrap bug", 3 * 3_600)]);
+    app
+}
+
+#[test]
+fn other_conversations_follow_in_a_block_of_their_own() {
+    let app = open(among_others(), 0);
     let lines = agent_center_view_lines(&app, 100, 200);
-    assert_shows(&texts(&app, 100), "No inactive agents");
-    assert_frame_hugs_content("an empty tab", &lines);
+    let texts: Vec<String> = lines.iter().map(plain).collect();
+    assert_frame_hugs_content("the command center among others", &lines);
+    let at = |needle: &str| texts.iter().position(|t| t.contains(needle)).unwrap();
+    let last_agent = at("Fetch Manila weather");
+    assert!(
+        texts[last_agent + 1].trim().is_empty(),
+        "a blank row closes this conversation's block: {texts:#?}"
+    );
+    assert_eq!(last_agent + 2, at("port the toast table"), "{texts:#?}");
+    assert!(
+        at("port the toast table") < at("refactor the tests")
+            && at("refactor the tests") < at("add the changelog entry")
+            && at("add the changelog entry") < at("fix the wrap bug"),
+        "{texts:#?}"
+    );
+    for pair in texts.windows(2) {
+        assert!(
+            !(pair[0].trim().is_empty() && pair[1].trim().is_empty()),
+            "no two blank rows stack: {texts:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_conversation_row_reads_kind_title_status_and_time() {
+    let texts = texts(&open(among_others(), 0), 100);
+    let row = |needle: &str| texts.iter().find(|t| t.contains(needle)).unwrap().clone();
+    let working = row("refactor the tests");
+    assert!(
+        working.contains("conversation     refactor the tests"),
+        "{working:?}"
+    );
+    assert!(working.contains("Working"), "{working:?}");
+    assert!(working.trim_end().ends_with("1m 5s"), "{working:?}");
+    let waiting = row("port the toast table");
+    assert!(waiting.contains("Needs input"), "{waiting:?}");
+    let ready = row("add the changelog entry");
+    assert!(
+        ready.trim_end().ends_with("Ready"),
+        "no turn runs, so no time: {ready:?}"
+    );
+    let saved = row("fix the wrap bug");
+    assert!(saved.contains("Inactive"), "{saved:?}");
+    assert!(saved.trim_end().ends_with("3h ago"), "{saved:?}");
+}
+
+#[test]
+fn the_status_and_time_columns_hold_still_beside_conversations() {
+    let texts = texts(&open(among_others(), 0), 100);
+    let rows: Vec<&String> = texts
+        .iter()
+        .filter(|t| t.contains("● ") || t.contains("◯ "))
+        .collect();
+    assert_eq!(rows.len(), 7, "{texts:#?}");
+    let status_at = |text: &str| {
+        ["Needs input", "Working", "Ready", "Inactive"]
+            .iter()
+            .find_map(|word| text.find(word).map(|at| cols(&text[..at])))
+            .unwrap()
+    };
+    let first = status_at(rows[0]);
+    for row in &rows {
+        assert_eq!(status_at(row), first, "the status column: {rows:#?}");
+    }
+    let timed: Vec<usize> = rows
+        .iter()
+        .filter(|row| {
+            let row = row.trim_end();
+            row.ends_with('s') || row.ends_with("ago")
+        })
+        .map(|row| cols(row.trim_end()))
+        .collect();
+    assert!(timed.len() >= 2, "{rows:#?}");
+    assert!(
+        timed.iter().all(|w| *w == timed[0]),
+        "times end on one column: {rows:#?}"
+    );
+}
+
+#[test]
+fn a_long_age_widens_the_time_column_rather_than_cut() {
+    let mut app = among_others();
+    let round = app.next_saved_round();
+    app.set_saved_conversations(round, vec![saved("fix the wrap bug", 150 * 86_400)]);
+    let texts = texts(&open(app, 0), 100);
+    let saved = texts
+        .iter()
+        .find(|t| t.contains("fix the wrap bug"))
+        .unwrap();
+    assert!(saved.trim_end().ends_with("150d ago"), "{saved:?}");
+    let working = texts
+        .iter()
+        .find(|t| t.contains("refactor the tests"))
+        .unwrap();
+    assert_eq!(
+        cols(saved.trim_end()),
+        cols(working.trim_end()),
+        "the times end on one column: {texts:#?}"
+    );
+}
+
+#[test]
+fn a_conversation_is_never_the_session_in_view() {
+    let lines = agent_center_view_lines(&open(among_others(), 0), 100, 200);
+    for needle in [
+        "refactor the tests",
+        "add the changelog entry",
+        "fix the wrap bug",
+    ] {
+        let row = line_with(&lines, needle);
+        assert!(plain(row).contains("◯ conversation"), "{row:?}");
+        assert_eq!(span_with(row, "◯").style.fg, Some(model_meta_color()));
+    }
+    assert!(plain(line_with(&lines, "check the weather")).contains("● main"));
+}
+
+#[test]
+fn a_conversation_waiting_for_you_wears_the_warning_bullet() {
+    let lines = agent_center_view_lines(&open(among_others(), 0), 100, 200);
+    let row = line_with(&lines, "port the toast table");
+    assert_eq!(span_with(row, "◯").style.fg, Some(status_retry_color()));
+    assert_eq!(
+        span_with(row, "Needs input").style.fg,
+        Some(model_meta_color()),
+        "its status is a fact, dim"
+    );
+}
+
+#[test]
+fn a_saved_conversations_title_is_dim_and_a_live_ones_is_not() {
+    let lines = agent_center_view_lines(&open(among_others(), 0), 100, 200);
+    let saved = line_with(&lines, "fix the wrap bug");
+    assert_eq!(
+        span_with(saved, "fix the wrap bug").style.fg,
+        Some(model_meta_color())
+    );
+    let live = line_with(&lines, "add the changelog entry");
+    assert_eq!(
+        span_with(live, "add the changelog entry").style.fg,
+        Some(model_id_color())
+    );
+}
+
+#[test]
+fn the_strip_counts_the_conversations_in_their_tabs() {
+    let texts = texts(&open(among_others(), 0), 100);
+    for expect in [
+        " All (7) ",
+        " Needs you (1) ",
+        " Working (3) ",
+        " Ready (2) ",
+        " Inactive (1) ",
+    ] {
+        assert_shows(&texts, expect);
+    }
+}
+
+#[test]
+fn a_conversations_details_say_what_it_is_doing() {
+    // main, the two agents, then the waiting conversation.
+    let waiting = texts(&open(among_others(), 3), 100);
+    assert_shows(&waiting, "Waiting for approval: write src/ui/toast.rs");
+    let working = texts(&open(among_others(), 4), 100);
+    assert_shows(&working, "Running cargo test");
+    assert!(
+        !working.iter().any(|t| t.contains("Waiting for approval")),
+        "only the highlighted row's details: {working:#?}"
+    );
+}
+
+#[test]
+fn a_ready_conversations_details_read_its_last_reply_rendered() {
+    // A ready conversation's details are how its last reply opens, as
+    // markdown; the page renders it as main's are. A working one's are its
+    // activity, words to read as they are.
+    let app = || {
+        let mut app = among_others();
+        let mut others = app.other_conversations().to_vec();
+        others[0].detail = "Running grep -n '**' src".into();
+        others[2].detail = "**Added.** The `[Unreleased]` entry names it.".into();
+        app.set_other_conversations(others);
+        app
+    };
+    let ready = texts(&open(app(), 5), 100);
+    assert_shows(&ready, "Added. The [Unreleased] entry names it.");
+    assert!(
+        !ready.iter().any(|t| t.contains("**Added")),
+        "the reply's markup styles it, never reads: {ready:#?}"
+    );
+    let working = texts(&open(app(), 4), 100);
+    assert_shows(&working, "Running grep -n '**' src");
+}
+
+#[test]
+fn the_hint_says_what_enter_and_x_do_on_a_conversation() {
+    for (down, expect) in [
+        (
+            3,
+            "↑/↓ to select · Enter to switch · x to stop · Tab to filter · Esc to close",
+        ),
+        (
+            4,
+            "↑/↓ to select · Enter to switch · x to stop · Tab to filter · Esc to close",
+        ),
+        (
+            5,
+            "↑/↓ to select · Enter to switch · x to close · Tab to filter · Esc to close",
+        ),
+        (
+            6,
+            "↑/↓ to select · Enter to open · Tab to filter · Esc to close",
+        ),
+    ] {
+        let texts = texts(&open(among_others(), down), 100);
+        assert_shows(&texts, expect);
+    }
+}
+
+#[test]
+fn x_closes_a_conversation_that_works_with_no_turn_running() {
+    let mut app = two_agents();
+    app.set_other_conversations(vec![LiveConversation {
+        detail: "2 agents working".into(),
+        ..live(1, "watch the logs", LiveState::Working)
+    }]);
+    let texts = texts(&open(app, 3), 100);
+    assert_shows(
+        &texts,
+        "↑/↓ to select · Enter to switch · x to close · Tab to filter · Esc to close",
+    );
 }
 
 // ===== details =====
@@ -522,6 +848,38 @@ fn every_height_fits_hugs_its_frame_and_stacks_no_blanks() {
                 assert!(
                     texts.iter().any(|t| t.contains("❯ ")),
                     "{what}: the highlight stays: {texts:#?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_caret_sits_on_the_painted_highlight_at_every_height() {
+    // A frame builds the page three times: at the region's height to size
+    // its body, at the body's to paint it, and at the region's again for
+    // the hidden caret's seat. A page that sheds into a different shape at
+    // the body's height than at the region's paints its highlight one place
+    // and seats the caret another — phase 139's 12-row page, a row off.
+    let cases = [
+        (open(two_agents(), 1), "on an agent"),
+        (open(among_others(), 4), "on another conversation"),
+    ];
+    for (app, what) in cases {
+        for width in [40u16, 90] {
+            for height in 3..=30u16 {
+                let area = Rect::new(0, 0, width, height);
+                let mut buf = buffer(width, height);
+                render_live(area, &mut buf, &app);
+                let painted: Vec<String> = (0..height).map(|y| row(&buf, y, width)).collect();
+                let Some(marker) = painted.iter().position(|r| r.trim_start().starts_with('❯'))
+                else {
+                    continue;
+                };
+                assert_eq!(
+                    cursor_position(area, &app),
+                    (2, u16::try_from(marker).unwrap()),
+                    "{what}, width {width} on {height} rows: {painted:#?}"
                 );
             }
         }

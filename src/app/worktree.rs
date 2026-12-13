@@ -27,6 +27,11 @@ pub const WORKTREE_BUSY_NOTICE: &str = "/worktree is disabled while a task is in
 pub const WORKTREE_BACKGROUND_NOTICE: &str =
     "/worktree is disabled while background shells or agents are running";
 
+/// The toast `/worktree` raises while another conversation is live in this
+/// process: a switch moves the whole process, so every conversation in it
+/// (`docs/sessions/live-conversations.md`).
+pub const WORKTREE_LIVE_NOTICE: &str = "/worktree is disabled while other conversations are open";
+
 /// The repository as the loop's git runs read it when the page opened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorktreeRepo {
@@ -289,6 +294,8 @@ impl App {
             || self.agents.iter().any(|agent| !agent.status.is_final())
         {
             Some(WORKTREE_BACKGROUND_NOTICE)
+        } else if !self.other_conversations.is_empty() {
+            Some(WORKTREE_LIVE_NOTICE)
         } else {
             None
         }

@@ -1285,6 +1285,35 @@ fn a_result_from_before_a_reset_is_refused() {
 }
 
 #[test]
+fn a_result_for_the_conversation_switched_from_is_refused() {
+    // Two live conversations count their history generations from 0 alike,
+    // so nothing in the key tells them apart: a switch forgets the prefix,
+    // and a job still out for the conversation left is refused even once the
+    // new one's prefix has been started over (`docs/sessions/live-conversations.md`).
+    let left = job_fixture();
+    let mut cache = TranscriptCache::new();
+    let stale = cache.warm_jobs(&left, 80);
+    assert!(!stale.is_empty());
+    cache.forget_history();
+    let shown = transcript_fixture();
+    let fresh = cache.warm_jobs(&shown, 80);
+    for job in stale {
+        assert!(
+            !cache.accept(job.run()),
+            "the conversation left's rows are never spliced in"
+        );
+    }
+    for job in fresh {
+        assert!(cache.accept(job.run()));
+    }
+    warm_through_jobs(&mut cache, &shown, 80);
+    assert_eq!(
+        cache.lines(&shown, 80),
+        transcript_lines(&shown, 80).as_slice()
+    );
+}
+
+#[test]
 fn a_result_for_an_item_a_draw_already_rendered_is_refused() {
     // Ctrl+O pressed while jobs are out: the draw renders what is missing
     // itself, and the worker's copies must not be spliced in a second time.

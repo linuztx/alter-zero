@@ -319,11 +319,15 @@ refused.
 `/worktree` is refused, with a toast, while:
 
 - a turn is running (`/worktree is disabled while a task is in progress`), as
-  `/resume` and `/fork` are;
+  `/fork` is;
 - a background shell or a subagent is still running
   (`/worktree is disabled while background shells or agents are running`).
   They run in this checkout, and a switch would have to kill them; the user
-  decides that, from the background manager or the agent roster.
+  decides that, from the background manager or the agent roster;
+- another conversation is open beside this one
+  (`/worktree is disabled while other conversations are open`,
+  `docs/sessions/live-conversations.md`): the switch moves the whole process,
+  and so every conversation in it, into the other checkout.
 
 The working directory is shared by the whole process, so these gates are what
 make the change safe: nothing that resolves a relative path is running when

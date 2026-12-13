@@ -89,6 +89,7 @@ For a whole area:
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/app/agent_center.rs`, `src/ui/agent_center_view.rs` | [agents/command-center](agents/command-center.md) |
+| `src/app/live.rs`, `src/tui/live.rs` | [sessions/live-conversations](sessions/live-conversations.md) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [cli/mcp-cli](cli/mcp-cli.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md) |
@@ -126,13 +127,13 @@ For a whole area:
 | `/context` | [context/context-usage](context/context-usage.md) |
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
-| `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
+| `/resume` | [sessions/resume](sessions/resume.md), [sessions/live-conversations](sessions/live-conversations.md), [screen/thread-title](screen/thread-title.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
 | `/fork` | [sessions/fork](sessions/fork.md) |
 | `/worktree` | [sessions/worktree](sessions/worktree.md) |
-| `/agents` | [agents/command-center](agents/command-center.md) |
+| `/agents` | [agents/command-center](agents/command-center.md), [sessions/live-conversations](sessions/live-conversations.md) |
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
 | `/settings` | [config/settings](config/settings.md) |
@@ -162,7 +163,7 @@ For a whole area:
 | Ctrl+D | [context/context](context/context.md) |
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
-| ← from an empty composer while agents are listed | [agents/command-center](agents/command-center.md) |
+| ← from an empty composer while agents or other conversations are listed | [agents/command-center](agents/command-center.md), [sessions/live-conversations](sessions/live-conversations.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
@@ -248,6 +249,7 @@ message — is the page of that name below.
 | [interactive-shell](tools/interactive-shell.md) | tools |
 | [interrupt](input/interrupt.md) | input |
 | [links](rendering/links.md) | rendering |
+| [live-conversations](sessions/live-conversations.md) | sessions |
 | [llm](llm/llm.md) | llm |
 | [local-models](providers/local-models.md) | providers |
 | [long-lines](rendering/long-lines.md) | rendering |

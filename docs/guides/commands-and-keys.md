@@ -23,13 +23,13 @@ does nothing; add a space and more text to send it as a message instead.
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
-| `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
+| `/resume` | Resume a saved chat. Mid-turn too: the conversation you leave keeps working in the background | [Sessions](saving-and-resuming.md#switch-while-a-conversation-works) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
 | `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
-| `/agents` | Open the agent command center: the conversation and every subagent it started, to switch between them. Only once the conversation has started one | [Subagents](using-subagents.md#see-every-agent-at-once) |
+| `/agents` | Open the agent command center: the conversation, every subagent it started and the other conversations in this directory, to switch between them, even while one works. Only once there is a subagent or another conversation live | [Subagents](using-subagents.md#see-every-agent-at-once) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
@@ -64,7 +64,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Alt+D**, **Ctrl+Delete** | Delete the next word |
 | **Ctrl+U** / **Ctrl+K** | Delete to the start or end of the line |
 | **Ctrl+V** (**Alt+V**, **Ctrl+Alt+V**) | Paste an image from the clipboard |
-| **Ctrl+C** | Clear the draft. On an empty composer, quit |
+| **Ctrl+C** | Clear the draft. On an empty composer, quit; while another conversation is still working, press it twice |
 | `?` | On an empty composer, show the shortcuts |
 | `/` | At the start of an empty composer, open the command palette |
 | `@` | Pick a file path |
@@ -81,7 +81,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
-| **←** | On an empty composer while the conversation has subagents, open the agent command center |
+| **←** | On an empty composer while the conversation has subagents or another conversation is live, open the agent command center |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -180,7 +180,7 @@ Some pages add their own:
 | `/export` | **1** copies, **2** saves to a file |
 | `/archive` | **1** keeps the conversation, **2** archives it |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
-| `/agents` | **Tab** / **Shift+Tab** switch between All, Working, Ready and Inactive; **x** stops the highlighted agent, or clears a finished one |
+| `/agents` | **Tab** / **Shift+Tab** switch between All, Needs you, Working, Ready and Inactive; **x** stops the highlighted agent, or clears a finished one; on another conversation it stops its turn, or closes it when no turn runs |
 
 ## A conversation open in another app
 

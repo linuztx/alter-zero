@@ -30,6 +30,9 @@ struct Clocks {
     command: Option<Duration>,
     agents: Vec<(&'static str, Duration)>,
     shells: Vec<(&'static str, Duration)>,
+    /// Other live conversations working this long, as the boundary hands
+    /// their summaries over before each draw (`App::set_other_conversations`).
+    conversations: Vec<(u64, Duration)>,
     /// Whole Unix seconds, as the boundary reads them
     /// (`App::set_model_picker_now`).
     wall: Option<i64>,
@@ -62,6 +65,20 @@ impl Clocks {
         }
         for (id, runtime) in &self.shells {
             app.set_background_runtime(id, *runtime + later);
+        }
+        if !self.conversations.is_empty() {
+            app.set_other_conversations(
+                self.conversations
+                    .iter()
+                    .map(|(id, elapsed)| crate::app::LiveConversation {
+                        id: *id,
+                        title: format!("conversation {id}"),
+                        state: crate::app::LiveState::Working,
+                        elapsed: Some(*elapsed + later),
+                        detail: String::new(),
+                    })
+                    .collect(),
+            );
         }
         if let Some(wall) = self.wall {
             let later = i64::try_from(later.as_secs()).expect("a wait a test can name");
@@ -382,6 +399,23 @@ fn the_agent_center_books_mains_clock_where_no_status_line_counts_it() {
         ..Clocks::pulse(ms(1234))
     };
     assert_eq!(booked(&mut app, &clocks), Some(ms(700)));
+}
+
+#[test]
+fn the_agent_center_books_another_working_conversations_clock() {
+    // Another conversation's row counts its turn's elapsed, which the
+    // boundary refreshes before each draw; the open page books its next
+    // second, and a closed one books nothing for it
+    // (`docs/sessions/live-conversations.md`).
+    let mut app = App::new();
+    let clocks = Clocks {
+        conversations: vec![(1, ms(65_400)), (2, ms(9_800))],
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), None, "closed");
+    app.open_agent_center();
+    assert!(app.agent_center.is_some(), "another conversation opens it");
+    assert_eq!(booked(&mut app, &clocks), Some(ms(200)));
 }
 
 #[test]

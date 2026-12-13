@@ -144,14 +144,23 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
         .min()
 }
 
-/// The next turn of the main turn's elapsed on the agent command center's
-/// main row. The page's agents tick with the roster ([`roster_tick_in`]),
-/// and on the main screen the status line above it animates anyway; this
-/// is for a page opened over an agent's session view, where nothing else
-/// counts main's clock (`docs/agents/command-center.md`).
+/// The next turn of an elapsed on the agent command center: main's row,
+/// and each other conversation's whose turn runs. The page's agents tick
+/// with the roster ([`roster_tick_in`]), and on the main screen the status
+/// line above it animates anyway; main's is for a page opened over an
+/// agent's session view, where nothing else counts main's clock
+/// (`docs/agents/command-center.md`). Another conversation's elapsed is the
+/// boundary's, refreshed before each draw
+/// (`docs/sessions/live-conversations.md`).
 fn center_tick_in(app: &App) -> Option<Duration> {
     app.agent_center.as_ref()?;
-    app.status().map(|status| elapsed_change_in(status.elapsed))
+    let main = app.status().map(|status| elapsed_change_in(status.elapsed));
+    let others = app
+        .other_conversations()
+        .iter()
+        .filter_map(|live| live.elapsed)
+        .map(elapsed_change_in);
+    main.into_iter().chain(others).min()
 }
 
 /// The next turn of the Runtime the ↓ manager's details page shows for the

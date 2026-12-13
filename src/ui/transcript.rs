@@ -1155,6 +1155,19 @@ impl TranscriptCache {
         *self = Self::new();
     }
 
+    /// Forget the frozen prefix for another conversation's history — a
+    /// switch between live conversations, whose `App`s count their history
+    /// generations from 0 alike (`docs/sessions/live-conversations.md`). The
+    /// epoch counts on rather than over, so no job handed out for the old
+    /// conversation is accepted for the new one, however it is keyed.
+    pub fn forget_history(&mut self) {
+        let epoch = self.epoch + 1;
+        *self = Self {
+            epoch,
+            ..Self::new()
+        };
+    }
+
     /// Pre-render the frozen prefix **on this thread**, ahead of any overlay
     /// draw, so the pager finds every history item already rendered and
     /// pays only the live tail. When nothing changed this is a few integer

@@ -26,6 +26,12 @@ pure logic from boundary I/O.
   transcript loads *and* the working directory is restored to that session's
   **final** checkpoint — even if the files diverged since. A `Restored files to
   this session's checkpoint` toast confirms it.
+- **Not while another conversation is live.** The working tree is shared by
+  every conversation open in the process
+  (`docs/sessions/live-conversations.md`), so neither rewind touches it while
+  another is open beside this one: a backtrack still truncates the history,
+  under a `Can't reset files: another conversation is live` toast, and a
+  resume opened beside a working conversation loads without a restore.
 - **Your real git is never touched.** Snapshots live in a private object store
   under `~/.alter-zero/checkpoints`, with its own `GIT_DIR`, index, config, and
   branch. Your `.git`, staging area, branches, and commits are never read or

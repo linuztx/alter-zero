@@ -132,15 +132,25 @@ impl Session<'_> {
         // Re-renders the listing this turn's context is about to carry.
         self.rescan_skills();
         self.rescan_agents();
+        // A shared knob that moved while this conversation was parked reaches
+        // its backend before the request goes (docs/sessions/live-conversations.md):
+        // a compare when nothing did.
+        self.models.ensure_current();
         // The daily ping's day rollover (`docs/distribution/telemetry.md`): a session left
         // open across midnight counts on the new day too — this app idles in
         // a terminal all day, so pinging only at bootstrap undercounts
         // exactly its heaviest users. Here rather than on every event because
         // a *turn* is what "used it today" means, and on the common path it
-        // is a date read and a string compare that touch no file.
-        self.telemetry_day_check();
-        // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
-        self.update_day_check();
+        // is a date read and a string compare that touch no file. Not for a
+        // turn a parked conversation starts out of sight: the one-time
+        // disclosure and the update card wait for the screen's next turn
+        // (docs/sessions/live-conversations.md).
+        if !self.out_of_sight {
+            self.telemetry_day_check();
+            // …and the update check's (docs/distribution/update.md): the same
+            // once-a-day rule.
+            self.update_day_check();
+        }
         // The whole conversation — the just-recorded user message included —
         // rides the request so a real model keeps its context across turns (the
         // AGENTS.md instructions in front); the image paths also travel the

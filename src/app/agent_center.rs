@@ -15,32 +15,45 @@ use super::*;
 /// list.
 pub const AGENT_CENTER_EMPTY_NOTICE: &str = "No agents in this conversation";
 
-/// The page's filters, in the order its strip shows them: codex's, without
-/// its `Needs you` (a prompt that needs the user here is a modal over every
-/// page, so no row could ever wait in it). A row's tab says **where** it is.
+/// The page's filters, in the order its strip shows them: codex's. A row's
+/// tab says **where** it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AgentCenterTab {
     /// Every row.
     #[default]
     All,
-    /// Main while a turn runs; an agent whose run is under way.
+    /// Another live conversation whose prompt or question waits for the
+    /// user — never the one on screen, whose prompt is a modal over every
+    /// page (`docs/sessions/live-conversations.md`).
+    NeedsYou,
+    /// Main while a turn runs; an agent whose run is under way; another
+    /// conversation still working.
     Working,
-    /// Main when idle; an agent that settled and is still on the roster.
+    /// Main when idle; an agent that settled and is still on the roster;
+    /// another conversation with nothing running.
     Ready,
     /// An agent the roster swept after its linger, kept for the lead's
-    /// resume (`docs/agents/agent-tools.md` *Retention*).
+    /// resume (`docs/agents/agent-tools.md` *Retention*); a saved
+    /// conversation of this directory.
     Inactive,
 }
 
 impl AgentCenterTab {
     /// The tabs, in the strip's order.
-    pub const ALL: [Self; 4] = [Self::All, Self::Working, Self::Ready, Self::Inactive];
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::NeedsYou,
+        Self::Working,
+        Self::Ready,
+        Self::Inactive,
+    ];
 
     /// The tab's name on its chip.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::All => "All",
+            Self::NeedsYou => "Needs you",
             Self::Working => "Working",
             Self::Ready => "Ready",
             Self::Inactive => "Inactive",
@@ -74,6 +87,11 @@ pub enum AgentCenterStatus {
     Failed,
     /// An agent stopped before it finished.
     Stopped,
+    /// Another live conversation whose prompt or question waits for the
+    /// user — codex's wording.
+    NeedsInput,
+    /// A saved conversation, not live.
+    Inactive,
 }
 
 impl AgentCenterStatus {
@@ -86,39 +104,106 @@ impl AgentCenterStatus {
             Self::Done => "Done",
             Self::Failed => "Failed",
             Self::Stopped => "Stopped",
+            Self::NeedsInput => "Needs input",
+            Self::Inactive => "Inactive",
         }
     }
 }
 
-/// One row of the page, derived from the roster ([`App::agent_center_rows`]).
+/// What a row of the page is.
+#[derive(Debug, Clone, Copy)]
+pub enum CenterSession<'a> {
+    /// The conversation on screen.
+    Main,
+    /// An agent it started.
+    Agent(&'a AgentRun),
+    /// Another conversation live in this process, parked
+    /// (`docs/sessions/live-conversations.md`).
+    Conversation(&'a LiveConversation),
+    /// A saved conversation of this directory.
+    Saved(&'a SavedConversation),
+}
+
+/// A row's identity — what the highlight follows as rows come, go and
+/// change places.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum CenterKey {
+    /// The conversation on screen.
+    #[default]
+    Main,
+    /// An agent, by id.
+    Agent(String),
+    /// Another live conversation, by the boundary's id.
+    Conversation(u64),
+    /// A saved conversation, by its file.
+    Saved(PathBuf),
+}
+
+/// One row of the page, derived from the roster and the other
+/// conversations ([`App::agent_center_rows`]).
 #[derive(Debug, Clone, Copy)]
 pub struct AgentCenterRow<'a> {
-    /// The agent the row is, or `None` for the main conversation.
-    pub run: Option<&'a AgentRun>,
+    /// What the row is.
+    pub session: CenterSession<'a>,
     /// How it is.
     pub status: AgentCenterStatus,
-    /// Where it is: [`AgentCenterTab::Working`], [`AgentCenterTab::Ready`]
-    /// or [`AgentCenterTab::Inactive`], never `All`.
+    /// Where it is — any tab but `All`.
     pub tab: AgentCenterTab,
 }
 
-impl AgentCenterRow<'_> {
-    /// The agent's id, or `None` for the main row.
+impl<'a> AgentCenterRow<'a> {
+    /// The agent the row is, if it is one.
     #[must_use]
-    pub fn agent_id(&self) -> Option<&str> {
-        self.run.map(|run| run.id.as_str())
+    pub const fn run(&self) -> Option<&'a AgentRun> {
+        match self.session {
+            CenterSession::Agent(run) => Some(run),
+            _ => None,
+        }
+    }
+
+    /// The agent's id, if the row is an agent.
+    #[must_use]
+    pub fn agent_id(&self) -> Option<&'a str> {
+        self.run().map(|run| run.id.as_str())
+    }
+
+    /// Whether `x` stops the row rather than clearing or closing it: an
+    /// agent still at work, or another conversation whose turn runs —
+    /// which `x` interrupts, as Esc would on screen. Its key arm and its
+    /// hint read this one answer.
+    #[must_use]
+    pub fn stoppable(&self) -> bool {
+        match self.session {
+            CenterSession::Agent(_) => matches!(
+                self.status,
+                AgentCenterStatus::Working | AgentCenterStatus::NeedsInput
+            ),
+            CenterSession::Conversation(live) => live.elapsed.is_some(),
+            CenterSession::Main | CenterSession::Saved(_) => false,
+        }
+    }
+
+    /// The row's identity, which the highlight follows.
+    #[must_use]
+    pub fn key(&self) -> CenterKey {
+        match self.session {
+            CenterSession::Main => CenterKey::Main,
+            CenterSession::Agent(run) => CenterKey::Agent(run.id.clone()),
+            CenterSession::Conversation(live) => CenterKey::Conversation(live.id),
+            CenterSession::Saved(saved) => CenterKey::Saved(saved.path.clone()),
+        }
     }
 }
 
 /// The open page's state (`None` on [`App`] when closed): its tab, and the
-/// highlighted row — by id (`None` = main), with the index it was last at,
-/// where the highlight falls when that row leaves the tab.
+/// highlighted row — by its key, with the index it was last at, where the
+/// highlight falls when that row leaves the tab.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct AgentCenter {
     /// The tab on show.
     pub tab: AgentCenterTab,
-    /// The highlighted row's agent id, `None` for main.
-    selected: Option<String>,
+    /// The highlighted row.
+    selected: CenterKey,
     /// Where that row was in the tab's rows when last highlighted.
     index: usize,
 }
@@ -150,7 +235,7 @@ fn agent_row(run: &AgentRun, swept: bool) -> AgentCenterRow<'_> {
         AgentCenterTab::Ready
     };
     AgentCenterRow {
-        run: Some(run),
+        session: CenterSession::Agent(run),
         status,
         tab,
     }
@@ -164,13 +249,13 @@ impl App {
     pub fn agent_center_rows(&self, tab: AgentCenterTab) -> Vec<AgentCenterRow<'_>> {
         let main = if self.turn_active() {
             AgentCenterRow {
-                run: None,
+                session: CenterSession::Main,
                 status: AgentCenterStatus::Working,
                 tab: AgentCenterTab::Working,
             }
         } else {
             AgentCenterRow {
-                run: None,
+                session: CenterSession::Main,
                 status: AgentCenterStatus::Ready,
                 tab: AgentCenterTab::Ready,
             }
@@ -186,16 +271,43 @@ impl App {
             .rev()
             .filter(|run| !run.hidden)
             .map(|run| agent_row(run, true));
+        // The other live conversations: waiting for the user first, then
+        // working, then ready — each group in the boundary's order.
+        let mut live: Vec<&LiveConversation> = self.other_conversations.iter().collect();
+        live.sort_by_key(|live| match live.state {
+            LiveState::NeedsInput => 0,
+            LiveState::Working => 1,
+            LiveState::Ready => 2,
+        });
+        let live = live.into_iter().map(|live| {
+            let (status, tab) = match live.state {
+                LiveState::NeedsInput => (AgentCenterStatus::NeedsInput, AgentCenterTab::NeedsYou),
+                LiveState::Working => (AgentCenterStatus::Working, AgentCenterTab::Working),
+                LiveState::Ready => (AgentCenterStatus::Ready, AgentCenterTab::Ready),
+            };
+            AgentCenterRow {
+                session: CenterSession::Conversation(live),
+                status,
+                tab,
+            }
+        });
+        let saved = self.saved_conversations.iter().map(|saved| AgentCenterRow {
+            session: CenterSession::Saved(saved),
+            status: AgentCenterStatus::Inactive,
+            tab: AgentCenterTab::Inactive,
+        });
         std::iter::once(main)
             .chain(roster)
             .chain(swept)
+            .chain(live)
+            .chain(saved)
             .filter(|row| tab.holds(row.tab))
             .collect()
     }
 
     /// The highlighted row's index among the open tab's rows: the row with
-    /// the highlighted id, else the one that took its place, else the last —
-    /// `None` when the page is closed or its tab lists nothing.
+    /// the highlighted key, else the one that took its place, else the last
+    /// — `None` when the page is closed or its tab lists nothing.
     #[must_use]
     pub fn agent_center_selected(&self) -> Option<usize> {
         let center = self.agent_center.as_ref()?;
@@ -209,7 +321,7 @@ impl App {
         let last = rows.len().checked_sub(1)?;
         Some(
             rows.iter()
-                .position(|row| row.agent_id() == center.selected.as_deref())
+                .position(|row| row.key() == center.selected)
                 .unwrap_or_else(|| center.index.min(last)),
         )
     }
@@ -222,30 +334,44 @@ impl App {
             .any(|run| !run.hidden)
     }
 
+    /// Has the page anything live to list beside main — an agent, or
+    /// another live conversation? This directory's saved conversations
+    /// alone don't count: `/resume` is the way to those
+    /// (`docs/sessions/live-conversations.md`).
+    pub(super) fn has_center_rows(&self) -> bool {
+        self.has_center_agents() || !self.other_conversations.is_empty()
+    }
+
     /// Would `←` open the page now? An empty composer outside shell mode,
-    /// no band open, and an agent to list — the condition the roster's
-    /// `← for agents` hint shows on, too.
+    /// no band open, and an agent or another live conversation to list —
+    /// the condition the roster's `← for agents` hint shows on, too.
     #[must_use]
     pub fn agent_center_openable(&self) -> bool {
         self.input.is_empty()
-            && !self.shell_mode
             && !self.shortcuts_open
+            && !self.shell_mode
             && self.command_menu.is_none()
             && self.file_search.is_none()
             && self.skill_picker.is_none()
-            && self.has_center_agents()
+            && self.has_center_rows()
     }
 
     /// Open the page under **All**, on the session in view.
     pub fn open_agent_center(&mut self) {
-        let in_view = self.agent_view.clone();
+        let in_view = self
+            .agent_view
+            .clone()
+            .map_or(CenterKey::Main, CenterKey::Agent);
         self.open_agent_center_on(in_view);
     }
 
-    /// Open the page under **All**, highlighting the agent `id` (`None` =
-    /// main) — every page's open rule first: the bands, a primed backtrack,
-    /// the ↓ focus and roster selection all give way to it.
-    pub(super) fn open_agent_center_on(&mut self, id: Option<String>) {
+    /// Open the page under **All**, highlighting the row `key` — every
+    /// page's open rule first: the bands, a primed backtrack, the ↓ focus
+    /// and roster selection all give way to it — and ask for a fresh
+    /// listing of this directory's saved conversations, which the boundary
+    /// answers under the new round ([`App::set_saved_conversations`]).
+    pub(super) fn open_agent_center_on(&mut self, key: CenterKey) {
+        self.next_saved_round();
         self.shortcuts_open = false;
         self.command_menu = None;
         self.file_search = None;
@@ -254,14 +380,8 @@ impl App {
         self.agent_selection = None;
         self.background_focus = false;
         let rows = self.agent_center_rows(AgentCenterTab::All);
-        let index = rows
-            .iter()
-            .position(|row| row.agent_id() == id.as_deref())
-            .unwrap_or(0);
-        let selected = rows
-            .get(index)
-            .and_then(|row| row.agent_id())
-            .map(str::to_string);
+        let index = rows.iter().position(|row| row.key() == key).unwrap_or(0);
+        let selected = rows.get(index).map_or(CenterKey::Main, AgentCenterRow::key);
         self.agent_center = Some(AgentCenter {
             tab: AgentCenterTab::All,
             selected,
@@ -282,10 +402,11 @@ impl App {
         let selected = self
             .agent_center_rows(tab)
             .get(index)
-            .and_then(|row| row.agent_id())
-            .map(str::to_string);
+            .map(AgentCenterRow::key);
         if let Some(center) = self.agent_center.as_mut() {
-            center.selected = selected;
+            if let Some(selected) = selected {
+                center.selected = selected;
+            }
             center.index = index;
         }
     }
@@ -298,15 +419,12 @@ impl App {
         };
         let tab = center.tab.step(delta);
         let rows = self.agent_center_rows(tab);
-        let index = rows
-            .iter()
-            .position(|row| row.agent_id() == center.selected.as_deref());
+        let index = rows.iter().position(|row| row.key() == center.selected);
         let selected = match index {
             Some(_) => center.selected.clone(),
-            None => rows.first().map_or_else(
-                || center.selected.clone(),
-                |row| row.agent_id().map(str::to_string),
-            ),
+            None => rows
+                .first()
+                .map_or_else(|| center.selected.clone(), AgentCenterRow::key),
         };
         if let Some(center) = self.agent_center.as_mut() {
             center.tab = tab;
@@ -318,8 +436,10 @@ impl App {
     /// Keys while the page is open — the ↓ manager's grammar. Owns **every**
     /// key (routed near the top of [`on_key`](App::on_key)): ↑/↓ move
     /// wrapping at the ends, Home/End jump, Tab and Shift+Tab walk the tabs,
-    /// Enter switches the screen to the highlighted session and closes, `x`
-    /// stops or clears an agent, Esc and Ctrl+C close. `←` and `→` do
+    /// Enter switches the screen to the highlighted session — or another
+    /// conversation, or opens a saved one — and closes, `x` stops or clears
+    /// an agent and stops or closes another conversation, Esc and Ctrl+C
+    /// close. `←` and `→` do
     /// nothing, so the auto-repeat of the `←` that opened the page acts on
     /// nothing in it.
     pub(super) fn on_key_agent_center(&mut self, key: KeyEvent) -> Action {
@@ -333,11 +453,13 @@ impl App {
         let rows = self.agent_center_rows(center.tab);
         let len = rows.len();
         let current = Self::resolve_center_row(center, &rows);
-        // What Enter and `x` act on, owned, so the rows' borrow ends here.
+        // What Enter and `x` act on, owned, so the rows' borrow ends here:
+        // the row's key, whether it is inactive, whether `x` stops it.
         let highlighted = current.and_then(|index| rows.get(index)).map(|row| {
             (
-                row.agent_id().map(str::to_string),
+                row.key(),
                 row.tab == AgentCenterTab::Inactive,
+                row.stoppable(),
             )
         });
         match key.code {
@@ -365,7 +487,7 @@ impl App {
                 Action::None
             }
             KeyCode::Enter => match highlighted {
-                Some((None, _)) => {
+                Some((CenterKey::Main, ..)) => {
                     self.close_agent_center();
                     if self.agent_view.take().is_some() {
                         Action::LeaveAgentView
@@ -373,7 +495,7 @@ impl App {
                         Action::CloseAgentCenter
                     }
                 }
-                Some((Some(id), inactive)) => {
+                Some((CenterKey::Agent(id), inactive, _)) => {
                     self.close_agent_center();
                     if self.agent_view.as_deref() == Some(id.as_str()) {
                         return Action::CloseAgentCenter;
@@ -384,6 +506,14 @@ impl App {
                     self.open_agent_view(&id);
                     Action::ViewAgent(id)
                 }
+                Some((CenterKey::Conversation(id), ..)) => {
+                    self.close_agent_center();
+                    Action::SwitchConversation(id)
+                }
+                Some((CenterKey::Saved(path), ..)) => {
+                    self.close_agent_center();
+                    Action::OpenConversation(path)
+                }
                 None => Action::None,
             },
             KeyCode::Char('x')
@@ -392,11 +522,13 @@ impl App {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
                 match highlighted {
-                    Some((Some(id), true)) => {
+                    Some((CenterKey::Agent(id), true, _)) => {
                         self.clear_retired_agent(&id);
                         Action::None
                     }
-                    Some((Some(id), false)) => Action::StopAgent(id),
+                    Some((CenterKey::Agent(id), false, _)) => Action::StopAgent(id),
+                    Some((CenterKey::Conversation(id), _, true)) => Action::StopConversation(id),
+                    Some((CenterKey::Conversation(id), _, false)) => Action::CloseConversation(id),
                     _ => Action::None,
                 }
             }

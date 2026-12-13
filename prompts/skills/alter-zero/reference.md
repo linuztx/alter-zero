@@ -19,13 +19,13 @@ context.
 | `/context` | Show what fills the context window, and the cache hit rate |
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
-| `/resume` | Resume a saved conversation |
+| `/resume` | Resume a saved conversation; mid-turn, the one you leave keeps working |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
-| `/agents` | Open the agent command center: the conversation and its subagents, to switch between them |
+| `/agents` | Open the agent command center: the conversation, its subagents and this directory's other conversations, to switch between them, even while one works |
 | `/diff` | Review the git changes in a full-screen viewer |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/settings` | Open the settings menu |
@@ -63,7 +63,7 @@ that starts with `!` runs a shell command.
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
 | ↓ in an empty composer | Manage background shells and agents |
-| ← in an empty composer | Open the agent command center, once the conversation has subagents |
+| ← in an empty composer | Open the agent command center, once the conversation has subagents or another conversation is open |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; on an empty composer, quit |

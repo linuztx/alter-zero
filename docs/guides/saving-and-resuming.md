@@ -78,7 +78,8 @@ directory before the title.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 
-`/resume` works between turns, not while one is running. The picker reads the
+`/resume` works mid-turn too: the conversation you leave keeps working in the
+background ([below](#switch-while-a-conversation-works)). The picker reads the
 200 most recent conversations, and as many archived ones. It can't delete
 one; to do that, delete its file. `-c` and `-r` with an id don't find an
 archived conversation; put it back first, or give `-r` its file's path.
@@ -101,8 +102,9 @@ What a resumed conversation brings back:
   directory now uses another. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
   the environment win over it. If its provider is no longer signed in, you're
   told to run `/login`, and the session continues on the current model.
-- With checkpoints on, your files as the session left them. That restore
-  overwrites anything changed since, so see
+- With checkpoints on, your files as the session left them, unless another
+  conversation is still working on them. That restore overwrites anything
+  changed since, so see
   [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
   first.
 
@@ -136,6 +138,35 @@ the command line (`az -c "now update the changelog"`) waits in the
 composer until the conversation opens here, or until **n** starts a new one
 to send it in. A headless run (`-p`) can't wait, so it stops with an error
 naming the conversation instead.
+
+## Switch while a conversation works
+
+You don't have to wait for a turn to finish to look at another conversation.
+`/resume` mid-turn, or **Enter** on a conversation in the agent command
+center (**←** or `/agents`), puts that conversation on screen while the one
+you left keeps working in the background: its turn, its subagents and its
+shells carry on, and everything it does is saved as it happens. A
+conversation you leave idle is closed, as before.
+
+The command center lists the conversation on screen and its subagents, then
+the other conversations: the ones still open in this Alter Zero, then the
+ten newest saved in this directory.
+
+| Status | Means |
+| --- | --- |
+| **Needs input** | It is waiting for your approval or your answers. A note above the composer says `Conversation "…" needs you`, and the **Needs you** tab lists it. Switch to it to answer |
+| **Working** | Its turn, a subagent or a shell is still running |
+| **Ready** | It has finished, and a note says `Conversation "…" finished` |
+| **Inactive** | Saved in this directory, not open. **Enter** opens it |
+
+On another conversation, **x** stops its turn, as **Esc** would there, or
+closes it when no turn is running, stopping its subagents and shells.
+
+Every conversation shares the settings, the permission mode and your rules;
+each keeps its own draft. While another conversation is open, rewinding
+doesn't restore files and `/worktree` doesn't switch, since the files are
+shared with it. Quitting closes every conversation: while one is still
+working, the first **Ctrl+C** says so, and a second one quits.
 
 ## Rewind to an earlier message
 

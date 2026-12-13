@@ -277,19 +277,15 @@ fn the_palette_never_opens_in_shell_mode() {
 }
 
 #[test]
-fn slash_resume_mid_turn_is_rejected_with_a_toast() {
-    // Codex blocks /resume while a task runs (it swaps the whole
-    // conversation) — the picker never opens over an active turn, and the
-    // rejection is a transient toast, not a scrollback bullet.
+fn slash_resume_mid_turn_opens_the_picker() {
+    // A conversation picked mid-turn opens beside this one, which keeps
+    // working out of sight (docs/sessions/live-conversations.md), so the
+    // picker opens over an active turn like any other time.
     let mut app = App::new();
     app.begin_stream();
     type_chars(&mut app, "/resume");
-    assert_eq!(
-        app.on_key(key(KeyCode::Enter)),
-        Action::Toast(RESUME_BUSY_NOTICE.to_string()),
-    );
-    assert_eq!(app.view, View::Conversation);
-    assert!(app.resume_picker.is_none());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::OpenResumePicker);
+    assert!(app.turn_active(), "the running turn is untouched");
 }
 
 #[test]

@@ -45,6 +45,7 @@
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
 //! | [`resume`] | Finding recorded sessions on disk. |
+//! | [`live`] | The conversations live beside the one on screen: parking, switching, opening and closing them (`docs/sessions/live-conversations.md`). |
 //! | [`session_lock`] | One alter-zero per conversation: the lock beside a rollout file, and who holds it (`docs/sessions/session-lock.md`). |
 //! | [`settings`] | Applying a `/settings` knob the menu cycled (`docs/config/settings.md`). |
 //! | [`telemetry`] | The once-a-day anonymous usage ping (once more on the day of an update): the install id, the notice, the send, the recorded day and version (`docs/distribution/telemetry.md`). |
@@ -104,6 +105,7 @@ pub(crate) mod headless;
 pub(crate) mod herdr;
 pub(crate) mod history_store;
 pub(crate) mod host;
+pub(crate) mod live;
 pub(crate) mod login;
 pub(crate) mod mascot;
 pub(crate) mod mcp;
@@ -539,6 +541,33 @@ pub(crate) struct Session<'t> {
     /// `/worktree` switch, which leaves it where it was
     /// (`docs/sessions/worktree.md`).
     started_in: PathBuf,
+    /// The conversations live beside the one on screen, parked out of sight
+    /// while they work (`docs/sessions/live-conversations.md`).
+    parked: Vec<live::Conversation>,
+    /// The conversation on screen's handle among the live ones.
+    conversation_id: u64,
+    /// The last handle given out: each new conversation takes the next.
+    next_conversation_id: u64,
+    /// The viewport a parked conversation's handlers run over, which paints
+    /// nowhere ([`InlineViewport::headless`]): swapped with the screen's
+    /// for as long as one runs ([`Session::with_parked`]).
+    offscreen: InlineViewport,
+    /// A frame requester nobody draws for, which a parked conversation's
+    /// handlers ask in the screen's place.
+    idle_frame: FrameRequester,
+    /// Whether the conversation swapped in is a parked one, out of sight:
+    /// what the screen alone should do waits for the one on it.
+    out_of_sight: bool,
+    /// Which parked conversation the loop polls first, turned on each of
+    /// their events, so none crowds the others out.
+    parked_turn: usize,
+    /// Where a new conversation's background shells tee their output.
+    tasks_dir: PathBuf,
+    /// The tty-detach helper a new conversation's shells spawn through.
+    detach_helper: Option<PathBuf>,
+    /// The command center's listing of this directory's saved conversations.
+    saved_tx: tokio::sync::mpsc::UnboundedSender<live::SavedListing>,
+    saved_rx: tokio::sync::mpsc::UnboundedReceiver<live::SavedListing>,
 }
 
 /// The live status indicator's clocks, bundled (the impurity kept at the
