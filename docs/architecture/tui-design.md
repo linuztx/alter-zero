@@ -254,6 +254,7 @@ Reach for these before writing a builder.
 | a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
+| a strip of tabs | `model_view::chip_strip` |
 | painting a framed page, its flow | `view_flow::render_framed_tail`, `view_flow::view_body_skip` |
 | the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
 | an overlay's title and rules | `transcript::overlay_header`, `transcript::labeled_separator` |

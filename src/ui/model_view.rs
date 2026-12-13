@@ -233,6 +233,68 @@ pub(super) fn model_compact_list(
     lines
 }
 
+/// A strip of chips, one per label, the `current` one lit in the accent —
+/// the ask modal's chips, as `/plugins`' tabs wear them. One too wide for
+/// the terminal shows a window around the current chip, a dim `‹`/`›`
+/// saying chips are hidden on that side (codex's selection tabs), so the
+/// current chip is always on screen.
+pub(super) fn chip_strip(labels: &[String], current: usize, width: u16) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+    let gap = cols(ASK_CHIP_GAP);
+    let span = |lo: usize, hi: usize| {
+        let chips: usize = labels[lo..=hi].iter().map(|label| cols(label)).sum();
+        let mut total = chips + gap * (hi - lo);
+        if lo > 0 {
+            total += cols(PLUGINS_STRIP_MORE_LEFT) + 1;
+        }
+        if hi + 1 < labels.len() {
+            total += 1 + cols(PLUGINS_STRIP_MORE_RIGHT);
+        }
+        total
+    };
+    if labels.is_empty() {
+        return Line::default();
+    }
+    let current = current.min(labels.len() - 1);
+    let (mut lo, mut hi) = (current, current);
+    loop {
+        let mut grew = false;
+        if hi + 1 < labels.len() && span(lo, hi + 1) <= room {
+            hi += 1;
+            grew = true;
+        }
+        if lo > 0 && span(lo - 1, hi) <= room {
+            lo -= 1;
+            grew = true;
+        }
+        if !grew {
+            break;
+        }
+    }
+    let lit = Style::new()
+        .fg(ask_chip_current_fg())
+        .bg(ask_chip_current_bg());
+    let idle = Style::new().fg(ask_chip_color());
+    let dim = Style::new().fg(model_meta_color());
+    let mut spans = vec![Span::raw(MODEL_INDENT)];
+    if lo > 0 {
+        spans.push(Span::styled(format!("{PLUGINS_STRIP_MORE_LEFT} "), dim));
+    }
+    for (i, label) in labels.iter().enumerate().take(hi + 1).skip(lo) {
+        if i > lo {
+            spans.push(Span::raw(ASK_CHIP_GAP));
+        }
+        spans.push(Span::styled(
+            label.clone(),
+            if i == current { lit } else { idle },
+        ));
+    }
+    if hi + 1 < labels.len() {
+        spans.push(Span::styled(format!(" {PLUGINS_STRIP_MORE_RIGHT}"), dim));
+    }
+    clamp_spans(spans, usize::from(width))
+}
+
 /// The head of one list row in every picker (`/model`, `/login`,
 /// `/settings`, `/skills`, `/theme`, `/mascot`, `/spinner`): the family's
 /// indent, then the accent [`MODEL_MARKER`] and the name in bold accent on
