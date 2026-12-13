@@ -92,6 +92,7 @@ widened for the split.
 | `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
 | `background.rs` | Background shells and the ↓ manager band. |
 | `agent.rs` | The `Agent` tool's roster, groups, and notices. |
+| `agents_page.rs` | The agent command center's state — its tab and highlighted row's id — the rows derived from the roster, the retired agents and the turn, its key grammar, and the predicate ← and the roster's `← for agents` share (`docs/agents/agent-command-center.md`). |
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
 | `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
@@ -122,6 +123,7 @@ widened for the split.
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
+| `agents_view.rs` | The agent command center — the tabs, the list over the highlighted row's detail, the hint per row — and its shedding ladder (`docs/agents/agent-command-center.md`). |
 | `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer's two rows — the model row with its context gauge over the workspace row with the branch and the mode (`docs/screen/footer.md`) — what takes the model row's place, the toast, and the queued rows. |
 | `meter.rs` | A share as the screen shows it — a whole percent and a bar's filled cells — one rule for `/usage`'s limits, `/context`'s cache line and the footer's gauge. |

@@ -24,7 +24,7 @@ user can **enter a subagent's own inline session and chat with it**.
   ◆ kimi-k3 medium                      ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
   ▸ ~/repo ⎇ main                                      ⏵⏵ auto
 
-  ● main
+  ● main                                          ← for agents
   ◯ general-purpose  Fetch current weather and time in… 48s · ↓ 16.5k tokens
   ◯ general-purpose  Fetch current weather and time in… 48s · ↓ 15.9k tokens
 ```
@@ -157,7 +157,9 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   or a finished agent's view left open, cost no frames until one is due
   (`docs/performance/idle-cpu.md`). A swept entry **retires** rather than going — the newest
   16 kept with their transcripts, so an agent the lead resumes with
-  `agentsend` comes back to the roster whole (`docs/agents/agent-tools.md`). How long
+  `agentsend` comes back to the roster whole (`docs/agents/agent-tools.md`),
+  and the agent command center still lists it, to open again
+  (`docs/agents/agent-command-center.md`). How long
   is the entry's own
   `AgentRun::linger()`: `AGENT_LINGER` (30s) for a natural finish — a row
   swept in a few seconds could vanish before the user had read it, and (the
@@ -194,7 +196,10 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   `background_focus` contract). The footer's model row swaps to the hint
   (`↑/↓ to select · Enter to view` on main, `Enter to view · x to stop` on a
   running agent, `x to clear` once it has settled) while the selection is
-  active; the workspace row stays under it.
+  active; the workspace row stays under it. While ← would open the agent
+  command center (`App::agents_hint_shown`), the `● main` row pins the keyed
+  `← for agents` at its right edge, where it fits whole
+  (`docs/agents/agent-command-center.md`).
 - `App::agent_selection_memory: Option<String>` — the **last picked** row, so
   the roster is a cursor rather than a menu that reopens at the top: ↓ lands
   on the remembered agent (`App::agent_selection_start`, consulted by both

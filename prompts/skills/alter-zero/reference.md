@@ -18,6 +18,7 @@ context.
 | `/compact` | Summarize the conversation to free up context |
 | `/context` | Show what fills the context window, and the cache hit rate |
 | `/usage` | Show the subscriptions' usage limits and when they reset |
+| `/agents` | See every agent the conversation launched, and open or stop one |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
 | `/model` | Switch the model |
@@ -62,6 +63,7 @@ that starts with `!` runs a shell command.
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
 | ↓ in an empty composer | Manage background shells and agents |
+| ← in an empty composer | Open the agent command center |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; on an empty composer, quit |

@@ -111,6 +111,13 @@ pub enum CommandEffect {
     /// like `/context` — it only replaces the composer, and it is live. See
     /// `docs/slash-commands/usage.md`.
     Usage,
+    /// Open the agent command center (`/agents`, codex's): the conversation
+    /// and every agent it launched, by what each is doing, to open one or
+    /// stop it — what ← on an empty composer opens. Works **mid-turn**: it
+    /// only replaces the composer. With no agent to list it opens nothing
+    /// and says so with an [`AGENTS_EMPTY_NOTICE`] toast. See
+    /// `docs/agents/agent-command-center.md`.
+    Agents,
     /// Ask whether to put the conversation away (`/archive`): the
     /// confirmation page opens, and its Yes has the loop move the file to
     /// the archive and start a new conversation as `/clear` does. Works
@@ -326,8 +333,16 @@ pub const COMMANDS: &[SlashCommand] = &[
         "Show your subscriptions' usage limits",
         CommandEffect::Usage,
     ),
+    // The agents the conversation launched, codex's `/agents`, which it
+    // lists after its own `/compact` (docs/agents/agent-command-center.md).
+    SlashCommand::builtin(
+        "agents",
+        "Open the agent command center",
+        CommandEffect::Agents,
+    ),
     // The command that puts a conversation away, beside the one that brings
-    // it back (docs/sessions/archive.md). Nothing else starts with `a`.
+    // it back (docs/sessions/archive.md). `/a` lists it second, after
+    // `/agents`: Enter on either only opens a page.
     SlashCommand::builtin(
         "archive",
         "Archive the conversation and start a new one",
@@ -611,6 +626,18 @@ impl App {
                     Action::Toast(COMPACT_EMPTY_NOTICE.to_string())
                 } else {
                     Action::Compact
+                }
+            }
+            CommandEffect::Agents => {
+                // Works mid-turn: the page only replaces the composer, and
+                // everything it lists is the roster's, derived as it draws.
+                // With no agent to list it never opens on `main` alone
+                // (docs/agents/agent-command-center.md).
+                if self.agents_page_available() {
+                    self.open_agents_page();
+                    Action::None
+                } else {
+                    Action::Toast(AGENTS_EMPTY_NOTICE.to_string())
                 }
             }
             CommandEffect::Archive => {

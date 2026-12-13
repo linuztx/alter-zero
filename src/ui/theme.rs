@@ -4007,6 +4007,93 @@ pub(super) const AGENT_HINT_AGENT: &[(&str, &str)] = &[("Enter", " to view"), ("
 pub(super) const AGENT_HINT_AGENT_DONE: &[(&str, &str)] =
     &[("Enter", " to view"), ("x", " to clear")];
 
+/// The roster's `● main` row, pinned right while ← on the empty composer
+/// would open the agent command center: codex's footer hint, keyed — the key
+/// in the accent beside its dim words, the roster's own hint dress
+/// (`docs/agents/agent-command-center.md` *Opening it*).
+pub(super) const AGENT_CENTER_HINT: (&str, &str) = ("←", " for agents");
+
+// --- The agent command center (docs/agents/agent-command-center.md) ---
+//
+// The `/worktree` page's list of checkouts lends the frame, the `❯` row with
+// its facts dim beside it, the detail under the list and the shedding; the
+// roster above lends the bullets; `/resume`'s toolbar the lit chip of the
+// chosen tab (`resume_view::chip`); the ↓ manager the spoken hint.
+
+/// The page's title, codex's words.
+pub(super) const AGENTS_TITLE: &str = "Agent command center";
+
+/// What opening a row does, under the title.
+pub(super) const AGENTS_SUBTITLE: &str =
+    "This conversation and its agents — open one to follow its work or talk to it";
+
+/// The tabs, in the order Tab walks them. A row's word is its tab's (the
+/// Inactive rows say why they ended instead).
+pub(super) const AGENTS_TAB_ALL: &str = "All";
+
+pub(super) const AGENTS_TAB_WORKING: &str = "Working";
+
+pub(super) const AGENTS_TAB_READY: &str = "Ready";
+
+pub(super) const AGENTS_TAB_INACTIVE: &str = "Inactive";
+
+/// Between two tab chips: with each chip's own padding, three columns
+/// between two tabs' names, as codex spaces its tabs.
+pub(super) const AGENTS_TAB_GAP: &str = " ";
+
+/// An Inactive row's word: a stop, the user's or the lead's.
+pub(super) const AGENTS_STOPPED: &str = "Stopped";
+
+/// …or a failure.
+pub(super) const AGENTS_FAILED: &str = "Failed";
+
+/// Between the list's columns: the label, the word, the runtime.
+pub(super) const AGENTS_COLUMN_GAP: &str = "  ";
+
+/// The columns the runtime is given when the label column is sized, the
+/// widest a runtime under a hundred hours reads (`59m 59s`, `99h 59m`), so
+/// a ticking clock never moves the columns before it.
+pub(super) const AGENTS_RUNTIME_COLS: usize = 7;
+
+/// What a tab that lists nothing says in the list's place.
+pub(super) const AGENTS_NONE_WORKING: &str = "No working agents";
+
+pub(super) const AGENTS_NONE_READY: &str = "No ready agents";
+
+pub(super) const AGENTS_NONE_INACTIVE: &str = "No inactive agents";
+
+/// The detail's first row: the agent's type, before its counters —
+/// `general-purpose agent · 4 tool uses · 16.5k tokens`.
+pub(super) const AGENTS_TYPE_SUFFIX: &str = " agent";
+
+/// The detail's last row: the prompt the agent was launched with, cut to
+/// [`AGENTS_TASK_ROWS`] rows as codex cuts its `Prompt`.
+pub(super) const AGENTS_TASK_LABEL: &str = "Task: ";
+
+pub(super) const AGENTS_TASK_ROWS: usize = 2;
+
+/// How a stopped agent ended, when the stop was the user's `x`.
+pub(super) const AGENTS_STOPPED_BY_YOU: &str = "Stopped by you";
+
+/// The hint's clauses, in the order they read: move, act, leave. A narrow
+/// terminal drops the filter's first, then the move's, then the `x`'s, then
+/// the open's; the close's stays.
+pub(super) const AGENTS_HINT_SELECT: &str = "↑/↓ to select";
+
+pub(super) const AGENTS_HINT_VIEW: &str = "Enter to view";
+
+pub(super) const AGENTS_HINT_STOP: &str = "x to stop";
+
+pub(super) const AGENTS_HINT_CLEAR: &str = "x to clear";
+
+pub(super) const AGENTS_HINT_FILTER: &str = "Tab to filter";
+
+pub(super) const AGENTS_HINT_CLOSE: &str = "Esc to close";
+
+/// The rows a windowed list spends on everything but its rows: the two
+/// rules, the title, the tabs, the two overflow slots and the hint.
+pub(super) const AGENTS_WINDOW_CHROME: usize = 7;
+
 // --- the inline tool-permission prompt (docs/tools/permissions.md) ---
 
 /// The prompt's outer frame: a full-width rule above and below, in the input

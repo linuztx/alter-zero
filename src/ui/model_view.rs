@@ -40,7 +40,8 @@ pub(super) fn picker_header(title: &str, subtitle: &str, width: u16) -> Vec<Line
 /// Join `blocks` between the family's rules with exactly one blank row
 /// between two of them, so none ever stacks and none hugs a rule
 /// (`docs/architecture/view-flow.md` *The frame hugs its content*). An empty
-/// block takes no row. The menu pages' frame (`/worktree`'s).
+/// block takes no row. The menu pages' frame (`/worktree`'s, the agent
+/// command center's).
 pub(super) fn framed(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
     let mut lines = vec![model_rule(width)];
     for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {

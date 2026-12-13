@@ -131,10 +131,11 @@ fn hint_in(app: &App) -> Option<Duration> {
 }
 
 /// The next turn of a running agent's roster counter, its row's
-/// `{elapsed}` (`docs/agents/agent-tool.md`). A settled row's counter is
-/// stopped. A composer-replacing page hides the roster, and the frames it
-/// books then are spare ones — a page open over agents at work is rare, and
-/// the counters are back the moment it closes.
+/// `{elapsed}` (`docs/agents/agent-tool.md`), and of the same runtime in the
+/// agent command center's list (`docs/agents/agent-command-center.md`). A
+/// settled row's counter is stopped. Any other composer-replacing page hides
+/// the roster, and the frames it books then are spare ones — a page open over
+/// agents at work is rare, and the counters are back the moment it closes.
 fn roster_tick_in(app: &App) -> Option<Duration> {
     app.visible_agents()
         .into_iter()

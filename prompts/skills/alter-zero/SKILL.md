@@ -94,7 +94,7 @@ guide that covers it, never from memory.
 | `alter-zero -p` in scripts and CI | `docs/guides/scripting-and-ci.md` |
 | Every command, key and option, by context | `docs/guides/commands-and-keys.md` |
 | Skills | `docs/guides/using-skills.md` |
-| Subagents | `docs/guides/using-subagents.md` |
+| Subagents, `/agents` | `docs/guides/using-subagents.md` |
 | Hooks | `docs/guides/using-hooks.md` |
 | MCP servers | `docs/guides/using-mcp-servers.md` |
 | Plugins | `docs/guides/using-plugins.md` |

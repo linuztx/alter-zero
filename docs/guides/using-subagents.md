@@ -53,6 +53,27 @@ When the main agent waits for its subagents instead, their progress shows live
 in the conversation. **Ctrl+B** sends that group to the background, and the
 hint `ctrl+b to run in background` appears after three seconds.
 
+## The agent command center
+
+**←** on an empty composer, or `/agents`, opens the agent command center: the
+conversation and every agent it launched, on one page. That includes the
+finished agents the footer's list has already let go. Tabs sort them into
+**Working**, **Ready** (finished, with an answer you can read or continue) and
+**Inactive** (stopped or failed). Under the list, the highlighted agent shows
+its task, what it is doing or how it ended, and its tool uses and tokens. The
+footer's `● main` row reads `← for agents` whenever **←** would open the page.
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓** | Choose a row |
+| **Tab** / **Shift+Tab** | Switch tabs |
+| **Enter** or **→** | Open that agent's view. On `main`, go back to the main conversation |
+| **x** | Stop a running agent, or clear a finished one |
+| **←**, **Esc** | Close the page |
+
+**←** works from an agent's view too, so moving to another agent is **←**, a
+row, then **Enter**.
+
 ## Talk to a subagent
 
 An agent's view shows its own conversation, and the composer's top edge names
@@ -72,7 +93,7 @@ isn't surprised by the results.
 
 ## Stop a subagent
 
-- **x** on its row in the list stops it.
+- **x** on its row in the list, or in the agent command center, stops it.
 - Asking the main agent to stop it works too.
 - **Esc** in the main conversation stops the subagents the main agent is
   waiting for. Background agents keep running.
@@ -137,5 +158,7 @@ with the new version saved beside it as `<name>.md.new`.
 - [Skills](using-skills.md): give an agent `Skill` in its `tools` to let it
   load skills.
 - [docs/agents/subagents.md](../agents/subagents.md): how subagents are built.
+- [docs/agents/agent-command-center.md](../agents/agent-command-center.md): how
+  the agent command center lists and sorts them.
 - [docs/agents/fork-agent.md](../agents/fork-agent.md): how a fork starts from
   the conversation.

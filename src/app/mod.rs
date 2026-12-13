@@ -26,6 +26,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod agents_page;
 mod archive;
 mod ask;
 mod background;
@@ -81,6 +82,9 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::agents_page::{
+    AGENTS_EMPTY_NOTICE, AgentsFilter, AgentsGroup, AgentsPage, AgentsRow, AgentsRowId,
+};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
@@ -735,6 +739,12 @@ pub struct App {
     /// of the repository — a new git worktree or one that exists — and
     /// browses, copies or removes them. See `docs/sessions/worktree.md`.
     pub worktree_page: Option<WorktreePage>,
+    /// The open agent command center; `None` when closed. A
+    /// composer-replacing page with no text entry listing the conversation
+    /// and every agent it launched, by what each is doing — opened with ←
+    /// on an empty composer or `/agents`. See
+    /// `docs/agents/agent-command-center.md`.
+    pub agents_page: Option<AgentsPage>,
     /// The round of the latest `/worktree` request: an answer the loop
     /// brings back under any other round is dropped.
     worktree_round: u64,
@@ -1539,6 +1549,7 @@ impl App {
         self.agent_selection = None;
         self.agent_selection_memory = None;
         self.agent_view = None;
+        self.agents_page = None;
         self.pending_agents.clear();
         // The blocked tool threads are reaped by the loop's Clear arm (their
         // cancel token trips); the prompt they were waiting on goes with them

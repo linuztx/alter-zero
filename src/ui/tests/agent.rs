@@ -483,6 +483,13 @@ fn the_transcript_expands_agent_groups_and_notices() {
     );
 }
 
+/// The roster's `● main` row without the `← for agents` pinned at its right
+/// edge (`docs/agents/agent-command-center.md`), which these tests don't
+/// read.
+fn roster_head(row: &str) -> &str {
+    row.strip_suffix("← for agents").unwrap_or(row).trim_end()
+}
+
 #[test]
 fn the_footer_roster_lists_main_and_the_agents() {
     let mut app = App::new();
@@ -503,7 +510,7 @@ fn the_footer_roster_lists_main_and_the_agents() {
     assert_eq!(agent_list_rows(&app), 3, "blank + main + one agent");
     let texts: Vec<String> = agent_list_lines(&app, 100).iter().map(plain).collect();
     assert_eq!(texts[0], "");
-    assert_eq!(texts[1], "  ● main");
+    assert_eq!(roster_head(&texts[1]), "  ● main");
     assert!(
         texts[2].starts_with("  ◯ general-purpose  Fetch current weather and time in Warsaw"),
         "{}",
@@ -586,7 +593,7 @@ fn the_roster_highlight_follows_the_viewed_session_and_the_marker_the_selection(
     // Main session in view: `● main` white-bold, the agent row a dim `◯`,
     // and — with no selection active — no `❯` anywhere.
     let texts: Vec<String> = agent_list_lines(&app, 100).iter().map(plain).collect();
-    assert_eq!(texts[1], "  ● main");
+    assert_eq!(roster_head(&texts[1]), "  ● main");
     assert!(texts[2].starts_with("  ◯ general-purpose"), "{}", texts[2]);
     assert!(
         !texts.iter().any(|t| t.contains('❯')),
@@ -596,7 +603,11 @@ fn the_roster_highlight_follows_the_viewed_session_and_the_marker_the_selection(
     app.open_agent_view("a1");
     let lines = agent_list_lines(&app, 100);
     let texts: Vec<String> = lines.iter().map(plain).collect();
-    assert_eq!(texts[1], "  ◯ main", "main loses the filled bullet");
+    assert_eq!(
+        roster_head(&texts[1]),
+        "  ◯ main",
+        "main loses the filled bullet"
+    );
     assert!(
         texts[2].starts_with("  ● general-purpose"),
         "the viewed agent gains it: {}",

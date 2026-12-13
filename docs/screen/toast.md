@@ -27,6 +27,7 @@ there" and fades it after a few seconds.
 | `/copy` with no reply yet | `No agent response to copy` | info |
 | `/copy` clipboard write fails | `Copy failed: {reason}` | error |
 | `/export` with an empty conversation | `Nothing to export` | info |
+| `/agents` with no agent launched | `No agents yet — ask the model to launch one` | info |
 | `/archive` with nothing said yet | `Nothing to archive` | info |
 | `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
 | `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
@@ -101,7 +102,8 @@ The slash-command dispatch returns `Action::Toast(String)` for the palette's
 soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
 and the commands that find nothing to act on yet: `/compact`'s
 `Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
-`Nothing to archive` and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
+`Nothing to archive`, `/agents`' `No agents yet — ask the model to launch one`
+and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
 info toast, so a pure-core rejection can never come out red. Every other
 toast is raised by the boundary directly (it already owns the clipboard /
 backend / `.env` I/O those confirm).

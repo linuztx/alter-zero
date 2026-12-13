@@ -247,7 +247,7 @@ Reach for these before writing a builder.
 | need | helper |
 | --- | --- |
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
-| a menu's frame | `model_view::framed` |
+| a menu's frame; a tab chip | `model_view::framed`; `resume_view::chip` |
 | search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
 | a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
 | a one-row hint or placeholder; a rule | `model_view::model_placeholder_row`; `model_view::model_rule` |
@@ -269,8 +269,10 @@ Reach for these before writing a builder.
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters; `/settings` and `/skills` match a row's description too.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
-  `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
-  on the highlighted row, short answer lists numbered (`1. Yes`).
+  `/worktree`, the agent command center, the ↓ manager, `/login`'s
+  questions: no search line, the `❯` on the highlighted row, short answer
+  lists numbered (`1. Yes`); tabs, where a page has them, are
+  `resume_view::chip`s, the chosen one lit.
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
@@ -320,7 +322,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 
 | dialect | shape | where |
 | --- | --- | --- |
-| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
+| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, the agent command center, `/login`'s forms, `/plugins`' pages |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
@@ -350,7 +352,9 @@ it.
   letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
-  on ← (`docs/tools/background.md`).
+  on ← (`docs/tools/background.md`). The agent command center, which ← on
+  an empty composer opens, closes on ← and opens a row on → as on Enter;
+  Tab and Shift+Tab walk its tabs.
 - Ctrl+C closes a page rather than quit; the permission prompt takes it as
   Esc. Two quit: the startup review opened at startup, and the
   open-elsewhere notice.
@@ -429,6 +433,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
   its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`).
+- **The agent roster** under the footer: `● main`, then a `◯` row per agent
+  (`ui::agent_list_lines`). While ← would open the agent command center its
+  `● main` row pins the keyed `← for agents` right, only where it fits
+  whole (`docs/agents/agent-command-center.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
   (`docs/tools/background.md`).
@@ -491,6 +499,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
+| `agents_view` | ←, `/agents` | menu, `worktree_view`; sheds | spoken | `docs/agents/agent-command-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |

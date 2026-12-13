@@ -68,8 +68,9 @@ const fn sort_label(sort: ResumeSort) -> &'static str {
 
 /// One toolbar value as a chip, ` {label} `: the chosen value of the
 /// focused control in the accent chip, the other control's chosen value on
-/// a quieter ground, and a value not chosen as dim text.
-fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
+/// a quieter ground, and a value not chosen as dim text. The agent command
+/// center's tabs wear it too (`docs/agents/agent-command-center.md`).
+pub(super) fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
     let style = match (chosen, focused) {
         (true, true) => Style::new()
             .fg(resume_focus_fg())

@@ -4,7 +4,7 @@
 
 use super::theme::*;
 use super::tool::{bullet_span, result_row, shown_args};
-use super::wrap::{cols, truncate_cols};
+use super::wrap::{cols, spans_cols, truncate_cols};
 use super::*;
 
 /// The group header's noun phrase: `2 agents` / `1 agent`.
@@ -17,8 +17,9 @@ fn agent_count_phrase(count: usize) -> String {
 }
 
 /// ` · {n} tool use[s] · {tokens} tokens` — a tree row's counters clause
-/// (omitted while both are zero, and on a background-launch cell).
-fn agent_counters_clause(tool_uses: usize, tokens: u64) -> String {
+/// (omitted while both are zero, and on a background-launch cell), and the
+/// agent command center's detail's.
+pub(super) fn agent_counters_clause(tool_uses: usize, tokens: u64) -> String {
     let mut clause = String::new();
     if tool_uses > 0 || tokens > 0 {
         let plural = if tool_uses == 1 { "" } else { "s" };
@@ -673,11 +674,25 @@ pub fn agent_list_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     if main_viewed {
         main_style = main_style.add_modifier(Modifier::BOLD);
     }
-    lines.push(Line::from(vec![
+    let mut main_row = vec![
         Span::styled(marker.to_string(), Style::new().fg(menu_selected_color())),
         Span::styled(bullet.to_string(), main_style),
         Span::styled(AGENT_MAIN_LABEL.to_string(), main_style),
-    ]));
+    ];
+    // Codex's `← for agents`, pinned right while ← would open the agent
+    // command center, and only where it fits whole beside `main`
+    // (docs/agents/agent-command-center.md *Opening it*).
+    let (key, words) = AGENT_CENTER_HINT;
+    let hint_cols = cols(key) + cols(words);
+    let main_cols = spans_cols(&main_row);
+    if app.agents_hint_shown() && main_cols + FOOTER_EDGE_GAP + hint_cols <= usize::from(width) {
+        main_row.push(Span::raw(
+            " ".repeat(usize::from(width) - main_cols - hint_cols),
+        ));
+        main_row.push(Span::styled(key, Style::new().fg(shortcuts_key_color())));
+        main_row.push(Span::styled(words, Style::new().fg(footer_color())));
+    }
+    lines.push(Line::from(main_row));
     for (i, run) in agents.iter().enumerate() {
         let selected = selection == Some(i + 1);
         let viewed = app.agent_view.as_deref() == Some(run.id.as_str());

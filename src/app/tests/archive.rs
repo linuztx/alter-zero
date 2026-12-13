@@ -40,13 +40,14 @@ fn the_palette_lists_archive_right_before_resume() {
 }
 
 #[test]
-fn slash_a_reaches_archive_alone() {
-    // No other command starts with `a`, so `/a` and Enter reach it — and
-    // Enter only opens the confirmation.
+fn slash_a_lists_archive_after_agents() {
+    // `/a` lists the two commands that start with `a`, `/agents` first, so
+    // `/a` and Enter only ever open a page: the agent command center, or
+    // nothing and a toast when there is no agent to list.
     let commands = App::new().commands();
     let matches = matching_commands(&commands, "a");
     let names: Vec<&str> = matches.iter().map(|c| c.name.as_ref()).collect();
-    assert_eq!(names, ["archive"]);
+    assert_eq!(names, ["agents", "archive"]);
 }
 
 #[test]

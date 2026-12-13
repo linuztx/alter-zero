@@ -22,6 +22,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/compact` | Summarize the conversation to free up context. Not while a turn runs | [Sessions](saving-and-resuming.md#keep-a-long-conversation-going) |
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
+| `/agents` | Open the agent command center: the conversation and every agent it launched, to open, stop or clear one. Once an agent has been launched | [Subagents](using-subagents.md#the-agent-command-center) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
@@ -54,7 +55,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
 | **Ctrl+R** | Search earlier messages |
-| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
+| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. On an empty composer, **←** opens the agent command center instead, once an agent has been launched. Ctrl+B moves left only when nothing can go to the background |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |
 | **Home** / **End**, **Ctrl+A** / **Ctrl+E** | Start or end of the line |
 | **Backspace** (**Ctrl+H**), **Delete** | Delete a character. A paste or image placeholder goes as a whole |
@@ -80,6 +81,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
+| **←** | On an empty composer, open the agent command center, once an agent has been launched |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -178,6 +180,7 @@ Some pages add their own:
 | `/export` | **1** copies, **2** saves to a file |
 | `/archive` | **1** keeps the conversation, **2** archives it |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
+| `/agents`, **←** | **Tab** / **Shift+Tab** switch tabs, **→** opens the highlighted row as **Enter** does, **x** stops a running agent or clears a finished one, **←** closes |
 
 ## A conversation open in another app
 
@@ -217,6 +220,7 @@ the list.
 | The shell list | **↑/↓** choose, **Enter** shows the output, **x** stops the shell, **Esc** closes |
 | A shell's output | **←** back to the list, **x** stops it, **Esc**, **Enter** or **Space** closes |
 | The agent list (**↓** again) | **↑/↓** choose, **Enter** opens the agent's view, **x** stops a running agent or clears a finished one, **Esc** closes |
+| The agent command center (**←**) | **↑/↓** choose, **Tab** switches tabs, **Enter** or **→** opens the agent's view, **x** stops a running agent or clears a finished one, **←** or **Esc** closes |
 | An agent's view | **Enter** sends the agent a message, **Tab** queues one, **Alt+↑** takes the last one back, **Esc** returns to the main conversation |
 
 ## The `/diff` viewer

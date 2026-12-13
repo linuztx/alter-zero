@@ -295,6 +295,20 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if let Some(page) = &app.agents_page {
+        // The agent command center ticks — its agents' runtimes run a
+        // second at a time — but every rung of its ladder fits, so it never
+        // has rows to flow. Were one to overshoot, signing its rows would
+        // purge-rebuild every second, so it is signed on its tab, the ↓
+        // manager's details rule (docs/agents/agent-command-center.md).
+        let mut hasher = DefaultHasher::new();
+        page.filter.hash(&mut hasher);
+        return Some(FlowPage {
+            lines: super::agents_view::agents_view_lines(app, width, term_height),
+            sign: FlowSign::Frozen(hasher.finish()),
+            painted: term_height.max(1),
+        });
+    }
     if app.effort_picker.is_some() {
         // The `/effort` slider is still — it changes on a keystroke, or
         // when the capability probe's answer replaces its ladder — and

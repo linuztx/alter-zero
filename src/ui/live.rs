@@ -946,6 +946,17 @@ pub fn render_live_with_preview(
         super::worktree_view::render_worktree_page(body, buf, app);
         return;
     }
+    // …and the agent command center, its sibling. See
+    // `docs/agents/agent-command-center.md`.
+    if app.agents_page.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::agents_view::agents_menu_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        super::agents_view::render_agents_page(body, buf, app);
+        return;
+    }
     // …and the `/effort` slider, whose page is built for the rows it is
     // given. See `docs/slash-commands/effort.md`.
     if app.effort_picker.is_some() {

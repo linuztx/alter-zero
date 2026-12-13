@@ -112,6 +112,11 @@ impl App {
         if self.view == View::Conversation && self.worktree_page.is_some() {
             return self.on_key_worktree_page(key);
         }
+        // …and the agent command center, the `/worktree` page's sibling.
+        // See `docs/agents/agent-command-center.md`.
+        if self.view == View::Conversation && self.agents_page.is_some() {
+            return self.on_key_agents_page(key);
+        }
         // …and the `/effort` slider, which has no text entry either. See
         // `docs/slash-commands/effort.md`.
         if self.view == View::Conversation && self.effort_picker.is_some() {
@@ -557,6 +562,14 @@ impl App {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
                 self.input.move_word_right();
+                Action::None
+            }
+            // ← on an empty composer opens the agent command center —
+            // codex's `← for agents` — whenever the roster's hint says so:
+            // with a draft, an open band or a `!` line it stays the cursor
+            // key (docs/agents/agent-command-center.md).
+            KeyCode::Left if key.modifiers.is_empty() && self.agents_hint_shown() => {
+                self.open_agents_page();
                 Action::None
             }
             KeyCode::Left => {
