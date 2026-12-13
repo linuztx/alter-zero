@@ -322,16 +322,30 @@ fn last_reply_opening(app: &App) -> String {
             HistoryItem::Message(message)
                 if message.role == Role::Assistant && !message.text.trim().is_empty() =>
             {
-                message
-                    .text
-                    .lines()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
+                Some(rendered_opening(&message.text))
             }
             _ => None,
         })
         .unwrap_or_default()
-        .to_string()
+}
+
+/// `text`'s first line with something on it **as the transcript renders
+/// it**, read back as plain text: a reply is markdown, and its markup
+/// (`**`, `` ` ``, `#`) styles the text — it is never text to read. Only
+/// that line is rendered, so the page's every frame costs one line's render
+/// however long the reply ([`AGENT_CENTER_OPENING_COLS`] wide, wider than
+/// the two rows the details show).
+fn rendered_opening(text: &str) -> String {
+    let Some(line) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
+        return String::new();
+    };
+    super::assistant::assistant_lines(line, AGENT_CENTER_OPENING_COLS, "", model_meta_color())
+        .first()
+        .map(|row| {
+            let text: String = row.spans.iter().map(|span| span.content.as_ref()).collect();
+            text.trim().to_string()
+        })
+        .unwrap_or_default()
 }
 
 /// The highlighted row's details: what main said last — its row already
@@ -348,9 +362,8 @@ fn details(app: &App, row: &AgentCenterRow<'_>, width: u16) -> Vec<Line<'static>
         AgentCenterStatus::Done => run
             .result
             .as_deref()
-            .and_then(|result| result.lines().map(str::trim).find(|l| !l.is_empty()))
-            .unwrap_or_default()
-            .to_string(),
+            .map(rendered_opening)
+            .unwrap_or_default(),
         AgentCenterStatus::Failed => run.error.clone().unwrap_or_default(),
         AgentCenterStatus::Stopped => AGENT_CENTER_STOPPED.to_string(),
         AgentCenterStatus::Ready => String::new(),

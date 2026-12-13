@@ -405,6 +405,41 @@ fn a_settled_agents_details_show_how_it_ended() {
     assert_shows(&failed, "the provider is down");
 }
 
+#[test]
+fn details_read_a_reply_as_it_renders_not_its_markdown() {
+    // A reply's first line is markdown source: its markup is how the
+    // transcript styles it, never text a reader is meant to see.
+    let mut main = two_agents();
+    main.record_user_message("and the keys?");
+    main.begin_stream();
+    main.push_chunk("Press **ctrl+b** to *background* it, or `↓` to step in.\nMore.");
+    main.finish_stream();
+    main.end_turn(2);
+    let texts_main = texts(&open(main, 0), 120);
+    assert_shows(
+        &texts_main,
+        "Press ctrl+b to background it, or ↓ to step in.",
+    );
+    assert!(
+        !texts_main
+            .iter()
+            .any(|t| t.contains("**") || t.contains('`')),
+        "no markup: {texts_main:#?}"
+    );
+    // The fixture's agent said "looking" already: its answer goes on that
+    // line, and its first line is what the details read.
+    let mut agent = two_agents();
+    finish(&mut agent, "a1", " — **Sunny**, `21°C`.\nWindy later.");
+    let texts_agent = texts(&open(agent, 1), 120);
+    assert_shows(&texts_agent, "looking — Sunny, 21°C.");
+    assert!(
+        !texts_agent
+            .iter()
+            .any(|t| t.contains("**") || t.contains('`')),
+        "no markup: {texts_agent:#?}"
+    );
+}
+
 // ===== the hint =====
 
 #[test]

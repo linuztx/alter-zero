@@ -121,6 +121,12 @@ Under the list, dim, for the highlighted row:
   cell know it by; it is named as an agent so a row with nothing counted yet
   never reads as a stray word.
 
+A reply's or an answer's first line is read **as it renders**: that line goes
+through the transcript's own markdown renderer and its text is read back, so
+`**`, `` ` `` and `#` style it and never show (`rendered_opening`). Only that
+line is rendered, however long the reply, so the page costs one line's render
+a frame.
+
 ## Keys
 
 The page owns every key (`App::on_key_agent_center`):

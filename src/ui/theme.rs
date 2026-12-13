@@ -4050,6 +4050,11 @@ pub(super) const AGENT_CENTER_TIME_COLS: usize = 7;
 /// `…`.
 pub(super) const AGENT_CENTER_DETAIL_ROWS: usize = 2;
 
+/// How wide a reply's opening line is rendered before the details read it
+/// back as text: past what [`AGENT_CENTER_DETAIL_ROWS`] rows of any
+/// terminal show, and bounded, so one long line costs one row's render.
+pub(super) const AGENT_CENTER_OPENING_COLS: u16 = 1024;
+
 /// What names the agent at the head of the command center's facts row —
 /// `Agent a7k2m9x4q · 2 tool uses · 1.2k tokens` — the id the lead and the
 /// Ctrl+O cell know it by (`AGENT_ID_SEPARATOR`'s), said as what it is.
