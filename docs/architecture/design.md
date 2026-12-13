@@ -1934,7 +1934,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   the one-line dense rows; the expanded row — its dated details and latest
   messages, its states, and its oldest lines given up on a short list.
 - `/agents`: `app::tests::agent_center` covers keys, selection and action
-  guards; `ui::tests::agent_center_view` covers layout.
+  guards; `ui::tests::agent_center_view` covers layout. Smoke Phase 193
+  covers the alternate-screen picker.
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;
     the lock file is hidden; a rewrite keeps the conversation held.
