@@ -7,7 +7,7 @@ smoke_begin
 # transient TOASTS above the box (docs/screen/toast.md). A one-line status
 # message that self-clears after a few seconds instead of committing a scrollback
 # bullet. /copy's confirmation is a toast — it APPEARS then VANISHES (a committed
-# message would persist). /resume run mid-turn surfaces a toast rejection
+# message would persist). /fork run mid-turn surfaces a toast rejection
 # rather than a bulletpoint; /model now OPENS its inline picker mid-turn (it only
 # swaps the composer, never the running turn). A 2s startup delay widens the
 # pre-stream pause so the turn is reliably active when the mid-turn keys land.
@@ -36,17 +36,19 @@ sleep 5
 toast_cleared="$(tmux capture-pane -t "$S33" -p)"
 echo "==== Phase 33: pane ~5s later (the toast has cleared) ===="
 printf '%s\n' "$toast_cleared"
-# Mid-turn: start a turn, then during its 2s pre-stream pause run /resume — it
-# would swap the whole conversation under the running turn, so it's rejected
-# with a toast.
+# Mid-turn: start a turn, then during its 2s pre-stream pause run /fork — its
+# copy would be taken of a conversation still changing, so it's rejected with
+# a toast. (/resume used to be the one refused here; it opens mid-turn now,
+# and the conversation it leaves keeps working —
+# docs/sessions/live-conversations.md.)
 submit "$S33" "second question"
 sleep 0.3 # inside the 2s pause: the turn is active
-tmux send-keys -t "$S33" -l "/resume"
+tmux send-keys -t "$S33" -l "/fork"
 sleep 0.3
 tmux send-keys -t "$S33" Enter
-toast_resume="$(wait_pane 1.5 "$S33" -F "/resume is disabled while a task is in progress")" # up to ~1.5s (still inside the pause)
-echo "==== Phase 33: pane with the mid-turn /resume toast ===="
-printf '%s\n' "$toast_resume"
+toast_fork="$(wait_pane 1.5 "$S33" -F "/fork is disabled while a task is in progress")" # up to ~1.5s (still inside the pause)
+echo "==== Phase 33: pane with the mid-turn /fork toast ===="
+printf '%s\n' "$toast_fork"
 # Still mid-turn (same active turn): /model OPENS its inline picker rather than
 # being blocked. No provider key is configured in the smoke env, so the picker
 # opens on its needs-login hint — proof it opened rather than being rejected.
@@ -83,8 +85,8 @@ tmux kill-session -t "$S33" 2>/dev/null
 # Phase 33: the /copy confirmation shows as a transient toast that self-clears.
 expect_has "$toast_shown" -F "Copied last message to clipboard" "/copy did not show the 'Copied last message to clipboard' toast"
 expect_lacks "$toast_cleared" -F "Copied last message to clipboard" "the toast did NOT self-clear after its TTL (a transient toast must vanish, not persist like a scrollback bullet)"
-# Phase 33: /resume run mid-turn is rejected with a toast, not committed.
-expect_has "$toast_resume" -F "/resume is disabled while a task is in progress" "mid-turn /resume did not show the disabled toast"
+# Phase 33: /fork run mid-turn is rejected with a toast, not committed.
+expect_has "$toast_fork" -F "/fork is disabled while a task is in progress" "mid-turn /fork did not show the disabled toast"
 # Phase 33: /model OPENS its inline picker mid-turn (no rejection).
 expect_has "$toast_model" -F "run /login to add one" "mid-turn /model did not open the inline picker (it should no longer be blocked while a task runs)"
 # Phase 33: …and it replaces the COMPOSER only — the streaming strip's status

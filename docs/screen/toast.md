@@ -40,6 +40,7 @@ there" and fades it after a few seconds.
 | a quit while another conversation works | `{n} other conversation(s) still working — ctrl+c again to quit` | info |
 | a rewind while another conversation is live | `Can't reset files: another conversation is live` | info |
 | `/worktree` while another conversation is live | `/worktree is disabled while other conversations are open` | info |
+| `/fork` run mid-turn | `/fork is disabled while a task is in progress` | info |
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
