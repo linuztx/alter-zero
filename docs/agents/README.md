@@ -8,6 +8,7 @@ channel (`agents::AgentEvent`), separate from the turn's stream.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
+| [agent-center.md](agent-center.md) | ← and `/agents`: one command center for live agents and saved chats | `src/app/agent_center.rs`, `src/ui/agent_center_view.rs`, `src/tui/resume.rs` |
 | [agent-tool.md](agent-tool.md) | The `Agent` tool: launching subagents, the live tree, the roster, the session view | `src/agents.rs`, `src/llm/subagent.rs`, `src/app/agent.rs`, `src/ui/agent.rs`, `src/tui/agent.rs` |
 | [agent-tools.md](agent-tools.md) | `agentsend`, `agentoutput`, `agentkill`, `agentlist`: working an agent by its id | `src/llm/agent_tools.rs`, `src/agents.rs` |
 | [agent-progress.md](agent-progress.md) | A subagent's progress updates, on its row and in `agentoutput` | `src/agents.rs`, `src/llm/agent_tools.rs` |

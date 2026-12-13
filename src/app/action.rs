@@ -11,6 +11,10 @@ use super::*;
 /// The result of handling a key press, interpreted by the event loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
+    /// Switch to the task list and scan for saved conversations.
+    OpenAgentCenter,
+    /// Catch up on the conversation beneath the task list.
+    CloseAgentCenter,
     /// Load the repository's changes and open the full-screen review.
     OpenDiffReview,
     /// Reload the open review without changing Git's index or working tree.

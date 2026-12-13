@@ -26,6 +26,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+pub(crate) mod agent_center;
 mod archive;
 mod ask;
 mod background;
@@ -443,6 +444,8 @@ pub struct App {
     thread_title: thread_title::ThreadTitleState,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,
+    /// Navigation only — agent state always comes from the live roster.
+    pub(crate) agent_center: Option<agent_center::AgentCenter>,
     /// The Git review snapshot and navigation state, released on close.
     diff_review: Option<DiffReview>,
     /// The tool-output view's vertical scroll offset, in lines from the top.

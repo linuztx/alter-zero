@@ -27,6 +27,8 @@
 //! that swap the conversation live here too: a pick, the open-elsewhere
 //! notice's keys (`docs/sessions/session-lock.md`), and `/fork`'s
 //! (`docs/sessions/fork.md`).
+//! The agent command center shares the listing and locked moves, but reads
+//! the inventory on a worker (`docs/agents/agent-center.md`).
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +36,7 @@ use std::io::{Read, Seek, SeekFrom};
 
 use alter_zero::app::{
     CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity, ResumeExcerpt,
-    ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+    ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind, View,
 };
 use alter_zero::checkpoint;
 use alter_zero::session::{self, Rollout, SessionSummary};
@@ -73,9 +75,11 @@ pub(crate) const RESUME_EXCERPT_LINES: usize = 6;
 /// message text, one vast tool output, shows none.
 pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 
-/// A worker's answer for the expanded row: the picker it was asked for (its
-/// round), the session file, and what was read of it.
-pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
+/// A worker's answer tagged with the open picker that requested it.
+pub(crate) enum SessionRead {
+    Excerpt(u64, PathBuf, ResumeExcerpt),
+    Inventory(u64, Vec<SessionSummary>),
+}
 
 /// A worker's answer for the transcript preview: the picker it was asked
 /// for (its round), the session file, the width it rendered at, and what
@@ -162,7 +166,25 @@ pub(crate) fn list_sessions(
     let Some(root) = root else {
         return Vec::new();
     };
-    summarize(rollout_candidates(root), exclude, false, titles)
+    summarize(rollout_candidates(root), exclude, Listing::Dated, titles)
+}
+
+/// Unlike `/resume`, the live list is searched again on each stream event.
+/// Bound every preview as it is collected, not after accumulating the whole
+/// scan's worth of potentially multi-megabyte pastes.
+fn center_inventory(
+    root: Option<&Path>,
+    exclude: Option<&Path>,
+    active: &str,
+    titles: Titles,
+) -> Vec<SessionSummary> {
+    let Some(root) = root else { return Vec::new() };
+    summarize(
+        rollout_candidates(root),
+        exclude,
+        Listing::Center(active),
+        titles,
+    )
 }
 
 /// The sessions put away in the root's [`RESUME_ARCHIVED_DIR`], read the way
@@ -178,7 +200,13 @@ pub(crate) fn list_archived(
     };
     let mut files = rollout_files_in(&root.join(RESUME_ARCHIVED_DIR));
     files.truncate(RESUME_WALK_CAP);
-    summarize(files, exclude, true, titles)
+    summarize(files, exclude, Listing::Archived, titles)
+}
+
+enum Listing<'a> {
+    Dated,
+    Archived,
+    Center(&'a str),
 }
 
 /// Whether a listing names each session it lists by the thread title its
@@ -202,14 +230,14 @@ impl Titles {
 
 /// The listing's per-file work over candidate `files`, less `exclude`:
 /// newest-modified first, the newest [`RESUME_SCAN_CAP`] head-read for a
-/// meta line and a preview, each found one summarized as `archived` or not
+/// meta line and a preview, each one summarized for the requested listing
 /// — and, as `titles` says, named by the title its tail records, read
 /// through the file the head scan opened into one buffer the whole listing
 /// reuses ([`title_in_tail`]).
 fn summarize(
     files: Vec<PathBuf>,
     exclude: Option<&Path>,
-    archived: bool,
+    listing: Listing<'_>,
     titles: Titles,
 ) -> Vec<SessionSummary> {
     // Order by mtime (newest-modified first — a resumed old session floats
@@ -241,13 +269,20 @@ fn summarize(
         // parsing only the records that can answer and stopping once both
         // have (docs/sessions/resume.md), where the whole head used to be read and
         // parsed into history for each of the files.
-        let Some((meta, preview)) = session::scan_head(
+        let Some((meta, mut preview)) = session::scan_head(
             std::io::BufReader::new(&file),
             RESUME_HEAD_LINES,
             RESUME_HEAD_BYTES,
         ) else {
             continue;
         };
+        if let Listing::Center(active) = listing {
+            if meta.id == active {
+                continue;
+            }
+            preview.truncate(preview.floor_char_boundary(4096));
+            preview.shrink_to_fit();
+        }
         let title = match titles {
             Titles::Read => title_in_tail(&file, &mut tail),
             Titles::Skip => None,
@@ -273,7 +308,7 @@ fn summarize(
             id: meta.id,
             branch,
             repo,
-            archived,
+            archived: matches!(listing, Listing::Archived),
         });
     }
     sessions
@@ -631,6 +666,25 @@ fn read_rollout(path: &Path) -> Option<Rollout> {
 }
 
 impl Session<'_> {
+    /// Paint live rows immediately, even if the session store is slow.
+    /// The recorder can create the active file while the scan is running:
+    /// exclude both its current path and its stable conversation id.
+    pub(crate) fn open_agent_center(&mut self) -> std::io::Result<()> {
+        self.resume_round = self.resume_round.wrapping_add(1);
+        let round = self.resume_round;
+        let root = self.recorder.root().map(Path::to_path_buf);
+        let exclude = self.recorder.active_path().map(Path::to_path_buf);
+        let active = self.recorder.conversation_id().to_owned();
+        let titles = Titles::shown(self.app.settings().thread_title);
+        let tx = self.session_read_tx.clone();
+        std::thread::spawn(move || {
+            let sessions = center_inventory(root.as_deref(), exclude.as_deref(), &active, titles);
+            let _ = tx.send(SessionRead::Inventory(round, sessions));
+        });
+        self.term.enter_overlay()?;
+        self.draw_agent_center()
+    }
+
     /// `/resume` from an idle composer (`docs/sessions/resume.md`): scan the sessions dir
     /// here at the boundary — excluding the file being written — then swap to the
     /// picker on the alternate screen, painted at once (the Ctrl+O
@@ -691,26 +745,33 @@ impl Session<'_> {
 
     /// The expanded row needs the latest messages of the session at `path`:
     /// read the rollout's tail on a worker, which answers on the loop's
-    /// channel with this picker's round ([`Session::on_resume_excerpt`]).
+    /// channel with this picker's round ([`Session::on_session_read`]).
     pub(crate) fn load_resume_excerpt(&self, path: PathBuf) {
         let round = self.resume_round;
-        let tx = self.excerpt_tx.clone();
+        let tx = self.session_read_tx.clone();
         std::thread::spawn(move || {
             let excerpt = read_excerpt(&path);
-            let _ = tx.send((round, path, excerpt));
+            let _ = tx.send(SessionRead::Excerpt(round, path, excerpt));
         });
     }
 
-    /// A worker read a session's latest messages: applied when the picker
-    /// that asked is still the one open (an older round's answer is
-    /// dropped), and the next read — the highlight may have moved on — is
-    /// started. The overlay is repainted by the frame this books.
-    pub(crate) fn on_resume_excerpt(&mut self, (round, path, excerpt): ExcerptResult) {
-        if round != self.resume_round {
-            return;
-        }
-        if let Some(next) = self.app.set_resume_excerpt(&path, excerpt) {
-            self.load_resume_excerpt(next);
+    /// Only the picker that asked may apply the answer. The `/resume`
+    /// highlight may have moved on: start its next read if needed.
+    pub(crate) fn on_session_read(&mut self, read: SessionRead) {
+        match read {
+            SessionRead::Inventory(round, sessions)
+                if self.app.view == View::AgentCenter && round == self.resume_round =>
+            {
+                self.app.set_center_sessions(sessions);
+            }
+            SessionRead::Excerpt(round, path, excerpt)
+                if self.app.view == View::ResumePicker && round == self.resume_round =>
+            {
+                if let Some(next) = self.app.set_resume_excerpt(&path, excerpt) {
+                    self.load_resume_excerpt(next);
+                }
+            }
+            _ => return,
         }
         self.frame.schedule_frame();
     }
@@ -839,7 +900,12 @@ impl Session<'_> {
         let Some(root) = self.recorder.root().map(Path::to_path_buf) else {
             return;
         };
-        match archive_session(&root, path) {
+        let result = archive_session(&root, path);
+        if self.app.view == View::AgentCenter {
+            self.app.center_archive_result(path, result.map(|_| ()));
+            return;
+        }
+        match result {
             Ok(to) => self.picked_session_moved(path, to, true),
             Err(why) => self.app.set_resume_picker_error(&why),
         }
@@ -1402,6 +1468,26 @@ mod tests {
         );
         std::fs::write(&path, text).expect("rollout");
         path
+    }
+
+    #[test]
+    fn center_scan_omits_the_active_id_and_bounds_each_prompt_before_collecting() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_rollout(root, &dated("active"), "active");
+        let session = write_rollout(root, &dated("saved"), "saved");
+        let raw = std::fs::read_to_string(&session).unwrap();
+        let large = "星".repeat(8192);
+        std::fs::write(&session, raw.replace("hello from saved", &large)).unwrap();
+        let rows = center_inventory(Some(root), None, "active", Titles::Skip);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "saved");
+        assert_eq!(rows[0].preview, "星".repeat(4096 / 3));
+        assert!(rows[0].preview.capacity() <= 4096);
+        assert_eq!(
+            list_sessions(Some(root), Some(&root.join(dated("active"))), Titles::Skip)[0].preview,
+            large
+        );
     }
 
     /// The dated path the recorder gives the session `id`.

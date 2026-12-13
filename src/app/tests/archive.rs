@@ -40,13 +40,12 @@ fn the_palette_lists_archive_right_before_resume() {
 }
 
 #[test]
-fn slash_a_reaches_archive_alone() {
-    // No other command starts with `a`, so `/a` and Enter reach it — and
-    // Enter only opens the confirmation.
+fn slash_a_still_reaches_archive_before_agents() {
+    // `/ag` is unambiguous, but keep `/a` + Enter opening the confirmation.
     let commands = App::new().commands();
     let matches = matching_commands(&commands, "a");
     let names: Vec<&str> = matches.iter().map(|c| c.name.as_ref()).collect();
-    assert_eq!(names, ["archive"]);
+    assert_eq!(names, ["archive", "agents"]);
 }
 
 #[test]

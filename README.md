@@ -301,6 +301,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
+| `/agents` | Open the [agent command center](docs/guides/using-subagents.md#agent-command-center) for live agents and saved chats |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
@@ -342,6 +343,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `Shift+Tab` | Cycle the permission mode |
 | `Ctrl+B` | Move a running command or agent to the background |
 | `↓` (empty composer) | Manage background shells and agents |
+| `←` (empty composer) | Open the agent command center, even while the agent works |
 | `Ctrl+V` | Paste an image |
 | `!` | Run a shell command |
 | `@` | Pick a file path |

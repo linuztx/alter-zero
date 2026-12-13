@@ -18,7 +18,7 @@ fn agent_count_phrase(count: usize) -> String {
 
 /// ` · {n} tool use[s] · {tokens} tokens` — a tree row's counters clause
 /// (omitted while both are zero, and on a background-launch cell).
-fn agent_counters_clause(tool_uses: usize, tokens: u64) -> String {
+pub(super) fn agent_counters_clause(tool_uses: usize, tokens: u64) -> String {
     let mut clause = String::new();
     if tool_uses > 0 || tokens > 0 {
         let plural = if tool_uses == 1 { "" } else { "s" };

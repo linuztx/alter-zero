@@ -24,6 +24,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
+| `/agents` | Open the agent command center. `/ag` is enough; `/a` still selects `/archive` | [Subagents](using-subagents.md#agent-command-center) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
@@ -54,7 +55,8 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
 | **Ctrl+R** | Search earlier messages |
-| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
+| **←** alone | On an empty composer outside `!` mode, open the [agent command center](#agent-command-center), even mid-turn |
+| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | In a draft, move one character. Ctrl+B moves left only when nothing can go to the background |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |
 | **Home** / **End**, **Ctrl+A** / **Ctrl+E** | Start or end of the line |
 | **Backspace** (**Ctrl+H**), **Delete** | Delete a character. A paste or image placeholder goes as a whole |
@@ -218,6 +220,26 @@ the list.
 | A shell's output | **←** back to the list, **x** stops it, **Esc**, **Enter** or **Space** closes |
 | The agent list (**↓** again) | **↑/↓** choose, **Enter** opens the agent's view, **x** stops a running agent or clears a finished one, **Esc** closes |
 | An agent's view | **Enter** sends the agent a message, **Tab** queues one, **Alt+↑** takes the last one back, **Esc** returns to the main conversation |
+
+## Agent command center
+
+**←** on an empty composer or `/agents` opens the full-screen list. While
+searching, letters and pastes go into the search.
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓**, **k** / **j**, **Ctrl+P** / **Ctrl+N** | Move between rows |
+| **Home** / **End**, **g** / **G** | Jump to the first or last row |
+| **PgUp** / **PgDn** | Move a page |
+| **Tab** / **Shift+Tab** | Cycle forward or back through **All**, **Needs you**, **Working**, **Ready**, **Inactive** |
+| **Ctrl+G** | Group by **Directory** or **Status** |
+| `/` | Search by title, prompt preview, directory, branch or ID. For saved chats, type at least four characters from the start of the ID |
+| **Enter** (or **→** outside search) | Open the main chat or a subagent, or resume a saved chat if nothing is running or queued |
+| **x** | Stop only the selected running subagent |
+| **a** then **y** | Archive a saved chat. Restore it in `/resume` under **Archived** |
+| `?` | Show help; ↑/↓ scroll it on a short screen |
+| **Esc** | Clear the search or leave help, then close |
+| **Ctrl+C** | Close the center without quitting |
 
 ## The `/diff` viewer
 

@@ -43,8 +43,8 @@ an installer.
 
 ## Behaviour
 
-- The app runs in ratatui's **inline viewport** (no alternate screen). Normal
-  terminal scrollback is preserved — finished messages scroll up into your
+- The conversation runs in ratatui's **inline viewport**. Only full-screen
+  overlays use the alternate screen. Finished messages scroll up into your
   real terminal history, exactly like Claude Code.
 - The **live region** stays pinned at the bottom:
   - an **input field framed by a top/bottom rule** (`❯ ...`),
@@ -294,7 +294,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/agents`, `/model`, `/effort`, `/fork`, `/worktree`, `/diff`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -303,8 +303,8 @@ an installer.
   (`docs/architecture/view-flow.md` *A picker's page*), left out only on a terminal too narrow
   to hold it whole, since a count cut at the edge would misread. The registry
   has outgrown the window, so a bare `/` shows `/clear` through `/compact` over
-  `(1/26)`, and the window keeps the highlight **centered** the way the `/model` and
-  `/resume` lists do (`centered_window`): ↓ walks it down to the middle row, then
+  the count. The window keeps the highlight **centered** like `/model` and
+  `/resume` (`centered_window`): ↓ walks it down to the middle row, then
   the list scrolls under it, so the commands above *and* below it stay in view
   and each step scrolls the next one in, sliding to an edge only where the list
   runs out (the first rows anchor at the top, the last flush with the tail — ↑
@@ -435,11 +435,8 @@ an installer.
   (its own messages joined) to edit, extend, or drop — earlier batches stay queued
   (codex's `edit_queued_message` pops the most recent entry the same way).
   Idle/empty Tab is a no-op. Slash
-  commands aren't queued (they run inline via the palette). The composer stays
-  **focused** throughout: the
-  hardware cursor stays visible on the box's prompt row while the turn streams
-  (codex keeps the composer cursor during a running task; only the Ctrl+O
-  overlay hides it).
+  commands aren't queued (they run inline via the palette). While the turn
+  streams, the composer keeps its cursor unless another view takes focus.
 - **A session-context footer under the box** (codex's footer status line — see
   `docs/screen/footer.md`): the live region's last two rows. The model row
   shows the backend's `ReplySource::model_name()` with its thinking mode,
@@ -448,8 +445,8 @@ an installer.
   the home-relativized working directory (`display_cwd`: `~`, `~/rel`, or
   absolute), the git branch checked out there and the permission mode
   pinned under the gauge — inset two columns, a narrow row shedding the
-  gauge's counts and bar before it cuts anything with `…`. Present from
-  startup, idle and mid-stream alike; a band **displaces** both rows
+  gauge's counts and bar before it cuts anything with `…`.
+  A band **displaces** both rows, idle and mid-stream alike
   (codex's popups take its row the same way), and they return when the band
   closes; the Ctrl+R line and the other occupants take the model row's
   place. The strings are injected at the I/O boundary
@@ -901,10 +898,10 @@ an installer.
   **Ctrl+C first clears a non-empty
   input** (codex's composer-clear step: a first press with a typed draft only
   empties the box — recording the draft so ↑ can bring it back — and closes
-  the palette, since the emptied input is no longer a `/token`; the overlay
-  has no input box, so Ctrl+C there always quits); with an empty input it
-  quits from anywhere, even mid-stream. In the tool-output view Esc (or `q`,
-  codex's pager close key) returns to the chat instead of quitting — unless
+  the palette, since the emptied input is no longer a `/token`). With an
+  empty composer it quits even mid-stream. Ctrl+C quits from Ctrl+O and
+  Ctrl+D, but closes `/resume`, `/diff` and `/agents`. In the tool-output
+  view Esc (or `q`) returns to the chat instead of quitting — unless
   idle with a backtrack target, when Esc begins the preview in place. Sending
   is disabled while a reply is streaming. A quit that recorded a conversation
   prints the copy-paste way back after the terminal restores —
@@ -920,6 +917,17 @@ an installer.
   leaves behind),
   background completions noticing + auto-following-up like background shells,
   and per-agent `● Agent(…)` expansions in the Ctrl+O transcript.
+- **The agent command center** (`docs/agents/agent-center.md`). Plain ← on an
+  empty normal composer or `/agents` (`/ag`; `/a` still selects `/archive`)
+  opens an alternate-screen picker even mid-turn. Main and visible subagents
+  appear at once. A `tui::resume` worker scans the latest 200 unarchived
+  `/resume` records across directories, excluding the current file. Only
+  the open round accepts the result. No new config or service.
+  Selection follows main, agent id or rollout path, not row number. Enter
+  switches views or, with nothing running or queued, resumes a saved chat
+  with the usual lock and checkpoint rules. `x` stops only a running
+  subagent; `a` then `y` archives only a saved chat. Inline commits queue
+  until the overlay closes (invariant 4).
 - **The agent tools** (`docs/agents/agent-tools.md`): every agent has an id the
   model is handed, and `agent`'s companions work it the way the bash family
   works a session — `agentsend` messages a running agent or resumes a
@@ -1560,12 +1568,12 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   by `App::on_key` (`PasteImage` sends the loop to the clipboard for a Ctrl+V
   image — `docs/input/image-paste.md`; `RunShell` carries an idle `!command` to run
   locally — `docs/input/shell-command.md`).
-- `View { Conversation, ToolOutput, ResumePicker }` — which screen is showing
-  (Ctrl+O toggles the transcript; `/resume` opens the picker —
-  `docs/sessions/resume.md`).
+- `View { Conversation, ToolOutput, ResumePicker, ContextDebug, DiffReview,
+  AgentCenter }` — the inline conversation or an alternate-screen overlay
+  (Ctrl+O, `/resume`, Ctrl+D, `/diff`, `/agents`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Init, Compact, Resume, Agents, Model, Login, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/agents`, `/model`, `/login`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,
@@ -1924,6 +1932,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   its overflow rows; the hint rows, the Esc hint saying what Esc will do;
   the one-line dense rows; the expanded row — its dated details and latest
   messages, its states, and its oldest lines given up on a short list.
+- `/agents`: `app::tests::agent_center` covers keys, selection and action
+  guards; `ui::tests::agent_center_view` covers layout.
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;
     the lock file is hidden; a rewrite keeps the conversation held.
@@ -1998,10 +2008,10 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   reply's last line, then the `Done for Ns` summary) replace them in place —
   otherwise `insert_before` over-scrolls and the box rises off the bottom (see
   *Known limitations*).
-- `enter_overlay` / `draw_overlay` / `exit_overlay` — the Ctrl+O tool-output view.
-  `enter_overlay` switches to the terminal's **alternate screen** (so the inline
-  conversation — main screen + its real scrollback — is preserved untouched);
-  `draw_overlay` paints a full-screen buffer (`ui::render_tool_view`) every frame
+- `enter_overlay` / `draw_overlay` / `exit_overlay` — Ctrl+O, Ctrl+D, `/resume`,
+  `/diff` and `/agents`. `enter_overlay` switches to the **alternate screen**
+  (the inline conversation and its real scrollback stay untouched);
+  `draw_overlay` paints the view's full-screen buffer
   and **never flushes the pending queue**, so commits made while the overlay is
   up simply wait; `exit_overlay` switches back, after which one ordinary draw
   flushes that backlog above the live region and repaints the box — the return
@@ -2010,10 +2020,9 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   *and* a quit-from-overlay both take it; a history-window rebuild here could
   re-emit at most one screenful, which silently dropped the rest of an
   overlay-covered turn — the scrollback-hole bug, `smoke.sh` Phases 81/82).
-  Only a **resize that landed under the overlay** upgrades the return to the
-  full `reflow` (the emulator reflowed the main screen underneath, and the
-  queued lines were rendered at the stale width). This is the *only* use of
-  the alternate screen — the conversation itself stays inline.
+  A **resize under the overlay** requires a full `reflow` (the queued lines
+  use the old width), as does returning to an agent view or switching
+  transcripts.
 - `reflow` rebuilds the inline view from a re-wrapped `tail` (after a resize,
   `/clear`, or a history rewind — a backtrack, a `/resume` load, an
   interrupt-undo). It **purges the scrollback and clears the whole visible

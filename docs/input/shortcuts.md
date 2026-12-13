@@ -51,7 +51,8 @@ One flag — our footer has exactly two modes (closed/open), so codex's
 - `?` with a non-empty input falls through to the ordinary character arm.
 - **Any other key while the band is open closes it first** (codex's
   reset-after-activity), then acts normally — typing types, ↑ recalls, `/`
-  opens the palette. The exception is **Esc, which only dismisses** (returns
+  opens the palette, ← opens the agent command center on an empty composer
+  (`docs/agents/agent-center.md`). The exception is **Esc, which only dismisses** (returns
   `Action::None`): our idle Esc quits (with nothing to backtrack to) or arms
   the Esc-Esc backtrack (`docs/input/backtrack.md`), and doing either to someone who
   is reading the help would be hostile — the same "popup wins" precedence the

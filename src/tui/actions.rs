@@ -50,7 +50,15 @@ impl Session<'_> {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
                 self.note_user_activity();
+                let from_center = self.app.view == View::AgentCenter;
                 let action = self.app.on_key(key);
+                // The roster and the center share the transcript-switch
+                // actions. Only the latter has an alternate screen to leave;
+                // the switch itself always rebuilds at the latest width.
+                if from_center && matches!(action, Action::ViewAgent(_) | Action::LeaveAgentView) {
+                    self.term.exit_overlay()?;
+                    self.overlay_resized = false;
+                }
                 // A send that masked a typed secret's value says so — first,
                 // so the action's own toast (a refusal) is the one left
                 // showing (docs/slash-commands/secrets.md).
@@ -177,6 +185,11 @@ impl Session<'_> {
             Action::CloseDiffReview => self.close_diff_review()?,
             Action::ToggleContextDebug => self.toggle_context_debug()?,
             Action::ConfirmBacktrack => self.confirm_backtrack()?,
+            Action::OpenAgentCenter => self.open_agent_center()?,
+            Action::CloseAgentCenter => {
+                self.term.exit_overlay()?;
+                self.overlay_return_repaint()?;
+            }
             Action::OpenResumePicker => self.open_resume_picker()?,
             Action::CloseResumePicker => self.close_resume_picker()?,
             Action::ResumeSession(path) => self.resume_session(path)?,
@@ -787,6 +800,7 @@ impl Session<'_> {
                     self.load_resume_excerpt(path);
                 }
             }
+            View::AgentCenter => self.app.paste_into_center_search(pasted),
             View::DiffReview => self.app.paste_into_diff_search(pasted),
             View::ToolOutput | View::ContextDebug => {}
         }

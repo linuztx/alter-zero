@@ -268,11 +268,11 @@ pub(crate) struct Session<'t> {
     diff_tx: tokio::sync::mpsc::UnboundedSender<diff::DiffResult>,
     diff_rx: tokio::sync::mpsc::UnboundedReceiver<diff::DiffResult>,
     diff_generation: u64,
-    /// The `/resume` picker's expanded-row reads (`docs/sessions/resume.md`):
+    /// The `/agents` inventory and `/resume` expanded-row reads:
     /// each answer carries the round of the picker that asked, bumped at
     /// every open, so a closed picker's late answer is dropped.
-    excerpt_tx: tokio::sync::mpsc::UnboundedSender<resume::ExcerptResult>,
-    excerpt_rx: tokio::sync::mpsc::UnboundedReceiver<resume::ExcerptResult>,
+    session_read_tx: tokio::sync::mpsc::UnboundedSender<resume::SessionRead>,
+    session_read_rx: tokio::sync::mpsc::UnboundedReceiver<resume::SessionRead>,
     /// The `/resume` picker's transcript preview: its workers' answers, by
     /// the same round, and the transcript they rendered, held while the
     /// preview shows it ([`resume::PreviewPage`]).

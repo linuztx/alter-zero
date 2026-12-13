@@ -540,6 +540,19 @@ impl Session<'_> {
             .draw_overlay(|area, buf| ui::render_context_view(area, buf, app, &body))
     }
 
+    /// Paint the live inventory and learn the page stride from the actual
+    /// task window, not its headings (`docs/agents/agent-center.md`).
+    pub(crate) fn draw_agent_center(&mut self) -> io::Result<()> {
+        let mut page = 0;
+        self.term.draw_overlay(|area, buf| {
+            page = ui::render_agent_center(area, buf, &self.app);
+        })?;
+        if page > 0 {
+            self.app.set_center_page(page);
+        }
+        Ok(())
+    }
+
     /// Paint whichever view is current — the draw tick's whole body.
     pub(crate) fn draw_active_view(&mut self) -> io::Result<()> {
         match self.app.view {
@@ -589,6 +602,7 @@ impl Session<'_> {
                 self.repaint_active_view()
             }
             View::ToolOutput => self.draw_tool_view(),
+            View::AgentCenter => self.draw_agent_center(),
             View::ResumePicker => self.draw_resume_picker(),
             View::DiffReview => self.draw_diff_review(),
             View::ContextDebug => self.draw_context_view(),

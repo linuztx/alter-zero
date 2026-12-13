@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/agents` | Open the agent command center for live agents and saved chats |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -61,6 +62,7 @@ that starts with `!` runs a shell command.
 | Ctrl+T | Cycle the thinking level |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
+| ← in an empty composer | Open the agent command center, even mid-turn. Tab filters, / searches, Enter opens, ? lists keys |
 | ↓ in an empty composer | Manage background shells and agents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |

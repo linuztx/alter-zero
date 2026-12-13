@@ -154,8 +154,11 @@ Three deliberate wrinkles:
   handed to the boundary; `docs/input/paste.md`, `docs/input/image-paste.md`). Every kill
   then re-derives the palette/`@`/`$` bands and the shell mode exactly like
   Backspace (`App::kill_and_refresh`).
-- **Session keys own their combos first.** Ctrl+B is *move to background* while
-  a backgroundable command or foreground agent group runs
+- **Session keys own their combos first.** Plain ← opens `/agents` only on an
+  empty normal composer, even mid-turn (`docs/agents/agent-center.md`). With
+  a draft (even one space), in `!` mode or with a modifier, ← stays with
+  the editor. Ctrl+B is *move to background* while a backgroundable command
+  or foreground agent group runs
   (`App::can_move_to_background`, `docs/tools/background.md`) and cursor-left the
   rest of the time; ↓ keeps its footer walk (the shell indicator, the agent
   roster) while Ctrl+N never walks — it is purely ↓'s editing half. Ctrl+P/N

@@ -15,6 +15,12 @@ recorder, the date-dir walk + head-scan listing), `tui/src/resume_picker.rs`
 `tui/src/app/session_lifecycle.rs` (the swap-the-live-session flow), and the
 `SlashCommand::Resume` entry in `tui/src/slash_command.rs`.
 
+`/agents` (`docs/agents/agent-center.md`) shares the dated-folder scan,
+archive move and resume path, but scans on a worker while the live rows
+are already usable. The center lists only unarchived sessions. The two
+pickers share one round-tagged read channel for the center's list and
+`/resume`'s expanded row; neither takes an answer for the other.
+
 ## What codex does (findings)
 
 Recording (the `rollout` crate):

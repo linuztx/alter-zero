@@ -14,6 +14,10 @@ release heading when a version is cut.
 
 ### Added
 
+- **Agent command center.** Press **←** on an empty composer or run `/agents`
+  to see live agents alongside saved chats across directories, even mid-turn.
+  Press **Tab** for **Needs you** to find pending approvals, questions and
+  failed agents.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

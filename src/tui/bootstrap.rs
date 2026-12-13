@@ -624,7 +624,7 @@ impl<'t> Session<'t> {
         // worker thread and reports here.
         let (img_tx, img_rx) = tokio::sync::mpsc::unbounded_channel();
         let (diff_tx, diff_rx) = tokio::sync::mpsc::unbounded_channel();
-        let (excerpt_tx, excerpt_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (session_read_tx, session_read_rx) = tokio::sync::mpsc::unbounded_channel();
         let (preview_tx, preview_rx) = tokio::sync::mpsc::unbounded_channel();
         let (device_tx, device_rx) = tokio::sync::mpsc::unbounded_channel();
         let (model_tx, model_rx) = tokio::sync::mpsc::unbounded_channel::<ModelFetch>();
@@ -747,8 +747,8 @@ impl<'t> Session<'t> {
             diff_tx,
             diff_rx,
             diff_generation: 0,
-            excerpt_tx,
-            excerpt_rx,
+            session_read_tx,
+            session_read_rx,
             preview_tx,
             preview_rx,
             resume_preview: None,

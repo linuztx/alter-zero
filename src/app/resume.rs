@@ -359,7 +359,7 @@ fn shared_components(rows: &[&SessionSummary]) -> usize {
 /// inside one is chance; or a substring of its directory past the `shared`
 /// components every listed row's directory begins with, which set no row
 /// apart.
-fn matches_query(session: &SessionSummary, query: &str, shared: usize) -> bool {
+pub(super) fn matches_query(session: &SessionSummary, query: &str, shared: usize) -> bool {
     let has = |field: &str| field.to_lowercase().contains(query);
     let own_dir: PathBuf = Path::new(&session.cwd).components().skip(shared).collect();
     session.title.as_deref().is_some_and(has)

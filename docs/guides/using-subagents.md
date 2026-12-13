@@ -53,6 +53,22 @@ When the main agent waits for its subagents instead, their progress shows live
 in the conversation. **Ctrl+B** sends that group to the background, and the
 hint `ctrl+b to run in background` appears after three seconds.
 
+## Agent command center
+
+Press **←** on an empty composer or run `/agents` (`/ag`), even while the
+agent works or before the first subagent starts.
+
+The full-screen list starts on **All**, with your current chat selected.
+Press **Tab** for **Needs you**: unanswered questions, active or queued
+approvals and failed agents. These take priority over **Working** (starting
+or running) and **Ready** (idle or finished). **Inactive** lists
+[saved chats across directories](saving-and-resuming.md#resume-a-conversation).
+
+Press `/` to search or **Ctrl+G** to group by directory or status. Use
+**↑/↓** and **Enter** to switch chats without answering a prompt. Here **x**
+stops the selected running subagent; only the **↓** list lets you clear a
+finished one. Press `?` for [all the keys](commands-and-keys.md#agent-command-center).
+
 ## Talk to a subagent
 
 An agent's view shows its own conversation, and the composer's top edge names

@@ -70,7 +70,7 @@ never repainted; only the live region at the bottom is redrawn.
   the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
-  `/diff` — take the alternate screen.
+  `/diff`, `/agents` — take the alternate screen.
 - A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
@@ -286,7 +286,7 @@ Reach for these before writing a builder.
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
-- **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
+- **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`, `/agents`: a spaced-capitals title
   (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O and
   Ctrl+D fill past its end with `~`, `TOOL_VIEW_FILL`), hint rows at the foot.
 
@@ -321,7 +321,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
-| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
+| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, `/agents`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
 
@@ -490,6 +490,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
+| `agent_center_view` | ← or `/agents` | pager picker, `resume_view`; counted chips, `ctrl+g` groups, `?` help | keyed | `docs/agents/agent-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |

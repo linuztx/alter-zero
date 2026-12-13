@@ -83,6 +83,14 @@ directory before the title.
 one; to do that, delete its file. `-c` and `-r` with an id don't find an
 archived conversation; put it back first, or give `-r` its file's path.
 
+To browse while a turn runs, press **←** on an empty composer or run
+[`/agents`](using-subagents.md#agent-command-center). **Inactive** lists up to
+200 recent unarchived chats from `/resume` across all directories,
+excluding the current chat. **Inactive** means not loaded here; another
+terminal may still have the chat open. **Enter** resumes it as usual if
+nothing is running or queued here. **a** then **y** archives a saved chat;
+restore it under **Archived** in `/resume`.
+
 `-r` also accepts a unique start of an id, or a session file's path. To send a
 message straight into the conversation you reopen, add it after the id. `-r`
 takes the word after it as the id, so `az -r "fix the bug"` looks for a

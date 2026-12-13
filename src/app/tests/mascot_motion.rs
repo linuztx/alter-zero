@@ -4070,7 +4070,7 @@ fn a_start_is_the_same_wherever_in_its_sleep_the_key_finds_it() {
                 "{} at {at}",
                 mascot.name()
             );
-            app.on_key(key(KeyCode::Left));
+            app.on_key(key(KeyCode::Right));
             let start: Vec<(Vec<String>, u8, u64)> = banner_spans(&mut app, at + 8, at + 600)
                 .iter()
                 .map(|span| {
@@ -4227,12 +4227,12 @@ fn woken_it_turns_to_what_is_being_typed() {
 
 #[test]
 fn any_key_wakes_it_even_one_that_types_nothing() {
-    // An arrow key in an empty composer leaves nothing to read — but
+    // Right in an empty composer leaves nothing to read — but
     // someone is there: it starts awake all the same, and is itself again
     // once the start has worn off.
     for mascot in Mascot::ALL {
         let (mut app, at) = woken(mascot, |app| {
-            app.on_key(key(KeyCode::Left));
+            app.on_key(key(KeyCode::Right));
         });
         assert!(app.input.is_empty());
         assert_eq!(marks(&app.banner_pose().art), "!", "{}", mascot.name());
@@ -4290,7 +4290,7 @@ fn woken_it_stays_up_three_quarters_of_a_minute_before_it_naps_again() {
     // left alone again does, in its own time.
     for mascot in Mascot::ALL {
         let (mut app, at) = woken(mascot, |app| {
-            app.on_key(key(KeyCode::Left));
+            app.on_key(key(KeyCode::Right));
         });
         let naps = naps(&mut app, at, at + 125_000);
         assert_eq!(naps.len(), 1, "{}", mascot.name());
@@ -4333,7 +4333,7 @@ fn a_key_keeps_a_wakeful_mascot_up_and_gives_it_no_start() {
     for mascot in Mascot::ALL {
         let mut app = left_alone(mascot, SEED);
         app.set_mascot_clock(ms(40_000));
-        app.on_key(key(KeyCode::Left));
+        app.on_key(key(KeyCode::Right));
         app.set_mascot_clock(ms(40_008));
         let after = banner_spans(&mut app, 40_008, 84_000);
         assert!(
@@ -4376,7 +4376,7 @@ fn a_key_that_types_nothing_leaves_a_move_under_way_alone() {
             let key_at = clip.0 + (clip.1 - clip.0) / 3;
             let mut app = left_alone(mascot, SEED);
             app.set_mascot_clock(ms(key_at));
-            app.on_key(key(KeyCode::Left));
+            app.on_key(key(KeyCode::Right));
             for at in (key_at + 8..clip.1 + 400).step_by(9) {
                 app.set_mascot_clock(ms(at));
                 assert_eq!(
@@ -4419,7 +4419,7 @@ fn a_key_as_a_nap_nears_never_joins_a_move_half_way() {
                 "{} (seed {seed:#x}): the nap left it out",
                 mascot.name()
             );
-            app.on_key(key(KeyCode::Left));
+            app.on_key(key(KeyCode::Right));
             for at in (key_at + 8..left_out.1).step_by(7) {
                 app.set_mascot_clock(ms(at));
                 assert_eq!(
@@ -4498,7 +4498,7 @@ fn it_can_be_woken_from_the_sleep_that_has_no_end() {
         let hour = 3_600_000;
         app.set_mascot_clock(ms(hour));
         assert!(asleep(mascot, &app.banner_pose().art));
-        app.on_key(key(KeyCode::Left));
+        app.on_key(key(KeyCode::Right));
         app.set_mascot_clock(ms(hour + 8));
         assert_eq!(marks(&app.banner_pose().art), "!", "{}", mascot.name());
         let naps = naps(&mut app, hour + 8, hour + 700_000);
@@ -4557,7 +4557,7 @@ fn a_clock_that_starts_over_forgets_it_was_woken() {
     // clock.
     let mascot = Mascot::Crest;
     let (mut app, _) = woken(mascot, |app| {
-        app.on_key(key(KeyCode::Left));
+        app.on_key(key(KeyCode::Right));
     });
     for at in [100, 700, 2_000, 30_000] {
         app.set_mascot_clock(ms(at));

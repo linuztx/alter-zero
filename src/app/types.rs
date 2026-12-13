@@ -166,12 +166,13 @@ pub enum View {
     ContextDebug,
     /// The full-screen, read-only Git change review.
     DiffReview,
+    /// Live agents and saved conversations (`docs/agents/agent-center.md`).
+    AgentCenter,
 }
 
 impl View {
     /// Whether this view is painted on the terminal's **alternate screen**
-    /// rather than inline — the Ctrl+O transcript, the Ctrl+D context view and
-    /// the `/resume` picker.
+    /// rather than inline (Ctrl+O, Ctrl+D, `/resume`, `/diff`, `/agents`).
     ///
     /// The one predicate that answers "is the inline live region on screen at
     /// all?", which is what decides whether the draw tick keeps re-arming the
@@ -182,7 +183,11 @@ impl View {
     pub const fn is_overlay(self) -> bool {
         matches!(
             self,
-            Self::ToolOutput | Self::ResumePicker | Self::ContextDebug | Self::DiffReview
+            Self::ToolOutput
+                | Self::ResumePicker
+                | Self::ContextDebug
+                | Self::DiffReview
+                | Self::AgentCenter
         )
     }
 }

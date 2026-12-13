@@ -126,6 +126,7 @@ For a whole area:
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
+| `/agents` | [agents/agent-center](agents/agent-center.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
@@ -152,6 +153,7 @@ For a whole area:
 | Esc Esc | [input/backtrack](input/backtrack.md) |
 | Enter or Tab while a turn runs | [input/queue](input/queue.md) |
 | ↑/↓ from an empty composer | [input/input-history](input/input-history.md) |
+| ← from an empty composer | [agents/agent-center](agents/agent-center.md) |
 | Ctrl+R | [input/history-search](input/history-search.md) |
 | Shift+Enter, Ctrl+J | [input/shift-enter](input/shift-enter.md) |
 | Ctrl+V | [input/image-paste](input/image-paste.md) |
@@ -173,6 +175,7 @@ message — is the page of that name below.
 
 | Page | Folder |
 | --- | --- |
+| [agent-center](agents/agent-center.md) | agents |
 | [agent-context-gauge](agents/agent-context-gauge.md) | agents |
 | [agent-progress](agents/agent-progress.md) | agents |
 | [agent-tool](agents/agent-tool.md) | agents |

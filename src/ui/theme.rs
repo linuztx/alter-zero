@@ -1135,6 +1135,16 @@ pub(super) const RESUME_TITLE: &str = "Resume a previous session";
 /// The dim search-line placeholder while the query is empty.
 pub(super) const RESUME_SEARCH_PLACEHOLDER: &str = "Type to search";
 
+// `/agents`, the live sibling of `/resume` (docs/agents/agent-center.md).
+pub(super) const CENTER_TITLE: &str = "Agent command center";
+pub(super) const CENTER_HELP_TITLE: &str = "Task shortcuts";
+pub(super) const CENTER_HELP_KEY_WIDTH: usize = 19;
+pub(super) const CENTER_SPLIT: u16 = 100;
+pub(super) const CENTER_STATUS_WIDTH: usize = 15;
+pub(super) const CENTER_MIN_TASK: usize = 15;
+pub(super) const CENTER_GUTTER: &str = DIFF_GUTTER_SEPARATOR;
+pub(super) const CENTER_CARET: &str = DIFF_CARET;
+
 /// The search line's prefix once a query is typed.
 pub(super) const RESUME_SEARCH_PROMPT: &str = "Search: ";
 

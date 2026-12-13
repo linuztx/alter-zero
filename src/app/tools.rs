@@ -1067,6 +1067,12 @@ impl PathDisplay {
             || crate::scratchpad::is_session_scratchpad(path)
     }
 
+    /// The center groups live rows with saved ones by absolute directory,
+    /// not the footer's `~`-shortened name (`docs/agents/agent-center.md`).
+    pub(super) fn cwd(&self) -> Option<&std::path::Path> {
+        self.cwd.as_deref()
+    }
+
     /// The user's home directory, when the policy knows one — what the
     /// `/resume` picker folds a session's directory to `~` against
     /// (`docs/sessions/resume.md`). `None` under [`VERBATIM`](Self::VERBATIM).

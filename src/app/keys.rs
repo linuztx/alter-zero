@@ -14,6 +14,9 @@ impl App {
         // Someone is at the keyboard — all the banner mascot asks of a key
         // (docs/screen/mascot-animation.md *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);
+        if self.view == View::AgentCenter {
+            return self.on_key_agent_center(key);
+        }
         if self.view == View::DiffReview {
             return self.on_key_diff_review(key);
         }
@@ -221,6 +224,7 @@ impl App {
             View::ResumePicker => self.on_key_resume_picker(key),
             View::ContextDebug => self.on_key_context_debug(key),
             View::DiffReview => self.on_key_diff_review(key),
+            View::AgentCenter => self.on_key_agent_center(key),
         }
     }
 
@@ -558,6 +562,9 @@ impl App {
             {
                 self.input.move_word_right();
                 Action::None
+            }
+            KeyCode::Left if key.modifiers.is_empty() && self.agent_center_available() => {
+                self.open_agent_center()
             }
             KeyCode::Left => {
                 self.input.move_left();

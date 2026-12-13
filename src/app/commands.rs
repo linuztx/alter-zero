@@ -122,6 +122,8 @@ pub enum CommandEffect {
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
     Resume,
+    /// Open the agent command center, including during a turn.
+    Agents,
     /// Continue in a copy of the conversation (`/fork`, codex's): the loop
     /// records it on to a file of its own under a new id, and the original
     /// stays as it was at the fork, to `/resume`. Rejected with a
@@ -327,13 +329,18 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Usage,
     ),
     // The command that puts a conversation away, beside the one that brings
-    // it back (docs/sessions/archive.md). Nothing else starts with `a`.
+    // it back (docs/sessions/archive.md). Keep it ahead of `/agents` for `/a`.
     SlashCommand::builtin(
         "archive",
         "Archive the conversation and start a new one",
         CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    SlashCommand::builtin(
+        "agents",
+        "Open the agent command center",
+        CommandEffect::Agents,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -627,6 +634,7 @@ impl App {
                     Action::OpenArchiveConfirm
                 }
             }
+            CommandEffect::Agents => self.open_agent_center(),
             CommandEffect::Resume => {
                 // Codex blocks /resume while a task runs (it swaps the whole
                 // conversation, racing the stream); the rejection is a transient

@@ -1,0 +1,366 @@
+//! The task switcher from the empty composer (`docs/agents/agent-center.md`).
+
+use super::*;
+
+fn open(app: &mut App) {
+    let action = app.on_key(key(KeyCode::Left));
+    assert!(
+        app.view.is_overlay(),
+        "Left should open the agent command center"
+    );
+    assert_ne!(action, Action::None);
+}
+
+#[test]
+fn left_and_slash_agents_reach_the_same_overlay_even_without_an_agent() {
+    let mut app = App::new();
+    open(&mut app);
+    let center = app.view;
+    assert_ne!(app.on_key(key(KeyCode::Esc)), Action::Quit);
+    assert_eq!(app.view, View::Conversation);
+    app.begin_stream();
+    for command in ["/agents", "/ag"] {
+        type_chars(&mut app, command);
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.view, center, "{command} should open mid-turn too");
+        assert!(app.input.is_empty());
+        app.on_key(ctrl('o'));
+        app.on_key(ctrl('d'));
+        assert_eq!(app.view, center);
+        assert_ne!(app.on_key(ctrl('c')), Action::Quit);
+        assert_eq!(app.view, View::Conversation);
+        assert!(app.is_streaming());
+    }
+}
+
+#[test]
+fn only_plain_left_on_completely_empty_input_can_leave_the_editor() {
+    let mut app = App::new();
+    for modifiers in [
+        KeyModifiers::CONTROL,
+        KeyModifiers::ALT,
+        KeyModifiers::SHIFT,
+    ] {
+        assert_eq!(
+            app.on_key(KeyEvent::new(KeyCode::Left, modifiers)),
+            Action::None
+        );
+    }
+    for draft in [" ", "a\nb", "☃", "/", "@", "$"] {
+        app.input.set_text(draft);
+        for _ in 0..5 {
+            assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+        }
+        assert_eq!(app.input.text(), draft);
+        assert_eq!(app.input.cursor(), 0);
+    }
+    app.input.clear();
+    app.shell_mode = true;
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    app.shell_mode = false;
+    app.on_key(key(KeyCode::Char('?')));
+    open(&mut app);
+    assert!(!app.shortcuts_open);
+}
+
+#[test]
+fn browsing_leaves_the_live_transcript_alone_until_enter() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    app.on_key(key(KeyCode::Up)); // wrap from main
+    assert!(app.agent_view.is_none());
+    app.remove_agent("a1"); // a row before the selection disappears
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ViewAgent("a2".into())
+    );
+    assert_eq!(app.agent_view.as_deref(), Some("a2"));
+    assert_eq!(app.view, View::Conversation);
+    open(&mut app);
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopAgent("a2".into())
+    );
+    app.stop_agent("a2");
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::None,
+        "never clear a settled agent"
+    );
+    app.on_key(key(KeyCode::Home));
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::LeaveAgentView);
+    assert!(app.agent_view.is_none());
+}
+
+#[test]
+fn a_departing_agent_cannot_hand_a_stop_or_open_to_its_neighbor() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    app.on_key(key(KeyCode::Down));
+    app.remove_agent("a1");
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert!(app.agent_view.is_none());
+    app.on_key(key(KeyCode::End));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopAgent("a2".into())
+    );
+}
+
+#[test]
+fn matching_and_help_own_printable_keys_escape_and_actions() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    type_chars(&mut app, "?");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+    type_chars(&mut app, "/MANILA");
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None, "no matches");
+    app.on_key(key(KeyCode::Backspace));
+    assert!(app.input.is_empty());
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ViewAgent("a2".into())
+    );
+    open(&mut app);
+    type_chars(&mut app, "/a1");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
+    assert_eq!(app.agent_view.as_deref(), Some("a2"));
+}
+
+#[test]
+fn active_and_queued_approvals_outrank_agent_activity_without_answering_either() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    open(&mut app);
+    for id in ["a1", "a2"] {
+        app.open_permission(PermissionRequest {
+            id: id.into(),
+            kind: PermissionKind::Write,
+            target: "file".into(),
+            body: String::new(),
+            detail: None,
+            agent: None,
+            agent_id: Some(id.into()),
+            check_failure: None,
+        });
+    }
+    app.on_key(key(KeyCode::Tab)); // Needs you
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ViewAgent("a2".into())
+    );
+    assert_eq!(app.permission().unwrap().request.id, "a1");
+    assert_eq!(app.pending_permissions().len(), 1);
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(app.view, View::Conversation, "the approval now owns Left");
+}
+
+#[test]
+fn the_working_filter_does_not_turn_a_settle_into_a_stop_on_the_next_agent() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopAgent("a1".into())
+    );
+    app.stop_agent("a1");
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    app.on_key(ctrl('n'));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ViewAgent("a2".into())
+    );
+}
+
+#[test]
+fn navigation_aliases_and_paging_move_by_tasks_even_when_a_group_changes() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    for code in [KeyCode::Char('j'), KeyCode::PageDown, KeyCode::Char('k')] {
+        app.on_key(key(code));
+    }
+    app.on_key(ctrl('g'));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopAgent("a1".into())
+    );
+    app.on_key(key(KeyCode::Char('G')));
+    app.on_key(ctrl('p'));
+    app.on_key(key(KeyCode::PageUp));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::StopAgent("a1".into()),
+        "Working comes before Ready"
+    );
+    app.on_key(key(KeyCode::Char('g')));
+    assert_eq!(
+        app.on_key(key(KeyCode::Right)),
+        Action::ViewAgent("a1".into())
+    );
+}
+
+#[test]
+fn a_query_for_the_initial_prompt_keeps_the_main_chat_even_when_it_has_a_title() {
+    let mut app = App::new();
+    exchange(&mut app, "Scale down the replica set", "Done");
+    app.restore_thread_title(Some("Deployment".into()));
+    open(&mut app);
+    type_chars(&mut app, "/REPLICA");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::CloseAgentCenter);
+}
+
+fn saved(app: &mut App) {
+    let mut one = summary("one", "first task");
+    one.cwd = "/work/first".into();
+    let mut two = summary("two", "inspect the 世界 files");
+    two.title = Some("Fix links".into());
+    two.branch = Some("topic/guide".into());
+    two.cwd = "/work/second".into();
+    two.id = "abcd9876".into();
+    app.set_center_sessions(vec![one, two]);
+}
+
+#[test]
+fn a_search_started_before_the_scan_can_pick_by_title_prompt_branch_directory_or_id() {
+    for query in ["LINKS", "世界\nfiles", "topic/Guide", "SECOND", "abcd"] {
+        let mut app = App::new();
+        open(&mut app);
+        app.paste_into_center_search("ignored");
+        app.on_key(key(KeyCode::Char('/')));
+        app.paste_into_center_search(query);
+        saved(&mut app);
+        assert!(app.input.is_empty());
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::ResumeSession("two".into()),
+            "{query}"
+        );
+        assert!(app.agent_center.is_none());
+    }
+}
+
+#[test]
+fn switching_is_refused_until_main_agent_shell_and_queued_work_have_settled() {
+    let mut main = App::new();
+    main.begin_stream();
+    let mut agents = App::new();
+    agents.start_agent_group(true, &agent_specs(true));
+    let mut queued = App::new();
+    queued.queued.push_back(batch(&["run later"]));
+    for mut app in [main, agents, queued, app_with_shells(&["make"])] {
+        open(&mut app);
+        saved(&mut app);
+        app.on_key(backtab());
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+        assert_eq!(app.view, View::AgentCenter);
+        assert!(
+            app.agent_center
+                .as_ref()
+                .unwrap()
+                .notice
+                .as_ref()
+                .unwrap()
+                .failed
+        );
+        assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
+    }
+}
+
+#[test]
+fn archive_needs_confirmation_and_a_successful_move_to_remove_the_saved_row() {
+    let mut app = App::new();
+    open(&mut app);
+    saved(&mut app);
+    app.on_key(backtab());
+    app.on_key(key(KeyCode::Char('a')));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::None,
+        "cancel by default"
+    );
+    assert_eq!(app.on_key(key(KeyCode::Char('y'))), Action::None);
+    for result in [Err("Session is open elsewhere".to_owned()), Ok(())] {
+        assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+        assert_eq!(
+            app.on_key(key(KeyCode::Char('y'))),
+            Action::ArchiveSession("one".into())
+        );
+        app.center_archive_result(std::path::Path::new("one"), result);
+    }
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResumeSession("two".into())
+    );
+}
+
+#[test]
+fn loading_and_reordering_saved_chats_cannot_steal_the_selected_agent() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    app.on_key(key(KeyCode::Down));
+    saved(&mut app);
+    app.on_key(ctrl('g'));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ViewAgent("a1".into())
+    );
+    saved(&mut app); // closed: a late reply is nothing
+    assert!(app.agent_center.is_none());
+}
+
+#[test]
+fn filters_count_search_hits_before_hiding_them_and_arrivals_end_loading() {
+    let mut app = App::new();
+    app.start_agent_group(true, &agent_specs(true));
+    open(&mut app);
+    let center = app.agent_center.as_ref().unwrap();
+    assert!(center.loading());
+    assert_eq!(center.tasks(&app).counts, [3, 0, 2, 1, 0]);
+    saved(&mut app);
+    app.on_key(backtab());
+    let center = app.agent_center.as_ref().unwrap();
+    assert!(!center.loading());
+    assert_eq!(center.tasks(&app).counts, [5, 0, 2, 1, 2]);
+    type_chars(&mut app, "/weather");
+    let hits = app.agent_center.as_ref().unwrap().tasks(&app);
+    assert_eq!(hits.counts, [2, 0, 2, 0, 0]);
+    assert!(hits.rows.is_empty());
+}
+
+#[test]
+fn a_clipboard_read_landing_under_the_center_stays_with_its_original_chat() {
+    let mut app = App::new();
+    open(&mut app);
+    saved(&mut app);
+    app.on_key(key(KeyCode::End));
+    app.attach_image("late.png".into());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
+    assert_eq!(app.input.text(), "[Image #1]");
+    assert_eq!(app.images.len(), 1);
+}
+
+#[test]
+fn a_search_paste_cannot_emit_terminal_controls_or_task_shortcuts() {
+    let mut app = App::new();
+    open(&mut app);
+    app.on_key(key(KeyCode::Char('/')));
+    app.paste_into_center_search("\x1bx\t\x07a\n?");
+    let center = app.agent_center.as_ref().unwrap();
+    assert_eq!(center.search.as_ref().unwrap().text(), "x a ?");
+    assert!(center.help.is_none() && !center.confirming);
+}
