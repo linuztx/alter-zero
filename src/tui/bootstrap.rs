@@ -1233,8 +1233,11 @@ impl<'t> Session<'t> {
                 // (docs/sessions/session-lock.md). A headless run never gets
                 // here: it refused the conversation before reading it.
                 let Ok(lock) = lock else {
-                    // The startup conversation it replaces never began
-                    // (its SessionStart still waits), so nothing ends.
+                    // The startup conversation it replaces never began: its
+                    // SessionStart still waits, so ending it announces
+                    // nothing and drops that source, which the boot's fire
+                    // below would otherwise send (docs/extensions/hooks.md).
+                    self.end_shown_conversation("resume");
                     self.show_read_only(path, rollout.items, rollout.title);
                     super::view::recheck_pictures(&self.app.history);
                     return false;
