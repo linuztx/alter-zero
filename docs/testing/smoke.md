@@ -280,14 +280,16 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   62 failed exactly that way in a full parallel run while passing alone.
 - **One instance per conversation at a time.** The alter-zero recording a
   conversation holds it (`docs/sessions/session-lock.md`). A second instance
-  on the same conversation shows it read-only under the open-elsewhere
+  resuming the same conversation shows it read-only under the open-elsewhere
   notice, and the keys it is sent, type-ahead included, are the notice's
   (`f` forks, `n` starts a new conversation, `q` quits). A phase that runs
   instances side by side gives each a conversation of its own: Phase 107e
   copies the sessions directory for each run. One that relaunches on a
   conversation waits for the last instance to be gone first (`wait_gone`, as
   Phase 118's `sm_quit` does), not a fixed sleep: a relaunch that wins the
-  race against the old process's exit shows the notice.
+  race against the old process's exit shows the notice. Phase 196 deliberately
+  follows an externally held chat from `/agents`: it waits for output that
+  isn't in the command text, then tests both return keys and a lock handoff.
 - A phase whose assertion is a **measurement** — a latency, a byte count over
   a window — tags itself `# smoke: tags=serial` so the runner holds it until
   the parallel pool has drained and runs it alone.
