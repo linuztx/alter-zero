@@ -183,8 +183,10 @@ Some pages add their own:
 
 ## A conversation open in another app
 
-A conversation another Alter Zero has open is shown read-only, with the
-*This conversation is open in another app* notice in the composer's place
+When you use `/resume` or a command-line option to open a conversation
+another terminal owns, the *This conversation is open in another app*
+notice replaces the composer. The [agent command center](#agent-command-center)
+instead follows saved updates and keeps its own return keys. On the notice
 ([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)):
 
 | Key | What it does |
@@ -246,6 +248,11 @@ searching, letters and pastes go into the search.
 | `?` | Show help; ↑/↓ scroll it on a short screen |
 | **Esc** | Cancel opening a saved chat, or clear the search or leave help, then close |
 | **Ctrl+C** | Close the center without quitting |
+
+In a [read-only chat](saving-and-resuming.md#a-conversation-open-in-another-terminal)
+opened here, **←**, **Esc** or **q** returns to the same list. **↑/↓**,
+**PgUp/PgDn** and **Home** scroll; **End** follows new saves. Press **r**
+to retry opening here, **f** to fork, or **n** to start a new chat.
 
 ## The `/diff` viewer
 

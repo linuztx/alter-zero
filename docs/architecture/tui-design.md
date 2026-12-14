@@ -358,7 +358,12 @@ it.
   **Inactive** or **Interrupted**. Selection never recolours the mark.
   In the details, the path and `⎇` are dim, the branch `text_muted`.
   While a saved chat reads, `Opening chat…` replaces the search and the
-  only hint is `esc cancel`.
+  only hint is `esc cancel`. A chat held elsewhere uses the `/resume`
+  transcript frame with `Read-only · Following saved updates` above its
+  name, or `Updates unavailable` for a snapshot. Keep `←/esc agents` even
+  on narrow screens. The other hints are `r retry`, `f fork`, `n new chat`
+  and scroll keys including `end follow` (`end bottom` on a snapshot).
+  Neither arrow steps by entry.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
@@ -502,7 +507,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
-| `agent_center_view` | ← on an empty composer or `/agents` | pager picker, `resume_view`; counted chips, leading status marks, `Live chat` and saved rows, `ctrl+g` groups, `?` help | keyed | `docs/agents/agent-center.md` |
+| `agent_center_view` | ← on an empty composer or `/agents` | pager picker, `resume_view`; counted chips, leading status marks, `Live chat` and saved rows, `ctrl+g` groups, `?` help, read-only follower | keyed | `docs/agents/agent-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |

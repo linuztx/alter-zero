@@ -1140,6 +1140,10 @@ pub(super) const CENTER_TITLE: &str = "Agent command center";
 pub(super) const CENTER_NEW_CHAT: &str = "new chat";
 pub(super) const CENTER_LIVE_CHAT: &str = "Live chat";
 pub(super) const CENTER_OPENING: &str = "Opening chat…";
+pub(super) const CENTER_READING: &str = "Read-only · Open in another terminal";
+pub(super) const CENTER_FOLLOWING: &str = "Read-only · Following saved updates";
+pub(super) const CENTER_SNAPSHOT: &str = "Read-only · Updates unavailable — press r to retry";
+pub(super) const CENTER_BACK: &str = "←/esc";
 // A fixed slot separate from the selection chevron. Only the mark wears
 // the state's colour; the status words stay legible on either background.
 pub(super) const CENTER_ACTIVE_MARK: &str = TOOL_BULLET;

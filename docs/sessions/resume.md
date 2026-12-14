@@ -24,6 +24,8 @@ and **never restores files**. Busy chats keep running in the current checkout.
 Return to one through its **Live chat** row, not a second copy of its file.
 Neither picker can archive a live chat. Both respect a lock held by another
 instance and open that chat read-only (`docs/sessions/session-lock.md`).
+The center follows completed records above the same list; `/resume` shows
+the inline open-elsewhere notice instead.
 
 The center shares the dated-folder scan and archive move, but scans on a
 worker while the live rows are already usable. The two pickers share one

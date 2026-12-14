@@ -21,6 +21,10 @@ release heading when a version is cut.
   Status marks stay beside each task on narrow screens, and the details
   show the path and branch in neutral colours. All chats share the current
   checkout; switching here never restores files.
+- **Follow another terminal from `/agents`.** See messages and tool results
+  as they're saved. **←** or **Esc** returns to the same row and search
+  instead of opening `/resume`. Press **r** after closing the chat there to
+  continue here, or **f** to work in an independent copy.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

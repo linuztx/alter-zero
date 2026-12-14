@@ -269,6 +269,105 @@ fn a_pending_open_cannot_accidentally_dispatch_a_second_action() {
     assert!(app.input.is_empty());
 }
 
+fn following() -> App {
+    let mut app = App::new();
+    app.record_user_message("local work");
+    app.begin_stream();
+    open(&mut app);
+    saved(&mut app);
+    app.on_key(backtab());
+    app.on_key(ctrl('g'));
+    type_chars(&mut app, "/links");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SwitchChat(ChatTarget::Saved("two".into()))
+    );
+    assert_eq!(app.center_session().unwrap().id, "abcd9876");
+    app.follow_center_chat();
+    assert_eq!(
+        app.center_preview().unwrap().state,
+        ResumePreviewState::Loading
+    );
+    app
+}
+
+#[test]
+fn followed_chats_go_back_to_the_same_result_without_consuming_local_work() {
+    for back in [KeyCode::Left, KeyCode::Esc, KeyCode::Char('q')] {
+        let mut app = following();
+        app.paste_into_center_search("new search");
+        for ignored in [
+            KeyCode::Char('a'),
+            KeyCode::Char('z'),
+            KeyCode::Enter,
+            KeyCode::Tab,
+        ] {
+            assert_eq!(app.on_key(key(ignored)), Action::None);
+        }
+        assert_eq!(app.on_key(key(back)), Action::None);
+        assert!(app.center_preview().is_none());
+        assert_eq!(app.view, View::AgentCenter);
+        assert!(app.resume_picker.is_none() && app.open_elsewhere.is_none());
+        let center = app.agent_center.as_ref().unwrap();
+        assert!(center.by_status && !center.confirming);
+        assert_eq!(center.filter, crate::app::agent_center::Filter::Inactive);
+        assert_eq!(center.search.as_ref().unwrap().text(), "links");
+        assert_eq!(app.center_session().unwrap().id, "abcd9876");
+        assert_eq!(app.on_key(ctrl('c')), Action::CloseAgentCenter);
+        assert!(app.turn_active() && app.input.is_empty());
+        assert_eq!(message_at(&app, 0).text, "local work");
+    }
+}
+
+#[test]
+fn followed_chats_track_new_rows_except_while_reading_back() {
+    let mut app = following();
+    app.set_center_preview(true, true);
+    app.settle_center_scroll(30);
+    assert_eq!(app.center_preview().unwrap().scroll, 30);
+    app.on_key(key(KeyCode::Up));
+    app.set_center_preview(true, true);
+    app.settle_center_scroll(42);
+    assert_eq!(app.center_preview().unwrap().scroll, 29);
+    app.on_key(key(KeyCode::End));
+    app.settle_center_scroll(45);
+    assert_eq!(app.center_preview().unwrap().scroll, 45);
+    app.on_key(key(KeyCode::Home));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('r'))),
+        Action::SwitchChat(ChatTarget::Saved("two".into()))
+    );
+    assert_eq!(app.on_key(key(KeyCode::Char('f'))), Action::None);
+    app.follow_center_chat();
+    app.settle_center_scroll(50);
+    assert_eq!(app.center_preview().unwrap().scroll, 0);
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('f'))),
+        Action::SwitchChat(ChatTarget::Fork("two".into()))
+    );
+    assert!(app.finish_center_open());
+    assert_eq!(app.view, View::Conversation);
+}
+
+#[test]
+fn cancelling_a_retry_or_receiving_a_draft_never_hands_off_the_chat() {
+    let mut app = following();
+    app.on_key(key(KeyCode::Char('r')));
+    app.on_key(key(KeyCode::Left));
+    assert!(!app.finish_center_open());
+    app.follow_center_chat();
+    assert!(app.center_preview().is_none());
+    let mut app = following();
+    app.attach_image("late.png".into());
+    for c in ['f', 'r', 'n'] {
+        assert_eq!(app.on_key(key(KeyCode::Char(c))), Action::None);
+    }
+    assert_eq!(app.input.text(), "[Image #1]");
+    assert!(app.center_preview().is_some());
+    assert_eq!(app.on_key(ctrl('c')), Action::CloseAgentCenter);
+    assert!(app.center_preview().is_none());
+}
+
 #[test]
 fn switching_is_allowed_and_preserves_main_agent_shell_and_queued_work() {
     let mut main = App::new();

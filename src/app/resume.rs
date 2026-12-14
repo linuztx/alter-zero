@@ -197,6 +197,30 @@ pub struct ResumePreview {
     pub moves: Vec<PagerMove>,
 }
 
+impl ResumePreview {
+    pub(super) fn loading(path: PathBuf) -> Self {
+        Self {
+            path,
+            state: ResumePreviewState::Loading,
+            scroll: 0,
+            follow: true,
+            moves: Vec::new(),
+        }
+    }
+
+    pub(super) fn scroll_by_key(&mut self, code: KeyCode) {
+        if self.state == ResumePreviewState::Ready
+            && let Some(mv) = pager_move(code)
+        {
+            if waits(mv, &self.moves) {
+                self.moves.push(mv);
+            } else {
+                move_window(mv, &mut self.scroll, &mut self.follow, &[], 0);
+            }
+        }
+    }
+}
+
 /// The open `/resume` session picker ([`View::ResumePicker`]): the saved
 /// sessions the boundary scanned when it opened, the highlighted row, the
 /// type-to-search query, and the Filter/Sort toolbar (see
@@ -469,13 +493,7 @@ impl App {
             KeyCode::Char('t') if ctrl => {
                 if let Some(selected) = picker.matches().get(picker.selected) {
                     let path = selected.path.clone();
-                    picker.preview = Some(ResumePreview {
-                        path: path.clone(),
-                        state: ResumePreviewState::Loading,
-                        scroll: 0,
-                        follow: true,
-                        moves: Vec::new(),
-                    });
+                    picker.preview = Some(ResumePreview::loading(path.clone()));
                     return Action::LoadResumeTranscript(path);
                 }
             }
@@ -608,16 +626,7 @@ impl App {
                     Action::ResumeSession(path)
                 };
             }
-            code if preview.state == ResumePreviewState::Ready => {
-                if let Some(mv) = pager_move(code) {
-                    if waits(mv, &preview.moves) {
-                        preview.moves.push(mv);
-                    } else {
-                        move_window(mv, &mut preview.scroll, &mut preview.follow, &[], 0);
-                    }
-                }
-            }
-            _ => {}
+            code => preview.scroll_by_key(code),
         }
         Action::None
     }

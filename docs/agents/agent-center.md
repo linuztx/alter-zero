@@ -25,7 +25,8 @@ server or infer another process's activity from a file timestamp.
   search, before the status filter. An outstanding question or approval takes
   priority over activity; a failed turn or subagent needs attention too.
   Running and starting agents are working, others ready. Inactive means saved,
-  not loaded here. The usual lock and read-only notice still apply on open.
+  not loaded here. A session held elsewhere opens in a read-only follower,
+  not the inline notice used by `/resume`.
 - **Search** checks titles, prompt previews, directories, branches, agent
   types and IDs. A rollout ID matches a prefix of at least four characters,
   like `/resume`. Preview text is limited to 4 KiB at a character boundary;
@@ -99,6 +100,34 @@ archive its file. `x` stops a running subagent via the roster's cancellation pat
 `a` then `y` puts a saved session away via `/resume`'s locked archive move.
 Any other key cancels the confirmation. The archive is recoverable in
 `/resume`. No bulk or remote actions.
+
+## Following a chat open in another terminal
+
+An external writer is **not** a local peer. On contention, stay inside the
+center and borrow `/resume`'s Ctrl+T transcript layout. Don't replace the
+current conversation with an inline lock notice: that ended an idle local
+chat, swallowed ← without other peers and sent Esc to the wrong picker.
+The source chat keeps its own input, work and pending approvals. In the
+follower, ← or Esc goes back to the very same selection, grouping, filter
+and search. ↑/↓, Page Up/Down and Home scroll; End follows the bottom again.
+Typing and pastes never reach either conversation.
+
+Only the original terminal may write, answer or interrupt. `r` retries:
+require the lock **before** re-reading, still without a checkpoint restore.
+An inaccessible lock is not proof that a known writer let go; keep the
+reader in place. `f` explicitly forks from a fresh read into a new chat
+with its own recording and pictures. `n` starts fresh. Don't promote a
+reader when the writer exits or start hooks for a preview.
+
+Follow **saved** progress, not partial tokens, live command output or
+approval prompts. Watch the selected file's directory for appends and
+atomic replacements, not the lock or a timer. Install the watch before the
+first read. One cancellable worker coalesces notifications and renders
+complete newline-terminated records off the loop. A replacement or shrink
+starts over after checking the conversation ID; a resize renders at the new
+width. Drop stale replies, even after revisiting the same row. Keep a usable
+snapshot if watching isn't supported and say it's not live. No new service,
+writer protocol, automatic retry or change to `--continue` and `/resume`.
 
 ## Runtime ownership
 

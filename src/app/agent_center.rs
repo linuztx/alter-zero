@@ -83,6 +83,8 @@ pub(crate) const SHORTCUTS: &[(&str, &str)] = &[
 pub enum ChatTarget {
     New,
     Saved(PathBuf),
+    /// Continue independently from a chat held by another terminal.
+    Fork(PathBuf),
     Live(String),
 }
 
@@ -119,6 +121,9 @@ pub(crate) struct AgentCenter {
     /// A worker is taking the lock and reading a saved chat. Only cancel
     /// can act until it returns; key repeats must not start another read.
     pub opening: bool,
+    /// A held chat pages over the list, never in place of the source chat.
+    pub preview: Option<ResumePreview>,
+    pub watching: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -257,6 +262,9 @@ impl AgentCenter {
         if ctrl && key.code == KeyCode::Char('c') {
             return Action::CloseAgentCenter;
         }
+        if self.preview.is_some() {
+            return self.handle_preview(app, key);
+        }
         if self.opening {
             return if key.code == KeyCode::Esc {
                 Action::CloseAgentCenter
@@ -338,6 +346,38 @@ impl AgentCenter {
             KeyCode::Char('/') if !ctrl => self.search = Some(TextArea::new()),
             KeyCode::Char('?') if !ctrl => self.help = Some(0),
             _ => return self.navigate(app, key),
+        }
+        Action::None
+    }
+
+    fn handle_preview(&mut self, app: &App, key: KeyEvent) -> Action {
+        if !key.modifiers.is_empty() {
+            return Action::None;
+        }
+        match key.code {
+            KeyCode::Left | KeyCode::Esc | KeyCode::Char('q') => {
+                self.opening = false;
+                self.preview = None;
+            }
+            _ if self.opening => {}
+            KeyCode::Char(c @ ('r' | 'f' | 'n')) => {
+                if !self.draft_arrived(app)
+                    && let Some(preview) = &self.preview
+                {
+                    return Action::SwitchChat(match c {
+                        'r' => ChatTarget::Saved(preview.path.clone()),
+                        'f' => ChatTarget::Fork(preview.path.clone()),
+                        _ => ChatTarget::New,
+                    });
+                }
+            }
+            // ← returns to the list, so neither arrow steps by entry here.
+            KeyCode::Right => {}
+            code => {
+                if let Some(preview) = &mut self.preview {
+                    preview.scroll_by_key(code);
+                }
+            }
         }
         Action::None
     }
@@ -604,6 +644,7 @@ impl App {
     pub fn paste_into_center_search(&mut self, text: &str) {
         if let Some(mut center) = self.agent_center.take() {
             if !center.opening
+                && center.preview.is_none()
                 && let Some(search) = &mut center.search
             {
                 let flat = preview(text)
@@ -638,6 +679,76 @@ impl App {
         self.agent_center = Some(center);
     }
 
+    /// The saved row under the cursor. Its recorded id, not merely its
+    /// path, must match what a worker reads, even after a rename.
+    #[must_use]
+    pub fn center_session(&self) -> Option<&SessionSummary> {
+        let center = self.agent_center.as_ref()?;
+        let Target::Saved(path) = center.selected.as_ref()? else {
+            return None;
+        };
+        center.sessions.as_ref()?.iter().find(|s| s.path == *path)
+    }
+
+    /// A writer appeared here between the scan and the lock attempt.
+    #[must_use]
+    pub fn has_live_chat(&self, id: &str) -> bool {
+        self.live_chats.iter().any(|chat| chat.row.id == id)
+    }
+
+    /// A contested open leaves the center and its source conversation
+    /// intact. A refused retry keeps the same scroll position.
+    pub fn follow_center_chat(&mut self) {
+        let Some(center) = self.agent_center.as_mut().filter(|c| c.opening) else {
+            return;
+        };
+        center.opening = false;
+        if center.preview.is_some() {
+            center.notice = Some(ResumeNotice {
+                text: STILL_OPEN_ELSEWHERE_NOTICE.into(),
+                failed: false,
+            });
+        } else if let Some(Target::Saved(path)) = &center.selected {
+            center.preview = Some(ResumePreview::loading(path.clone()));
+            center.watching = false;
+        }
+    }
+
+    /// Keep a failed open or fork on its originating page.
+    pub fn center_open_failed(&mut self, text: String) {
+        if let Some(center) = self.agent_center.as_mut().filter(|c| c.opening) {
+            center.opening = false;
+            center.notice = Some(ResumeNotice { text, failed: true });
+        }
+    }
+
+    /// The read-only transcript, if the center is following a saved chat.
+    #[must_use]
+    pub fn center_preview(&self) -> Option<&ResumePreview> {
+        self.agent_center.as_ref()?.preview.as_ref()
+    }
+
+    /// A failed watch can still leave a readable snapshot on screen.
+    pub fn set_center_preview(&mut self, readable: bool, watching: bool) {
+        if let Some(center) = &mut self.agent_center
+            && let Some(preview) = &mut center.preview
+        {
+            center.watching = watching;
+            preview.state = if readable {
+                ResumePreviewState::Ready
+            } else {
+                ResumePreviewState::Unreadable
+            };
+        }
+    }
+
+    /// Follow new records only while the reader is at the bottom.
+    pub fn settle_center_scroll(&mut self, max: usize) {
+        if let Some(preview) = self.agent_center.as_mut().and_then(|c| c.preview.as_mut()) {
+            views::settle_window(&mut preview.scroll, &mut preview.follow, max);
+        }
+    }
+
     /// Only the still-open center can receive its saved chat. An image paste
     /// may have landed after Enter; leave its owner and draft intact.
     pub fn finish_center_open(&mut self) -> bool {
@@ -659,7 +770,7 @@ impl App {
         match &action {
             Action::ViewAgent(id) => self.open_agent_view(id),
             Action::LeaveAgentView => self.close_agent_view(),
-            Action::SwitchChat(ChatTarget::Saved(_)) => {
+            Action::SwitchChat(ChatTarget::Saved(_) | ChatTarget::Fork(_)) => {
                 center.opening = true;
                 self.agent_center = Some(center);
                 return action;

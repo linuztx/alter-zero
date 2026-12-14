@@ -12,14 +12,55 @@ use alter_zero::term::InlineViewport;
 
 use super::Session;
 use super::resume::SessionRead;
-use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags, take_session};
+use super::session_lock;
+use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags, load_rollout};
 
 /// A destination ready to focus, as distinct from a picker's request to
 /// load one. A saved conversation arrives with its writer lock already held.
 pub(super) enum Focus {
     New,
     Live(String),
-    Saved(Result<Box<LoadedSession>, String>),
+    Saved(Box<LoadedSession>),
+    Fork(Box<alter_zero::session::Rollout>),
+}
+
+#[derive(PartialEq, Eq)]
+enum OpenMode {
+    Saved,
+    Retry,
+    Fork,
+}
+
+/// A contended lock needs no read here: the follower will subscribe
+/// *before* its initial read. A fork reads without taking the source lock.
+fn open_chat(path: std::path::PathBuf, id: &str, mode: OpenMode) -> Result<Option<Focus>, String> {
+    let lock = match mode {
+        OpenMode::Fork => None,
+        OpenMode::Saved | OpenMode::Retry => match session_lock::acquire(&path) {
+            Err(_) => return Ok(None),
+            // Ordinary opens support filesystems without locks. A handoff
+            // from a known writer needs positive proof of ownership.
+            Ok(None) if mode == OpenMode::Retry => {
+                return Err("Cannot verify ownership — retry or fork".into());
+            }
+            Ok(lock) => lock,
+        },
+    };
+    let rollout = load_rollout(&path)?;
+    if rollout.meta.id != id {
+        return Err("Chat changed — reopen the command center".into());
+    }
+    if mode == OpenMode::Fork {
+        if rollout.torn {
+            return Err("Incomplete save — retry the fork".into());
+        }
+        return Ok(Some(Focus::Fork(Box::new(rollout))));
+    }
+    Ok(Some(Focus::Saved(Box::new(LoadedSession {
+        path,
+        rollout,
+        lock: Ok(lock),
+    }))))
 }
 
 /// `main` owns the real viewport even on error. A parked chat has a no-I/O
@@ -60,19 +101,56 @@ impl<'t> Session<'t> {
     /// Keep servicing turns, deadlines and Esc during the potentially long
     /// rollout read. A late answer drops its lock with the answer itself.
     pub(super) fn request_chat(&mut self, target: ChatTarget) {
+        let mode = match target {
+            ChatTarget::Fork(_) => OpenMode::Fork,
+            ChatTarget::Saved(_) if self.app.center_preview().is_some() => OpenMode::Retry,
+            _ => OpenMode::Saved,
+        };
         self.switch_chat = match target {
             ChatTarget::New => Some(Focus::New),
             ChatTarget::Live(id) => Some(Focus::Live(id)),
-            ChatTarget::Saved(path) => {
+            ChatTarget::Saved(path) | ChatTarget::Fork(path) => {
+                let Some(row) = self.app.center_session().filter(|s| s.path == path) else {
+                    self.app
+                        .center_open_failed("Chat no longer listed — pick it again".into());
+                    return;
+                };
+                let id = row.id.clone();
+                // Back and Enter can revisit the same row in the same center
+                // while a cancelled retry is still reading it.
+                self.resume_round = self.resume_round.wrapping_add(1);
                 let round = self.resume_round;
                 let tx = self.session_read_tx.clone();
                 std::thread::spawn(move || {
-                    let loaded = take_session(path, false).map(Box::new);
-                    let _ = tx.send(SessionRead::Opened(round, loaded));
+                    let result = open_chat(path, &id, mode);
+                    let _ = tx.send(SessionRead::Opened(round, result));
                 });
                 None
             }
         };
+    }
+
+    pub(super) fn on_chat_open(&mut self, result: Result<Option<Focus>, String>) {
+        let target = match result {
+            Err(reason) => return self.app.center_open_failed(reason),
+            Ok(Some(target)) => target,
+            Ok(None) => {
+                let Some(row) = self.app.center_session() else {
+                    return;
+                };
+                if self.app.has_live_chat(&row.id) {
+                    Focus::Live(row.id.clone())
+                } else {
+                    self.app.follow_center_chat();
+                    self.start_follow();
+                    return;
+                }
+            }
+        };
+        if self.app.finish_center_open() {
+            self.follower = None;
+            self.switch_chat = Some(target);
+        }
     }
 
     /// A stream delta normally changes nothing visible in another chat.
@@ -174,8 +252,8 @@ impl<'t> Session<'t> {
                     .ok_or("Chat no longer open — pick it again")?;
                 return Ok(peers.remove(index));
             }
-            Focus::Saved(result) => {
-                let loaded = result?;
+            Focus::Fork(rollout) => Some(StartupSession::Fork(rollout)),
+            Focus::Saved(loaded) => {
                 if let Some(index) = peers
                     .iter()
                     .position(|chat| chat.recorder.conversation_id() == loaded.rollout.meta.id)

@@ -60,6 +60,8 @@ pub(crate) enum StartupSession {
     /// `main` (fail-fast), so the in-TUI path cannot fail. Boxed — the
     /// payload dwarfs `Picker` (clippy's large-enum-variant).
     Load(Box<LoadedSession>),
+    /// A fresh chat copied from the command center's read-only view.
+    Fork(Box<Rollout>),
     /// Bare `--resume`: boot into the `/resume` session picker.
     Picker,
 }
@@ -363,7 +365,7 @@ fn open_elsewhere_refusal(path: &Path) -> String {
 /// error never flashes a TUI. One pass a line at a time
 /// ([`session::parse_rollout`]): an unreadable file, or one that isn't UTF-8,
 /// fails with the error reading it whole into a string gave.
-fn load_rollout(path: &Path) -> Result<Rollout, String> {
+pub(super) fn load_rollout(path: &Path) -> Result<Rollout, String> {
     let unreadable =
         |err: std::io::Error| format!("Failed to read session file {}: {err}", path.display());
     let file = std::fs::File::open(path).map_err(unreadable)?;

@@ -784,12 +784,7 @@ pub fn resume_preview_max_scroll(len: usize, height: u16) -> usize {
 
 /// The preview's line naming its session: the marker and the title, in the
 /// accent its row showed them in.
-fn preview_title_line(picker: &ResumePicker, preview: &ResumePreview, width: u16) -> Line<'static> {
-    let title = picker
-        .sessions
-        .iter()
-        .find(|session| session.path == preview.path)
-        .map_or("", crate::session::SessionSummary::name);
+pub(super) fn preview_title_line(title: &str, width: u16) -> Line<'static> {
     let room = usize::from(width).saturating_sub(cols(RESUME_INDENT) + cols(RESUME_MARKER));
     Line::from(vec![
         Span::raw(RESUME_INDENT),
@@ -849,12 +844,14 @@ fn preview_hint_lines(width: u16) -> Vec<Line<'static>> {
 /// of a cell the window opens inside pinned over its top — or what stands
 /// in for it while it is read, when the file could not be, or when it shows
 /// nothing; the rule placing the window, and the preview's hints.
-fn render_preview(
+pub(super) fn render_preview(
     area: Rect,
     buf: &mut Buffer,
-    picker: &ResumePicker,
     preview: &ResumePreview,
     page: Option<&SessionTranscript>,
+    title: &str,
+    session_line: Line<'static>,
+    hints: Vec<Line<'static>>,
 ) {
     let gaps = preview_gaps(area.height);
     let gap = |n: u16| Constraint::Length(u16::from(gaps >= n));
@@ -878,13 +875,7 @@ fn render_preview(
         Constraint::Length(1),
     ])
     .areas(area);
-    Paragraph::new(page_title_line(RESUME_TITLE, area.width)).render(title_area, buf);
-    // A refused restore says why in the line naming the session, as the
-    // list's search line would, until the next key.
-    let session_line = picker.notice.as_ref().map_or_else(
-        || preview_title_line(picker, preview, area.width),
-        |notice| notice_line(notice, area.width),
-    );
+    Paragraph::new(page_title_line(title, area.width)).render(title_area, buf);
     Paragraph::new(session_line).render(session_area, buf);
     let inset = u16::try_from(cols(RESUME_INDENT)).unwrap_or(0);
     let body_area = Rect {
@@ -913,7 +904,7 @@ fn render_preview(
         }
     };
     Paragraph::new(rule).render(rule_area, buf);
-    Paragraph::new(preview_hint_lines(area.width)).render(hint_area, buf);
+    Paragraph::new(hints).render(hint_area, buf);
 }
 
 /// How many sessions PageUp/PageDown move the picker on an `area` screen:
@@ -978,7 +969,25 @@ pub fn render_resume_picker(
     if let Some(picker) = app.resume_picker.as_ref()
         && let Some(preview) = picker.preview.as_ref()
     {
-        render_preview(area, buf, picker, preview, page);
+        let title = picker
+            .sessions
+            .iter()
+            .find(|s| s.path == preview.path)
+            .map_or("", crate::session::SessionSummary::name);
+        // A refused restore says why in the session line until the next key.
+        let session_line = picker.notice.as_ref().map_or_else(
+            || preview_title_line(title, area.width),
+            |notice| notice_line(notice, area.width),
+        );
+        render_preview(
+            area,
+            buf,
+            preview,
+            page,
+            RESUME_TITLE,
+            session_line,
+            preview_hint_lines(area.width),
+        );
         return;
     }
     let [

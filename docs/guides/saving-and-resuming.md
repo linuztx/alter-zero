@@ -137,7 +137,18 @@ conversation belongs to.
 
 ### A conversation open in another terminal
 
-A conversation is open in one Alter Zero at a time. If you resume one that is
+Only one terminal can write to a conversation at a time. Open it from
+**`/agents`** to follow saved messages and finished tool results without
+leaving your current chat. Partial replies and pending approvals stay in
+the original terminal. Scroll up to read; **End** follows new saves again.
+**←** or **Esc** returns to the same row, search and filter.
+
+Close the chat in the original terminal and press **r** to continue here,
+or **f** to work in a separate copy while the original keeps running.
+Neither restores files. If you see **Updates unavailable**, you're looking
+at the last readable snapshot; **r** retries the connection.
+
+If you use **`/resume`** or a command-line option to resume a chat that is
 still running in another terminal (`-c` picks the newest conversation, which
 is often that one), you see it read-only, with this notice where the composer
 was:

@@ -105,7 +105,7 @@ pub use self::agent::{
     agent_group_lines, agent_hint_line, agent_list_lines, agent_list_rows, agent_notice_lines,
     agent_view_status, live_agent_group_lines,
 };
-pub use self::agent_center_view::render_agent_center;
+pub use self::agent_center_view::{render_agent_center, render_center_preview};
 pub use self::animation::animation_frame_in;
 pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};

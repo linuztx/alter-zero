@@ -76,10 +76,11 @@ pub(crate) const RESUME_EXCERPT_LINES: usize = 6;
 pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 
 /// A worker's answer tagged with the open picker that requested it.
-pub(crate) enum SessionRead {
+pub(super) enum SessionRead {
     Excerpt(u64, PathBuf, ResumeExcerpt),
     Inventory(u64, Vec<SessionSummary>),
-    Opened(u64, Result<Box<super::startup::LoadedSession>, String>),
+    Opened(u64, Result<Option<super::chats::Focus>, String>),
+    Follow(Box<super::follow::Update>),
 }
 
 /// A worker's answer for the transcript preview: the picker it was asked
@@ -762,13 +763,12 @@ impl Session<'_> {
 
     /// Only the picker that asked may apply the answer. The `/resume`
     /// highlight may have moved on: start its next read if needed.
-    pub(crate) fn on_session_read(&mut self, read: SessionRead) {
+    pub(super) fn on_session_read(&mut self, read: SessionRead) {
         match read {
             SessionRead::Opened(round, result) if round == self.resume_round => {
-                if self.app.finish_center_open() {
-                    self.switch_chat = Some(super::chats::Focus::Saved(result));
-                }
+                self.on_chat_open(result);
             }
+            SessionRead::Follow(update) => self.on_follow_update(*update),
             SessionRead::Inventory(round, sessions)
                 if self.app.view == View::AgentCenter && round == self.resume_round =>
             {
@@ -1191,6 +1191,15 @@ impl Session<'_> {
             self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
             return Ok(());
         };
+        self.install_fork(rollout);
+        // The read-only conversation never began here, so nothing ends.
+        self.models.begin_conversation("resume");
+        self.repaint_conversation()
+    }
+
+    /// The notice installs the fork here; the center installs it into a
+    /// fresh session whose startup owns the hook and first repaint.
+    pub(super) fn install_fork(&mut self, rollout: Rollout) {
         let Rollout {
             meta,
             mut items,
@@ -1217,15 +1226,10 @@ impl Session<'_> {
                 commit,
             });
         }
-        // The read-only conversation never began here, so nothing ends; the
-        // fork begins as a resumed conversation does (docs/extensions/hooks.md).
-        self.models.begin_conversation("resume");
-        self.repaint_conversation()?;
         self.toast(FORKED_NOTICE, ToastKind::Info);
         if let Some(failure) = model.failure {
             self.toast(failure, ToastKind::Error);
         }
-        Ok(())
     }
 
     /// `/fork` (`docs/sessions/fork.md`): continue in a copy of the

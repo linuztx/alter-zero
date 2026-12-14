@@ -543,6 +543,9 @@ impl Session<'_> {
     /// Paint the live inventory and learn the page stride from the actual
     /// task window, not its headings (`docs/agents/agent-center.md`).
     pub(crate) fn draw_agent_center(&mut self) -> io::Result<()> {
+        if self.app.center_preview().is_some() {
+            return self.draw_follow();
+        }
         let mut page = 0;
         self.term.draw_overlay(|area, buf| {
             page = ui::render_agent_center(area, buf, &self.app);

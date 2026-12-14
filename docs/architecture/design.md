@@ -876,8 +876,8 @@ an installer.
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
   the lock before the file is read or created, and lets it go at `/clear`,
   at another resume, or once a quit's last record is written. A second
-  alter-zero that opens the conversation (`--continue`, `--resume {id}`, a
-  picker pick) shows it **read-only**: the transcript is repainted, and
+  alter-zero that opens the conversation (`--continue`, `--resume {id}`,
+  `/resume`) shows it **read-only**: the transcript is repainted, and
   nothing is written, restored, sent or started. The open-elsewhere notice
   takes the composer's seat (`🔒 This conversation is open in another app`,
   `r to retry`, `Close it there and press R to continue here.`) and owns
@@ -936,6 +936,10 @@ an installer.
   Requests for input and errors share the **Needs you** filter, not a row
   label. A chat waiting on a decision shows **Needs input** even if another
   task in it failed. A user interrupt is not a failure.
+  A chat held by another process stays in the center as a read-only
+  transcript. A cancellable worker follows saved records, not streaming
+  deltas or prompts. ← and Esc restore the same list. Only `r` retries
+  ownership; `f` copies the conversation without taking its lock.
   All share one checkout. The center never restores files. While another
   chat is busy, `/resume` and backtrack skip checkout restores and
   `/worktree` cannot move the process. Quitting ends all chats.

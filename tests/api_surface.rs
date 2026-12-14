@@ -574,6 +574,7 @@ use alter_zero::ui::{
     render_model_picker,
     render_permission,
     render_agent_center,
+    render_center_preview,
     render_resume_picker,
     render_settings,
     render_skills_menu,

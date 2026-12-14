@@ -784,6 +784,7 @@ impl<'t> Session<'t> {
             preview_rx,
             resume_preview: None,
             preview_read: None,
+            follower: None,
             resume_round: 0,
             paste_dir,
             device_tx,
@@ -1342,6 +1343,11 @@ impl<'t> Session<'t> {
                 if let Some(failure) = model.failure {
                     self.toast(failure, ToastKind::Error);
                 }
+                false
+            }
+            Some(StartupSession::Fork(rollout)) => {
+                self.install_fork(*rollout);
+                self.models.set_session_source("resume");
                 false
             }
             Some(StartupSession::Picker) => true,

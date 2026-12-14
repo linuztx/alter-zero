@@ -68,6 +68,11 @@ tempfile = "3"
 # 4K screenshot — is never materialised. Already compiled into every build via
 # `image`; declaring it costs nothing new.
 png = "0.18"
+# /agents follows one externally held rollout via native directory events
+# (including macOS FSEvents), never a polling timer. Keep the open file's
+# identity across appends; the recorder rewrites by atomic replacement.
+notify = "8.2"
+same-file = "1"
 # The /resume session files (docs/sessions/resume.md): each conversation is recorded as
 # a codex-style JSONL "rollout" file and parsed back on resume. serde/serde_json
 # serialize the `session` module's OWN record types (the on-disk format) — the

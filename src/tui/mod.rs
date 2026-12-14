@@ -31,6 +31,7 @@
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
 //! | [`chats`] | Switching live conversations without replacing their work (`docs/agents/agent-center.md`). |
+//! | [`follow`] | Watching one externally owned rollout in the center (`docs/agents/agent-center.md`). |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
 //! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
 //! | [`stream`] | Folding one streamed reply event into `App` + scrollback. |
@@ -99,6 +100,7 @@ pub(crate) mod discord;
 pub(crate) mod donate;
 pub(crate) mod event_loop;
 pub(crate) mod export;
+mod follow;
 pub(crate) mod git_diff_loader;
 pub(crate) mod git_info;
 pub(crate) mod headless;
@@ -286,6 +288,8 @@ pub(crate) struct Session<'t> {
     /// The read the previews' one worker is out on, if any: a wish made
     /// meanwhile starts at its answer ([`resume::PreviewRead`]).
     preview_read: Option<resume::PreviewRead>,
+    /// Only while `/agents` shows one conversation another process owns.
+    follower: Option<follow::Follower>,
     resume_round: u64,
     /// The `/login` workers' channel — a sign-in's device flow
     /// (`docs/providers/copilot.md`) or a local server's connection test

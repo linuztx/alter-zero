@@ -83,6 +83,9 @@ chat has both, the request takes priority. Stopped subagents are under
 
 [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
 through `/agents` never restores files. All chats share the current checkout.
+If another terminal owns a chat, you can follow its saved messages and tool
+results here. Answer questions in the original terminal. **←** or **Esc**
+returns to the same row in the command center.
 
 Press `/` to search or **Ctrl+G** to group by directory or status. Here **x**
 stops the selected running subagent; only the **↓** list lets you clear a

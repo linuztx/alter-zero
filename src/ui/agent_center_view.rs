@@ -363,6 +363,57 @@ fn shortcuts(area: Rect, buf: &mut Buffer, selected: usize) {
     Paragraph::new(lines).render(area, buf);
 }
 
+/// A read-only saved transcript over the center. Share the `/resume`
+/// pager's geometry and pinned headers, not its entry arrows or Enter.
+pub fn render_center_preview(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &App,
+    page: Option<&SessionTranscript>,
+) {
+    let Some(center) = &app.agent_center else {
+        return;
+    };
+    let Some(preview) = &center.preview else {
+        return;
+    };
+    let w = area.width;
+    let title = match preview.state {
+        ResumePreviewState::Loading => CENTER_READING,
+        _ if center.watching => CENTER_FOLLOWING,
+        _ => CENTER_SNAPSHOT,
+    };
+    let line = if center.opening {
+        model_placeholder_row(CENTER_OPENING, menu_dim_color(), w)
+    } else if let Some(notice) = &center.notice {
+        notice_line(notice, w)
+    } else {
+        let name = app
+            .center_session()
+            .map_or("", crate::session::SessionSummary::name);
+        resume_view::preview_title_line(&clean(name), w)
+    };
+    let back = hint(CENTER_BACK, "agents", 0);
+    let hints = if center.opening {
+        vec![hint_line(&[back], w)]
+    } else {
+        let actions = [
+            back,
+            hint("r", "retry", 1),
+            hint("f", "fork", 2),
+            hint("n", CENTER_NEW_CHAT, 3),
+        ];
+        let movement = [
+            hint("↑/↓", "scroll", 2),
+            hint("pgup/pgdn", "page", 4),
+            hint("home", "top", 3),
+            hint("end", if center.watching { "follow" } else { "bottom" }, 1),
+        ];
+        vec![hint_line(&actions, w), hint_line(&movement, w)]
+    };
+    resume_view::render_preview(area, buf, preview, page, title, line, hints);
+}
+
 /// Paint the alternate-screen command center. Return the visible task count
 /// (without headers) for the next Page Up / Page Down.
 pub fn render_agent_center(area: Rect, buf: &mut Buffer, app: &App) -> usize {

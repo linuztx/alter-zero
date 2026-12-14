@@ -63,6 +63,54 @@ fn saved_chat_read_offers_cancel_not_another_open() {
 }
 
 #[test]
+fn a_followed_chat_names_the_source_and_offers_back_instead_of_resume() {
+    let mut app = center();
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
+    app.follow_center_chat();
+    let page = SessionTranscriptJob::new(resume_preview_width(80), &PathDisplay::VERBATIM)
+        .render(&[msg(Role::Assistant, "Changes saved")]);
+    let draw = |app: &App, w, h| {
+        let mut buf = buffer(w, h);
+        render_center_preview(buf.area, &mut buf, app, Some(&page));
+        (0..h)
+            .map(|y| row(&buf, y, w))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(draw(&app, 80, 18).contains("Reading the conversation…"));
+    app.set_center_preview(true, true);
+    let text = draw(&app, 80, 18);
+    for expected in [
+        "Read-only · Following saved updates",
+        "› Restore sidebar",
+        "Changes saved",
+        "←/esc agents",
+        "r retry",
+        "f fork",
+        "n new chat",
+        "end follow",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+    assert!(!text.contains("resume") && !text.contains("←/→"));
+    assert!(draw(&app, 24, 9).contains("←/esc agents"));
+    press(&mut app, KeyCode::Char('r'));
+    assert!(draw(&app, 70, 15).contains("Opening chat…"));
+    app.follow_center_chat();
+    assert!(draw(&app, 70, 15).contains("Still open in another app"));
+    app.set_center_preview(true, false);
+    let snapshot = draw(&app, 80, 18);
+    assert!(snapshot.contains("Updates unavailable") && snapshot.contains("Changes saved"));
+    assert!(!snapshot.contains("Following saved updates"));
+    assert!(!snapshot.contains("end follow"), "{snapshot}");
+    assert!(snapshot.contains("end bottom"));
+    for (w, h) in [(0, 0), (1, 1), (8, 5), (40, 7)] {
+        draw(&app, w, h);
+    }
+}
+
+#[test]
 fn wide_list_has_live_counts_groups_details_and_the_selected_chat() {
     let mut app = center();
     let text = paint(&app, 128, 24);

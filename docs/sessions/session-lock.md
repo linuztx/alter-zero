@@ -14,8 +14,9 @@ directory, and a conversation running in another terminal is the one with the
 freshest file.
 
 Now the process that owns a conversation holds a lock on it. A second process
-that opens it shows the conversation **read-only**, with this notice where the
-composer was:
+can show it **read-only**. `/agents` keeps the list underneath a live
+transcript (`docs/agents/agent-center.md`). A regular resume shows this
+notice where the composer was:
 
 ```
 ────────────────────────────────────────────────────────────────────────────────
@@ -45,7 +46,9 @@ this process holds the conversation until the `SessionLock` is dropped;
 `Err(OpenElsewhere)`, another process holds it; `Ok(None)`, no lock can be
 taken here (a directory that cannot hold the lock file, a filesystem without
 locks), and the conversation goes on unguarded, as before the lock existed. A
-missing lock never shuts a conversation out.
+missing lock doesn't block an ordinary open. The exception is **r** from a
+live `/agents` follower: the chat was known to be held, so a handoff must
+actually acquire a lock. If that fails, the transcript stays read-only.
 
 Why this shape — the alternatives, and what each would have cost:
 
@@ -114,7 +117,8 @@ and the `/resume` picker holds it while it moves a file:
 | `/archive` | `SessionRecorder::archive` renames the file into the `archived/` folder under the lock the recorder already holds (`tui::resume::archive_held_session` — taking it again would be refused, as a second take from one process is), then lets the lock go and writes the file no more; `start_new` follows, as at a `/clear` (`docs/sessions/archive.md`) |
 | A `/worktree` switch | The session's end lets the conversation go, as a quit does. A conversation the switch resumes is locked as it is read, before the switch (`startup::take_session`, the read a `--resume` launch makes), and the lock rides `LoadedSession` into the next session; a carried or new conversation is locked by its first record (`docs/sessions/worktree.md`) |
 | A `/resume` of another conversation | The new lock is taken before the old one is dropped: `adopt` swaps them |
-| A pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
+| A saved `/agents` row | Try the lock before reading. On contention, follow the saved transcript without touching either recorder. Return with ← or Esc; `r` tries again and `f` explicitly starts a separate copy. No automatic handoff or checkout restore |
+| A `/resume` pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
 | Ctrl+A in the `/resume` picker, or Enter on an archived session | `tui::resume::move_session` takes the lock at the file's path, renames the file into the `archived/` folder or back to its dated one, and lets the lock go: a conversation held elsewhere is refused and stays where it is (`docs/sessions/resume.md`) |
 | Quitting | `shutdown` writes the last records, then `let_go` lets the conversation go, before the `SessionEnd` hooks (a 2 s budget), the MCP teardown and the herdr release, so an R pressed elsewhere meanwhile takes it. The file is not written again (the recorder treats it as shown), and the exit hint still names it |
 | A crash, a `kill -9`, a closed terminal | The process ends and the OS releases the lock |
@@ -138,7 +142,7 @@ conversation its parent is running.
 
 ## The read-only view
 
-When the lock is taken elsewhere, the TUI opens the conversation anyway, to show
+When the lock is taken elsewhere, a regular resume opens the conversation to show
 it. The file is read the same way any resume reads it, the transcript is
 painted the same way, and then:
 
@@ -255,9 +259,9 @@ refused without one.
   `local_lock` keeps them on one machine.
 - **No holder named.** The lock file is empty (Windows would refuse a second
   process even a read of it), so the notice can only say "another app".
-- **No retry while the picker is up.** Codex retries from its command center
-  too; here Esc opens the picker, and picking the same conversation there is
-  the retry.
+- **Two return paths.** In the command center `r` retries directly and
+  ← or Esc returns to the list. On the inline notice Esc opens `/resume`;
+  picking the same conversation there retries.
 - **Type-ahead goes to the notice.** Keys typed before the notice is painted
   (a prompt typed straight after `alter-zero -c`) reach the notice, not a
   composer. Letters are swallowed, and an `f`, `r`, `n` or `q` among them
