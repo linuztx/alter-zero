@@ -73,6 +73,7 @@ mod mcp_view;
 mod menu;
 mod message;
 mod meter;
+mod mirror_view;
 mod model_view;
 mod offline;
 mod open_elsewhere_view;
@@ -158,6 +159,7 @@ pub use self::menu::{
     menu_window, shortcuts_lines, shortcuts_rows, skill_menu_lines, skill_menu_rows,
 };
 pub use self::message::{compaction_lines, message_lines};
+pub use self::mirror_view::{MirrorView, mirror_lines, mirror_max_scroll, render_mirror};
 pub use self::model_view::render_model_picker;
 pub use self::offline::{offline_lines, offline_rows};
 pub use self::open_elsewhere_view::{

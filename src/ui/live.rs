@@ -340,20 +340,6 @@ pub(super) fn live_call_lines(
 /// Shared by [`preview_lines`] (drawn) and [`preview_rows`] (sized) so the two
 /// agree by construction (the strip's `debug_assert`).
 pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    // The `(Ns)` a running command shows is the command's **own** runtime —
-    // the boundary's per-command clock (`App::command_elapsed`, started at
-    // the call's `ToolStart` / the `!` shell's launch), never the turn's
-    // `elapsed` the status line counts: a `bash` call that started a minute
-    // into a turn used to open on `+N lines (60s)`, the status indicator's
-    // number copied under a cell that had just begun
-    // (docs/tools/tool-streaming.md). Never masked — `background_hint_elapsed` is
-    // the Ctrl+B hint's *gate*, blanked under a picker that keeps this strip
-    // on screen. Zero until the first injection (the boundary injects before
-    // every draw; a unit test may not).
-    let elapsed = app.command_elapsed().unwrap_or(Duration::ZERO);
-    // The shared animation phase every running bullet in this strip blinks
-    // against (`docs/rendering/tool-pulse.md`) — distinct from `elapsed`, which is a
-    // measurement and is displayed.
     let pulse = app.pulse();
     let mut lines = Vec::new();
     // The round's live agent group leads the strip — its blue tree cell over
@@ -389,6 +375,34 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             append_ctrl_b_hint(app, front, lines.last_mut(), width);
         }
     }
+    append_calls(app, width, grouped, true, &mut lines);
+    lines
+}
+
+/// A mirror has neither collapsed history groups nor local Ctrl+B actions.
+/// It still uses the same queue order, draft adoption and command clocks.
+pub(super) fn append_calls(
+    app: &App,
+    width: u16,
+    grouped: usize,
+    local: bool,
+    lines: &mut Vec<Line<'static>>,
+) {
+    // The `(Ns)` a running command shows is the command's **own** runtime —
+    // the boundary's per-command clock (`App::command_elapsed`, started at
+    // the call's `ToolStart` / the `!` shell's launch), never the turn's
+    // `elapsed` the status line counts: a `bash` call that started a minute
+    // into a turn used to open on `+N lines (60s)`, the status indicator's
+    // number copied under a cell that had just begun
+    // (docs/tools/tool-streaming.md). Never masked — `background_hint_elapsed` is
+    // the Ctrl+B hint's *gate*, blanked under a picker that keeps this strip
+    // on screen. Zero until the first injection (the boundary injects before
+    // every draw; a unit test may not).
+    let elapsed = app.command_elapsed().unwrap_or(Duration::ZERO);
+    // The shared animation phase every running bullet in this strip blinks
+    // against (`docs/rendering/tool-pulse.md`) — distinct from `elapsed`, which is a
+    // measurement and is displayed.
+    let pulse = app.pulse();
     // Each queued previewed call owns the next adopted draft, in queue order
     // (docs/tools/write-streaming.md) — the group's own included: a scratchpad
     // write it counts took its draft along.
@@ -405,6 +419,17 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         let draft = crate::app::previewed_display(&tool.name)
             .then(|| drafts.next())
             .flatten();
+        if !local && tool.shell && !tool.output.is_empty() {
+            let clock = format!("({})", format_elapsed(elapsed.as_secs()));
+            lines.extend(tool::running_output(
+                Vec::new(),
+                tool,
+                app.live_tail(),
+                clock,
+                width,
+            ));
+            continue;
+        }
         lines.extend(live_call_lines(
             tool,
             draft,
@@ -414,9 +439,10 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             width,
             app.path_display(),
         ));
-        append_ctrl_b_hint(app, tool, lines.last_mut(), width);
+        if local {
+            append_ctrl_b_hint(app, tool, lines.last_mut(), width);
+        }
     }
-    lines
 }
 
 /// Show Ctrl+B on an existing live row or not at all. A draw can reach the
@@ -508,17 +534,25 @@ pub(super) fn strip_lines(
         let line = if let Some(run) = app.viewed_agent() {
             // `Compacting…` while its run waits for its summary at its
             // ceiling (docs/context/background-compaction.md *Subagents*).
-            Some(styled_status_line(
+            Some(status::turn_status_line(
                 &agent_view_status(run),
                 run.live_verb(),
                 app.spinner(),
                 width,
+                !app.controlled_elsewhere(),
             ))
         } else {
             // While some task is in progress the spinner wears its
             // activeForm instead of the turn's verb (docs/tools/task-tools.md).
-            app.status()
-                .map(|status| styled_status_line(status, app.live_verb(), app.spinner(), width))
+            app.status().map(|status| {
+                status::turn_status_line(
+                    status,
+                    app.live_verb(),
+                    app.spinner(),
+                    width,
+                    !app.controlled_elsewhere(),
+                )
+            })
         };
         lines.push(line.unwrap_or_default());
         // The rows hanging off the status line, in `hang_rows`' sum: the
@@ -1106,32 +1140,36 @@ pub fn render_live_with_preview(
     // While a Ctrl+R search previews a match, the query's occurrences in it
     // light up reversed+bold (codex's textarea highlight); otherwise the rows
     // render as single plain spans.
-    let highlights = app.search_highlight_ranges();
-    let lines: Vec<Line> = bx
-        .rows
-        .iter()
-        .zip(&bx.row_ranges)
-        .enumerate()
-        .skip(bx.scroll)
-        .take(bx.text.height as usize)
-        .map(|(i, (line, range))| {
-            // The prompt prefixes the real first line; wrapped/continuation lines
-            // get a matching-width indent so the text stays aligned under it. In
-            // shell mode the absorbed `!` renders back as a red prompt (`! pwd`
-            // instead of `❯ pwd` — docs/input/shell-command.md).
-            let (prefix, style) = if i != 0 {
-                (INDENT, Style::default())
-            } else if app.shell_mode {
-                (SHELL_BULLET, Style::new().fg(shell_mode_color()))
-            } else {
-                (PROMPT, Style::new().fg(prompt_color()))
-            };
-            let mut spans = vec![Span::styled(prefix, style)];
-            spans.extend(highlight_row_spans(line, range, &highlights));
-            Line::from(spans)
-        })
-        .collect();
-    Paragraph::new(lines).render(bx.text, buf);
+    if app.controlled_elsewhere() {
+        Paragraph::new(mirror_view::host_indicator(bx.text.width)).render(bx.text, buf);
+    } else {
+        let highlights = app.search_highlight_ranges();
+        let lines: Vec<Line> = bx
+            .rows
+            .iter()
+            .zip(&bx.row_ranges)
+            .enumerate()
+            .skip(bx.scroll)
+            .take(bx.text.height as usize)
+            .map(|(i, (line, range))| {
+                // The prompt prefixes the real first line; wrapped/continuation lines
+                // get a matching-width indent so the text stays aligned under it. In
+                // shell mode the absorbed `!` renders back as a red prompt (`! pwd`
+                // instead of `❯ pwd` — docs/input/shell-command.md).
+                let (prefix, style) = if i != 0 {
+                    (INDENT, Style::default())
+                } else if app.shell_mode {
+                    (SHELL_BULLET, Style::new().fg(shell_mode_color()))
+                } else {
+                    (PROMPT, Style::new().fg(prompt_color()))
+                };
+                let mut spans = vec![Span::styled(prefix, style)];
+                spans.extend(highlight_row_spans(line, range, &highlights));
+                Line::from(spans)
+            })
+            .collect();
+        Paragraph::new(lines).render(bx.text, buf);
+    }
 
     // The palette, the shortcuts overview, the file picker, or the skill
     // picker, pinned in the band below the box (at most one is open —

@@ -871,6 +871,9 @@ fn input_scroll(total: usize, cursor_row: usize, height: usize) -> usize {
 /// and the notes field.
 #[must_use]
 pub fn cursor_visible(app: &App) -> bool {
+    if app.controlled_elsewhere() {
+        return false;
+    }
     if let Some(ask) = app.ask() {
         return ask.editing();
     }

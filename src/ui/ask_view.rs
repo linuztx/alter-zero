@@ -341,6 +341,16 @@ fn ask_build(app: &App, width: u16, height: u16) -> AskBuild {
     let Some(prompt) = app.ask() else {
         return AskBuild::default();
     };
+    ask_layout(Some(app), prompt, width, height)
+}
+
+/// Use the same page and fit ladder, but give the renderer no editor to
+/// read. Neither a draft nor a past free-text answer belongs to a viewer.
+pub(super) fn mirror_ask_lines(prompt: &AskPrompt, width: u16, height: u16) -> Vec<Line<'static>> {
+    ask_layout(None, prompt, width, height).lines
+}
+
+fn ask_layout(host: Option<&App>, prompt: &AskPrompt, width: u16, height: u16) -> AskBuild {
     let fits: &[Fit] = if prompt.on_submit_tab() {
         &[Fit::WHOLE]
     } else if prompt
@@ -353,7 +363,7 @@ fn ask_build(app: &App, width: u16, height: u16) -> AskBuild {
     };
     let mut build = AskBuild::default();
     for fit in fits {
-        build = ask_page(app, prompt, width, *fit);
+        build = ask_page(host, prompt, width, *fit);
         if build.lines.len() <= usize::from(height) {
             break;
         }
@@ -364,7 +374,8 @@ fn ask_build(app: &App, width: u16, height: u16) -> AskBuild {
 /// One page of the modal at `width`, keeping what `fit` keeps: rule → chip
 /// strip → the current page → hints → rule, with no blank row hugging
 /// either rule (`docs/architecture/view-flow.md` *The frame hugs its content*).
-fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
+fn ask_page(host: Option<&App>, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
+    let input = host.map(|app| &app.input);
     let mut lines = vec![rule(width)];
     if fit.chips {
         lines.push(chip_strip(prompt, width));
@@ -373,14 +384,14 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
     let mut cursor = None;
     let mut marker = None;
     if prompt.on_submit_tab() {
-        build_review_page(prompt, width, &mut lines, &mut marker);
+        build_review_page(prompt, host.is_some(), width, &mut lines, &mut marker);
         lines.push(Line::default());
     } else if let Some(question) = prompt.current_question() {
         lines.extend(text_rows(&question.question, Color::Reset, width));
         if question.has_previews() {
             lines.push(Line::default());
             build_preview_page(
-                app,
+                input,
                 prompt,
                 question,
                 width,
@@ -394,7 +405,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
             // The list brings its own gaps: blank rows, or the overflow
             // slots standing in for them.
             build_list_page(
-                app,
+                input,
                 prompt,
                 question,
                 width,
@@ -407,7 +418,13 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
     } else {
         lines.push(Line::default());
     }
-    lines.push(hint_row(&hints(prompt)));
+    if let Some(host) = host {
+        lines.push(if host.controlled_elsewhere() {
+            mirror_view::host_indicator(width)
+        } else {
+            hint_row(&hints(prompt))
+        });
+    }
     lines.push(closing_rule(width, prompt.remaining));
     AskBuild {
         lines,
@@ -481,7 +498,7 @@ fn overflow_slot(arrow: &str, hidden: usize, direction: &str) -> Line<'static> {
 /// selection between the overflow slots standing in for those gaps.
 #[allow(clippy::too_many_arguments)] // one page, the builder's whole state
 fn build_list_page(
-    app: &App,
+    input: Option<&TextArea>,
     prompt: &AskPrompt,
     question: &AskQuestion,
     width: u16,
@@ -490,7 +507,7 @@ fn build_list_page(
     cursor: &mut Option<(usize, usize)>,
     marker: &mut Option<usize>,
 ) {
-    let blocks = list_row_blocks(app, prompt, question, width, fit.descriptions);
+    let blocks = list_row_blocks(input, prompt, question, width, fit.descriptions);
     let selected = prompt.row.min(blocks.len().saturating_sub(1));
     let (above, range, below) = match fit.window {
         Some(max) => list_window(blocks.len(), selected, usize::from(max)),
@@ -512,7 +529,7 @@ fn build_list_page(
 /// Every row of a plain question page, one [`RowBlock`] each, the options'
 /// descriptions laid out by `descriptions`.
 fn list_row_blocks(
-    app: &App,
+    input: Option<&TextArea>,
     prompt: &AskPrompt,
     question: &AskQuestion,
     width: u16,
@@ -569,7 +586,7 @@ fn list_row_blocks(
             }
             AskRow::Other => {
                 block.lines = other_rows(
-                    app,
+                    input,
                     prompt,
                     question,
                     state,
@@ -624,7 +641,7 @@ fn flat(text: &str) -> String {
 /// with its pick mark, or the `Type something.` label.
 #[allow(clippy::too_many_arguments)] // one row, many facts about it
 fn other_rows(
-    app: &App,
+    input: Option<&TextArea>,
     prompt: &AskPrompt,
     question: &AskQuestion,
     state: &crate::app::AskAnswerState,
@@ -639,13 +656,14 @@ fn other_rows(
     } else {
         Style::default()
     };
-    if prompt.input_mode == AskInput::Other {
+    if prompt.input_mode == AskInput::Other
+        && let Some(input) = input
+    {
         let field = super::layout::text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
-        let (crow, ccol) = app.input.cursor_row_col(field);
+        let (crow, ccol) = input.cursor_row_col(field);
         *cursor = Some((at_line + crow, content_col() + ccol));
         let continuation = " ".repeat(content_col());
-        return app
-            .input
+        return input
             .display_rows(field)
             .into_iter()
             .enumerate()
@@ -669,7 +687,11 @@ fn other_rows(
         };
         spans.push(Span::styled(mark.to_string(), mark_style));
     }
-    let text = flat(&state.other);
+    let text = if input.is_some() {
+        flat(&state.other)
+    } else {
+        String::new()
+    };
     if text.is_empty() {
         spans.push(Span::styled(ASK_OTHER_LABEL.to_string(), style));
     } else {
@@ -691,7 +713,7 @@ fn other_rows(
 /// `fit` keeps it), and the `Chat about this` row below.
 #[allow(clippy::too_many_arguments)] // one page, the builder's whole state
 fn build_preview_page(
-    app: &App,
+    input: Option<&TextArea>,
     prompt: &AskPrompt,
     question: &AskQuestion,
     width: u16,
@@ -717,7 +739,10 @@ fn build_preview_page(
             content_col()
                 + match *row {
                     AskRow::Option(i) => cols(&question.options[i].label),
-                    AskRow::Other => cols(ASK_OTHER_LABEL).max(cols(state.other.trim())),
+                    AskRow::Other if input.is_some() => {
+                        cols(ASK_OTHER_LABEL).max(cols(state.other.trim()))
+                    }
+                    AskRow::Other => cols(ASK_OTHER_LABEL),
                     AskRow::Confirm => cols(ASK_CONFIRM_LABEL),
                     AskRow::Chat => 0,
                 }
@@ -781,7 +806,7 @@ fn build_preview_page(
                 let at_row = left.len();
                 let mut sub = None;
                 for line in other_rows(
-                    app, prompt, question, state, selected, entry_room, at_row, &mut sub,
+                    input, prompt, question, state, selected, entry_room, at_row, &mut sub,
                 ) {
                     left.push(line.spans);
                 }
@@ -843,9 +868,11 @@ fn build_preview_page(
     // rows, continuations aligned under the text — or the dim hint, which a
     // short page leaves to the key hint that offers `n` too.
     let notes_typed = prompt.input_mode == AskInput::Notes || !state.notes.trim().is_empty();
-    if notes_typed || fit.notes_hint {
+    if let Some(input) = input
+        && (notes_typed || fit.notes_hint)
+    {
         lines.push(Line::default());
-        notes_rows(app, prompt, state, width, panel_x, lines, cursor);
+        notes_rows(input, prompt, state, width, panel_x, lines, cursor);
     }
     // The Chat row, full-width below.
     lines.push(Line::default());
@@ -871,7 +898,7 @@ fn build_preview_page(
 /// live entry field (the caret seated in it), the typed notes, or the dim
 /// hint.
 fn notes_rows(
-    app: &App,
+    input: &TextArea,
     prompt: &AskPrompt,
     state: &AskAnswerState,
     width: u16,
@@ -891,10 +918,10 @@ fn notes_rows(
     };
     if prompt.input_mode == AskInput::Notes {
         let field = super::layout::text_field_width(u16::try_from(notes_room).unwrap_or(u16::MAX));
-        let (crow, ccol) = app.input.cursor_row_col(field);
+        let (crow, ccol) = input.cursor_row_col(field);
         *cursor = Some((lines.len() + crow, panel_x + cols(ASK_NOTES_LABEL) + ccol));
         let continuation = " ".repeat(panel_x + cols(ASK_NOTES_LABEL));
-        for (i, text) in app.input.display_rows(field).into_iter().enumerate() {
+        for (i, text) in input.display_rows(field).into_iter().enumerate() {
             let mut spans = if i == 0 {
                 vec![Span::raw(notes_pad.clone()), label()]
             } else {
@@ -981,6 +1008,7 @@ fn panel_lines(preview: &str, width: usize, max_rows: usize) -> Vec<Vec<Span<'st
 /// `Cancel` options.
 fn build_review_page(
     prompt: &AskPrompt,
+    local: bool,
     width: u16,
     lines: &mut Vec<Line<'static>>,
     marker: &mut Option<usize>,
@@ -1032,7 +1060,11 @@ fn build_review_page(
             .filter_map(|&i| question.options.get(i).map(|o| o.label.clone()))
             .collect();
         if state.other_chosen {
-            labels.push(flat(&state.other));
+            labels.push(if local {
+                flat(&state.other)
+            } else {
+                MIRROR_PRIVATE.into()
+            });
         }
         let answer = labels.join(", ");
         // A huge answer (an expanded paste) previews capped — the page must

@@ -858,7 +858,7 @@ pub(super) fn running_command_lines(
     width: u16,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
-    let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
+    let lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
     // The wait the call runs under — a session call's own, not `bash`'s
     // (`docs/tools/bash-tools.md`). A companion's display name lowercases to its
     // wire name; the legacy tool's has an underscore to put back.
@@ -877,6 +877,18 @@ pub(super) fn running_command_lines(
         other => crate::llm::tools::session_wait_ms(&other.to_ascii_lowercase(), arguments),
     };
     let clock = command_clock_clause(elapsed, wait_ms);
+    running_output(lines, tool, live, clock, width)
+}
+
+/// A shell's command is already saved above the live tail. Only borrow
+/// the command output window and clock, not a second header or a wait limit.
+pub(super) fn running_output(
+    mut lines: Vec<Line<'static>>,
+    tool: &ToolCall,
+    live: &LiveTail,
+    clock: String,
+    width: u16,
+) -> Vec<Line<'static>> {
     let peek_width = (width as usize)
         .saturating_sub(cols(TOOL_RESULT_PREFIX))
         .max(1);

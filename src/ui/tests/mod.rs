@@ -46,6 +46,7 @@ mod mcp_view;
 mod menu;
 mod message;
 mod meter;
+mod mirror_view;
 mod model_view;
 mod offline;
 mod open_elsewhere_view;

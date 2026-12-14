@@ -20,7 +20,7 @@ fn option(label: &str, desc: &str) -> AskOption {
     }
 }
 
-fn coffee_question() -> AskQuestion {
+pub(super) fn coffee_question() -> AskQuestion {
     AskQuestion {
         question: "What's your favorite way to drink coffee?".to_string(),
         header: "Coffee style".to_string(),
@@ -45,7 +45,7 @@ fn topics_question() -> AskQuestion {
     }
 }
 
-fn preview_question() -> AskQuestion {
+pub(super) fn preview_question() -> AskQuestion {
     AskQuestion {
         question: "Which code style do you prefer?".to_string(),
         header: "Code style".to_string(),

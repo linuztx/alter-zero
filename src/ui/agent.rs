@@ -181,10 +181,10 @@ fn agent_done_clause(tool_uses: usize, tokens: u64, secs: u64) -> String {
 /// its white `Bash(…)` header wrapped over several rows above a `Running…`
 /// line — which read as the
 /// main turn's own running cell and grew the strip under a live counter.
-fn single_live_agent_lines(
+pub(super) fn single_live_agent_lines(
     app: &App,
     run: &crate::agents::AgentRun,
-    background: bool,
+    offer_background: bool,
     width: u16,
 ) -> Vec<Line<'static>> {
     // The same blinking grey bullet a running tool cell has — this *is* the
@@ -200,7 +200,7 @@ fn single_live_agent_lines(
         agent_status_color(run.status),
         width,
     ));
-    if !background
+    if offer_background
         && app
             .background_hint_elapsed()
             .is_some_and(|elapsed| elapsed >= TOOL_BACKGROUND_HINT_DELAY)
@@ -320,7 +320,7 @@ pub fn live_agent_group_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // A lone agent keeps the tool-cell look — `● Agent({description})` over
     // its live state — instead of a one-row tree (docs/agents/agent-tool.md).
     if let [run] = runs.as_slice() {
-        return single_live_agent_lines(app, run, live.background, width);
+        return single_live_agent_lines(app, run, !live.background, width);
     }
     let mut lines = vec![agent_group_header(
         tool_running_color(),

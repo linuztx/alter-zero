@@ -159,6 +159,7 @@ widened for the split.
 | `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/slash-commands/diff.md`). |
 | `agent_center_view.rs` | The `/agents` alternate-screen list, counted filters, grouped rows, details and key hints (`docs/agents/agent-center.md`). |
 | `tests/agent_center_view.rs` | The center's rendering at wide, narrow and short sizes. |
+| `mirror_view.rs`, `tests/mirror_view.rs` | The `/agents` viewer, combined transcript window, live projection, private inputs and host indicator (`docs/agents/agent-center.md`). |
 | `resume_view.rs`, `model_view.rs`, `login_view.rs`, `background_view.rs` | The pickers and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |
 | `ask_view.rs` | The `AskUserQuestion` modal: the chip strip, option pages, preview panel, review page (`docs/tools/ask.md`). |

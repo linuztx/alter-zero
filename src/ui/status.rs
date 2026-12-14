@@ -424,6 +424,17 @@ pub fn styled_status_line(
     spinner: Spinner,
     width: u16,
 ) -> Line<'static> {
+    turn_status_line(status, verb, spinner, width, true)
+}
+
+/// A terminal observing another controller cannot interrupt with Esc.
+pub(super) fn turn_status_line(
+    status: &TurnStatus,
+    verb: Option<&str>,
+    spinner: Spinner,
+    width: u16,
+    can_interrupt: bool,
+) -> Line<'static> {
     let dim = Style::new().fg(status_detail_color());
     let mut spans = spinner_spans(spinner, status.elapsed);
     // While no connection can be made the line says so in the verb slot —
@@ -486,7 +497,11 @@ pub fn styled_status_line(
             Style::new().fg(status_thinking_color()),
         ));
     }
-    spans.push(Span::styled(format!(" · {STATUS_INTERRUPT_HINT})"), dim));
+    spans.push(if can_interrupt {
+        Span::styled(format!("{FOOTER_SEPARATOR}{STATUS_INTERRUPT_HINT})"), dim)
+    } else {
+        Span::styled(")", dim)
+    });
     clamp_spans(spans, width as usize)
 }
 

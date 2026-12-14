@@ -28,7 +28,7 @@ fn label(filter: Filter) -> &'static str {
     }
 }
 
-fn clean(text: &str) -> String {
+pub(super) fn clean(text: &str) -> String {
     preview(text).replace(char::is_control, " ")
 }
 
@@ -58,18 +58,37 @@ fn filters(center: &AgentCenter, tasks: &Tasks<'_>, width: u16) -> Line<'static>
     Line::from(spans)
 }
 
-fn search_line(field: &TextArea, width: u16) -> Line<'static> {
+/// A one-row field with a painted caret, also the attached controller's
+/// composer. Keep the insertion point in view, even in a multi-line paste.
+pub(super) fn field_line(
+    field: &TextArea,
+    prompt: &str,
+    color: Color,
+    width: u16,
+) -> Line<'static> {
     let (before, after) = field.text().split_at(field.cursor());
-    let prefix = format!("{RESUME_INDENT}{RESUME_SEARCH_PROMPT}");
+    let prefix = format!("{RESUME_INDENT}{prompt}");
     let room = usize::from(width).saturating_sub(cols(&prefix) + cols(CENTER_CARET));
-    let before = ellipsize_start(before, room);
-    let after = ellipsize(after, room.saturating_sub(cols(&before)));
+    let before = ellipsize_start(&before.replace(char::is_control, " "), room);
+    let after = ellipsize(
+        &after.replace(char::is_control, " "),
+        room.saturating_sub(cols(&before)),
+    );
     Line::from(vec![
-        Span::styled(prefix, Style::new().fg(menu_dim_color())),
+        Span::styled(prefix, Style::new().fg(color)),
         Span::raw(before),
         Span::styled(CENTER_CARET, Style::new().fg(menu_selected_color())),
         Span::raw(after),
     ])
+}
+
+/// Reachable writers open by path like saved sessions, but look and act
+/// like live chats. An inactive row immediately regains its age and archive.
+fn display_source<'a>(task: &Task<'a>) -> Source<'a> {
+    match task.source {
+        Source::Saved(s) if task.status != TaskStatus::Inactive => Source::Live(s),
+        source => source,
+    }
 }
 
 fn name(app: &App, task: &Task<'_>) -> String {
@@ -89,7 +108,20 @@ fn name(app: &App, task: &Task<'_>) -> String {
 /// The list and details use the same words. A stopped agent keeps its
 /// specific label and a quiet ring, not a success or failure signal.
 fn status(task: &Task<'_>) -> (&'static str, &'static str, Color) {
-    match task.status {
+    if let (TaskStatus::Ready, Source::Agent(a)) = (task.status, task.source) {
+        let color = if a.status.ok() {
+            tool_ok_color()
+        } else {
+            menu_dim_color()
+        };
+        return (a.status.label(), CENTER_IDLE_MARK, color);
+    }
+    chat_status(task.status)
+}
+
+/// External chat headers carry the identical status as their live task row.
+pub(super) fn chat_status(status: TaskStatus) -> (&'static str, &'static str, Color) {
+    match status {
         TaskStatus::NeedsInput => (CENTER_NEEDS_INPUT, CENTER_ACTIVE_MARK, status_retry_color()),
         TaskStatus::Error => (CENTER_ERROR, CENTER_ERROR_MARK, error_color()),
         TaskStatus::Working => (
@@ -97,18 +129,7 @@ fn status(task: &Task<'_>) -> (&'static str, &'static str, Color) {
             CENTER_ACTIVE_MARK,
             menu_selected_color(),
         ),
-        TaskStatus::Ready => match task.source {
-            Source::Agent(a) => (
-                a.status.label(),
-                CENTER_IDLE_MARK,
-                if a.status.ok() {
-                    tool_ok_color()
-                } else {
-                    menu_dim_color()
-                },
-            ),
-            _ => (label(Filter::Ready), CENTER_IDLE_MARK, tool_ok_color()),
-        },
+        TaskStatus::Ready => (label(Filter::Ready), CENTER_IDLE_MARK, tool_ok_color()),
         TaskStatus::Inactive => (label(Filter::Inactive), CENTER_IDLE_MARK, menu_dim_color()),
     }
 }
@@ -161,7 +182,7 @@ fn columns(app: &App, task: Option<&Task<'_>>, selected: bool, width: u16) -> Li
         ));
     }
     if show_age {
-        let age = match task.map(|t| t.source) {
+        let age = match task.map(display_source) {
             None => "Updated".into(),
             Some(Source::Saved(s)) => relative_age(s.updated_secs),
             Some(Source::Main) if app.viewed_agent().is_none() => "Current".into(),
@@ -183,7 +204,8 @@ fn columns(app: &App, task: Option<&Task<'_>>, selected: bool, width: u16) -> Li
 fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'static>> {
     let dim = Style::new().fg(menu_dim_color());
     let mut lines = Vec::new();
-    let (kind, branch, id, prompt) = match task.source {
+    let source = display_source(task);
+    let (kind, branch, id, prompt) = match source {
         Source::Main => (
             "Main",
             app.git_branch(),
@@ -197,7 +219,7 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
             a.prompt.as_str(),
         ),
         Source::Live(s) | Source::Saved(s) => (
-            if matches!(task.source, Source::Live(_)) {
+            if matches!(source, Source::Live(_)) {
                 CENTER_LIVE_CHAT
             } else {
                 "Saved chat"
@@ -208,7 +230,7 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
         ),
     };
     let mut facts = format!("{}{FOOTER_SEPARATOR}{}", clean(kind), status(task).0);
-    match task.source {
+    match source {
         Source::Main => {
             if let Some(s) = &app.session {
                 facts.push_str(&format!("{FOOTER_SEPARATOR}{}", clean(&s.model)));
@@ -283,11 +305,16 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
     lines
 }
 
-fn hint(key: &'static str, label: &'static str, rank: u8) -> Hint {
+pub(super) fn hint(key: &'static str, label: &'static str, rank: u8) -> Hint {
     Hint { key, label, rank }
 }
 
-fn footer(center: &AgentCenter, selected: Option<&Task<'_>>, width: u16) -> Line<'static> {
+fn footer(
+    center: &AgentCenter,
+    selected: Option<&Task<'_>>,
+    observing: bool,
+    width: u16,
+) -> Line<'static> {
     if center.opening {
         return hint_line(&[hint("esc", "cancel", 0)], width);
     }
@@ -298,8 +325,10 @@ fn footer(center: &AgentCenter, selected: Option<&Task<'_>>, width: u16) -> Line
     if center.search.is_none() {
         keys.push(hint("/", "search", 2));
         keys.push(hint("n", CENTER_NEW_CHAT, 3));
-        match selected.map(|t| t.source) {
-            Some(Source::Agent(a)) if !a.status.is_final() => keys.push(hint("x", "stop", 5)),
+        match selected.map(display_source) {
+            Some(Source::Agent(a)) if !observing && !a.status.is_final() => {
+                keys.push(hint("x", "stop", 5))
+            }
             Some(Source::Saved(_)) => keys.push(hint("a", "archive", 5)),
             _ => {}
         }
@@ -307,7 +336,7 @@ fn footer(center: &AgentCenter, selected: Option<&Task<'_>>, width: u16) -> Line
         keys.push(hint("?", "help", 1));
     }
     if let Some(task) = selected {
-        let action = if matches!(task.source, Source::Saved(_)) {
+        let action = if matches!(display_source(task), Source::Saved(_)) {
             "resume"
         } else {
             "open"
@@ -388,10 +417,7 @@ pub fn render_center_preview(
     } else if let Some(notice) = &center.notice {
         notice_line(notice, w)
     } else {
-        let name = app
-            .center_session()
-            .map_or("", crate::session::SessionSummary::name);
-        resume_view::preview_title_line(&clean(name), w)
+        session_line(app, w)
     };
     let back = hint(CENTER_BACK, "agents", 0);
     let hints = if center.opening {
@@ -411,7 +437,20 @@ pub fn render_center_preview(
         ];
         vec![hint_line(&actions, w), hint_line(&movement, w)]
     };
-    resume_view::render_preview(area, buf, preview, page, title, line, hints);
+    let frame = resume_view::PreviewFrame {
+        title: page_title_line(title, w),
+        session: line,
+        hints,
+        tail: &[],
+    };
+    resume_view::render_preview(area, buf, preview, page, frame);
+}
+
+pub(super) fn session_line(app: &App, width: u16) -> Line<'static> {
+    let name = app
+        .center_session()
+        .map_or("", crate::session::SessionSummary::name);
+    resume_view::preview_title_line(&clean(name), width)
 }
 
 /// Paint the alternate-screen command center. Return the visible task count
@@ -455,7 +494,7 @@ pub fn render_agent_center(area: Rect, buf: &mut Buffer, app: &App) -> usize {
         } else if let Some(notice) = &center.notice {
             head.push(notice_line(notice, w));
         } else if let Some(field) = &center.search {
-            head.push(search_line(field, w));
+            head.push(field_line(field, RESUME_SEARCH_PROMPT, menu_dim_color(), w));
         } else if center.loading() {
             head.push(model_placeholder_row(
                 "Loading saved chats…",
@@ -477,7 +516,7 @@ pub fn render_agent_center(area: Rect, buf: &mut Buffer, app: &App) -> usize {
         foot.extend(details(app, task, w, true));
     }
     if h >= 2 {
-        foot.push(footer(center, selected, w));
+        foot.push(footer(center, selected, app.controlled_elsewhere(), w));
     }
     let body_y = area.y + head.len() as u16;
     let body_height = h.saturating_sub((head.len() + foot.len()) as u16 + u16::from(h >= 7));

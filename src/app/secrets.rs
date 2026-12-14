@@ -245,7 +245,7 @@ impl App {
     /// noted — for typed text that may never be sent (a cleared draft, an
     /// answer not yet submitted), which [`redact_typed`](App::redact_typed)
     /// would announce too early.
-    pub(super) fn mask_typed(&self, text: String) -> (String, Vec<String>) {
+    pub(crate) fn mask_typed(&self, text: String) -> (String, Vec<String>) {
         let RedactedMessage {
             text: redacted,
             masked,

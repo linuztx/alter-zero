@@ -1159,6 +1159,16 @@ pub(super) const CENTER_MIN_TASK: usize = 15;
 pub(super) const CENTER_GUTTER: &str = DIFF_GUTTER_SEPARATOR;
 pub(super) const CENTER_CARET: &str = DIFF_CARET;
 
+// Native attachment, the agent center follower's sibling. The viewer and
+// the observing host use the same words for taking the controls back.
+pub(super) const MIRROR_TITLE: &str = "Mirroring";
+pub(super) const MIRROR_CONTROL: &str = "Controlling";
+pub(super) const MIRROR_HOST: &str = "Controlled elsewhere";
+pub(super) const MIRROR_TOGGLE: &str = "ctrl+t";
+pub(super) const MIRROR_TAKE: &str = "take control";
+pub(super) const MIRROR_PRIVATE: &str = "Private answer";
+pub(super) const MIRROR_AMENDING: &str = "Amend instructions";
+
 /// The search line's prefix once a query is typed.
 pub(super) const RESUME_SEARCH_PROMPT: &str = "Search: ";
 

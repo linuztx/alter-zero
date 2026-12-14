@@ -560,6 +560,17 @@ fn more_row(hidden: usize, width: u16) -> Line<'static> {
 /// prompt" and "no rows" alike.
 #[must_use]
 pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'static>> {
+    permission_page(app, width, term_height, false)
+}
+
+/// The attached page shares the body and choices, never the host's amend
+/// field, local key hints or context (already in the live tail).
+pub(super) fn permission_page(
+    app: &App,
+    width: u16,
+    term_height: u16,
+    mirror: bool,
+) -> Vec<Line<'static>> {
     let Some(prompt) = app.permission() else {
         return Vec::new();
     };
@@ -597,15 +608,25 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
     }
     below.push(text_row(&question(request), Color::Reset, width));
     if prompt.amend {
-        below.extend(amend_rows(&app.input, width));
-        below.push(Line::default());
-        below.push(hint_row(PERMISSION_AMEND_HINTS));
+        if mirror {
+            below.push(text_row(MIRROR_AMENDING, menu_dim_color(), width));
+        } else {
+            below.extend(amend_rows(&app.input, width));
+        }
     } else {
         for (i, label) in options(request, app.project_dir()).iter().enumerate() {
             below.extend(option_rows(i, label, i == prompt.selected, width));
         }
+    }
+    if !mirror {
         below.push(Line::default());
-        below.push(hint_row(&hints(request)));
+        below.push(if app.controlled_elsewhere() {
+            mirror_view::host_indicator(width)
+        } else if prompt.amend {
+            hint_row(PERMISSION_AMEND_HINTS)
+        } else {
+            hint_row(&hints(request))
+        });
     }
     let below_len = below.len();
 
@@ -659,6 +680,9 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
     }
     frame.extend(below);
     frame.push(rule(width));
+    if mirror {
+        return frame;
+    }
 
     // The live cells that raised this — kept visible above the modal so the
     // question reads as being *about* something on screen. Their budget is

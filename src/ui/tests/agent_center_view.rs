@@ -15,7 +15,7 @@ fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
 }
 
-fn center() -> App {
+pub(super) fn center() -> App {
     let mut app = App::new();
     app.set_session_info("demo-model", "/work");
     app.set_git_branch(Some("main".into()));
@@ -227,6 +227,53 @@ fn a_short_help_page_scrolls_without_moving_the_task_or_overprinting_the_hint() 
     );
     press(&mut app, KeyCode::Esc);
     assert!(paint(&app, 70, 7).contains("› ○ Main"));
+}
+
+#[test]
+fn an_observing_host_can_still_open_a_subagent_but_is_not_offered_stop() {
+    let mut app = center();
+    press(&mut app, KeyCode::Down);
+    assert!(paint(&app, 134, 20).contains("x stop"));
+    app.set_controlled_elsewhere(true);
+    let screen = paint(&app, 134, 20);
+    assert!(
+        screen.contains("enter open") && !screen.contains("x stop"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_reachable_writer_is_a_live_chat_until_the_report_goes_away() {
+    use crate::app::ChatStatus;
+
+    let mut app = center();
+    press(&mut app, KeyCode::End);
+    for (state, label) in [
+        (ChatStatus::NeedsInput, "Needs input"),
+        (ChatStatus::Working, "Working"),
+        (ChatStatus::Error, "Error"),
+        (ChatStatus::Ready, "Ready"),
+    ] {
+        app.set_external_status(Path::new("old"), state);
+        let screen = paint(&app, 134, 20);
+        let selected = screen.lines().find(|s| s.contains('›')).unwrap();
+        assert!(selected.contains("Live"), "{screen}");
+        assert!(screen.contains(&format!("Live chat · {label}")), "{screen}");
+        assert!(screen.contains("enter open"));
+        for stale in ["5m ago", "Saved chat", "a archive", "enter resume"] {
+            assert!(!screen.contains(stale), "{stale}: {screen}");
+        }
+    }
+    app.set_external_status(Path::new("old"), ChatStatus::Inactive);
+    let saved = paint(&app, 134, 20);
+    for expected in [
+        "5m ago",
+        "Saved chat · Inactive",
+        "a archive",
+        "enter resume",
+    ] {
+        assert!(saved.contains(expected), "{expected}: {saved}");
+    }
 }
 
 #[test]
