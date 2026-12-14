@@ -290,6 +290,10 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   race against the old process's exit shows the notice. Phase 196 deliberately
   follows an externally held chat from `/agents`: it waits for output that
   isn't in the command text, then tests both return keys and a lock handoff.
+  It removes only the test rollout's own socket to exercise an older writer.
+  Phases 197–199 leave the socket up: one host with two or three real
+  terminals tests exclusive control, private drafts, parked work, unsaved
+  replies, interrupts and disconnects (`docs/agents/agent-center.md`).
 - A phase whose assertion is a **measurement** — a latency, a byte count over
   a window — tags itself `# smoke: tags=serial` so the runner holds it until
   the parallel pool has drained and runs it alone.
