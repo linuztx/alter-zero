@@ -101,7 +101,47 @@ archive its file. `x` stops a running subagent via the roster's cancellation pat
 Any other key cancels the confirmation. The archive is recoverable in
 `/resume`. No bulk or remote actions.
 
-## Following a chat open in another terminal
+## Native attachment — agreed design
+
+One running chat, several terminals, **one** input controller. This is the
+useful part of a tmux attach, not a screen scrape. A two-client tmux
+experiment confirmed that an unanswered approval can survive a control
+transfer without changing the agent PID, but sharing a raw terminal also
+revealed unpublished drafts and tied both clients to one viewport. Instead,
+attach to the existing interactive `Session` over private, local IPC. No
+network listener, tmux dependency, second model loop, copied credentials,
+second recorder or additional reader of the host's stdin.
+
+- The host is the process holding the conversation's writer lock. Advertise
+  only an interactive, recorded chat, never a headless run or an unguarded
+  file. Tie discovery to the specific rollout and validate its ID on join.
+  Use a private, same-user Unix socket; fail back to saved updates if the
+  host, protocol or platform doesn't support attachment. Stop serving when
+  that conversation is replaced, released or closed. There is no daemon:
+  closing an attached viewer leaves the host running; killing the host
+  does not leave an orphan agent running.
+- The picker identifies live external chats by host-reported status, never
+  file age. Enter starts in **Mirroring**. Keep the existing incremental
+  saved transcript as the scrollable prefix, and add the host's current
+  streaming text, live tool/agent activity and pending question or approval
+  without waiting for another save. Each viewer owns its width and scroll
+  position. No raw terminal escape sequences, login pages, system prompt,
+  hidden context, or unsent composer draft on the wire. Bound frames and
+  coalesce updates so a slow or disconnected client cannot stall the host.
+- **Ctrl+T** explicitly takes control. The original process keeps the lock
+  and executes every action. One controller may submit, interrupt or answer
+  at a time. Tag input with the current grant and prompt identity: stale
+  keystrokes cannot submit a draft or resolve a later gate. The host can
+  reclaim control with the same shortcut. Disconnecting the controller
+  returns control to the host, never to a random observer. Local navigation
+  must not send keys into the chat underneath. ← and Esc leave a mirror
+  for its original list, search, grouping and selection, not `/resume`.
+- Exercise two real terminals while a turn is still blocked. Verify read-only
+  input isolation, explicit transfer, stale input refusal, continued output,
+  resize, detach and fallback. Verify a single recording and no restoration
+  of the working tree. Keep the older saved-only path separately covered.
+
+## Following a chat open in another terminal (fallback)
 
 An external writer is **not** a local peer. On contention, stay inside the
 center and borrow `/resume`'s Ctrl+T transcript layout. Don't replace the
