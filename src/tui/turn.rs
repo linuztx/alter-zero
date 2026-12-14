@@ -417,7 +417,7 @@ impl Session<'_> {
             // The batch's Ctrl+V attachments dispatch with it — the whole
             // (placeholder, path) pairs, so start_turn can record each path on
             // the message carrying its placeholder (docs/input/image-paste.md).
-            Some(QueuedTurn::Messages { texts, images }) => {
+            Some(QueuedTurn::Messages { texts, images, .. }) => {
                 self.start_turn(TurnInput { texts, images });
                 true
             }

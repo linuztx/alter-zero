@@ -318,6 +318,11 @@ impl App {
     /// start the live turn status (open on the next status verb, reset the
     /// tally).
     pub fn begin_stream(&mut self) {
+        // Draft contents cannot identify the submitter (a rewind also
+        // prefills the editor). Keep the source of a queued visitor turn
+        // even when control has already returned to the host.
+        self.preserve_host_draft =
+            std::mem::take(&mut self.attached_batch) || self.controlled_elsewhere();
         self.streaming = Some(String::new());
         // A fresh turn has been handed nothing yet (docs/input/queue.md).
         self.steered_this_turn = false;
@@ -768,28 +773,7 @@ impl App {
         {
             self.status = None;
             let (text, pairs) = self.take_trailing_user_messages();
-            // An /init turn's recorded message is the canned prompt, but the
-            // user typed "/init" — restoring 1.8KB of text the composer never
-            // held would flood it (and a follow-up Ctrl+C would record the
-            // prompt into ↑ recall, breaking docs/slash-commands/init.md's no-recall
-            // guarantee). Recall the command instead; refresh_command_menu
-            // reopens the palette on it — the exact pre-submit state. (A
-            // hand-typed submission of the identical text lands here too;
-            // "/init" resubmits the same prompt, so nothing is lost.)
-            let text = if text == INIT_PROMPT.trim_end() {
-                "/init".to_string()
-            } else {
-                text
-            };
-            self.recall_input(&text);
-            // recall_input replaced the draft, unanchoring any pairs that
-            // backed it — discard those (the boundary deletes the orphaned
-            // temp files) and restore the undone submission's own pairs so
-            // the placeholders back in the composer are backed again.
-            let stale = std::mem::take(&mut self.images);
-            self.discarded_images
-                .extend(stale.into_iter().map(|(_, path)| path));
-            self.images = pairs;
+            self.restore_submission(text, pairs);
             return Some(InterruptedTurn::Undone);
         }
 
@@ -852,6 +836,37 @@ impl App {
         }
         let estimated = status.tokens.saturating_sub(self.turn_usage_tokens);
         Some(self.turn_summary(status, elapsed_secs, estimated))
+    }
+
+    /// Shared by the no-output interrupt and a prompt blocked by a hook.
+    fn restore_submission(&mut self, text: String, pairs: Vec<(String, PathBuf)>) {
+        if self.preserve_host_draft || self.controlled_elsewhere() {
+            self.discarded_images
+                .extend(pairs.into_iter().map(|(_, path)| path));
+            return;
+        }
+        // An /init turn's recorded message is the canned prompt, but the
+        // user typed "/init" — restoring 1.8KB of text the composer never
+        // held would flood it (and a follow-up Ctrl+C would record the
+        // prompt into ↑ recall, breaking docs/slash-commands/init.md's no-recall
+        // guarantee). Recall the command instead; refresh_command_menu
+        // reopens the palette on it — the exact pre-submit state. (A
+        // hand-typed submission of the identical text lands here too;
+        // "/init" resubmits the same prompt, so nothing is lost.)
+        let text = if text == INIT_PROMPT.trim_end() {
+            "/init".to_string()
+        } else {
+            text
+        };
+        self.recall_input(&text);
+        // recall_input replaced the draft, unanchoring any pairs that
+        // backed it — discard those (the boundary deletes the orphaned
+        // temp files) and restore the undone submission's own pairs so
+        // the placeholders back in the composer are backed again.
+        let stale = std::mem::take(&mut self.images);
+        self.discarded_images
+            .extend(stale.into_iter().map(|(_, path)| path));
+        self.images = pairs;
     }
 
     /// Remove and return the turn's just-submitted user message(s) — the
@@ -931,18 +946,7 @@ impl App {
         kept.reverse();
         self.history.append(&mut kept);
         if let Some((text, pairs)) = restored {
-            // The /init special case, the interrupt-undo's rule: the user
-            // typed "/init", not the canned prompt (docs/slash-commands/init.md).
-            let text = if text == INIT_PROMPT.trim_end() {
-                "/init".to_string()
-            } else {
-                text
-            };
-            self.recall_input(&text);
-            let stale = std::mem::take(&mut self.images);
-            self.discarded_images
-                .extend(stale.into_iter().map(|(_, path)| path));
-            self.images = pairs;
+            self.restore_submission(text, pairs);
         }
         self.record_message(
             Role::Error,

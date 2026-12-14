@@ -26,6 +26,9 @@ pub enum QueuedTurn {
     /// image channel when the batch dispatches, and an Alt+Up pull-back
     /// re-attaches them to the composer. See `docs/input/image-paste.md`.
     Messages {
+        /// Contains literal input from another terminal. Never recall it
+        /// into an editor that interprets shell or slash commands.
+        attached: bool,
         /// The batch's messages, oldest first.
         texts: Vec<String>,
         /// The attachments of those messages, oldest first.
@@ -101,7 +104,7 @@ impl App {
         self.flush_streaming_segment();
         let waiting = self.steered.iter().position(|pending| pending == text);
         if let Some(index) = waiting {
-            self.steered.remove(index);
+            self.remove_steer(index);
         }
         self.record_user_message(text);
         // The uploaded text counts into this turn's `↑` tally, exactly as a
@@ -111,6 +114,19 @@ impl App {
         // stop treating the new history tail as an untouched submission.
         self.steered_this_turn = true;
         waiting.is_some()
+    }
+
+    fn remove_steer(&mut self, index: usize) {
+        self.steered.remove(index);
+        self.attached_steers.retain_mut(|pos| {
+            if *pos == index {
+                return false;
+            }
+            if *pos > index {
+                *pos -= 1;
+            }
+            true
+        });
     }
 
     /// The turn ended without reaching another round boundary — the model
@@ -124,9 +140,11 @@ impl App {
         }
         let texts: Vec<String> = self.steered.drain(..).collect();
         self.queued.push_front(QueuedTurn::Messages {
+            attached: !self.attached_steers.is_empty(),
             texts,
             images: Vec::new(),
         });
+        self.attached_steers.clear();
     }
 
     /// Alt+Up over a steered message: put `text` back in the composer to edit,
@@ -136,7 +154,7 @@ impl App {
     /// the text here.
     pub fn recall_steered(&mut self, text: &str) {
         if let Some(index) = self.steered.iter().rposition(|pending| pending == text) {
-            self.steered.remove(index);
+            self.remove_steer(index);
         }
         self.recall_input(text);
     }
@@ -149,7 +167,7 @@ impl App {
             // A text batch returns newline-joined (oldest first), its image
             // attachments re-attached so the placeholders in the restored
             // draft are backed again (docs/input/image-paste.md).
-            Some(QueuedTurn::Messages { texts, images }) => {
+            Some(QueuedTurn::Messages { texts, images, .. }) => {
                 self.recall_input(&texts.join("\n"));
                 self.images = images;
             }
@@ -169,7 +187,9 @@ impl App {
     /// `docs/input/queue.md`.
     #[must_use]
     pub fn drain_next_batch(&mut self) -> Option<QueuedTurn> {
-        self.queued.pop_front()
+        let batch = self.queued.pop_front();
+        self.attached_batch = matches!(batch, Some(QueuedTurn::Messages { attached: true, .. }));
+        batch
     }
 
     /// Take the **last** queued batch (`pop_back`), for Alt+Up to pull just that
@@ -178,6 +198,12 @@ impl App {
     /// `edit_queued_message`, which pops the most recent entry). Empty when
     /// nothing is queued.
     pub(super) fn drain_last_batch(&mut self) -> Option<QueuedTurn> {
+        if matches!(
+            self.queued.back(),
+            Some(QueuedTurn::Messages { attached: true, .. })
+        ) {
+            return None;
+        }
         self.queued.pop_back()
     }
 
@@ -207,6 +233,7 @@ impl App {
         match self.queued.back_mut() {
             Some(QueuedTurn::Messages {
                 texts,
+                attached: false,
                 images: batch_images,
             }) if !new_batch => {
                 texts.push(text);
@@ -214,6 +241,7 @@ impl App {
             }
             _ => self.queued.push_back(QueuedTurn::Messages {
                 texts: vec![text],
+                attached: false,
                 images,
             }),
         }

@@ -470,8 +470,17 @@ impl App {
     /// `docs/slash-commands/export.md`, `docs/slash-commands/effort.md`, `docs/slash-commands/usage.md`).
     #[must_use]
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
-        if self.permission.is_some()
-            || self.background_view.is_some()
+        if self.permission.is_some() || self.controlled_elsewhere() || self.composer_replaced() {
+            return None;
+        }
+        self.command_elapsed
+    }
+
+    /// A local page owns the composer. A live attachment cannot take input
+    /// from it. The two tool gates are handled separately by each caller.
+    #[must_use]
+    pub fn composer_replaced(&self) -> bool {
+        self.background_view.is_some()
             || self.model_picker.is_some()
             || self.key_onboarding.is_some()
             || self.settings_picker.is_some()
@@ -494,10 +503,6 @@ impl App {
             || self.plugins_menu.is_some()
             || self.config_review.is_some()
             || self.open_elsewhere.is_some()
-        {
-            return None;
-        }
-        self.command_elapsed
     }
     /// How long the current running command has executed — exactly what
     /// [`set_command_elapsed`](App::set_command_elapsed) injected, `None` when

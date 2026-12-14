@@ -116,7 +116,15 @@ Then:
   messages (the turn's own input — a previous turn always ends with a summary,
   notice, or tool, never a user message) and joins them with `\n` (a batch
   flushed as one turn recorded several; codex's Alt+Up rejoins the same way).
-- `recall_input` puts that text back in the composer.
+- `restore_submission` uses `recall_input` to put a local submission back.
+  An attached controller interrupts with **Ctrl+C**, not Esc (which detaches).
+  A visitor's direct submission or queued batch never consumed the host's
+  composer. Don't recall it there, even after a disconnect or when a hook
+  blocks the prompt. Discard only the rolled-back turn's pictures. Identify
+  the submitter by the input grant and queued origin, not a nonempty editor:
+  a rewind can leave text there before an ordinary local undo.
+  A host under an overlay rebuilds on return, never on the alternate screen
+  (`docs/agents/agent-center.md`).
 - The status clears and **nothing** is recorded — no partial, no tool (it is
   peeked, not resolved, so the token tally is untouched), no notice.
 - Returns `Undone`; the loop repaints scrollback without the rolled-back

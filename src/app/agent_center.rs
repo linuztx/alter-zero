@@ -1,6 +1,6 @@
 //! The agent command center, `/resume`'s live sibling (`docs/agents/agent-center.md`).
-//! Only the scan and navigation state live here. Every key and every paint
-//! re-derive the live rows; neither consumes a completion or opens a gate.
+//! Every key and every paint re-derive the live rows. Only the explicitly
+//! granted controller may submit a prompt or respond to a pending gate.
 
 use std::path::Path;
 
@@ -28,8 +28,8 @@ pub(crate) const FILTERS: [Filter; 5] = [
 /// The two reasons a row needs attention share a filter, not a marker.
 /// Keep the distinction in a peer projection so changing between them
 /// wakes an open center even when its counts do not change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TaskStatus {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TaskStatus {
     NeedsInput,
     Error,
     Working,
@@ -50,7 +50,7 @@ impl TaskStatus {
         }
     }
 
-    pub fn filter(self) -> Filter {
+    pub(crate) fn filter(self) -> Filter {
         match self {
             Self::NeedsInput | Self::Error => Filter::NeedsYou,
             Self::Working => Filter::Working,
@@ -111,6 +111,8 @@ pub(crate) struct AgentCenter {
     selected: Option<Target>,
     /// None while the worker is still out. The open round owns these files.
     sessions: Option<Vec<SessionSummary>>,
+    /// Status-only subscriptions, never writers or locally focusable peers.
+    external: std::collections::HashMap<PathBuf, TaskStatus>,
     pub filter: Filter,
     pub search: Option<TextArea>,
     pub help: Option<usize>,
@@ -219,7 +221,11 @@ impl AgentCenter {
         });
         let saved = self.sessions.iter().flatten().map(|s| Task {
             source: Source::Saved(s),
-            status: TaskStatus::Inactive,
+            status: self
+                .external
+                .get(&s.path)
+                .copied()
+                .unwrap_or(TaskStatus::Inactive),
             directory: &s.cwd,
         });
         let mut counts = [0; FILTERS.len()];
@@ -385,7 +391,7 @@ impl AgentCenter {
     // A clipboard worker may have finished under the overlay. Don't
     // silently carry its draft to another chat or discard it on exit.
     fn draft_arrived(&mut self, app: &App) -> bool {
-        if app.input.is_empty() || app.modal_open() {
+        if app.input.is_empty() || app.modal_open() || app.controlled_elsewhere() {
             return false;
         }
         self.notice = Some(ResumeNotice {
@@ -442,10 +448,14 @@ impl AgentCenter {
                         return Action::ViewAgent(a.id.clone());
                     }
                     (KeyCode::Enter, _) => return Action::CloseAgentCenter,
-                    (KeyCode::Char('x'), Source::Agent(a)) if plain && !a.status.is_final() => {
+                    (KeyCode::Char('x'), Source::Agent(a))
+                        if plain && !app.controlled_elsewhere() && !a.status.is_final() =>
+                    {
                         return Action::StopAgent(a.id.clone());
                     }
-                    (KeyCode::Char('a'), Source::Saved(_)) if plain => {
+                    (KeyCode::Char('a'), Source::Saved(_))
+                        if plain && rows[i].status == TaskStatus::Inactive =>
+                    {
                         self.selected = Some(rows[i].target());
                         self.confirming = true;
                     }
@@ -519,22 +529,126 @@ impl App {
             && self.background_compaction().is_none()
     }
 
+    /// A whole conversation, including its background agents, in one row.
+    #[must_use]
+    pub fn chat_status(&self) -> TaskStatus {
+        TaskStatus::live(
+            self.modal_open() || self.has_pending_asks() || !self.pending_permissions().is_empty(),
+            self.center_turn_failed()
+                || self
+                    .agents
+                    .iter()
+                    .any(|a| !a.hidden && a.status == AgentStatus::Failed),
+            !self.chat_is_idle(),
+        )
+    }
+
+    /// Apply a reachable writer's report to this inventory only. Its row
+    /// still opens by path and must contend for the normal writer lock.
+    pub fn set_external_status(&mut self, path: &Path, status: TaskStatus) {
+        if let Some(center) = &mut self.agent_center {
+            if status == TaskStatus::Inactive {
+                center.external.remove(path);
+            } else {
+                center.external.insert(path.to_owned(), status);
+            }
+        }
+    }
+
+    /// Whether the host terminal is observing rather than controlling.
+    #[must_use]
+    pub const fn controlled_elsewhere(&self) -> bool {
+        self.controlled_elsewhere
+    }
+
+    /// The lock holder changes this only when granting or revoking control.
+    pub fn set_controlled_elsewhere(&mut self, controlled: bool) {
+        self.controlled_elsewhere = controlled;
+    }
+
+    /// A submitted text message, not a terminal key sequence. In particular,
+    /// neither a leading `!` nor a slash opens a local command, and the
+    /// host's draft, paste substitutions and image attachments stay put.
+    pub fn attached_message(&mut self, text: String) -> Option<Action> {
+        if !self.controlled_elsewhere || self.modal_open() || text.trim().is_empty() {
+            return None;
+        }
+        // Recall belongs to a terminal. Recalling this literal text there
+        // could turn a visitor's message into a local command.
+        let text = self.redact_typed(text);
+        Some(if self.turn_steerable() {
+            self.attached_steers.push(self.steered.len());
+            self.steered.push_back(text.clone());
+            Action::Steer(text)
+        } else if self.is_streaming() {
+            self.queued.push_back(QueuedTurn::Messages {
+                attached: true,
+                texts: vec![text],
+                images: vec![],
+            });
+            Action::None
+        } else {
+            Action::Submit(text)
+        })
+    }
+
+    /// Accept a complete answer, never the visitor's keystrokes. A literal
+    /// paste placeholder cannot expand into the host's stashed composer.
+    pub fn attached_answer(&mut self, text: String) -> Option<Action> {
+        if !self.controlled_elsewhere || !self.ask()?.editing() || !self.input.is_empty() {
+            return None;
+        }
+        let pasted = std::mem::take(&mut self.pasted);
+        self.input.set_text(&text);
+        let action = self.on_key_ask(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        self.pasted = pasted;
+        Some(action)
+    }
+
+    /// Route only a modal choice to the existing gate. Do not route through
+    /// the currently focused page, which may be the host's own overlay.
+    pub fn attached_gate_key(&mut self, code: KeyCode) -> Option<Action> {
+        if !self.controlled_elsewhere
+            || !matches!(
+                code,
+                KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Enter
+                    | KeyCode::Char('1'..='9')
+                    | KeyCode::Tab
+                    | KeyCode::Right
+                    | KeyCode::BackTab
+            )
+        {
+            return None;
+        }
+        let key = KeyEvent::new(code, KeyModifiers::NONE);
+        if let Some(prompt) = self.ask() {
+            if prompt.editing() {
+                return None;
+            }
+            let action = self.on_key_ask(key);
+            // Reopening Other normally seeds the editor with the previous
+            // answer. Attached viewers edit a replacement in their own field.
+            if self.ask().is_some_and(AskPrompt::editing) {
+                self.input.clear();
+            }
+            return Some(action);
+        }
+        if self.permission()?.amend
+            || matches!(code, KeyCode::Tab | KeyCode::BackTab | KeyCode::Right)
+        {
+            return None;
+        }
+        Some(self.on_key_permission(key))
+    }
+
     /// Publish only the fields a different chat can see. On a streaming
     /// event the common case compares the existing status and borrows the
     /// title: no allocation, inventory scan or request for a new frame.
     pub fn sync_live_chat(&mut self, other: &Self, id: &str, path: Option<&Path>) -> bool {
         let busy = !other.chat_is_idle();
-        let status = TaskStatus::live(
-            other.modal_open()
-                || other.has_pending_asks()
-                || !other.pending_permissions().is_empty(),
-            other.center_turn_failed()
-                || other
-                    .agents
-                    .iter()
-                    .any(|a| !a.hidden && a.status == AgentStatus::Failed),
-            busy,
-        );
+        let status = other.chat_status();
         let title = other.thread_title();
         if let Some(chat) = self.live_chats.iter_mut().find(|chat| chat.row.id == id) {
             chat.busy = busy;

@@ -184,6 +184,7 @@ pub(super) fn assert_frame_hugs_content(what: &str, page: &[Line<'_>]) {
 /// A queued text batch with no attachments — the queue tests' usual shape.
 pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
     QueuedTurn::Messages {
+        attached: false,
         texts: texts.iter().map(|s| (*s).to_string()).collect(),
         images: Vec::new(),
     }

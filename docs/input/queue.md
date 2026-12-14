@@ -20,6 +20,18 @@ message is a pending message — and a turn that ends **before** reading what wa
 handed to it gives it back, so the follow-up path is also the fallback and
 nothing the user typed is ever dropped.
 
+An attached controller's Enter submits text through the same steer and
+follow-up paths (`docs/agents/agent-center.md`). Its text is literal, not a
+local `!` command or slash selection. It never consumes the host's draft,
+pictures or paste placeholders and isn't added to the host's input recall.
+An undelivered steer can dispatch after the controller has gone. Mark its
+position, not its text: identical messages from two terminals need different
+recall rules. Remove the mark on delivery. If any remain at reclaim, mark
+the batch `attached`, as for a visitor message queued during a shell turn.
+An attached batch is never pulled into the host's editor by Alt+Up or by
+interrupt or hook rollback (`docs/input/interrupt.md`). A subsequent local
+submission starts its own batch and keeps the usual undo behaviour.
+
 **The same mechanism runs one level down — both halves of it.** A subagent's
 session view has this exact queue over that agent's own loop: **Enter** hands a
 message to the run in flight (it waits above the box and lands on *its*
@@ -82,7 +94,7 @@ backtrack can rewind to it.
 
 **Follow-up turns — the classic queue.** `App::queued: VecDeque<QueuedTurn>` is
 unchanged: typed entries (codex's action-tagged `QueuedInputAction`) drained
-FIFO, one per turn end. A `QueuedTurn::Messages { texts, images }` is a text
+FIFO, one per turn end. A `QueuedTurn::Messages { texts, images, attached }` is a text
 batch (sent to the model, its Ctrl+V attachments riding along as
 `(placeholder, path)` pairs — `docs/input/image-paste.md`); a `QueuedTurn::Shell(String)`
 is a standalone `!` command (**run locally**). The variant is the dispatch
@@ -179,8 +191,8 @@ the boundary is about to re-dispatch.
 - `App::queue_draft(new_batch: bool)` — the follow-up path. `new_batch` picks
   the semantics: `true` (Tab) pushes a new `Messages` batch, `false` appends to
   the last one (which is how a shell turn's Enters and a reclaimed batch behave);
-  an empty queue — or a `Shell` entry at the back — starts a fresh batch either
-  way.
+  an empty queue, a `Shell` entry or an attached batch at the back starts a
+  fresh batch either way.
 - `App::queue_shell()` — queues the shell-mode draft as a standalone
   `QueuedTurn::Shell` entry (codex's `submit_queued_shell_prompt`), exits the
   mode, records the full `!command` for ↑ recall. **Always a new entry.**
@@ -201,7 +213,8 @@ the boundary is about to re-dispatch.
   reaches the running turn's messages via `Action::ReclaimSteered`: only the
   shared queue knows whether one can still be taken back, so the boundary asks
   it (`take_last`) and hands any answer to `recall_steered`. Guarded on an empty
-  composer so it never clobbers a draft.
+  composer so it never clobbers a draft. If the last entry came from
+  another terminal, leave it in place; don't skip back to a different one.
 
 ### Flush and reclaim (`tui/turn.rs`, the I/O boundary)
 
