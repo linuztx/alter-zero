@@ -785,6 +785,8 @@ impl<'t> Session<'t> {
             resume_preview: None,
             preview_read: None,
             follower: None,
+            #[cfg(unix)]
+            attachments: Default::default(),
             resume_round: 0,
             paste_dir,
             device_tx,
@@ -1458,6 +1460,10 @@ impl<'t> Session<'t> {
         // …and let the conversation go, its last record written: another
         // alter-zero's R takes it now, not after the hooks and teardown below
         // (docs/sessions/session-lock.md).
+        #[cfg(unix)]
+        {
+            self.attachments = Default::default();
+        }
         self.recorder.let_go();
         let inputs = self.app.take_unpersisted_inputs();
         self.hist_store.append(&inputs);
@@ -1581,6 +1587,8 @@ impl<'t> Session<'t> {
         // cost no I/O. The conversation's title rides along
         // (docs/screen/thread-title.md).
         self.sync_rollout();
+        #[cfg(unix)]
+        self.sync_attachments();
         // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports
         // the session id its file was just created under. A compare when

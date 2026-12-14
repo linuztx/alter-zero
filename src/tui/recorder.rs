@@ -327,6 +327,14 @@ impl SessionRecorder {
         self.active.as_ref().map(|(path, _)| path.as_path())
     }
 
+    /// Unlike an ordinary resume, a live endpoint requires positive proof
+    /// of exclusive ownership (`docs/agents/agent-center.md`).
+    #[cfg(unix)]
+    pub(super) fn locked_path(&self) -> Option<&Path> {
+        self.lock.as_ref()?;
+        self.active_path().filter(|_| self.read_only.is_none())
+    }
+
     /// The active session's id — the `--resume` handle the exit hint prints
     /// (`docs/cli/cli.md`). `None` until anything was recorded (deferred create),
     /// so an empty session advertises nothing.

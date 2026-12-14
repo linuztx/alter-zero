@@ -936,13 +936,19 @@ an installer.
   Requests for input and errors share the **Needs you** filter, not a row
   label. A chat waiting on a decision shows **Needs input** even if another
   task in it failed. A user interrupt is not a failure.
-  A chat held by another process stays in the center as a read-only
-  transcript. A cancellable worker follows saved records, not streaming
-  deltas or prompts. ← and Esc restore the same list. Only `r` retries
-  ownership; `f` copies the conversation without taking its lock.
-  All share one checkout. The center never restores files. While another
-  chat is busy, `/resume` and backtrack skip checkout restores and
-  `/worktree` cannot move the process. Quitting ends all chats.
+  A chat held by another process opens **Mirroring** when its interactive
+  writer offers a private same-user Unix socket. The saved follower supplies
+  history; display-only frames add unfinished text, tools, subagents and
+  pending gates. Ctrl+T takes, releases or reclaims the one input grant.
+  Only the original process runs the backend, answers gates and writes
+  records, even if that chat is parked. A viewer cannot send a raw key or
+  use another terminal's composer. Disconnect returns control to the host.
+  Without a connection the saved follower stays read-only. ← and Esc return
+  to the same center; `r` retries from the fallback and `f` forks a copy.
+  Local chats share one checkout; attached chats keep their host's. The
+  center never restores files. While another chat here is busy, `/resume`
+  and backtrack skip checkout restores and `/worktree` cannot move the
+  process. Quitting ends the chats hosted here.
 - **The agent tools** (`docs/agents/agent-tools.md`): every agent has an id the
   model is handed, and `agent`'s companions work it the way the bash family
   works a session — `agentsend` messages a running agent or resumes a

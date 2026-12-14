@@ -13,10 +13,12 @@ case rather than a rare one: it reopens the newest conversation recorded in the
 directory, and a conversation running in another terminal is the one with the
 freshest file.
 
-Now the process that owns a conversation holds a lock on it. A second process
-can show it **read-only**. `/agents` keeps the list underneath a live
-transcript (`docs/agents/agent-center.md`). A regular resume shows this
-notice where the composer was:
+The process that owns a conversation holds its only writer lock. `/agents`
+can attach to that interactive process, initially **Mirroring**. Ctrl+T
+transfers input, not the lock: every action still runs on the original host.
+A failed or unsupported join leaves the saved transcript read-only, with the
+same list underneath (`docs/agents/agent-center.md`). A regular resume is
+always read-only on contention and shows this notice instead of a composer:
 
 ```
 ────────────────────────────────────────────────────────────────────────────────
@@ -48,7 +50,8 @@ taken here (a directory that cannot hold the lock file, a filesystem without
 locks), and the conversation goes on unguarded, as before the lock existed. A
 missing lock doesn't block an ordinary open. The exception is **r** from a
 live `/agents` follower: the chat was known to be held, so a handoff must
-actually acquire a lock. If that fails, the transcript stays read-only.
+actually acquire a lock. If that fails, the visitor may still attach to the
+holder but never writes the file itself.
 
 Why this shape — the alternatives, and what each would have cost:
 
@@ -117,7 +120,7 @@ and the `/resume` picker holds it while it moves a file:
 | `/archive` | `SessionRecorder::archive` renames the file into the `archived/` folder under the lock the recorder already holds (`tui::resume::archive_held_session` — taking it again would be refused, as a second take from one process is), then lets the lock go and writes the file no more; `start_new` follows, as at a `/clear` (`docs/sessions/archive.md`) |
 | A `/worktree` switch | The session's end lets the conversation go, as a quit does. A conversation the switch resumes is locked as it is read, before the switch (`startup::take_session`, the read a `--resume` launch makes), and the lock rides `LoadedSession` into the next session; a carried or new conversation is locked by its first record (`docs/sessions/worktree.md`) |
 | A `/resume` of another conversation | The new lock is taken before the old one is dropped: `adopt` swaps them |
-| A saved `/agents` row | Try the lock before reading. On contention, follow the saved transcript without touching either recorder. Return with ← or Esc; `r` tries again and `f` explicitly starts a separate copy. No automatic handoff or checkout restore |
+| A saved `/agents` row | Try the lock before opening. On contention follow the saved file and try the holder's same-user Unix socket. Neither a join nor Ctrl+T transfers the recorder. ← or Esc returns; `r` retries from the fallback and `f` explicitly forks. No automatic handoff or checkout restore |
 | A `/resume` pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
 | Ctrl+A in the `/resume` picker, or Enter on an archived session | `tui::resume::move_session` takes the lock at the file's path, renames the file into the `archived/` folder or back to its dated one, and lets the lock go: a conversation held elsewhere is refused and stays where it is (`docs/sessions/resume.md`) |
 | Quitting | `shutdown` writes the last records, then `let_go` lets the conversation go, before the `SessionEnd` hooks (a 2 s budget), the MCP teardown and the herdr release, so an R pressed elsewhere meanwhile takes it. The file is not written again (the recorder treats it as shown), and the exit hint still names it |

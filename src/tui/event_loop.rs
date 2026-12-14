@@ -125,6 +125,8 @@ async fn drive<'t>(
     peers: &mut Vec<Session<'t>>,
     prompt: &SystemPromptFlags,
 ) -> io::Result<Option<NextSession>> {
+    #[cfg(unix)]
+    session.sync_attachments();
     // Keys typed while `InlineViewport::init`'s startup read waited on the
     // terminal: that read took them in, so they go first — through the same
     // handler, and ahead of anything the EventStream reads (`term::query`).
@@ -161,7 +163,11 @@ async fn drive<'t>(
             //    refresh the injected times, then paint. The scheduler emits
             //    at most one per frame floor, so painting first costs the
             //    sources below nothing they would notice.
-            Some(()) = draw.recv() => session.on_draw_tick()?,
+            Some(()) = draw.recv() => {
+                session.on_draw_tick()?;
+                #[cfg(unix)]
+                session.publish_attachments();
+            },
 
             // 3. Fair between the focused chat and its peers, and among
             //    the workers within each chat. Only the owner folds a wake.
@@ -394,12 +400,14 @@ impl Session<'_> {
                 self.tick_agent_roster();
                 self.tick_ask_clock();
                 self.schedule_roster_frames();
+                #[cfg(unix)]
+                self.publish_attachments();
             }
             Wake::Reply(event) => self.on_reply_event(event),
             Wake::File(result) => self.on_file_matches(result),
             Wake::Image(result) => self.on_image_paste(result),
             Wake::Diff(result) => self.on_diff_result(result)?,
-            Wake::SessionRead(result) => self.on_session_read(result),
+            Wake::SessionRead(result) => self.on_session_read(result)?,
             Wake::Preview(result) => self.on_resume_preview(result),
             Wake::Device(event) => self.on_device_event(event),
             Wake::Usage(result) => self.on_usage_result(result),

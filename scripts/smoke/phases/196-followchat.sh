@@ -22,6 +22,27 @@ submit "$owner" "$name"
 wait_summaries 20 "$owner" 1 -S -80 >/dev/null || fail 'the original chat never settled'
 file="$(find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | head -1)"
 wait_file 5 "$file" -E '"type":"checkpoint".*"after":[1-9]' || fail 'the owner did not record a checkpoint'
+# Simulate an older host with no native attachment. Withdraw only this
+# fixture's endpoint, not its writer lock, the shared directory or any
+# other rollout. The second writer at the end advertises normally.
+python3 -I - "$SMOKE_SESSIONS" "$file" <<'FIXTURE' || exit 1
+import hashlib, os, pathlib, stat, sys
+sessions, rollout = (pathlib.Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+if sessions not in rollout.parents or not rollout.is_file() or not rollout.match('rollout-*.jsonl'):
+    sys.exit('not a smoke rollout')
+uid = os.geteuid()
+name = hashlib.sha256(os.fsencode(rollout)).hexdigest()[:32]
+root = pathlib.Path(f"/tmp/alter-zero-mirror-{uid}")
+entry = root / f"v1-{name}.sock"
+if entry.exists():
+    directory = root.lstat()
+    if directory.st_uid != uid or not stat.S_ISDIR(directory.st_mode) or stat.S_IMODE(directory.st_mode) != 0o700:
+        sys.exit('not a private socket directory')
+    socket = entry.lstat()
+    if socket.st_uid != uid or not stat.S_ISSOCK(socket.st_mode):
+        sys.exit('not a smoke socket')
+    entry.unlink()
+FIXTURE
 launch -c "$work" "$reader" 120 28 "$cmd"
 keys "$reader" Left
 wait_for 5 "$reader" -F "$name" || fail 'the running chat was not listed'

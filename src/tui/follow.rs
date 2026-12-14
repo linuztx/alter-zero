@@ -95,6 +95,14 @@ impl Session<'_> {
             self.start_follow();
         }
         let page = self.follower.as_ref().and_then(|f| f.page.as_ref());
+        #[cfg(unix)]
+        if let Some(mirror) = self.attachments.mirror(width, screen.height) {
+            self.app
+                .settle_center_scroll(ui::mirror_max_scroll(page, mirror.lines, screen.height));
+            return self
+                .term
+                .draw_overlay(|area, buf| ui::render_mirror(area, buf, &self.app, page, &mirror));
+        }
         if let Some(page) = page {
             self.app
                 .settle_center_scroll(ui::resume_preview_max_scroll(page.len(), screen.height));

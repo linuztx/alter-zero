@@ -160,7 +160,7 @@ For a whole area:
 | `@`, `$`, `?`, `!` | [input/file-search](input/file-search.md), [input/skill-mentions](input/skill-mentions.md), [input/shortcuts](input/shortcuts.md), [input/shell-command](input/shell-command.md) |
 | Ctrl+O | [rendering/transcript-navigation](rendering/transcript-navigation.md), [rendering/tool-view-performance](rendering/tool-view-performance.md) |
 | Ctrl+D | [context/context](context/context.md) |
-| Ctrl+T | [llm/reasoning](llm/reasoning.md) |
+| Ctrl+T | [llm/reasoning](llm/reasoning.md), [sessions/resume](sessions/resume.md), [agents/agent-center](agents/agent-center.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |

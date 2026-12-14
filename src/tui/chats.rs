@@ -142,6 +142,8 @@ impl<'t> Session<'t> {
                     Focus::Live(row.id.clone())
                 } else {
                     self.app.follow_center_chat();
+                    #[cfg(unix)]
+                    self.attach_viewer();
                     self.start_follow();
                     return;
                 }
@@ -212,8 +214,13 @@ impl<'t> Session<'t> {
 
         // An idle chat is recoverable from disk; a live or unsaved one is
         // not. A chat finishing out of focus stays Ready until revisited.
+        #[cfg(unix)]
+        let attached = next.attachments.has_viewers();
+        #[cfg(not(unix))]
+        let attached = false;
         if next.recorder.read_only_path().is_some()
-            || (next.app.chat_is_idle()
+            || (!attached
+                && next.app.chat_is_idle()
                 && next.app.input.is_empty()
                 && next.inflight.is_none()
                 && (next.app.history.is_empty() || next.recorder.active_path().is_some()))
@@ -229,7 +236,9 @@ impl<'t> Session<'t> {
         self.sync_secrets();
         self.sync_setting_availability();
         self.sync_image_policy();
-        self.note_user_activity();
+        if !self.app.controlled_elsewhere() {
+            self.note_user_activity();
+        }
         self.update_status_times();
         self.after_iteration();
         self.term.exit_overlay()?;

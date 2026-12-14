@@ -219,7 +219,11 @@ available, and the turn keeps going.
   or paste starts it over**, wherever the key lands: an option, an entry
   field, the Ctrl+O transcript opened over the modal. A user reading the
   options, typing an answer or scrolling the conversation to decide never runs
-  it out; ten untouched minutes means the user is not there.
+  it out; ten untouched minutes means the user is not there. With control
+  granted to an attached terminal, only accepted controller actions count:
+  observer keys cannot extend the deadline, and typing in the visitor's
+  private editor does not cross the socket until Enter. Expiry is checked
+  before applying an answer (`docs/agents/agent-center.md`).
 - **What the model reads** (`ask::timed_out_result`), short because it rides
   every later request:
 
@@ -277,9 +281,10 @@ reach reads as a very long countdown instead of overflowing. Each reading
 (`AskTimer::tick`) takes whether a question waits (`App::has_pending_asks`),
 the open one's id (a different one opening starts the wait over, so every
 question gets the whole wait on screen) and the row's wait, and answers
-`Idle`, `Running(left)` or `Expired(wait)`; `AskTimer::touch` is every key
-press or paste (`Session::note_user_activity`), and starts a running wait
-over without arming one when nothing waits. The draw tick reads it
+`Idle`, `Running(left)` or `Expired(wait)`. `Session::note_user_activity`
+calls `AskTimer::touch` for local keys and pastes while controlling locally,
+or for accepted attached actions while controlling remotely. This restarts
+a running wait without arming one when nothing waits. The draw tick reads it
 **before** the paint (`Session::tick_ask_clock`). Expired, `App::expire_asks`
 closes the modal — handing the composer draft back — and drops every queued
 question, and each decision goes up on the gate exactly as an answer would,

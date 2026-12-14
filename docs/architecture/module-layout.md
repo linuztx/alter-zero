@@ -182,7 +182,11 @@ opening the viewport, running the loop — and everything else lives here:
 | Module | Holds |
 |--------|-------|
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
-| `follow.rs` | The `/agents` read-only transcript: native notifications, saved-record cursor, cancellation and incremental rendering (`docs/agents/agent-center.md`). |
+| `follow.rs` | The `/agents` saved transcript: native notifications, saved-record cursor, cancellation and incremental rendering (`docs/agents/agent-center.md`). |
+| `attachment/mod.rs` | Live chat hosting, grants, command validation and snapshot publication (`docs/agents/agent-center.md`). |
+| `attachment/socket.rs` | Same-user Unix socket discovery, lifecycle and bounded JSON frames. |
+| `attachment/wire.rs` | Handshake, status and mirror subscriptions, cancellable jobs and backpressure. |
+| `attachment/viewer.rs` | Terminal-local drafts, navigation and acknowledged control requests. |
 | `chats.rs` | Hand the sole terminal and process services between live sessions. Keep each chat's own workers, recorder and interactive gates (`docs/agents/agent-center.md`). |
 | `event_loop.rs` | `run`: one set of live chats per checkout, torn down for a `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event from any live chat (`next_chat`, `next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |

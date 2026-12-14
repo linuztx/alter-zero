@@ -105,8 +105,13 @@ conclude `Unchanged` every single time.
 `App::wants_animation_frames` — pure, unit-tested — is the draw tick's re-arm
 condition, and it is now `false` whenever `View::is_overlay()`.
 
-Nothing an overlay shows goes stale, because nothing an overlay shows is
-time-driven. That is not an accident of the current code, it is stated in it:
+The ordinary transcript and context overlays have no animation of their
+own. An attached `/agents` viewer is a different case: it receives clock
+changes as host events. A working host under an overlay (or parked in the
+background) with a full viewer books a one-second tick for its visible
+elapsed time. The inventory alone never does. See `docs/agents/agent-center.md`.
+
+For the ordinary overlays the distinction is explicit:
 `tool_full_body` opens with `let pulse: Option<Duration> = None;` over a comment
 explaining that animating in the transcript "would either not move or cost a
 full-tail re-render every 32 ms", `TranscriptSig` carries no clock field, and

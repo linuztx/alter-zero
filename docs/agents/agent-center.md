@@ -24,9 +24,9 @@ server or infer another process's activity from a file timestamp.
 - **All, Needs you, Working, Ready, Inactive** count the rows matching the
   search, before the status filter. An outstanding question or approval takes
   priority over activity; a failed turn or subagent needs attention too.
-  Running and starting agents are working, others ready. Inactive means saved,
-  not loaded here. A session held elsewhere opens in a read-only follower,
-  not the inline notice used by `/resume`.
+  Running and starting agents are working, others ready. A saved path with a
+  live status subscription looks like a **Live chat** but still opens by path.
+  **Inactive** means no live status, not proof that a lock is free.
 - **Search** checks titles, prompt previews, directories, branches, agent
   types and IDs. A rollout ID matches a prefix of at least four characters,
   like `/resume`. Preview text is limited to 4 KiB at a character boundary;
@@ -90,16 +90,19 @@ stdin reader and pane reporter. Returning rebuilds the screen from that
 chat, including any partial answer. A background row summarizes the whole
 chat (including subagents), not a second copy of its history. It stays live
 through completion until visited. Leaving an idle, recorded conversation
-can release it to the saved list instead. Quitting stops all chats.
+can release it to the saved list instead, unless a viewer is attached.
+Quitting stops the chats this process runs; viewers elsewhere lose the live
+connection, not the saved conversation.
 
-A switch through the center **never restores a checkpoint**. All the chats
-work in the current checkout. Keep `/resume` as the explicit, between-turn
-restore route, but don't restore files or move the process to a different
-worktree under another chat's work. Never open a live writer twice or
-archive its file. `x` stops a running subagent via the roster's cancellation path; it cannot clear a finished row.
+A switch through the center **never restores a checkpoint**. Local chats
+share this checkout. A running chat keeps its host's checkout. Keep
+`/resume` as the explicit, between-turn restore route, but don't restore
+files or move the process to a different worktree under another chat's work.
+Never open a live writer twice or archive its file. `x` stops a running
+subagent via the roster's cancellation path; it cannot clear a finished row.
 `a` then `y` puts a saved session away via `/resume`'s locked archive move.
 Any other key cancels the confirmation. The archive is recoverable in
-`/resume`. No bulk or remote actions.
+`/resume`. Stop and archive are not attachment commands.
 
 ## Native attachment — agreed design
 
@@ -141,12 +144,79 @@ second recorder or additional reader of the host's stdin.
   resize, detach and fallback. Verify a single recording and no restoration
   of the working tree. Keep the older saved-only path separately covered.
 
+### What crosses the socket
+
+Like *Rejoining a running thread* in `codex-rs/app-server/README.md`, a join
+must include work already under way, not just the next delta. The durable
+prefix comes from the same incremental follower as the fallback below. The
+host sends **replaceable snapshots of the live tail**, not an event log or
+another copy of the conversation. A slow reader can miss intermediate frames;
+the next one stands alone. The two sources advance independently. A finished
+item moves into the saved prefix when its record reaches the file reader.
+
+- **Discovery.** `src/tui/attachment/socket.rs` names the socket
+  `/tmp/alter-zero-mirror-<uid>/v1-<digest>.sock`, using the first 32 hex
+  digits of SHA-256 over the canonical rollout path bytes. A rewrite may
+  replace the file's inode. Open the private directory without following a
+  symlink, check owner and mode (0700), require an owned socket and check
+  the kernel peer UID at both ends. Only the lock holder can publish. On a
+  collision, reclaim only a refused socket, checking device and inode again
+  before unlinking. A crash can leave a name; a name is never authority.
+  Access is scoped to the OS account, **not** proof of a particular binary.
+- **Join.** The scan worker checks for candidates; the open picker subscribes
+  to statuses only. Opening a contended path connects separately with the
+  viewer size. Both sides check the protocol version and recorded session ID.
+  Inventory connections cannot send commands or keep a host resident.
+  `src/tui/attachment/wire.rs` uses a big-endian u32 length and JSON: 4 KiB
+  hello, 128 KiB input, 512 KiB output. At most 32 connections per writer;
+  five-second handshakes and writes. Independent read/write futures avoid
+  cancelling half a frame. Each producer waits for its last `SessionRead`
+  delivery; each consumer has one latest-value slot. Dropping a job aborts
+  it, and token identity rejects deliveries left in the channel.
+- **Projection.** `src/ui/mirror_view.rs` borrows the transcript pager,
+  live cells and modal builders. Project at most 320 columns by 160 rows of
+  terminal **geometry**, not the host's size. Feed only the last 8 KiB and
+  100 lines of an unfinished reply to Markdown, keeping at most 100 rendered
+  reply rows. Mask stored values before parsing text and check display rows
+  again before sending. Send plain text, strip control characters on receipt,
+  and leave pictures, editor contents and terminal-local menus out. The gate
+  comes last, in the same scroll window. A resize changes geometry, not the
+  connection or its grant.
+- **Control.** `src/tui/attachment/mod.rs` assigns a connection ID and bumps
+  the grant epoch on each successful transfer. Only a matching controller's
+  departure returns control. The host can always reclaim a grant. Never take
+  over local pages, amendments, notes or partly answered questions. A granted
+  controller can finish its own multipart answer. The host checks the grant,
+  turn generation (advanced at both start and end), gate ID, tab, editor and
+  highlight before applying an action. Only plain Enter or a plain digit can
+  select a choice. A burst of choice keys waits for each acknowledged
+  highlight and stops on refusal or a change of page.
+- **Input.** `src/tui/attachment/viewer.rs` edits text locally, including an
+  Other answer. It sends up to 20 KiB on Enter, not raw keystrokes. Only a
+  matching successful receipt clears a submitted message. The host routes
+  literal text through redaction, the original submit/steer/queue paths or
+  the existing question gate. It never expands a host paste, consumes an
+  image, interprets a slash or shell command or changes host recall. Queued
+  text keeps that rule after disconnect (`docs/input/queue.md`). Ctrl+C
+  interrupts an active, ungated turn; ← and Esc detach even in the editor.
+  Local input is fenced while **Controlled elsewhere**; the host can still
+  open the center and switch chats.
+
+### Terminal coverage
+
+`196-followchat` withdraws just the test socket to exercise older writers.
+`197-attachchat` checks a real permission, resize, host reclaim, private
+input and one recording. `198-attachhandoff` exercises three terminals,
+a parked host, a multipart question, abrupt disconnect and host exit.
+`199-attachstream` checks a parked command clock, a Markdown reply visible
+before its first save and interrupts of both turns on the original writer.
+
 ## Following a chat open in another terminal (fallback)
 
-An external writer is **not** a local peer. On contention, stay inside the
-center and borrow `/resume`'s Ctrl+T transcript layout. Don't replace the
-current conversation with an inline lock notice: that ended an idle local
-chat, swallowed ← without other peers and sent Esc to the wrong picker.
+If a live join fails or ends, stay inside the center and borrow `/resume`'s
+Ctrl+T transcript layout. Don't replace the current conversation with an
+inline lock notice: that ended an idle local chat, swallowed ← without
+other peers and sent Esc to the wrong picker.
 The source chat keeps its own input, work and pending approvals. In the
 follower, ← or Esc goes back to the very same selection, grouping, filter
 and search. ↑/↓, Page Up/Down and Home scroll; End follows the bottom again.
@@ -166,8 +236,8 @@ first read. One cancellable worker coalesces notifications and renders
 complete newline-terminated records off the loop. A replacement or shrink
 starts over after checking the conversation ID; a resize renders at the new
 width. Drop stale replies, even after revisiting the same row. Keep a usable
-snapshot if watching isn't supported and say it's not live. No new service,
-writer protocol, automatic retry or change to `--continue` and `/resume`.
+snapshot if watching isn't supported and say it's not live. No automatic
+retry, ownership transfer or change to `--continue` and `/resume`.
 
 ## Runtime ownership
 
@@ -175,14 +245,17 @@ writer protocol, automatic retry or change to `--continue` and `/resume`.
 lease, update and telemetry checks and herdr reporter to the new owner.
 The original session keeps its own `App`, stream, scratchpad, permission
 and ask gates, and live subagents. A parked viewport is a sink, not `-p`:
-a command still waits for approval and only the focused chat can answer it.
+a command still waits for approval. Answer by focusing its chat or by
+taking control in an attached terminal.
 The shared secret registry keeps redaction current across chats.
 
 `src/tui/event_loop.rs` prioritizes keys and the visible draw tick. Among
 other events it chooses fairly between the foreground and the remaining
 chats, rotating the starting peer after each background wake. The original
 receivers wake the loop directly. A hidden frame tick services the roster
-and question deadlines without re-arming an animation. Normal turn-end
+and question deadlines without re-arming an animation. A working chat with
+an actual viewer keeps a one-second clock tick while parked or covered by an
+overlay. A status-only subscription, gate or idle chat does not. Normal turn-end
 and loop-bottom work still runs for the owner, including draining its queue
 and writing its own recording. The focused `App` gets only a row per peer;
 a status or title change can repaint an open center, not the transcript.
@@ -192,7 +265,7 @@ recording and a non-empty history cannot be reloaded, so it stays resident.
 Like `/resume`, this is an alternate-screen picker. Share its chip, selection
 and keyed-hint dress; shrink from side-by-side details to a single list with
 compact details before dropping them. A short screen must still show the
-selection. No polling or extra animation clock. While the overlay is up the
+selection. No polling for status. While the overlay is up the
 normal commits queue. Esc returns by the ordinary catch-up draw, except for
 resize and an open agent view; switching transcripts rebuilds from the chosen
 one (`docs/architecture/overlay-repaint.md`, `docs/agents/agent-view-streaming.md`).

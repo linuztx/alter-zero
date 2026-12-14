@@ -79,6 +79,10 @@ pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 pub(super) enum SessionRead {
     Excerpt(u64, PathBuf, ResumeExcerpt),
     Inventory(u64, Vec<SessionSummary>),
+    #[cfg(unix)]
+    Offers(u64, Vec<(PathBuf, String)>),
+    #[cfg(unix)]
+    Attachment(Box<super::attachment::Delivery>),
     Opened(u64, Result<Option<super::chats::Focus>, String>),
     Follow(Box<super::follow::Update>),
 }
@@ -685,7 +689,11 @@ impl Session<'_> {
         let tx = self.session_read_tx.clone();
         std::thread::spawn(move || {
             let sessions = center_inventory(root.as_deref(), exclude.as_deref(), &active, titles);
+            #[cfg(unix)]
+            let offers = super::attachment::offered(&sessions);
             let _ = tx.send(SessionRead::Inventory(round, sessions));
+            #[cfg(unix)]
+            let _ = tx.send(SessionRead::Offers(round, offers));
         });
         self.term.enter_overlay()?;
         self.draw_agent_center()
@@ -763,8 +771,16 @@ impl Session<'_> {
 
     /// Only the picker that asked may apply the answer. The `/resume`
     /// highlight may have moved on: start its next read if needed.
-    pub(super) fn on_session_read(&mut self, read: SessionRead) {
+    pub(super) fn on_session_read(&mut self, read: SessionRead) -> std::io::Result<()> {
         match read {
+            #[cfg(unix)]
+            SessionRead::Attachment(event) => return self.on_attachment(*event),
+            #[cfg(unix)]
+            SessionRead::Offers(round, offers)
+                if self.app.view == View::AgentCenter && round == self.resume_round =>
+            {
+                self.watch_offers(offers)
+            }
             SessionRead::Opened(round, result) if round == self.resume_round => {
                 self.on_chat_open(result);
             }
@@ -781,9 +797,10 @@ impl Session<'_> {
                     self.load_resume_excerpt(next);
                 }
             }
-            _ => return,
+            _ => return Ok(()),
         }
         self.frame.schedule_frame();
+        Ok(())
     }
 
     /// Ctrl+T in the picker: the preview of the session at `path` needs its

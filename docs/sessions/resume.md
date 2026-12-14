@@ -22,10 +22,12 @@ can restore files only when no other chat is working
 `/agents` (`docs/agents/agent-center.md`) opens unarchived chats even mid-turn
 and **never restores files**. Busy chats keep running in the current checkout.
 Return to one through its **Live chat** row, not a second copy of its file.
-Neither picker can archive a live chat. Both respect a lock held by another
-instance and open that chat read-only (`docs/sessions/session-lock.md`).
-The center follows completed records above the same list; `/resume` shows
-the inline open-elsewhere notice instead.
+Neither picker can archive a live chat. Both respect the same writer lock
+(`docs/sessions/session-lock.md`). On contention `/resume` shows the inline
+read-only notice. The center stays over the original list and tries a live
+attachment. Ctrl+T can move input to the visitor; only the original host
+runs and records the turn. Without a live connection, the center still
+follows completed records read-only.
 
 The center shares the dated-folder scan and archive move, but scans on a
 worker while the live rows are already usable. The two pickers share one
@@ -806,8 +808,8 @@ Ctrl+O's two-line rows, in place of those:
   and quitting a session that recorded anything prints the
   `--resume {id}` hint.
 - **No cwd prompt**: codex offers to chdir to the session's recorded cwd.
-  Both `/resume` and `/agents` keep the current checkout, even for a chat
-  saved elsewhere.
+  Both `/resume` and `/agents` keep the current checkout when loading a
+  saved chat. An attachment doesn't load it: its host keeps working there.
 - **Timestamps inside items are display strings** (`hh:mm AM/PM`, possibly
   empty) — they round-trip verbatim; only the line/meta stamps are
   machine-readable UTC. Codex records RFC3339 everywhere.

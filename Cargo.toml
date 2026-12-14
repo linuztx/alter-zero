@@ -35,10 +35,11 @@ unicode-width = "0.2"
 # wrapping hard-breaks long words on grapheme boundaries.
 unicode-segmentation = "1"
 # Async runtime for the codex-style event loop (current-thread, minimal feature
-# set — no tokio I/O; crossterm's EventStream owns stdin via its own reactor).
+# set — crossterm's EventStream owns stdin via its own reactor). `net` and
+# `io-util` carry bounded local Unix socket frames (docs/agents/agent-center.md).
 # `signal`: a headless run (`-p`) catches SIGINT/SIGTERM to shut its shells,
 # agents and MCP servers down rather than orphan them (docs/cli/headless.md).
-tokio = { version = "1", features = ["rt", "macros", "sync", "time", "signal"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "signal", "net", "io-util"] }
 # `StreamExt::next` for crossterm's async `EventStream`.
 tokio-stream = "0.1"
 # Turns on crossterm's async `EventStream`. We still import crossterm ONLY via

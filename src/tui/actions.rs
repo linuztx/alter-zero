@@ -42,6 +42,10 @@ impl Session<'_> {
     /// action it returns), a resize, or a bracketed paste. Anything else — key
     /// releases, focus, mouse — is ignored.
     pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
+        #[cfg(unix)]
+        if self.attachment_input(&event) {
+            return Ok(Flow::Continue);
+        }
         // ↑, Ctrl+R and a send read or add to the input history: no event
         // meets it before it is seeded.
         self.settle_input_history();
@@ -49,7 +53,9 @@ impl Session<'_> {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
-                self.note_user_activity();
+                if !self.app.controlled_elsewhere() {
+                    self.note_user_activity();
+                }
                 let from_center = self.app.view == View::AgentCenter;
                 let action = self.app.on_key(key);
                 if from_center && self.app.center_preview().is_none() {
@@ -83,7 +89,9 @@ impl Session<'_> {
             // collapses to a `[Pasted Content N chars]` placeholder in the
             // composer, expanded back on send — docs/input/paste.md.
             Event::Paste(pasted) => {
-                self.note_user_activity();
+                if !self.app.controlled_elsewhere() {
+                    self.note_user_activity();
+                }
                 self.on_paste(&pasted);
                 Ok(Flow::Continue)
             }
@@ -513,8 +521,7 @@ impl Session<'_> {
         // which is the ordinary case: Esc inside one leaves the view instead.
         let width = self.term.screen().width;
         let owed = self.begin_turn_agent_settle(width);
-        // Interrupt only arises in the conversation view (overlay Esc returns
-        // instead), so nothing here touches the alternate screen.
+        // An attached controller can interrupt under the host’s overlay.
         let interrupted = self.app.interrupt_turn(elapsed);
         self.finish_turn_agent_settle(owed, width);
         match interrupted {
@@ -530,7 +537,12 @@ impl Session<'_> {
                 // empty queue is the undo's precondition — but background
                 // completions held during the turn still settle
                 // (docs/tools/background.md).
-                self.repaint_conversation()?;
+                if self.app.view.is_overlay() {
+                    self.overlay_resized = true;
+                    self.render.reset();
+                } else if !self.term.parked() && self.app.agent_view.is_none() {
+                    self.repaint_conversation()?;
+                }
                 self.dispatch_after_turn();
             }
             Some(alter_zero::app::InterruptedTurn::Kept {

@@ -31,6 +31,7 @@
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
 //! | [`chats`] | Switching live conversations without replacing their work (`docs/agents/agent-center.md`). |
+//! | `attachment` | Live local viewers and control leases (`docs/agents/agent-center.md`). |
 //! | [`follow`] | Watching one externally owned rollout in the center (`docs/agents/agent-center.md`). |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
 //! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
@@ -88,6 +89,8 @@ use self::workers::{DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, Trans
 pub(crate) mod actions;
 pub(crate) mod agent;
 pub(crate) mod ask;
+#[cfg(unix)]
+mod attachment;
 pub(crate) mod background;
 pub(crate) mod bootstrap;
 pub(crate) mod chats;
@@ -290,6 +293,8 @@ pub(crate) struct Session<'t> {
     preview_read: Option<resume::PreviewRead>,
     /// Only while `/agents` shows one conversation another process owns.
     follower: Option<follow::Follower>,
+    #[cfg(unix)]
+    attachments: attachment::Attachments,
     resume_round: u64,
     /// The `/login` workers' channel — a sign-in's device flow
     /// (`docs/providers/copilot.md`) or a local server's connection test
@@ -556,6 +561,9 @@ pub(crate) struct StatusClocks {
     /// When the turn was submitted — the elapsed timer and the verb's shimmer
     /// phase. `None` when no turn is in flight.
     turn_start: Option<Instant>,
+    /// Fence late attached commands, even between two idle states.
+    #[cfg(unix)]
+    turn_epoch: u64,
     /// When the current thinking phase began (`None` outside one).
     thinking_start: Option<Instant>,
     /// When the **current running command** (a model `bash` call, set at its
@@ -592,6 +600,8 @@ impl StatusClocks {
     fn started_now() -> Self {
         Self {
             turn_start: None,
+            #[cfg(unix)]
+            turn_epoch: 0,
             thinking_start: None,
             command_start: None,
             loop_start: Instant::now(),
@@ -603,6 +613,10 @@ impl StatusClocks {
     /// open, and no command is running yet (a model `bash` call starts its own
     /// hint clock at its `ToolStart`).
     fn start_turn(&mut self) {
+        #[cfg(unix)]
+        {
+            self.turn_epoch = self.turn_epoch.wrapping_add(1);
+        }
         self.turn_start = Some(Instant::now());
         self.thinking_start = None;
         self.command_start = None;
@@ -611,6 +625,10 @@ impl StatusClocks {
     /// Stop tracking a finished (or abandoned) turn. `command_start` is left
     /// alone: each resolution path clears it explicitly.
     fn end_turn(&mut self) {
+        #[cfg(unix)]
+        if self.turn_start.is_some() {
+            self.turn_epoch = self.turn_epoch.wrapping_add(1);
+        }
         self.turn_start = None;
         self.thinking_start = None;
     }
