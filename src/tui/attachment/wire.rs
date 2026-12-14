@@ -1,6 +1,6 @@
 //! Framed live-chat protocol and cancellable socket jobs (`docs/agents/agent-center.md`).
 //! Each producer waits for the previous event to reach its owning Session.
-//! In the other direction a slow reader sees only the most recent frame.
+//! In the other direction one queued frame bounds a slow reader.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,18 +10,23 @@ use alter_zero::app::ChatStatus;
 use alter_zero::stream::CancelToken;
 use serde::{Deserialize, Serialize};
 use tokio::net::UnixStream;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 
 use super::super::resume::SessionRead;
-use super::{Input, Peer, Size, Snapshot, Update, socket};
+use super::{Input, Size, Snapshot, Update, socket};
 
 pub(super) type Sender = mpsc::UnboundedSender<SessionRead>;
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const HELLO: usize = 4096;
 const INPUT: usize = 128 * 1024;
 const OUTPUT: usize = 512 * 1024;
+// One keyboard event (with space for JSON escaping) or one complete
+// scrollback rebuild. The wire parts remain small and individually bounded.
+pub(super) const MAX_PASTE: usize = 1024 * 1024;
+const MAX_INPUT: usize = 6 * MAX_PASTE + INPUT;
+const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(5);
 const CONNECTIONS: usize = 32;
 
@@ -34,7 +39,7 @@ struct Hello {
 }
 
 pub(super) enum Change {
-    Join(Peer),
+    Join(Option<Size>, mpsc::Sender<Update>),
     Leave,
     Input(Input),
 }
@@ -113,7 +118,7 @@ pub(super) fn serve(path: &Path, id: &str, tx: Sender) -> Job {
                 }
             }
         }
-        // A failed listener mustn't abort a granted client behind the
+        // A failed listener mustn't abort a connected client behind the
         // host's back. Existing connections still deliver their Leave.
         drop(listener);
         while clients.join_next().await.is_some() {}
@@ -132,21 +137,15 @@ async fn host_client(
         return Ok(());
     }
     timeout(DEADLINE, socket::write(&mut stream, &hello, HELLO)).await??;
-    let (output, mut frames) = watch::channel(None);
+    let (output, mut frames) = mpsc::channel(1);
     let event = |change| Event::Host(token.clone(), serial, change);
-    let peer = Peer {
-        size: hello.size,
-        output,
-        receipt: 0,
-        refused: false,
-    };
-    deliver(&tx, event(Change::Join(peer))).await?;
+    deliver(&tx, event(Change::Join(hello.size, output))).await?;
     let (mut rx, mut sink) = stream.split();
     // Never cancel a partial read to write a frame or vice versa. Only
     // cancel on disconnect, when the entire byte stream is discarded.
     let read = async {
         loop {
-            let input: Input = socket::read(&mut rx, INPUT).await?;
+            let input: Input = socket::read_message(&mut rx, INPUT, MAX_INPUT).await?;
             if hello.size.is_none() {
                 return Ok::<_, io::Error>(());
             }
@@ -154,11 +153,12 @@ async fn host_client(
         }
     };
     let write = async {
-        while frames.changed().await.is_ok() {
-            let frame = frames.borrow_and_update().clone();
-            if let Some(frame) = frame {
-                timeout(DEADLINE, socket::write(&mut sink, &*frame, OUTPUT)).await??;
-            }
+        while let Some(frame) = frames.recv().await {
+            timeout(
+                DEADLINE,
+                socket::write_message(&mut sink, &frame, OUTPUT, MAX_OUTPUT),
+            )
+            .await??;
         }
         Ok::<_, io::Error>(())
     };
@@ -220,12 +220,10 @@ pub(super) fn attach(
         if let Ok(mut stream) = join(&path, id, Some(size)).await {
             let (mut source, mut sink) = stream.split();
             let read = async {
-                while let Ok(Update::Mirror(mut frame)) = socket::read(&mut source, OUTPUT).await {
-                    // Treat every remote string as text, even on a same-UID socket.
-                    for line in &mut frame.lines {
-                        line.retain(|c| !c.is_control());
-                    }
-                    if deliver(&tx, Event::Frame(token.clone(), Some(frame)))
+                while let Ok(Update::Screen(frame)) =
+                    socket::read_message(&mut source, OUTPUT, MAX_OUTPUT).await
+                {
+                    if deliver(&tx, Event::Frame(token.clone(), Some(*frame)))
                         .await
                         .is_err()
                     {
@@ -235,7 +233,11 @@ pub(super) fn attach(
             };
             let write = async {
                 while let Some(request) = input.recv().await {
-                    timeout(DEADLINE, socket::write(&mut sink, &request, INPUT)).await??;
+                    timeout(
+                        DEADLINE,
+                        socket::write_message(&mut sink, &request, INPUT, MAX_INPUT),
+                    )
+                    .await??;
                 }
                 Ok::<_, io::Error>(())
             };
@@ -243,4 +245,66 @@ pub(super) fn attach(
         }
         let _ = deliver(&tx, Event::Frame(token, None)).await;
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Stamp, screen::Screen};
+    use super::*;
+    use alter_zero::app::App;
+    use alter_zero::secrets::SecretRegistry;
+
+    #[tokio::test]
+    async fn a_long_scrollback_joins_without_losing_history_or_falling_back() {
+        let rollout = tempfile::NamedTempFile::new().unwrap();
+        let (tx, mut inbox) = mpsc::unbounded_channel();
+        let size = Size {
+            width: 100,
+            height: 35,
+        };
+        let _host = serve(rollout.path(), "test-id", tx.clone());
+        let (_keys, rx) = mpsc::channel(2);
+        let _viewer = attach(rollout.path().to_owned(), "test-id".into(), size, rx, tx);
+        let mut app = App::new();
+        for i in 0..3600 {
+            app.record_user_message(&format!("{i}: {}", "long conversation ".repeat(4)));
+        }
+        let mut renderer = Screen::new(size);
+        let paint = renderer.paint(&mut app, &SecretRegistry::default()).0;
+        let count = paint.rows.len();
+        assert!(count >= 7200);
+        let update = Update::Screen(Box::new(Snapshot {
+            stamp: Stamp::current(&app, 0),
+            receipt: 0,
+            accepted: false,
+            paint,
+        }));
+        assert!(serde_json::to_vec(&update).unwrap().len() > OUTPUT);
+        let Some(SessionRead::Attachment(join)) = inbox.recv().await else {
+            panic!("no join")
+        };
+        let Event::Host(_, _, Change::Join(_, output)) = join.take() else {
+            panic!("not a live connection")
+        };
+        output.send(update).await.unwrap();
+        let Some(SessionRead::Attachment(delivery)) = inbox.recv().await else {
+            panic!("no paint")
+        };
+        let Event::Frame(_, Some(frame)) = delivery.take() else {
+            panic!("large history closed the live connection")
+        };
+        assert_eq!(frame.paint.rows.len(), count);
+        assert!(
+            frame
+                .paint
+                .rows
+                .into_iter()
+                .rev()
+                .nth(1)
+                .unwrap()
+                .line()
+                .to_string()
+                .contains("3599:")
+        );
+    }
 }

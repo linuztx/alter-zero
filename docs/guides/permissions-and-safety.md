@@ -135,8 +135,14 @@ What option **2** remembers depends on the call:
 
 If several calls need approval at once, the prompts queue and come one after
 another. Whatever you had typed in the composer is kept and comes back when
-the prompts close. **Ctrl+O** and **Ctrl+D** still work while a prompt is open,
-if you want to look around before deciding.
+the prompts close. **Ctrl+O** opens the transcript; in the original terminal
+**Ctrl+D** also shows the context sent to the model.
+
+In a [live chat shared through `/agents`](saving-and-resuming.md#a-conversation-open-in-another-terminal),
+any terminal that joins under your OS account can see and edit unsent text
+and answer the same approval prompt. Opening the chat doesn't approve a call.
+A decision in either terminal applies to the one chat, in the original
+terminal's checkout.
 
 ## Rules: what "don't ask again" saves
 

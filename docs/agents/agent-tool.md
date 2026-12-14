@@ -197,9 +197,11 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   active; the workspace row stays under it.
 - **← on an empty composer** or `/agents` opens the alternate-screen agent
   command center (`docs/agents/agent-center.md`). It lists main and the same
-  visible agents, including lingering rows, alongside saved chats. Enter
-  opens the selected conversation. `x` uses the ↓ roster's stop path for a
-  running subagent only; clearing a finished row stays with ↓.
+  visible agents, including lingering rows, alongside saved chats. Other live
+  chats each get one row including their agents. Enter opens the selected
+  conversation, joining its writer if it's running in another terminal.
+  `x` uses the ↓ roster's stop path for a running subagent's own row only;
+  clearing a finished row stays with ↓.
 - `App::agent_selection_memory: Option<String>` — the **last picked** row, so
   the roster is a cursor rather than a menu that reopens at the top: ↓ lands
   on the remembered agent (`App::agent_selection_start`, consulted by both

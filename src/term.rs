@@ -249,6 +249,27 @@ pub struct InlineViewport {
     anchor: Option<anchor::Anchor>,
 }
 
+/// The region and its hardware cursor (absolute column, row, visibility),
+/// resolved only once the viewport has taken its final seat.
+type InlineFrame = (Buffer, (u16, u16, bool));
+
+fn local_cursor(view: Rect, app: &App) -> (u16, u16, bool) {
+    let (x, y) = ui::cursor_position(view, app);
+    (x, y, ui::cursor_visible(app))
+}
+
+fn local_frame(
+    render: impl FnOnce(Rect, &mut Buffer),
+    app: &App,
+) -> impl FnOnce(Rect, &mut ImageStore) -> InlineFrame {
+    move |view, images| {
+        let mut buf = Buffer::empty(view);
+        render(view, &mut buf);
+        images.stamp(&mut buf);
+        (buf, local_cursor(view, app))
+    }
+}
+
 /// The size a headless viewport pretends to have — what the session's
 /// renderers wrap to for rows nobody sees.
 const HEADLESS_SIZE: (u16, u16) = (100, 50);
@@ -649,6 +670,58 @@ impl InlineViewport {
         std::mem::replace(&mut self.modal_scrolled, false)
     }
 
+    /// Paint an attached chat in the ordinary inline viewport
+    /// (`docs/agents/agent-center.md`). `rows` is the whole history on `reset`,
+    /// otherwise just the newly committed rows. The caller decides when a
+    /// modal shrink or close needs a reset and strips process-local link and
+    /// image carriers from both the rows and the live region.
+    ///
+    /// `region` starts at (0, 0), at most as wide as this screen. `cursor`
+    /// is its relative (column, row, visible), even when only the cursor moved.
+    pub fn draw_shared(
+        &mut self,
+        reset: bool,
+        rows: Vec<Line<'static>>,
+        mut region: Buffer,
+        cursor: (u16, u16, bool),
+        modal: bool,
+    ) -> io::Result<()> {
+        let height = region.area.height;
+        let render = move |view: Rect, _: &mut ImageStore| {
+            let (x, y, visible) = cursor;
+            let x = x.min(region.area.width.saturating_sub(1));
+            let y = view.y + y.min(view.height.saturating_sub(1));
+            // Move a full-width frame into place. A narrower one needs
+            // blank padding on *each* row, not just at the end of the buffer.
+            if region.area.width == view.width {
+                region.resize(view);
+            } else {
+                let mut padded = Buffer::empty(view);
+                region.area.y = view.y;
+                for (pos, cell) in region
+                    .area
+                    .intersection(view)
+                    .positions()
+                    .zip(region.content)
+                {
+                    padded[pos] = cell;
+                }
+                region = padded;
+            }
+            (region, (x, y, visible))
+        };
+        if reset {
+            self.modal_scrolled = false;
+            self.reflow_inline(rows, height, render, modal)
+        } else {
+            // Local commits can still queue while attached. Their source
+            // rebuilds on return; never flush them into the shared chat.
+            self.pending = Vec::new();
+            self.insert_before(rows);
+            self.draw_inline(height, render, modal)
+        }
+    }
+
     /// Repaint the live region at the new `height`, keeping it **content-anchored**
     /// (its top fixed — it grows downward, not up from the bottom), and place the
     /// hardware cursor on the input's prompt row (derived via
@@ -678,6 +751,15 @@ impl InlineViewport {
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
     ) -> io::Result<()> {
+        self.draw_inline(height, local_frame(render, app), ui::region_is_modal(app))
+    }
+
+    fn draw_inline(
+        &mut self,
+        height: u16,
+        render: impl FnOnce(Rect, &mut ImageStore) -> InlineFrame,
+        modal: bool,
+    ) -> io::Result<()> {
         if self.headless {
             return Ok(());
         }
@@ -704,7 +786,7 @@ impl InlineViewport {
         // free on plain terminals — it lands in the same synchronized update, so
         // the cursor simply reappears at the prompt with no visible flicker.
         queue!(self.backend, Hide)?;
-        let painted = self.paint_live(height, render, app);
+        let painted = self.paint_live(height, render, modal);
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         self.prev = Some(painted?);
         ended?;
@@ -719,8 +801,8 @@ impl InlineViewport {
     fn paint_live(
         &mut self,
         height: u16,
-        render: impl FnOnce(Rect, &mut Buffer),
-        app: &App,
+        render: impl FnOnce(Rect, &mut ImageStore) -> InlineFrame,
+        modal: bool,
     ) -> io::Result<Buffer> {
         // The pending flush reserves `self.view.height` rows *below* the lines
         // it writes ([`write_above_chunk`]'s scroll plan) — sync the tracked
@@ -759,14 +841,12 @@ impl InlineViewport {
         // prompts), so note it and the loop answers the prompt's close with a
         // purge rebuild instead of the plain shrink that stranded the box
         // over a blank band.
-        if ui::region_is_modal(app) && (flushing || repin.scroll_up > 0) {
+        if modal && (flushing || repin.scroll_up > 0) {
             self.modal_scrolled = true;
         }
         self.view = Rect::new(0, repin.top, self.screen.width, height);
-        let mut buf = Buffer::empty(self.view);
-        render(self.view, &mut buf);
-        self.images.stamp(&mut buf);
-        self.paint_frame(&buf, &repin, height, app)?;
+        let (buf, cursor) = render(self.view, &mut self.images);
+        self.paint_frame(&buf, &repin, height, cursor)?;
         Ok(buf)
     }
 
@@ -800,7 +880,7 @@ impl InlineViewport {
         buf: &Buffer,
         repin: &ui::Repin,
         height: u16,
-        app: &App,
+        cursor: (u16, u16, bool),
     ) -> io::Result<()> {
         self.scroll_up(repin.scroll_up)?;
         let bottom = repin.top.saturating_add(height);
@@ -832,13 +912,12 @@ impl InlineViewport {
         // scroll of the frame and before the cursor is seated, so it lands
         // in the same synchronized update and the cursor never rests there.
         self.paint_anchor()?;
-        self.seat_cursor(app)
+        self.seat_cursor(cursor)
     }
 
     /// Close a frame's painting: put the hardware cursor on its seat in the
     /// live region and show it again.
-    fn seat_cursor(&mut self, app: &App) -> io::Result<()> {
-        let (x, y) = ui::cursor_position(self.view, app);
+    fn seat_cursor(&mut self, (x, y, visible): (u16, u16, bool)) -> io::Result<()> {
         self.queue_cursor(x, y)?;
         // Re-show the cursor at its final prompt seat, undoing the frame-start
         // Hide ([`draw`]/[`reflow`]) now that every scroll and blit that would
@@ -852,7 +931,7 @@ impl InlineViewport {
         // the frame-start Hide simply stands, and the cursor stays away for as
         // long as the options do. It is still *seated* above, so its return
         // when the prompt closes starts from a sensible row.
-        if ui::cursor_visible(app) {
+        if visible {
             queue!(self.backend, Show)?;
         }
         Ok(())
@@ -889,7 +968,9 @@ impl InlineViewport {
         }
         queue!(self.backend, BeginSynchronizedUpdate)?;
         queue!(self.backend, Hide)?;
-        let painted = self.paint_anchor().and_then(|()| self.seat_cursor(app));
+        let painted = self
+            .paint_anchor()
+            .and_then(|()| self.seat_cursor(local_cursor(self.view, app)));
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         painted?;
         ended?;
@@ -1198,6 +1279,21 @@ impl InlineViewport {
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
     ) -> io::Result<()> {
+        self.reflow_inline(
+            tail,
+            height,
+            local_frame(render, app),
+            ui::region_is_modal(app),
+        )
+    }
+
+    fn reflow_inline(
+        &mut self,
+        tail: Vec<Line<'static>>,
+        height: u16,
+        render: impl FnOnce(Rect, &mut ImageStore) -> InlineFrame,
+        modal: bool,
+    ) -> io::Result<()> {
         if self.headless {
             return Ok(());
         }
@@ -1217,7 +1313,7 @@ impl InlineViewport {
         // HERE, at the one place every full rebuild goes through, is what
         // keeps every rebuild source honest — the resize purge and the
         // Ctrl+O / Ctrl+D / agent-view returns alike (`docs/tools/permissions.md`).
-        self.modal_scrolled |= ui::region_is_modal(app);
+        self.modal_scrolled |= modal;
         queue!(self.backend, BeginSynchronizedUpdate)?;
         // Hide the cursor before the rebuild (see [`draw`]): a reflow homes the
         // cursor to the top (`clear_scrollback_and_screen`'s `ESC[H`, or
@@ -1227,7 +1323,7 @@ impl InlineViewport {
         // even emits its clear as a bare `write!` outside the diff, so hiding
         // here is the only thing that keeps the cursor out of that jog.
         queue!(self.backend, Hide)?;
-        let painted = self.paint_reflow(tail, height, render, app);
+        let painted = self.paint_reflow(tail, height, render);
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         self.prev = Some(painted?);
         ended?;
@@ -1243,8 +1339,7 @@ impl InlineViewport {
         &mut self,
         tail: Vec<Line<'static>>,
         height: u16,
-        render: impl FnOnce(Rect, &mut Buffer),
-        app: &App,
+        render: impl FnOnce(Rect, &mut ImageStore) -> InlineFrame,
     ) -> io::Result<Buffer> {
         // Purge scrollback + clear the whole screen up front (codex's
         // clear_scrollback_and_visible_screen_ansi). `write_above` then
@@ -1264,10 +1359,8 @@ impl InlineViewport {
             top: self.view.y,
             clear_below: 0,
         };
-        let mut buf = Buffer::empty(self.view);
-        render(self.view, &mut buf);
-        self.images.stamp(&mut buf);
-        self.paint_frame(&buf, &repin, height, app)?;
+        let (buf, cursor) = render(self.view, &mut self.images);
+        self.paint_frame(&buf, &repin, height, cursor)?;
         Ok(buf)
     }
 
@@ -2114,6 +2207,64 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[test]
+    fn shared_inline_commits_only_its_rows_and_seats_its_own_cursor() {
+        let (mut term, capture) = captured(32, 8);
+        let mut parser = vt100::Parser::new(8, 32, 10);
+        // The attachment can be narrower than this terminal. Full blits
+        // paint the remaining columns as spaces.
+        let region = || Buffer::with_lines(["working", "draft"]);
+        let contents = |screen: &vt100::Screen| {
+            screen
+                .contents()
+                .lines()
+                .map(str::trim_end)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        term.insert_before(vec!["local".into()]);
+        term.draw_shared(true, vec!["first".into()], region(), (4, 1, true), false)
+            .expect("join the shared chat");
+        parser.process(&written(&capture));
+        assert_eq!(parser.screen().cursor_position(), (2, 4));
+        assert!(!parser.screen().hide_cursor());
+        assert_eq!(contents(parser.screen()), "first\nworking\ndraft");
+
+        term.insert_before(vec!["still local".into()]);
+        term.draw_shared(false, vec!["second".into()], region(), (1, 0, false), true)
+            .expect("append a shared row under a modal");
+        parser.process(&written(&capture));
+        assert_eq!(contents(parser.screen()), "first\nsecond\nworking\ndraft");
+        assert_eq!(parser.screen().cursor_position(), (2, 1));
+        assert!(parser.screen().hide_cursor());
+        assert!(term.modal_scrolled());
+
+        term.draw_shared(false, vec![], region(), (3, 1, true), false)
+            .expect("move only the cursor");
+        parser.process(&written(&capture));
+        assert_eq!(parser.screen().cursor_position(), (3, 3));
+        assert!(!parser.screen().hide_cursor());
+        assert_eq!(contents(parser.screen()), "first\nsecond\nworking\ndraft");
+
+        assert!(term.modal_scrolled(), "only the caller requests a reset");
+        term.draw_shared(true, vec![], region(), (0, 0, true), false)
+            .expect("reset without the modal");
+        parser.process(&written(&capture));
+        assert_eq!(contents(parser.screen()), "working\ndraft");
+        assert!(!term.modal_scrolled());
+
+        // A rebuild under a fresh prompt must re-arm the note even with no
+        // overflow. Exercise a full-width region at a non-zero origin too.
+        let mut prompt = Buffer::empty(Rect::new(0, 0, 32, 1));
+        prompt.set_string(0, 0, "question", Style::default());
+        term.draw_shared(true, vec!["third".into()], prompt, (2, 0, false), true)
+            .expect("reset under a new modal");
+        parser.process(&written(&capture));
+        assert_eq!(contents(parser.screen()), "third\nquestion");
+        assert_eq!(parser.screen().cursor_position(), (1, 2));
+        assert!(term.modal_scrolled());
     }
 
     /// The cell a terminal shows for `cell`, in the emulator's terms: what

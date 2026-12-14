@@ -269,18 +269,21 @@ the one `--resume` takes, and the one the other terminal prints when it quits.
 
 ### I can see the other chat but can't type in it
 
-Use [**`/agents`**](saving-and-resuming.md#a-conversation-open-in-another-terminal),
-not `/resume` or `-c`, to join a running chat. **Mirroring** starts read-only.
-Press **Ctrl+T** and wait for **Controlling**. If you see **Not accepted —
-check the host**, close any open menu or finish a partly answered question
-in the original terminal, then retry. **Controlled elsewhere** means another
-terminal has control; **Ctrl+T** on the host takes it back.
+To join a running chat, open [**`/agents`**](saving-and-resuming.md#a-conversation-open-in-another-terminal)
+and press **Enter** on its **Live chat** row. `/resume`, `-r` and `-c` don't
+join it. A live chat opens with its usual composer or prompt. You can type
+right away; **Ctrl+T** changes the thinking level.
 
-**Following saved updates** means no live connection. Check that both
-terminals run a compatible interactive version on the same Linux or macOS
-machine, as the same user, with the same sessions folder. Leave the original
-chat open and press **r** to retry. Until you reconnect, answer prompts in
-the original terminal.
+**Read-only · Following saved updates** means `/agents` couldn't join the
+writer. Check that both terminals run compatible interactive versions on the
+same Linux or macOS machine, as the same user, with the same sessions folder.
+Answer prompts in the original terminal. **←** or **Esc** goes back to the
+list. To continue here instead, close the chat there and press **r** in the
+read-only transcript. If it's still held, you stay in the transcript.
+**f** forks a copy; **n** starts fresh.
+
+If a chat you had already joined closes or the connection drops, you return
+to the list, not the read-only transcript. Select the chat again to open it.
 
 ### A rewind or resume undid my own edits
 

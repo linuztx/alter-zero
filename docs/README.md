@@ -47,10 +47,10 @@ use and extending the agent. Every other folder here is design notes.
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search |
-| [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
+| [agents/](agents/) | The `/agents` command center, shared live chats, the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
+| [sessions/](sessions/) | Rollouts, the writer lock, `/resume` versus joining a live chat, `/fork`, `/archive`, filesystem checkpoints, the per-session model, `/worktree` |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr |
 | [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -88,6 +88,7 @@ For a whole area:
 | `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
+| `src/app/agent_center.rs`, `src/ui/agent_center_view.rs`, `src/tui/chats.rs`, `src/tui/attachment/`, `src/tui/follow.rs` | [agents/agent-center](agents/agent-center.md), [sessions/session-lock](sessions/session-lock.md) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [cli/mcp-cli](cli/mcp-cli.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md) |
@@ -126,7 +127,7 @@ For a whole area:
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
-| `/agents` | [agents/agent-center](agents/agent-center.md) |
+| `/agents` | [agents/agent-center](agents/agent-center.md), [sessions/session-lock](sessions/session-lock.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
@@ -158,12 +159,13 @@ For a whole area:
 | Shift+Enter, Ctrl+J | [input/shift-enter](input/shift-enter.md) |
 | Ctrl+V | [input/image-paste](input/image-paste.md) |
 | `@`, `$`, `?`, `!` | [input/file-search](input/file-search.md), [input/skill-mentions](input/skill-mentions.md), [input/shortcuts](input/shortcuts.md), [input/shell-command](input/shell-command.md) |
-| Ctrl+O | [rendering/transcript-navigation](rendering/transcript-navigation.md), [rendering/tool-view-performance](rendering/tool-view-performance.md) |
+| Ctrl+O | [rendering/transcript-navigation](rendering/transcript-navigation.md), [rendering/tool-view-performance](rendering/tool-view-performance.md), [agents/agent-center](agents/agent-center.md) (local to each terminal) |
 | Ctrl+D | [context/context](context/context.md) |
-| Ctrl+T | [llm/reasoning](llm/reasoning.md), [sessions/resume](sessions/resume.md), [agents/agent-center](agents/agent-center.md) |
+| Ctrl+T in a conversation | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
-| `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
+| `r`, `f`, `n`, ←, Esc, `q` in the `/agents` read-only fallback | [agents/agent-center](agents/agent-center.md) |
+| `r`, `f`, `n`, ←, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
 | ↑↓, Enter, **1**/**2**, Esc on *Archive this conversation?* | [sessions/archive](sessions/archive.md) |
 

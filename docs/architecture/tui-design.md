@@ -353,38 +353,40 @@ it.
   (not search or help), → also opens it and `n` starts a fresh chat. A
   `Live chat` row summarizes another chat and its agents. Reachable external
   writers also show `Live chat`, `Live` instead of an age and `enter open`.
-  Only inactive saved rows offer archive; only a local controller gets
-  `x stop`. After `›`, reserve a status mark even without space for its
-  words: `●` warning for **Needs input**, accent for **Working**;
+  Only inactive saved rows offer archive; only a local running subagent's
+  row offers `x stop`. After `›`, reserve a status mark even without space
+  for its words: `●` warning for **Needs input**, accent for **Working**;
   `!` error for **Error**; `○` success for **Ready** or **Done**, dim for
   **Inactive** or **Interrupted**. Selection never recolours the mark.
   In the details, the path and `⎇` are dim, the branch `text_muted`.
   While a saved chat reads, `Opening chat…` replaces the search and the
-  only hint is `esc cancel`. A saved-only follower uses the `/resume`
-  transcript frame with `Read-only · Following saved updates` above its
-  name, or `Updates unavailable` for a snapshot. Keep `←/esc agents` even
-  on narrow screens. The other hints are `r retry`, `f fork`, `n new chat`
-  and scroll keys including `end follow` (`end bottom` on a snapshot).
-  Neither arrow steps by entry.
-- An attached chat uses that same frame, inset and scroll. `Mirroring` or
-  `Controlling` sits beside the center's status mark and word, above the chat
-  title. The live tail follows the saved rows with no second heading or gap.
-  Keep `←/esc agents`; offer `ctrl+t take control` and `f fork` to observers,
-  `ctrl+t release` to the controller. Only the controller sees a `❯` field
-  with the center's `▏` caret, `enter send` and `ctrl+c interrupt`; a gate
-  shows choice keys or the controller's answer field instead. No host draft,
-  private answer or menu travels.
+  only hint is `esc cancel`.
+- **A live chat opens in place, not in a pager.** Draw the writer's ordinary
+  conversation, Markdown stream, strip, composer, cursor and modals at this
+  terminal's size. All keyboards share the draft and unfinished answers.
+  Keep the usual hints: Esc interrupts a turn, Ctrl+T cycles thinking.
+  Ctrl+O opens and scrolls the transcript here alone. Plain ← on an empty
+  composer or `/agents` returns to this terminal's selection, search, filter
+  and grouping; in a draft ← moves the cursor. A disconnect or writer exit
+  returns to the list too (`docs/agents/agent-center.md`).
+- **Only if the writer can't be joined** does the center follow the saved
+  file in the `/resume` transcript frame. Show `Read-only · Following saved
+  updates` above the name, or `Updates unavailable` for a snapshot. Keep
+  `←/esc agents` even on narrow screens. The other hints are `r retry`,
+  `f fork`, `n new chat` and scroll keys including `end follow` (`end bottom`
+  on a snapshot). ← or Esc goes back; neither arrow steps by entry. A retry
+  that finds the file held keeps the reader in place without a lock notice.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
-- Ctrl+C closes a page rather than quit; the local permission prompt takes
-  it as Esc. Attachment follows the controller rules above. Two quit: the
-  startup review opened at startup, and the open-elsewhere notice.
+- Ctrl+C closes a page rather than quit; the permission prompt takes it as
+  Esc. Two quit: the startup review opened at startup, and the open-elsewhere
+  notice. A joining terminal never quits the writer.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
-  repaints byte for byte. Except for Ctrl+T on an attachment, Ctrl+O,
-  Ctrl+D and Ctrl+T keep their global meaning: pass them on or leave them
-  inert.
+  repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global
+  meaning: pass them on or leave them inert. Raw context stays on the
+  writer's terminal.
 - A paste follows the keys: a page's field takes it, and a page without one
   swallows it in its arm of `Session::on_paste`, so it never reaches the
   hidden draft.
@@ -437,10 +439,6 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   offline. Rows hang off it on `⎿` — the offline ripple, the compaction row,
   the task checklist, a tip after `TIP_DELAY` — in one slot sized by
   `ui::hang_rows` (`docs/screen/status-indicator.md`).
-- A host observing its own conversation replaces the composer prompt or
-  modal hint with `Controlled elsewhere · ctrl+t take control`. Keep the
-  shortcut visible when narrow, hide the cursor and suppress the status
-  line's interrupt hint. This is a mode, never a toast.
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
@@ -538,7 +536,6 @@ says why. A new page adds its row in the same commit.
 | `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
-| `mirror_view` | attached chat in `/agents` | live transcript pager, `agent_center_view` follower | keyed | `docs/agents/agent-center.md` |
 | `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |
 | `open_elsewhere_view` | open elsewhere | notice; sheds; ← to other live chats | keyed | `docs/sessions/session-lock.md` |
 | `permission_view` | permission prompt | modal (the first) | keyed | `docs/tools/permissions.md` |

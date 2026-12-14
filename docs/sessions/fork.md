@@ -135,9 +135,10 @@ and a conversation with no pictures is not rewritten at all.
 A fork's `session_meta` line carries `forked_from`, the id of the
 conversation it is a copy of, as codex's carries `forked_from_id`. Without
 it, nothing on disk says how two files that open on the same history are
-related, or which of them is the original. Both forks write it: `/fork`
-names the conversation it leaves behind, and the open-elsewhere `f` names
-the one another alter-zero holds (`docs/sessions/session-lock.md`).
+related, or which of them is the original. `/fork` names the conversation
+it leaves behind. On the open-elsewhere notice or in the `/agents` read-only
+fallback, `f` names the saved conversation it re-reads. A live join has no
+`f` shortcut: typing goes to the shared chat (`docs/sessions/session-lock.md`).
 
 `SessionRecorder::start_fork` sets it and `start_new` clears it, so a `/clear`
 in the fork starts a conversation that names nothing. The field is optional

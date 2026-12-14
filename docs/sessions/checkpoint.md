@@ -14,8 +14,9 @@ can restore those files **only when no other chat is working**. Otherwise
 only the conversation changes.
 
 Switching through `/agents` **never restores files**, even when opening a
-saved chat. All chats share the current checkout, so a snapshot can include
-edits from other chats (`docs/agents/agent-center.md`).
+saved chat. Chats run by this process share the current checkout, so a
+snapshot can include edits from other chats. Joining a live chat leaves it
+in its writer's checkout (`docs/agents/agent-center.md`).
 
 ## What you get
 

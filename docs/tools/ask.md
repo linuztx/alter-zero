@@ -111,6 +111,13 @@ park until the user decides.
   answered — pressing `Submit answers` with none jumps to the first
   unanswered question instead.
 
+- **A shared live chat** (`docs/agents/agent-center.md`) has one `AskPrompt`
+  and one gate on its writer. Both keyboards work the same tabs, choices,
+  notes and text fields. A partly typed answer is visible and editable from
+  the other terminal before Enter. Leaving one terminal neither declines
+  nor submits it. Ctrl+O and its scroll position are local to each terminal;
+  the raw context for Ctrl+D never crosses the socket.
+
 - **`ui::ask_view`** — the renderer, `permission_view`'s sibling: one builder
   (`ask_lines`) produces every row (rule → chip strip → question → options →
   hints → rule), and `ask_height` reserves those rows clamped to the
@@ -215,15 +222,12 @@ for **ten minutes** (`ask::DEFAULT_ASK_TIMEOUT`) and then resolves
 available, and the turn keeps going.
 
 - **Idle, not elapsed.** The clock runs while any question is pending — the
-  open modal, or one queued behind a permission prompt — and **every key press
-  or paste starts it over**, wherever the key lands: an option, an entry
-  field, the Ctrl+O transcript opened over the modal. A user reading the
-  options, typing an answer or scrolling the conversation to decide never runs
-  it out; ten untouched minutes means the user is not there. With control
-  granted to an attached terminal, only accepted controller actions count:
-  observer keys cannot extend the deadline, and typing in the visitor's
-  private editor does not cross the socket until Enter. Expiry is checked
-  before applying an answer (`docs/agents/agent-center.md`).
+  open modal, or one queued behind a permission prompt. **Each key or paste
+  the session handles starts it over**, including typing an answer before
+  Enter. In a shared live chat, the writer has one timer for all keyboards,
+  just as it has one question. A status subscription isn't user activity.
+  Check expiry before applying an answer; input for a previous question
+  must not answer the next one (`docs/agents/agent-center.md`).
 - **What the model reads** (`ask::timed_out_result`), short because it rides
   every later request:
 
@@ -282,9 +286,9 @@ reach reads as a very long countdown instead of overflowing. Each reading
 the open one's id (a different one opening starts the wait over, so every
 question gets the whole wait on screen) and the row's wait, and answers
 `Idle`, `Running(left)` or `Expired(wait)`. `Session::note_user_activity`
-calls `AskTimer::touch` for local keys and pastes while controlling locally,
-or for accepted attached actions while controlling remotely. This restarts
-a running wait without arming one when nothing waits. The draw tick reads it
+calls `AskTimer::touch` for local keys and pastes and for input accepted
+from a terminal sharing this chat. This restarts a running wait without
+arming one when nothing waits. The draw tick reads it
 **before** the paint (`Session::tick_ask_clock`). Expired, `App::expire_asks`
 closes the modal — handing the composer draft back — and drops every queued
 question, and each decision goes up on the gate exactly as an answer would,

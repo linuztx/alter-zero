@@ -46,7 +46,10 @@ tokio-stream = "0.1"
 # `ratatui::crossterm` — this entry just enables the feature on the same
 # crossterm crate ratatui already uses (cargo feature unification); ratatui does
 # not forward `event-stream` itself.
-crossterm = { version = "0.29.0", features = ["event-stream"] }
+# `serde` on keys and styles only for the typed local chat protocol. The
+# umbrella ratatui serde feature would also enable unused widget support.
+crossterm = { version = "0.29.0", features = ["event-stream", "serde"] }
+ratatui-core = { version = "0.1.1", default-features = false, features = ["serde"] }
 # Local wall-clock timestamps for the Ctrl+O transcript. Used ONLY in main.rs —
 # the I/O boundary — so the clock impurity never reaches the pure library; the
 # `clock` feature pulls in local-timezone support, default features off to stay

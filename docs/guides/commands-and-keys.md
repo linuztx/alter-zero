@@ -24,7 +24,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
 | `/resume` | Resume a saved chat between turns. Checkpoints can restore files only when no other chat is working | [Sessions](saving-and-resuming.md#resume-a-conversation) |
-| `/agents` | Switch chats or start a new one in the agent command center, even mid-turn. `/ag` is enough; `/a` still selects `/archive` | [Subagents](using-subagents.md#agent-command-center) |
+| `/agents` | Switch chats, join a live chat or start a new one, even mid-turn. `/ag` is enough; `/a` still selects `/archive` | [Agent command center](#agent-command-center) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
@@ -44,7 +44,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/sponsor` | Sponsor the developer or get in touch | |
 | `/discord` | Join the community on Discord | |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
-| `/quit` | Exit the app, stopping all chats | |
+| `/quit` | Exit the app, stopping the chats this instance runs | |
 
 ## Keys in the composer
 
@@ -76,13 +76,13 @@ does nothing; add a space and more text to send it as a message instead.
 
 | Key | What it does |
 | --- | --- |
-| **Ctrl+O** | Open the full transcript |
-| **Ctrl+D** | Show the context sent to the model |
-| **Ctrl+T** | Cycle the model's thinking level, or [take or release control](#agent-command-center) in a live attachment |
+| **Ctrl+O** | Open the full transcript in this terminal |
+| **Ctrl+D** | Show the context sent to the model in the terminal running the chat |
+| **Ctrl+T** | Cycle the model's thinking level |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
-| **Alt+↑** | On an empty composer, pull the last queued message back to edit if it came from this terminal |
+| **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
 **Esc** does the first of these that applies:
@@ -194,6 +194,7 @@ instead lets you join the running chat when available. On the notice
 | **r** | Try again: the conversation opens here once it's closed in the other terminal |
 | **f** | Fork it into a new conversation of your own |
 | **n** | Start a new, empty conversation instead, as `/clear` does |
+| **←** | Open the command center if you have other live chats here |
 | **Esc** | Open `/resume` to pick another conversation |
 | **q**, **Ctrl+C** | Quit |
 | **Ctrl+O**, **Ctrl+D** | Read the transcript or the context. **Esc** there comes back to the notice; there is no rewind from it |
@@ -242,31 +243,40 @@ the search.
 | **Tab** / **Shift+Tab** | Cycle forward or back through **All**, **Needs you**, **Working**, **Ready**, **Inactive** |
 | **Ctrl+G** | Group by **Directory** or **Status** |
 | `/` | Search by title, prompt preview, directory, branch or ID. For saved chats, type at least four characters from the start of the ID |
-| **Enter** (or **→** in the list) | Open a chat or subagent. A **Live chat** in another terminal opens in **Mirroring** mode |
+| **Enter** (or **→** in the list) | Open a chat or subagent. On a **Live chat** in another terminal, join it here |
 | **n** (list only, not search or help) | Start a fresh chat without stopping the current one |
-| **x** | Stop the selected running subagent if you control this chat locally |
+| **x** | Stop a local running subagent on its own row, not a whole chat |
 | **a** then **y** | Archive a saved chat, never a **Live chat** or one open elsewhere. Restore it in `/resume` under **Archived** |
 | `?` | Show help; ↑/↓ scroll it on a short screen |
 | **Esc** | Cancel opening a saved chat, or clear the search or leave help, then close |
 | **Ctrl+C** | Close the center without quitting |
 
-In a [chat open in another terminal](saving-and-resuming.md#a-conversation-open-in-another-terminal):
+### In a shared live chat
+
+On Linux and macOS, [joining another terminal's chat](saving-and-resuming.md#a-conversation-open-in-another-terminal)
+opens the ordinary chat here. You share the [composer](#keys-in-the-composer),
+unsent drafts, questions and approvals. Use **Enter** to send or steer,
+**Tab** to queue a follow-up and **Esc** to interrupt a turn. **Ctrl+T**
+cycles thinking. **Ctrl+O** opens the transcript just in this terminal.
+
+**←** on an empty composer or `/agents` returns to your own selection,
+search, grouping and filter. In a draft, **←** moves the cursor. If the
+original chat closes or the connection drops, you return to the list.
+
+### In the read-only saved transcript
+
+These keys apply only when `/agents` can't join the running chat, for
+example because the other terminal runs an older version. Typing and
+pasting never reach either chat.
 
 | Key | What it does |
 | --- | --- |
-| **←**, **Esc** | Leave the view and return to the same list, search and filter |
-| **PgUp/PgDn**, **Home**, **End** | Scroll, go to the start or follow the latest output |
-| **Ctrl+T** | Take control from **Mirroring**, release it from **Controlling**, or reclaim it on the host when **Controlled elsewhere** |
-| **f** while watching | Fork the saved conversation into a separate chat |
-| **Enter** while controlling | Send text, steer a running turn or submit a typed answer |
-| **Ctrl+J**, **Ctrl+U** | Insert a newline or clear the attached field |
-| **Ctrl+B**, **→**, **Ctrl+A**, **Ctrl+E** | In the field, move left, right, to the start of the line or to its end |
-| **↑/↓** | Scroll, or move between choices when controlling a question or approval. **Enter** selects; a digit picks a numbered choice |
-| **Tab**, **Shift+Tab** | While controlling a question, switch between its tabs |
-| **Ctrl+C** while controlling | Interrupt the running turn when no question or approval is open |
-
-In the saved-only **Read-only** view, **r** retries opening here, **n**
-starts a new chat and **q** also returns to the list.
+| **↑/↓**, **PgUp/PgDn**, **Home** | Scroll by line, by page or to the top |
+| **End** | Follow saved updates again, or jump to the bottom of a snapshot |
+| **←**, **Esc**, **q** | Return to the same list and selection. **→** does nothing |
+| **r** | Retry opening here; if the writer still holds the file, keep reading |
+| **f** | Fork the latest saved conversation into a separate chat |
+| **n** | Start a new chat |
 
 ## The `/diff` viewer
 

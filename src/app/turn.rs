@@ -318,11 +318,6 @@ impl App {
     /// start the live turn status (open on the next status verb, reset the
     /// tally).
     pub fn begin_stream(&mut self) {
-        // Draft contents cannot identify the submitter (a rewind also
-        // prefills the editor). Keep the source of a queued visitor turn
-        // even when control has already returned to the host.
-        self.preserve_host_draft =
-            std::mem::take(&mut self.attached_batch) || self.controlled_elsewhere();
         self.streaming = Some(String::new());
         // A fresh turn has been handed nothing yet (docs/input/queue.md).
         self.steered_this_turn = false;
@@ -840,11 +835,6 @@ impl App {
 
     /// Shared by the no-output interrupt and a prompt blocked by a hook.
     fn restore_submission(&mut self, text: String, pairs: Vec<(String, PathBuf)>) {
-        if self.preserve_host_draft || self.controlled_elsewhere() {
-            self.discarded_images
-                .extend(pairs.into_iter().map(|(_, path)| path));
-            return;
-        }
         // An /init turn's recorded message is the canned prompt, but the
         // user typed "/init" — restoring 1.8KB of text the composer never
         // held would flood it (and a follow-up Ctrl+C would record the

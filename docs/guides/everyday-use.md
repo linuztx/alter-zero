@@ -60,7 +60,8 @@ prompt turns red and the footer shows `Shell mode`:
 The command runs in the working directory with `sh -c` on Linux and macOS,
 or with Windows PowerShell on a native Windows build. Its output appears in the
 conversation. The agent sees it along with your next message, so `!npm test`
-followed by "fix what failed" works.
+followed by "fix what failed" works. If you [joined a live chat](saving-and-resuming.md#a-conversation-open-in-another-terminal),
+`!` commands run in the original terminal's checkout.
 
 On Windows, try `!Get-ChildItem`. The agent also uses PowerShell instead of
 Bash. It can wait on or stop background jobs, but it can't type into a Windows
@@ -100,8 +101,8 @@ You can keep typing while a turn runs:
 - **Tab** queues your message as the next turn instead, to run once this one
   finishes.
 - **Alt+↑** on an empty composer pulls the last queued message back so you can
-  edit it. A message from an [attached terminal](saving-and-resuming.md#a-conversation-open-in-another-terminal)
-  stays in the queue instead.
+  edit it. In a [chat shared between terminals](saving-and-resuming.md#a-conversation-open-in-another-terminal),
+  both the queue and the draft belong to the chat, whichever keyboard you use.
 - **Esc** interrupts the turn. The partial reply stays, any running tool call
   is marked `Interrupted by user`, and the next queued message, if any, starts
   straight away. If you interrupt before anything happened, your message comes

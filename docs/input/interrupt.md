@@ -60,17 +60,23 @@ interrupted turn keeps*, below).
 
 Priority order, mirroring codex's "popup wins" rule:
 
-1. `Esc` with the slash-command palette open → dismiss the palette
-   (unchanged).
-2. `Esc` while a turn is active (`App::turn_active()`) → **`Action::Interrupt`**
-   (new variant).
-3. `Esc` otherwise → `Action::Quit` (unchanged).
+1. An open palette or picker gets Esc first. Esc also leaves empty shell
+   mode or an empty subagent view before it can interrupt the main turn.
+2. In the main conversation, Esc while a turn is active
+   (`App::turn_active()`) → **`Action::Interrupt`**.
+3. Idle Esc leaves a draft alone. With an empty composer it starts
+   backtrack (`docs/input/backtrack.md`) or, if there's nothing to edit,
+   requests a quit.
 
-Esc inside the Ctrl+O overlay still just returns to the chat (the overlay is
-a read-only viewer; interrupt from the conversation). Ctrl+C still quits with
-an empty input (after codex's composer-clear step — a first Ctrl+C with text
-in the input only clears the draft, see `docs/architecture/design.md`); a quit mid-stream
-already cancels and reaps the backend.
+During a turn, Esc inside Ctrl+O returns to the chat; interrupt from the
+conversation. Ctrl+C clears a draft first. With an empty input it quits the
+local app; quitting cancels its own running turns (`docs/architecture/design.md`).
+
+**In a shared live chat**, either keyboard can interrupt the running turn
+with Esc. The same popups and modals still take priority. A joining terminal
+can't quit the writer. To leave the chat running, use ← on an empty composer
+or `/agents` to return to that terminal's selection. In the center's read-only
+fallback, Esc goes back to the list (`docs/agents/agent-center.md`).
 
 ### Pure state (`App::interrupt_turn`)
 
@@ -116,15 +122,11 @@ Then:
   messages (the turn's own input — a previous turn always ends with a summary,
   notice, or tool, never a user message) and joins them with `\n` (a batch
   flushed as one turn recorded several; codex's Alt+Up rejoins the same way).
-- `restore_submission` uses `recall_input` to put a local submission back.
-  An attached controller interrupts with **Ctrl+C**, not Esc (which detaches).
-  A visitor's direct submission or queued batch never consumed the host's
-  composer. Don't recall it there, even after a disconnect or when a hook
-  blocks the prompt. Discard only the rolled-back turn's pictures. Identify
-  the submitter by the input grant and queued origin, not a nonempty editor:
-  a rewind can leave text there before an ordinary local undo.
-  A host under an overlay rebuilds on return, never on the alternate screen
-  (`docs/agents/agent-center.md`).
+- `restore_submission` uses `recall_input` to put the submission back in
+  the composer's one draft, regardless of which terminal sent the message
+  or interrupted it. The same rule applies when a hook blocks the prompt.
+  A writer under an overlay rebuilds on return, never on the alternate
+  screen.
 - The status clears and **nothing** is recorded — no partial, no tool (it is
   peeked, not resolved, so the token tally is untouched), no notice.
 - Returns `Undone`; the loop repaints scrollback without the rolled-back
@@ -211,8 +213,10 @@ boundary records) matches stream order regardless.
      (`flush_next_queued`) onto the **new** channel — Esc sends the queue
      right away.
 
-`Action::Interrupt` can only originate in the conversation view (overlay Esc
-returns instead), so the commits never touch the alternate screen.
+An interrupt originates in a conversation, but the writer's terminal may
+be showing an overlay or another chat. Settle the turn on the writer and
+let its viewport catch up on return. Never paint these commits over the
+alternate screen or into an unrelated conversation.
 
 **`/clear` mid-turn reuses step 1** (cancel + detach + swap — the same
 "nothing stale can arrive afterwards" guarantee, now without the freeze) but

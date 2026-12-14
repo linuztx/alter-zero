@@ -83,15 +83,16 @@ chat has both, the request takes priority. Stopped subagents are under
 
 On Linux and macOS, **Live chat** can also mean a
 [chat running in another terminal](saving-and-resuming.md#a-conversation-open-in-another-terminal).
-**Enter** opens it in **Mirroring** mode. Watch replies, tools and subagents
-as they work. Press **Ctrl+T** to take control and answer a question or
-review an approval, then **Ctrl+T** to release it. **←** or **Esc** returns
-to the same list. The original terminal keeps running the chat in its own
-checkout. [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
+**Enter** opens the chat right here. Both terminals share the composer,
+including unsent drafts and answers. Either can answer a question, approve a
+tool or interrupt a turn with **Esc**. To return to your selection without
+interrupting, press **←** on an empty composer or run `/agents`. The original
+terminal keeps running the chat in its own checkout.
+[Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
 never restores files.
 
-Press `/` to search or **Ctrl+G** to group by directory or status. If you
-control the chat locally, **x** stops the selected running subagent; only
+Press `/` to search or **Ctrl+G** to group by directory or status. **x**
+stops a local running subagent on its own row, not a whole **Live chat**. Only
 the **↓** list lets you clear a finished one. Press `?` for
 [all the keys](commands-and-keys.md#agent-command-center).
 
@@ -119,7 +120,7 @@ isn't surprised by the results.
 - **Esc** in the main conversation stops the subagents the main agent is
   waiting for. Background agents keep running.
 - `/clear` stops the subagents in this chat. Quitting stops the chats this
-  instance runs, not the ones you're watching in other terminals.
+  instance runs, not the ones you've joined in other terminals.
 
 Up to 16 finished agents stay available to message again. None survive a
 restart.

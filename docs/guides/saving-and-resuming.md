@@ -39,7 +39,7 @@ Busy chats keep running. If a chat finishes while you're away, its live row
 stays until you visit it. Look for **○ Ready** after a successful turn,
 **! Error** after a failure, or **● Needs input** if it's waiting for you.
 Leaving an idle, recorded chat can return it to the saved list unless
-another terminal is watching it. Quitting stops the chats this instance runs.
+another terminal has joined it. Quitting stops the chats this instance runs.
 
 **Chats run here share the current checkout**, even ones saved elsewhere.
 A [chat running in another terminal](#a-conversation-open-in-another-terminal)
@@ -137,40 +137,44 @@ conversation belongs to.
 
 ### A conversation open in another terminal
 
-To join a running chat, leave the original Alter Zero (the **host**) open.
-Start `az` in another terminal on the same machine, under the same user
-account and with the same sessions folder. On Linux and macOS, open
-**`/agents`**, select the **Live chat** and press **Enter**. No tmux needed.
+**Join the live chat with `/agents`.** On Linux and macOS, leave the
+original Alter Zero open. Start `az` in another terminal on the same machine,
+under the same user account and with the same sessions folder. Open `/agents`,
+select the **Live chat** and press **Enter**, even mid-turn.
 
-- **Mirroring** shows saved messages, the latest streaming text, running
-  tools and subagents, questions and approvals. Scroll independently;
-  **End** follows the latest output. Typing won't send or approve anything.
-- **Ctrl+T** takes control. Wait for **Controlling** before sending text,
-  answering a question or approving a tool. The host still runs the agent
-  in **its checkout** and writes the one conversation. Several terminals
-  can watch, but only one can control the chat at a time.
-- **Ctrl+T** again releases control. The host can reclaim it with **Ctrl+T**
-  whenever it says **Controlled elsewhere**. If the controller disconnects,
-  control returns to the host, not to another viewer.
-- **←** or **Esc** leaves the view without stopping the host and returns to
-  the same command-center row, search, grouping and filter.
+The ordinary chat opens here, including the reply as it streams. The original
+Alter Zero still runs the agent in **its checkout** and is the only one that
+saves the conversation. You can type in either terminal right away.
 
-Unsent text stays in the terminal where you type it. Send it before leaving
-if you want to keep it. The attached field takes up to 20 KiB of text;
-`/` and `!` are sent as text, not run as commands. For images, slash
-commands and local shell commands, use the host.
+- **You share one composer.** Everyone who joins under your account can see
+  and edit unsent drafts and answers. Start a message in one terminal and
+  finish it in another. Either can send, steer, answer a question or approve
+  a tool.
+- **Esc** interrupts a running turn as usual. **Ctrl+T** cycles the model's
+  thinking level. **Ctrl+O** opens the full transcript just in this terminal;
+  scrolling or resizing here doesn't move the other screen. Use the original
+  terminal for setup, sign-in, raw context (**Ctrl+D**) or a rewind. Live
+  sharing carries styled text, not image data. Keep each paste under 1 MiB.
+- To leave without interrupting, press **←** on an **empty** composer or run
+  `/agents`. You return to your own selection, search, grouping and filter.
+  With text in the box, **←** moves the cursor. If the original Alter Zero
+  exits or the connection drops, you're back at the list too. The chat
+  doesn't start running here automatically.
 
-If the host closes or a live connection isn't available, **Following saved
-updates** shows only what's been recorded, read-only. **Updates unavailable**
-means you're seeing the last readable snapshot. Press **r** to retry, or to
-continue here once the host has closed the chat. To work independently,
-press **f** while watching to fork the saved conversation. Neither action
-restores files.
+**If the other terminal runs an older or incompatible version**, `/agents`
+opens a separate **Read-only** transcript. **Following saved updates**
+shows only what's been recorded, not partial replies or prompts. **Updates
+unavailable** means you're seeing a snapshot. Scroll with **↑/↓**,
+**PgUp/PgDn** or **Home**; **End** follows new records again. **←** or
+**Esc** returns to your list.
 
-If you use **`/resume`** or a command-line option to resume a chat that is
-still running in another terminal (`-c` picks the newest conversation, which
-is often that one), you see it read-only, with this notice where the composer
-was:
+Press **r** to continue here once the other terminal has closed the chat.
+If it's still open there, you keep your place without a notice. **f** forks
+the latest saved conversation; **n** starts fresh. None of these restores files.
+
+**Resuming is different.** `/resume`, `--resume` (`-r`) and `--continue`
+(`-c`) don't join a running chat. If another process holds it, you see the
+saved conversation read-only, with this notice where the composer was:
 
 ```
   🔒  This conversation is open in another app                      r to retry

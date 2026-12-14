@@ -21,12 +21,15 @@ release heading when a version is cut.
   Status marks stay beside each task on narrow screens, and the details
   show the path and branch in neutral colours. Switching here never restores
   files.
-- **Join a running chat from another terminal.** On Linux and macOS, open
-  a **Live chat** in `/agents` to watch streaming replies, tools, subagents
-  and pending approvals. **Ctrl+T** takes, releases or reclaims control.
-  The original terminal runs the agent and saves the conversation. **←** or
-  **Esc** returns to the same list and search. If a live connection isn't
-  available, follow saved updates instead.
+- **Join a running chat from another terminal.** On Linux and macOS, press
+  **Enter** on a **Live chat** in `/agents`. Terminals under the same account
+  share the ordinary composer, **including unsent drafts and answers**.
+  Either can steer a turn or approve a tool. Only the original runs the agent
+  and saves the chat. **Esc** interrupts, **Ctrl+T** cycles thinking and
+  **Ctrl+O** opens the transcript just in this terminal. Return to your list
+  with **←** on an empty composer or `/agents`. If the original exits, you're
+  back at the list too. Older versions that can't be joined still let you
+  follow saved updates read-only.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

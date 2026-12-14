@@ -143,7 +143,11 @@ impl<'t> Session<'t> {
                 } else {
                     self.app.follow_center_chat();
                     #[cfg(unix)]
-                    self.attach_viewer();
+                    if self.app.center_preview().is_some() {
+                        self.follower = None;
+                        self.attach_viewer();
+                        return;
+                    }
                     self.start_follow();
                     return;
                 }
@@ -236,9 +240,7 @@ impl<'t> Session<'t> {
         self.sync_secrets();
         self.sync_setting_availability();
         self.sync_image_policy();
-        if !self.app.controlled_elsewhere() {
-            self.note_user_activity();
-        }
+        self.note_user_activity();
         self.update_status_times();
         self.after_iteration();
         self.term.exit_overlay()?;

@@ -106,10 +106,12 @@ conclude `Unchanged` every single time.
 condition, and it is now `false` whenever `View::is_overlay()`.
 
 The ordinary transcript and context overlays have no animation of their
-own. An attached `/agents` viewer is a different case: it receives clock
-changes as host events. A working host under an overlay (or parked in the
-background) with a full viewer books a one-second tick for its visible
-elapsed time. The inventory alone never does. See `docs/agents/agent-center.md`.
+own. But a chat hidden here can be visible in another terminal. In a shared
+live chat each terminal opens and scrolls Ctrl+O independently. A working
+writer under an overlay (or parked in the background) schedules the usual
+animation frames for another terminal's visible live region. Neither a
+status subscription from the `/agents` list nor an idle viewer needs them
+(`docs/agents/agent-center.md`).
 
 For the ordinary overlays the distinction is explicit:
 `tool_full_body` opens with `let pulse: Option<Duration> = None;` over a comment

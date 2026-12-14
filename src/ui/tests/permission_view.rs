@@ -12,7 +12,7 @@ use super::*;
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::{AgentSpec, ToolCallSummary};
 
-pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
+fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
     PermissionRequest {
         id: "perm_0".to_string(),
         kind,

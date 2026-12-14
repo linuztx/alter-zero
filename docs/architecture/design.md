@@ -413,30 +413,23 @@ an installer.
   Esc, which only dismisses (the palette's Esc rule; idle Esc would otherwise
   quit). The band and the palette never show together, and the cursor stays
   put when the band opens (it is reserved below the box).
-- **Queue a message while a turn streams** (codex's `queued_user_messages` — see
-  `docs/input/queue.md`): pressing Enter *during a turn* doesn't wait — the message
-  joins `App::queued` (consuming the composer, recorded in `input_history` for ↑
-  recall) and shows **above the box**, in the streaming strip under the status
-  line, inset two columns and styled exactly like a sent user message (`❯`
-  bullet, dark background, wrapped) — every queued entry, uncapped. The queue is
-  a sequence of **typed turn-entries** (`VecDeque<QueuedTurn>` — text
-  `Messages { texts, images }` batches and standalone `Shell` commands, see
-  `docs/input/queue.md`): **Enter appends to the current batch** (consecutive Enters
-  share one next turn — Claude-Code batching) while **Tab opens a new batch**
-  (codex's Tab-to-queue — its message
-  runs as a *separate follow-up turn* after the ones already queued, a blank row
-  dividing the batches in the strip). When the turn ends the loop pops the
-  **front batch** as the next turn (`App::drain_next_batch`, FIFO —
-  `tui::turn::Session::start_turn`, shared with `Submit`; each message commits as its own
-  bubble, the backend gets one joined prompt), so the batches iterate
-  one-per-turn-end in order, and **Esc interrupts the current turn and sends the
-  front batch right away**. **Alt+Up** pulls the **last batch** (`pop_back`,
-  `App::drain_last_batch`) back into an empty composer as one newline-joined draft
-  (its own messages joined) to edit, extend, or drop — earlier batches stay queued
-  (codex's `edit_queued_message` pops the most recent entry the same way).
-  Idle/empty Tab is a no-op. Slash
-  commands aren't queued (they run inline via the palette). While the turn
-  streams, the composer keeps its cursor unless another view takes focus.
+- **Steer or queue while a turn streams** (`docs/input/queue.md`). **Enter**
+  hands a message to the running model turn (`App::steered`): the agent
+  reads it after the round's tool results, before its next request. **Tab**
+  queues a separate follow-up turn (`App::queued`). Both consume the draft,
+  record it for ↑ recall and show it **above the box**, inset two columns and
+  styled like a sent user message (`❯` bullet, dark background, wrapped).
+  A blank row separates batches. Keep the whole backlog visible.
+  A `!` command gets its own turn; drafts with images and messages typed
+  during shell or compaction turns also go to the follow-up queue. Slash
+  commands run through the palette. At turn end, including an Esc interrupt,
+  any messages the model didn't read become one batch at the front. Dispatch
+  the front entry right away (`App::drain_next_batch`, FIFO). Each message
+  commits as its own bubble; the backend gets one joined prompt.
+  **Alt+Up** on an empty composer pulls back the last follow-up entry to
+  edit, or the last unread steer if there are no follow-ups. A text batch
+  comes back newline-joined. All these actions use the same queue and
+  composer whichever terminal has the chat open.
 - **A session-context footer under the box** (codex's footer status line — see
   `docs/screen/footer.md`): the live region's last two rows. The model row
   shows the backend's `ReplySource::model_name()` with its thinking mode,
@@ -532,11 +525,12 @@ an installer.
   (`Interrupted by user`) — a parallel batch's running call **and** each
   `⎿ Waiting…` sibling, every one keeping its red cell and its place in the
   next request's context (`docs/tools/parallel-tools.md` *Interrupting a batch*) —
-  and commits a red
-  `Conversation interrupted - tell the model what to do differently.` notice —
-  with **no** `Done for Ns` summary (the notice is the turn's terminal state).
-  The palette still wins: Esc with the palette open only dismisses it, even
-  mid-turn. The status line's `esc to interrupt` hint advertises this.
+  and commits the red `Conversation interrupted - tell the model what to do
+  differently.` notice. A kept model turn keeps its receipt below the notice.
+  Before any output, with nothing pending, Esc instead puts the submission
+  back in the composer. The same rules apply from either terminal in a shared
+  chat. The palette still wins: Esc with the palette open only dismisses it,
+  even mid-turn. The status line advertises `esc to interrupt`.
 - **Esc Esc edits a previous message** (codex's backtrack — see
   `docs/input/backtrack.md`): from an idle, empty composer with a previous user
   message, the first Esc **arms** the gesture (the footer's model row shows
@@ -871,20 +865,21 @@ an installer.
   it from /resume` toast. A move that is refused or fails keeps the
   conversation on screen under an error toast. It lists right before
   `/resume`.
-- **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
+- **One conversation, one writer** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
   the lock before the file is read or created, and lets it go at `/clear`,
-  at another resume, or once a quit's last record is written. A second
-  alter-zero that opens the conversation (`--continue`, `--resume {id}`,
-  `/resume`) shows it **read-only**: the transcript is repainted, and
-  nothing is written, restored, sent or started. The open-elsewhere notice
+  at another resume, or once a quit's last record is written. Joining a live
+  chat through `/agents` uses that same writer. An **explicit resume**
+  (`--continue`, `--resume {id}`, `/resume`) of a held conversation shows it
+  **read-only**: nothing is written, restored, sent or started. The notice
   takes the composer's seat (`🔒 This conversation is open in another app`,
   `r to retry`, `Close it there and press R to continue here.`) and owns
   every key:
   - `r` takes the conversation once it is free, re-read from disk;
   - `f` forks it into a file of its own;
   - `n` leaves it to its holder for a new conversation, as `/clear` does;
+  - ← opens `/agents` if another chat is live in this process;
   - Esc opens the `/resume` picker;
   - `q` quits.
 
@@ -903,9 +898,9 @@ an installer.
   empty composer it quits even mid-stream. Ctrl+C quits from Ctrl+O and
   Ctrl+D, but closes `/resume`, `/diff` and `/agents`. In the tool-output
   view Esc (or `q`) returns to the chat instead of quitting — unless
-  idle with a backtrack target, when Esc begins the preview in place. Sending
-  is disabled while a reply is streaming. A quit that recorded a conversation
-  prints the copy-paste way back after the terminal restores —
+  idle with a backtrack target, when Esc begins the preview in place. A
+  joining terminal cannot quit the writer. A quit that recorded
+  a conversation prints the copy-paste way back after the terminal restores —
   `Resume this session with: {bin} --resume {id}` — an empty session prints
   nothing (`docs/cli/cli.md`).
 - **Subagents** (`docs/agents/agent-tool.md`): the model's `agent` tool launches
@@ -926,29 +921,40 @@ an installer.
   the open round accepts the result. No new config or service.
   Selection follows Main, agent id, live chat id or rollout path, never row
   number. Enter opens a task and `n` starts a new chat even during a turn.
-  `x` stops only a running subagent; `a` then `y` archives only a saved chat.
-  A switch transfers the viewport and sole reader, not the conversation's
+  `x` stops only a running local subagent; `a` then `y` archives a saved chat
+  only after taking its lock.
+  A local switch transfers the viewport and sole reader, not the conversation's
   work: the loop keeps servicing every chat's channels, gates, queue and
-  recorder. Only the current chat paints; returning purge-rebuilds its
-  history and in-flight reply. The other chats appear as one row each,
+  recorder. Only the focused chat paints this terminal; returning purge-rebuilds
+  its history and in-flight reply. The other chats appear as one row each,
   including those waiting for an answer or finished since the last visit.
   The mark next to each title shows its state even on a narrow terminal.
   Requests for input and errors share the **Needs you** filter, not a row
   label. A chat waiting on a decision shows **Needs input** even if another
   task in it failed. A user interrupt is not a failure.
-  A chat held by another process opens **Mirroring** when its interactive
-  writer offers a private same-user Unix socket. The saved follower supplies
-  history; display-only frames add unfinished text, tools, subagents and
-  pending gates. Ctrl+T takes, releases or reclaims the one input grant.
-  Only the original process runs the backend, answers gates and writes
-  records, even if that chat is parked. A viewer cannot send a raw key or
-  use another terminal's composer. Disconnect returns control to the host.
-  Without a connection the saved follower stays read-only. ← and Esc return
-  to the same center; `r` retries from the fallback and `f` forks a copy.
-  Local chats share one checkout; attached chats keep their host's. The
-  center never restores files. While another chat here is busy, `/resume`
-  and backtrack skip checkout restores and `/worktree` cannot move the
-  process. Quitting ends the chats hosted here.
+  Local chats share one checkout. The center never restores files. While
+  another chat here is busy, `/resume` and backtrack skip checkout restores
+  and `/worktree` cannot move the process. Quitting ends the chats hosted here.
+- **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux
+  and macOS, Enter on a chat held elsewhere joins the interactive writer
+  over a private same-user Unix socket. The list subscribes only to status;
+  opening the row makes a separate connection. The ordinary chat opens in
+  place. The writer keeps the one `Session`, checkout, model, queue, gates,
+  lock and recording, even when another chat has focus there. Both keyboards
+  edit the same composer, **including unsent drafts and answers**. Either
+  can submit, steer, approve, interrupt a turn with Esc or cycle thinking
+  with Ctrl+T. Each terminal owns its size, Ctrl+O transcript scroll and
+  command center. ← on an empty composer or `/agents` returns to the local
+  selection, search, grouping and filter. In a draft ← moves the cursor.
+  If the writer exits or the connection drops, return to that list without
+  taking over the chat or replaying keys into the conversation underneath.
+- **Saved updates only** (`docs/sessions/session-lock.md`). Only if no
+  compatible writer can be joined before the first frame does `/agents`
+  open a separate read-only follower. It shows completed records, not live
+  output or prompts. ↑/↓, Page Up/Down and Home scroll; End follows again.
+  ←, Esc or `q` returns to the same list. `r` retries opening under the lock,
+  `f` forks from a fresh read and `n` starts a new chat. A held lock leaves
+  the follower in place, without the explicit resume's notice or retry toast.
 - **The agent tools** (`docs/agents/agent-tools.md`): every agent has an id the
   model is handed, and `agent`'s companions work it the way the bash family
   works a session — `agentsend` messages a running agent or resumes a
@@ -1174,7 +1180,7 @@ logic is unit-testable without a real terminal.
 | `builtins.rs` | **The built-in skills and agent types kept current** (`docs/extensions/builtin-updates.md`): the shipped history (`prompts/shipped.sha256` — every version of every built-in file, `ShippedHistory`), the `.alter-zero-builtins.json` record of each file's base and of the `.new` offered beside it (`Manifest`), the pure `plan_sync` over an injected read of the seeded directory (seed what is missing, replace an unedited copy an older release wrote, offer an edited one this release's version as `<file>.new` when the release changed it — only where the `.new` is missing or the program's own, and only when the launch can show the card — retire a file no longer shipped from a built-in nobody edited, unless it is a link, and tidy a recorded offer once its file is as a release wrote it; `Reach::SeedOnly` for an `ALTER_ZERO_AGENTS_DIR` override, which is only seeded), the executor `sync` (temp file + rename, the mode kept, a symlink written through, the record written last and only when it changed; a copy compared with the binary's own before it is hashed, this release's hashes taken by `build.rs` — `built_hash`) and the toast's and card's wording. | Yes |
 | `term.rs`   | The custom inline viewport over `CrosstermBackend`: dynamic content-anchored height, `insert_before` (queues scrollback lines for the next frame — `docs/architecture/flicker.md`), `draw` (pending-flush + re-pin + diff + cursor, one synchronized update; the region is repainted **in place**, never blanked first, and only the rows the previous region left below it are cleared — `docs/architecture/slow-stream.md`), `reflow` (tail rebuild + live-region paint, one frame), the alternate-screen overlay (`enter_overlay`/`exit_overlay`/`draw_overlay`), init/restore (restore flushes leftovers), and the OSC 8 link emitter (`draw_cells` — the choke point every cell write goes through: strips the link-id carrier, brackets marked runs so a wrapped URL opens whole — `docs/rendering/links.md`). | No (I/O boundary) |
 | `main.rs`   | The 77-line shell: the detached-exec hook (first statement — `docs/tools/tty-detach.md`), the `--continue`/`--resume` resolution, `InlineViewport::init`, `tui::event_loop::run`, `restore` + the exit hint. | No (I/O boundary) |
-| `tui/`      | The terminal shell, area modules over one **`Session`** per live chat (`chats`) (`docs/architecture/module-layout.md`): the single-threaded **async (tokio) `select!`** loop over the shared terminal and each chat’s sources (`event_loop`), the `Action` dispatch (`actions`), turn lifecycle (`turn`), the reply and subagent folds (`stream`, `agent`), background shells (`background`), the permission gate's session rules (`permission`), drawing and repaints (`view`, `commit`), the backend selection (`models`, `config`), assembly and teardown (`bootstrap`, `startup`), the on-disk mirrors (`recorder`, `resume`, `history_store`), the `!` runner (`shell`), the off-thread workers (`workers`), and the raw impurities — clocks, dates, ids (`host`). | No (I/O boundary) |
+| `tui/`      | The terminal shell, area modules over one **`Session`** per live chat (`chats`) (`docs/architecture/module-layout.md`): the single-threaded **async (tokio) `select!`** loop over the shared terminal and each chat’s sources (`event_loop`), shared live chats (`attachment`) and the separate saved-file fallback (`follow`), the `Action` dispatch (`actions`), turn lifecycle (`turn`), the reply and subagent folds (`stream`, `agent`), background shells (`background`), the permission gate's session rules (`permission`), drawing and repaints (`view`, `commit`), the backend selection (`models`, `config`), assembly and teardown (`bootstrap`, `startup`), the on-disk mirrors (`recorder`, `resume`, `history_store`), the `!` runner (`shell`), the off-thread workers (`workers`), and the raw impurities — clocks, dates, ids (`host`). | No (I/O boundary) |
 
 The real backend also retains one bounded request prefix (`llm::wire_history`)
 to preserve provider tool IDs and parallel-call grouping across human turns.
@@ -1470,6 +1476,17 @@ A second stdin reader would steal the cursor-position (DSR) reply — the cause 
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)
 
+A terminal joining through `/agents` reads **its own** stdin. `tui::attachment`
+delivers keys and bracketed pastes in order to the writer's event loop and
+ordinary chat handlers, not to its command center. Reject stale input across
+connections, turns and gates: an Enter already on its way must not accept
+an unseen approval. Render from the writer's `App` at the joining terminal's
+size with the usual conversation, Markdown, live region, cursor and Ctrl+O
+builders. Send styled text, not terminal escapes, raw model context, login
+fields or image data. Keep committed rows in order ahead of the live region;
+normal frames neither rebuild history nor wait for a slow socket. The saved
+file reader is not part of a live chat (`docs/agents/agent-center.md`).
+
 Rendering is **tick-driven**: every state change calls `frame.schedule_frame()`,
 and the scheduler coalesces a burst of those into a single draw, rate-limited to
 120 fps (`MIN_FRAME_INTERVAL` = 8.33 ms). A paste / fast-type run is recognised by
@@ -1493,6 +1510,7 @@ growing the strip for a tick (`docs/tools/background.md` *Ctrl+B*).
 
 ```
 keyboard / resize ──► EventStream ─┐
+joined keyboard ───► attachment ───┤
 reply backend ─────► tokio mpsc ───┤─► select! ─► App::on_key / push_chunk / start_tool / set_file_matches / … ─► schedule_frame
 frame scheduler ───► draw-tick ────┤                                                          │
 file-search worker ► tokio mpsc ───┘                           draw tick ◄── coalesce + 120fps ┘ ─► draw / draw_overlay
@@ -1663,7 +1681,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `App::history` so they repaint interleaved in order.
 - `QueuedTurn { Messages { texts, images }, Shell(String) }` — one typed entry
   in the mid-turn queue (`App::queued`, a `VecDeque` drained one entry per
-  turn-end): an Enter-batched text turn (its Ctrl+V attachments riding along as
+  turn-end): a follow-up text batch (its Ctrl+V attachments riding along as
   `(placeholder, path)` pairs) dispatched to the model, or a standalone `!`
   command run locally. See `docs/input/queue.md`.
 - `StreamError { partial: Option<String>, tools: Vec<ToolCall>, agents, error: String }`
@@ -1671,7 +1689,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `tools` are every call the error left in flight — the running one and each
   `⎿ Waiting…` sibling — resolved as failed, `InterruptedTurn`'s error-path
   twin).
-- `InterruptedTurn { Undone, Kept { partial, tools: Vec<ToolCall>, notice, agents } }`
+- `InterruptedTurn { Undone, Kept { partial, tools: Vec<ToolCall>, notice, agents, summary } }`
   — what `App::interrupt_turn` hands the loop to settle an Esc interrupt: the
   rolled-back submission, or what was kept (every call in flight resolved
   `Interrupted by user`; the `INTERRUPT_NOTICE` const is the committed notice
@@ -1708,10 +1726,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `ThinkingChunk` strictly inside the pair; `DummyAi` emits them.
 - `app` (thinking tokens): `push_thinking` grows the tally pointing `↓` (even
   right after a tool's `↑`) without touching the reply buffer; a no-op when idle.
-- `app`: typing appends; backspace; Enter with text → `Submit` + clears input;
+- `app`: typing appends; backspace; idle Enter with text → `Submit` + clears input;
   Ctrl+J / Alt+Enter / Shift+Enter insert a newline (box grows) without submitting
-  (`docs/input/shift-enter.md`); Enter
-  while empty / while streaming → `None`; Ctrl+C → `Quit` when idle, and Esc
+  (`docs/input/shift-enter.md`); Enter on an empty draft → `None`;
+  Ctrl+C → `Quit` when idle with an empty composer, and Esc
   too but only on an empty composer with no previous user message to edit
   (otherwise idle Esc arms the Esc-Esc backtrack — `docs/input/backtrack.md` — and
   with a typed draft it is a no-op, codex-style), while
@@ -1818,13 +1836,12 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   by its height ends on `… +N more`; `live_height` grows by the band;
   `render_live` paints it below the box; `cursor_position` stays put when it
   opens.
-- `app` (message queue): Enter mid-turn queues (composer cleared, FIFO order,
-  recorded for ↑ recall) while idle Enter still submits — consecutive Enters
-  append to one batch, **Tab opens a new follow-up batch** (recorded for ↑ too;
-  idle/empty Tab is a no-op); `drain_next_batch` pops the front batch in order
-  and empties; Alt+Up (`drain_last_batch`) pulls only the **last** batch into an
-  empty composer newline-joined — leaving earlier batches queued, concatenating a
-  multi-message last batch — and is a no-op against a draft or an empty queue.
+- `app` (message queue): Enter steers a running model turn, Tab opens a new
+  follow-up batch. Both clear the composer and record the draft for ↑ recall.
+  Unread steers return as one batch ahead of any follow-ups. `drain_next_batch`
+  pops the front entry. Alt+Up pulls the last follow-up into an empty composer
+  (text batches newline-joined), then reaches unread steers. A draft blocks it
+  (`docs/input/queue.md`).
 - `ui` (queued messages): `queued_rows` 0 empty / counts the queue / counts
   wrapped lines (incl. the blank divider between batches) / uncapped (the whole
   backlog shows); `queued_lines` separates each turn-batch with a blank row and
@@ -1955,7 +1972,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   messages, its states, and its oldest lines given up on a short list.
 - `/agents`: `app::tests::agent_center` covers keys, selection and action
   guards; `ui::tests::agent_center_view` covers layout. Smoke Phase 193
-  covers the alternate-screen picker.
+  covers the alternate-screen picker, 196 the saved-file fallback and
+  197–199 shared chats across terminals (`docs/agents/agent-center.md`).
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;
     the lock file is hidden; a rewrite keeps the conversation held.

@@ -1,5 +1,6 @@
 //! Local live attachments to the lock holder (`docs/agents/agent-center.md`).
 
+mod screen;
 mod socket;
 mod viewer;
 mod wire;
@@ -7,157 +8,143 @@ mod wire;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use alter_zero::app::{Action, App, ChatStatus, View};
-use alter_zero::ui;
-use ratatui::crossterm::event::KeyCode;
+use alter_zero::app::{Action, App, AskInput, ChatStatus, CommandEffect, View};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::layout::Rect;
 use serde::{Deserialize, Serialize};
-use tokio::sync::watch;
+use tokio::sync::mpsc;
 pub(super) use viewer::offered;
 pub(super) use wire::Delivery;
 
 use super::Session;
-use super::turn::TurnInput;
 use wire::{Event, Job};
 
-/// A connection may only act on the grant it actually saw. Even a return
-/// to the same controller retires every command from its previous grant.
-#[derive(Default)]
-struct Lease {
-    controller: Option<u64>,
-    epoch: u64,
-}
-
-impl Lease {
-    fn authorizes(&self, peer: u64, epoch: u64) -> bool {
-        self.controller == Some(peer) && self.epoch == epoch
-    }
-
-    fn transfer(&mut self, peer: u64, epoch: u64) -> bool {
-        if self.epoch != epoch {
-            return false;
-        }
-        self.controller = (self.controller != Some(peer)).then_some(peer);
-        self.epoch = self.epoch.wrapping_add(1);
-        true
-    }
-
-    fn depart(&mut self, peer: u64) {
-        if self.controller == Some(peer) {
-            self.transfer(peer, self.epoch);
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Size {
     width: u16,
     height: u16,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl Size {
+    fn screen(self) -> Rect {
+        Rect::new(0, 0, self.width.clamp(1, 320), self.height.clamp(1, 160))
+    }
+}
+
+/// Never send a queued Enter to a different choice, tab, prompt or turn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Gate {
     Permission {
         id: String,
         row: usize,
+        amend: bool,
     },
     Ask {
         id: String,
         tab: usize,
         row: usize,
         editing: bool,
+        notes: bool,
     },
 }
 
 impl Gate {
     fn current(app: &App) -> Option<Self> {
-        if let Some(prompt) = app.ask() {
+        if let Some(p) = app.ask() {
             return Some(Self::Ask {
-                id: prompt.request.id.clone(),
-                tab: prompt.tab,
-                row: prompt.row,
-                editing: prompt.editing(),
+                id: p.request.id.clone(),
+                tab: p.tab,
+                row: p.row,
+                editing: p.editing(),
+                notes: p.input_mode == AskInput::Notes,
             });
         }
         app.permission().map(|p| Self::Permission {
             id: p.request.id.clone(),
             row: p.selected,
+            amend: p.amend,
         })
     }
 
-    /// A burst of navigation may advance the highlight, but never carry
-    /// an unseen choice into another question, editor or permission.
-    fn page(&self) -> (&str, Option<(usize, bool)>) {
+    fn page(&self) -> (&str, Option<usize>, bool, bool) {
         match self {
-            Self::Permission { id, .. } => (id, None),
+            Self::Permission { id, amend, .. } => (id, None, *amend, false),
             Self::Ask {
-                id, tab, editing, ..
-            } => (id, Some((*tab, *editing))),
+                id,
+                tab,
+                editing,
+                notes,
+                ..
+            } => (id, Some(*tab), *editing, *notes),
         }
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Stamp {
-    epoch: u64,
     turn: u64,
     gate: Option<Gate>,
+    agent: Option<String>,
 }
 
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+impl Stamp {
+    fn current(app: &App, turn: u64) -> Self {
+        Self {
+            turn,
+            gate: Gate::current(app),
+            agent: app.agent_view.clone(),
+        }
+    }
+
+    fn same_page(&self, other: &Self) -> bool {
+        self.turn == other.turn
+            && self.agent == other.agent
+            && self.gate.as_ref().map(Gate::page) == other.gate.as_ref().map(Gate::page)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct Snapshot {
-    status: ChatStatus,
-    controlling: bool,
     stamp: Stamp,
-    lines: Vec<String>,
-    /// Every non-resize command is acknowledged in order. Coalescing
-    /// output must never lose the last send's receipt.
     receipt: u64,
-    refused: bool,
+    accepted: bool,
+    paint: screen::Paint,
 }
 
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 enum Update {
     Status(ChatStatus),
-    Mirror(Snapshot),
+    Screen(Box<Snapshot>),
 }
 
 #[derive(Serialize, Deserialize)]
 enum Input {
     Resize(Size),
-    Toggle(u64),
-    Act(Stamp, Command),
+    Act(Stamp, Vec<Press>),
 }
 
-/// This is deliberately not KeyEvent or Action. A peer cannot dispatch a
-/// local slash command, shell, rewind, file operation or arbitrary key.
 #[derive(Serialize, Deserialize)]
-enum Command {
-    Message(String),
-    Answer(String),
-    Interrupt,
-    Up,
-    Down,
-    Next,
-    Previous,
-    Enter,
-    Choose(char),
+enum Press {
+    Key(KeyEvent),
+    Paste(String),
 }
 
 struct Peer {
-    size: Option<Size>,
-    output: watch::Sender<Option<Arc<Update>>>,
+    screen: Option<Box<screen::Screen>>,
+    output: mpsc::Sender<Update>,
     receipt: u64,
-    refused: bool,
+    // The exact highlight after this keyboard's most recent action, not
+    // the state after any intervening key from a different terminal.
+    accepted_at: Option<Stamp>,
+    last_status: Option<ChatStatus>,
 }
 
 struct Host {
     path: PathBuf,
     id: String,
     server: Job,
-    lease: Lease,
     peers: HashMap<u64, Peer>,
 }
 
@@ -171,10 +158,14 @@ pub(super) struct Attachments {
 }
 
 impl Attachments {
+    pub(super) fn viewing(&self) -> bool {
+        self.viewer.is_some()
+    }
+
     pub(super) fn has_viewers(&self) -> bool {
         self.host
             .as_ref()
-            .is_some_and(|host| host.peers.values().any(|p| p.size.is_some()))
+            .is_some_and(|host| host.peers.values().any(|p| p.screen.is_some()))
     }
 }
 
@@ -203,23 +194,17 @@ impl Session<'_> {
             return;
         }
         self.attachments.host = None;
-        self.app.set_controlled_elsewhere(false);
         if let Some(path) = path {
             self.attachments.host = Some(Host::new(path, id, self.session_read_tx.clone()));
         }
     }
 
-    /// Use the existing draw scheduler. A parked or covered chat normally
-    /// has no animation chain, but a viewer still sees its elapsed clock.
-    /// Never book a tick for inventory subscriptions, gates or idle chats.
+    /// One writable slot per connection. Coalesce *before* advancing the
+    /// commit frontier: a slow reader can skip clocks but never lose rows.
     pub(super) fn publish_attachments(&mut self) {
-        if (self.term.parked() || self.app.view.is_overlay()) && self.attachments.has_viewers() {
-            if self.term.parked() {
-                self.update_status_times();
-            }
-            if self.app.chat_status() == ChatStatus::Working {
-                self.frame.schedule_frame_in(Duration::from_secs(1));
-            }
+        if self.term.parked() && self.attachments.has_viewers() {
+            self.update_status_times();
+            self.expire_toast();
         }
         let Some(host) = &mut self.attachments.host else {
             return;
@@ -228,33 +213,29 @@ impl Session<'_> {
             return;
         }
         let status = self.app.chat_status();
-        for (&id, peer) in &host.peers {
-            let update = match peer.size {
-                None => Update::Status(status),
-                Some(size) => Update::Mirror(Snapshot {
-                    status,
-                    controlling: host.lease.controller == Some(id),
-                    stamp: Stamp {
-                        epoch: host.lease.epoch,
-                        turn: self.clocks.turn_epoch,
-                        gate: Gate::current(&self.app),
-                    },
-                    lines: ui::mirror_lines(
-                        &self.app,
-                        size.width.clamp(1, 320),
-                        size.height.clamp(1, 160),
-                    ),
-                    receipt: peer.receipt,
-                    refused: peer.refused,
-                }),
-            };
-            peer.output.send_if_modified(|slot| {
-                if slot.as_deref() == Some(&update) {
-                    return false;
+        for peer in host.peers.values_mut() {
+            let Ok(slot) = peer.output.try_reserve() else {
+                if !peer.output.is_closed() {
+                    self.frame.schedule_frame_in(Duration::from_millis(16));
                 }
-                *slot = Some(Arc::new(update));
-                true
-            });
+                continue;
+            };
+            if let Some(screen) = &mut peer.screen {
+                let stamp = Stamp::current(&self.app, self.clocks.turn_epoch);
+                let (paint, next) = screen.paint(&mut self.app, &self.secrets);
+                if let Some(delay) = next {
+                    self.frame.schedule_frame_in(delay);
+                }
+                slot.send(Update::Screen(Box::new(Snapshot {
+                    accepted: peer.accepted_at.as_ref() == Some(&stamp),
+                    stamp,
+                    receipt: peer.receipt,
+                    paint,
+                })));
+            } else if peer.last_status != Some(status) {
+                slot.send(Update::Status(status));
+                peer.last_status = Some(status);
+            }
         }
     }
 
@@ -270,20 +251,7 @@ impl Session<'_> {
                     self.app.set_external_status(&path, status);
                 }
             }
-            Event::Frame(token, frame) => {
-                if let Some(viewer) = self
-                    .attachments
-                    .viewer
-                    .as_mut()
-                    .filter(|v| v.job.token == token)
-                {
-                    if let Some(frame) = frame {
-                        viewer.update(frame);
-                    } else {
-                        self.attachments.viewer = None;
-                    }
-                }
-            }
+            Event::Frame(token, frame) => return self.receive_screen(token, frame),
             Event::Host(token, id, change) => {
                 let Some(host) = self
                     .attachments
@@ -294,16 +262,34 @@ impl Session<'_> {
                     return Ok(());
                 };
                 match change {
-                    wire::Change::Join(peer) => {
-                        host.peers.insert(id, peer);
+                    wire::Change::Join(size, output) => {
+                        host.peers.insert(
+                            id,
+                            Peer {
+                                screen: size.map(|s| Box::new(screen::Screen::new(s))),
+                                output,
+                                receipt: 0,
+                                accepted_at: None,
+                                last_status: None,
+                            },
+                        );
                     }
                     wire::Change::Leave => {
                         host.peers.remove(&id);
-                        host.lease.depart(id);
-                        self.app
-                            .set_controlled_elsewhere(host.lease.controller.is_some());
                     }
-                    wire::Change::Input(input) => self.apply_input(id, input)?,
+                    wire::Change::Input(input) => {
+                        // Borrow one keyboard independently of the owning
+                        // Session, which may itself be visiting another chat.
+                        let Some(mut peer) = host.peers.remove(&id) else {
+                            return Ok(());
+                        };
+                        if self.apply_input(&mut peer, input)?
+                            && let Some(host) = &mut self.attachments.host
+                            && host.server.token == token
+                        {
+                            host.peers.insert(id, peer);
+                        }
+                    }
                 }
             }
         }
@@ -311,108 +297,103 @@ impl Session<'_> {
         Ok(())
     }
 
-    fn apply_input(&mut self, id: u64, input: Input) -> io::Result<()> {
-        let Some(host) = &mut self.attachments.host else {
-            return Ok(());
+    /// False closes this keyboard's connection, not the writer or its turn.
+    fn apply_input(&mut self, peer: &mut Peer, input: Input) -> io::Result<bool> {
+        let Some(screen) = &mut peer.screen else {
+            return Ok(false);
         };
-        let Some(peer) = host
-            .peers
-            .get_mut(&id)
-            .filter(|p| p.size.is_some() && !p.output.is_closed())
-        else {
-            return Ok(());
-        };
-        if !matches!(input, Input::Resize(_)) {
-            peer.receipt = peer.receipt.wrapping_add(1);
-            peer.refused = true;
+        if peer.output.is_closed() {
+            return Ok(false);
         }
-        match input {
-            Input::Resize(size) => peer.size = Some(size),
-            Input::Toggle(epoch) => {
-                if (host.lease.controller == Some(id) || available(&self.app))
-                    && host.lease.transfer(id, epoch)
-                {
-                    self.app
-                        .set_controlled_elsewhere(host.lease.controller.is_some());
-                    peer.refused = false;
-                }
+        let (seen, presses) = match input {
+            Input::Resize(size) => {
+                screen.resize(size);
+                return Ok(true);
             }
-            Input::Act(stamp, command) => {
-                if !host.lease.authorizes(id, stamp.epoch) || !can_act(&self.app) {
-                    return Ok(());
+            Input::Act(seen, presses) => (seen, presses),
+        };
+        peer.receipt = peer.receipt.wrapping_add(1);
+        peer.accepted_at = None;
+        self.tick_ask_clock();
+        if seen != Stamp::current(&self.app, self.clocks.turn_epoch) {
+            return Ok(true);
+        }
+        self.settle_input_history();
+        for press in presses {
+            if !seen.same_page(&Stamp::current(&self.app, self.clocks.turn_epoch)) {
+                break;
+            }
+            self.note_user_activity();
+            let key = match press {
+                Press::Key(key) if key.kind == KeyEventKind::Press => key,
+                Press::Key(_) => continue,
+                Press::Paste(text) => {
+                    if !screen.transcript_open() && !self.app.composer_replaced() {
+                        let local = std::mem::replace(&mut self.app.view, View::Conversation);
+                        self.on_paste(&text);
+                        self.app.view = local;
+                    }
+                    continue;
                 }
-                self.tick_ask_clock();
-                if stamp.turn != self.clocks.turn_epoch || stamp.gate != Gate::current(&self.app) {
-                    return Ok(());
+            };
+            let action = screen.key(&mut self.app, key);
+            match action {
+                Action::OpenAgentCenter | Action::Quit => return Ok(false),
+                Action::ToggleToolView => continue,
+                // Agent navigation changes the chat being displayed. Never
+                // make a hidden viewport paint over the host's local overlay.
+                Action::LeaveAgentView | Action::ViewAgent(_) if self.app.view.is_overlay() => {
+                    self.overlay_resized = true;
                 }
-                let Some(action) = command.apply(&mut self.app) else {
-                    return Ok(());
-                };
-                self.note_user_activity();
-                self.toast_masked_secrets();
-                if let Action::Submit(text) = action {
-                    self.start_turn(TurnInput {
-                        texts: vec![text],
-                        images: vec![],
-                    });
-                } else {
+                _ => {
+                    self.toast_masked_secrets();
                     self.on_action(action)?;
                 }
-                if let Some(peer) = self
-                    .attachments
-                    .host
-                    .as_mut()
-                    .and_then(|h| h.peers.get_mut(&id))
-                {
-                    peer.refused = false;
-                }
             }
+            self.after_key(&key);
         }
-        Ok(())
+        peer.accepted_at = Some(Stamp::current(&self.app, self.clocks.turn_epoch));
+        Ok(true)
     }
 }
 
-/// Don't take over an edit of a private answer or a local setup, restore
-/// or confirmation page. A host can always reclaim, regardless of page.
-fn available(app: &App) -> bool {
-    // A grant can start in the middle of an unfilled question, but must
-    // not let another controller submit somebody else's unfinished answer.
-    can_act(app)
-        && !app.ask().is_some_and(|p| {
-            p.answers
-                .iter()
-                .any(|a| a.answered() || !a.other.is_empty() || !a.notes.is_empty())
-        })
-}
-
-fn can_act(app: &App) -> bool {
-    matches!(app.view, View::Conversation | View::AgentCenter)
-        && !app.composer_replaced()
-        && app.history_search.is_none()
-        && !app.permission().is_some_and(|p| p.amend)
-        && !app.ask().is_some_and(|p| {
-            p.input_mode == alter_zero::app::AskInput::Notes
-                || (p.editing() && !app.input.is_empty())
-        })
-}
-
-impl Command {
-    fn apply(self, app: &mut App) -> Option<Action> {
-        let code = match self {
-            Self::Message(text) => return app.attached_message(text),
-            Self::Answer(text) => return app.attached_answer(text),
-            Self::Interrupt => {
-                return (app.turn_active() && !app.modal_open()).then_some(Action::Interrupt);
-            }
-            Self::Up => KeyCode::Up,
-            Self::Down => KeyCode::Down,
-            Self::Next => KeyCode::Tab,
-            Self::Previous => KeyCode::BackTab,
-            Self::Enter => KeyCode::Enter,
-            Self::Choose(c) => KeyCode::Char(c),
+/// Run only conversation commands here. In particular a visitor cannot
+/// close, clear, change checkout or replace the writer's session, nor open
+/// a credential form or dispatch a shortcut into one.
+fn conversation_key(app: &mut App, key: KeyEvent) -> Action {
+    if app.composer_replaced() && !app.modal_open() {
+        return if matches!(key.code, KeyCode::Left | KeyCode::Esc) {
+            Action::OpenAgentCenter
+        } else {
+            Action::None
         };
-        app.attached_gate_key(code)
     }
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
+        return Action::None;
+    }
+    if app.modal_open()
+        && key
+            .modifiers
+            .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT | KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Enter | KeyCode::Char('1'..='9'))
+    {
+        return Action::None;
+    }
+    if matches!(key.code, KeyCode::Enter | KeyCode::Tab)
+        && let Some(cmd) = app.highlighted_command()
+        && !matches!(
+            cmd.effect,
+            CommandEffect::Agents
+                | CommandEffect::Quit
+                | CommandEffect::Init
+                | CommandEffect::Compact
+                | CommandEffect::ServiceTier(_)
+                | CommandEffect::Copy
+        )
+    {
+        return Action::None;
+    }
+    app.on_shared_key(key)
 }
 
 impl Host {
@@ -421,7 +402,6 @@ impl Host {
             path: path.to_owned(),
             id: id.into(),
             server: wire::serve(path, id, tx),
-            lease: Lease::default(),
             peers: HashMap::new(),
         }
     }
@@ -432,34 +412,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn control_never_takes_over_unsubmitted_answers_or_local_pages() {
-        use alter_zero::ask::{AskQuestion, AskRequest};
-        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
-        let mut app = App::new();
-        assert!(available(&app));
-        app.open_theme_picker();
-        assert!(!available(&app));
-        app.close_theme_picker();
-        let q = AskQuestion {
-            question: "Coffee?".into(),
-            header: "Coffee".into(),
-            options: Vec::new(),
-            multi_select: false,
-        };
-        app.open_ask(AskRequest {
-            id: "q".into(),
-            questions: vec![q.clone(), q],
-        });
-        let mut press = |code| app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
-        press(KeyCode::Char('1'));
-        press(KeyCode::Char('s'));
-        press(KeyCode::Enter);
-        assert_eq!(app.ask().unwrap().tab, 1);
-        assert!(!available(&app), "private answer on an earlier tab");
-    }
-
-    #[test]
-    fn an_enter_targets_the_highlight_the_controller_saw() {
+    fn an_enter_targets_the_highlight_this_keyboard_saw() {
         use alter_zero::ask::{AskQuestion, AskRequest};
         let mut app = App::new();
         app.open_ask(AskRequest {
@@ -471,9 +424,8 @@ mod tests {
                 multi_select: false,
             }],
         });
-        app.set_controlled_elsewhere(true);
         let first = Gate::current(&app);
-        app.attached_gate_key(KeyCode::Down);
+        app.on_shared_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         assert!(first != Gate::current(&app));
     }
 
@@ -487,20 +439,11 @@ mod tests {
     }
 
     #[test]
-    fn delayed_transfers_and_retired_controllers_cannot_act_on_the_next_grant() {
-        let mut lease = Lease::default();
-        assert!(!lease.authorizes(4, 0));
-        assert!(lease.transfer(4, 0));
-        assert!(lease.authorizes(4, 1));
-        assert!(!lease.transfer(5, 0));
-        assert!(!lease.authorizes(5, 1));
-        assert!(lease.transfer(5, 1));
-        lease.depart(4);
-        assert!(lease.authorizes(5, 2));
-        assert!(lease.transfer(4, 2));
-        assert!(!lease.authorizes(4, 1));
-        lease.depart(4);
-        assert_eq!(lease.controller, None);
-        assert!(!lease.transfer(5, 3));
+    fn shared_keys_never_reach_a_host_setup_page() {
+        let mut app = App::new();
+        app.open_theme_picker();
+        let theme = app.highlighted_theme();
+        conversation_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(theme, app.highlighted_theme());
     }
 }

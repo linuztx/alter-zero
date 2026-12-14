@@ -1,6 +1,6 @@
 //! The agent command center, `/resume`'s live sibling (`docs/agents/agent-center.md`).
-//! Every key and every paint re-derive the live rows. Only the explicitly
-//! granted controller may submit a prompt or respond to a pending gate.
+//! Each terminal keeps its own navigation, even while another keyboard
+//! edits the underlying conversation.
 
 use std::path::Path;
 
@@ -391,7 +391,7 @@ impl AgentCenter {
     // A clipboard worker may have finished under the overlay. Don't
     // silently carry its draft to another chat or discard it on exit.
     fn draft_arrived(&mut self, app: &App) -> bool {
-        if app.input.is_empty() || app.modal_open() || app.controlled_elsewhere() {
+        if app.input.is_empty() || app.modal_open() {
             return false;
         }
         self.notice = Some(ResumeNotice {
@@ -448,9 +448,7 @@ impl AgentCenter {
                         return Action::ViewAgent(a.id.clone());
                     }
                     (KeyCode::Enter, _) => return Action::CloseAgentCenter,
-                    (KeyCode::Char('x'), Source::Agent(a))
-                        if plain && !app.controlled_elsewhere() && !a.status.is_final() =>
-                    {
+                    (KeyCode::Char('x'), Source::Agent(a)) if plain && !a.status.is_final() => {
                         return Action::StopAgent(a.id.clone());
                     }
                     (KeyCode::Char('a'), Source::Saved(_))
@@ -555,92 +553,26 @@ impl App {
         }
     }
 
-    /// Whether the host terminal is observing rather than controlling.
-    #[must_use]
-    pub const fn controlled_elsewhere(&self) -> bool {
-        self.controlled_elsewhere
+    /// A key from another terminal addresses the conversation, never the
+    /// local overlay. An OpenAgentCenter result belongs to that keyboard;
+    /// even a slash command cannot replace this terminal's search or list.
+    pub fn on_shared_key(&mut self, key: KeyEvent) -> Action {
+        let view = std::mem::replace(&mut self.view, View::Conversation);
+        let center = self.agent_center.take();
+        let action = self.on_key(key);
+        self.agent_center = center;
+        self.view = view;
+        action
     }
 
-    /// The lock holder changes this only when granting or revoking control.
-    pub fn set_controlled_elsewhere(&mut self, controlled: bool) {
-        self.controlled_elsewhere = controlled;
-    }
-
-    /// A submitted text message, not a terminal key sequence. In particular,
-    /// neither a leading `!` nor a slash opens a local command, and the
-    /// host's draft, paste substitutions and image attachments stay put.
-    pub fn attached_message(&mut self, text: String) -> Option<Action> {
-        if !self.controlled_elsewhere || self.modal_open() || text.trim().is_empty() {
-            return None;
+    /// Disconnect or return from a live conversation. Keep the selected
+    /// row and query, not a pending open or the old saved-only page.
+    pub fn return_to_center(&mut self) {
+        if let Some(center) = &mut self.agent_center {
+            center.opening = false;
+            center.preview = None;
+            center.notice = None;
         }
-        // Recall belongs to a terminal. Recalling this literal text there
-        // could turn a visitor's message into a local command.
-        let text = self.redact_typed(text);
-        Some(if self.turn_steerable() {
-            self.attached_steers.push(self.steered.len());
-            self.steered.push_back(text.clone());
-            Action::Steer(text)
-        } else if self.is_streaming() {
-            self.queued.push_back(QueuedTurn::Messages {
-                attached: true,
-                texts: vec![text],
-                images: vec![],
-            });
-            Action::None
-        } else {
-            Action::Submit(text)
-        })
-    }
-
-    /// Accept a complete answer, never the visitor's keystrokes. A literal
-    /// paste placeholder cannot expand into the host's stashed composer.
-    pub fn attached_answer(&mut self, text: String) -> Option<Action> {
-        if !self.controlled_elsewhere || !self.ask()?.editing() || !self.input.is_empty() {
-            return None;
-        }
-        let pasted = std::mem::take(&mut self.pasted);
-        self.input.set_text(&text);
-        let action = self.on_key_ask(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        self.pasted = pasted;
-        Some(action)
-    }
-
-    /// Route only a modal choice to the existing gate. Do not route through
-    /// the currently focused page, which may be the host's own overlay.
-    pub fn attached_gate_key(&mut self, code: KeyCode) -> Option<Action> {
-        if !self.controlled_elsewhere
-            || !matches!(
-                code,
-                KeyCode::Up
-                    | KeyCode::Down
-                    | KeyCode::Enter
-                    | KeyCode::Char('1'..='9')
-                    | KeyCode::Tab
-                    | KeyCode::Right
-                    | KeyCode::BackTab
-            )
-        {
-            return None;
-        }
-        let key = KeyEvent::new(code, KeyModifiers::NONE);
-        if let Some(prompt) = self.ask() {
-            if prompt.editing() {
-                return None;
-            }
-            let action = self.on_key_ask(key);
-            // Reopening Other normally seeds the editor with the previous
-            // answer. Attached viewers edit a replacement in their own field.
-            if self.ask().is_some_and(AskPrompt::editing) {
-                self.input.clear();
-            }
-            return Some(action);
-        }
-        if self.permission()?.amend
-            || matches!(code, KeyCode::Tab | KeyCode::BackTab | KeyCode::Right)
-        {
-            return None;
-        }
-        Some(self.on_key_permission(key))
     }
 
     /// Publish only the fields a different chat can see. On a streaming
@@ -817,12 +749,9 @@ impl App {
             return;
         };
         center.opening = false;
-        if center.preview.is_some() {
-            center.notice = Some(ResumeNotice {
-                text: STILL_OPEN_ELSEWHERE_NOTICE.into(),
-                failed: false,
-            });
-        } else if let Some(Target::Saved(path)) = &center.selected {
+        if center.preview.is_none()
+            && let Some(Target::Saved(path)) = &center.selected
+        {
             center.preview = Some(ResumePreview::loading(path.clone()));
             center.watching = false;
         }

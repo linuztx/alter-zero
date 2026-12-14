@@ -244,11 +244,6 @@ pub struct App {
     /// [`reclaim_steered`]: App::reclaim_steered
     /// [`StreamEvent::Steered`]: crate::stream::StreamEvent::Steered
     pub steered: VecDeque<String>,
-    /// Positions of literal messages in `steered`. Equal local and attached
-    /// texts are distinct submissions, not interchangeable recall entries.
-    attached_steers: Vec<usize>,
-    /// A drained batch is dispatched synchronously into the next stream.
-    attached_batch: bool,
     /// Has a steered message been **delivered** into this turn
     /// (`docs/input/queue.md`)? Reset by [`begin_stream`](App::begin_stream).
     ///
@@ -455,10 +450,6 @@ pub struct App {
     /// Small projections of the other interactive sessions this terminal
     /// owns. No transcript copies; the loop publishes changes by chat id.
     live_chats: Vec<agent_center::LiveChat>,
-    /// The attached controller, not the local composer, owns conversation input.
-    controlled_elsewhere: bool,
-    /// Rollback must not replace the private composer of another terminal.
-    preserve_host_draft: bool,
     /// The Git review snapshot and navigation state, released on close.
     diff_review: Option<DiffReview>,
     /// The tool-output view's vertical scroll offset, in lines from the top.
@@ -1522,8 +1513,6 @@ impl App {
         // A message the running turn never got to read goes with it: the user
         // asked for a blank screen (docs/input/queue.md).
         self.steered.clear();
-        self.attached_steers.clear();
-        self.attached_batch = false;
         // The wiped batches' image attachments will never dispatch — record
         // their temp files as discarded so the boundary removes them.
         for entry in self.queued.drain(..) {

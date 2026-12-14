@@ -42,7 +42,7 @@ Read these four in order:
 | --- | --- |
 | [Everyday use](everyday-use.md) | Write and steer requests, point at files, run shell commands, paste images, manage background work, review changes |
 | [Permissions and safety](permissions-and-safety.md) | Choose what runs without asking, answer approval prompts, keep checkpoints, hand the agent credentials it never sees |
-| [Sessions: save, resume, rewind](saving-and-resuming.md) | Pick up a conversation later, rewind to an earlier message, keep a long conversation within the context window |
+| [Sessions: save, resume, rewind](saving-and-resuming.md) | Switch chats, join a live chat from another terminal, resume or rewind a conversation, manage the context window |
 | [Scripting and CI](scripting-and-ci.md) | Run one prompt with no screen from a script, a cron job or a CI step |
 
 ## Extend the agent
@@ -50,7 +50,7 @@ Read these four in order:
 | Guide | What it helps you do |
 | --- | --- |
 | [Skills](using-skills.md) | Use the built-in skills and write your own `SKILL.md` |
-| [Subagents](using-subagents.md) | Delegate focused work to agents with their own context, and define your own |
+| [Subagents](using-subagents.md) | Delegate work, switch chats and agents in `/agents`, and define your own subagents |
 | [Hooks](using-hooks.md) | Run your own commands around tool calls and turns to approve, block or add context |
 | [MCP servers](using-mcp-servers.md) | Connect tools over stdio, HTTP or SSE, including servers that sign in with OAuth |
 | [Plugins](using-plugins.md) | Install skills, agents, hooks and MCP servers from a marketplace |

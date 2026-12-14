@@ -20,14 +20,23 @@ can restore files only when no other chat is working
 (`docs/sessions/checkpoint.md`).
 
 `/agents` (`docs/agents/agent-center.md`) opens unarchived chats even mid-turn
-and **never restores files**. Busy chats keep running in the current checkout.
-Return to one through its **Live chat** row, not a second copy of its file.
-Neither picker can archive a live chat. Both respect the same writer lock
-(`docs/sessions/session-lock.md`). On contention `/resume` shows the inline
-read-only notice. The center stays over the original list and tries a live
-attachment. Ctrl+T can move input to the visitor; only the original host
-runs and records the turn. Without a live connection, the center still
-follows completed records read-only.
+and **never restores files**. Busy local chats keep running in the current
+checkout. Return to one through its **Live chat** row, not a second copy of
+its file. Neither picker can archive a live chat. Both respect the same
+writer lock (`docs/sessions/session-lock.md`), but contention means different
+things:
+
+- `/resume`, `--resume` and `--continue` show the inline read-only notice
+  in the TUI. They don't join the writer.
+- `/agents` tries to join the writer on Linux and macOS. Enter opens the
+  ordinary chat in place, with its shared composer, unsent drafts, questions
+  and approvals. The original process runs and records the turn in its own
+  checkout. ← on an empty composer or `/agents` returns to this terminal's
+  selection; so does a disconnect or writer exit.
+- Only if the live join fails before the first frame does the center follow
+  completed records read-only. It borrows the `/resume` preview layout, not
+  the inline lock notice. ← or Esc returns to the list, `r` retries, `f`
+  forks the saved chat and `n` starts fresh.
 
 The center shares the dated-folder scan and archive move, but scans on a
 worker while the live rows are already usable. The two pickers share one
@@ -809,7 +818,8 @@ Ctrl+O's two-line rows, in place of those:
   `--resume {id}` hint.
 - **No cwd prompt**: codex offers to chdir to the session's recorded cwd.
   Both `/resume` and `/agents` keep the current checkout when loading a
-  saved chat. An attachment doesn't load it: its host keeps working there.
+  saved chat. Joining a running chat doesn't load it at all: the writer
+  keeps working in its own checkout.
 - **Timestamps inside items are display strings** (`hh:mm AM/PM`, possibly
   empty) — they round-trip verbatim; only the line/meta stamps are
   machine-readable UTC. Codex records RFC3339 everywhere.
@@ -823,9 +833,9 @@ Ctrl+O's two-line rows, in place of those:
 - **Concurrent instances**: two alter-zero processes never share a new file
   (the id embeds the pid). Resuming the *same* saved session from two
   instances no longer interleaves appends: the process that holds a
-  conversation holds a lock on it, and a second one shows it read-only under
-  the open-elsewhere notice (`docs/sessions/session-lock.md`). That is
-  codex's writer lock, without its state db.
+  conversation holds a lock on it, and an explicit resume elsewhere shows
+  it read-only under the open-elsewhere notice (`docs/sessions/session-lock.md`).
+  Joining it via `/agents` uses the existing writer, not a second resume.
 
 ## Testing
 

@@ -711,210 +711,25 @@ fn a_reachable_writer_counts_as_live_without_becoming_a_local_peer() {
 }
 
 #[test]
-fn controller_sends_literal_text_without_using_the_host_composer_or_its_shell_mode() {
-    let mut app = App::new();
-    app.input.set_text("private host draft");
-    app.shell_mode = true;
-    assert_eq!(app.attached_message("no grant".into()), None);
-    app.set_controlled_elsewhere(true);
-    assert!(app.controlled_elsewhere());
-    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+fn a_retry_does_not_replace_the_chat_title_with_an_ownership_notice() {
+    let mut app = following();
+    app.on_key(key(KeyCode::Char('r')));
+    app.follow_center_chat();
+    assert!(app.agent_center.as_ref().unwrap().notice.is_none());
+    assert_eq!(app.center_session().unwrap().id, "abcd9876");
+}
+
+#[test]
+fn a_live_keyboard_edits_the_same_draft_without_moving_a_local_search() {
+    let mut app = following();
+    app.input.set_text("shared");
+    app.on_shared_key(key(KeyCode::Char('!')));
+    assert_eq!(app.input.text(), "shared!");
+    assert_eq!(app.view, View::AgentCenter);
+    assert_eq!(app.center_session().unwrap().id, "abcd9876");
     assert_eq!(
-        app.attached_message("!ls".into()),
-        Some(Action::Submit("!ls".into()))
+        app.on_shared_key(key(KeyCode::Enter)),
+        Action::Steer("shared!".into())
     );
-    app.begin_stream();
-    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
-    assert_eq!(
-        app.attached_message("/clear".into()),
-        Some(Action::Steer("/clear".into()))
-    );
-    assert_eq!(app.steered.front().unwrap(), "/clear");
-    assert_eq!(app.input.text(), "private host draft");
-    app.finish_stream();
-    app.end_turn(1);
-    app.set_controlled_elsewhere(false);
-    assert_eq!(
-        app.on_key(key(KeyCode::Enter)),
-        Action::RunShell("private host draft".into())
-    );
-}
-
-#[test]
-fn a_transferred_gate_has_one_input_route_and_never_types_into_the_draft() {
-    let mut app = App::new();
-    app.input.set_text("private");
-    app.open_permission(PermissionRequest {
-        id: "request".into(),
-        kind: PermissionKind::Write,
-        target: "file".into(),
-        body: String::new(),
-        detail: None,
-        agent: None,
-        agent_id: None,
-        check_failure: None,
-    });
-    assert_eq!(app.chat_status(), ChatStatus::NeedsInput);
-    app.set_controlled_elsewhere(true);
-    assert_eq!(app.on_key(key(KeyCode::Char('1'))), Action::None);
-    assert_eq!(app.attached_message("not an answer".into()), None);
-    assert!(app.modal_open());
-    assert!(matches!(
-        app.attached_gate_key(KeyCode::Char('3')),
-        Some(Action::ResolvePermission {
-            decision: PermissionDecision::Deny(None),
-            ..
-        })
-    ));
-    assert_eq!(app.attached_gate_key(KeyCode::Enter), None);
-    assert_eq!(app.input.text(), "private");
-}
-
-#[test]
-fn an_attached_rollback_after_disconnect_does_not_recall_over_the_host_draft() {
-    for blocked in [false, true] {
-        let mut app = App::new();
-        app.input.set_text("owner draft");
-        app.attach_image("/tmp/owner.png".into());
-        let draft = app.input.clone();
-        app.set_controlled_elsewhere(true);
-        app.record_user_message("visitor");
-        app.begin_stream();
-        app.set_controlled_elsewhere(false);
-        if blocked {
-            assert!(app.block_prompt("blocked"));
-        } else {
-            assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
-        }
-        assert_eq!(app.input, draft);
-        assert_eq!(app.images.len(), 1);
-    }
-}
-
-#[test]
-fn observer_cannot_stop_a_subagent_via_the_center() {
-    let mut app = App::new();
-    app.start_agent_group(true, &agent_specs(true));
-    app.set_controlled_elsewhere(true);
-    open(&mut app);
-    app.on_key(key(KeyCode::Down));
-    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
-}
-
-#[test]
-fn a_visitors_literal_message_does_not_become_a_host_command_or_disturb_recall() {
-    let mut app = App::new();
-    app.seed_input_history(vec!["earlier".into(), "later".into()]);
-    app.on_key(key(KeyCode::Up));
-    app.set_controlled_elsewhere(true);
-    app.attached_message("!echo visitor".into());
-    app.set_controlled_elsewhere(false);
-    app.on_key(key(KeyCode::Up));
-    assert_eq!(app.input.text(), "earlier");
-    assert!(app.take_unpersisted_inputs().is_empty());
-}
-
-#[test]
-fn queued_visitor_text_cannot_become_a_local_command_on_rollback() {
-    for shell in [false, true] {
-        let mut app = App::new();
-        if shell {
-            app.begin_shell("pwd");
-        } else {
-            app.begin_stream();
-        }
-        app.set_controlled_elsewhere(true);
-        app.attached_message("!visitor text".into()).unwrap();
-        app.set_controlled_elsewhere(false);
-        if shell {
-            app.end_tool("done", true);
-        }
-        app.finish_stream();
-        app.end_turn(1);
-        app.reclaim_steered();
-        let Some(QueuedTurn::Messages { texts, .. }) = app.drain_next_batch() else {
-            panic!("visitor message did not dispatch")
-        };
-        app.record_user_message(&texts[0]);
-        app.begin_stream();
-        assert!(app.block_prompt("blocked"));
-        assert!(!app.shell_mode && app.input.is_empty());
-        // Do not let the previous controller change the next local undo.
-        app.record_user_message("local");
-        app.begin_stream();
-        assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
-        assert_eq!(app.input.text(), "local");
-    }
-}
-
-#[test]
-fn reclaiming_control_cannot_pull_a_visitor_command_into_the_local_editor() {
-    for shell in [false, true] {
-        let mut app = App::new();
-        if shell {
-            app.begin_shell("pwd");
-        } else {
-            app.begin_stream();
-        }
-        app.set_controlled_elsewhere(true);
-        app.attached_message("!visitor text".into()).unwrap();
-        app.set_controlled_elsewhere(false);
-        assert_eq!(app.on_key(alt(KeyCode::Up)), Action::None);
-        assert!(app.input.is_empty() && !app.shell_mode);
-        assert_eq!(app.steered.len() + app.queued.len(), 1);
-        // An ordinary local message behind it can still be pulled back.
-        app.input.set_text("local");
-        app.on_key(key(KeyCode::Enter));
-        if !shell {
-            assert_eq!(app.on_key(alt(KeyCode::Up)), Action::ReclaimSteered);
-            app.recall_steered("local");
-        } else {
-            app.on_key(alt(KeyCode::Up));
-        }
-        assert_eq!(app.input.text(), "local");
-        assert_eq!(app.steered.len() + app.queued.len(), 1);
-    }
-}
-
-#[test]
-fn a_delivered_visitor_steer_does_not_claim_the_next_local_batch() {
-    let mut app = App::new();
-    app.begin_stream();
-    app.set_controlled_elsewhere(true);
-    app.attached_message("duplicate".into()).unwrap();
-    app.set_controlled_elsewhere(false);
-    app.input.set_text("duplicate");
-    app.on_key(key(KeyCode::Enter));
-    assert!(app.deliver_steered("duplicate"));
-    app.finish_stream();
-    app.end_turn(1);
-    app.reclaim_steered();
-    assert_eq!(app.drain_next_batch(), Some(batch(&["duplicate"])));
-    app.record_user_message("duplicate");
-    app.begin_stream();
-    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
-    assert_eq!(app.input.text(), "duplicate");
-}
-
-#[test]
-fn an_unheard_steer_dispatched_after_disconnect_never_consumed_the_host_draft() {
-    let mut app = App::new();
-    app.begin_stream();
-    app.input.set_text("host draft");
-    app.set_controlled_elsewhere(true);
-    assert_eq!(
-        app.attached_message("visitor".into()),
-        Some(Action::Steer("visitor".into()))
-    );
-    app.set_controlled_elsewhere(false);
-    app.finish_stream();
-    app.end_turn(1);
-    app.reclaim_steered();
-    let Some(QueuedTurn::Messages { texts, .. }) = app.drain_next_batch() else {
-        panic!()
-    };
-    app.record_user_message(&texts[0]);
-    app.begin_stream();
-    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
-    assert_eq!(app.input.text(), "host draft");
+    assert_eq!(app.steered.front().unwrap(), "shared!");
 }

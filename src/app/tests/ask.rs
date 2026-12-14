@@ -784,38 +784,3 @@ fn the_countdown_rides_the_open_question_only() {
     app.set_ask_remaining(None);
     assert_eq!(app.ask().unwrap().remaining, None);
 }
-
-#[test]
-fn the_attached_answer_field_uses_only_submitted_text_and_restores_the_host_draft() {
-    let mut app = App::new();
-    app.input.set_text("private host message");
-    app.open_ask(request("ask_0", vec![coffee_question()]));
-    app.set_controlled_elsewhere(true);
-    app.attached_gate_key(KeyCode::Char('4'));
-    assert!(app.ask().unwrap().editing());
-    assert!(app.input.is_empty());
-    let Some(Action::ResolveAsk {
-        decision: AskDecision::Submitted(answers),
-        ..
-    }) = app.attached_answer("Oat latte".into())
-    else {
-        panic!("answer not submitted")
-    };
-    assert_eq!(answers[0].labels, ["Oat latte"]);
-    assert_eq!(app.input.text(), "private host message");
-    assert!(app.attached_answer("stale".into()).is_none());
-}
-
-#[test]
-fn reopening_a_remote_other_answer_does_not_seed_the_host_editor() {
-    let mut app = App::new();
-    app.open_ask(request("ask_0", vec![coffee_question(), topics_question()]));
-    app.set_controlled_elsewhere(true);
-    app.attached_gate_key(KeyCode::Char('4'));
-    app.attached_answer("first answer".into());
-    app.attached_gate_key(KeyCode::BackTab);
-    app.attached_gate_key(KeyCode::Char('4'));
-    assert!(app.input.is_empty());
-    assert_eq!(app.attached_answer("corrected".into()), Some(Action::None));
-    assert_eq!(app.ask().unwrap().answers[0].other, "corrected");
-}

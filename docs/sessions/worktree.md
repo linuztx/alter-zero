@@ -322,11 +322,12 @@ refused.
   (`/worktree is disabled while a task is in progress`);
 - a background shell or a subagent is still running
   (`/worktree is disabled while background shells or agents are running`);
-- another chat is still working. All chats in `/agents` share the current
-  checkout, even chats saved elsewhere (`docs/agents/agent-center.md`).
+- another chat in this process is still working. Local chats share the
+  current checkout, even chats saved elsewhere. A live chat joined through
+  `/agents` runs in its writer's checkout (`docs/agents/agent-center.md`).
 
 Stop the work or let it finish first. Changing the working directory would
-change where relative paths lead for every chat.
+change where relative paths lead for every chat this process runs.
 
 The switch checks again as it happens, since a shell can start while
 the page is open. When the directory a switch would land in has gone since

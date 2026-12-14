@@ -132,7 +132,6 @@ pub(super) fn alt(code: KeyCode) -> KeyEvent {
 /// A queued text batch with no attachments — most queue tests' shape.
 pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
     QueuedTurn::Messages {
-        attached: false,
         texts: texts.iter().map(|s| (*s).to_string()).collect(),
         images: Vec::new(),
     }

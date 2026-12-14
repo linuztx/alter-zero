@@ -88,6 +88,14 @@ turn each frame into an unbounded build).
 A request raised by a **subagent** (`docs/agents/agent-tool.md`) says so in the title:
 `Create file · from the general-purpose agent`.
 
+**One request, one decision.** A live chat joined through `/agents` shows
+this same prompt, including the selection and any unfinished amendment.
+Either terminal can answer, even when the writer has another chat in focus.
+Only the writer resolves the gate. Opening the row is not an answer, and
+keys in flight for an earlier turn, prompt or connection must not approve
+an unseen call. The saved-file fallback has no prompts or input path
+(`docs/agents/agent-center.md`).
+
 **A stopped agent's requests leave with it.** Stopping an agent — the
 roster's `x`, the lead's `agentkill` — cancels its thread, which gives up its
 wait on the gate; what it asked to do can never run. Its requests used to

@@ -22,6 +22,10 @@ The rule now: **the model is a fact about the session, recorded in its
 rollout, and a resume brings it back.** The directory's entry becomes what a
 *new* session starts on — the seed — and nothing more.
 
+Joining a live chat through `/agents` isn't a resume. The model already
+running on the writer serves both keyboards. Ctrl+T changes that chat's
+thinking level, not a setting on a second copy (`docs/agents/agent-center.md`).
+
 ## The record
 
 Every rollout file (`docs/sessions/resume.md`) gains a `model` record beside the

@@ -391,58 +391,9 @@ impl Session<'_> {
     /// of the cell the window opens inside pinned over its top
     /// (`docs/rendering/transcript-navigation.md`).
     pub(crate) fn draw_tool_view(&mut self) -> io::Result<()> {
-        let screen = self.term.screen();
-        // An agent session view's Ctrl+O shows the *viewed agent's* transcript —
-        // a fresh, bounded build (docs/agents/agent-tool.md); the main cache below is
-        // untouched, so the ordinary open stays warm.
-        if let Some(page) = ui::agent_transcript(&self.app, screen.width) {
-            let max = ui::tool_view_max_scroll_for(page.lines.len(), screen.height);
-            if !self.app.tool_moves.is_empty() {
-                let starts: Vec<usize> = page.entries.iter().map(|entry| entry.start).collect();
-                self.app.resolve_tool_moves(&starts, max);
-            }
-            self.app.settle_tool_scroll(max);
-            let app = &self.app;
-            return self
-                .term
-                .draw_overlay(|area, buf| ui::render_tool_view(area, buf, app, &page));
-        }
-        // A backtrack preview open/step requested a scroll to its highlighted
-        // message (docs/input/backtrack.md): apply the pure decision once — consumed,
-        // so it never fights the user's own scrolling — before the normal clamp.
-        if self.app.take_backtrack_scroll() {
-            let selection = self.transcript.selection(&self.app, screen.width);
-            if let Some(scroll) =
-                ui::backtrack_scroll_for(selection, self.app.tool_scroll, screen.height)
-            {
-                self.app.apply_backtrack_scroll(scroll);
-            }
-        }
-        // Build the transcript at most once here (the cache skips even that
-        // while the user only scrolls): the same cached lines feed the clamp and
-        // the render, so a scroll keypress no longer re-highlights all of
-        // history (twice).
-        let max = ui::tool_view_max_scroll_for(
-            self.transcript.line_count(&self.app, screen.width),
-            screen.height,
-        );
-        // A ←/→ press lands against the transcript as built — its width, its
-        // wrapping — before the settle clamps it; the same cached build. The
-        // moves a frame received replay in the order they came.
-        if !self.app.tool_moves.is_empty() {
-            let starts: Vec<usize> = self
-                .transcript
-                .entries(&self.app, screen.width)
-                .iter()
-                .map(|entry| entry.start)
-                .collect();
-            self.app.resolve_tool_moves(&starts, max);
-        }
-        self.app.settle_tool_scroll(max);
-        let app = &self.app;
-        let transcript = &mut self.transcript;
-        self.term
-            .draw_overlay(|area, buf| transcript.render(area, buf, app))
+        self.term.draw_overlay(|area, buf| {
+            paint_transcript(&mut self.app, &mut self.transcript, area, buf);
+        })
     }
 
     /// Render the full-screen `/resume` session picker onto the alternate screen
@@ -543,6 +494,12 @@ impl Session<'_> {
     /// Paint the live inventory and learn the page stride from the actual
     /// task window, not its headings (`docs/agents/agent-center.md`).
     pub(crate) fn draw_agent_center(&mut self) -> io::Result<()> {
+        #[cfg(unix)]
+        if self.attachments.viewing() {
+            // The socket delivers complete paints; never interleave a local
+            // inventory refresh or a saved-file read with a live frame.
+            return Ok(());
+        }
         if self.app.center_preview().is_some() {
             return self.draw_follow();
         }
@@ -864,12 +821,60 @@ pub(crate) fn recheck_pictures(history: &[HistoryItem]) {
     });
 }
 
+/// Local and attached Ctrl+O use the same pager, including its live tail.
+pub(super) fn paint_transcript(
+    app: &mut App,
+    transcript: &mut ui::TranscriptCache,
+    screen: ratatui::layout::Rect,
+    buf: &mut ratatui::buffer::Buffer,
+) {
+    // An agent session view's Ctrl+O shows the *viewed agent's* transcript —
+    // a fresh, bounded build (docs/agents/agent-tool.md); the main cache below is
+    // untouched, so the ordinary open stays warm.
+    if let Some(page) = ui::agent_transcript(app, screen.width) {
+        let max = ui::tool_view_max_scroll_for(page.lines.len(), screen.height);
+        if !app.tool_moves.is_empty() {
+            let starts: Vec<usize> = page.entries.iter().map(|entry| entry.start).collect();
+            app.resolve_tool_moves(&starts, max);
+        }
+        app.settle_tool_scroll(max);
+        return ui::render_tool_view(screen, buf, app, &page);
+    }
+    // A backtrack preview open/step requested a scroll to its highlighted
+    // message (docs/input/backtrack.md): apply the pure decision once — consumed,
+    // so it never fights the user's own scrolling — before the normal clamp.
+    if app.take_backtrack_scroll() {
+        let selection = transcript.selection(app, screen.width);
+        if let Some(scroll) = ui::backtrack_scroll_for(selection, app.tool_scroll, screen.height) {
+            app.apply_backtrack_scroll(scroll);
+        }
+    }
+    // Build the transcript at most once here (the cache skips even that
+    // while the user only scrolls): the same cached lines feed the clamp and
+    // the render, so a scroll keypress no longer re-highlights all of
+    // history (twice).
+    let max = ui::tool_view_max_scroll_for(transcript.line_count(app, screen.width), screen.height);
+    // A ←/→ press lands against the transcript as built — its width, its
+    // wrapping — before the settle clamps it; the same cached build. The
+    // moves a frame received replay in the order they came.
+    if !app.tool_moves.is_empty() {
+        let starts: Vec<usize> = transcript
+            .entries(app, screen.width)
+            .iter()
+            .map(|entry| entry.start)
+            .collect();
+        app.resolve_tool_moves(&starts, max);
+    }
+    app.settle_tool_scroll(max);
+    transcript.render(screen, buf, app);
+}
+
 /// The live region's height for `app` at the current screen size — exactly what
 /// the next draw will use.
 ///
 /// A free function (not a [`Session`] method) because the commit paths call it
 /// while `app` is already borrowed out of `self`.
-fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
+pub(super) fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     // The `AskUserQuestion` modal replaces the whole region — checked first,
     // like its render branch (the two modals queue, so at most one is open;
     // docs/tools/ask.md).
@@ -1112,7 +1117,7 @@ impl Session<'_> {
     /// eventual clear — a coalesced keystroke frame can consume the one
     /// [`Session::toast`] scheduled, so re-arming here guarantees the clear fires.
     /// See `docs/screen/toast.md`.
-    fn expire_toast(&mut self) {
+    pub(super) fn expire_toast(&mut self) {
         if let Some(deadline) = self.toast_deadline {
             let now = std::time::Instant::now();
             if now >= deadline {

@@ -24,7 +24,8 @@ file="$(find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | head -1)"
 wait_file 5 "$file" -E '"type":"checkpoint".*"after":[1-9]' || fail 'the owner did not record a checkpoint'
 # Simulate an older host with no native attachment. Withdraw only this
 # fixture's endpoint, not its writer lock, the shared directory or any
-# other rollout. The second writer at the end advertises normally.
+# other rollout. Do the same for the second legacy writer.
+withdraw_endpoint() {
 python3 -I - "$SMOKE_SESSIONS" "$file" <<'FIXTURE' || exit 1
 import hashlib, os, pathlib, stat, sys
 sessions, rollout = (pathlib.Path(arg).resolve(strict=True) for arg in sys.argv[1:])
@@ -33,7 +34,7 @@ if sessions not in rollout.parents or not rollout.is_file() or not rollout.match
 uid = os.geteuid()
 name = hashlib.sha256(os.fsencode(rollout)).hexdigest()[:32]
 root = pathlib.Path(f"/tmp/alter-zero-mirror-{uid}")
-entry = root / f"v1-{name}.sock"
+entry = root / f"v2-{name}.sock"
 if entry.exists():
     directory = root.lstat()
     if directory.st_uid != uid or not stat.S_ISDIR(directory.st_mode) or stat.S_IMODE(directory.st_mode) != 0o700:
@@ -43,6 +44,8 @@ if entry.exists():
         sys.exit('not a smoke socket')
     entry.unlink()
 FIXTURE
+}
+withdraw_endpoint
 launch -c "$work" "$reader" 120 28 "$cmd"
 keys "$reader" Left
 wait_for 5 "$reader" -F "$name" || fail 'the running chat was not listed'
@@ -75,7 +78,7 @@ expect_eq "$(printf '%s\n' "$two" | grep -c 'birch-one')" 1 'an append duplicate
 # A retry cannot steal the original. Neither ordinary input nor a paste
 # should type into the search under the page or answer anything in the owner.
 keys "$reader" r
-wait_for 5 "$reader" -F 'Still open in another app' || fail 'retry did not respect the writer'
+wait_for 5 "$reader" -F "$follow" || fail 'retry did not respect the writer'
 keys "$reader" z z Enter
 tmux set-buffer -- 'new query'
 tmux paste-buffer -p -t "$reader"
@@ -161,6 +164,7 @@ wait_file 5 "$file" -F 'new-writer' || fail 'the new owner did not write to the 
 
 # Reuse the vacated pane name. The old writer can now follow, and fork
 # without modifying the held conversation or disturbing its new writer.
+withdraw_endpoint
 launch -c "$work" "$owner" 100 28 "$cmd"
 keys "$owner" Left
 wait_for 5 "$owner" -F "$name" || fail 'the original vanished after handoff'

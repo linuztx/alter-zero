@@ -7,6 +7,12 @@ which command printed it: the `● Bash(…)` header was a screenful or more
 above. To see the command you scrolled up, then scrolled back to find your
 place.
 
+In a live chat shared through `/agents`, Ctrl+O opens the ordinary transcript
+at **this terminal's** size and scroll position. Reading back here doesn't
+move another terminal or cover its composer. The center's read-only fallback
+is different: it pages only saved records. There ← returns to the list and
+→ does nothing (`docs/agents/agent-center.md`).
+
 The Ctrl+D context view had already solved this for the raw context window
 (`docs/context/context.md` *Finding your way*): the entry the window opens inside is
 pinned over the top row, and ←/→ step between entries. The transcript pager

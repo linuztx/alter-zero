@@ -155,9 +155,11 @@ Three deliberate wrinkles:
   then re-derives the palette/`@`/`$` bands and the shell mode exactly like
   Backspace (`App::kill_and_refresh`).
 - **Session keys own their combos first.** Plain ← opens `/agents` only on an
-  empty normal composer, even mid-turn (`docs/agents/agent-center.md`). With
-  a draft (even one space), in `!` mode or with a modifier, ← stays with
-  the editor. Ctrl+B is *move to background* while a backgroundable command
+  empty normal composer, even mid-turn. In a shared live chat it returns to
+  that terminal's selection. The writer owns the one `TextArea`, including
+  unsent text and the cursor (`docs/agents/agent-center.md`). With a draft
+  (even one space), in `!` mode or with a modifier, ← stays with the editor.
+  Ctrl+B is *move to background* while a backgroundable command
   or foreground agent group runs
   (`App::can_move_to_background`, `docs/tools/background.md`) and cursor-left the
   rest of the time; ↓ keeps its footer walk (the shell indicator, the agent

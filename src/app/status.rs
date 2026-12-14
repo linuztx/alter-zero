@@ -470,14 +470,13 @@ impl App {
     /// `docs/slash-commands/export.md`, `docs/slash-commands/effort.md`, `docs/slash-commands/usage.md`).
     #[must_use]
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
-        if self.permission.is_some() || self.controlled_elsewhere() || self.composer_replaced() {
+        if self.permission.is_some() || self.composer_replaced() {
             return None;
         }
         self.command_elapsed
     }
 
-    /// A local page owns the composer. A live attachment cannot take input
-    /// from it. The two tool gates are handled separately by each caller.
+    /// A page owns the composer. The two tool gates are checked separately.
     #[must_use]
     pub fn composer_replaced(&self) -> bool {
         self.background_view.is_some()

@@ -944,7 +944,6 @@ fn queued_rows_are_uncapped_every_message_counts() {
     // are ten rows.
     let mut app = App::new();
     app.queued.push_back(QueuedTurn::Messages {
-        attached: false,
         texts: (0..10).map(|i| format!("m{i}")).collect(),
         images: Vec::new(),
     });
@@ -1005,7 +1004,6 @@ fn queued_lines_wrap_a_long_message_across_rows() {
 fn queued_lines_list_the_whole_backlog_uncapped() {
     let mut app = App::new();
     app.queued.push_back(QueuedTurn::Messages {
-        attached: false,
         texts: (0..10).map(|i| format!("m{i}")).collect(),
         images: Vec::new(),
     });

@@ -20,7 +20,8 @@ command that puts a conversation away beside the one that brings it back.
 `/agents` follows both, so `/a` and Enter still open the archive confirmation;
 `/ag` opens the agent command center (`docs/agents/agent-center.md`). There,
 press `a` then `y` to archive a **saved** chat with `/resume`'s locked move,
-never the current one.
+never a live chat. Even an **Inactive** row may have an older writer; the
+lock check still applies.
 
 The `/archive` arm in `App::run_selected_command` answers:
 

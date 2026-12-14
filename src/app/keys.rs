@@ -17,15 +17,6 @@ impl App {
         if self.view == View::AgentCenter {
             return self.on_key_agent_center(key);
         }
-        if self.controlled_elsewhere() && self.view == View::Conversation {
-            // The observer may still visit another chat. Never forward a
-            // local key to this conversation's composer, menus or gates.
-            return if key.code == KeyCode::Left && key.modifiers.is_empty() {
-                self.open_agent_center()
-            } else {
-                Action::None
-            };
-        }
         if self.view == View::DiffReview {
             return self.on_key_diff_review(key);
         }
@@ -619,13 +610,7 @@ impl App {
                     && self.input.is_empty()
                     && !self.steered.is_empty() =>
             {
-                // The last pending message may belong to a visitor. Do
-                // not take it from the shared queue to edit locally.
-                if self.attached_steers.last() == Some(&(self.steered.len() - 1)) {
-                    Action::None
-                } else {
-                    Action::ReclaimSteered
-                }
+                Action::ReclaimSteered
             }
             // ↑/↓ (and their terminal twins Ctrl+P/Ctrl+N): the open band's
             // selection first (codex's "popups win"), then shell-style history

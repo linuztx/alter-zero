@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 197 — attach to a live session and transfer control at a real gate
+# Phase 197 — attach to a live session and share the original gate, draft and transcript
 # Independent terminals, one conversation, one writer. The question cannot
 # come from disk: it is the host's still-unanswered tool request.
 
@@ -15,7 +15,7 @@ launch -c "$work" "$owner" 120 38 "$cmd"
 submit "$owner" "$name"
 wait_for 12 "$owner" -F "$question" || { fail 'host never reached the gate'; exit 1; }
 file="$(find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | head -1)"
-launch -c "$work" "$reader" 105 35 "$cmd"
+launch -c "$work" "$reader" 120 38 "$cmd"
 keys "$reader" Left
 wait_for 5 "$reader" -F "$name" || fail 'the host was not listed'
 keys "$reader" C-g / c e d a r
@@ -25,42 +25,47 @@ if ! shown="$(wait_pane 5 "$reader" -E '› ● cedar permission +Needs input')"
 fi
 keys "$reader" Enter
 if ! shown="$(wait_pane 5 "$reader" -F "$question")"; then
-	dump 'mirroring an unfinished turn' "$shown"
+	dump 'joining an unfinished turn' "$shown"
 	fail 'no live permission request in the second terminal'
 	exit 1
 fi
-expect_has "$shown" -F 'Mirroring' 'the visitor should be an observer'
-expect_has "$shown" -F 'ctrl+t take control' 'missing control hint'
-keys "$reader" 1 Enter Left
-list="$(wait_pane 5 "$reader" -F 'Search: cedar')" || fail 'Left did not restore search'
-expect_has "$list" -F 'Group: Status' 'detaching lost grouping'
-expect_has "$list" -F '› ● cedar permission' 'detaching lost selection'
-keys "$reader" Enter
-wait_for 5 "$reader" -F "$question" || fail 'observer answered the gate or could not rejoin'
-keys "$reader" C-t
-wait_for 5 "$reader" -F 'Controlling' || fail 'visitor never gained control'
-wait_for 5 "$owner" -F 'ctrl+t take control' || fail 'host has no way to reclaim control'
-keys "$owner" 1 Enter
+expect_lacks "$shown" -Ei 'mirroring|controlling|take control|read-only|fork|open in another' 'a separate control page replaced the chat'
+expect_eq "$shown" "$(pane "$owner")" 'same-size terminals should show exactly the same permission and history'
+keys "$reader" C-o
+wait_for 5 "$reader" -F 'T R A N S C R I P T' || { fail 'no native transcript over the live permission'; exit 1; }
+expect_has "$(pane "$reader")" -F 'Waiting…' 'the pending call was absent from Ctrl+O'
+expect_has "$(pane "$owner")" -F "$question" 'transcript navigation displaced the host'
+keys "$reader" Escape
+wait_for 5 "$reader" -F "$question" || fail 'transcript did not return to the live gate'
+keys "$owner" Down
+wait_for 5 "$reader" -F '❯ 2.' || fail 'host navigation did not reach the other terminal'
 tmux resize-window -t "$reader" -x 86 -y 32
-wait_for 5 "$reader" -F 'Controlling' || fail 'resize lost control'
-keys "$reader" 3
-wait_for 12 "$owner" -F 'left the file alone' || fail 'the new controller did not resolve the original request'
-wait_for 12 "$reader" -F 'left the file alone' || fail 'the controller never saw the result'
+wait_for 5 "$reader" -F "$question" || fail 'resize lost the live gate'
+keys "$reader" Down Enter
+wait_for 12 "$owner" -F 'left the file alone' || fail 'the second terminal did not resolve the original request'
+wait_for 12 "$reader" -F 'left the file alone' || fail 'the second terminal never saw the result'
 wait_summaries 12 "$owner" 1 -S -120 >/dev/null || fail 'the host did not settle'
-submit "$reader" 'second-terminal table'
+wait_for 5 "$reader" -E "$FOOTER_RE" || fail 'normal footer missing'
+type_text "$owner" 'second-terminal tabl'
+wait_for 5 "$reader" -xF '❯ second-terminal tabl' || fail 'draft not shared'
+keys "$reader" Left Right e
+wait_for 5 "$owner" -xF '❯ second-terminal table' || fail 'Left in the draft detached or editing diverged'
+keys "$reader" Enter
 wait_file 5 "$file" -F 'second-terminal table' || fail 'the visitor did not send to the original writer'
 wait_summaries 20 "$owner" 2 -S -160 >/dev/null || fail 'the same agent did not continue'
 expect_eq "$(find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | wc -l | tr -d ' ')" 1 'attachment started a second recording'
-keys "$owner" C-t
-wait_for 5 "$reader" -F 'Mirroring' || fail 'the host did not reclaim control'
-type_text "$owner" 'private-draft'
-wait_for 5 "$owner" -F 'private-draft' || fail 'the host did not regain input'
-keys "$reader" C-t
-wait_for 5 "$reader" -F 'Controlling' || fail 'second transfer failed'
-expect_lacks "$(pane "$reader")" -F 'private-draft' 'a local draft leaked into the mirror'
-keys "$reader" Escape
-wait_for 5 "$reader" -F 'Search: cedar' || fail 'Esc should detach, not open /resume'
-wait_for 5 "$owner" -F 'private-draft' || fail 'detaching lost the original draft'
-keys "$owner" C-u
-submit "$owner" '!echo returned-control'
-wait_file 8 "$file" -F 'returned-control' || fail 'detaching did not hand control back'
+keys "$reader" C-o Home
+wait_for 5 "$reader" -F "❯ $name" || fail 'Ctrl+O did not reach the start of the original transcript'
+keys "$reader" q
+wait_for 5 "$reader" -E "$FOOTER_RE" || fail 'q did not return to chat'
+# A large paste crosses several input frames but arrives exactly once.
+head -c 160000 /dev/zero | tr '\0' x | tmux load-buffer -
+tmux paste-buffer -p -t "$reader"
+wait_for 5 "$owner" -F '[Pasted Content 160000 chars]' || { fail 'large paste was split or detached the keyboard'; exit 1; }
+keys "$owner" BSpace
+wait_for 5 "$reader" -xF '❯' || fail 'deleting the shared paste left a stale draft'
+keys "$reader" Left
+list="$(wait_pane 5 "$reader" -F 'Search: cedar')" || fail 'Left did not restore search'
+expect_has "$list" -F 'Group: Status' 'detaching lost grouping'
+expect_has "$list" -F 'cedar permission' 'detaching lost selection'
+expect_has "$(pane "$owner")" -E "$FOOTER_RE" 'detaching changed the host screen'

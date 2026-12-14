@@ -1,4 +1,4 @@
-# One conversation, one alter-zero — the session lock and the open-elsewhere notice
+# One conversation, one writer — the session lock and the open-elsewhere notice
 
 A conversation is recorded to one rollout file (`docs/sessions/resume.md`), and
 only one process may write it. Before this, nothing said so: a second
@@ -13,12 +13,22 @@ case rather than a rare one: it reopens the newest conversation recorded in the
 directory, and a conversation running in another terminal is the one with the
 freshest file.
 
-The process that owns a conversation holds its only writer lock. `/agents`
-can attach to that interactive process, initially **Mirroring**. Ctrl+T
-transfers input, not the lock: every action still runs on the original host.
-A failed or unsupported join leaves the saved transcript read-only, with the
-same list underneath (`docs/agents/agent-center.md`). A regular resume is
-always read-only on contention and shows this notice instead of a composer:
+**The lock limits writers, not keyboards.** On Linux and macOS, `/agents`
+can join the interactive process holding the lock over a private same-user
+Unix socket. The ordinary chat opens in place. Both terminals edit the same
+composer and unfinished answers; the original process alone runs the agent,
+resolves prompts and records the chat. A join neither loads a second copy
+nor takes the lock. ← on an empty composer or `/agents` returns to the
+joining terminal's selection. Losing the connection, including when the
+writer exits, returns there too, without trying to become the writer.
+
+Only if the writer can't be joined in the first place does `/agents` follow
+the saved file read-only over the list (`docs/agents/agent-center.md`). It
+keeps the local session intact. No retry is automatic, even on writer exit.
+
+**An explicit resume never joins.** On contention, `/resume`, `--resume`
+and `--continue` show the saved chat read-only with this notice in place of
+the composer (a headless run refuses it instead):
 
 ```
 ────────────────────────────────────────────────────────────────────────────────
@@ -48,10 +58,10 @@ this process holds the conversation until the `SessionLock` is dropped;
 `Err(OpenElsewhere)`, another process holds it; `Ok(None)`, no lock can be
 taken here (a directory that cannot hold the lock file, a filesystem without
 locks), and the conversation goes on unguarded, as before the lock existed. A
-missing lock doesn't block an ordinary open. The exception is **r** from a
-live `/agents` follower: the chat was known to be held, so a handoff must
-actually acquire a lock. If that fails, the visitor may still attach to the
-holder but never writes the file itself.
+missing lock doesn't block an ordinary open. The exception is **r** in the
+`/agents` saved-file follower: this file was known to be held. Continuing it
+here requires a lock **before** re-reading it. An inaccessible lock is not
+proof the writer let go. Only the actual lock holder can offer a live join.
 
 Why this shape — the alternatives, and what each would have cost:
 
@@ -120,7 +130,7 @@ and the `/resume` picker holds it while it moves a file:
 | `/archive` | `SessionRecorder::archive` renames the file into the `archived/` folder under the lock the recorder already holds (`tui::resume::archive_held_session` — taking it again would be refused, as a second take from one process is), then lets the lock go and writes the file no more; `start_new` follows, as at a `/clear` (`docs/sessions/archive.md`) |
 | A `/worktree` switch | The session's end lets the conversation go, as a quit does. A conversation the switch resumes is locked as it is read, before the switch (`startup::take_session`, the read a `--resume` launch makes), and the lock rides `LoadedSession` into the next session; a carried or new conversation is locked by its first record (`docs/sessions/worktree.md`) |
 | A `/resume` of another conversation | The new lock is taken before the old one is dropped: `adopt` swaps them |
-| A saved `/agents` row | Try the lock before opening. On contention follow the saved file and try the holder's same-user Unix socket. Neither a join nor Ctrl+T transfers the recorder. ← or Esc returns; `r` retries from the fallback and `f` explicitly forks. No automatic handoff or checkout restore |
+| A saved `/agents` row | Try the lock before loading. On contention join the writer directly. If the join fails before the first frame, follow saved updates read-only instead. The writer keeps the lock and recorder; the center never restores files |
 | A `/resume` pick of a conversation held elsewhere | `open_read_only` lets the conversation this process had go, as a `/clear` does, and holds nothing while it shows the other |
 | Ctrl+A in the `/resume` picker, or Enter on an archived session | `tui::resume::move_session` takes the lock at the file's path, renames the file into the `archived/` folder or back to its dated one, and lets the lock go: a conversation held elsewhere is refused and stays where it is (`docs/sessions/resume.md`) |
 | Quitting | `shutdown` writes the last records, then `let_go` lets the conversation go, before the `SessionEnd` hooks (a 2 s budget), the MCP teardown and the herdr release, so an R pressed elsewhere meanwhile takes it. The file is not written again (the recorder treats it as shown), and the exit hint still names it |
@@ -132,22 +142,38 @@ and its next rewrite would drop what the other wrote. It is held exactly while
 this process may write the file.
 
 The `/resume` listing leaves out the recorder's own file (`list_sessions`'s
-`exclude`). Both pickers also omit every other live writer's path and id.
-Switching focus in `/agents` keeps the busy chat's recorder and lock; a
-return to its live row never locks or re-reads it (`docs/agents/agent-center.md`). Two opens
-of one file are kept apart even in one process, so it would find itself "open
-in another app".
+`exclude`). Both pickers omit the paths and ids of the other chats **this
+process runs** from their saved lists. Switching focus in `/agents` keeps a
+busy chat's recorder and lock, and an idle one stays resident while another
+terminal has it open. Returning to its live row never locks or re-reads it.
+A status subscription alone doesn't keep it resident. A live chat in another
+process still opens by path: only the lock tells us whether the file is free
+(`docs/agents/agent-center.md`).
 
 Subagents write into the lead's file and run as threads of the lead's process
 (`docs/agents/agent-tool.md`), so the lock covers them. A nested `alter-zero -p -c`
 that the model runs from a tool is another process, and is refused the
 conversation its parent is running.
 
+## The `/agents` fallback
+
+If the lock holder can't speak the live protocol, follow complete records
+in a separate read-only transcript. This is a preview, not a resume: no
+new recorder or session hooks, no checkpoint restore and no live prompts.
+↑/↓, Page Up/Down and Home scroll; End follows new records again. ←, Esc
+or `q` returns to the same list. Neither arrow steps between entries.
+
+- `r` tries to take the lock. If it's still held, keep the reader's place
+  without a *Still open in another app* toast. If the lock can't be checked,
+  stay read-only. Only a successful retry loads the file afresh for writing.
+- `f` forks from a fresh read into a new chat with its own pictures and
+  recording. `n` starts a new chat.
+
 ## The read-only view
 
-When the lock is taken elsewhere, a regular resume opens the conversation to show
-it. The file is read the same way any resume reads it, the transcript is
-painted the same way, and then:
+An **explicit resume** of a held conversation replaces the composer with
+an inline notice. The file is read the same way any resume reads it, the
+transcript is painted the same way, and then:
 
 - **Nothing is written.** The recorder is put in read-only mode
   (`SessionRecorder::open_read_only`): it drops its own conversation (and lock),
@@ -262,9 +288,10 @@ refused without one.
   `local_lock` keeps them on one machine.
 - **No holder named.** The lock file is empty (Windows would refuse a second
   process even a read of it), so the notice can only say "another app".
-- **Two return paths.** In the command center `r` retries directly and
-  ← or Esc returns to the list. On the inline notice Esc opens `/resume`;
-  picking the same conversation there retries.
+- **Esc belongs to the view.** In a live chat it can interrupt the turn;
+  use ← on an empty composer or `/agents` to return to your own list. In
+  the saved-file fallback Esc goes back to that list. On the inline notice
+  Esc opens `/resume`; picking the same conversation there retries.
 - **Type-ahead goes to the notice.** Keys typed before the notice is painted
   (a prompt typed straight after `alter-zero -c`) reach the notice, not a
   composer. Letters are swallowed, and an `f`, `r`, `n` or `q` among them

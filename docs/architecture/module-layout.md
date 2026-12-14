@@ -159,7 +159,6 @@ widened for the split.
 | `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/slash-commands/diff.md`). |
 | `agent_center_view.rs` | The `/agents` alternate-screen list, counted filters, grouped rows, details and key hints (`docs/agents/agent-center.md`). |
 | `tests/agent_center_view.rs` | The center's rendering at wide, narrow and short sizes. |
-| `mirror_view.rs`, `tests/mirror_view.rs` | The `/agents` viewer, combined transcript window, live projection, private inputs and host indicator (`docs/agents/agent-center.md`). |
 | `resume_view.rs`, `model_view.rs`, `login_view.rs`, `background_view.rs` | The pickers and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |
 | `ask_view.rs` | The `AskUserQuestion` modal: the chip strip, option pages, preview panel, review page (`docs/tools/ask.md`). |
@@ -183,10 +182,11 @@ opening the viewport, running the loop — and everything else lives here:
 |--------|-------|
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `follow.rs` | The `/agents` saved transcript: native notifications, saved-record cursor, cancellation and incremental rendering (`docs/agents/agent-center.md`). |
-| `attachment/mod.rs` | Live chat hosting, grants, command validation and snapshot publication (`docs/agents/agent-center.md`). |
+| `attachment/mod.rs` | Shared live chat hosting, turn and prompt fencing and keyboard dispatch (`docs/agents/agent-center.md`). |
 | `attachment/socket.rs` | Same-user Unix socket discovery, lifecycle and bounded JSON frames. |
-| `attachment/wire.rs` | Handshake, status and mirror subscriptions, cancellable jobs and backpressure. |
-| `attachment/viewer.rs` | Terminal-local drafts, navigation and acknowledged control requests. |
+| `attachment/wire.rs` | Handshake, status and live session subscriptions, cancellable jobs and backpressure. |
+| `attachment/viewer.rs` | Forward typed keys and pastes, receive inline and transcript paints and return to the local command center. |
+| `attachment/screen.rs` | Per-terminal render frontier, Ctrl+O scroll and portable styled rows (`docs/agents/agent-center.md`). |
 | `chats.rs` | Hand the sole terminal and process services between live sessions. Keep each chat's own workers, recorder and interactive gates (`docs/agents/agent-center.md`). |
 | `event_loop.rs` | `run`: one set of live chats per checkout, torn down for a `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event from any live chat (`next_chat`, `next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |

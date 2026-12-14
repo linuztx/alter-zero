@@ -1,4 +1,4 @@
-//! Private Unix transport for native mirrors (`docs/agents/agent-center.md`).
+//! Private Unix transport for shared chats (`docs/agents/agent-center.md`).
 //! Only the rollout's writer advertises, once per adoption, while it holds
 //! the lock (`docs/sessions/session-lock.md`). This is not a second lock:
 //! discovery is a hint and the join must still verify the conversation ID.
@@ -28,7 +28,7 @@ fn socket_name(rollout: &Path) -> io::Result<String> {
     use std::os::unix::ffi::OsStrExt;
 
     let digest = Sha256::digest(rollout.canonicalize()?.as_os_str().as_bytes());
-    Ok(format!("v1-{digest:.32x}.sock"))
+    Ok(format!("v2-{digest:.32x}.sock"))
 }
 
 /// Reject a pre-planted directory rather than trying to fix its mode. Pin
@@ -187,13 +187,41 @@ pub(super) async fn read<T: DeserializeOwned>(
     stream: &mut (impl AsyncRead + Unpin),
     limit: usize,
 ) -> io::Result<T> {
-    let len = stream.read_u32().await? as usize;
-    if len == 0 || len > limit {
-        return Err(invalid_length());
+    read_message(stream, limit, limit).await
+}
+
+// The high bit means another full-sized part follows. Only the live
+// endpoints accept multipart messages, never the hello or inventory.
+const MORE: u32 = 1 << 31;
+
+/// A reflow or a bracketed paste must reach its destination atomically.
+/// Bound the aggregate as well as each part and reject short continuations.
+pub(super) async fn read_message<T: DeserializeOwned>(
+    stream: &mut (impl AsyncRead + Unpin),
+    part: usize,
+    limit: usize,
+) -> io::Result<T> {
+    let mut bytes = Vec::new();
+    loop {
+        let prefix = stream.read_u32().await?;
+        let len = (prefix & !MORE) as usize;
+        let more = prefix & MORE != 0;
+        let start = bytes.len();
+        if len == 0
+            || len > part
+            || len > limit - start
+            || more && (len != part || start + len == limit)
+        {
+            return Err(invalid_length());
+        }
+        bytes.resize(start + len, 0);
+        stream.read_exact(&mut bytes[start..]).await?;
+        if !more {
+            return Ok(serde_json::from_slice(&bytes)?);
+        }
+        // An inventory or a first part must never starve other chats.
+        tokio::task::yield_now().await;
     }
-    let mut bytes = vec![0; len];
-    stream.read_exact(&mut bytes).await?;
-    Ok(serde_json::from_slice(&bytes)?)
 }
 
 /// Serialize straight into the frame, stopping at the limit rather than
@@ -230,15 +258,36 @@ pub(super) async fn write(
     value: &impl Serialize,
     limit: usize,
 ) -> io::Result<()> {
+    write_message(stream, value, limit, limit).await
+}
+
+pub(super) async fn write_message(
+    stream: &mut (impl AsyncWrite + Unpin),
+    value: &impl Serialize,
+    part: usize,
+    limit: usize,
+) -> io::Result<()> {
     const PREFIX: usize = size_of::<u32>();
     let mut frame = Frame {
         bytes: vec![0; PREFIX],
-        remaining: limit.min(u32::MAX as usize),
+        remaining: limit.min((MORE - 1) as usize),
     };
     serde_json::to_writer(&mut frame, value)?;
-    let len = (frame.bytes.len() - PREFIX) as u32;
-    frame.bytes[..PREFIX].copy_from_slice(&len.to_be_bytes());
-    stream.write_all(&frame.bytes).await?;
+    // Reuse the four bytes preceding each part once the previous part is
+    // on the wire. Ordinary key and region updates still use one write.
+    let mut remaining = frame.bytes.as_mut_slice();
+    loop {
+        let len = (remaining.len() - PREFIX).min(part);
+        let more = remaining.len() > PREFIX + len;
+        let prefix = len as u32 | if more { MORE } else { 0 };
+        remaining[..PREFIX].copy_from_slice(&prefix.to_be_bytes());
+        stream.write_all(&remaining[..PREFIX + len]).await?;
+        if !more {
+            break;
+        }
+        remaining = &mut remaining[len..];
+        tokio::task::yield_now().await;
+    }
     stream.flush().await
 }
 
@@ -420,7 +469,7 @@ mod tests {
             "{:x}",
             Sha256::digest(rollout.canonicalize().unwrap().as_os_str().as_bytes())
         );
-        assert_eq!(name, format!("v1-{}.sock", &hash[..32]));
+        assert_eq!(name, format!("v2-{}.sock", &hash[..32]));
         assert_eq!(socket_name(&link).unwrap(), name);
         assert_ne!(socket_name(&other).unwrap(), name);
         fs::rename(&other, &rollout).unwrap();

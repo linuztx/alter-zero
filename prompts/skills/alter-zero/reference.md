@@ -58,8 +58,8 @@ that starts with `!` runs a shell command.
 | Esc | Interrupt the running turn |
 | Esc Esc | Step back to an earlier message; restore files if checkpointed and no other chat is working |
 | Ctrl+O | Open the full transcript |
-| Ctrl+D | Show the context sent to the model |
-| Ctrl+T | Cycle the thinking level; in a live attachment take, release or reclaim control |
+| Ctrl+D | Show the context sent to the model in the terminal running the chat |
+| Ctrl+T | Cycle the thinking level |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
 | ← in an empty composer | Open the agent command center, even mid-turn. Tab filters, / searches, Enter opens, n starts a new chat, ? lists keys |
@@ -68,12 +68,22 @@ that starts with `!` runs a shell command.
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; on an empty composer, quit |
 
-In `/agents` on Linux or macOS, open another terminal's live chat under the
-same account. **Mirroring** observes; **Ctrl+T** switches to **Controlling**
-for text, questions, approvals and **Ctrl+C** to interrupt. **←** or **Esc**
-returns to the same list. Keep the original terminal open: it runs the agent
-in its checkout and saves the chat. Without a live connection, follow saved
-updates read-only, **r** to retry or **f** to fork.
+On the same Linux or macOS machine, use the same OS account and sessions
+folder. Open `/agents` and press **Enter** on another terminal's **Live chat**.
+The ordinary chat opens in place. Both terminals share one composer,
+**including unsent drafts and answers**. Either can send, steer or approve.
+**Esc** interrupts a running turn, **Ctrl+T** cycles thinking and **Ctrl+O**
+opens the transcript only in this terminal. Only the original runs the agent
+in its checkout and saves the chat. **←** on an empty composer or `/agents`
+returns to your own selection. In a draft, ← moves the cursor. If the
+original exits or the connection drops, you're back at the list too.
+
+If the writer is too old or incompatible, `/agents` follows saved updates
+read-only instead. ↑/↓ scroll, End follows, ← or Esc returns, `r` retries,
+`f` forks and `n` starts fresh. Retrying while it's still open keeps your
+place without a notice.
+`/resume`, `--resume` and `--continue` don't join: a held chat gets the
+open-elsewhere notice, or an error with `-p`.
 
 ## Permission modes
 

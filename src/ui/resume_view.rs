@@ -838,16 +838,6 @@ fn preview_hint_lines(width: u16) -> Vec<Line<'static>> {
     vec![hint_line(&actions, width), hint_line(&movement, width)]
 }
 
-/// One frame for `/resume`, the saved follower and an attached chat. A
-/// controller's entry line uses the normally blank third footer row; the
-/// transcript window and its scroll range never change with ownership.
-pub(super) struct PreviewFrame<'a> {
-    pub(super) title: Line<'static>,
-    pub(super) session: Line<'static>,
-    pub(super) hints: Vec<Line<'static>>,
-    pub(super) tail: &'a [String],
-}
-
 /// The transcript preview (Ctrl+T), in the list page's frame: the title,
 /// the session's line, then its transcript `page` — windowed at the
 /// preview's scroll (the draw settled it), inset like the list, the header
@@ -859,7 +849,9 @@ pub(super) fn render_preview(
     buf: &mut Buffer,
     preview: &ResumePreview,
     page: Option<&SessionTranscript>,
-    frame: PreviewFrame<'_>,
+    title: &str,
+    session_line: Line<'static>,
+    hints: Vec<Line<'static>>,
 ) {
     let gaps = preview_gaps(area.height);
     let gap = |n: u16| Constraint::Length(u16::from(gaps >= n));
@@ -871,6 +863,7 @@ pub(super) fn render_preview(
         body_area,
         rule_area,
         hint_area,
+        _,
     ] = Layout::vertical([
         Constraint::Length(1),
         gap(2),
@@ -878,11 +871,12 @@ pub(super) fn render_preview(
         gap(1),
         Constraint::Min(0),
         Constraint::Length(1),
-        Constraint::Length(3),
+        Constraint::Length(2),
+        Constraint::Length(1),
     ])
     .areas(area);
-    Paragraph::new(frame.title).render(title_area, buf);
-    Paragraph::new(frame.session).render(session_area, buf);
+    Paragraph::new(page_title_line(title, area.width)).render(title_area, buf);
+    Paragraph::new(session_line).render(session_area, buf);
     let inset = u16::try_from(cols(RESUME_INDENT)).unwrap_or(0);
     let body_area = Rect {
         x: body_area.x + inset,
@@ -890,38 +884,27 @@ pub(super) fn render_preview(
         ..body_area
     };
     let page = page.filter(|_| preview.state == ResumePreviewState::Ready);
-    let prefix = page.map_or(0, SessionTranscript::len);
-    let len = prefix.saturating_add(frame.tail.len());
-    let rule = if len == 0 {
-        let (text, color) = match (preview.state, page) {
-            (ResumePreviewState::Unreadable, _) => (RESUME_EXCERPT_UNREADABLE, error_color()),
-            (_, Some(_)) => (RESUME_EXCERPT_EMPTY, menu_dim_color()),
-            _ => (RESUME_PREVIEW_LOADING, menu_dim_color()),
-        };
-        Paragraph::new(model_placeholder_row(text, color, body_area.width)).render(body_area, buf);
-        rule_with_label(area.width, "")
-    } else {
-        let rows = usize::from(body_area.height);
-        let max = len.saturating_sub(rows);
-        let scroll = preview.scroll.min(max);
-        // Borrow only the window. A row in the saved half still gets the
-        // pinned header, and a window in the live half never visits disk rows.
-        let mut visible = page
-            .filter(|_| scroll < prefix)
-            .map_or_else(Vec::new, |p| p.window(scroll, rows));
-        visible.extend(
-            frame
-                .tail
-                .iter()
-                .skip(scroll.saturating_sub(prefix))
-                .take(rows.saturating_sub(visible.len()))
-                .map(|line| Line::raw(line.as_str())),
-        );
-        Paragraph::new(visible).render(body_area, buf);
-        tool_view_separator(area.width, scroll, max)
+    let rule = match page {
+        Some(page) if !page.is_empty() => {
+            let rows = usize::from(body_area.height);
+            let max = page.len().saturating_sub(rows);
+            let scroll = preview.scroll.min(max);
+            Paragraph::new(page.window(scroll, rows)).render(body_area, buf);
+            tool_view_separator(area.width, scroll, max)
+        }
+        _ => {
+            let (text, color) = match (preview.state, page) {
+                (ResumePreviewState::Unreadable, _) => (RESUME_EXCERPT_UNREADABLE, error_color()),
+                (_, Some(_)) => (RESUME_EXCERPT_EMPTY, menu_dim_color()),
+                _ => (RESUME_PREVIEW_LOADING, menu_dim_color()),
+            };
+            Paragraph::new(model_placeholder_row(text, color, body_area.width))
+                .render(body_area, buf);
+            rule_with_label(area.width, "")
+        }
     };
     Paragraph::new(rule).render(rule_area, buf);
-    Paragraph::new(frame.hints).render(hint_area, buf);
+    Paragraph::new(hints).render(hint_area, buf);
 }
 
 /// How many sessions PageUp/PageDown move the picker on an `area` screen:
@@ -1001,12 +984,9 @@ pub fn render_resume_picker(
             buf,
             preview,
             page,
-            PreviewFrame {
-                title: page_title_line(RESUME_TITLE, area.width),
-                session: session_line,
-                hints: preview_hint_lines(area.width),
-                tail: &[],
-            },
+            RESUME_TITLE,
+            session_line,
+            preview_hint_lines(area.width),
         );
         return;
     }

@@ -15,7 +15,7 @@ fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
 }
 
-pub(super) fn center() -> App {
+fn center() -> App {
     let mut app = App::new();
     app.set_session_info("demo-model", "/work");
     app.set_git_branch(Some("main".into()));
@@ -98,7 +98,7 @@ fn a_followed_chat_names_the_source_and_offers_back_instead_of_resume() {
     press(&mut app, KeyCode::Char('r'));
     assert!(draw(&app, 70, 15).contains("Opening chat…"));
     app.follow_center_chat();
-    assert!(draw(&app, 70, 15).contains("Still open in another app"));
+    assert!(draw(&app, 70, 15).contains("› Restore sidebar"));
     app.set_center_preview(true, false);
     let snapshot = draw(&app, 80, 18);
     assert!(snapshot.contains("Updates unavailable") && snapshot.contains("Changes saved"));
@@ -227,19 +227,6 @@ fn a_short_help_page_scrolls_without_moving_the_task_or_overprinting_the_hint() 
     );
     press(&mut app, KeyCode::Esc);
     assert!(paint(&app, 70, 7).contains("› ○ Main"));
-}
-
-#[test]
-fn an_observing_host_can_still_open_a_subagent_but_is_not_offered_stop() {
-    let mut app = center();
-    press(&mut app, KeyCode::Down);
-    assert!(paint(&app, 134, 20).contains("x stop"));
-    app.set_controlled_elsewhere(true);
-    let screen = paint(&app, 134, 20);
-    assert!(
-        screen.contains("enter open") && !screen.contains("x stop"),
-        "{screen}"
-    );
 }
 
 #[test]

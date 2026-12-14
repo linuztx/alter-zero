@@ -104,58 +104,43 @@ subagent via the roster's cancellation path; it cannot clear a finished row.
 Any other key cancels the confirmation. The archive is recoverable in
 `/resume`. Stop and archive are not attachment commands.
 
-## Native attachment — agreed design
+## Shared live sessions
 
-One running chat, several terminals, **one** input controller. This is the
-useful part of a tmux attach, not a screen scrape. A two-client tmux
-experiment confirmed that an unanswered approval can survive a control
-transfer without changing the agent PID, but sharing a raw terminal also
-revealed unpublished drafts and tied both clients to one viewport. Instead,
-attach to the existing interactive `Session` over private, local IPC. No
-network listener, tmux dependency, second model loop, copied credentials,
-second recorder or additional reader of the host's stdin.
+One interactive `Session`, several equal keyboards. On Linux and macOS,
+Enter on a running chat joins its writer directly, even mid-turn. Don't
+promote the saved-file follower or take a control lease automatically: both
+would still show a different transcript and keep a second editor. Instead,
+the writer continues to own the model, checkout, lock, queue, recorder,
+**including unsent input** and the only question and permission gates. The
+same OS account can see and edit the draft, press Enter, steer, interrupt
+with Esc, or answer a prompt from either terminal without a handoff.
 
-- The host is the process holding the conversation's writer lock. Advertise
-  only an interactive, recorded chat, never a headless run or an unguarded
-  file. Tie discovery to the specific rollout and validate its ID on join.
-  Use a private, same-user Unix socket; fail back to saved updates if the
-  host, protocol or platform doesn't support attachment. Stop serving when
-  that conversation is replaced, released or closed. There is no daemon:
-  closing an attached viewer leaves the host running; killing the host
-  does not leave an orphan agent running.
-- The picker identifies live external chats by host-reported status, never
-  file age. Enter starts in **Mirroring**. Keep the existing incremental
-  saved transcript as the scrollable prefix, and add the host's current
-  streaming text, live tool/agent activity and pending question or approval
-  without waiting for another save. Each viewer owns its width and scroll
-  position. No raw terminal escape sequences, login pages, system prompt,
-  hidden context, or unsent composer draft on the wire. Bound frames and
-  coalesce updates so a slow or disconnected client cannot stall the host.
-- **Ctrl+T** explicitly takes control. The original process keeps the lock
-  and executes every action. One controller may submit, interrupt or answer
-  at a time. Tag input with the current grant and prompt identity: stale
-  keystrokes cannot submit a draft or resolve a later gate. The host can
-  reclaim control with the same shortcut. Disconnecting the controller
-  returns control to the host, never to a random observer. Local navigation
-  must not send keys into the chat underneath. ← and Esc leave a mirror
-  for its original list, search, grouping and selection, not `/resume`.
-- Exercise two real terminals while a turn is still blocked. Verify read-only
-  input isolation, explicit transfer, stale input refusal, continued output,
-  resize, detach and fallback. Verify a single recording and no restoration
-  of the working tree. Keep the older saved-only path separately covered.
-
-### What crosses the socket
-
-Like *Rejoining a running thread* in `codex-rs/app-server/README.md`, a join
-must include work already under way, not just the next delta. The durable
-prefix comes from the same incremental follower as the fallback below. The
-host sends **replaceable snapshots of the live tail**, not an event log or
-another copy of the conversation. A slow reader can miss intermediate frames;
-the next one stands alone. The two sources advance independently. A finished
-item moves into the saved prefix when its record reaches the file reader.
-
+- **Display.** Render from the writer's `App` at the joining screen's size
+  using the normal conversation, Markdown stream, live region, cursor and
+  Ctrl+O builders. Send styled text, never executable terminal output, raw
+  model context, login fields or image data. Keep committed rows and the
+  still-changing region ordered. Do not stitch a file reader's independent
+  view of history to an excerpt of the current turn. Normal frames must not
+  re-render history or wait on a slow socket.
+- **Navigation.** Each terminal keeps its own geometry, transcript scroll,
+  command center, query, grouping and selection. Left on an empty composer
+  or `/agents` returns to that terminal's list; in an editor Left moves the
+  cursor. Leaving, resizing, or looking through Ctrl+O must not take the
+  other terminal out of the chat. On disconnect return to the list, never
+  replay keys into the local chat or take over an abandoned writer. Start a
+  saved-file follower only if no compatible writer could be joined.
+- **Input.** Deliver typed keys and bracketed pastes in order through the
+  owning event loop and normal chat handlers, not a second submission path.
+  Fence stale input at a change of gate, turn or connection. A queued Enter
+  must never answer an unseen approval. Do not dispatch keys to the host's
+  command center or quit the host on behalf of a joining terminal. A keyboard
+  queues bursts behind one unacknowledged batch. Only a change of highlight
+  caused by that batch can retarget a queued Enter. Changing turn, request,
+  question tab or input field clears the burst, as does a rejected key.
+  Login, setup, raw context, rewinds and replacing the writer's session are
+  not remote chat actions.
 - **Discovery.** `src/tui/attachment/socket.rs` names the socket
-  `/tmp/alter-zero-mirror-<uid>/v1-<digest>.sock`, using the first 32 hex
+  `/tmp/alter-zero-mirror-<uid>/v2-<digest>.sock`, using the first 32 hex
   digits of SHA-256 over the canonical rollout path bytes. A rewrite may
   replace the file's inode. Open the private directory without following a
   symlink, check owner and mode (0700), require an owned socket and check
@@ -168,54 +153,40 @@ item moves into the saved prefix when its record reaches the file reader.
   viewer size. Both sides check the protocol version and recorded session ID.
   Inventory connections cannot send commands or keep a host resident.
   `src/tui/attachment/wire.rs` uses a big-endian u32 length and JSON: 4 KiB
-  hello, 128 KiB input, 512 KiB output. At most 32 connections per writer;
-  five-second handshakes and writes. Independent read/write futures avoid
-  cancelling half a frame. Each producer waits for its last `SessionRead`
-  delivery; each consumer has one latest-value slot. Dropping a job aborts
-  it, and token identity rejects deliveries left in the channel.
-- **Projection.** `src/ui/mirror_view.rs` borrows the transcript pager,
-  live cells and modal builders. Project at most 320 columns by 160 rows of
-  terminal **geometry**, not the host's size. Feed only the last 8 KiB and
-  100 lines of an unfinished reply to Markdown, keeping at most 100 rendered
-  reply rows. Mask stored values before parsing text and check display rows
-  again before sending. Send plain text, strip control characters on receipt,
-  and leave pictures, editor contents and terminal-local menus out. The gate
-  comes last, in the same scroll window. A resize changes geometry, not the
-  connection or its grant.
-- **Control.** `src/tui/attachment/mod.rs` assigns a connection ID and bumps
-  the grant epoch on each successful transfer. Only a matching controller's
-  departure returns control. The host can always reclaim a grant. Never take
-  over local pages, amendments, notes or partly answered questions. A granted
-  controller can finish its own multipart answer. The host checks the grant,
-  turn generation (advanced at both start and end), gate ID, tab, editor and
-  highlight before applying an action. Only plain Enter or a plain digit can
-  select a choice. A burst of choice keys waits for each acknowledged
-  highlight and stops on refusal or a change of page.
-- **Input.** `src/tui/attachment/viewer.rs` edits text locally, including an
-  Other answer. It sends up to 20 KiB on Enter, not raw keystrokes. Only a
-  matching successful receipt clears a submitted message. The host routes
-  literal text through redaction, the original submit/steer/queue paths or
-  the existing question gate. It never expands a host paste, consumes an
-  image, interprets a slash or shell command or changes host recall. Queued
-  text keeps that rule after disconnect (`docs/input/queue.md`). Ctrl+C
-  interrupts an active, ungated turn; ← and Esc detach even in the editor.
-  Local input is fenced while **Controlled elsewhere**; the host can still
-  open the center and switch chats.
+  hello, 128 KiB input parts and 512 KiB output parts. Only live connections
+  accept multiple parts: the high bit promises a continuation after a full
+  part. Deliver the whole paste (up to 1 MiB before JSON escaping) or paint
+  (16 MiB on the wire) atomically. Limit each writer to 32 connections and
+  give handshakes and writes five seconds. Independent read/write futures
+  avoid cancelling half a frame. Each producer waits for its last
+  `SessionRead` delivery. Reserve the single output slot **before** advancing
+  a terminal's commit frontier, so a blocked write coalesces draws without
+  losing rows. Dropping a job aborts it, and token identity rejects deliveries
+  left in the channel.
+- **Scrollback.** `src/tui/attachment/screen.rs` holds a `StreamRender` at
+  each terminal's width and only emits new stable rows. On join, resize or
+  withdrawal, rebuild from the same committed history as local reflow. The
+  screen is bounded at 320 columns by 160 rows. Mask stored credentials
+  before wrapping editor text, remove process-local link and image handles
+  from the styled rows, and strip control characters on receipt.
+  `src/tui/attachment/viewer.rs` paints the ordinary inline viewport and
+  hardware cursor. Returning to the source chat rebuilds its own history,
+  never flushing the source's pending rows into the joined conversation.
 
 ### Terminal coverage
 
 `196-followchat` withdraws just the test socket to exercise older writers.
-`197-attachchat` checks a real permission, resize, host reclaim, private
-input and one recording. `198-attachhandoff` exercises three terminals,
+`197-attachchat` checks a real permission, resize, shared drafts, the full
+transcript, a multipart bracketed paste and one recording. `198-attachhandoff` exercises three terminals,
 a parked host, a multipart question, abrupt disconnect and host exit.
 `199-attachstream` checks a parked command clock, a Markdown reply visible
 before its first save and interrupts of both turns on the original writer.
 
 ## Following a chat open in another terminal (fallback)
 
-If a live join fails or ends, stay inside the center and borrow `/resume`'s
-Ctrl+T transcript layout. Don't replace the current conversation with an
-inline lock notice: that ended an idle local chat, swallowed ← without
+If a live join fails before the first frame, stay inside the center and
+borrow `/resume`'s Ctrl+T transcript layout. Don't replace the current
+conversation with an inline lock notice: that ended an idle local chat, swallowed ← without
 other peers and sent Esc to the wrong picker.
 The source chat keeps its own input, work and pending approvals. In the
 follower, ← or Esc goes back to the very same selection, grouping, filter
@@ -246,17 +217,18 @@ lease, update and telemetry checks and herdr reporter to the new owner.
 The original session keeps its own `App`, stream, scratchpad, permission
 and ask gates, and live subagents. A parked viewport is a sink, not `-p`:
 a command still waits for approval. Answer by focusing its chat or by
-taking control in an attached terminal.
+answering directly in any attached terminal.
 The shared secret registry keeps redaction current across chats.
 
 `src/tui/event_loop.rs` prioritizes keys and the visible draw tick. Among
 other events it chooses fairly between the foreground and the remaining
 chats, rotating the starting peer after each background wake. The original
 receivers wake the loop directly. A hidden frame tick services the roster
-and question deadlines without re-arming an animation. A working chat with
-an actual viewer keeps a one-second clock tick while parked or covered by an
-overlay. A status-only subscription, gate or idle chat does not. Normal turn-end
-and loop-bottom work still runs for the owner, including draining its queue
+and question deadlines. When a terminal actually shows the chat, ask the
+normal animation scheduler when its next frame is due, even when the writer
+is parked or under an overlay. A status-only subscription or idle chat
+never starts an animation chain. Normal turn-end and loop-bottom work still
+runs for the owner, including draining its queue
 and writing its own recording. The focused `App` gets only a row per peer;
 a status or title change can repaint an open center, not the transcript.
 Live ids and paths are removed from both disk lists. An idle chat with no

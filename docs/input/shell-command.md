@@ -8,7 +8,9 @@ Typing **`!command` and pressing Enter runs that command locally** — a shell
 escape hatch in the composer, the way openai/codex's `!` shell mode works. The
 command and its output land in the conversation like a tool call (green on
 success, red on failure, expandable in the Ctrl+O view), and a long command is
-interruptible with Esc.
+interruptible with Esc. In a live chat shared through `/agents`, “locally”
+means in the writer's checkout, whichever keyboard submitted the command.
+The shared composer handles `!` as usual (`docs/agents/agent-center.md`).
 
 ## What codex does (from `/tmp/codex/codex-rs`)
 

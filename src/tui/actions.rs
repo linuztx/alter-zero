@@ -43,7 +43,7 @@ impl Session<'_> {
     /// releases, focus, mouse — is ignored.
     pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
         #[cfg(unix)]
-        if self.attachment_input(&event) {
+        if self.attachment_input(&event)? {
             return Ok(Flow::Continue);
         }
         // ↑, Ctrl+R and a send read or add to the input history: no event
@@ -53,9 +53,7 @@ impl Session<'_> {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
-                if !self.app.controlled_elsewhere() {
-                    self.note_user_activity();
-                }
+                self.note_user_activity();
                 let from_center = self.app.view == View::AgentCenter;
                 let action = self.app.on_key(key);
                 if from_center && self.app.center_preview().is_none() {
@@ -89,9 +87,7 @@ impl Session<'_> {
             // collapses to a `[Pasted Content N chars]` placeholder in the
             // composer, expanded back on send — docs/input/paste.md.
             Event::Paste(pasted) => {
-                if !self.app.controlled_elsewhere() {
-                    self.note_user_activity();
-                }
+                self.note_user_activity();
                 self.on_paste(&pasted);
                 Ok(Flow::Continue)
             }
@@ -440,7 +436,7 @@ impl Session<'_> {
     /// of any attachments the key discarded (an atomic placeholder delete, a
     /// Ctrl+C clear, a `/clear`ed queue) — the pure core records the drops, the
     /// file I/O lives here (`docs/input/image-paste.md`).
-    fn after_key(&mut self, key: &ratatui::crossterm::event::KeyEvent) {
+    pub(super) fn after_key(&mut self, key: &ratatui::crossterm::event::KeyEvent) {
         self.schedule_for_key(key);
         self.dispatch_file_search();
         for path in self.app.take_discarded_images() {
@@ -521,7 +517,7 @@ impl Session<'_> {
         // which is the ordinary case: Esc inside one leaves the view instead.
         let width = self.term.screen().width;
         let owed = self.begin_turn_agent_settle(width);
-        // An attached controller can interrupt under the host’s overlay.
+        // An attached keyboard can interrupt under the host’s overlay.
         let interrupted = self.app.interrupt_turn(elapsed);
         self.finish_turn_agent_settle(owed, width);
         match interrupted {
@@ -740,7 +736,7 @@ impl Session<'_> {
     /// never reaches the composer draft underneath. The `/resume` picker's
     /// type-to-search accepts pastes too (codex normalizes them into the query);
     /// only the overlays ignore them, like typing there.
-    fn on_paste(&mut self, pasted: &str) {
+    pub(super) fn on_paste(&mut self, pasted: &str) {
         match self.app.view {
             // The ask modal owns every key, so it owns pastes too: the live
             // entry field takes them (placeholder-collapsed over the

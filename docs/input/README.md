@@ -22,6 +22,9 @@ backtrack. The key handling is pure (`src/app/keys.rs` dispatches by `View`).
 | [interrupt.md](interrupt.md) | Esc interrupts the running turn: keep the partial and resolve its calls as failed, or undo a submission nothing answered | `src/app/turn.rs`, `src/tui/turn.rs`, `src/stream/stall.rs` |
 | [backtrack.md](backtrack.md) | Esc Esc: preview earlier messages in the transcript and rewind the conversation to one | `src/app/backtrack.rs` |
 
+In a [shared live chat](../agents/agent-center.md), every terminal edits the
+same composer. Transcript scrolling and the command center stay local.
+
 Related: the slash-command palette is in `src/app/commands.rs`; each command's
 page is under [slash-commands/](../slash-commands/) or with the subsystem it belongs to
 (see [the map](../README.md#find-the-page-for-a-slash-command)).
