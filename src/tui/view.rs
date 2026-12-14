@@ -574,6 +574,16 @@ impl Session<'_> {
     /// else the main conversation. The shared resize / rewind repaint
     /// (`docs/agents/agent-tool.md`).
     pub(crate) fn repaint_active_view(&mut self) -> io::Result<()> {
+        // Another keyboard can clear the chat or change its appearance
+        // underneath this terminal's overlay. Rebuild only on return.
+        if self.app.view.is_overlay() {
+            self.overlay_resized = true;
+            return Ok(());
+        }
+        self.rebuild_inline_view()
+    }
+
+    fn rebuild_inline_view(&mut self) -> io::Result<()> {
         if self.app.agent_view.is_some() {
             self.repaint_agent_view()
         } else {
@@ -602,7 +612,9 @@ impl Session<'_> {
     /// its purge drops the queue, whose lines its history regenerates).
     pub(crate) fn overlay_return_repaint(&mut self) -> io::Result<()> {
         if std::mem::take(&mut self.overlay_resized) || self.app.agent_view.is_some() {
-            self.repaint_active_view()
+            // The terminal has left the overlay even on quit, when App
+            // can still name the old view.
+            self.rebuild_inline_view()
         } else {
             self.draw_conversation()
         }

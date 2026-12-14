@@ -188,7 +188,10 @@ since the tail of a command (`| sh`, a redirect) is the part worth reading.
 Items are grouped by the file they came from. A changed item says so in amber
 and shows what it was. Everything starts selected, as in Claude Code: the
 dialog exists to make sure the user saw what runs, not to make running it
-hard.
+hard. The review stays on the original terminal even when a joined keyboard
+turns on Hooks or MCP in `/settings`. Other terminals see a hint to finish
+it there, not the commands, environment values or controls
+(`docs/agents/agent-center.md`).
 
 Keys: ↑/↓ move over the items and the two action rows (wrapping at the ends),
 Home/End jump, **Space** toggles the highlighted item, **Enter** confirms the

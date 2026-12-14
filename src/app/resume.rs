@@ -466,6 +466,13 @@ impl App {
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_resume_picker(&mut self, key: KeyEvent) -> Action {
+        // Another keyboard can start a turn under this terminal's picker.
+        // Recheck before both the list and preview paths, before even
+        // moving an archived file back into place.
+        if key.code == KeyCode::Enter && self.turn_active() {
+            self.set_resume_picker_error(RESUME_BUSY_NOTICE);
+            return Action::None;
+        }
         let Some(picker) = self.resume_picker.as_mut() else {
             return Action::None;
         };

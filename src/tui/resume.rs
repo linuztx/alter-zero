@@ -676,6 +676,14 @@ impl Session<'_> {
     /// The recorder can create the active file while the scan is running:
     /// exclude both its current path and its stable conversation id.
     pub(crate) fn open_agent_center(&mut self) -> std::io::Result<()> {
+        self.refresh_center_inventory();
+        self.term.enter_overlay()?;
+        self.draw_agent_center()
+    }
+
+    /// Returning from a shared chat may reveal a new recording after
+    /// /clear. Rescan without reopening the page or losing the search.
+    pub(super) fn refresh_center_inventory(&mut self) {
         self.resume_round = self.resume_round.wrapping_add(1);
         let round = self.resume_round;
         let root = self.recorder.root().map(Path::to_path_buf);
@@ -695,8 +703,6 @@ impl Session<'_> {
             #[cfg(unix)]
             let _ = tx.send(SessionRead::Offers(round, offers));
         });
-        self.term.enter_overlay()?;
-        self.draw_agent_center()
     }
 
     /// `/resume` from an idle composer (`docs/sessions/resume.md`): scan the sessions dir

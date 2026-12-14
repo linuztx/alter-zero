@@ -223,7 +223,10 @@ Invariant 4 (`docs/architecture/design.md`) is unchanged in substance and
 slightly stronger in practice: commits made under an overlay still only
 *queue* — `insert_before`
 does no I/O and `draw_overlay` never flushes the queue — and the return's
-ordinary draw still flushes the whole backlog above the live region. The overlay
+ordinary draw still flushes the whole backlog above the live region. A
+joined keyboard can also run `/clear` or change the theme underneath this
+terminal's overlay. As on resize, defer that purge rebuild until the overlay
+closes: the old rows no longer describe the hidden conversation. The overlay
 now simply refuses to write cells it does not need to, which is the alternate
 screen finally getting the rule `paint_frame` has always followed inline.
 

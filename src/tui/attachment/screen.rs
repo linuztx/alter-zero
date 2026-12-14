@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::mem::swap;
 use std::time::Duration;
 
-use alter_zero::app::{Action, App, Backtrack, HistoryItem, PagerMove, Role, Theme, View};
+use alter_zero::app::{Action, App, Backtrack, HistoryItem, Mascot, PagerMove, Role, Theme, View};
 use alter_zero::secrets::{SecretRegistry, SecretStore};
 use alter_zero::ui;
 use ratatui::buffer::{Buffer, CellWidth};
@@ -17,7 +17,7 @@ use ratatui::text::{Line, Span};
 use serde::{Deserialize, Serialize};
 
 use super::super::view::{RESIZE_REFLOW_MAX_ROWS, live_region_height, paint_transcript};
-use super::{Size, conversation_key};
+use super::{Size, conversation_key, original_terminal_page};
 
 /// Only printable text and styling cross the socket. In particular, never
 /// resolve another process's link or image handle in this process's tables.
@@ -103,6 +103,7 @@ pub(super) struct Paint {
 
 #[derive(Default)]
 struct Navigation {
+    history: u64,
     view: View,
     backtrack: Backtrack,
     scroll: usize,
@@ -112,6 +113,12 @@ struct Navigation {
 
 impl Navigation {
     fn swap(&mut self, app: &mut App) {
+        // Both sides of the swap can have a pending rewind. A clear by
+        // either keyboard invalidates the old indexes, not the open pager.
+        if self.history != app.history_epoch() {
+            self.history = app.history_epoch();
+            self.backtrack = Backtrack::default();
+        }
         swap(&mut app.view, &mut self.view);
         swap(&mut app.backtrack, &mut self.backtrack);
         swap(&mut app.tool_scroll, &mut self.scroll);
@@ -125,6 +132,7 @@ struct Layout {
     generation: u64,
     agent: Option<String>,
     theme: Theme,
+    mascot: Mascot,
     verbose: bool,
     flow: Option<u64>,
 }
@@ -165,6 +173,7 @@ impl Inline {
             generation: app.history_generation(),
             agent: app.agent_view.clone(),
             theme: app.theme(),
+            mascot: app.mascot(),
             verbose,
             flow: flow.as_ref().map(|f| f.signature),
         };
@@ -287,7 +296,8 @@ impl Screen {
         // Even if a host-only form owns its keys, a second terminal can
         // still open the transcript without sending Ctrl+O to that form.
         if !self.transcript_open()
-            && app.composer_replaced()
+            && original_terminal_page(app)
+            && !app.modal_open()
             && key.modifiers.contains(KeyModifiers::CONTROL)
             && key.code == KeyCode::Char('o')
         {
@@ -341,7 +351,20 @@ impl Screen {
             let login = app.key_onboarding.take();
             let private = app.secrets_page.take();
             let mcp = app.mcp_menu.take();
-            let paint = ui::frame(|| {
+            // Enabling MCP from /settings can open a review containing
+            // literal environment values. Hide it before building flow too.
+            let review = app.config_review.take();
+            // Don't leave a seemingly interactive /settings page where the
+            // writer is reviewing a project. Keep the writer's toast intact.
+            let covered = (review.is_some() && !app.modal_open()).then(|| {
+                let saved = (app.settings_picker.take(), app.toast().cloned());
+                app.show_toast(
+                    "Finish the review in the original terminal",
+                    alter_zero::app::ToastKind::Info,
+                );
+                saved
+            });
+            let mut paint = ui::frame(|| {
                 secrets.with(|store| {
                     // Mask before the editor wraps. A value split across two
                     // terminal rows would not be caught by per-row masking.
@@ -364,6 +387,15 @@ impl Screen {
                     paint
                 })
             });
+            if let Some((settings, toast)) = covered {
+                app.settings_picker = settings;
+                match toast {
+                    Some(toast) => app.show_toast(toast.text, toast.kind),
+                    None => app.clear_toast(),
+                }
+                paint.cursor.2 = false;
+            }
+            app.config_review = review;
             app.mcp_menu = mcp;
             app.secrets_page = private;
             app.key_onboarding = login;
@@ -464,6 +496,21 @@ mod tests {
     }
 
     #[test]
+    fn selecting_a_different_mascot_rebuilds_the_shared_banner() {
+        let mut app = App::new();
+        let secrets = SecretRegistry::default();
+        let mut visitor = screen();
+        assert!(visitor.paint(&mut app, &secrets).0.reset);
+        assert!(!visitor.paint(&mut app, &secrets).0.reset);
+        app.open_mascot_picker();
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        let old = app.mascot();
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_ne!(app.mascot(), old);
+        assert!(visitor.paint(&mut app, &secrets).0.reset);
+    }
+
+    #[test]
     fn ctrl_o_reads_all_history_without_changing_another_pager() {
         let mut app = App::new();
         for i in 0..50 {
@@ -483,6 +530,96 @@ mod tests {
         assert_eq!(app.view, View::ToolOutput);
         assert_eq!(app.tool_scroll, 14);
         assert!(!app.tool_follow);
+    }
+
+    #[test]
+    fn a_settings_review_never_paints_project_server_credentials_for_visitors() {
+        use alter_zero::app::{ReviewItem, ReviewKey, ReviewKind, ReviewPage, ReviewSection};
+        let mut app = App::new();
+        app.open_settings();
+        app.open_requested_review(vec![ReviewPage::new(
+            ReviewKind::McpServers,
+            vec![ReviewSection {
+                scope: None,
+                path: "project".into(),
+                items: vec![ReviewItem {
+                    key: ReviewKey::Server {
+                        source: "project".into(),
+                        name: "example".into(),
+                    },
+                    title: "example".into(),
+                    detail: vec!["KEY=review-only".into()],
+                    change: None,
+                    checked: false,
+                }],
+            }],
+        )]);
+        for height in [24, 5] {
+            let mut visitor = Screen::new(Size { width: 68, height });
+            let paint = visitor.paint(&mut app, &SecretRegistry::default()).0;
+            let visible = text(paint.region);
+            assert!(!visible.contains("review-only"));
+            assert!(!text(paint.rows).contains("review-only"));
+            assert!(
+                visible.contains("Finish the review in the original terminal"),
+                "{visible}"
+            );
+            assert!(app.config_review.is_some());
+            assert!(app.settings_picker.is_some());
+            assert!(app.toast().is_none());
+        }
+    }
+
+    #[test]
+    fn a_writer_clear_retires_a_visitors_old_preview_even_if_it_is_still_scrolling() {
+        let mut app = App::new();
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        app.record_user_message("old");
+        let mut visitor = screen();
+        visitor.key(&mut app, key(KeyCode::Esc));
+        visitor.key(&mut app, key(KeyCode::Esc));
+        assert_eq!(visitor.nav.backtrack.selected, Some(0));
+        for c in "/clear".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Clear);
+        visitor.paint(&mut app, &SecretRegistry::default());
+        assert!(visitor.transcript_open());
+        assert_eq!(visitor.nav.backtrack, Backtrack::default());
+    }
+
+    #[test]
+    fn a_visitor_clear_disarms_the_writers_rewind_without_closing_its_transcript() {
+        for fresh in [false, true] {
+            let mut app = App::new();
+            let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+            app.record_user_message("old");
+            app.on_key(key(KeyCode::Esc));
+            app.on_key(key(KeyCode::Esc));
+            assert_eq!(app.backtrack.selected, Some(0));
+            let mut visitor = screen();
+            for c in "/clear".chars() {
+                visitor.key(&mut app, key(KeyCode::Char(c)));
+            }
+            assert_eq!(visitor.key(&mut app, key(KeyCode::Enter)), Action::Clear);
+            if fresh {
+                app.record_user_message("new");
+            }
+            assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+            assert_eq!(app.view, View::ToolOutput);
+            assert_eq!(app.history.len(), usize::from(fresh));
+            assert_eq!(app.backtrack, Backtrack::default());
+        }
+    }
+
+    #[test]
+    fn a_shared_picker_owns_ctrl_o_like_it_does_on_the_writer() {
+        let mut app = App::new();
+        app.open_theme_picker();
+        let mut visitor = screen();
+        let ctrl_o = KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL);
+        assert_eq!(visitor.key(&mut app, ctrl_o), app.on_key(ctrl_o));
+        assert!(!visitor.transcript_open());
     }
 
     #[test]

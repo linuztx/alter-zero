@@ -31,10 +31,12 @@ ordinary typing (and `tmux send-keys -l`) produces. So:
 - **Fast typing / a key burst** → many `Event::Key`s, typed verbatim, coalesced
   into one repaint by `PasteBurst` (unchanged; `smoke.sh` Phase 6).
 
-`main.rs` routes `Event::Paste(text)` to `App::on_paste(&text)` (conversation
-view only — the Ctrl+O overlay has no composer, like typing there), then
-schedules a frame and re-runs the `@`-token file-search dispatch (a small inline
-paste can land inside an `@token`).
+`Session::on_paste` routes `Event::Paste(text)` from either keyboard to the
+visible field. Tool prompts come first, even above a form: permission options
+ignore a paste and Tab's amend field takes literal feedback. A page without
+a paste target never edits the hidden draft. In the composer, call
+`App::on_paste(&text)`, schedule a frame and re-run the `@`-token file-search
+dispatch (a small inline paste can land inside an `@token`).
 
 ## The model
 

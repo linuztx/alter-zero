@@ -64,4 +64,7 @@ submit "$a" '!echo still-shared'
 wait_for 8 "$host" -F '⎿  still-shared' || fail 'remaining terminal could not send after disconnect'
 keys "$host" C-c
 wait_gone 10 "$host" || fail 'the host did not exit'
-wait_for 5 "$a" -E 'echo spruce +Inactive' || fail 'host exit did not return to the local list'
+if ! list="$(wait_pane 5 "$a" -E 'echo spruce +Inactive')"; then
+	dump 'list after the host exits' "$list"
+	fail 'host exit did not return to the local list'
+fi

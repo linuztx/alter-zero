@@ -171,6 +171,23 @@ impl<'t> Session<'t> {
         }
     }
 
+    /// The palette is shared by every renderer on this thread. A joined
+    /// keyboard can now change it even while its chat is parked. Only the
+    /// chat that ran the command has already updated its App and repainted.
+    pub(super) fn sync_chat_themes(&mut self, peers: &mut [Self]) -> io::Result<()> {
+        let theme = alter_zero::ui::active_theme();
+        if self.app.theme() != theme {
+            self.app.set_theme(theme);
+            self.repaint_active_view()?;
+            self.frame.schedule_frame();
+        }
+        for peer in peers {
+            peer.app.set_theme(theme);
+            peer.frame.schedule_frame();
+        }
+        Ok(())
+    }
+
     /// Only called after the key's bookkeeping. Take the destination first:
     /// a stale selection or a missing file must leave the source intact.
     pub(super) fn focus_chat(

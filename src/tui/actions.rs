@@ -599,7 +599,12 @@ impl Session<'_> {
         // still knows — read-only until `start_new`, and only a quit lets go
         // of its own.
         let began_here = self.recorder.read_only_path().is_none();
-        self.start_over(began_here)
+        #[cfg(unix)]
+        self.attachments.clearing();
+        self.start_over(began_here)?;
+        #[cfg(unix)]
+        self.attachments.cleared(self.recorder.conversation_id());
+        Ok(())
     }
 
     /// `/archive`'s Yes (`docs/sessions/archive.md`): put the conversation
@@ -696,7 +701,7 @@ impl Session<'_> {
         // too, so scrolling up shows nothing. The screen it leaves is a fresh
         // one, so the mascot on its banner greets it (docs/screen/mascot-animation.md).
         self.greet_from_banner();
-        self.repaint_conversation()
+        self.repaint_active_view()
     }
 
     /// A terminal resize. Repaint from history on ANY dimension change (codex
@@ -744,46 +749,17 @@ impl Session<'_> {
             View::Conversation if self.app.ask().is_some() => {
                 self.app.paste_into_ask(pasted);
             }
-            // The open-elsewhere notice owns every key, so it swallows pastes
-            // too: nothing reaches the draft out of sight under it
-            // (docs/sessions/session-lock.md).
-            View::Conversation if self.app.open_elsewhere.is_some() => {}
+            // Permission options swallow pastes; only Tab's feedback
+            // field takes them, even if another form is underneath.
+            View::Conversation if self.app.permission().is_some() => self.app.on_paste(pasted),
+            View::Conversation
+                if self.app.config_review.is_some() || self.app.open_elsewhere.is_some() => {}
             View::Conversation if self.app.key_onboarding.is_some() => {
                 self.app.paste_into_key_onboarding(pasted);
             }
             View::Conversation if self.app.model_picker.is_some() => {
                 self.app.paste_into_model_filter(pasted);
             }
-            // The `/settings` menu has a search field too, but nothing anyone
-            // pastes is a setting name — swallow it rather than letting it
-            // reach the composer draft underneath (docs/config/settings.md).
-            View::Conversation if self.app.settings_picker.is_some() => {}
-            // …and neither is a mascot name (docs/screen/mascot.md)…
-            View::Conversation if self.app.mascot_picker.is_some() => {}
-            // …nor a spinner style (docs/screen/spinner.md).
-            View::Conversation if self.app.spinner_picker.is_some() => {}
-            // …nor a theme name (docs/rendering/theme.md)…
-            View::Conversation if self.app.theme_picker.is_some() => {}
-            // …and the read-only `/donate` page has no field at all
-            // (docs/slash-commands/donate.md)…
-            View::Conversation if self.app.donate_picker.is_some() => {}
-            // …nor the `/sponsor` page, its twin (docs/slash-commands/sponsor.md)…
-            View::Conversation if self.app.sponsor_page.is_some() => {}
-            // …nor the `/discord` page, the `/sponsor` page's twin
-            // (docs/slash-commands/discord.md)…
-            View::Conversation if self.app.discord_page.is_some() => {}
-            // …nor does the `/export` page, its sibling (docs/slash-commands/export.md)…
-            View::Conversation if self.app.export_picker.is_some() => {}
-            // …nor the `/archive` confirmation, its sibling (docs/sessions/archive.md)…
-            View::Conversation if self.app.archive_confirm.is_some() => {}
-            // …nor the `/effort` slider (docs/slash-commands/effort.md)…
-            View::Conversation if self.app.effort_picker.is_some() => {}
-            // …nor the `/context` page (docs/context/context-usage.md).
-            View::Conversation if self.app.context_usage.is_some() => {}
-            // …nor the `/usage` page (docs/slash-commands/usage.md)…
-            View::Conversation if self.app.usage_page.is_some() => {}
-            // …nor the `/worktree` page (docs/sessions/worktree.md).
-            View::Conversation if self.app.worktree_page.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).
@@ -801,6 +777,9 @@ impl Session<'_> {
             View::Conversation if self.app.plugins_menu.is_some() => {
                 self.app.on_paste(pasted);
             }
+            // All other pages own the input but have no paste target.
+            // Never put a paste in the hidden composer behind them.
+            View::Conversation if self.app.composer_replaced() => {}
             View::Conversation => {
                 self.app.on_paste(pasted);
                 // The paste may have changed the active `@token`.

@@ -23,6 +23,8 @@ there" and fades it after a few seconds.
 
 | trigger | toast | kind |
 | --- | --- | --- |
+| A joined keyboard picks an original-terminal-only command (`docs/agents/agent-center.md`) | `Run /{name} in the original terminal` | info |
+| A private configuration review is open (joined keyboards only, while the review lasts) | `Finish the review in the original terminal` | info |
 | `/copy` succeeds | `Copied last message to clipboard` | info |
 | `/copy` with no reply yet | `No agent response to copy` | info |
 | `/copy` clipboard write fails | `Copy failed: {reason}` | error |

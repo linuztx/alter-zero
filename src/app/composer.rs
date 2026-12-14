@@ -86,6 +86,15 @@ impl App {
         // A paste is a sign of the user like a key (docs/screen/mascot-animation.md
         // *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);
+        // A prompt can cover another page. Only Tab's feedback field is
+        // editable, and it reads literal text, not the stashed draft's
+        // placeholders or its /command palette (docs/tools/permissions.md).
+        if let Some(prompt) = self.permission() {
+            if prompt.amend {
+                self.insert_paste_at_cursor(pasted);
+            }
+            return;
+        }
         // An open Ctrl+R search owns *every* key ([`on_key`] routes them all to
         // on_key_search) — a bracketed paste is input too, so it extends the
         // query (readline's paste-into-isearch) instead of editing the doomed
@@ -134,7 +143,7 @@ impl App {
         // normalise to LF so the char count and stored text match the display.
         let pasted = pasted.replace("\r\n", "\n").replace('\r', "\n");
         let char_count = pasted.chars().count();
-        if char_count > crate::paste::LARGE_PASTE_CHAR_THRESHOLD {
+        if self.permission().is_none() && char_count > crate::paste::LARGE_PASTE_CHAR_THRESHOLD {
             let placeholder = crate::paste::next_paste_placeholder(char_count, &self.pasted);
             self.input.insert_str(&placeholder);
             self.pasted.push((placeholder, pasted));

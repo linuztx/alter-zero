@@ -28,7 +28,7 @@ fn socket_name(rollout: &Path) -> io::Result<String> {
     use std::os::unix::ffi::OsStrExt;
 
     let digest = Sha256::digest(rollout.canonicalize()?.as_os_str().as_bytes());
-    Ok(format!("v2-{digest:.32x}.sock"))
+    Ok(format!("v{}-{digest:.32x}.sock", super::wire::VERSION))
 }
 
 /// Reject a pre-planted directory rather than trying to fix its mode. Pin
@@ -63,8 +63,6 @@ fn authenticated(stream: UnixStream, expected_uid: u32) -> io::Result<UnixStream
 
 #[derive(Debug)]
 pub(super) struct Listener {
-    // Withdraw the name before closing the socket, not the other way round.
-    _binding: Binding,
     socket: UnixListener,
 }
 
@@ -77,7 +75,7 @@ impl Listener {
 
 /// Armed immediately after bind, even if listen or registration fails.
 #[derive(Debug)]
-struct Binding {
+pub(super) struct Binding {
     dir: OwnedFd,
     name: String,
     id: (unix::Dev, u64),
@@ -99,7 +97,7 @@ fn unlink_if_same(dir: &OwnedFd, name: &str, id: (unix::Dev, u64)) -> io::Result
     Ok(unix::unlinkat(dir, name, AtFlags::empty())?)
 }
 
-fn bind(root: &Path, name: String) -> io::Result<Listener> {
+fn bind(root: &Path, name: String) -> io::Result<(Binding, Listener)> {
     if let Err(e) = unix::mkdir(root, Mode::RWXU)
         && e != Errno::EXIST
     {
@@ -120,10 +118,11 @@ fn bind(root: &Path, name: String) -> io::Result<Listener> {
         socket.bind(&path)?;
     }
     let id = socket_id(&dir, &name)?;
-    Ok(Listener {
-        _binding: Binding { dir, name, id },
+    let binding = Binding { dir, name, id };
+    let listener = Listener {
         socket: socket.listen(32)?,
-    })
+    };
+    Ok((binding, listener))
 }
 
 /// Check a collision without waiting on a full accept queue on the TUI
@@ -137,7 +136,7 @@ fn refused(path: &Path) -> bool {
 }
 
 /// Called on the Tokio runtime, only after the locked file exists.
-pub(super) fn listen(rollout: &Path) -> io::Result<Listener> {
+pub(super) fn listen(rollout: &Path) -> io::Result<(Binding, Listener)> {
     bind(&directory(), socket_name(rollout)?)
 }
 
@@ -306,7 +305,7 @@ mod tests {
         assert!(lookup(&root, "s").is_err());
         assert!(join(&root, "s").await.is_err());
         assert!(!root.exists());
-        let host = bind(&root, "s".into()).unwrap();
+        let (_binding, host) = bind(&root, "s".into()).unwrap();
         let meta = root.symlink_metadata().unwrap();
         assert!(meta.is_dir());
         assert_eq!(meta.uid(), rustix::process::geteuid().as_raw());
@@ -469,7 +468,7 @@ mod tests {
             "{:x}",
             Sha256::digest(rollout.canonicalize().unwrap().as_os_str().as_bytes())
         );
-        assert_eq!(name, format!("v2-{}.sock", &hash[..32]));
+        assert_eq!(name, format!("v3-{}.sock", &hash[..32]));
         assert_eq!(socket_name(&link).unwrap(), name);
         assert_ne!(socket_name(&other).unwrap(), name);
         fs::rename(&other, &rollout).unwrap();

@@ -78,6 +78,13 @@ in its checkout and saves the chat. **←** on an empty composer or `/agents`
 returns to your own selection. In a draft, ← moves the cursor. If the
 original exits or the connection drops, you're back at the list too.
 
+Use slash commands and menus like `/model`, `/settings`, `/theme` and
+`/context` from either keyboard. `/clear` starts a fresh chat for everyone
+without disconnecting the terminals. The previous chat stays saved. Run
+`/login`, `/secrets`, `/mcp`, `/worktree`, `/diff`, `/resume`, `/fork` and
+`/archive` in the original terminal. `/quit` from a joined terminal leaves
+that chat without quitting the original.
+
 If the writer is too old or incompatible, `/agents` follows saved updates
 read-only instead. ↑/↓ scroll, End follows, ← or Esc returns, `r` retries,
 `f` forks and `n` starts fresh. Retrying while it's still open keeps your

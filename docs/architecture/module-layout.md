@@ -182,7 +182,7 @@ opening the viewport, running the loop — and everything else lives here:
 |--------|-------|
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `follow.rs` | The `/agents` saved transcript: native notifications, saved-record cursor, cancellation and incremental rendering (`docs/agents/agent-center.md`). |
-| `attachment/mod.rs` | Shared live chat hosting, turn and prompt fencing and keyboard dispatch (`docs/agents/agent-center.md`). |
+| `attachment/mod.rs` | Shared live chat hosting, keyboard dispatch and stale input checks across turns, prompts, menus and `/clear` (`docs/agents/agent-center.md`). |
 | `attachment/socket.rs` | Same-user Unix socket discovery, lifecycle and bounded JSON frames. |
 | `attachment/wire.rs` | Handshake, status and live session subscriptions, cancellable jobs and backpressure. |
 | `attachment/viewer.rs` | Forward typed keys and pastes, receive inline and transcript paints and return to the local command center. |

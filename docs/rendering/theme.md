@@ -172,7 +172,9 @@ state; `tui::bootstrap` activates the saved theme before the banner is
 built, and `tui::theme::Session::select_theme` activates the new one before
 the rebuild that repaints in it. The pure `App::theme` records the same
 choice — the picker's ✓ and the open's seat read it — and the two are kept
-equal at the boundary.
+equal at the boundary. A joined terminal can choose a theme even when the
+writer has parked that chat. The event loop updates all the writer's chats
+on a change, so returning to one cannot restore the previous theme.
 
 **Everything that caches rendered rows keys on the active theme**, because
 a row's colours are baked into it: the Ctrl+O `TranscriptCache`'s frozen

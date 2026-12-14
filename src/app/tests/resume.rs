@@ -608,6 +608,34 @@ fn esc_q_and_ctrl_t_go_back_to_the_list_as_it_was() {
 }
 
 #[test]
+fn a_turn_started_under_resume_blocks_enter_before_any_restore_or_swap() {
+    for archived in [false, true] {
+        for preview in [false, true] {
+            let mut app = archive_app();
+            if archived {
+                app.resume_picker.as_mut().unwrap().status = ResumeStatus::Archived;
+            }
+            if preview {
+                app.on_key(ctrl('t'));
+            }
+            // Another keyboard started work after the picker opened.
+            app.begin_stream();
+            assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+            let picker = app.resume_picker.as_ref().unwrap();
+            assert_eq!(picker.preview.is_some(), preview);
+            assert_eq!(picker.notice.as_ref().unwrap().text, RESUME_BUSY_NOTICE);
+            assert!(app.turn_active());
+            app.finish_stream();
+            app.end_turn(1);
+            assert!(matches!(
+                app.on_key(key(KeyCode::Enter)),
+                Action::ResumeSession(_) | Action::UnarchiveSession { resume: true, .. }
+            ));
+        }
+    }
+}
+
+#[test]
 fn enter_in_the_preview_resumes_the_session_it_shows() {
     // An archived one is put back first, as Enter on its row does.
     let mut app = archive_app();

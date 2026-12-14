@@ -101,8 +101,10 @@ directory before the title.
 - **Enter** resumes. **Esc** clears the search and keeps your place, then closes
   the picker.
 
-`/resume` works between turns in the current chat. To switch mid-turn, use
-[`/agents`](#switch-chats-while-work-continues).
+`/resume` works between turns in the current chat. If someone starts a turn
+from another terminal while you're choosing a conversation, the picker keeps
+your place. Press **Enter** again after the turn ends. To switch mid-turn,
+use [`/agents`](#switch-chats-while-work-continues).
 
 The `/resume` picker reads the 200 most recent conversations, and as many
 archived ones. It can't delete one; to do that, delete its file. `-c` and
@@ -150,11 +152,17 @@ saves the conversation. You can type in either terminal right away.
   and edit unsent drafts and answers. Start a message in one terminal and
   finish it in another. Either can send, steer, answer a question or approve
   a tool.
+- **Slash commands act on the shared chat.** You can open `/model` or
+  `/settings` in one terminal and finish the choice in another. **`/clear`
+  stops the current turn and clears the transcript for everyone.** You stay
+  connected to the same blank composer. The old conversation stays saved;
+  the next message starts a new recording.
 - **Esc** interrupts a running turn as usual. **Ctrl+T** cycles the model's
   thinking level. **Ctrl+O** opens the full transcript just in this terminal;
   scrolling or resizing here doesn't move the other screen. Use the original
-  terminal for setup, sign-in, raw context (**Ctrl+D**) or a rewind. Live
-  sharing carries styled text, not image data. Keep each paste under 1 MiB.
+  terminal for [commands that require it](commands-and-keys.md#in-a-shared-live-chat),
+  raw context (**Ctrl+D**) or a rewind. Live sharing carries styled text,
+  not image data. Keep each paste under 1 MiB.
 - To leave without interrupting, press **←** on an **empty** composer or run
   `/agents`. You return to your own selection, search, grouping and filter.
   With text in the box, **←** moves the cursor. If the original Alter Zero

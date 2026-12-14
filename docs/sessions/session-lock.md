@@ -21,6 +21,9 @@ resolves prompts and records the chat. A join neither loads a second copy
 nor takes the lock. ← on an empty composer or `/agents` returns to the
 joining terminal's selection. Losing the connection, including when the
 writer exits, returns there too, without trying to become the writer.
+`/clear` on either keyboard withdraws the socket name before releasing the
+old lock. Established screens stay connected; new joins use the next file
+once it exists and the writer holds its lock.
 
 Only if the writer can't be joined in the first place does `/agents` follow
 the saved file read-only over the list (`docs/agents/agent-center.md`). It

@@ -82,9 +82,118 @@ impl Gate {
     }
 }
 
+/// Separate where keys go from what Enter would choose there. Like view
+/// flow, sign the stable inputs, not animated rows or the time on a page.
+/// Only the writer computes these fingerprints; visitors just echo them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Menu {
+    page: u64,
+    choice: u64,
+}
+
+impl Menu {
+    fn current(app: &App) -> Option<Self> {
+        use alter_zero::app::{
+            BackgroundView, HooksLevel, PluginsConfirm, PluginsPage, PluginsTab,
+        };
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        fn sign(value: impl Hash) -> u64 {
+            let mut hash = DefaultHasher::new();
+            value.hash(&mut hash);
+            hash.finish()
+        }
+        fn menu(page: impl Hash, choice: impl Hash) -> Menu {
+            Menu {
+                page: sign(page),
+                choice: sign(choice),
+            }
+        }
+
+        Some(if original_terminal_page(app) {
+            menu("private", ())
+        } else if let Some(p) = &app.model_picker {
+            // A provider fetch can replace the row at the same index.
+            let model = p.highlighted().map(|m| (&m.provider, &m.id));
+            menu("model", (model, &p.query))
+        } else if let Some(p) = &app.settings_picker {
+            menu("settings", (p.selected, &p.query))
+        } else if let Some(p) = &app.theme_picker {
+            menu("theme", (p.selected, &p.query))
+        } else if let Some(p) = &app.mascot_picker {
+            menu("mascot", (p.selected, &p.query))
+        } else if let Some(p) = &app.spinner_picker {
+            menu("spinner", (p.selected, &p.query))
+        } else if let Some(p) = &app.skills_menu {
+            menu("skills", (p.selected, &p.query))
+        } else if let Some(p) = &app.hooks_menu {
+            match p.level {
+                HooksLevel::Events { selected } => menu("events", selected),
+                HooksLevel::Matchers { event, selected } => menu(("matchers", event), selected),
+                HooksLevel::Hooks {
+                    event,
+                    matcher,
+                    selected,
+                } => menu(("hooks", event, matcher), selected),
+                HooksLevel::Detail {
+                    event,
+                    matcher,
+                    hook,
+                } => menu(("hook", event, matcher, hook), ()),
+            }
+        } else if let Some(p) = &app.plugins_menu {
+            let target = match &p.page {
+                PluginsPage::List => match &p.tab {
+                    PluginsTab::All => sign("all"),
+                    PluginsTab::Installed => sign("installed"),
+                    PluginsTab::Marketplace(name) => sign(("market", name)),
+                    PluginsTab::Add => sign("sources"),
+                },
+                PluginsPage::Plugin(id) => sign(("plugin", id)),
+                PluginsPage::Add => sign("add"),
+                PluginsPage::Confirm(PluginsConfirm::Uninstall(id)) => sign(("uninstall", id)),
+                PluginsPage::Confirm(PluginsConfirm::RemoveMarketplace { name, .. }) => {
+                    sign(("remove", name))
+                }
+            };
+            let plugin = p.highlighted_plugin().map(|row| &row.id);
+            menu(
+                ("plugins", target, app.plugins_job_round()),
+                (plugin, p.selected, &p.query, p.input.text()),
+            )
+        } else if let Some(p) = &app.donate_picker {
+            menu("donate", p.selected)
+        } else if let Some(p) = &app.sponsor_page {
+            menu("sponsor", p.selected)
+        } else if app.discord_page.is_some() {
+            menu("discord", ())
+        } else if let Some(p) = &app.export_picker {
+            menu("export", p.selected)
+        } else if let Some(p) = &app.effort_picker {
+            menu("effort", p.mode.label())
+        } else if let Some(p) = &app.context_usage {
+            menu("context", p.selected)
+        } else if let Some(p) = &app.usage_page {
+            menu("usage", p.highlighted().map(|s| &s.provider))
+        } else if let Some(p) = &app.background_view {
+            match p {
+                BackgroundView::List { selected } => {
+                    menu("shells", app.background().get(*selected).map(|s| &s.id))
+                }
+                BackgroundView::Details { id } => menu(("shell", id), ()),
+            }
+        } else {
+            return None;
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Stamp {
     turn: u64,
+    history: u64,
+    menu: Option<Menu>,
+    command: Option<String>,
     gate: Option<Gate>,
     agent: Option<String>,
 }
@@ -93,13 +202,20 @@ impl Stamp {
     fn current(app: &App, turn: u64) -> Self {
         Self {
             turn,
+            history: app.history_epoch(),
+            menu: Menu::current(app),
+            command: app.highlighted_command().map(|cmd| cmd.name.into_owned()),
             gate: Gate::current(app),
             agent: app.agent_view.clone(),
         }
     }
 
     fn same_page(&self, other: &Self) -> bool {
+        // A keyboard can filter or move the command highlight within a
+        // burst. Opening a page or clearing the conversation ends it.
         self.turn == other.turn
+            && self.history == other.history
+            && self.menu.map(|m| m.page) == other.menu.map(|m| m.page)
             && self.agent == other.agent
             && self.gate.as_ref().map(Gate::page) == other.gate.as_ref().map(Gate::page)
     }
@@ -142,9 +258,9 @@ struct Peer {
 }
 
 struct Host {
-    path: PathBuf,
+    path: Option<PathBuf>,
     id: String,
-    server: Job,
+    server: wire::Server,
     peers: HashMap<u64, Peer>,
 }
 
@@ -160,6 +276,22 @@ pub(super) struct Attachments {
 impl Attachments {
     pub(super) fn viewing(&self) -> bool {
         self.viewer.is_some()
+    }
+
+    /// Only an explicit clear carries live terminals to a new recording.
+    /// A resume, fork or archive still drops the old server altogether.
+    pub(super) fn clearing(&mut self) {
+        if let Some(host) = &mut self.host {
+            host.peers.retain(|_, peer| peer.screen.is_some());
+            host.path = None;
+            host.server.withdraw();
+        }
+    }
+
+    pub(super) fn cleared(&mut self, id: &str) {
+        if let Some(host) = &mut self.host {
+            id.clone_into(&mut host.id);
+        }
     }
 
     pub(super) fn has_viewers(&self) -> bool {
@@ -184,19 +316,22 @@ impl Session<'_> {
         }
         let path = self.recorder.locked_path();
         let id = self.recorder.conversation_id();
-        if self
-            .attachments
-            .host
-            .as_ref()
-            .map(|h| (h.path.as_path(), h.id.as_str()))
-            == path.map(|p| (p, id))
+        if let Some(host) = &mut self.attachments.host
+            && host.id == id
         {
-            return;
+            if host.path.as_deref() == path {
+                return;
+            }
+            // The first message after /clear lazily creates the file.
+            if host.path.is_none()
+                && let Some(path) = path
+            {
+                host.server.advertise(path, id);
+                host.path = Some(path.to_owned());
+                return;
+            }
         }
-        self.attachments.host = None;
-        if let Some(path) = path {
-            self.attachments.host = Some(Host::new(path, id, self.session_read_tx.clone()));
-        }
+        self.attachments.host = path.map(|path| Host::new(path, id, self.session_read_tx.clone()));
     }
 
     /// One writable slot per connection. Coalesce *before* advancing the
@@ -257,12 +392,17 @@ impl Session<'_> {
                     .attachments
                     .host
                     .as_mut()
-                    .filter(|h| h.server.token == token)
+                    .filter(|h| h.server.job.token == token)
                 else {
                     return Ok(());
                 };
                 match change {
-                    wire::Change::Join(size, output) => {
+                    wire::Change::Join(rollout, size, output) => {
+                        // A handshake started before /clear is not an
+                        // established screen and cannot follow the reset.
+                        if host.id != rollout || host.path.is_none() {
+                            return Ok(());
+                        }
                         host.peers.insert(
                             id,
                             Peer {
@@ -285,7 +425,7 @@ impl Session<'_> {
                         };
                         if self.apply_input(&mut peer, input)?
                             && let Some(host) = &mut self.attachments.host
-                            && host.server.token == token
+                            && host.server.job.token == token
                         {
                             host.peers.insert(id, peer);
                         }
@@ -328,7 +468,9 @@ impl Session<'_> {
                 Press::Key(key) if key.kind == KeyEventKind::Press => key,
                 Press::Key(_) => continue,
                 Press::Paste(text) => {
-                    if !screen.transcript_open() && !self.app.composer_replaced() {
+                    if !screen.transcript_open()
+                        && (self.app.modal_open() || !original_terminal_page(&self.app))
+                    {
                         let local = std::mem::replace(&mut self.app.view, View::Conversation);
                         self.on_paste(&text);
                         self.app.view = local;
@@ -339,7 +481,10 @@ impl Session<'_> {
             let action = screen.key(&mut self.app, key);
             match action {
                 Action::OpenAgentCenter | Action::Quit => return Ok(false),
-                Action::ToggleToolView => continue,
+                // Ctrl+O then Home may navigate the read-only transcript,
+                // but q then Enter must never confirm a hidden selection.
+                Action::ToggleToolView if screen.transcript_open() => continue,
+                Action::ToggleToolView => break,
                 // Agent navigation changes the chat being displayed. Never
                 // make a hidden viewport paint over the host's local overlay.
                 Action::LeaveAgentView | Action::ViewAgent(_) if self.app.view.is_overlay() => {
@@ -357,11 +502,20 @@ impl Session<'_> {
     }
 }
 
-/// Run only conversation commands here. In particular a visitor cannot
-/// close, clear, change checkout or replace the writer's session, nor open
-/// a credential form or dispatch a shortcut into one.
+/// The private form stays private underneath a shared tool prompt. Both
+/// keys and pastes go to the prompt first (including the amend field).
+fn original_terminal_page(app: &App) -> bool {
+    app.key_onboarding.is_some()
+        || app.secrets_page.is_some()
+        || app.mcp_menu.is_some()
+        || app.config_review.is_some()
+        || app.open_elsewhere.is_some()
+        || app.archive_confirm.is_some()
+        || app.worktree_page.is_some()
+}
+
 fn conversation_key(app: &mut App, key: KeyEvent) -> Action {
-    if app.composer_replaced() && !app.modal_open() {
+    if !app.modal_open() && original_terminal_page(app) {
         return if matches!(key.code, KeyCode::Left | KeyCode::Esc) {
             Action::OpenAgentCenter
         } else {
@@ -379,19 +533,29 @@ fn conversation_key(app: &mut App, key: KeyEvent) -> Action {
     {
         return Action::None;
     }
-    if matches!(key.code, KeyCode::Enter | KeyCode::Tab)
+    // Only private forms, session/checkout switches and host overlays
+    // need special treatment. Let the ordinary palette run everything
+    // else, including its busy checks and the highlighted abbreviation.
+    if (key.code == KeyCode::Enter
+        || (key.code == KeyCode::Tab && !key.modifiers.contains(KeyModifiers::SHIFT)))
+        && !app.modal_open()
+        && !app.composer_replaced()
         && let Some(cmd) = app.highlighted_command()
-        && !matches!(
+        && matches!(
             cmd.effect,
-            CommandEffect::Agents
-                | CommandEffect::Quit
-                | CommandEffect::Init
-                | CommandEffect::Compact
-                | CommandEffect::ServiceTier(_)
-                | CommandEffect::Copy
+            CommandEffect::Login
+                | CommandEffect::Secrets
+                | CommandEffect::Mcp
+                | CommandEffect::Archive
+                | CommandEffect::Fork
+                | CommandEffect::Resume
+                | CommandEffect::Worktree
+                | CommandEffect::Diff
         )
     {
-        return Action::None;
+        app.input.clear();
+        app.command_menu = None;
+        return Action::Toast(format!("Run /{} in the original terminal", cmd.name));
     }
     app.on_shared_key(key)
 }
@@ -399,7 +563,7 @@ fn conversation_key(app: &mut App, key: KeyEvent) -> Action {
 impl Host {
     fn new(path: &Path, id: &str, tx: wire::Sender) -> Self {
         Self {
-            path: path.to_owned(),
+            path: Some(path.to_owned()),
             id: id.into(),
             server: wire::serve(path, id, tx),
             peers: HashMap::new(),
@@ -438,12 +602,215 @@ mod tests {
         assert_ne!(clocks.turn_epoch, active);
     }
 
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn command(app: &mut App, name: &str, confirm: KeyCode) -> Action {
+        for c in format!("/{name}").chars() {
+            conversation_key(app, key(KeyCode::Char(c)));
+        }
+        conversation_key(app, key(confirm))
+    }
+
     #[test]
-    fn shared_keys_never_reach_a_host_setup_page() {
+    fn a_shared_clear_runs_the_real_reset_even_during_a_turn() {
+        for confirm in [KeyCode::Enter, KeyCode::Tab] {
+            let mut app = App::new();
+            app.record_user_message("old turn");
+            app.begin_stream();
+            assert_eq!(command(&mut app, "cl", confirm), Action::Clear);
+            assert!(app.history.is_empty());
+            assert!(!app.turn_active());
+            assert!(app.input.is_empty());
+            assert!(app.command_menu.is_none());
+        }
+    }
+
+    #[test]
+    fn an_idle_clear_fences_keys_already_in_flight() {
+        let mut app = App::new();
+        app.record_user_message("old turn");
+        let before = Stamp::current(&app, 0);
+        for c in "/clear".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Clear);
+        assert!(!before.same_page(&Stamp::current(&app, 0)));
+    }
+
+    #[test]
+    fn enter_cannot_clear_instead_of_the_command_another_keyboard_saw() {
+        let mut app = App::new();
+        for c in "/co".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        let copy = Stamp::current(&app, 0);
+        app.on_key(key(KeyCode::Backspace));
+        let clear = Stamp::current(&app, 0);
+        assert_ne!(copy, clear);
+        assert!(
+            copy.same_page(&clear),
+            "one keyboard can still type a command in a burst"
+        );
+    }
+
+    #[test]
+    fn closing_a_page_cannot_send_a_late_choice_to_the_composer() {
+        let mut app = App::new();
+        app.open_theme_picker();
+        let page = Stamp::current(&app, 0);
+        app.on_key(key(KeyCode::Esc));
+        assert!(!page.same_page(&Stamp::current(&app, 0)));
+    }
+
+    #[test]
+    fn shared_chat_commands_dispatch_just_like_the_local_palette() {
+        for cmd in alter_zero::app::COMMANDS {
+            if matches!(
+                cmd.name.as_ref(),
+                "login" | "secrets" | "mcp" | "archive" | "fork" | "resume" | "worktree" | "diff"
+            ) {
+                continue;
+            }
+            for confirm in [KeyCode::Enter, KeyCode::Tab] {
+                let mut local = App::new();
+                let mut shared = App::new();
+                for app in [&mut local, &mut shared] {
+                    app.record_user_message("example");
+                }
+                for c in format!("/{}", cmd.name).chars() {
+                    local.on_key(key(KeyCode::Char(c)));
+                }
+                let expected = local.on_key(key(confirm));
+                let actual = command(&mut shared, &cmd.name, confirm);
+                assert_eq!(actual, expected, "/{} with {confirm:?}", cmd.name);
+                assert!(shared.input.is_empty());
+                assert!(shared.command_menu.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn original_terminal_commands_are_consumed_with_an_actionable_hint() {
+        for name in [
+            "login", "secrets", "mcp", "archive", "fork", "resume", "worktree", "diff",
+        ] {
+            let mut app = App::new();
+            app.record_user_message("keep me");
+            assert_eq!(
+                command(&mut app, name, KeyCode::Tab),
+                Action::Toast(format!("Run /{name} in the original terminal"))
+            );
+            assert!(app.input.is_empty());
+            assert!(app.command_menu.is_none());
+            assert!(!app.composer_replaced());
+            assert_eq!(app.history.len(), 1);
+        }
+    }
+
+    #[test]
+    fn either_keyboard_can_navigate_a_shared_page_and_escape_closes_it() {
         let mut app = App::new();
         app.open_theme_picker();
         let theme = app.highlighted_theme();
-        conversation_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-        assert_eq!(theme, app.highlighted_theme());
+        conversation_key(&mut app, key(KeyCode::Down));
+        assert_ne!(theme, app.highlighted_theme());
+        assert_eq!(
+            conversation_key(&mut app, key(KeyCode::Esc)),
+            Action::CloseThemePicker
+        );
+        assert!(!app.composer_replaced());
+    }
+
+    #[test]
+    fn a_shared_menu_fences_a_late_enter_but_not_the_same_keyboards_move() {
+        let mut app = App::new();
+        app.open_settings();
+        let first = Stamp::current(&app, 0);
+        conversation_key(&mut app, key(KeyCode::Down));
+        let second = Stamp::current(&app, 0);
+        assert_ne!(first, second);
+        assert!(first.same_page(&second));
+        app.close_settings();
+        app.open_theme_picker();
+        assert!(!first.same_page(&Stamp::current(&app, 0)));
+        let unfiltered = Stamp::current(&app, 0);
+        conversation_key(&mut app, key(KeyCode::Char('d')));
+        assert_ne!(unfiltered, Stamp::current(&app, 0));
+    }
+
+    #[test]
+    fn a_burst_cannot_follow_a_hook_down_to_its_trust_action() {
+        use alter_zero::app::HooksLevel;
+        let mut app = App::new();
+        app.open_hooks_menu(Default::default(), None, true);
+        app.hooks_menu.as_mut().unwrap().level = HooksLevel::Hooks {
+            event: 0,
+            matcher: None,
+            selected: 0,
+        };
+        let list = Stamp::current(&app, 0);
+        app.hooks_menu.as_mut().unwrap().level = HooksLevel::Detail {
+            event: 0,
+            matcher: None,
+            hook: 0,
+        };
+        assert!(!list.same_page(&Stamp::current(&app, 0)));
+    }
+
+    #[test]
+    fn a_provider_refresh_cannot_redirect_a_selection_at_the_same_index() {
+        let mut app = App::new();
+        app.open_model_picker("");
+        let set = |app: &mut App, provider: &str| {
+            app.set_models(vec![alter_zero::llm::ModelEntry {
+                provider: provider.into(),
+                id: "example".into(),
+                display_name: "Example".into(),
+                reasoning: None,
+                vision: None,
+                context: None,
+                service_tiers: vec![],
+            }]);
+        };
+        set(&mut app, "first");
+        let before = Stamp::current(&app, 0);
+        set(&mut app, "second");
+        assert_ne!(before, Stamp::current(&app, 0));
+    }
+
+    #[test]
+    fn a_permission_over_a_private_form_still_protects_the_paste_destination() {
+        use alter_zero::permission::{PermissionKind, PermissionRequest};
+        let mut app = App::new();
+        app.open_secrets_page();
+        app.open_permission(PermissionRequest {
+            id: "gate".into(),
+            kind: PermissionKind::Write,
+            target: "example".into(),
+            body: String::new(),
+            detail: None,
+            agent: None,
+            agent_id: None,
+            check_failure: None,
+        });
+        assert!(original_terminal_page(&app));
+        conversation_key(&mut app, key(KeyCode::Tab));
+        assert!(app.permission().unwrap().amend);
+        assert!(original_terminal_page(&app));
+    }
+
+    #[test]
+    fn shared_keys_never_reach_a_host_setup_page() {
+        let mut app = App::new();
+        app.open_secrets_page();
+        conversation_key(&mut app, key(KeyCode::Char('a')));
+        assert!(app.secrets_page.as_ref().unwrap().form.is_none());
+        app.close_secrets_page();
+        app.open_archive_confirm();
+        let selected = app.archive_confirm.as_ref().unwrap().selected;
+        conversation_key(&mut app, key(KeyCode::Down));
+        assert_eq!(selected, app.archive_confirm.as_ref().unwrap().selected);
     }
 }

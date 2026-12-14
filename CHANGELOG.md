@@ -24,8 +24,10 @@ release heading when a version is cut.
 - **Join a running chat from another terminal.** On Linux and macOS, press
   **Enter** on a **Live chat** in `/agents`. Terminals under the same account
   share the ordinary composer, **including unsent drafts and answers**.
-  Either can steer a turn or approve a tool. Only the original runs the agent
-  and saves the chat. **Esc** interrupts, **Ctrl+T** cycles thinking and
+  Either can steer a turn, approve a tool or use slash commands and menus
+  like `/model` and `/settings`. **`/clear`** starts a fresh conversation
+  for everyone without disconnecting the other terminals. Only the original
+  runs the agent and saves the chat. **Esc** interrupts, **Ctrl+T** cycles thinking and
   **Ctrl+O** opens the transcript just in this terminal. Return to your list
   with **←** on an empty composer or `/agents`. If the original exits, you're
   back at the list too. Older versions that can't be joined still let you

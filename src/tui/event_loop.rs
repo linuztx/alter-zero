@@ -141,6 +141,7 @@ async fn drive<'t>(
     }
     let mut cursor = 0;
     loop {
+        let theme = session.app.theme();
         let (events, draw, sources) = session.sources();
         tokio::select! {
             biased;
@@ -174,9 +175,23 @@ async fn drive<'t>(
             (owner, wake) = next_chat(sources, peers, &mut cursor) => {
                 if let Some(index) = owner {
                     let chat = &mut peers[index];
+                    let epoch = chat.app.history_epoch();
                     chat.on_wake(wake)?;
                     chat.after_iteration();
-                    session.show_peer(chat);
+                    if epoch != chat.app.history_epoch() {
+                        // A joined keyboard cleared a parked chat. Its
+                        // previous ID now belongs to a saved file, not a
+                        // second resident session. Rebuild only on reset.
+                        session.app.clear_live_chats();
+                        for peer in peers.iter() {
+                            session.show_peer(peer);
+                        }
+                    } else {
+                        session.show_peer(chat);
+                    }
+                    if theme != ui::active_theme() {
+                        session.sync_chat_themes(peers)?;
+                    }
                     continue;
                 }
                 if session.on_wake(wake)? == Flow::Quit {
@@ -185,6 +200,9 @@ async fn drive<'t>(
             }
         }
         session.after_iteration();
+        if theme != session.app.theme() {
+            session.sync_chat_themes(peers)?;
+        }
         if let Some(target) = session.switch_chat.take() {
             session.focus_chat(target, peers, prompt)?;
         }

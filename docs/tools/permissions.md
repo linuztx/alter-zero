@@ -317,7 +317,8 @@ Plus, on the hint row:
 - **Esc** — cancel: reject *and* interrupt the turn (the ordinary Esc-interrupt
   path, `docs/input/interrupt.md`).
 - **Tab** — amend: the option list is replaced by the composer, so you can type
-  what the model should do instead. Enter rejects **with that feedback**
+  or paste what the model should do instead. A paste here is literal feedback,
+  not a slash command; the option list ignores pastes. Enter rejects **with that feedback**
   attached to the tool result *and* recorded on the cell; Esc goes back to the
   options. See [What the amend feedback is worth](#what-the-amend-feedback-is-worth).
 - **ctrl+e** (`bash` only) — explain: reject with an instruction to explain what

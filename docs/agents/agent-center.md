@@ -135,12 +135,36 @@ with Esc, or answer a prompt from either terminal without a handoff.
   must never answer an unseen approval. Do not dispatch keys to the host's
   command center or quit the host on behalf of a joining terminal. A keyboard
   queues bursts behind one unacknowledged batch. Only a change of highlight
-  caused by that batch can retarget a queued Enter. Changing turn, request,
-  question tab or input field clears the burst, as does a rejected key.
-  Login, setup, raw context, rewinds and replacing the writer's session are
-  not remote chat actions.
+  caused by that batch can retarget a queued Enter. Changing turn, history,
+  request, question tab, input field or menu page clears the burst, as does
+  a rejected key. Echo the command name and compact page and choice signatures,
+  not the full query. Include the highlighted provider/model identity: a
+  refresh can change the choice without changing the row number. Only a
+  frame painted at the current size can release queued input. Leaving Ctrl+O
+  ends the burst on both sides, so `q` then Enter cannot confirm a hidden
+  command or approval.
+- **Commands.** Use the normal palette and inline pages, including their
+  Enter, Tab, search, paste and Esc handling. A keyboard can open `/model`,
+  `/settings`, `/context` or `/theme` and another can finish the choice.
+  Keep credentials (`/login`, `/secrets`, `/mcp`), session or checkout
+  changes (`/resume`, `/fork`, `/archive`, `/worktree`) and the full-screen
+  `/diff` on the original terminal. Consume the command and say where to run
+  it instead of silently ignoring the key. Never send input into a private
+  form, expose raw context, rewind or quit the writer from another terminal.
+  When a settings change opens a private hook or server review, show the
+  other screens where to finish it, not the settings picker behind it.
+- **`/clear` resets the conversation, not the keyboards.** Run the writer's
+  normal cancellation, hooks, recorder reset and scrollback purge once.
+  Unlink the old offer before releasing the lock and drop its status
+  subscriptions, but keep established screens connected across the blank
+  slate. Only advertise the new file after the writer actually locks it. A
+  pending handshake for the old file must not join the new conversation.
+  Reject keys and rewind selections for the pre-clear history, even on an
+  idle clear. Defer a hidden writer's inline rebuild until its local overlay
+  closes. Replace a parked chat's row, not its place in the list. Refresh
+  the saved inventory and status subscriptions on return from a visit.
 - **Discovery.** `src/tui/attachment/socket.rs` names the socket
-  `/tmp/alter-zero-mirror-<uid>/v2-<digest>.sock`, using the first 32 hex
+  `/tmp/alter-zero-mirror-<uid>/v3-<digest>.sock`, using the first 32 hex
   digits of SHA-256 over the canonical rollout path bytes. A rewrite may
   replace the file's inode. Open the private directory without following a
   symlink, check owner and mode (0700), require an owned socket and check
@@ -181,6 +205,9 @@ transcript, a multipart bracketed paste and one recording. `198-attachhandoff` e
 a parked host, a multipart question, abrupt disconnect and host exit.
 `199-attachstream` checks a parked command clock, a Markdown reply visible
 before its first save and interrupts of both turns on the original writer.
+`200-attachcommands` checks shared menus, pastes and the original-terminal
+hint, then clears from both sides, during a reply under Ctrl+O and while
+parked. The new chat stays writable and discoverable; the old one stays saved.
 
 ## Following a chat open in another terminal (fallback)
 

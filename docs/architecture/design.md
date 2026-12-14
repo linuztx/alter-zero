@@ -942,9 +942,14 @@ an installer.
   place. The writer keeps the one `Session`, checkout, model, queue, gates,
   lock and recording, even when another chat has focus there. Both keyboards
   edit the same composer, **including unsent drafts and answers**. Either
-  can submit, steer, approve, interrupt a turn with Esc or cycle thinking
-  with Ctrl+T. Each terminal owns its size, Ctrl+O transcript scroll and
-  command center. ← on an empty composer or `/agents` returns to the local
+  can submit, steer, approve, interrupt a turn with Esc, cycle thinking
+  with Ctrl+T or run chat commands through the same palette and inline
+  pages. `/clear` starts a fresh recording without dropping the connected
+  keyboards. Credential forms, switching sessions or checkouts and `/diff`
+  stay on the original terminal. Recheck for a running turn when confirming
+  `/resume`: a shared keyboard can start one with the picker already open.
+  Each terminal owns its size, Ctrl+O transcript scroll and command center.
+  ← on an empty composer or `/agents` returns to the local
   selection, search, grouping and filter. In a draft ← moves the cursor.
   If the writer exits or the connection drops, return to that list without
   taking over the chat or replaying keys into the conversation underneath.
@@ -1479,8 +1484,9 @@ itself and never queries the cursor.)
 A terminal joining through `/agents` reads **its own** stdin. `tui::attachment`
 delivers keys and bracketed pastes in order to the writer's event loop and
 ordinary chat handlers, not to its command center. Reject stale input across
-connections, turns and gates: an Enter already on its way must not accept
-an unseen approval. Render from the writer's `App` at the joining terminal's
+connections, history resets, turns, gates and menu choices: an Enter already
+on its way must not answer an unseen approval or confirm a different row.
+Render from the writer's `App` at the joining terminal's
 size with the usual conversation, Markdown, live region, cursor and Ctrl+O
 builders. Send styled text, not terminal escapes, raw model context, login
 fields or image data. Keep committed rows in order ahead of the live region;
@@ -1973,7 +1979,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - `/agents`: `app::tests::agent_center` covers keys, selection and action
   guards; `ui::tests::agent_center_view` covers layout. Smoke Phase 193
   covers the alternate-screen picker, 196 the saved-file fallback and
-  197–199 shared chats across terminals (`docs/agents/agent-center.md`).
+  197–200 shared chats, commands and `/clear` across terminals
+  (`docs/agents/agent-center.md`).
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;
     the lock file is hidden; a rewrite keeps the conversation held.

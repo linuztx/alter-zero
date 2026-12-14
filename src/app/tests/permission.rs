@@ -284,6 +284,22 @@ fn ctrl_e_asks_for_an_explanation_but_only_for_a_command() {
 }
 
 #[test]
+fn a_paste_belongs_to_the_permission_field_not_a_hidden_draft_or_palette() {
+    let mut app = App::new();
+    type_text(&mut app, "the draft");
+    app.open_permission(write_request("p1"));
+    app.on_paste("not an answer");
+    assert!(app.input.is_empty());
+    app.on_key(key(KeyCode::Tab));
+    app.on_paste("/clear");
+    assert!(app.command_menu.is_none());
+    assert_eq!(app.input.text(), "/clear");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Char('3')));
+    assert_eq!(app.input.text(), "the draft");
+}
+
+#[test]
 fn tab_opens_an_empty_amend_field_that_rejects_with_the_typed_feedback() {
     let mut app = App::new();
     type_text(&mut app, "the draft");

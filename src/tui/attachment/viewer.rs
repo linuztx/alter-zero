@@ -79,6 +79,7 @@ pub(super) struct Viewer {
     job: Job,
     input: mpsc::Sender<Input>,
     size: Size,
+    resizing: bool,
     keyboard: Keyboard,
     overlay: bool,
 }
@@ -101,6 +102,7 @@ impl Session<'_> {
             job,
             input,
             size,
+            resizing: false,
             keyboard: Keyboard::default(),
             overlay: true,
         });
@@ -119,6 +121,8 @@ impl Session<'_> {
             self.term.enter_overlay()?;
         }
         self.app.return_to_center();
+        self.attachments.inventory = None;
+        self.refresh_center_inventory();
         self.frame.schedule_input_frame();
         Ok(())
     }
@@ -152,8 +156,8 @@ impl Session<'_> {
             self.frame.schedule_frame();
             return Ok(());
         };
-        viewer.keyboard.acknowledge(stamp, receipt, accepted);
-        viewer.keyboard.flush(&viewer.input);
+        // An obsolete frame cannot authorize input. The next frame at our
+        // size carries the cumulative receipt, even if there are no keys.
         if paint.size != viewer.size {
             return Ok(());
         }
@@ -166,6 +170,9 @@ impl Session<'_> {
             if paint.transcript {
                 self.term.enter_overlay()?;
             } else {
+                // q followed by Enter must not act on a menu or prompt
+                // that wasn't visible when the user typed it.
+                viewer.keyboard.pending.clear();
                 self.term.exit_overlay()?;
                 // The source's old inline contents are no longer on the
                 // primary screen. Rebuild them when it regains focus.
@@ -186,7 +193,11 @@ impl Session<'_> {
             let rows = paint.rows.into_iter().map(|row| row.line()).collect();
             self.term
                 .draw_shared(paint.reset, rows, region, paint.cursor, paint.modal)
-        }
+        }?;
+        viewer.resizing = false;
+        viewer.keyboard.acknowledge(stamp, receipt, accepted);
+        viewer.keyboard.flush(&viewer.input);
+        Ok(())
     }
 
     pub(in crate::tui) fn attachment_input(&mut self, event: &Event) -> io::Result<bool> {
@@ -201,6 +212,7 @@ impl Session<'_> {
                         self.leave_viewer()?;
                     } else {
                         viewer.size = size;
+                        viewer.resizing = true;
                     }
                 }
                 return Ok(false);
@@ -227,7 +239,9 @@ impl Session<'_> {
                 return Ok(true);
             }
             viewer.keyboard.pending.push_back(press);
-            viewer.keyboard.flush(&viewer.input);
+            if !viewer.resizing {
+                viewer.keyboard.flush(&viewer.input);
+            }
         }
         Ok(true)
     }
@@ -249,13 +263,12 @@ mod tests {
 
     fn permission(row: usize) -> Stamp {
         Stamp {
-            turn: 1,
-            agent: None,
             gate: Some(Gate::Permission {
                 id: "gate".into(),
                 row,
                 amend: false,
             }),
+            ..Stamp::current(&alter_zero::app::App::new(), 1)
         }
     }
 

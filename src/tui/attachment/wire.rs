@@ -18,7 +18,7 @@ use super::super::resume::SessionRead;
 use super::{Input, Size, Snapshot, Update, socket};
 
 pub(super) type Sender = mpsc::UnboundedSender<SessionRead>;
-const VERSION: u8 = 2;
+pub(super) const VERSION: u8 = 3;
 const HELLO: usize = 4096;
 const INPUT: usize = 128 * 1024;
 const OUTPUT: usize = 512 * 1024;
@@ -39,7 +39,7 @@ struct Hello {
 }
 
 pub(super) enum Change {
-    Join(Option<Size>, mpsc::Sender<Update>),
+    Join(String, Option<Size>, mpsc::Sender<Update>),
     Leave,
     Input(Input),
 }
@@ -88,41 +88,88 @@ impl Drop for Job {
     }
 }
 
-/// Only called on adoption of an already locked rollout. A failed bind is
-/// non-fatal: the independent file follower still works.
-pub(super) fn serve(path: &Path, id: &str, tx: Sender) -> Job {
-    let listener = socket::listen(path);
-    let id = id.to_owned();
-    Job::start(move |token| async move {
-        let Ok(listener) = listener else { return };
+/// The listener is tied to one locked file. Established connections are
+/// tied to the interactive session, which can outlive that file on /clear.
+struct Offer {
+    listener: socket::Listener,
+    id: String,
+}
+
+pub(super) struct Server {
+    // Release the name synchronously while the recorder still owns the
+    // lock. The task may be between polls when another writer resumes it.
+    binding: Option<socket::Binding>,
+    pub(super) job: Job,
+    offers: mpsc::UnboundedSender<Option<Offer>>,
+}
+
+impl Server {
+    /// Only recorder transitions enqueue here, never keys or frames.
+    pub(super) fn withdraw(&mut self) {
+        self.binding = None;
+        let _ = self.offers.send(None);
+    }
+
+    pub(super) fn advertise(&mut self, path: &Path, id: &str) {
+        if let Ok((binding, listener)) = socket::listen(path) {
+            self.binding = Some(binding);
+            let _ = self.offers.send(Some(Offer {
+                listener,
+                id: id.to_owned(),
+            }));
+        }
+    }
+}
+
+async fn accept(offer: Option<&Offer>) -> io::Result<(UnixStream, String)> {
+    let Some(offer) = offer else {
+        return std::future::pending().await;
+    };
+    Ok((offer.listener.accept().await?, offer.id.clone()))
+}
+
+pub(super) fn serve(path: &Path, id: &str, tx: Sender) -> Server {
+    let (offers, mut changes) = mpsc::unbounded_channel::<Option<Offer>>();
+    let job = Job::start(move |token| async move {
+        let mut offer: Option<Offer> = None;
         let mut clients = JoinSet::new();
         let mut serial = 0_u64;
         loop {
             tokio::select! {
+                change = changes.recv() => {
+                    let Some(next) = change else { break };
+                    offer = next;
+                }
                 _ = clients.join_next(), if !clients.is_empty() => {}
-                result = listener.accept() => {
-                    let stream = match result {
-                        Ok(stream) => stream,
+                result = accept(offer.as_ref()) => {
+                    let (stream, id) = match result {
+                        Ok(pair) => pair,
                         Err(e) if matches!(e.kind(),
                             io::ErrorKind::PermissionDenied | io::ErrorKind::ConnectionAborted
                         ) => continue,
-                        Err(_) => break,
+                        Err(_) => {
+                            offer = None;
+                            continue;
+                        }
                     };
                     if clients.len() >= CONNECTIONS {
                         continue;
                     }
                     serial = serial.wrapping_add(1);
                     clients.spawn(host_client(
-                        stream, id.clone(), token.clone(), serial, tx.clone(),
+                        stream, id, token.clone(), serial, tx.clone(),
                     ));
                 }
             }
         }
-        // A failed listener mustn't abort a connected client behind the
-        // host's back. Existing connections still deliver their Leave.
-        drop(listener);
-        while clients.join_next().await.is_some() {}
-    })
+    });
+    let mut server = Server {
+        binding: None,
+        job,
+        offers,
+    };
+    server.advertise(path, id);
+    server
 }
 
 async fn host_client(
@@ -139,7 +186,7 @@ async fn host_client(
     timeout(DEADLINE, socket::write(&mut stream, &hello, HELLO)).await??;
     let (output, mut frames) = mpsc::channel(1);
     let event = |change| Event::Host(token.clone(), serial, change);
-    deliver(&tx, event(Change::Join(hello.size, output))).await?;
+    deliver(&tx, event(Change::Join(hello.id, hello.size, output))).await?;
     let (mut rx, mut sink) = stream.split();
     // Never cancel a partial read to write a frame or vice versa. Only
     // cancel on disconnect, when the entire byte stream is discarded.
@@ -255,6 +302,49 @@ mod tests {
     use alter_zero::secrets::SecretRegistry;
 
     #[tokio::test]
+    async fn a_clear_releases_the_old_name_immediately_without_dropping_open_screens() {
+        let old = tempfile::NamedTempFile::new().unwrap();
+        let new = tempfile::NamedTempFile::new().unwrap();
+        let (tx, mut inbox) = mpsc::unbounded_channel();
+        let mut host = serve(old.path(), "old", tx);
+        let size = Size {
+            width: 80,
+            height: 24,
+        };
+        let mut viewer = join(old.path(), "old".into(), Some(size)).await.unwrap();
+        let Some(SessionRead::Attachment(first)) = inbox.recv().await else {
+            panic!("no first screen")
+        };
+        let Event::Host(_, first_id, Change::Join(rollout, _, _output)) = first.take() else {
+            panic!("not a join")
+        };
+        assert_eq!(rollout, "old");
+        host.withdraw();
+        assert!(!socket::offered(old.path()));
+        let _resumed = socket::listen(old.path()).expect("another writer may resume the old chat");
+        host.advertise(new.path(), "new");
+        let _second = join(new.path(), "new".into(), Some(size)).await.unwrap();
+        let Some(SessionRead::Attachment(second)) = inbox.recv().await else {
+            panic!("no second screen")
+        };
+        let Event::Host(_, second_id, Change::Join(rollout, _, _other_output)) = second.take()
+        else {
+            panic!("not a second join")
+        };
+        assert_eq!(rollout, "new");
+        assert_ne!(first_id, second_id);
+        socket::write(&mut viewer, &Input::Resize(size), INPUT)
+            .await
+            .unwrap();
+        let Some(SessionRead::Attachment(input)) = inbox.recv().await else {
+            panic!("lost the first screen")
+        };
+        assert!(
+            matches!(input.take(), Event::Host(_, id, Change::Input(Input::Resize(_))) if id == first_id)
+        );
+    }
+
+    #[tokio::test]
     async fn a_long_scrollback_joins_without_losing_history_or_falling_back() {
         let rollout = tempfile::NamedTempFile::new().unwrap();
         let (tx, mut inbox) = mpsc::unbounded_channel();
@@ -283,7 +373,7 @@ mod tests {
         let Some(SessionRead::Attachment(join)) = inbox.recv().await else {
             panic!("no join")
         };
-        let Event::Host(_, _, Change::Join(_, output)) = join.take() else {
+        let Event::Host(_, _, Change::Join(_, _, output)) = join.take() else {
             panic!("not a live connection")
         };
         output.send(update).await.unwrap();

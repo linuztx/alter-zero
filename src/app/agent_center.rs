@@ -584,14 +584,14 @@ impl App {
         let title = other.thread_title();
         if let Some(chat) = self.live_chats.iter_mut().find(|chat| chat.row.id == id) {
             chat.busy = busy;
-            // A new file can materialize after the first projection, even
-            // when the status and title have not changed.
+            // A parked /clear first publishes a blank chat. Read its
+            // initial prompt once, when the recording materializes.
             if let Some(path) = path
                 && chat.row.path != path
             {
                 chat.row.path = path.to_path_buf();
-            }
-            if chat.status == status && chat.row.title.as_deref() == title {
+                chat.row.preview = other.center_prompt().unwrap_or(id).to_owned();
+            } else if chat.status == status && chat.row.title.as_deref() == title {
                 return false;
             }
             chat.status = status;
@@ -670,6 +670,9 @@ impl App {
     pub fn set_center_sessions(&mut self, mut sessions: Vec<SessionSummary>) {
         self.omit_live_chats(&mut sessions);
         if let Some(mut center) = self.agent_center.take() {
+            // A refresh replaces the status subscriptions too. A writer
+            // that exited during a visit may never send another report.
+            center.external.clear();
             center.sessions = Some(sessions);
             if center.selected.is_none() {
                 center.reset_selection(self);

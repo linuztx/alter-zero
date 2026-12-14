@@ -363,7 +363,13 @@ it.
   only hint is `esc cancel`.
 - **A live chat opens in place, not in a pager.** Draw the writer's ordinary
   conversation, Markdown stream, strip, composer, cursor and modals at this
-  terminal's size. All keyboards share the draft and unfinished answers.
+  terminal's size. All keyboards share the draft, unfinished answers, slash
+  palette and inline menus, including their search, highlight and usual
+  keys. `/clear` clears every transcript but leaves the keyboards connected.
+  For an original-terminal-only command, consume the token and toast
+  `Run /{name} in the original terminal` instead of opening a second page.
+  While a private configuration review covers `/settings`, show joined
+  terminals `Finish the review in the original terminal` in the toast row.
   Keep the usual hints: Esc interrupts a turn, Ctrl+T cycles thinking.
   Ctrl+O opens and scrolls the transcript here alone. Plain ← on an empty
   composer or `/agents` returns to this terminal's selection, search, filter

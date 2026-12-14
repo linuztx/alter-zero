@@ -540,6 +540,24 @@ fn other_chat(app: &mut App, other: &App) {
 }
 
 #[test]
+fn a_parked_blank_chat_takes_its_first_prompt_when_the_new_file_appears() {
+    let mut peer = App::new();
+    let mut app = App::new();
+    open(&mut app);
+    assert!(app.sync_live_chat(&peer, "fresh", None));
+    assert!(!app.sync_live_chat(&peer, "fresh", None));
+    peer.record_user_message("after the reset");
+    let path = std::path::Path::new("new.jsonl");
+    assert!(app.sync_live_chat(&peer, "fresh", Some(path)));
+    assert!(!app.sync_live_chat(&peer, "fresh", Some(path)));
+    type_chars(&mut app, "/after the reset");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SwitchChat(ChatTarget::Live("fresh".into()))
+    );
+}
+
+#[test]
 fn a_busy_chat_owns_one_live_row_and_protects_the_checkout_until_it_finishes() {
     let mut other = App::new();
     other.record_user_message("watch weather");
@@ -704,6 +722,25 @@ fn a_reachable_writer_counts_as_live_without_becoming_a_local_peer() {
         [1, 0, 0, 1, 0]
     );
     app.set_external_status(&path, ChatStatus::Inactive);
+    assert_eq!(
+        app.agent_center.as_ref().unwrap().tasks(&app).counts,
+        [1, 0, 0, 0, 1]
+    );
+}
+
+#[test]
+fn returning_to_a_fresh_inventory_drops_reports_from_the_old_subscriptions() {
+    let mut app = App::new();
+    open(&mut app);
+    saved(&mut app);
+    type_chars(&mut app, "/links");
+    let path = PathBuf::from("two");
+    app.set_external_status(&path, ChatStatus::Ready);
+    app.on_key(key(KeyCode::Enter));
+    app.follow_center_chat();
+    app.return_to_center();
+    saved(&mut app);
+    assert_eq!(app.center_session().unwrap().path, path);
     assert_eq!(
         app.agent_center.as_ref().unwrap().tasks(&app).counts,
         [1, 0, 0, 0, 1]

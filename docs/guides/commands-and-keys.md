@@ -259,6 +259,16 @@ unsent drafts, questions and approvals. Use **Enter** to send or steer,
 **Tab** to queue a follow-up and **Esc** to interrupt a turn. **Ctrl+T**
 cycles thinking. **Ctrl+O** opens the transcript just in this terminal.
 
+Use `/` as usual. Either keyboard can open and use `/model`, `/settings`,
+`/theme` or `/context`. **`/clear` starts a fresh conversation for everyone**
+without disconnecting anyone. The previous chat stays saved.
+
+Run `/login`, `/secrets`, `/mcp`, `/worktree`, `/diff`, `/resume`, `/fork`
+and `/archive` in the original terminal. A joined terminal tells you where
+to run them. If turning on Hooks or MCP in `/settings` opens a review,
+finish it in the original terminal. `/quit` in a joined terminal leaves
+the chat, not the writer.
+
 **←** on an empty composer or `/agents` returns to your own selection,
 search, grouping and filter. In a draft, **←** moves the cursor. If the
 original chat closes or the connection drops, you return to the list.
