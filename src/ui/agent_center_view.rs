@@ -3,6 +3,7 @@
 //! shortcuts, and (when too narrow for a second column) compact details.
 
 use super::agent::agent_counters_clause;
+use super::footer::workspace_chain;
 use super::header::page_title_line;
 use super::menu::centered_window_rows;
 use super::model_view::model_placeholder_row;
@@ -12,7 +13,7 @@ use super::transcript::rule_with_label;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, spans_cols};
 use super::*;
 use crate::app::agent_center::{
-    AgentCenter, FILTERS, Filter, SHORTCUTS, Source, Task, Tasks, preview,
+    AgentCenter, FILTERS, Filter, SHORTCUTS, Source, Task, TaskStatus, Tasks, preview,
 };
 use crate::session::relative_age;
 use ratatui::style::Stylize;
@@ -85,12 +86,30 @@ fn name(app: &App, task: &Task<'_>) -> String {
     }
 }
 
-fn status(task: &Task<'_>) -> &'static str {
-    match task.source {
-        Source::Agent(a) if a.status.is_final() && task.status != Filter::Working => {
-            a.status.label()
-        }
-        _ => label(task.status),
+/// The list and details use the same words. A stopped agent keeps its
+/// specific label and a quiet ring, not a success or failure signal.
+fn status(task: &Task<'_>) -> (&'static str, &'static str, Color) {
+    match task.status {
+        TaskStatus::NeedsInput => (CENTER_NEEDS_INPUT, CENTER_ACTIVE_MARK, status_retry_color()),
+        TaskStatus::Error => (CENTER_ERROR, CENTER_ERROR_MARK, error_color()),
+        TaskStatus::Working => (
+            label(Filter::Working),
+            CENTER_ACTIVE_MARK,
+            menu_selected_color(),
+        ),
+        TaskStatus::Ready => match task.source {
+            Source::Agent(a) => (
+                a.status.label(),
+                CENTER_IDLE_MARK,
+                if a.status.ok() {
+                    tool_ok_color()
+                } else {
+                    menu_dim_color()
+                },
+            ),
+            _ => (label(Filter::Ready), CENTER_IDLE_MARK, tool_ok_color()),
+        },
+        TaskStatus::Inactive => (label(Filter::Inactive), CENTER_IDLE_MARK, menu_dim_color()),
     }
 }
 
@@ -104,7 +123,15 @@ fn columns(app: &App, task: Option<&Task<'_>>, selected: bool, width: u16) -> Li
     } else {
         " ".repeat(cols(RESUME_MARKER))
     };
-    let width = usize::from(width).saturating_sub(cols(RESUME_INDENT) * 2 + cols(&marker));
+    let (status, mark) = match task {
+        Some(task) => {
+            let (text, symbol, color) = status(task);
+            (text, Span::styled(symbol, Style::new().fg(color).bold()))
+        }
+        None => ("Status", Span::raw(" ".repeat(cols(CENTER_ACTIVE_MARK)))),
+    };
+    let width =
+        usize::from(width).saturating_sub(cols(RESUME_INDENT) * 2 + cols(&marker) + mark.width());
     let show_status = width >= CENTER_MIN_TASK + CENTER_STATUS_WIDTH;
     let show_age = width >= CENTER_MIN_TASK + CENTER_STATUS_WIDTH + RESUME_AGE_WIDTH;
     let task_width = width
@@ -121,21 +148,16 @@ fn columns(app: &App, task: Option<&Task<'_>>, selected: bool, width: u16) -> Li
     let mut spans = vec![
         Span::raw(RESUME_INDENT),
         Span::styled(marker, accent),
+        mark,
         Span::styled(
             padded(ellipsize(&title, task_width.saturating_sub(1)), task_width),
             title_style,
         ),
     ];
     if show_status {
-        let status = task.map_or("Status", status);
-        let ink = if task.is_some_and(|t| t.status == Filter::NeedsYou) {
-            accent
-        } else {
-            dim
-        };
         spans.push(Span::styled(
             padded(status.into(), CENTER_STATUS_WIDTH),
-            ink,
+            dim,
         ));
     }
     if show_age {
@@ -185,7 +207,7 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
             s.preview.as_str(),
         ),
     };
-    let mut facts = format!("{}{FOOTER_SEPARATOR}{}", clean(kind), status(task));
+    let mut facts = format!("{}{FOOTER_SEPARATOR}{}", clean(kind), status(task).0);
     match task.source {
         Source::Main => {
             if let Some(s) = &app.session {
@@ -212,15 +234,20 @@ fn details(app: &App, task: &Task<'_>, width: u16, compact: bool) -> Vec<Line<'s
         ));
     }
     lines.push(model_placeholder_row(&facts, menu_dim_color(), width));
-    let mut dir = display_cwd(Path::new(task.directory), app.path_display().home());
-    if let Some(branch) = branch {
-        dir.push_str(&format!(" {RESUME_BRANCH_GLYPH}{branch}"));
-    }
-    lines.push(model_placeholder_row(
+    let dir = display_cwd(Path::new(task.directory), app.path_display().home());
+    let branch = branch.map(clean);
+    lines.push(Line::from(workspace_chain(
         &clean(&dir),
-        footer_cwd_color(),
-        width,
-    ));
+        branch.as_deref(),
+        usize::from(width).saturating_sub(cols(RESUME_INDENT)),
+        |path, room| {
+            vec![
+                Span::raw(RESUME_INDENT),
+                Span::styled(ellipsize_start(path, room), dim),
+            ]
+        },
+        model_id_color(),
+    )));
     if compact {
         return lines;
     }
@@ -411,7 +438,7 @@ pub fn render_agent_center(area: Rect, buf: &mut Buffer, app: &App) -> usize {
     let available = usize::from(body_height).saturating_sub(list.len());
     let group = |i: usize| {
         if center.by_status {
-            label(tasks.rows[i].status)
+            label(tasks.rows[i].status.filter())
         } else {
             tasks.rows[i].directory
         }
@@ -450,7 +477,12 @@ pub fn render_agent_center(area: Rect, buf: &mut Buffer, app: &App) -> usize {
     Paragraph::new(list).render(Rect::new(area.x, body_y, list_width, body_height), buf);
     if split && let Some(task) = selected {
         let width = w - list_width;
-        let lines = details(app, task, width, false);
+        let lines = details(
+            app,
+            task,
+            width.saturating_sub(cols(CENTER_GUTTER) as u16),
+            false,
+        );
         let rows = (0..body_height)
             .map(|i| {
                 Line::from_iter(

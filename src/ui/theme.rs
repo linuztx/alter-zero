@@ -1140,6 +1140,13 @@ pub(super) const CENTER_TITLE: &str = "Agent command center";
 pub(super) const CENTER_NEW_CHAT: &str = "new chat";
 pub(super) const CENTER_LIVE_CHAT: &str = "Live chat";
 pub(super) const CENTER_OPENING: &str = "Opening chat…";
+// A fixed slot separate from the selection chevron. Only the mark wears
+// the state's colour; the status words stay legible on either background.
+pub(super) const CENTER_ACTIVE_MARK: &str = TOOL_BULLET;
+pub(super) const CENTER_IDLE_MARK: &str = "○ ";
+pub(super) const CENTER_ERROR_MARK: &str = SHELL_BULLET;
+pub(super) const CENTER_NEEDS_INPUT: &str = "Needs input";
+pub(super) const CENTER_ERROR: &str = "Error";
 pub(super) const CENTER_HELP_TITLE: &str = "Task shortcuts";
 pub(super) const CENTER_HELP_KEY_WIDTH: usize = 19;
 pub(super) const CENTER_SPLIT: u16 = 100;

@@ -1,7 +1,14 @@
 //! Agent command center — `/resume`'s alternate-screen sibling (`docs/agents/agent-center.md`).
 
 use super::*;
+use crate::app::Theme;
+use crate::permission::{PermissionKind, PermissionRequest};
 use crate::session::SessionSummary;
+use crate::stream::StreamEvent;
+use crate::ui::theme::{
+    error_color, menu_dim_color, menu_selected_color, model_id_color, resume_selected_bg,
+    status_retry_color, tool_ok_color,
+};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 fn press(app: &mut App, code: KeyCode) {
@@ -27,9 +34,14 @@ fn center() -> App {
     app
 }
 
-fn paint(app: &App, w: u16, h: u16) -> String {
+fn render(app: &App, w: u16, h: u16) -> Buffer {
     let mut buf = buffer(w, h);
     render_agent_center(buf.area, &mut buf, app);
+    buf
+}
+
+fn paint(app: &App, w: u16, h: u16) -> String {
+    let buf = render(app, w, h);
     (0..h)
         .map(|y| row(&buf, y, w))
         .collect::<Vec<_>>()
@@ -166,7 +178,7 @@ fn a_short_help_page_scrolls_without_moving_the_task_or_overprinting_the_hint() 
             .ends_with("esc back")
     );
     press(&mut app, KeyCode::Esc);
-    assert!(paint(&app, 70, 7).contains("› Main"));
+    assert!(paint(&app, 70, 7).contains("› ○ Main"));
 }
 
 #[test]
@@ -184,7 +196,7 @@ fn a_background_chat_is_live_not_archivable_or_the_current_model() {
     press(&mut app, KeyCode::End);
     let screen = paint(&app, 134, 20);
     for expected in [
-        "› Debug streams",
+        "› ● Debug streams",
         "Live chat · Working",
         "Working 2",
         "Inactive 0",
@@ -192,4 +204,97 @@ fn a_background_chat_is_live_not_archivable_or_the_current_model() {
         assert!(screen.contains(expected), "{expected}: {screen}");
     }
     assert!(!screen.contains("archive") && !screen.contains("demo-model"));
+}
+
+fn line_with(buf: &Buffer, text: &str) -> u16 {
+    (0..buf.area.height)
+        .find(|&y| row(buf, y, buf.area.width).contains(text))
+        .unwrap_or_else(|| panic!("missing {text:?} in {buf:?}"))
+}
+
+#[test]
+fn markers_keep_their_own_ink_on_selection_and_align_with_the_heading() {
+    let mut app = center();
+    let mut peer = App::new();
+    peer.record_user_message("Fix migration");
+    peer.begin_stream();
+    peer.fail_stream("could not connect");
+    app.sync_live_chat(&peer, "other", None);
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let buf = render(&app, 128, 24);
+            let heading = line_with(&buf, "Status");
+            assert!(row(&buf, heading, 128).starts_with("      Task"));
+            for (prefix, status, color) in [
+                ("  › ○ Main", "Ready", tool_ok_color()),
+                ("    ● Check the specs", "Working", menu_selected_color()),
+                ("    ! Fix migration", "Error", error_color()),
+                ("    ○ Restore sidebar", "Inactive", menu_dim_color()),
+            ] {
+                let y = line_with(&buf, prefix);
+                assert!(row(&buf, y, 76).contains(status));
+                assert_eq!(buf[(4, y)].fg, color, "{theme:?}: {prefix}");
+            }
+            assert_eq!(
+                buf[(4, line_with(&buf, "› ○ Main"))].bg,
+                resume_selected_bg()
+            );
+        });
+    }
+    press(&mut app, KeyCode::Tab);
+    let buf = render(&app, 128, 24);
+    let y = line_with(&buf, "› ! Fix migration");
+    assert_eq!(buf[(4, y)].fg, error_color());
+    line_with(&buf, "Live chat · Error");
+    assert!(paint(&app, 24, 1).contains("› ! Fix migration"));
+}
+
+#[test]
+fn a_prompt_and_an_error_share_a_filter_not_a_mark_or_a_label() {
+    let mut app = center();
+    app.apply_agent_event("a1", &StreamEvent::Error("stopped responding".into()));
+    app.open_permission(PermissionRequest {
+        id: "prompt".into(),
+        kind: PermissionKind::Write,
+        target: "project".into(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    });
+    press(&mut app, KeyCode::Tab);
+    let buf = render(&app, 80, 16);
+    line_with(&buf, "Needs you 2");
+    for (prefix, status, color) in [
+        ("› ● Main", "Needs input", status_retry_color()),
+        ("! Check the specs", "Error", error_color()),
+    ] {
+        let y = line_with(&buf, prefix);
+        assert!(row(&buf, y, 80).contains(status));
+        assert_eq!(buf[(4, y)].fg, color);
+    }
+    line_with(&buf, "Main · Needs input · demo-model");
+    assert!(app.permission().is_some());
+}
+
+#[test]
+fn compact_and_split_details_use_neutral_ink_and_keep_the_branch_beside_a_long_path() {
+    let mut app = center();
+    app.set_center_sessions(vec![SessionSummary {
+        path: "old".into(),
+        cwd: "/a/very/long/directory/whose/start/can/go/important".into(),
+        branch: Some("fix/sidebar".into()),
+        preview: "Bring it back".into(),
+        ..Default::default()
+    }]);
+    press(&mut app, KeyCode::End);
+    for width in [48, 100, 200] {
+        let buf = render(&app, width, 20);
+        let y = line_with(&buf, "important ⎇ fix/sidebar");
+        let x = (0..width).find(|&x| buf[(x, y)].symbol() == "⎇").unwrap();
+        assert_eq!(buf[(x - 2, y)].fg, menu_dim_color());
+        assert_eq!(buf[(x, y)].fg, menu_dim_color());
+        assert_eq!(buf[(x + 2, y)].fg, model_id_color());
+    }
 }

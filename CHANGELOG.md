@@ -17,9 +17,10 @@ release heading when a version is cut.
 - **Agent command center.** Press **←** on an empty composer or run `/agents`
   to switch chats without stopping work. Even mid-turn, **Enter** opens a
   saved chat and **n** in the list starts a fresh one. Press **Tab** for
-  **Needs you** to find pending approvals, questions and failed agents across
-  chats. All chats share the current checkout; switching here never restores
-  files.
+  **Needs you** to find **● Needs input** and **! Error** across chats.
+  Status marks stay beside each task on narrow screens, and the details
+  show the path and branch in neutral colours. All chats share the current
+  checkout; switching here never restores files.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

@@ -11,7 +11,7 @@ smoke_begin
 
 S195="${S}_chatgates"
 G195_QUESTION='Do you want to create hello.py?'
-G195_NEEDS='sh \.\./gate +Needs you'
+G195_NEEDS='● sh \.\./gate +Needs input'
 
 # Neither the barrier nor its release lives in the checkout. Release the
 # waiter on early exit too, including when SMOKE_KEEP keeps the fixture.
@@ -45,17 +45,17 @@ wait_for 5 "$S195" -F 'Working 1' || fail "the shell's center did not open"
 keys "$S195" n
 wait_for 5 "$S195" -E "$FOOTER_RE" || fail "n did not open a fresh composer"
 keys "$S195" Left
-working="$(wait_pane 5 "$S195" -E 'sh \.\./gate +Working')" || fail "the parked shell is not Working"
+working="$(wait_pane 5 "$S195" -E '● sh \.\./gate +Working')" || fail "the parked shell is not Working"
 dump "new chat's center before release" "$working"
-expect_has "$working" -E '› Main +Ready' "the new chat is not the ready Main"
+expect_has "$working" -E '› ○ Main +Ready' "the new chat is not the ready Main"
 
 # No keystroke or refocus to drive the hidden queue or refresh its row.
 rm "$SMOKE_HOME/hold"
-needs="$(wait_pane 15 "$S195" -E "$G195_NEEDS")" || fail "the parked chat never changed from Working to Needs you"
+needs="$(wait_pane 15 "$S195" -E "$G195_NEEDS")" || fail "the parked chat never changed from Working to Needs input"
 dump "the queued write asks out of focus" "$needs"
 expect_has "$needs" -F 'Needs you 1' "the pending approval was not counted"
 expect_has "$needs" -F 'Working 0' "Working took precedence over an approval"
-expect_has "$needs" -E '› Main +Ready' "the parked approval stole the selection"
+expect_has "$needs" -E '› ○ Main +Ready' "the parked approval stole the selection"
 expect_lacks "$needs" -F "$G195_QUESTION" "the prompt displaced the foreground center"
 expect_file_has "$maple" -F '"text":"maple table"' "the first queued turn never dispatched"
 expect_file_has "$maple" -F "$SETTLED_REPLY" "the table did not finish while parked"
@@ -69,8 +69,17 @@ submit "$S195" '!echo cobalt'
 other="$(wait_pane 5 "$S195" -F '⎿  cobalt')" || fail "the foreground command could not run past the parked approval"
 dump "the foreground chat can still work" "$other"
 expect_lacks "$other" -E 'maple|hello\.py|gate released' "the parked conversation leaked into the foreground"
+# A failed command and a pending request share the attention filter, not
+# their marks. Both statuses must survive the selection moving between them.
+submit "$S195" '!exit 3'
+wait_for 5 "$S195" -F 'exit status: 3' || fail "the command did not fail"
 keys "$S195" Left
 wait_for 5 "$S195" -E "$G195_NEEDS" || fail "foreground input answered the parked approval"
+keys "$S195" Tab
+attention="$(wait_pane 5 "$S195" -E '› ! Main · echo cobalt +Error')" || fail "the failed chat is not marked as an error"
+dump "an error and a request both need attention" "$attention"
+expect_has "$attention" -F 'Needs you 2' "the failed chat and pending approval should both need attention"
+expect_has "$attention" -E "$G195_NEEDS" "the pending request lost its mark"
 keys "$S195" Down Enter
 prompt="$(wait_pane 5 "$S195" -S -80 -- -F "$G195_QUESTION")" || fail "switching back did not show the pending approval"
 dump "↓ Enter — the original write still waiting" "$prompt"

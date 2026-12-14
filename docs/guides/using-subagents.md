@@ -66,14 +66,20 @@ pending prompt.
 
 Busy chats keep running. Each **Live chat** row summarizes one other chat
 and its subagents. You can return to that chat with **Enter** or **→**, but
-can't archive it from the list. Press **Tab** to filter:
+can't archive it from the list. The **›** points to your selection. The
+mark beside each title stays visible even when the status column won't fit.
 
-- **Needs you**: unanswered questions, pending approvals or failed agents.
-  These take priority over **Working**.
-- **Working**: starting or running.
-- **Ready**: idle or finished. A chat that finishes while you're away stays
-  here until you visit it.
-- **Inactive**: saved chats across directories that aren't live here.
+| Mark | Status | What it means |
+| --- | --- | --- |
+| **●** amber | **Needs input** | Open the chat to answer a question or review an approval |
+| **!** red | **Error** | A reply, shell command or subagent failed |
+| **●** accent | **Working** | Starting or running |
+| **○** green | **Ready** or **Done** | The chat is available or the subagent finished |
+| **○** dim | **Inactive** or **Interrupted** | A saved chat that isn't live here, or a stopped subagent |
+
+Press **Tab** for **Needs you** to see requests and errors together. If a
+chat has both, the request takes priority. Stopped subagents are under
+**Ready**, not **Needs you**. Colours follow your theme.
 
 [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
 through `/agents` never restores files. All chats share the current checkout.

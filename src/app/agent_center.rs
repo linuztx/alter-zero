@@ -25,6 +25,41 @@ pub(crate) const FILTERS: [Filter; 5] = [
     Filter::Inactive,
 ];
 
+/// The two reasons a row needs attention share a filter, not a marker.
+/// Keep the distinction in a peer projection so changing between them
+/// wakes an open center even when its counts do not change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TaskStatus {
+    NeedsInput,
+    Error,
+    Working,
+    Ready,
+    Inactive,
+}
+
+impl TaskStatus {
+    fn live(needs_input: bool, failed: bool, busy: bool) -> Self {
+        if needs_input {
+            Self::NeedsInput
+        } else if failed {
+            Self::Error
+        } else if busy {
+            Self::Working
+        } else {
+            Self::Ready
+        }
+    }
+
+    pub fn filter(self) -> Filter {
+        match self {
+            Self::NeedsInput | Self::Error => Filter::NeedsYou,
+            Self::Working => Filter::Working,
+            Self::Ready => Filter::Ready,
+            Self::Inactive => Filter::Inactive,
+        }
+    }
+}
+
 /// The help window scrolls over these bindings, not the task list.
 pub(crate) const SHORTCUTS: &[(&str, &str)] = &[
     ("↑↓ / k j", "Move between tasks"),
@@ -65,7 +100,7 @@ enum Target {
 #[derive(Debug)]
 pub(super) struct LiveChat {
     row: SessionSummary,
-    status: Filter,
+    status: TaskStatus,
     busy: bool,
 }
 
@@ -96,7 +131,7 @@ pub(crate) enum Source<'a> {
 
 pub(crate) struct Task<'a> {
     pub source: Source<'a>,
-    pub status: Filter,
+    pub status: TaskStatus,
     pub directory: &'a str,
 }
 
@@ -179,7 +214,7 @@ impl AgentCenter {
         });
         let saved = self.sessions.iter().flatten().map(|s| Task {
             source: Source::Saved(s),
-            status: Filter::Inactive,
+            status: TaskStatus::Inactive,
             directory: &s.cwd,
         });
         let mut counts = [0; FILTERS.len()];
@@ -189,14 +224,15 @@ impl AgentCenter {
             .filter(|row| query.is_empty() || row.contains(app, &query))
             .filter(|row| {
                 counts[Filter::All as usize] += 1;
-                counts[row.status as usize] += 1;
-                self.filter == Filter::All || self.filter == row.status
+                let group = row.status.filter();
+                counts[group as usize] += 1;
+                self.filter == Filter::All || self.filter == group
             })
             .collect();
         // Stable within each group: live roster in launch order, saved
         // sessions newest first. Keep this directory first when grouping.
         if self.by_status {
-            rows.sort_by_key(|row| row.status);
+            rows.sort_by_key(|row| row.status.filter());
         } else {
             rows.sort_by_key(|row| (row.directory != here, row.directory));
         }
@@ -393,7 +429,25 @@ impl App {
         })
     }
 
-    fn center_status(&self, agent: Option<&AgentRun>) -> Filter {
+    /// A failed reply ends on its error notice; a failed `!` command ends
+    /// on its own cell. Neither a user stop nor an earlier failure during a
+    /// retry is an outstanding error. Never scan the transcript on a wake.
+    fn center_turn_failed(&self) -> bool {
+        !self.turn_active()
+            && match self.history.last() {
+                Some(HistoryItem::Message(m)) => {
+                    m.role == Role::Error && m.text != INTERRUPT_NOTICE
+                }
+                Some(HistoryItem::Tool(t)) => {
+                    t.shell
+                        && t.status == ToolStatus::Failed
+                        && t.run.error_kind != Some(crate::stream::ToolErrorKind::Interrupted)
+                }
+                _ => false,
+            }
+    }
+
+    fn center_status(&self, agent: Option<&AgentRun>) -> TaskStatus {
         let id = agent.map(|a| a.id.as_str());
         let approval = self
             .permission()
@@ -401,16 +455,14 @@ impl App {
             .into_iter()
             .chain(self.pending_permissions())
             .any(|p| p.agent_id.as_deref() == id);
-        if approval
-            || (agent.is_none() && self.has_pending_asks())
-            || agent.is_some_and(|a| a.status == AgentStatus::Failed)
-        {
-            Filter::NeedsYou
-        } else if agent.map_or_else(|| self.turn_active(), agent_busy) {
-            Filter::Working
-        } else {
-            Filter::Ready
-        }
+        TaskStatus::live(
+            approval || (agent.is_none() && self.has_pending_asks()),
+            agent.map_or_else(
+                || self.center_turn_failed(),
+                |a| a.status == AgentStatus::Failed,
+            ),
+            agent.map_or_else(|| self.turn_active(), agent_busy),
+        )
     }
 
     /// Recheck at Enter: a completion may have started a follow-up since
@@ -432,17 +484,17 @@ impl App {
     /// title: no allocation, inventory scan or request for a new frame.
     pub fn sync_live_chat(&mut self, other: &Self, id: &str, path: Option<&Path>) -> bool {
         let busy = !other.chat_is_idle();
-        let status = if other.modal_open()
-            || other.has_pending_asks()
-            || !other.pending_permissions().is_empty()
-            || other.agents.iter().any(|a| a.status == AgentStatus::Failed)
-        {
-            Filter::NeedsYou
-        } else if busy {
-            Filter::Working
-        } else {
-            Filter::Ready
-        };
+        let status = TaskStatus::live(
+            other.modal_open()
+                || other.has_pending_asks()
+                || !other.pending_permissions().is_empty(),
+            other.center_turn_failed()
+                || other
+                    .agents
+                    .iter()
+                    .any(|a| !a.hidden && a.status == AgentStatus::Failed),
+            busy,
+        );
         let title = other.thread_title();
         if let Some(chat) = self.live_chats.iter_mut().find(|chat| chat.row.id == id) {
             chat.busy = busy;

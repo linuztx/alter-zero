@@ -403,7 +403,7 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
 }
 
 /// The footer's workspace row — where the work happens: the
-/// `FOOTER_INDENT`, `▸` (`FOOTER_CWD_MARK`) and the cwd in green, then
+/// `FOOTER_INDENT`, `▸` (`FOOTER_CWD_MARK`) and the cwd in link blue, then
 /// ` ⎇ {branch}` while it is a checkout on a branch ([`App::git_branch`]) —
 /// and the permission mode pinned at the right edge, under the gauge. Too
 /// narrow, the path and the branch share what room the mark and the mode
@@ -444,6 +444,8 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
         &session.cwd,
         branch,
         budget.saturating_sub(mark_cols),
+        cwd_spans,
+        footer_branch_color(),
     ));
     seat(left, form, width)
 }
@@ -485,16 +487,23 @@ fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'sta
     [full, compact, vec![Span::styled(percent, words)]]
 }
 
-/// The workspace row's left chain in `budget` columns: the cwd in its dress
-/// ([`cwd_spans`]) and, behind a dim `⎇`, the branch, dim too. When the two
+/// The workspace row and the command center's project details share one
+/// budget for the path and branch behind a dim `⎇`. Each caller dresses
+/// its path and branch (`docs/agents/agent-center.md`). When the two
 /// don't both fit they share the room: each may take half of what the mark
 /// leaves, and the shorter keeps all of itself and hands the rest to the
 /// other — the path cut from its start (its last components say the most),
 /// the branch from its end. Where there is no room for a `…` of each, the
 /// path goes alone.
-fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'static>> {
+pub(super) fn workspace_chain(
+    cwd: &str,
+    branch: Option<&str>,
+    budget: usize,
+    path_spans: impl FnOnce(&str, usize) -> Vec<Span<'static>>,
+    branch_color: Color,
+) -> Vec<Span<'static>> {
     let Some(branch) = branch else {
-        return cwd_spans(cwd, budget);
+        return path_spans(cwd, budget);
     };
     let (path_cols, branch_cols) = (cols(cwd), cols(branch));
     let room = budget.saturating_sub(cols(FOOTER_BRANCH_SEPARATOR));
@@ -512,16 +521,16 @@ fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'
         }
     };
     if path_room == 0 || branch_room == 0 {
-        return cwd_spans(cwd, budget);
+        return path_spans(cwd, budget);
     }
-    let mut chain = cwd_spans(cwd, path_room);
+    let mut chain = path_spans(cwd, path_room);
     chain.push(Span::styled(
         FOOTER_BRANCH_SEPARATOR,
         Style::new().fg(footer_color()),
     ));
     chain.push(Span::styled(
         ellipsize(branch, branch_room),
-        Style::new().fg(footer_branch_color()),
+        Style::new().fg(branch_color),
     ));
     chain
 }

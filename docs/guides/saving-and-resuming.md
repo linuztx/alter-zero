@@ -35,9 +35,11 @@ Press **←** on an empty composer or run
 list, press **Enter** or **→** to open a saved chat or return to a
 **Live chat**. Press **n** to start fresh.
 
-Busy chats keep running. A chat that finishes while you're away stays
-**Ready** until you visit it. If you leave an idle, recorded chat, it can
-return to the saved list instead. Quitting Alter Zero stops all chats.
+Busy chats keep running. If a chat finishes while you're away, its live row
+stays until you visit it. Look for **○ Ready** after a successful turn,
+**! Error** after a failure, or **● Needs input** if it's waiting for you.
+Leaving an idle, recorded chat can return it to the saved list. Quitting
+Alter Zero stops all chats.
 
 **All chats share the current checkout**, even ones saved elsewhere. Switching
 through `/agents` never restores files. Edits are visible across chats, so

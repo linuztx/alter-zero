@@ -932,6 +932,10 @@ an installer.
   recorder. Only the current chat paints; returning purge-rebuilds its
   history and in-flight reply. The other chats appear as one row each,
   including those waiting for an answer or finished since the last visit.
+  The mark next to each title shows its state even on a narrow terminal.
+  Requests for input and errors share the **Needs you** filter, not a row
+  label. A chat waiting on a decision shows **Needs input** even if another
+  task in it failed. A user interrupt is not a failure.
   All share one checkout. The center never restores files. While another
   chat is busy, `/resume` and backtrack skip checkout restores and
   `/worktree` cannot move the process. Quitting ends all chats.

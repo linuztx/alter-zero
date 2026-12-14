@@ -225,6 +225,8 @@ the list.
 
 **←** on an empty composer or `/agents` opens the full-screen list, even
 mid-turn. Each **Live chat** row summarizes another chat and its agents.
+The [status marks](using-subagents.md#agent-command-center) distinguish
+**● Needs input** from **! Error** under **Needs you**.
 [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
 keeps work running in the current checkout and never restores files. While
 searching, letters and pastes go into the search.

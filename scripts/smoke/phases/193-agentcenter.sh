@@ -42,7 +42,7 @@ empty="$(wait_pane 5 "$S193" -F "$A193_TITLE")" || fail "← did not open the ce
 dump "← at 100 columns — just Main" "$empty"
 expect_eq "$(tmux display-message -p -t "$S193" '#{alternate_on}')" 1 "the center did not use the alternate screen"
 expect_lacks "$empty" -E "$FOOTER_RE" "the inline footer leaked into the center"
-for marker in "All 1" "Working 0" "Ready 1" "Inactive 0" "Needs you 0" "› Main" "Task details"; do
+for marker in "All 1" "Working 0" "Ready 1" "Inactive 0" "Needs you 0" "› ○ Main" "Task details"; do
 	expect_has "$empty" -F "$marker" "the empty center is missing '$marker'"
 done
 keys "$S193" '?'
@@ -56,7 +56,7 @@ wait_for 5 "$S193" -F "$A193_TITLE" || fail "Esc from help did not return to the
 tmux resize-window -t "$S193" -x 48 -y 20
 narrow="$(wait_pane 5 "$S193" -E '^ +Main · Ready · dummy_model_name$')" || fail "the resize did not move Main's details below the list"
 dump "48 columns — compact details" "$narrow"
-expect_has "$narrow" -F "› Main" "the resize lost the selection"
+expect_has "$narrow" -F "› ○ Main" "the resize lost the selection"
 expect_lacks "$narrow" -F "Task details" "the narrow center kept its side pane"
 keys "$S193" Escape
 closed="$(wait_pane 5 "$S193" -F ' 0/100k (0%)')" || fail "Esc did not restore the full gauge at 48 columns"
@@ -69,12 +69,12 @@ wait_for 5 "$S193" -F "$A193_TITLE" || fail "/agents did not reopen the center"
 tmux resize-window -t "$S193" -x 140 -y 34
 wide="$(wait_pane 5 "$S193" -F "Task details")" || fail "widening did not restore the side pane"
 dump "/agents widened — the details pane again" "$wide"
-expect_has "$wide" -F "› Main" "/agents did not select Main"
+expect_has "$wide" -F "› ○ Main" "/agents did not select Main"
 keys "$S193" Tab
 filtered="$(wait_pane 5 "$S193" -F "No matching tasks")" || fail "Tab did not filter out ready Main"
 dump "Tab — nothing needs attention" "$filtered"
 expect_has "$filtered" -F "Ready 1" "the filter changed the count of ready tasks"
-expect_lacks "$filtered" -F "› Main" "the filtered list still selects Main"
+expect_lacks "$filtered" -F "› ○ Main" "the filtered list still selects Main"
 keys "$S193" Escape
 wait_for 5 "$S193" -E "$A193_HINT" || fail "Esc did not restore the wide composer"
 
@@ -102,15 +102,15 @@ a193_roster() {
 	for chip in "All 4" "Working 2" "Ready 1" "Inactive 1" "Needs you 0"; do
 		expect_has "$mixed" -F "$chip" "the combined list is missing '$chip'"
 	done
-	awk '/› Main/ {main = NR} /Warsaw +Working/ {first = NR} /Manila +Working/ {second = NR}
-	     /juniper table +Inactive/ {saved = NR}
+	awk '/› ○ Main/ {main = NR} /● .*Warsaw +Working/ {first = NR} /● .*Manila +Working/ {second = NR}
+	     /○ juniper table +Inactive/ {saved = NR}
 	     END {exit !(main && main < first && first < second && second < saved)}' <<<"$mixed" ||
 		fail "expected selected Main, then Warsaw, Manila and the inactive chat in that order"
 
 	# Regroup while the saved row is highlighted; the selection must stick.
 	keys "$S193" End C-g
 	status_list="$(wait_pane 5 "$S193" -F "Group: Status")" || fail "Ctrl+G did not group by status"
-	expect_has "$status_list" -F "› $A193_SAVED" "regrouping changed the highlighted task"
+	expect_has "$status_list" -F "› ○ $A193_SAVED" "regrouping changed the highlighted task"
 }
 
 # With both recordings live, Inactive 0 means nothing until the scan ends.
@@ -128,8 +128,8 @@ if table="$(wait_pane 5 "$S193" -S -80 -- -F "❯ $A193_SAVED")"; then
 	keys "$S193" Left
 	poll 5 a193_scanned || fail "the table's center never finished loading"
 	dump "← — the other chat's whole roster is one live task" "$parked"
-	expect_has "$parked" -E "› Main · $A193_SAVED +Ready" "the table is not the current, ready Main"
-	expect_has "$parked" -E "^ +$A193_LEAD +Working" "the parked lead is not Working for its agents"
+	expect_has "$parked" -E "› ○ Main · $A193_SAVED +Ready" "the table is not the current, ready Main"
+	expect_has "$parked" -E "^ +● $A193_LEAD +Working" "the parked lead is not Working for its agents"
 	for chip in "All 2" "Working 1" "Ready 1" "Inactive 0"; do
 		expect_has "$parked" -F "$chip" "the two live chats are missing '$chip'"
 	done
@@ -144,14 +144,14 @@ else
 	fail "Enter did not open '$A193_SAVED' while both agents were working"
 fi
 keys "$S193" C-g Home
-wait_for 5 "$S193" -F "› Main" || fail "Home did not return to Main"
+wait_for 5 "$S193" -F "› ○ Main" || fail "Home did not return to Main"
 keys "$S193" Down Enter
 agent="$(wait_pane 5 "$S193" -F "─ $A193_AGENT ─")" || fail "↓ Enter did not open the first agent's labelled composer"
 dump "↓ Enter — Warsaw's own transcript" "$agent"
 expect_has "$agent" -F "❯ What is the current weather and time in Warsaw" "the agent's launch prompt is missing"
 expect_lacks "$agent" -F "❯ $A193_LEAD" "the lead's transcript leaked into the agent view"
 keys "$S193" Left
-wait_for 5 "$S193" -F "› $A193_AGENT" || fail "← from the agent did not select the viewed task"
+wait_for 5 "$S193" -F "› ● $A193_AGENT" || fail "← from the agent did not select the viewed task"
 keys "$S193" Home Enter
 back="$(wait_pane 5 "$S193" -S -80 -- -F "❯ $A193_LEAD")" || fail "Home Enter did not restore the lead's transcript"
 dump "← Home Enter — back on Main" "$back"
@@ -169,7 +169,7 @@ keys "$S193" /
 type_text "$S193" "juniper"
 search="$(wait_pane 5 "$S193" -F "Search: juniper")" || fail "/ did not take the search query"
 dump "/juniper — the older chat selected" "$search"
-expect_has "$search" -F "› $A193_SAVED" "search did not select the older chat"
+expect_has "$search" -F "› ○ $A193_SAVED" "search did not select the older chat"
 expect_has "$search" -F "All 1" "search did not narrow the list to one task"
 expect_has "$search" -F "Inactive 1" "search did not recount inactive chats"
 expect_lacks "$search" -F "$A193_LEAD" "search left the unrelated conversation in the list"

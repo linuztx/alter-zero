@@ -501,3 +501,83 @@ fn a_live_chat_summarizes_its_agents_and_routes_an_unanswered_prompt_by_chat_id(
     );
     assert_eq!(other.permission().unwrap().request.id, "blocked");
 }
+
+#[test]
+fn a_failed_reply_needs_attention_until_the_next_turn_even_when_parked() {
+    let mut owner = App::new();
+    owner.record_user_message("check migration");
+    owner.begin_stream();
+    open(&mut owner);
+    let mut viewer = App::new();
+    open(&mut viewer);
+    other_chat(&mut viewer, &owner);
+    owner.fail_stream("request failed").unwrap();
+    other_chat(&mut viewer, &owner);
+    let counts = |app: &App| app.agent_center.as_ref().unwrap().tasks(app).counts;
+    assert_eq!(counts(&owner), [1, 1, 0, 0, 0]);
+    assert_eq!(counts(&viewer), [2, 1, 0, 1, 0]);
+    assert!(
+        !viewer.other_chat_busy(),
+        "an error doesn't own the checkout"
+    );
+    owner.begin_stream();
+    other_chat(&mut viewer, &owner);
+    assert_eq!(counts(&viewer), [2, 0, 1, 1, 0]);
+    owner.push_chunk("recovered");
+    owner.finish_stream();
+    owner.end_turn(1);
+    other_chat(&mut viewer, &owner);
+    assert_eq!(counts(&viewer), [2, 0, 0, 2, 0]);
+}
+
+#[test]
+fn a_failed_shell_is_an_error_but_a_user_interrupt_is_not() {
+    let mut app = App::new();
+    open(&mut app);
+    let counts = |app: &App| app.agent_center.as_ref().unwrap().tasks(app).counts;
+    app.begin_stream();
+    app.push_chunk("partial");
+    app.interrupt_turn(0);
+    assert_eq!(counts(&app), [1, 0, 0, 1, 0]);
+    app.begin_shell("sleep 30");
+    app.interrupt_turn(0);
+    assert_eq!(counts(&app), [1, 0, 0, 1, 0]);
+    app.begin_shell("false");
+    app.end_tool("exit code 1", false);
+    app.finish_stream();
+    app.end_turn(0);
+    assert_eq!(counts(&app), [1, 1, 0, 0, 0]);
+}
+
+#[test]
+fn a_gate_replacing_an_error_repaints_the_peer_without_changing_the_filter() {
+    let mut app = App::new();
+    open(&mut app);
+    let mut peer = App::new();
+    peer.start_agent_group(true, &agent_specs(true));
+    peer.apply_agent_event("a1", &StreamEvent::Error("agent failed".into()));
+    assert!(app.sync_live_chat(&peer, "other", None));
+    app.on_key(key(KeyCode::Tab));
+    let counts = |app: &App| app.agent_center.as_ref().unwrap().tasks(app).counts;
+    assert_eq!(counts(&app), [2, 1, 0, 1, 0]);
+    peer.open_permission(PermissionRequest {
+        id: "decision".into(),
+        kind: PermissionKind::Write,
+        target: "project".into(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: Some("a2".into()),
+        check_failure: None,
+    });
+    assert!(
+        app.sync_live_chat(&peer, "other", None),
+        "Error → Needs input"
+    );
+    assert!(!app.sync_live_chat(&peer, "other", None));
+    assert_eq!(counts(&app), [2, 1, 0, 1, 0]);
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SwitchChat(ChatTarget::Live("other".into()))
+    );
+}

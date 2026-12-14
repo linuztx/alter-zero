@@ -115,7 +115,7 @@ Reach for the role, then for the accessor a sibling already uses.
 - **A status is a fact, not an alert.** Colour only the mark the eye hunts
   for (`✔` green; its word and `◯` dim). A gauge or bar turns amber, then red
   (`USAGE_WARN_PERCENT`, `USAGE_FULL_PERCENT`).
-- **Only a resolution lands as colour, and only on the bullet.** A running
+- **In the strip only a resolution colours the bullet.** A running
   bullet is dim and blinks, in the strip alone, at one width
   (`docs/rendering/tool-pulse.md`); a message's text keeps its ink whatever
   its bullet says. A toast's failure is the softened `toast_error_color()`,
@@ -155,7 +155,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
 | `≈` | an estimate, not a count the provider gave | `SUMMARY_ESTIMATE_MARK` |
-| `!` | shell | `SHELL_BULLET` |
+| `!` | shell in the transcript; error in the `/agents` status slot | `SHELL_BULLET`, `CENTER_ERROR_MARK` |
 | `─` `╌` `╭` | a frame's rule; the permission body's dashed rule; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
 | `▎` | a quote in a reply: a bar down its left edge, one per level, on every row it takes | `QUOTE_BAR` |
 | `♥` | a support or community page's title | `DONATE_HEART` |
@@ -351,8 +351,12 @@ it.
   letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
 - In `/agents`, Enter opens the selected row even mid-turn. In the list
   (not search or help), → also opens it and `n` starts a fresh chat. A
-  `Live chat` row summarizes another chat and its agents (`Needs you`,
-  `Working` or `Ready`). It opens that chat; only saved rows offer archive.
+  `Live chat` row summarizes another chat and its agents. Only saved rows
+  offer archive. After `›`, reserve a static status mark even when the words
+  no longer fit: `●` warning for **Needs input**, accent for **Working**;
+  `!` error for **Error**; `○` success for **Ready** or **Done**, dim for
+  **Inactive** or **Interrupted**. Selection never recolours the mark.
+  In the details, the path and `⎇` are dim, the branch `text_muted`.
   While a saved chat reads, `Opening chat…` replaces the search and the
   only hint is `esc cancel`.
 - Esc clears a search first, then goes back one screen, then closes; a modal
@@ -498,7 +502,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
-| `agent_center_view` | ← on an empty composer or `/agents` | pager picker, `resume_view`; counted chips, `Live chat` and saved rows, `ctrl+g` groups, `?` help | keyed | `docs/agents/agent-center.md` |
+| `agent_center_view` | ← on an empty composer or `/agents` | pager picker, `resume_view`; counted chips, leading status marks, `Live chat` and saved rows, `ctrl+g` groups, `?` help | keyed | `docs/agents/agent-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |

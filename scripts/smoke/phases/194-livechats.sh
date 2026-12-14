@@ -41,10 +41,12 @@ l194_listed() {
 	has "$center" -E "$1" && lacks "$center" -F 'Loading saved chats'
 }
 l194_pair() {
+	local mark='●'
+	if [[ $3 == Ready ]]; then mark='○'; fi
 	keys "$S194" Left
-	poll 5 l194_listed "^ +$2 table +$3" || fail "the parked $2 chat was not $3"
+	poll 5 l194_listed "^ +$mark $2 table +$3" || fail "the parked $2 chat was not $3"
 	dump "← from $1 — $2 $3" "$center"
-	expect_has "$center" -E "› Main · $1 table +Working" "$1 is not still Working on Main"
+	expect_has "$center" -E "› ● Main · $1 table +Working" "$1 is not still Working on Main"
 	expect_has "$center" -F 'All 2' "expected only the two live chats"
 	expect_has "$center" -F 'Inactive 0' "a live recording was also listed as saved"
 }
@@ -71,10 +73,12 @@ expect_file_has "$W194/work.txt" -xF 'later edit' "the center rewound the checko
 # composer the remaining keys would just operate on A's picker.
 l194_start cedar
 keys "$S194" Left
-first="$(wait_pane 5 "$S194" -E '› Main · cedar table +Working')" || fail "← did not show cedar working"
+first="$(wait_pane 5 "$S194" -E '› ● Main · cedar table +Working')" || fail "← did not show cedar working"
 dump "← during cedar's command" "$first"
 keys "$S194" n
-if ! fresh="$(wait_pane 5 "$S194" -E "$FOOTER_RE")"; then
+# Leaving the alternate screen can briefly reveal cedar's footer too.
+# Only the new chat has an empty gauge. Check its contents on that frame.
+if ! fresh="$(wait_pane 5 "$S194" -F ' 0/100k (0%)')"; then
 	dump "n while cedar is working" "$fresh"
 	fail "n did not open a new chat while cedar was working"
 	exit 1

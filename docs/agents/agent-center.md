@@ -23,8 +23,8 @@ server or infer another process's activity from a file timestamp.
   live row or leave. Only the open round can accept the result.
 - **All, Needs you, Working, Ready, Inactive** count the rows matching the
   search, before the status filter. An outstanding question or approval takes
-  priority over activity; a failed agent needs attention too. Running and
-  starting agents are working, settled ones ready. Inactive means saved,
+  priority over activity; a failed turn or subagent needs attention too.
+  Running and starting agents are working, others ready. Inactive means saved,
   not loaded here. The usual lock and read-only notice still apply on open.
 - **Search** checks titles, prompt previews, directories, branches, agent
   types and IDs. A rollout ID matches a prefix of at least four characters,
@@ -39,6 +39,30 @@ server or infer another process's activity from a file timestamp.
   too. Esc cancels the switch. Only the same round still waiting for it can
   adopt the result. A discarded result drops its lock, and a draft that
   arrived meanwhile stays in its original chat.
+
+## Reading the rows
+
+Borrow Codex's fixed marker slot between `›` and the task title. Selection
+moves the chevron and highlights the name, never the status mark. A short
+row drops Updated, then Status, before losing the mark. Use words as well
+as colour in the status column and the selected task's details:
+
+- **● Needs input** (warning) for a question or approval. It takes priority
+  over a failure, which in turn takes priority over ordinary activity.
+- **! Error** (error) for a failed reply, shell command or subagent. Both
+  errors and requests count under **Needs you**, but a change between them
+  must still repaint an open list. When the main turn is idle, check only
+  the last history item: an error message or failed `!` cell, excluding
+  `INTERRUPT_NOTICE` and `ToolErrorKind::Interrupted`. A tool failing inside
+  a reply is not a failed turn. Don't carry the error into a new turn.
+- **● Working** (accent) while running, **○ Ready** (success) when available,
+  **○ Inactive** (dim) for a saved chat. Keep the more specific **Done** and
+  **Interrupted** labels on settled subagents; a stop has a dim ring.
+
+These static marks use the active theme, not a new animation. In both sizes
+of the details pane, use dim text for the directory and `⎇` and brighter
+neutral text for the branch. A long path should keep its final components
+and leave room for the branch, like the footer. Neither is a link here.
 
 ## Interaction and safety
 

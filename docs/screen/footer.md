@@ -215,7 +215,9 @@ The row takes the widest form beside which the mark and the chain fit whole.
   take half of what `▸` and ` ⎇ ` leave, and the shorter keeps all of itself
   and hands the rest to the other — the path cut from its start, the branch
   from its end (`feat/two-row-f…`). Where there is no room for a `…` of
-  each, the path goes alone.
+  each, the path goes alone. The command center shares `workspace_chain`'s
+  width rule, but gives both names neutral colours in the details pane
+  (`docs/agents/agent-center.md`).
 - The **permission mode** (`auto`/`manual`/`edit`/`master` —
   `App::permission_mode`, injected by the boundary and `None` while
   permissions are disabled, which drops it; `docs/tools/permissions.md`) is

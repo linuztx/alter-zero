@@ -67,6 +67,11 @@ chrome paints is one of these or derived from one:
 | `shine` | the light that crosses the banner mascot — its sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`, `docs/screen/mascot-animation.md` *Light*): white over a dark ground (Gruvbox's `fg0`, Solarized's `base3`, where the theme has a warm white of its own), `text` on Latte, the terminal's own foreground under ANSI. Never the reply text on a dark theme: that is about as bright as the cyan the mascot wears, and a lit cell stood 1.05:1 against it |
 | `code` | the `highlight::CodeTheme` the code blocks and file cells are coloured with |
 
+The command center (`docs/agents/agent-center.md`) uses `warning` for a
+request, `error` for a failure, `accent` for work, `success` for a ready
+chat and `dim` for inactive or stopped tasks. Only the mark wears that
+colour. The path and `⎇` are `dim`, the branch `text_muted`, not `link`.
+
 The **derivations** are the accessor functions in `ui/theme.rs`
 (`tool_ok_color()` is `success`, `menu_selected_color()` is `accent` — so
 is `agent_view_label_bg()`, the composer chip that names an agent session
