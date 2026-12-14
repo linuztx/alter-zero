@@ -81,15 +81,19 @@ Press **Tab** for **Needs you** to see requests and errors together. If a
 chat has both, the request takes priority. Stopped subagents are under
 **Ready**, not **Needs you**. Colours follow your theme.
 
-[Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
-through `/agents` never restores files. All chats share the current checkout.
-If another terminal owns a chat, you can follow its saved messages and tool
-results here. Answer questions in the original terminal. **←** or **Esc**
-returns to the same row in the command center.
+On Linux and macOS, **Live chat** can also mean a
+[chat running in another terminal](saving-and-resuming.md#a-conversation-open-in-another-terminal).
+**Enter** opens it in **Mirroring** mode. Watch replies, tools and subagents
+as they work. Press **Ctrl+T** to take control and answer a question or
+review an approval, then **Ctrl+T** to release it. **←** or **Esc** returns
+to the same list. The original terminal keeps running the chat in its own
+checkout. [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
+never restores files.
 
-Press `/` to search or **Ctrl+G** to group by directory or status. Here **x**
-stops the selected running subagent; only the **↓** list lets you clear a
-finished one. Press `?` for [all the keys](commands-and-keys.md#agent-command-center).
+Press `/` to search or **Ctrl+G** to group by directory or status. If you
+control the chat locally, **x** stops the selected running subagent; only
+the **↓** list lets you clear a finished one. Press `?` for
+[all the keys](commands-and-keys.md#agent-command-center).
 
 ## Talk to a subagent
 
@@ -114,7 +118,8 @@ isn't surprised by the results.
 - Asking the main agent to stop it works too.
 - **Esc** in the main conversation stops the subagents the main agent is
   waiting for. Background agents keep running.
-- `/clear` stops the subagents in this chat. Quitting stops all chats.
+- `/clear` stops the subagents in this chat. Quitting stops the chats this
+  instance runs, not the ones you're watching in other terminals.
 
 Up to 16 finished agents stay available to message again. None survive a
 restart.

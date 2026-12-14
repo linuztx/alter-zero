@@ -78,11 +78,11 @@ does nothing; add a space and more text to send it as a message instead.
 | --- | --- |
 | **Ctrl+O** | Open the full transcript |
 | **Ctrl+D** | Show the context sent to the model |
-| **Ctrl+T** | Cycle the model's thinking level |
+| **Ctrl+T** | Cycle the model's thinking level, or [take or release control](#agent-command-center) in a live attachment |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
 | **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
-| **Alt+↑** | On an empty composer, pull the last queued message back to edit |
+| **Alt+↑** | On an empty composer, pull the last queued message back to edit if it came from this terminal |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
 **Esc** does the first of these that applies:
@@ -186,7 +186,7 @@ Some pages add their own:
 When you use `/resume` or a command-line option to open a conversation
 another terminal owns, the *This conversation is open in another app*
 notice replaces the composer. The [agent command center](#agent-command-center)
-instead follows saved updates and keeps its own return keys. On the notice
+instead lets you join the running chat when available. On the notice
 ([more](saving-and-resuming.md#a-conversation-open-in-another-terminal)):
 
 | Key | What it does |
@@ -230,8 +230,9 @@ mid-turn. Each **Live chat** row summarizes another chat and its agents.
 The [status marks](using-subagents.md#agent-command-center) distinguish
 **● Needs input** from **! Error** under **Needs you**.
 [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
-keeps work running in the current checkout and never restores files. While
-searching, letters and pastes go into the search.
+never restores files. Local chats share this checkout; a chat running in
+another terminal keeps its own. While searching, letters and pastes go into
+the search.
 
 | Key | What it does |
 | --- | --- |
@@ -241,18 +242,31 @@ searching, letters and pastes go into the search.
 | **Tab** / **Shift+Tab** | Cycle forward or back through **All**, **Needs you**, **Working**, **Ready**, **Inactive** |
 | **Ctrl+G** | Group by **Directory** or **Status** |
 | `/` | Search by title, prompt preview, directory, branch or ID. For saved chats, type at least four characters from the start of the ID |
-| **Enter** (or **→** in the list) | Open the main chat, a subagent or a saved chat. On a **Live chat** row, return to that conversation |
+| **Enter** (or **→** in the list) | Open a chat or subagent. A **Live chat** in another terminal opens in **Mirroring** mode |
 | **n** (list only, not search or help) | Start a fresh chat without stopping the current one |
-| **x** | Stop only the selected running subagent |
+| **x** | Stop the selected running subagent if you control this chat locally |
 | **a** then **y** | Archive a saved chat, never a **Live chat** or one open elsewhere. Restore it in `/resume` under **Archived** |
 | `?` | Show help; ↑/↓ scroll it on a short screen |
 | **Esc** | Cancel opening a saved chat, or clear the search or leave help, then close |
 | **Ctrl+C** | Close the center without quitting |
 
-In a [read-only chat](saving-and-resuming.md#a-conversation-open-in-another-terminal)
-opened here, **←**, **Esc** or **q** returns to the same list. **↑/↓**,
-**PgUp/PgDn** and **Home** scroll; **End** follows new saves. Press **r**
-to retry opening here, **f** to fork, or **n** to start a new chat.
+In a [chat open in another terminal](saving-and-resuming.md#a-conversation-open-in-another-terminal):
+
+| Key | What it does |
+| --- | --- |
+| **←**, **Esc** | Leave the view and return to the same list, search and filter |
+| **PgUp/PgDn**, **Home**, **End** | Scroll, go to the start or follow the latest output |
+| **Ctrl+T** | Take control from **Mirroring**, release it from **Controlling**, or reclaim it on the host when **Controlled elsewhere** |
+| **f** while watching | Fork the saved conversation into a separate chat |
+| **Enter** while controlling | Send text, steer a running turn or submit a typed answer |
+| **Ctrl+J**, **Ctrl+U** | Insert a newline or clear the attached field |
+| **Ctrl+B**, **→**, **Ctrl+A**, **Ctrl+E** | In the field, move left, right, to the start of the line or to its end |
+| **↑/↓** | Scroll, or move between choices when controlling a question or approval. **Enter** selects; a digit picks a numbered choice |
+| **Tab**, **Shift+Tab** | While controlling a question, switch between its tabs |
+| **Ctrl+C** while controlling | Interrupt the running turn when no question or approval is open |
+
+In the saved-only **Read-only** view, **r** retries opening here, **n**
+starts a new chat and **q** also returns to the list.
 
 ## The `/diff` viewer
 

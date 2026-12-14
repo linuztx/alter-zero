@@ -19,12 +19,14 @@ release heading when a version is cut.
   saved chat and **n** in the list starts a fresh one. Press **Tab** for
   **Needs you** to find **● Needs input** and **! Error** across chats.
   Status marks stay beside each task on narrow screens, and the details
-  show the path and branch in neutral colours. All chats share the current
-  checkout; switching here never restores files.
-- **Follow another terminal from `/agents`.** See messages and tool results
-  as they're saved. **←** or **Esc** returns to the same row and search
-  instead of opening `/resume`. Press **r** after closing the chat there to
-  continue here, or **f** to work in an independent copy.
+  show the path and branch in neutral colours. Switching here never restores
+  files.
+- **Join a running chat from another terminal.** On Linux and macOS, open
+  a **Live chat** in `/agents` to watch streaming replies, tools, subagents
+  and pending approvals. **Ctrl+T** takes, releases or reclaims control.
+  The original terminal runs the agent and saves the conversation. **←** or
+  **Esc** returns to the same list and search. If a live connection isn't
+  available, follow saved updates instead.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

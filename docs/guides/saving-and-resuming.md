@@ -38,18 +38,18 @@ list, press **Enter** or **→** to open a saved chat or return to a
 Busy chats keep running. If a chat finishes while you're away, its live row
 stays until you visit it. Look for **○ Ready** after a successful turn,
 **! Error** after a failure, or **● Needs input** if it's waiting for you.
-Leaving an idle, recorded chat can return it to the saved list. Quitting
-Alter Zero stops all chats.
+Leaving an idle, recorded chat can return it to the saved list unless
+another terminal is watching it. Quitting stops the chats this instance runs.
 
-**All chats share the current checkout**, even ones saved elsewhere. Switching
-through `/agents` never restores files. Edits are visible across chats, so
-avoid having two chats change the same files at once.
+**Chats run here share the current checkout**, even ones saved elsewhere.
+A [chat running in another terminal](#a-conversation-open-in-another-terminal)
+keeps that terminal's checkout. Switching through `/agents` never restores
+files. Avoid having two chats change the same files at once.
 
-**Inactive** lists up to 200 recent unarchived chats across directories.
-Press **a** then **y** to archive a saved chat; bring it back under **Archived**
-in `/resume`. You can't archive a **Live chat**. A chat locked by another
-terminal opens [read-only](#a-conversation-open-in-another-terminal) and
-can't be archived either.
+The center checks up to 200 recent unarchived chats across directories.
+**Inactive** shows saved chats with no live connection. Press **a** then
+**y** to archive a saved chat; bring it back under **Archived** in `/resume`.
+You can't archive a chat still open here or in another terminal.
 
 ## Resume a conversation
 
@@ -137,16 +137,35 @@ conversation belongs to.
 
 ### A conversation open in another terminal
 
-Only one terminal can write to a conversation at a time. Open it from
-**`/agents`** to follow saved messages and finished tool results without
-leaving your current chat. Partial replies and pending approvals stay in
-the original terminal. Scroll up to read; **End** follows new saves again.
-**←** or **Esc** returns to the same row, search and filter.
+To join a running chat, leave the original Alter Zero (the **host**) open.
+Start `az` in another terminal on the same machine, under the same user
+account and with the same sessions folder. On Linux and macOS, open
+**`/agents`**, select the **Live chat** and press **Enter**. No tmux needed.
 
-Close the chat in the original terminal and press **r** to continue here,
-or **f** to work in a separate copy while the original keeps running.
-Neither restores files. If you see **Updates unavailable**, you're looking
-at the last readable snapshot; **r** retries the connection.
+- **Mirroring** shows saved messages, the latest streaming text, running
+  tools and subagents, questions and approvals. Scroll independently;
+  **End** follows the latest output. Typing won't send or approve anything.
+- **Ctrl+T** takes control. Wait for **Controlling** before sending text,
+  answering a question or approving a tool. The host still runs the agent
+  in **its checkout** and writes the one conversation. Several terminals
+  can watch, but only one can control the chat at a time.
+- **Ctrl+T** again releases control. The host can reclaim it with **Ctrl+T**
+  whenever it says **Controlled elsewhere**. If the controller disconnects,
+  control returns to the host, not to another viewer.
+- **←** or **Esc** leaves the view without stopping the host and returns to
+  the same command-center row, search, grouping and filter.
+
+Unsent text stays in the terminal where you type it. Send it before leaving
+if you want to keep it. The attached field takes up to 20 KiB of text;
+`/` and `!` are sent as text, not run as commands. For images, slash
+commands and local shell commands, use the host.
+
+If the host closes or a live connection isn't available, **Following saved
+updates** shows only what's been recorded, read-only. **Updates unavailable**
+means you're seeing the last readable snapshot. Press **r** to retry, or to
+continue here once the host has closed the chat. To work independently,
+press **f** while watching to fork the saved conversation. Neither action
+restores files.
 
 If you use **`/resume`** or a command-line option to resume a chat that is
 still running in another terminal (`-c` picks the newest conversation, which

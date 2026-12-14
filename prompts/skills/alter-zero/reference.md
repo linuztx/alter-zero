@@ -20,7 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
-| `/agents` | Switch chats and agents while work continues in the same checkout, without restoring files |
+| `/agents` | Switch chats and agents without restoring files, or join a live chat in another terminal |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -59,7 +59,7 @@ that starts with `!` runs a shell command.
 | Esc Esc | Step back to an earlier message; restore files if checkpointed and no other chat is working |
 | Ctrl+O | Open the full transcript |
 | Ctrl+D | Show the context sent to the model |
-| Ctrl+T | Cycle the thinking level |
+| Ctrl+T | Cycle the thinking level; in a live attachment take, release or reclaim control |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
 | ← in an empty composer | Open the agent command center, even mid-turn. Tab filters, / searches, Enter opens, n starts a new chat, ? lists keys |
@@ -67,6 +67,13 @@ that starts with `!` runs a shell command.
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; on an empty composer, quit |
+
+In `/agents` on Linux or macOS, open another terminal's live chat under the
+same account. **Mirroring** observes; **Ctrl+T** switches to **Controlling**
+for text, questions, approvals and **Ctrl+C** to interrupt. **←** or **Esc**
+returns to the same list. Keep the original terminal open: it runs the agent
+in its checkout and saves the chat. Without a live connection, follow saved
+updates read-only, **r** to retry or **f** to fork.
 
 ## Permission modes
 

@@ -100,7 +100,8 @@ You can keep typing while a turn runs:
 - **Tab** queues your message as the next turn instead, to run once this one
   finishes.
 - **Alt+↑** on an empty composer pulls the last queued message back so you can
-  edit it.
+  edit it. A message from an [attached terminal](saving-and-resuming.md#a-conversation-open-in-another-terminal)
+  stays in the queue instead.
 - **Esc** interrupts the turn. The partial reply stays, any running tool call
   is marked `Interrupted by user`, and the next queued message, if any, starts
   straight away. If you interrupt before anything happened, your message comes

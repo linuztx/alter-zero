@@ -267,6 +267,21 @@ A headless run (`-p`) stops with `This conversation is open in another app
 (session {id}). Close it there and try again.` for the same reason; the id is
 the one `--resume` takes, and the one the other terminal prints when it quits.
 
+### I can see the other chat but can't type in it
+
+Use [**`/agents`**](saving-and-resuming.md#a-conversation-open-in-another-terminal),
+not `/resume` or `-c`, to join a running chat. **Mirroring** starts read-only.
+Press **Ctrl+T** and wait for **Controlling**. If you see **Not accepted —
+check the host**, close any open menu or finish a partly answered question
+in the original terminal, then retry. **Controlled elsewhere** means another
+terminal has control; **Ctrl+T** on the host takes it back.
+
+**Following saved updates** means no live connection. Check that both
+terminals run a compatible interactive version on the same Linux or macOS
+machine, as the same user, with the same sessions folder. Leave the original
+chat open and press **r** to retry. Until you reconnect, answer prompts in
+the original terminal.
+
 ### A rewind or resume undid my own edits
 
 With checkpoints on, rewinding and resuming reset the whole working directory
