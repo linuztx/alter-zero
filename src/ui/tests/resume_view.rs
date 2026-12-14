@@ -1075,6 +1075,66 @@ fn a_stopped_render_gives_up_its_transcript() {
 }
 
 #[test]
+fn appended_batches_page_exactly_like_one_render_of_the_saved_conversation() {
+    let mut app = transcript_fixture();
+    app.end_turn(3); // The receipt adds rows but no entry.
+    app.begin_shell("echo ready\nseq 5");
+    app.end_tool("ready\n1\n2\n3\n4\n5", true);
+    app.history.extend(conversation());
+
+    // Every possible first split, including between the two-row `!` header
+    // and its output. A save with no new items must not break that pair.
+    let job = SessionTranscriptJob::new(resume_preview_width(30), &PathDisplay::VERBATIM);
+    let whole = job.render(&app.history);
+    for size in 1..=app.history.len() {
+        let mut page = job.render(&[]);
+        for batch in app.history.chunks(size) {
+            page.append(job.render(batch));
+            page.append(job.render(&[]));
+        }
+        assert_eq!(page.width(), whole.width());
+        assert_eq!(page.len(), whole.len());
+        assert_eq!(
+            page.entry_starts(),
+            whole.entry_starts(),
+            "batch size {size}"
+        );
+        for scroll in 0..whole.len() {
+            assert_eq!(
+                page.window(scroll, 6),
+                whole.window(scroll, 6),
+                "batch size {size}, row {scroll}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shell_header_stays_a_separate_entry_unless_its_output_is_flush_below() {
+    let mut app = App::new();
+    app.begin_stream();
+    let receipt = HistoryItem::Summary(app.end_turn(3).unwrap());
+    let mut output = tool("ls", "", ToolStatus::Ok, "a\nb\nc");
+    output.shell = true;
+    let items = [
+        msg(Role::Shell, "ls"),
+        msg(Role::Assistant, "not its output"),
+        HistoryItem::Tool(output.clone()),
+        msg(Role::Shell, "ls"),
+        receipt,
+        HistoryItem::Tool(output),
+    ];
+    let job = SessionTranscriptJob::new(40, &PathDisplay::VERBATIM);
+    let mut page = job.render(&[]);
+    for (i, item) in items.iter().enumerate() {
+        page.append(job.render(std::slice::from_ref(item)));
+        let whole = job.render(&items[..=i]);
+        assert_eq!(page.len(), whole.len(), "item {i}");
+        assert_eq!(page.entry_starts(), whole.entry_starts(), "item {i}");
+    }
+}
+
+#[test]
 fn the_preview_pages_the_whole_conversation_under_the_sessions_title() {
     // The picker's frame — its title, rule and two hint rows where the
     // list's were — round the transcript the Ctrl+O pager would show, inset

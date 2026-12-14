@@ -1289,6 +1289,65 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
     }))
 }
 
+/// Read one chunk of saved history for the `/agents` follower
+/// (`docs/agents/agent-center.md`). Return the items and the byte count through
+/// the last newline, including skipped records. Start the next read that many
+/// bytes from this one's start to retry any unfinished line.
+///
+/// Set `first` when reading from the start, including after a replacement or
+/// shrink. Only an append to a verified session may omit `session_meta`.
+///
+/// # Errors
+///
+/// Fails on a read error, a complete line that isn't UTF-8, a missing required
+/// meta or any conflicting session id. Cancellation interrupts the read between
+/// lines with [`io::ErrorKind::Interrupted`].
+pub fn read_saved_items(
+    mut reader: impl BufRead,
+    expected_id: &str,
+    first: bool,
+    cancel: &crate::stream::CancelToken,
+) -> io::Result<(Vec<HistoryItem>, u64)> {
+    let mut items = Vec::new();
+    let mut consumed = 0;
+    let mut verified = !first;
+    let mut bytes = Vec::new();
+    loop {
+        if cancel.is_cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        bytes.clear();
+        let read = reader.read_until(b'\n', &mut bytes)?;
+        // The writer may be mid-codepoint or just short of the newline.
+        if !bytes.ends_with(b"\n") {
+            break;
+        }
+        consumed += read as u64;
+        let line = std::str::from_utf8(&bytes)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        match parse_line(line) {
+            Some(ItemRecord::SessionMeta(meta)) => {
+                if meta.id != expected_id {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "session id changed",
+                    ));
+                }
+                verified = true;
+            }
+            Some(record) => push_history_item(&mut items, record),
+            None => {}
+        }
+    }
+    if !verified {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "missing session metadata",
+        ));
+    }
+    Ok((items, consumed))
+}
+
 /// Extract the [`Checkpoint`]s recorded in a rollout's text, in file order —
 /// the code-reset side channel a resume reads alongside the transcript
 /// ([`Rollout::checkpoints`], read here from a whole text, meta line or not).
@@ -1898,6 +1957,7 @@ mod tests {
     use super::*;
 
     use crate::llm::{ModelSelection, ThinkingSettings};
+    use crate::stream::CancelToken;
 
     fn meta() -> SessionMeta {
         SessionMeta {
@@ -4698,6 +4758,103 @@ mod tests {
         let reader = std::io::BufReader::new(Failing(std::io::Cursor::new(good)));
         let error = parse_rollout(reader).expect_err("the read failed");
         assert_eq!(error.to_string(), "the disk went away");
+    }
+
+    // ===== the /agents follower (docs/agents/agent-center.md) =====
+
+    #[test]
+    fn saved_items_keeps_only_history_but_counts_every_complete_line() {
+        // Every item, sidecar, malformed and unknown record, with the one
+        // matching meta last: as on resume, it needn't be the first line.
+        let mut lines = line_pool();
+        lines.retain(|line| !matches!(parse_line(line), Some(ItemRecord::SessionMeta(_))));
+        lines.push(meta_line(&meta(), "t"));
+        let text = format!("{}\r\n", lines.join("\r\n"));
+        let (meta, items) = parse_session(&text).expect("a session");
+        let reader = io::BufReader::with_capacity(1, text.as_bytes());
+        assert_eq!(
+            read_saved_items(reader, &meta.id, true, &CancelToken::new()).expect("reads"),
+            (items, text.len() as u64)
+        );
+    }
+
+    #[test]
+    fn saved_items_retries_the_whole_torn_line_even_across_utf8() {
+        let cancel = CancelToken::new();
+        let prompt = vec![message(Role::User, "问")];
+        let head = file_of(&prompt);
+        let reply = message(Role::Assistant, "🎉");
+        let text = format!("{head}{}\n", item_line(&reply, "t"));
+        let bytes = text.as_bytes();
+        // Every cut, including mid-codepoint and valid JSON without its newline.
+        for end in head.len()..bytes.len() {
+            let (items, consumed) = read_saved_items(&bytes[..end], &meta().id, true, &cancel)
+                .expect("only the last line is torn");
+            assert_eq!(items, prompt);
+            assert_eq!(consumed, head.len() as u64);
+            let tail = &bytes[consumed as usize..];
+            let (more, read) = read_saved_items(tail, &meta().id, false, &cancel).expect("append");
+            assert_eq!(more, std::slice::from_ref(&reply));
+            assert_eq!(read, tail.len() as u64);
+        }
+    }
+
+    #[test]
+    fn saved_items_requires_complete_meta_on_open_and_rejects_conflicts_even_on_append() {
+        let cancel = CancelToken::new();
+        let id = meta().id;
+        let missing = item_line(&message(Role::User, "hi"), "t");
+        let torn = format!("{missing}\n{}", meta_line(&meta(), "t"));
+        let other = meta_line(
+            &SessionMeta {
+                id: "other".into(),
+                ..meta()
+            },
+            "t",
+        );
+        let conflict = format!("{}{other}\n", file_of(&[]));
+        for text in [
+            String::new(),
+            format!("{missing}\n"),
+            torn,
+            format!("{other}\n"),
+            conflict,
+        ] {
+            let err =
+                read_saved_items(text.as_bytes(), &id, true, &cancel).expect_err("wrong file");
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        }
+        let err = read_saved_items(format!("{other}\n").as_bytes(), &id, false, &cancel)
+            .expect_err("different session");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn saved_items_rejects_invalid_utf8_once_the_newline_arrives() {
+        let cancel = CancelToken::new();
+        let bytes = b"\xf0\x9f\n";
+        assert_eq!(
+            read_saved_items(&bytes[..2], &meta().id, false, &cancel).expect("torn"),
+            (vec![], 0)
+        );
+        let err = read_saved_items(&bytes[..], &meta().id, false, &cancel).expect_err("bad text");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn saved_items_checks_cancellation_between_lines() {
+        struct CancelOnRead<'a>(&'a CancelToken);
+        impl io::Read for CancelOnRead<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                assert!(!self.0.is_cancelled(), "read past cancellation");
+                self.0.cancel();
+                b"\n".as_slice().read(buf)
+            }
+        }
+        let cancel = CancelToken::new();
+        let reader = io::BufReader::new(CancelOnRead(&cancel));
+        let err = read_saved_items(reader, &meta().id, false, &cancel).expect_err("cancelled");
+        assert_eq!(err.kind(), io::ErrorKind::Interrupted);
     }
 
     // ===== the picker's head scan (docs/sessions/resume.md) =====

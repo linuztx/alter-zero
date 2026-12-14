@@ -675,16 +675,21 @@ pub fn agent_transcript_lines(app: &App, width: u16) -> Option<Vec<Line<'static>
 }
 
 /// A saved conversation's transcript — the `/resume` picker's Ctrl+T preview
-/// (`docs/sessions/resume.md`): its items as the Ctrl+O pager shows them,
+/// (`docs/sessions/resume.md`) and the chat followed in `/agents`
+/// (`docs/agents/agent-center.md`): its items as the Ctrl+O pager shows them,
 /// tools expanded, with the entries ←/→ step between and the pin is read
 /// from. No banner and no live tail, since it is a file and not this
-/// session; rendered once, at one width, by a [`SessionTranscriptJob`], and
-/// kept compact like the pager's cache while the preview is up.
+/// session; rendered at one width by a [`SessionTranscriptJob`] and kept
+/// compact like the pager's cache while the preview is up.
 #[derive(Debug, Clone, Default)]
 pub struct SessionTranscript {
     rows: CachedLines,
     entries: Vec<TranscriptEntry>,
     width: u16,
+    // An unpaired half of a `!` cell looks like any headerless entry
+    // after the walk flushes. Only the outermost items can still pair.
+    starts_with_shell_output: bool,
+    ends_with_shell_header: bool,
 }
 
 impl SessionTranscript {
@@ -704,6 +709,36 @@ impl SessionTranscript {
     #[must_use]
     pub const fn width(&self) -> u16 {
         self.width
+    }
+
+    /// Append a batch rendered independently at the same width, without
+    /// expanding the compact rows or revisiting the earlier items.
+    pub fn append(&mut self, next: Self) {
+        if self.is_empty() {
+            *self = next;
+            return;
+        }
+        if next.is_empty() {
+            return;
+        }
+        debug_assert_eq!(self.width, next.width);
+        let at = self.len();
+        self.rows.append(next.rows);
+        let mut entries = next.entries.into_iter().map(|entry| TranscriptEntry {
+            start: at + entry.start,
+            body: at + entry.body,
+            end: at + entry.end,
+        });
+        // The two walks recorded separate entries where one walk would
+        // have held the command as the header for this output.
+        if self.ends_with_shell_header && next.starts_with_shell_output {
+            let header = self.entries.last_mut().expect("trailing shell header");
+            let output = entries.next().expect("leading shell output");
+            header.body = output.start;
+            header.end = output.end;
+        }
+        self.entries.extend(entries);
+        self.ends_with_shell_header = next.ends_with_shell_header;
     }
 
     /// The rows its entries start on, ascending — what the draw resolves a
@@ -781,23 +816,26 @@ impl SessionTranscriptJob {
     ) -> Option<SessionTranscript> {
         super::palette::with_theme(self.theme, || {
             crate::links::with_target_display(self.links, || {
-                let mut rows = CachedLines::default();
-                let mut entries = Vec::new();
+                let mut page = SessionTranscript {
+                    width: self.width,
+                    ..SessionTranscript::default()
+                };
                 let mut walk = EntryWalk::default();
-                for item in items {
+                for (i, item) in items.iter().enumerate() {
                     if cancel.is_cancelled() {
                         return None;
                     }
-                    let at = rows.len();
-                    let shape = transcript_item_into(&mut rows, item, self.width, &self.paths);
-                    walk.item(&mut entries, at, shape.content, &shape.cells);
+                    let at = page.len();
+                    let shape = transcript_item_into(&mut page.rows, item, self.width, &self.paths);
+                    if i == 0 {
+                        page.starts_with_shell_output =
+                            matches!(shape.cells, ItemCells::ShellOutput);
+                    }
+                    page.ends_with_shell_header = matches!(shape.cells, ItemCells::ShellHeader);
+                    walk.item(&mut page.entries, at, shape.content, &shape.cells);
                 }
-                walk.flush(&mut entries);
-                Some(SessionTranscript {
-                    rows,
-                    entries,
-                    width: self.width,
-                })
+                walk.flush(&mut page.entries);
+                Some(page)
             })
         })
     }
