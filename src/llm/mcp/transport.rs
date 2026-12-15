@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -91,6 +91,30 @@ impl std::fmt::Display for TransportError {
     }
 }
 
+/// The connection's send sequence. A worker claims its dispatch only once
+/// the bytes are ready, immediately before handing them to the pipe or HTTP
+/// client. Retirement seals the same sequence without waiting for I/O. A
+/// send that won the race is in flight; no queued send or retry can follow.
+#[derive(Default)]
+pub(super) struct Dispatch(AtomicU64);
+
+impl Dispatch {
+    fn start(&self) -> Result<(), TransportError> {
+        self.0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+            .map(|_| ())
+            .map_err(|_| TransportError::Cancelled)
+    }
+
+    pub(super) fn retire(&self) {
+        self.0.store(u64::MAX, Ordering::Release);
+    }
+
+    fn retired(&self) -> bool {
+        self.0.load(Ordering::Acquire) == u64::MAX
+    }
+}
+
 /// One connected transport. Constructed by [`super::client::connect`];
 /// requests are sequential (the callers hold it behind a `Mutex`).
 pub enum Transport {
@@ -100,6 +124,15 @@ pub enum Transport {
 }
 
 impl Transport {
+    /// The manager can retire this connection without taking its I/O lock.
+    pub(super) fn dispatch(&self) -> &Arc<Dispatch> {
+        match self {
+            Self::Stdio(t) => &t.dispatch,
+            Self::Http(t) => &t.dispatch,
+            Self::Sse(t) => &t.dispatch,
+        }
+    }
+
     /// Send a request and wait for its response, honouring `deadline` and
     /// `cancel`.
     pub fn request(
@@ -240,10 +273,11 @@ impl Transport {
     /// ([`StdioTransport::shutdown`]), a legacy SSE stream closed. A
     /// streamable-HTTP connection holds nothing open between requests.
     pub fn shutdown(&mut self, grace: Duration) {
+        self.dispatch().retire();
         match self {
             Self::Stdio(t) => t.shutdown(grace),
             Self::Http(t) => t.stop_listening(),
-            Self::Sse(t) => t.closed.store(true, Ordering::Relaxed),
+            Self::Sse(_) => {}
         }
     }
 
@@ -365,6 +399,7 @@ impl Changes {
 /// `/dev/tty` instead of reading the user's keystrokes, and stopping it
 /// takes everything it started.
 pub struct StdioTransport {
+    dispatch: Arc<Dispatch>,
     /// The server process; `None` once it has been shut down.
     child: Option<ShellChild>,
     /// The write side: each message one line, written in order by a thread
@@ -441,9 +476,14 @@ impl StdioTransport {
             .ok_or_else(|| TransportError::Failed("no stdout pipe".to_string()))?;
         let stderr = child.stderr.take();
         let (writer, queue) = mpsc::channel::<Vec<u8>>();
+        let dispatch = Arc::new(Dispatch::default());
+        let sending = Arc::clone(&dispatch);
         std::thread::spawn(move || {
             let mut stdin = stdin;
             for message in queue {
+                if sending.start().is_err() {
+                    break;
+                }
                 if stdin
                     .write_all(&message)
                     .and_then(|()| stdin.flush())
@@ -512,6 +552,7 @@ impl StdioTransport {
             });
         }
         Ok(Self {
+            dispatch,
             child: Some(child),
             writer: Some(writer),
             lines,
@@ -560,6 +601,7 @@ impl StdioTransport {
     /// `SIGKILL` — and reap it, anything it left running in its group going
     /// with it.
     pub fn shutdown(&mut self, grace: Duration) {
+        self.dispatch.retire();
         drop(self.writer.take());
         if let Some(child) = self.child.take() {
             stop_server(child, grace);
@@ -567,6 +609,9 @@ impl StdioTransport {
     }
 
     fn send(&mut self, message: &Value) -> Result<(), TransportError> {
+        if self.dispatch.retired() {
+            return Err(TransportError::Cancelled);
+        }
         let mut line = message.to_string();
         line.push('\n');
         match &self.writer {
@@ -937,6 +982,7 @@ impl RemoteHeaders {
 /// request-metadata headers beside the version echo, and no sessions (a
 /// session id a modern answer names anyway is never echoed back).
 pub struct HttpTransport {
+    dispatch: Arc<Dispatch>,
     url: String,
     remote: RemoteHeaders,
     session: Option<String>,
@@ -983,6 +1029,7 @@ struct ModernHeaders {
 /// Where one POST goes and what rides it — copied onto the worker thread.
 #[derive(Clone)]
 struct Endpoint {
+    dispatch: Arc<Dispatch>,
     url: String,
     remote: RemoteHeaders,
     session: Option<String>,
@@ -1024,6 +1071,7 @@ impl HttpTransport {
     #[must_use]
     pub fn new(url: String, remote: RemoteHeaders) -> Self {
         Self {
+            dispatch: Arc::default(),
             url,
             remote,
             session: None,
@@ -1041,6 +1089,7 @@ impl HttpTransport {
     /// stream reopens with.
     fn endpoint(&self) -> Endpoint {
         Endpoint {
+            dispatch: Arc::clone(&self.dispatch),
             url: self.url.clone(),
             remote: self.remote.clone(),
             session: self.session.clone(),
@@ -1515,6 +1564,10 @@ fn open_change_stream(
     if let Some(version) = &endpoint.protocol_version {
         req = req.header("MCP-Protocol-Version", version);
     }
+    endpoint
+        .dispatch
+        .start()
+        .map_err(|_| ListenRefused::Never)?;
     let response = req.send().map_err(|_| ListenRefused::Later)?;
     let status = response.status().as_u16();
     if matches!(status, 400 | 401 | 403 | 404 | 405) {
@@ -1630,7 +1683,10 @@ fn answer_server_request(endpoint: &Endpoint, id: &Value, method: &str) {
         if let Some(version) = &endpoint.protocol_version {
             req = req.header("MCP-Protocol-Version", version);
         }
-        let _ = req.body(answer.to_string()).send();
+        let req = req.body(answer.to_string());
+        if endpoint.dispatch.start().is_ok() {
+            let _ = req.send();
+        }
     });
 }
 
@@ -1671,7 +1727,11 @@ fn post_blocking(
             req = req.header(header.as_str(), value.as_str());
         }
     }
-    let response = match req.body(body.to_string()).send() {
+    let req = req.body(body.to_string());
+    if abandoned.load(Ordering::Relaxed) || endpoint.dispatch.start().is_err() {
+        return PostOutcome::Err(TransportError::Cancelled);
+    }
+    let response = match req.send() {
         Ok(response) => response,
         Err(e) => return PostOutcome::Unavailable(request_failed(&e)),
     };
@@ -1818,7 +1878,7 @@ pub struct SseTransport {
     /// Set when the transport is dropped: the stream thread stops at its
     /// next line (a keep-alive comment included) instead of holding the
     /// connection — and itself — for good.
-    closed: Arc<AtomicBool>,
+    dispatch: Arc<Dispatch>,
     /// Cleared when the stream thread ends, however it ends: the session's
     /// endpoint is gone with its stream.
     alive: Arc<AtomicBool>,
@@ -1839,7 +1899,7 @@ impl Drop for ClearOnDrop {
 
 impl Drop for SseTransport {
     fn drop(&mut self) {
-        self.closed.store(true, Ordering::Relaxed);
+        self.dispatch.retire();
     }
 }
 
@@ -1854,8 +1914,8 @@ impl SseTransport {
     ) -> Result<Self, TransportError> {
         let (endpoint_tx, endpoint_rx) = mpsc::channel::<Result<String, TransportError>>();
         let (message_tx, messages) = mpsc::channel::<String>();
-        let closed = Arc::new(AtomicBool::new(false));
-        let stream_closed = Arc::clone(&closed);
+        let dispatch = Arc::new(Dispatch::default());
+        let stream_dispatch = Arc::clone(&dispatch);
         let alive = Arc::new(AtomicBool::new(true));
         let stream_alive = ClearOnDrop(Arc::clone(&alive));
         let stream_url = url.to_string();
@@ -1900,7 +1960,7 @@ impl SseTransport {
             let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
             let mut answers: Option<Endpoint> = None;
             let mut reader = BufReader::new(response);
-            while !stream_closed.load(Ordering::Relaxed) {
+            while !stream_dispatch.retired() {
                 let Ok(Some(line)) = read_line_capped(&mut reader, MAX_MESSAGE_BYTES) else {
                     break;
                 };
@@ -1916,6 +1976,7 @@ impl SseTransport {
                         let resolved = resolve_endpoint(&stream_url, &event.data);
                         if let Ok(endpoint) = &resolved {
                             answers = Some(Endpoint {
+                                dispatch: Arc::clone(&stream_dispatch),
                                 url: endpoint.clone(),
                                 remote: stream_remote.clone(),
                                 session: None,
@@ -1954,7 +2015,7 @@ impl SseTransport {
             remote,
             messages,
             parked: HashMap::new(),
-            closed,
+            dispatch,
             alive,
             changes,
             next_id: 1,
@@ -1980,20 +2041,21 @@ impl SseTransport {
     ) -> Result<Option<String>, TransportError> {
         let (endpoint, remote, body) =
             (self.endpoint.clone(), self.remote.clone(), body.to_string());
+        let dispatch = Arc::clone(&self.dispatch);
         let (tx, rx) = mpsc::channel();
         let started = Instant::now();
         std::thread::spawn(move || {
             let outcome = (|| {
                 let client = crate::llm::mcp_http_client(HTTP_OP_TIMEOUT)
                     .map_err(|e| TransportError::Failed(e.to_string()))?;
-                let mut req = client
+                let req = client
                     .post(&endpoint)
                     .timeout(deadline.max(Duration::from_millis(50)))
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json, text/event-stream");
-                req = remote.apply(req);
+                let req = remote.apply(req).body(body);
+                dispatch.start()?;
                 let response = req
-                    .body(body)
                     .send()
                     .map_err(|e| TransportError::Failed(request_failed(&e)))?;
                 let challenge = challenge_of(&response);
@@ -2898,6 +2960,143 @@ echo clean >> '{seen}'"#,
         let ids = attempts.lock().unwrap();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
+    }
+
+    /// Disable while the original request is in flight. Losing its response
+    /// must not start another session or re-issue the call on this transport.
+    fn disable_during_http_call(modern: bool) {
+        use crate::llm::mcp::{McpManager, McpSources};
+        use crate::llm::tools::ToolCallRequest;
+        use crate::mcp::{McpScope, McpServerConfig, McpServerEntry, McpServerStatus};
+
+        let (record, requests) = mpsc::channel();
+        let peer = Arc::new(Mutex::new(None::<McpManager>));
+        let retire = Arc::clone(&peer);
+        let url = http_fixture(move |seen, stream| {
+            let method = seen.rpc_method();
+            record.send(method.to_string()).unwrap();
+            let version = if modern { "2026-07-28" } else { "2025-11-25" };
+            let result = match method {
+                "server/discover" => {
+                    json!({"resultType":"complete", "supportedVersions":[version], "capabilities":{"tools":{}}})
+                }
+                "initialize" => json!({"protocolVersion":version, "capabilities":{"tools":{}}}),
+                "tools/list" => {
+                    json!({"tools":[{"name":"probe", "inputSchema":{"type":"object"}}]})
+                }
+                "tools/call" => {
+                    if let Some(manager) = retire.lock().unwrap().take() {
+                        manager.set_approved("gw", false);
+                    }
+                    if modern {
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").unwrap();
+                    } else {
+                        assert_eq!(seen.header("mcp-session-id"), Some("old"));
+                        write_json(stream, "404 Not Found", "", &json!({}));
+                    }
+                    return;
+                }
+                _ => json!({}),
+            };
+            let extra = if method == "initialize" {
+                "Mcp-Session-Id: old\r\n"
+            } else {
+                ""
+            };
+            write_json(stream, "200 OK", extra, &result_for(seen, result));
+        });
+        let entry = McpServerEntry {
+            name: "gw".into(),
+            scope: McpScope::Project,
+            config_path: "/repo/.mcp.json".into(),
+            config: McpServerConfig::Http {
+                url,
+                headers: BTreeMap::from([("Authorization".into(), "fixture".into())]),
+                sse_fallback: false,
+                oauth: None,
+            },
+            literal: false,
+        };
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let manager = McpManager::new(
+            tx,
+            McpSources {
+                entries: vec![entry],
+                ..Default::default()
+            },
+        );
+        *peer.lock().unwrap() = Some(manager.clone());
+        manager.start_connections();
+        while manager.snapshot()[0].status == McpServerStatus::Pending {
+            events.blocking_recv().expect("connection status");
+        }
+        assert_eq!(manager.snapshot()[0].status, McpServerStatus::Connected);
+        let _ = requests.try_iter().count();
+        let call = ToolCallRequest {
+            id: "c1".into(),
+            name: "mcp__gw__probe".into(),
+            arguments: "{}".into(),
+        };
+        let outcome = manager.call_tool(&call, &CancelToken::new());
+        assert_eq!(manager.snapshot()[0].status, McpServerStatus::Disabled);
+        assert_eq!(requests.try_iter().collect::<Vec<_>>(), ["tools/call"]);
+        assert!(!outcome.ok);
+    }
+
+    #[test]
+    fn disable_stops_recovery_of_an_expired_session() {
+        disable_during_http_call(false);
+    }
+
+    #[test]
+    fn disable_stops_recovery_of_a_broken_stream() {
+        disable_during_http_call(true);
+    }
+
+    #[test]
+    fn a_retained_sse_transport_cannot_post_after_shutdown() {
+        let (record, requests) = mpsc::channel();
+        let url = http_fixture(move |seen, stream| {
+            if seen.method == "GET" {
+                stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: endpoint\ndata: /post\n\n").unwrap();
+            } else {
+                record.send(()).unwrap();
+                write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+            }
+        });
+        let cancel = CancelToken::new();
+        let budget = Duration::from_secs(3);
+        let sse = SseTransport::connect(&url, RemoteHeaders::default(), budget, &cancel).unwrap();
+        let mut transport = Transport::Sse(sse);
+        transport.shutdown(Duration::ZERO);
+        let sent = transport.request("tools/call", json!({}), budget, &cancel);
+        assert!(requests.try_recv().is_err(), "SSE posted after shutdown");
+        assert_eq!(sent, Err(TransportError::Cancelled));
+    }
+
+    #[test]
+    fn a_queued_http_post_cannot_dispatch_after_shutdown() {
+        let (record, requests) = mpsc::channel();
+        let url = http_fixture(move |seen, stream| {
+            record.send(()).unwrap();
+            write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+        });
+        let http = legacy_http(url);
+        let queued = http.endpoint();
+        Transport::Http(http).shutdown(Duration::ZERO);
+        let result = post_blocking(
+            &queued,
+            None,
+            &request(1, "tools/call", json!({})),
+            Some(1),
+            Duration::from_secs(3),
+            &AtomicBool::new(false),
+        );
+        assert!(requests.try_recv().is_err(), "a queued POST was sent");
+        assert!(matches!(
+            result,
+            PostOutcome::Err(TransportError::Cancelled)
+        ));
     }
 
     /// A redirect to another origin is not followed: the configured headers

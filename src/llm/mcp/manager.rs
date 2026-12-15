@@ -21,7 +21,7 @@ use crate::stream::CancelToken;
 
 use super::client::{ConnectError, connect_with_helper};
 use super::oauth::{self, AuthProgress, EnteredClient};
-use super::transport::{Transport, TransportError};
+use super::transport::{Dispatch, Transport, TransportError};
 use crate::llm::tools::{ToolCallRequest, ToolOutcome};
 
 /// What the manager reports on the loop's MCP channel.
@@ -220,6 +220,8 @@ struct ServerState {
     /// The live transport — its own lock, so a running tool call never
     /// blocks a snapshot.
     transport: Option<Arc<Mutex<Transport>>>,
+    /// Retire even a busy transport without acquiring its I/O lock.
+    dispatch: Option<Arc<Dispatch>>,
     /// The listed tools the model is not offered, and why — the live
     /// connection's facts, like `tools`.
     excluded: Vec<crate::mcp::ExcludedTool>,
@@ -292,11 +294,18 @@ impl ServerState {
     /// needs-auth refusal and a fresh connect all start from: the `/mcp`
     /// page shows the *live* connection's facts, so none may outlive it.
     fn drop_connection(&mut self) {
-        self.generation = 0;
-        self.transport = None;
+        self.retire_transport();
         self.identity = None;
         self.tools.clear();
         self.excluded.clear();
+    }
+
+    fn retire_transport(&mut self) -> Option<Arc<Mutex<Transport>>> {
+        if let Some(dispatch) = self.dispatch.take() {
+            dispatch.retire();
+        }
+        self.generation = 0;
+        self.transport.take()
     }
 }
 
@@ -391,6 +400,7 @@ fn server_state(
         tools: Vec::new(),
         excluded: Vec::new(),
         transport: None,
+        dispatch: None,
         last_restart: None,
         name_problem,
         has_tokens,
@@ -852,6 +862,7 @@ impl McpManager {
                     server.identity = Some(connection.identity);
                     server.tools = connection.tools;
                     server.excluded = connection.excluded;
+                    server.dispatch = Some(Arc::clone(connection.transport.dispatch()));
                     server.transport = Some(Arc::new(Mutex::new(connection.transport)));
                     server.status = McpServerStatus::Connected;
                 }
@@ -1892,10 +1903,7 @@ impl McpManager {
             inner
                 .servers
                 .iter_mut()
-                .filter_map(|server| {
-                    server.generation = 0;
-                    server.transport.take()
-                })
+                .filter_map(ServerState::retire_transport)
                 .collect()
         };
         let (done, finished) = mpsc::channel();
@@ -2850,6 +2858,25 @@ done"#,
             assert!(!outcome.ok);
             manager.shutdown();
         }
+    }
+
+    /// Hold a transport past the last manager check, as a queued sender
+    /// can. Disable must not need its I/O lock to revoke the pending send.
+    #[test]
+    fn a_retained_stdio_transport_cannot_dispatch_after_disable() {
+        let (manager, _rx) = manager_with(vec![stdio_entry("fix")]);
+        manager.start_connections();
+        wait_connected(&manager, "fix");
+        let transport = manager.lock().servers[0].transport.clone().unwrap();
+        let mut sender = transport.lock().unwrap();
+        manager.set_approved("fix", false);
+        let sent = sender.request(
+            "tools/call",
+            serde_json::json!({"name": "echo"}),
+            Duration::from_secs(3),
+            &CancelToken::new(),
+        );
+        assert_eq!(sent, Err(TransportError::Cancelled));
     }
 
     /// A stdio server that dies is restarted ("the client SHOULD restart
