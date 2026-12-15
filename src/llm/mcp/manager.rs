@@ -164,18 +164,17 @@ fn call_once(
     arguments: &Value,
     timeout: Duration,
     cancel: &CancelToken,
+    check_connection: impl Fn() -> Result<(), TransportError>,
 ) -> Result<Value, TransportError> {
     let started = std::time::Instant::now();
     let mut state: Option<String> = None;
     let mut retries: u32 = 0;
     loop {
+        let params = call_params_retrying(tool, arguments, state.as_deref());
+        // Each request, including a state retry, is a fresh dispatch.
+        check_connection()?;
         let budget = timeout.saturating_sub(started.elapsed());
-        let result = transport.request(
-            "tools/call",
-            call_params_retrying(tool, arguments, state.as_deref()),
-            budget,
-            cancel,
-        )?;
+        let result = transport.request("tools/call", params, budget, cancel)?;
         match crate::mcp::input_required(&result) {
             Some(crate::mcp::InputRequired::Retry { request_state })
                 if retries < MAX_STATE_RETRIES =>
@@ -1607,6 +1606,25 @@ impl McpManager {
         // Set when the connection turned out dead under the call — a stdio
         // server that exited, a legacy stream that ended.
         let mut died = false;
+        // A sibling may disable or replace the server while we wait for
+        // the transport, a refresh or a retry. A cloned transport is not
+        // permission to use it. Never hold the registry across I/O.
+        let check_connection = || {
+            let inner = self.lock();
+            if inner.active
+                && !inner.held.contains_key(&server_name)
+                && !inner.disabled.contains(&server_name)
+                && inner.servers.iter().any(|server| {
+                    server.entry.name == server_name
+                        && server.generation == generation
+                        && server.status == McpServerStatus::Connected
+                })
+            {
+                Ok(())
+            } else {
+                Err(TransportError::Cancelled)
+            }
+        };
         let mut request = |refreshed_bearer: Option<String>| {
             // Another call to this server holds its connection: wait for it
             // polling the turn's cancel, never blind — and a call cancelled
@@ -1618,20 +1636,31 @@ impl McpManager {
                 transport.set_bearer(Some(bearer));
             }
             let started = std::time::Instant::now();
-            let outcome = match call_once(&mut transport, &raw_tool, &arguments, timeout, cancel) {
+            let send = |transport: &mut Transport, budget| {
+                call_once(
+                    transport,
+                    &raw_tool,
+                    &arguments,
+                    budget,
+                    cancel,
+                    check_connection,
+                )
+            };
+            let outcome = match send(&mut transport, timeout) {
                 // The server wants headers the listing we hold didn't mark —
                 // its schemas changed. The spec's answer: list again, then
                 // retry the call once with what the fresh listing says.
                 Err(TransportError::Rpc(error))
                     if error.code == -32020 && transport.mirrors_param_headers() =>
                 {
+                    check_connection()?;
                     let until =
                         std::time::Instant::now() + timeout.saturating_sub(started.elapsed());
                     match super::client::list_tools(&mut transport, until, cancel) {
                         Ok(listing) => {
                             relisted = Some(listing);
                             let budget = timeout.saturating_sub(started.elapsed());
-                            call_once(&mut transport, &raw_tool, &arguments, budget, cancel)
+                            send(&mut transport, budget)
                         }
                         Err(_) => Err(TransportError::Rpc(error)),
                     }
@@ -2740,6 +2769,54 @@ done"#,
         manager.shutdown();
     }
 
+    /// Hold the connection as another call would. Only after the queued
+    /// worker has taken its copy can a sibling retire that connection.
+    #[test]
+    fn a_call_queued_on_a_retired_connection_is_never_sent() {
+        for replace in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let calls = dir.path().join("calls");
+            #[cfg(unix)]
+            let mut entry = recording_entry(
+                "rec",
+                &calls,
+                r#"printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}\n' "$id""#,
+            );
+            #[cfg(windows)]
+            let mut entry = windows_stdio_entry("rec", "recording", &[calls.to_str().unwrap()]);
+            entry.scope = McpScope::Plugin;
+            let (manager, _rx) = manager_with(vec![entry.clone()]);
+            manager.start_connections();
+            wait_connected(&manager, "rec");
+            let transport = manager.lock().servers[0].transport.clone().unwrap();
+            let held = transport.lock().unwrap();
+            let queued = {
+                let manager = manager.clone();
+                std::thread::spawn(move || {
+                    manager.call_tool(&call("mcp__rec__fast"), &CancelToken::new())
+                })
+            };
+            // The manager, this test, then the worker. No sleep to guess
+            // whether the lookup already happened.
+            wait_status(&manager, "rec", |_| Arc::strong_count(&transport) >= 3);
+            if replace {
+                entry.config_path = "/other/.mcp.json".into();
+                manager.set_plugin_servers(vec![entry], BTreeMap::new());
+                wait_connected(&manager, "rec");
+            } else {
+                manager.set_approved("rec", false);
+            }
+            drop(held);
+            let outcome = queued.join().unwrap();
+            assert!(
+                !calls.exists(),
+                "retired call was sent (replace: {replace})"
+            );
+            assert!(!outcome.ok);
+            manager.shutdown();
+        }
+    }
+
     /// A stdio server that dies is restarted ("the client SHOULD restart
     /// it") instead of staying `✔ connected` over a dead pipe, every later
     /// call failing until the user reconnected by hand.
@@ -3046,14 +3123,15 @@ echo {name} >> '{marks}'"#,
         }
     }
 
-    /// A server that started requiring an `x-mcp-header` after we listed its
-    /// tools answers the call `400 HeaderMismatch`. The client re-lists
-    /// ("SHOULD call `tools/list` to check for changes"), records what it
-    /// learned, and retries the call once with the header.
-    #[test]
-    fn a_header_mismatch_relists_the_tools_and_retries_once() {
+    /// A header mismatch causes a re-list and retry. The fixture can also
+    /// revoke the connection before answering a re-list or asking for a
+    /// state retry. Only the first call should have reached it then.
+    fn gateway_call(revoke_on: Option<&'static str>) -> (McpManager, ToolOutcome, usize) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = listener.local_addr().unwrap().port();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let (manager, _rx) = manager_with(vec![http_entry("gw", &url, None)]);
+        let mut peer = revoke_on.map(|_| manager.clone());
+        let (calls, seen) = mpsc::channel();
         std::thread::spawn(move || {
             use std::io::{BufRead, BufReader, Read, Write};
             let mut lists = 0;
@@ -3082,7 +3160,24 @@ echo {name} >> '{marks}'"#,
                 let _ = reader.read_exact(&mut body);
                 let parsed: Value = serde_json::from_slice(&body).unwrap_or_default();
                 let id = parsed.get("id").cloned().unwrap_or(Value::Null);
-                let (status, reply) = match parsed["method"].as_str().unwrap_or_default() {
+                let method = parsed["method"].as_str().unwrap_or_default();
+                if method == "tools/call" {
+                    calls.send(()).unwrap();
+                }
+                // The initial list has already landed. Disable inside the
+                // fixture before the worker receives permission to retry.
+                if lists > 0
+                    && revoke_on == Some(method)
+                    && let Some(peer) = peer.take()
+                {
+                    peer.set_approved("gw", false);
+                }
+                let (status, reply) = match method {
+                    "tools/call" if revoke_on == Some("tools/call") => (
+                        "200 OK",
+                        serde_json::json!({"jsonrpc": "2.0", "id": id, "result": {
+                        "resultType":"input_required", "requestState":"busy"}}),
+                    ),
                     "server/discover" => (
                         "200 OK",
                         serde_json::json!({"jsonrpc": "2.0", "id": id,
@@ -3131,19 +3226,6 @@ echo {name} >> '{marks}'"#,
                 );
             }
         });
-        let entry = McpServerEntry {
-            name: "gw".to_string(),
-            config: McpServerConfig::Http {
-                url: format!("http://127.0.0.1:{port}/mcp"),
-                headers: Default::default(),
-                sse_fallback: false,
-                oauth: None,
-            },
-            scope: McpScope::User,
-            config_path: "~/.alter-zero/mcp.json".to_string(),
-            literal: false,
-        };
-        let (manager, _rx) = manager_with(vec![entry]);
         manager.start_connections();
         wait_connected(&manager, "gw");
         let call = ToolCallRequest {
@@ -3152,6 +3234,28 @@ echo {name} >> '{marks}'"#,
             arguments: r#"{"region":"eu-west1"}"#.to_string(),
         };
         let outcome = manager.call_tool(&call, &CancelToken::new());
+        (manager, outcome, seen.try_iter().count())
+    }
+
+    #[test]
+    fn a_call_on_a_retired_connection_never_retries() {
+        for method in ["tools/call", "tools/list"] {
+            let (manager, outcome, calls) = gateway_call(Some(method));
+            assert_eq!(status_of(&manager, "gw"), McpServerStatus::Disabled);
+            assert_eq!(calls, 1, "retried after disable during {method}");
+            assert!(!outcome.ok);
+            manager.shutdown();
+        }
+    }
+
+    /// A server that started requiring an `x-mcp-header` after we listed its
+    /// tools answers the call `400 HeaderMismatch`. The client re-lists
+    /// ("SHOULD call `tools/list` to check for changes"), records what it
+    /// learned, and retries the call once with the header.
+    #[test]
+    fn a_header_mismatch_relists_the_tools_and_retries_once() {
+        let (manager, outcome, calls) = gateway_call(None);
+        assert_eq!(calls, 2);
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(outcome.output, "routed");
         // The fresh listing replaced the stale one on the snapshot.

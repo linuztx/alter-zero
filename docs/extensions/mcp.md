@@ -1195,7 +1195,10 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
   share it, so the second **waits for the first polling the turn's
   cancel** (`lock_unless_cancelled`) — it used to take the lock blind, and
   a call the user had pressed Esc on still went out once the lock was
-  free. A `401` tears down only **the connection the call went out on**
+  free. Check that the same connection is still live after taking the lock
+  and before every retry. A queued call must not use a connection a sibling
+  just disabled or replaced. Never hold the manager lock across network I/O.
+  A `401` tears down only **the connection the call went out on**
   (its generation): a reconnect that landed meanwhile is a newer one. And a
   call that finds its connection **dead** — a stdio server that exited, a
   legacy stream that ended (`Transport::is_alive`) — marks the server
