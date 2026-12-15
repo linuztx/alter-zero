@@ -19,7 +19,7 @@ use super::super::resume::SessionRead;
 use super::{Input, Size, Snapshot, Update, socket};
 
 pub(super) type Sender = mpsc::UnboundedSender<SessionRead>;
-pub(super) const VERSION: u8 = 5;
+pub(super) const VERSION: u8 = 6;
 const HELLO: usize = 4096;
 const INPUT: usize = 128 * 1024;
 const OUTPUT: usize = 512 * 1024;
@@ -513,6 +513,7 @@ mod tests {
             stamp: Stamp::current(&app, 0),
             receipt: 0,
             applied: 0,
+            last_edit: 0,
             accepted: false,
             paint,
         }));

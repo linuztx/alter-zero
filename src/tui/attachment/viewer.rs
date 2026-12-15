@@ -38,9 +38,9 @@ struct Keyboard {
     // receipt. None for a prompt, menu, pager, shell or previous chat.
     recover_at: Option<usize>,
     held: String,
-    // Don't let an Enter immediately behind a refused paste send the
-    // previous, incomplete draft. A new edit releases the guard.
-    refused: bool,
+    // While guarded, count presses queued *before* the last refusal,
+    // including the flight. None of their receipts can release the guard.
+    refused: Option<usize>,
 }
 
 const PASTE_BUDGET: usize = 2 * wire::MAX_PASTE;
@@ -54,15 +54,28 @@ impl Keyboard {
         !overlay && stamp.gate.is_none() && stamp.menu.is_none() && !stamp.shell
     }
 
+    fn flight_len(&self) -> usize {
+        match self.flight.as_deref() {
+            Some(Input::Act(_, keys)) => keys.len(),
+            _ => 0,
+        }
+    }
+
+    fn refuse(&mut self) {
+        self.refused = Some(self.flight_len() + self.pending.len());
+    }
+
     fn acknowledge(
         &mut self,
         stamp: Stamp,
         receipt: u64,
         accepted: bool,
         applied: usize,
+        last_edit: usize,
         overlay: bool,
     ) -> bool {
         let replied = self.receipt != receipt;
+        let retired = self.flight_len();
         self.receipt = receipt;
         let Some(before) = self.stamp.replace(stamp) else {
             return false;
@@ -75,8 +88,19 @@ impl Keyboard {
         }
         let same_page = before.same_page(now);
         if !same_page || before.shell != now.shell {
-            self.refused = false;
+            self.refused = None;
+        } else if replied && let Some(earlier) = self.refused {
+            self.refused = if accepted && last_edit > earlier {
+                None
+            } else {
+                Some(earlier.saturating_sub(retired))
+            };
         }
+        // Pending keys belong to `before`: every unsolicited stamp change
+        // retires the old queue below. A receipt for an even older frame
+        // must neither discard these new keys nor retarget their selection.
+        let own_burst =
+            matches!(self.flight.as_deref(), Some(Input::Act(seen, _)) if seen == &before);
         let prior = self.held.len();
         // The writer may have applied some (or all) of this batch before
         // someone else edited. Only a receipt can retire its prefix.
@@ -89,10 +113,8 @@ impl Keyboard {
             Self::save(&mut self.held, presses.iter().skip(applied));
             self.held.push_str(&later);
         }
-        // Retire queued input against the screen it came from immediately.
-        // Otherwise a key typed into an intervening prompt can be mistaken
-        // for part of the previous draft when its receipt arrives.
-        let interrupted = if replied {
+        // Only this burst's own accepted prefix can move its highlight.
+        let interrupted = if replied && own_burst {
             !accepted || !same_page
         } else {
             &before != now
@@ -132,6 +154,9 @@ impl Keyboard {
     }
 
     fn clear_pending(&mut self) {
+        if let Some(earlier) = self.refused {
+            self.refused = Some(earlier.min(self.flight_len()));
+        }
         self.pending.clear();
         self.pending_paste_bytes = 0;
     }
@@ -175,10 +200,13 @@ impl Keyboard {
                         text = rest;
                     }
                     self.queue_paste(text);
-                    self.refused = false;
                     return Ok(());
                 }
-                if self.refused && matches!(k.code, KeyCode::Enter | KeyCode::Tab) {
+                if self
+                    .refused
+                    .is_some_and(|n| n == self.pending.len() + self.flight_len())
+                    && matches!(k.code, KeyCode::Enter | KeyCode::Tab)
+                {
                     return Ok(());
                 }
                 if self.pending.len() >= MAX_EVENTS
@@ -202,11 +230,12 @@ impl Keyboard {
                 {
                     return Err(Notice::Full);
                 }
-                self.queue_paste(text.clone());
+                if !text.is_empty() && !overlay {
+                    self.queue_paste(text.clone());
+                }
             }
             _ => return Ok(()),
         };
-        self.refused = false;
         Ok(())
     }
 
@@ -215,13 +244,25 @@ impl Keyboard {
         if self.flight.is_some() || self.pending.is_empty() {
             return;
         }
+        // A quick edit + Enter must work, but a quick Left + Enter must
+        // not. Split before the submission and wait for the edit receipt.
+        let submits = |press: &Press| matches!(press, Press::Key(k) if matches!(k.code, KeyCode::Enter | KeyCode::Tab));
+        if let Some(earlier) = &mut self.refused {
+            while self.pending.front().is_some_and(submits) {
+                self.pending.pop_front();
+                *earlier = earlier.saturating_sub(1);
+            }
+            if self.pending.is_empty() {
+                return;
+            }
+        }
         let Ok(slot) = tx.try_reserve() else { return };
         // One atomic paste or up to 128 ordered keys.
         let count = self
             .pending
             .iter()
             .take(BATCH)
-            .take_while(|p| matches!(p, Press::Key(_)))
+            .take_while(|p| matches!(p, Press::Key(_)) && (self.refused.is_none() || !submits(p)))
             .count()
             .max(1);
         if let Some(Press::Paste(text)) = self.pending.front() {
@@ -244,6 +285,7 @@ pub(super) struct Viewer {
     resizing: bool,
     keyboard: Keyboard,
     overlay: bool,
+    shown: Option<String>,
 }
 
 impl Session<'_> {
@@ -267,6 +309,7 @@ impl Session<'_> {
             resizing: false,
             keyboard: Keyboard::default(),
             overlay: true,
+            shown: None,
         });
     }
 
@@ -307,6 +350,7 @@ impl Session<'_> {
             receipt,
             accepted,
             applied,
+            last_edit,
             paint,
         }) = frame
         else {
@@ -362,10 +406,22 @@ impl Session<'_> {
             self.term
                 .draw_shared(paint.reset, rows, region, paint.cursor, paint.modal)
         }?;
+        // A published frame can be discarded or never reach this terminal.
+        // Acknowledge only after the draw succeeded, ahead of any answer.
+        // If the queue is full, its pending inputs will cause another frame.
+        if paint.modal
+            && !paint.overlay
+            && let Some(super::Gate::Permission { id, .. }) = &stamp.gate
+            && viewer.shown.as_ref() != Some(id)
+            && let Ok(slot) = viewer.input.try_reserve()
+        {
+            slot.send(Arc::new(Input::Shown(id.clone())));
+            viewer.shown = Some(id.clone());
+        }
         viewer.resizing = false;
         if viewer
             .keyboard
-            .acknowledge(stamp, receipt, accepted, applied, viewer.overlay)
+            .acknowledge(stamp, receipt, accepted, applied, last_edit, viewer.overlay)
         {
             let _ = viewer.input.try_send(Arc::new(Input::Notice(Notice::Held)));
         }
@@ -407,10 +463,10 @@ impl Session<'_> {
             _ => {}
         }
         if let Err(notice) = viewer.keyboard.enqueue(event, viewer.overlay) {
-            if !viewer.keyboard.refused {
+            if viewer.keyboard.refused.is_none() {
                 let _ = viewer.input.try_send(Arc::new(Input::Notice(notice)));
             }
-            viewer.keyboard.refused = true;
+            viewer.keyboard.refuse();
         } else if !viewer.resizing {
             viewer.keyboard.flush(&viewer.input, viewer.overlay);
         }
@@ -456,6 +512,7 @@ mod tests {
             0,
             false,
             0,
+            0,
             false,
         );
         let paste = Event::Paste("x".repeat(wire::MAX_PASTE));
@@ -483,15 +540,15 @@ mod tests {
         let mut keyboard = Keyboard::default();
         let (tx, mut rx) = mpsc::channel(2);
         let app = alter_zero::app::App::new();
-        keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, false);
+        keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
         keyboard.queue_paste("Review".into());
         keyboard.flush(&tx, false);
         rx.try_recv().unwrap();
         keyboard.pending.push_back(key(KeyCode::Char('!')));
         keyboard.pending.push_back(key(KeyCode::Enter));
         // An unsolicited end-of-turn frame can precede the rejection.
-        keyboard.acknowledge(Stamp::current(&app, 2), 0, false, 0, false);
-        keyboard.acknowledge(Stamp::current(&app, 2), 1, false, 0, false);
+        keyboard.acknowledge(Stamp::current(&app, 2), 0, false, 0, 0, false);
+        keyboard.acknowledge(Stamp::current(&app, 2), 1, false, 0, 0, false);
         keyboard.flush(&tx, false);
         assert!(rx.try_recv().is_err(), "no automatic replay");
         // Recovery must be literal text against the new stamp, not keys.
@@ -520,15 +577,46 @@ mod tests {
         let mut keyboard = Keyboard::default();
         let (tx, _rx) = mpsc::channel(2);
         let chat = Stamp::current(&alter_zero::app::App::new(), 1);
-        keyboard.acknowledge(chat.clone(), 0, false, 0, false);
+        keyboard.acknowledge(chat.clone(), 0, false, 0, 0, false);
         keyboard.queue_paste("Draft".into());
         keyboard.flush(&tx, false);
-        keyboard.acknowledge(permission(0), 0, false, 0, false);
+        keyboard.acknowledge(permission(0), 0, false, 0, 0, false);
         let answer = Event::Key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE));
         let _ = keyboard.enqueue(&answer, false);
-        keyboard.acknowledge(permission(0), 1, false, 0, false);
-        keyboard.acknowledge(chat, 1, false, 0, false);
+        keyboard.acknowledge(permission(0), 1, false, 0, 0, false);
+        keyboard.acknowledge(chat, 1, false, 0, 0, false);
         assert_eq!(keyboard.held, "Draft");
+    }
+
+    #[test]
+    fn a_rejected_draft_cannot_swallow_an_answer_to_a_newly_painted_prompt() {
+        for changed in [false, true] {
+            let mut keyboard = Keyboard::default();
+            let (tx, mut rx) = mpsc::channel(2);
+            let chat = Stamp::current(&alter_zero::app::App::new(), 1);
+            keyboard.acknowledge(chat, 0, false, 0, 0, false);
+            keyboard.queue_paste("Draft".into());
+            keyboard.flush(&tx, false);
+            rx.try_recv().unwrap();
+            keyboard.acknowledge(permission(0), 0, false, 0, 0, false);
+            let answer = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            assert!(keyboard.enqueue(&answer, false).is_ok());
+            keyboard.flush(&tx, false);
+            assert!(rx.try_recv().is_err());
+            keyboard.acknowledge(permission(usize::from(changed)), 1, false, 0, 0, false);
+            keyboard.flush(&tx, false);
+            assert_eq!(keyboard.held, "Draft");
+            if changed {
+                assert!(
+                    rx.try_recv().is_err(),
+                    "Enter followed another keyboard's move"
+                );
+            } else {
+                let batch = rx.try_recv().expect("answer to the same prompt was lost");
+                assert!(matches!(batch.as_ref(), Input::Act(seen, presses)
+                    if seen == &permission(0) && matches!(presses.as_slice(), [Press::Key(k)] if k.code == KeyCode::Enter)));
+            }
+        }
     }
 
     #[test]
@@ -536,7 +624,7 @@ mod tests {
         let mut keyboard = Keyboard::default();
         let (tx, _rx) = mpsc::channel(2);
         let mut stamp = Stamp::current(&alter_zero::app::App::new(), 1);
-        keyboard.acknowledge(stamp.clone(), 0, false, 0, false);
+        keyboard.acknowledge(stamp.clone(), 0, false, 0, 0, false);
         keyboard.pending.extend([
             key(KeyCode::Char('a')),
             key(KeyCode::Char('b')),
@@ -545,15 +633,15 @@ mod tests {
         keyboard.flush(&tx, false);
         keyboard.queue_paste("c".into());
         stamp.draft += 1;
-        assert!(keyboard.acknowledge(stamp.clone(), 1, false, 1, false));
+        assert!(keyboard.acknowledge(stamp.clone(), 1, false, 1, 0, false));
         assert_eq!(keyboard.held, "bc");
         keyboard.queue_paste("not twice".into());
         keyboard.flush(&tx, false);
         stamp.draft += 2;
-        assert!(!keyboard.acknowledge(stamp.clone(), 2, false, 1, false));
+        assert!(!keyboard.acknowledge(stamp.clone(), 2, false, 1, 0, false));
         assert_eq!(keyboard.held, "bc", "accepted then superseded");
         stamp.history += 1;
-        keyboard.acknowledge(stamp, 2, false, 1, false);
+        keyboard.acknowledge(stamp, 2, false, 1, 0, false);
         assert!(keyboard.held.is_empty());
     }
 
@@ -565,7 +653,7 @@ mod tests {
         };
         let (tx, _rx) = mpsc::channel(2);
         let mut stamp = Stamp::current(&alter_zero::app::App::new(), 1);
-        keyboard.acknowledge(stamp.clone(), 0, false, 0, false);
+        keyboard.acknowledge(stamp.clone(), 0, false, 0, 0, false);
         let note = Event::Key(KeyEvent::new(KeyCode::Char('📝'), KeyModifiers::NONE));
         // Fill the paste budget, then recover all the queued keys. Never
         // accept a key only to silently lose it during recovery.
@@ -577,7 +665,7 @@ mod tests {
             assert!(keyboard.enqueue(&note, false).is_ok());
         }
         stamp.draft += 1;
-        keyboard.acknowledge(stamp.clone(), 1, false, 0, false);
+        keyboard.acknowledge(stamp.clone(), 1, false, 0, 0, false);
         assert_eq!(keyboard.held.len(), MAX_HELD);
         assert!(matches!(keyboard.enqueue(&note, false), Err(Notice::Full)));
         let restore = Event::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
@@ -595,8 +683,116 @@ mod tests {
         keyboard.flush(&tx, false);
         assert!(matches!(keyboard.enqueue(&note, false), Err(Notice::Full)));
         stamp.draft += 1;
-        keyboard.acknowledge(stamp, 2, false, 0, false);
+        keyboard.acknowledge(stamp, 2, false, 0, 0, false);
         assert_eq!(keyboard.held.len(), MAX_HELD);
+    }
+
+    #[test]
+    fn navigation_cannot_release_a_refused_paste_even_after_the_writer_repaints() {
+        let mut keyboard = Keyboard::default();
+        let (tx, mut rx) = mpsc::channel(2);
+        let mut app = alter_zero::app::App::new();
+        app.on_paste("draft");
+        keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
+        keyboard.refuse();
+        for code in [KeyCode::Left, KeyCode::Enter, KeyCode::Tab] {
+            assert!(
+                keyboard
+                    .enqueue(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false)
+                    .is_ok()
+            );
+        }
+        keyboard.flush(&tx, false);
+        let sent = rx.try_recv().unwrap();
+        assert!(
+            matches!(sent.as_ref(), Input::Act(_, presses) if presses.len() == 1),
+            "navigation submitted the partial draft"
+        );
+        app.input.move_left();
+        keyboard.acknowledge(Stamp::current(&app, 1), 1, true, 1, 0, false);
+        keyboard.flush(&tx, false);
+        assert!(
+            rx.try_recv().is_err(),
+            "cursor receipt released a queued submission"
+        );
+        assert!(
+            keyboard
+                .enqueue(&Event::Paste(" retry".into()), false)
+                .is_ok()
+        );
+        keyboard.flush(&tx, false);
+        assert!(
+            matches!(rx.try_recv().unwrap().as_ref(), Input::Act(_, presses)
+            if matches!(presses.as_slice(), [Press::Paste(text)] if text == " retry"))
+        );
+    }
+
+    #[test]
+    fn a_replacement_cannot_release_an_earlier_enter_waiting_on_a_cursor_move() {
+        for retry in [false, true] {
+            let mut keyboard = Keyboard::default();
+            let (tx, mut rx) = mpsc::channel(2);
+            let mut app = alter_zero::app::App::new();
+            app.on_paste("draft");
+            keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
+            keyboard.refuse();
+            let press = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+            assert!(keyboard.enqueue(&press(KeyCode::Left), false).is_ok());
+            keyboard.flush(&tx, false);
+            rx.try_recv().unwrap();
+            assert!(keyboard.enqueue(&press(KeyCode::Enter), false).is_ok());
+            if retry {
+                assert!(
+                    keyboard
+                        .enqueue(&Event::Paste("more".into()), false)
+                        .is_ok()
+                );
+            } else {
+                keyboard.refuse();
+            }
+            app.input.move_left();
+            keyboard.acknowledge(Stamp::current(&app, 1), 1, true, 1, 0, false);
+            keyboard.flush(&tx, false);
+            if retry {
+                assert!(
+                    matches!(rx.try_recv().unwrap().as_ref(), Input::Act(_, presses)
+                    if matches!(presses.as_slice(), [Press::Paste(_)])),
+                    "Enter went ahead of the paste"
+                );
+            } else {
+                assert!(rx.try_recv().is_err(), "a second refusal released Enter");
+            }
+        }
+    }
+
+    #[test]
+    fn only_an_edit_after_refusal_can_release_a_fast_submission() {
+        let mut keyboard = Keyboard::default();
+        let (tx, mut rx) = mpsc::channel(2);
+        let mut app = alter_zero::app::App::new();
+        keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
+        let press = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+        assert!(keyboard.enqueue(&press(KeyCode::Char('a')), false).is_ok());
+        keyboard.flush(&tx, false);
+        rx.try_recv().unwrap();
+        keyboard.refuse();
+        app.input.insert_char('a');
+        keyboard.acknowledge(Stamp::current(&app, 1), 1, true, 1, 1, false);
+        assert!(keyboard.enqueue(&press(KeyCode::Enter), false).is_ok());
+        assert!(keyboard.enqueue(&press(KeyCode::Char('b')), false).is_ok());
+        assert!(keyboard.enqueue(&press(KeyCode::Enter), false).is_ok());
+        keyboard.flush(&tx, false);
+        assert!(
+            matches!(rx.try_recv().unwrap().as_ref(), Input::Act(_, presses)
+            if matches!(presses.as_slice(), [Press::Key(k)] if k.code == KeyCode::Char('b')))
+        );
+        app.input.insert_char('b');
+        keyboard.acknowledge(Stamp::current(&app, 1), 2, true, 1, 1, false);
+        keyboard.flush(&tx, false);
+        assert!(
+            matches!(rx.try_recv().unwrap().as_ref(), Input::Act(_, presses)
+            if matches!(presses.as_slice(), [Press::Key(k)] if k.code == KeyCode::Enter))
+        );
     }
 
     #[test]
@@ -607,13 +803,14 @@ mod tests {
             0,
             false,
             0,
+            0,
             false,
         );
-        keyboard.refused = true;
+        keyboard.refuse();
         let enter = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert!(keyboard.enqueue(&enter, false).is_ok());
         assert!(keyboard.pending.is_empty());
-        keyboard.acknowledge(permission(0), 0, false, 0, false);
+        keyboard.acknowledge(permission(0), 0, false, 0, 0, false);
         assert!(keyboard.enqueue(&enter, false).is_ok());
         assert_eq!(keyboard.pending.len(), 1);
     }
@@ -622,14 +819,14 @@ mod tests {
     fn an_unsolicited_move_cannot_redirect_the_enter_queued_behind_a_key() {
         let mut keyboard = Keyboard::default();
         let (tx, mut rx) = mpsc::channel(2);
-        keyboard.acknowledge(permission(0), 0, false, 0, false);
+        keyboard.acknowledge(permission(0), 0, false, 0, 0, false);
         keyboard.pending.push_back(key(KeyCode::Down));
         keyboard.flush(&tx, false);
         keyboard.pending.push_back(key(KeyCode::Enter));
         // The other keyboard moved to a different answer BEFORE our Down
         // reached the host. Its repaint does not acknowledge the Down.
-        keyboard.acknowledge(permission(2), 0, false, 0, false);
-        keyboard.acknowledge(permission(2), 1, false, 0, false);
+        keyboard.acknowledge(permission(2), 0, false, 0, 0, false);
+        keyboard.acknowledge(permission(2), 1, false, 0, 0, false);
         keyboard.flush(&tx, false);
         assert!(rx.try_recv().is_ok());
         assert!(

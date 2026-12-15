@@ -72,6 +72,8 @@ On the same Linux or macOS machine, use the same OS account and sessions
 folder. Open `/agents` and press **Enter** on another terminal's **Live chat**.
 The ordinary chat opens in place. Both terminals share one composer,
 **including unsent drafts and answers**. Either can send, steer or approve.
+Both can change the project's permission mode or remember rules. Detaching
+doesn't undo those changes.
 **Esc** interrupts a running turn and **Ctrl+T** cycles thinking. **Ctrl+O**
 opens the transcript; **Ctrl+D** shows the same chat's context and **Tab**
 switches to the classifier. Each terminal scrolls independently and draws
@@ -82,6 +84,8 @@ detaches locally even in a prompt or if the writer stops responding. If
 the original exits or disconnects, you're back at the list too. A delayed
 Enter won't submit a changed draft. After **Text not sent**, **Ctrl+Y**
 restores unsent text without sending it. Paste up to 1 MiB at a time.
+After a refusal, edit or paste again before Enter or Tab. Moving the
+cursor alone won't release a submission.
 
 Use slash commands and menus like `/model`, `/settings`, `/theme` and
 `/context` from either keyboard. `/clear` starts a fresh chat for everyone

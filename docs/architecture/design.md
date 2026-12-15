@@ -948,18 +948,20 @@ an installer.
   edit the same composer, **including unsent drafts and answers**. Either
   can submit, steer, approve, interrupt a turn with Esc, cycle thinking
   with Ctrl+T or run chat commands through the same palette and inline
-  pages. `/clear` starts a fresh recording without dropping the connected
-  keyboards. Credential forms, switching sessions or checkouts and `/diff`
-  stay on the original terminal. Recheck for a running turn when confirming
-  `/resume`: a shared keyboard can start one with the picker already open.
+  pages. Both can change the project's permission mode and remember rules;
+  leaving a chat does not revert those changes. `/clear` starts a fresh
+  recording without dropping the connected keyboards. Credential forms,
+  switching sessions or checkouts and `/diff` stay on the original terminal.
+  Recheck for a running turn when confirming `/resume`: a shared keyboard
+  can start one with the picker already open.
   Each terminal owns its size, command center, Ctrl+O transcript and Ctrl+D
   context scroll. Tab shows the writer's live classifier page. Pictures use
   the chat's display settings and each terminal's own graphics support.
   Uploads take the owning chat's resize setting, including inside an
-  `imagegen` worker.
-  Showing a permission prompt on any screen triggers its Notification hook
-  once, including while the writer is parked. ← on an empty composer or
-  `/agents` returns to the local selection, search, grouping and filter.
+  `imagegen` worker. A joined screen acknowledges a permission ID only
+  after drawing it. The writer notifies once for a still-open prompt, even
+  when parked. ← on an empty composer or `/agents` returns to the local
+  selection, search, grouping and filter.
   In a draft ← moves the cursor. Ctrl+G always detaches a joined keyboard
   locally, even if the writer isn't answering.
   If the writer exits or the connection drops, return to that list without
@@ -1495,9 +1497,12 @@ itself and never queries the cursor.)
 A terminal joining through `/agents` reads **its own** stdin. `tui::attachment`
 delivers keys and bracketed pastes in order to the writer's event loop and
 ordinary chat handlers, not to its command center. Reject stale input across
-connections, history resets, turns, gates, menu choices, draft revisions and
-shell mode. A delayed Enter cannot submit another edit or approve an unseen
-request. Receipts count consumed presses. Keep rejected plain text for
+connections, history resets, turns, gates, checkbox changes, menu and inline
+completion choices, draft revisions, shell mode and permission mode. A late
+receipt cannot erase a new answer typed against an unchanged prompt.
+Receipts identify consumed presses and the last edit. After a paste refusal,
+only a subsequent edit or replacement paste re-enables submission on that
+field; moving the cursor doesn't. Keep rejected plain text for
 explicit Ctrl+Y recovery in the same chat; never replay actions. Bound both
 queued bytes and events. Passive subscriptions can't consume interactive
 slots. Retry failed binds while locked and transient accept failures with

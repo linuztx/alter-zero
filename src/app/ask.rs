@@ -107,6 +107,9 @@ pub struct AskPrompt {
     /// Per-question answers under construction (parallel to
     /// `request.questions`).
     pub answers: Vec<AskAnswerState>,
+    /// Advances on option picks, even when a checkbox leaves both the row
+    /// and the editor unchanged. Text fields have their own editor revision.
+    pub choice_revision: u64,
     /// Which field [`App::input`] is editing, if any.
     pub input_mode: AskInput,
     /// How long until the idle clock resolves the question unanswered — the
@@ -219,6 +222,7 @@ impl App {
             tab: 0,
             row: 0,
             answers,
+            choice_revision: 0,
             input_mode: AskInput::Select,
             remaining: None,
             saved_input,
@@ -398,6 +402,7 @@ impl App {
         let multi = question.multi_select;
         match row {
             AskRow::Option(i) => {
+                prompt.choice_revision = prompt.choice_revision.wrapping_add(1);
                 let state = &mut prompt.answers[tab];
                 if multi {
                     // Toggle — the checkbox flips, the page stays.

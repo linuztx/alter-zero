@@ -117,6 +117,8 @@ park until the user decides.
   the other terminal before Enter. Leaving one terminal neither declines
   nor submits it. Ctrl+O and Ctrl+D both open over the question in just that
   terminal. Tab in Ctrl+D changes the page, not the pending answer.
+  An option pick advances the prompt's choice revision even when a checkbox
+  leaves the highlight in place, so a delayed Enter can't undo the pick.
   The attached screen masks stored values **before** measuring, wrapping or
   clipping each field. That includes tab names, the question, option labels
   and descriptions, previews, saved notes and the Submit review. The current

@@ -9,31 +9,60 @@ host="${S}_writer"
 visitor="${S}_visitor"
 work="$(work_dir)"
 cmd="env $CFG_ENV_NOHIST ALTER_ZERO_CHUNK_DELAY_MS=2 $BIN_ABS"
+
+# Save the very frame that satisfied each wait (or its last sample), and
+# both sides on an early exit, before the fixture kills its tmux server.
+frames() {
+	dump "writer — $1" "$(pane "$host")"
+	dump "visitor — $1" "$(pane "$visitor")"
+}
+smoke_on_exit 'frames final'
+check_frame() {
+	local session="$1" label="$2" capture
+	shift 2
+	capture="$(wait_pane 8 "$session" "$@")" || fail "$label"
+	dump "$session — $label" "$capture"
+	[ "$SMOKE_FAILS" -eq 0 ] || exit 1
+}
 launch -c "$work" "$host" 110 34 "$cmd"
 submit "$host" 'orchard sample'
-wait_summaries 12 "$host" 1 -S -120 >/dev/null || { fail 'no first turn'; exit 1; }
+first="$(wait_summaries 12 "$host" 1 -S -120)" || { fail 'no first turn'; exit 1; }
+dump 'first turn' "$first"
 file="$(find "$SMOKE_SESSIONS" -name 'rollout-*.jsonl' -type f | head -1)"
 launch -c "$work" "$visitor" 110 34 "$cmd"
 keys "$visitor" Left
-wait_for 6 "$visitor" -E 'orchard sample +Ready' || { fail 'no live chat'; exit 1; }
+check_frame "$visitor" 'live chat listed' -E 'orchard sample +Ready'
 keys "$visitor" Down Enter
 type_text "$host" 'Review the patch'
-wait_for 6 "$visitor" -xF '❯ Review the patch' || { fail 'no draft'; exit 1; }
+check_frame "$visitor" 'draft shared' -xF '❯ Review the patch'
 keys "$visitor" C-d
-wait_for 5 "$visitor" -F 'C O N T E X T' || fail 'no context'
+check_frame "$visitor" 'context opened' -F 'C O N T E X T'
 keys "$visitor" C-g
-wait_for 5 "$visitor" -F 'Agent command center' || fail 'Ctrl+G did not detach over Ctrl+D'
-expect_has "$(pane "$host")" -xF '❯ Review the patch' 'detaching changed the draft'
+check_frame "$visitor" 'Ctrl+G detached over Ctrl+D' -F 'Agent command center'
+check_frame "$host" 'detaching kept the draft' -xF '❯ Review the patch'
 keys "$visitor" Enter
-wait_for 5 "$visitor" -xF '❯ Review the patch' || { fail 'could not rejoin'; exit 1; }
+check_frame "$visitor" 'rejoined with the same draft' -xF '❯ Review the patch'
 head -c 1048577 /dev/zero | tr '\0' x | tmux load-buffer -
 tmux paste-buffer -p -t "$visitor"
 keys "$visitor" Enter
-wait_for 8 "$visitor" -F '1 MiB' || fail 'no local paste limit'
-expect_lacks "$(pane "$host")" -F '1 MiB' 'local paste limit reached the writer'
-expect_file_lacks "$file" -F 'Review the patch' 'a rejected paste submitted the unfinished draft'
+check_frame "$visitor" 'local paste limit' -F '1 MiB'
+# Observe both screens through a writer redraw while the notice is active.
+# Home in the original terminal moves the cursor without editing.
+keys "$host" Home
+at_start() { [ "$(tmux display-message -p -t "$1" '#{cursor_x}')" = 2 ]; }
+poll 5 at_start "$host" && poll 5 at_start "$visitor" || fail 'Home did not repaint both screens'
+writer="$(pane "$host")"
+reader="$(pane "$visitor")"
+dump 'writer after Home' "$writer"
+dump 'visitor after Home' "$reader"
+expect_has "$reader" -F '1 MiB' 'paste limit expired before redraw'
+expect_lacks "$writer" -F '1 MiB' 'local paste limit reached the writer'
+# The second Enter follows a viewer cursor move, not a replacement edit.
+# Wait for the following paste to land before checking the recording.
+keys "$visitor" End Enter
 tmux set-buffer -- ' again'
 tmux paste-buffer -p -t "$visitor"
-wait_for 5 "$host" -xF '❯ Review the patch again' || fail 'could not retry with a smaller paste'
+check_frame "$host" 'smaller paste appended to the unfinished draft' -xF '❯ Review the patch again'
+expect_file_lacks "$file" -F 'Review the patch' 'a rejected paste submitted the unfinished draft'
 keys "$visitor" C-g
-wait_for 5 "$visitor" -F 'Agent command center' || fail 'Ctrl+G did not detach from a non-empty composer'
+check_frame "$visitor" 'Ctrl+G detached from a non-empty composer' -F 'Agent command center'

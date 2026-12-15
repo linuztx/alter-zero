@@ -91,7 +91,11 @@ A request raised by a **subagent** (`docs/agents/agent-tool.md`) says so in the 
 **One request, one decision.** A live chat joined through `/agents` shows
 this same prompt, including the selection and any unfinished amendment.
 Either terminal can answer, even when the writer has another chat in focus.
-Only the writer resolves the gate. Opening the row is not an answer, and
+The same-account keyboards also share Shift+Tab, the Permission mode setting
+and remembered rules, including their normal persistence. The writer compares
+the mode on the incoming batch before dispatch: two keyboards cycling from
+edit to auto must not reach master. Only the writer resolves the gate.
+Opening the row is not an answer, and
 keys in flight for an earlier turn, prompt or connection must not approve
 an unseen call. The saved-file fallback has no prompts or input path
 (`docs/agents/agent-center.md`).
@@ -116,9 +120,10 @@ the request is sent), the loop bottom marks the open prompt shown once
 (`PermissionStore::mark_shown`, which runs it), and the thread drops it when
 its request ends (`forget_shown`). Today that is the `Notification` hook's
 moment (`docs/extensions/hooks.md`); the job runs on the loop's thread, so it only hands
-work elsewhere. When the writer is parked or behind a pager, the first
-attached frame showing that prompt counts too. The gate still fires once,
-not once per terminal or on a status-only subscription.
+work elsewhere. When the writer is parked or behind a pager, a joined
+terminal acknowledges the prompt ID after drawing it. An obsolete frame
+or an acknowledgement for a closed request doesn't count. The gate still
+fires once, not once per terminal or on a status-only subscription.
 
 ## What stays on screen
 

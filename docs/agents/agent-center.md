@@ -122,6 +122,11 @@ the writer continues to own the model, checkout, lock, queue, recorder,
 **including unsent input** and the only question and permission gates. The
 same OS account can see and edit the draft, press Enter, steer, interrupt
 with Esc, or answer a prompt from either terminal without a handoff.
+This is a trust boundary around the account, not the first keyboard. Both
+can change the permission mode and remember approvals for the project.
+Detaching does not undo either. Bind a key to the permission mode its
+keyboard saw, including in `/settings` and over an outstanding request:
+two terminals cycling from edit must not accidentally advance to master.
 
 - **Display.** Render from the writer's `App` at the joining screen's size
   using the normal conversation, Markdown stream, live region, cursor,
@@ -164,9 +169,13 @@ with Esc, or answer a prompt from either terminal without a handoff.
   queues bursts behind one unacknowledged batch. Only a change of highlight
   caused by that batch can retarget a queued Enter. Changing turn, history,
   request, question tab, input field or menu page clears the burst, as does
-  a rejected key. Echo the command name and compact page and choice signatures,
-  not the full query. Include the highlighted provider/model identity: a
-  refresh can change the choice without changing the row number. Only a
+  a rejected key. A rejection retires its own burst, **not** a never-sent
+  answer typed after a different prompt appeared and still on that exact
+  choice. Echo compact page and choice signatures, not the full query.
+  Include the selected command, file, skill or provider/model identity: a
+  refresh can change the choice without changing the row number. A checkbox
+  toggle advances the answer revision without changing the question page.
+  One keyboard can still move and confirm or check several options. Only a
   frame painted at the current size can release queued input. Closing either
   pager ends the burst on both sides, so `q` then Enter cannot confirm a hidden
   command or approval.
@@ -177,6 +186,11 @@ with Esc, or answer a prompt from either terminal without a handoff.
   paste data across the outstanding batch, queued and held text, plus room
   for 2,048 queued keys and one batch of 128. A refused paste isn't a
   disconnect. Only its sender sees the toast (`docs/screen/toast.md`).
+  On that keyboard keep Enter and Tab behind a refused paste until a
+  replacement paste or a subsequent edit. The writer reports the last
+  press that edited the field, not its length or contents. Cursor moves,
+  no-op deletions and receipts for earlier keys don't release the guard.
+  A new question or permission prompt still takes its own answers.
 - **Commands.** Use the normal palette and inline pages, including their
   Enter, Tab, search, paste and Esc handling. A keyboard can open `/model`,
   `/settings`, `/context` or `/theme` and another can finish the choice.
@@ -198,7 +212,7 @@ with Esc, or answer a prompt from either terminal without a handoff.
   closes. Replace a parked chat's row, not its place in the list. Refresh
   the saved inventory and status subscriptions on return from a visit.
 - **Discovery.** `src/tui/attachment/socket.rs` names the socket
-  `/tmp/alter-zero-mirror-<uid>/v5-<digest>.sock`, using the first 32 hex
+  `/tmp/alter-zero-mirror-<uid>/v6-<digest>.sock`, using the first 32 hex
   digits of SHA-256 over the canonical rollout path bytes. A rewrite may
   replace the file's inode. Open the private directory without following a
   symlink, check owner and mode (0700), require an owned socket and check
@@ -255,8 +269,9 @@ parked. The new chat stays writable and discoverable; the old one stays saved.
 `201-attachviews` compares both Ctrl+D screens, switches pages with Tab
 and checks inline and Ctrl+O pictures across different directories and cell
 sizes, including a change of Show images. `202-attachinput` exercises
-Ctrl+G over a pager and a draft, a refused paste with Enter behind it and a
-smaller retry. `134-hooknotify` checks a prompt on a parked writer.
+Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
+cursor movement, Enter and a smaller retry. `134-hooknotify` pauses the
+only viewer of a parked chat and checks for one notification after it draws.
 
 ## Following a chat open in another terminal (fallback)
 
@@ -293,9 +308,12 @@ lease, update and telemetry checks and herdr reporter to the new owner.
 The original session keeps its own `App`, stream, scratchpad, permission
 and ask gates, and live subagents. A parked viewport is a sink, not `-p`:
 a command still waits for approval. Answer by focusing its chat or by
-answering directly in any attached terminal. A published permission prompt
-counts as shown for the Notification hook even in a parked chat. A status
-subscription or a pager covering the prompt doesn't count.
+answering directly in any attached terminal. For the Notification hook,
+the viewer acknowledges a permission ID after a successful inline draw at
+its current size, before sending any answer. Publication, a discarded frame,
+a status subscription or a pager covering the prompt doesn't count. Accept
+the acknowledgement only for the still-open request. The same gate as the
+writer's own display deduplicates it across repaints and keyboards.
 The shared secret registry keeps redaction current across chats.
 
 `src/tui/event_loop.rs` prioritizes keys and the visible draw tick. Among

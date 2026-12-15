@@ -142,8 +142,11 @@ the classifier page without changing the approval prompt.
 In a [live chat shared through `/agents`](saving-and-resuming.md#a-conversation-open-in-another-terminal),
 any terminal that joins under your OS account can see and edit unsent text
 and answer the same approval prompt. Opening the chat doesn't approve a call.
-A decision in either terminal applies to the one chat, in the original
-terminal's checkout.
+Either keyboard can also change the permission mode with **Shift+Tab** or
+`/settings`, or choose **don't ask again**. These have the same effect as
+in the original terminal, including saving project rules and mode changes
+for future sessions. **Detaching doesn't undo them.** If another keyboard
+changes the mode first, check the new mode before switching again.
 
 ## Rules: what "don't ask again" saves
 

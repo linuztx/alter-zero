@@ -20,7 +20,8 @@ HN_LOG="$SMOKE_TMP/events134.jsonl"
 HN_RAN="$SMOKE_TMP/ran134"
 HN_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 python3 - "$HN_PORT" "$HN_RAN" <<'PY' &
-import json, sys
+import json, sys, time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 port, ran = int(sys.argv[1]), sys.argv[2]
@@ -37,6 +38,14 @@ class Stub(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode()
         last = json.loads(body).get("messages", [{}])[-1]
         if last.get("role") == "user":
+            if "notify while parked" in str(last):
+                # Don't raise the second prompt until its only screen is stopped.
+                root = Path(ran).parent
+                (root / "waiting").touch()
+                for _ in range(300):
+                    if (root / "release").exists():
+                        break
+                    time.sleep(0.05)
             args = {"command": "date +%%s%%N > %s; echo smoke134-ran" % ran,
                     "description": "Mark the run"}
             call = {"index": 0, "id": "call_134", "type": "function",
@@ -71,7 +80,7 @@ cat >"$HN_HOOKS" <<HOOKS
 {"hooks": {
   "PreToolUse": [{"hooks": [{"type": "command", "command": "$hn_record"}]}],
   "Notification": [{"matcher": "permission_prompt",
-    "hooks": [{"type": "command", "command": "sleep 4; $hn_record"}]}],
+    "hooks": [{"type": "command", "command": "touch $SMOKE_TMP/notified; sleep 4; $hn_record"}]}],
   "PostToolUse": [{"hooks": [{"type": "command", "command": "$hn_record"}]}]
 }}
 HOOKS
@@ -133,15 +142,39 @@ fi
 # Park the original chat. Only the joined terminal sees this next prompt.
 # Repainting it must neither suppress the notification nor fire it twice.
 visitor="${S}_joined"
-launch -c "$WORK" "$visitor" 120 40 "env $CFG_ENV_NOHIST $BIN_ABS"
+# Keep a shell as the pane leader: tmux resumes a stopped leader itself.
+launch -c "$WORK" "$visitor" 120 40 "sh -c 'echo \$\$ > $SMOKE_TMP/viewer; exec env $CFG_ENV_NOHIST $BIN_ABS'; :"
 keys "$visitor" Left
 wait_for 10 "$visitor" -E 'smoke134 notify +Ready' || { fail 'no live chat'; exit 1; }
 keys "$visitor" Down Enter
 wait_for 10 "$visitor" -F 'Done.' || { fail 'could not join the writer'; exit 1; }
 keys "$S134" Left n
 wait_for 10 "$S134" -xF '❯' || { fail 'could not park the writer'; exit 1; }
+keys "$S134" Left
+wait_for 5 "$S134" -F 'Agent command center' || { fail 'no parked chat list'; exit 1; }
+rm -f "$SMOKE_TMP/notified"
 submit "$visitor" 'notify while parked'
-wait_for 10 "$visitor" -F 'Bash command' || { fail 'no shared permission prompt'; exit 1; }
+poll 10 test -f "$SMOKE_TMP/waiting" || { fail 'the second request did not reach the stub'; exit 1; }
+viewer_pid="$(<"$SMOKE_TMP/viewer")"
+# Signal only the fixture's own child, never a process found by name.
+our_viewer() {
+	[[ "$viewer_pid" =~ ^[1-9][0-9]*$ ]] &&
+		[ "$(ps -p "$viewer_pid" -o ppid= | tr -d ' ')" = "$(tmux display-message -p -t "$visitor" '#{pane_pid}')" ]
+}
+resume_viewer() { our_viewer && kill -CONT "$viewer_pid"; }
+stopped() { ps -p "$viewer_pid" -o state= | grep -q '^[[:space:]]*T'; }
+smoke_on_exit resume_viewer
+our_viewer && kill -STOP "$viewer_pid" && poll 5 stopped || { fail 'viewer did not pause'; exit 1; }
+touch "$SMOKE_TMP/release"
+parked="$(wait_pane 10 "$S134" -F 'Needs you 1')" || fail 'the parked prompt never opened'
+dump 'writer waiting with no visible prompt' "$parked"
+# Negative observation window. Publication alone must not run the notifier.
+if poll 1 test -f "$SMOKE_TMP/notified"; then fail 'notified before any screen drew the prompt'; fi
+stopped || fail 'the viewer resumed before the check'
+resume_viewer || { fail 'could not resume the viewer'; exit 1; }
+shared="$(wait_pane 10 "$visitor" -F 'Bash command')" || fail 'no shared permission prompt'
+dump 'the resumed screen' "$shared"
+poll 5 test -f "$SMOKE_TMP/notified" || fail 'the draw did not notify'
 expect_lacks "$(pane "$S134")" -F 'Bash command' 'the writer was not parked'
 keys "$visitor" Down
 wait_for 5 "$visitor" -F '❯ 2.' || fail 'the shared prompt did not repaint'

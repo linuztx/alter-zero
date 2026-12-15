@@ -259,7 +259,9 @@ unsent drafts, questions and approvals. Use **Enter** to send or steer,
 **Tab** to queue a follow-up and **Esc** to interrupt a turn. **Ctrl+T**
 cycles thinking. **Ctrl+O** opens the transcript and **Ctrl+D** shows the
 chat's context. Press **Tab** there to see the classifier page. Scrolling
-and switching pages affect only your terminal.
+and switching pages affect only your terminal. **Shift+Tab** changes the
+[permission mode](permissions-and-safety.md) for the original project,
+even after you detach.
 
 Use `/` as usual. Either keyboard can open and use `/model`, `/settings`,
 `/theme` or `/context`. **`/clear` starts a fresh conversation for everyone**
@@ -276,11 +278,13 @@ search, grouping and filter. In a draft, **←** moves the cursor. **Ctrl+G**
 returns you to the list even from a draft, prompt or pager, or if the
 original stops responding. A disconnect also returns you to the list.
 
-If the draft changes before your **Enter** arrives, check the new draft
-and press **Enter** again to send it. If you see **Text not sent**, press
-**Ctrl+Y** to paste your unsent text back into the composer. This never
-submits it. Leaving or clearing the chat discards the held text. Paste up
-to 1 MiB at a time; a larger paste is refused without disconnecting you.
+If another keyboard changes the draft, a checkbox or the selected file or
+skill before your key arrives, review the change before confirming again.
+If you see **Text not sent**, press **Ctrl+Y** to paste your unsent text
+back into the composer. This never submits it. Leaving or clearing the chat
+discards the held text. Paste up to 1 MiB at a time.
+After a refusal, edit the draft or paste again before
+**Enter** or **Tab**. Moving the cursor doesn't count as an edit.
 
 ### In the read-only saved transcript
 

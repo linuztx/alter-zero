@@ -364,7 +364,8 @@ it.
   `Finish the review in the original terminal`. Return to the same list on
   disconnect, `/agents`, ← on empty input or Ctrl+G (always local). In text
   ← moves. Only the affected keyboard sees a paste refusal or a Ctrl+Y
-  recovery hint.
+  recovery hint. After a refusal, edit or paste again before Enter or Tab;
+  moving the cursor isn't an edit. Both keyboards share permission changes.
   Mask stored values before wrapping or clipping questions and live thinking
   on joined screens (`docs/agents/agent-center.md`).
 - **Only on join failure**, follow the file in `/resume`'s transcript frame.

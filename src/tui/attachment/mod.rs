@@ -6,6 +6,7 @@ mod viewer;
 mod wire;
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -47,6 +48,7 @@ enum Gate {
         id: String,
         tab: usize,
         row: usize,
+        choice_revision: u64,
         editing: bool,
         notes: bool,
     },
@@ -59,6 +61,7 @@ impl Gate {
                 id: p.request.id.clone(),
                 tab: p.tab,
                 row: p.row,
+                choice_revision: p.choice_revision,
                 editing: p.editing(),
                 notes: p.input_mode == AskInput::Notes,
             });
@@ -93,18 +96,18 @@ struct Menu {
     choice: u64,
 }
 
+fn sign(value: impl Hash) -> u64 {
+    let mut hash = DefaultHasher::new();
+    value.hash(&mut hash);
+    hash.finish()
+}
+
 impl Menu {
     fn current(app: &App) -> Option<Self> {
         use alter_zero::app::{
             BackgroundView, HooksLevel, PluginsConfirm, PluginsPage, PluginsTab,
         };
-        use std::hash::{DefaultHasher, Hash, Hasher};
 
-        fn sign(value: impl Hash) -> u64 {
-            let mut hash = DefaultHasher::new();
-            value.hash(&mut hash);
-            hash.finish()
-        }
         fn menu(page: impl Hash, choice: impl Hash) -> Menu {
             Menu {
                 page: sign(page),
@@ -198,8 +201,9 @@ struct Stamp {
     history: u64,
     draft: u64,
     shell: bool,
+    mode: Option<u8>,
     menu: Option<Menu>,
-    command: Option<String>,
+    completion: Option<u64>,
     gate: Option<Gate>,
     agent: Option<String>,
 }
@@ -211,8 +215,17 @@ impl Stamp {
             history: app.history_epoch(),
             draft: app.input.revision(),
             shell: app.shell_mode,
+            // Opaque to the viewer: only this writer compares the mode.
+            mode: app.permission_mode().map(|mode| mode as u8),
             menu: Menu::current(app),
-            command: app.highlighted_command().map(|cmd| cmd.name.into_owned()),
+            completion: app
+                .highlighted_command()
+                .map(|cmd| sign(('/', cmd.name)))
+                .or_else(|| app.highlighted_file().map(|file| sign(('@', &file.path))))
+                .or_else(|| {
+                    app.highlighted_skill_match()
+                        .map(|skill| sign(('$', skill.name)))
+                }),
             gate: Gate::current(app),
             agent: app.agent_view.clone(),
         }
@@ -237,6 +250,8 @@ struct Snapshot {
     // A batch may have been applied before another keyboard moved. Its
     // text is not recoverable a second time even if `accepted` is false.
     applied: usize,
+    // One-based index in this batch, zero for navigation and no-op edits.
+    last_edit: usize,
     accepted: bool,
     paint: screen::Paint,
 }
@@ -250,6 +265,7 @@ enum Update {
 #[derive(Serialize, Deserialize)]
 enum Input {
     Resize(Size),
+    Shown(String),
     Notice(Notice),
     Act(Stamp, Vec<Press>),
 }
@@ -283,6 +299,7 @@ struct Peer {
     output: mpsc::Sender<Update>,
     receipt: u64,
     applied: usize,
+    last_edit: usize,
     notice: Option<(Notice, Instant)>,
     // The exact highlight after this keyboard's most recent action, not
     // the state after any intervening key from a different terminal.
@@ -424,12 +441,6 @@ impl Session<'_> {
                 } else {
                     peer.notice = None;
                 }
-                // A parked writer may have no other screen. Only count a
-                // frame that actually publishes the prompt, not a status
-                // subscription or a viewer reading a pager over it.
-                if paint.modal && !paint.overlay && self.app.permission().is_some() {
-                    self.permissions.mark_shown(&self.app);
-                }
                 if let Some(delay) = next {
                     self.frame.schedule_frame_in(delay);
                 }
@@ -438,6 +449,7 @@ impl Session<'_> {
                     stamp,
                     receipt: peer.receipt,
                     applied: peer.applied,
+                    last_edit: peer.last_edit,
                     paint,
                 })));
             } else if peer.last_status != Some(status) {
@@ -486,6 +498,7 @@ impl Session<'_> {
                                 output,
                                 receipt: 0,
                                 applied: 0,
+                                last_edit: 0,
                                 notice: None,
                                 accepted_at: None,
                                 last_status: None,
@@ -524,6 +537,14 @@ impl Session<'_> {
             return Ok(false);
         }
         let (seen, presses) = match input {
+            Input::Shown(id) => {
+                // A resize or another keyboard may have overtaken this
+                // screen. Never announce a different request on its behalf.
+                if self.app.permission().is_some_and(|p| p.request.id == id) {
+                    self.permissions.mark_shown(&self.app);
+                }
+                return Ok(true);
+            }
             Input::Notice(notice) => {
                 peer.notice = Some((notice, Instant::now() + super::commit::TOAST_TTL));
                 return Ok(true);
@@ -536,6 +557,7 @@ impl Session<'_> {
         };
         peer.receipt = peer.receipt.wrapping_add(1);
         peer.applied = 0;
+        peer.last_edit = 0;
         peer.accepted_at = None;
         self.tick_ask_clock();
         if seen != Stamp::current(&self.app, self.clocks.turn_epoch) {
@@ -559,11 +581,19 @@ impl Session<'_> {
                         let local = std::mem::replace(&mut self.app.view, View::Conversation);
                         self.on_paste(&text);
                         self.app.view = local;
+                        peer.last_edit = peer.applied;
                     }
                     continue;
                 }
             };
+            // The editor revision also advances on cursor motion. An
+            // insertion or deletion, unlike motion or a no-op Backspace,
+            // changes the size of the field. Only report the press index.
+            let before = self.app.input.text().len();
             let action = screen.key(&mut self.app, key);
+            if self.app.input.text().len() != before {
+                peer.last_edit = peer.applied;
+            }
             match action {
                 Action::OpenAgentCenter | Action::Quit => return Ok(false),
                 // Ctrl+O or Ctrl+D then Home may navigate the pager,
@@ -675,6 +705,123 @@ mod tests {
         let first = Gate::current(&app);
         app.on_shared_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         assert!(first != Gate::current(&app));
+    }
+
+    #[test]
+    fn a_checkbox_changes_the_answer_revision_not_the_page() {
+        use alter_zero::ask::{AskOption, AskQuestion, AskRequest};
+        let mut app = App::new();
+        app.open_ask(AskRequest {
+            id: "gate".into(),
+            questions: vec![AskQuestion {
+                question: "Pick colours?".into(),
+                header: "Colours".into(),
+                options: ["blue", "green"]
+                    .map(|label| AskOption {
+                        label: label.into(),
+                        description: String::new(),
+                        preview: None,
+                    })
+                    .into(),
+                multi_select: true,
+            }],
+        });
+        let initial = Stamp::current(&app, 1);
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.ask().unwrap().answers[0].selected.contains(&0));
+        let checked = Stamp::current(&app, 1);
+        assert!(initial.same_page(&checked));
+        assert_ne!(initial, checked, "delayed Enter could undo the toggle");
+        conversation_key(&mut app, key(KeyCode::Char('1')));
+        assert!(app.ask().unwrap().answers[0].selected.is_empty());
+        assert_ne!(initial, Stamp::current(&app, 1), "revision went backwards");
+    }
+
+    #[test]
+    fn a_file_highlight_or_same_index_refresh_retires_the_previous_enter() {
+        use alter_zero::file_search::FileMatch;
+        let mut app = App::new();
+        app.on_paste("@a");
+        let matches = |paths: [&str; 2]| {
+            paths
+                .map(|s| FileMatch {
+                    path: s.into(),
+                    score: 1,
+                })
+                .into()
+        };
+        app.set_file_matches("a", matches(["apple", "apricot"]), false);
+        let first = Stamp::current(&app, 1);
+        app.on_key(key(KeyCode::Down));
+        let second = Stamp::current(&app, 1);
+        app.set_file_matches("a", matches(["apple", "avocado"]), false);
+        let refreshed = Stamp::current(&app, 1);
+        assert!(first.same_page(&second) && second.same_page(&refreshed));
+        conversation_key(&mut app, key(KeyCode::Enter));
+        assert_eq!(app.input.text(), "avocado ");
+        assert_ne!(first, second);
+        assert_ne!(second, refreshed);
+        assert!(
+            !serde_json::to_string(&refreshed)
+                .unwrap()
+                .contains("avocado")
+        );
+    }
+
+    #[test]
+    fn a_skill_highlight_retires_the_previous_tab() {
+        use alter_zero::skills::SkillMetadata;
+        let mut app = App::new();
+        app.set_skills(
+            ["apple", "apricot"]
+                .map(|name| SkillMetadata {
+                    name: name.into(),
+                    description: String::new(),
+                    dir: PathBuf::from(name),
+                    path: PathBuf::from(name).join("SKILL.md"),
+                    plugin: None,
+                })
+                .into(),
+        );
+        app.on_key(key(KeyCode::Char('$')));
+        let first = Stamp::current(&app, 1);
+        app.on_key(key(KeyCode::Down));
+        let second = Stamp::current(&app, 1);
+        assert!(first.same_page(&second));
+        conversation_key(&mut app, key(KeyCode::Tab));
+        assert_eq!(app.input.text(), "$apricot ");
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn either_keyboard_can_change_permissions_but_not_from_a_stale_mode() {
+        use alter_zero::permission::PermissionMode;
+        for settings in [false, true] {
+            let mut app = App::new();
+            app.set_permission_mode(Some(PermissionMode::Edit));
+            let change = if settings {
+                app.open_settings();
+                app.settings_picker.as_mut().unwrap().query = "permission mode".into();
+                KeyCode::Enter
+            } else {
+                KeyCode::BackTab
+            };
+            let edit = Stamp::current(&app, 1);
+            assert_eq!(
+                conversation_key(&mut app, key(change)),
+                Action::SetPermissionMode(PermissionMode::Auto)
+            );
+            let auto = Stamp::current(&app, 1);
+            assert_ne!(
+                edit, auto,
+                "another edit → auto could instead enable master"
+            );
+            assert_eq!(
+                app.on_key(key(change)),
+                Action::SetPermissionMode(PermissionMode::Master)
+            );
+            assert_ne!(auto, Stamp::current(&app, 1));
+        }
     }
 
     #[test]

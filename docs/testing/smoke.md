@@ -296,8 +296,10 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   answers, Ctrl+O, Ctrl+D and Tab, parked work, unsaved replies, interrupts,
   disconnects and `/clear` across recording changes. Phase 201 draws real
   PNGs at different cell sizes in chat and Ctrl+O. Phase 202 checks local
-  detach and an oversized paste followed by Enter and a smaller retry
-  (`docs/agents/agent-center.md`).
+  detach, a paste refusal through a confirmed redraw on both keyboards,
+  cursor movement, Enter and a smaller retry. Phase 134 checks that a paused
+  viewer of a parked chat doesn't trigger a notification until it actually
+  draws the prompt (`docs/agents/agent-center.md`).
 - A phase whose assertion is a **measurement** — a latency, a byte count over
   a window — tags itself `# smoke: tags=serial` so the runner holds it until
   the parallel pool has drained and runs it alone.

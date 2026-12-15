@@ -86,7 +86,7 @@ trust it or stop trusting it. To add or change hooks, edit the file.
 | `SubagentStart`, `SubagentStop` | When a subagent starts or finishes | Add context, or make it keep going |
 | `PreCompact` | Before the conversation is summarized | Add instructions for the summary |
 | `PostCompact` | After the summary is in place | Nothing |
-| `Notification` | When an approval prompt appears on screen | Nothing; useful for alerts |
+| `Notification` | Once when an approval prompt appears, even if only a joined terminal shows it | Nothing; useful for alerts |
 
 ## Matchers
 

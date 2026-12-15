@@ -34,7 +34,7 @@ if sessions not in rollout.parents or not rollout.is_file() or not rollout.match
 uid = os.geteuid()
 name = hashlib.sha256(os.fsencode(rollout)).hexdigest()[:32]
 root = pathlib.Path(f"/tmp/alter-zero-mirror-{uid}")
-entry = root / f"v5-{name}.sock"
+entry = root / f"v6-{name}.sock"
 if entry.exists():
     directory = root.lstat()
     if directory.st_uid != uid or not stat.S_ISDIR(directory.st_mode) or stat.S_IMODE(directory.st_mode) != 0o700:
@@ -155,7 +155,9 @@ if ! wait_for 5 "$reader" -F 'Cannot verify ownership'; then
 fi
 rmdir "$lock" && mv "$lock.saved" "$lock" || exit 1
 keys "$reader" r
-owned="$(wait_pane 10 "$reader" -E "$FOOTER_RE")" || fail 'retry did not open the released chat'
+# Leaving the overlay briefly uncovers the reader's old, resized footer.
+# Check history on the settled inline screen, not that transitional frame.
+owned="$(wait_settled 10 "$reader" -E "$FOOTER_RE")" || fail 'retry did not open the released chat'
 dump 'explicit handoff' "$owned"
 expect_has "$owned" -F 'birch-three' 'retry adopted stale history'
 expect_file_has "$work/project.txt" -xF 'later edit' 'a retry rewound the checkout'

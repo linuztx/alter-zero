@@ -26,9 +26,11 @@ release heading when a version is cut.
   **Enter** on a **Live chat** in `/agents`. Terminals under the same account
   share the ordinary composer, **including unsent drafts and answers**.
   Either can steer a turn, approve a tool or use slash commands and menus
-  like `/model` and `/settings`. **`/clear`** starts a fresh conversation
-  for everyone without disconnecting the other terminals. Only the original
-  runs the agent and saves the chat. **Esc** interrupts and **Ctrl+T** cycles
+  like `/model` and `/settings`. Both can change the project's permission
+  mode or remember approvals. Detaching doesn't undo those changes.
+  **`/clear`** starts a fresh conversation for everyone without disconnecting
+  the other terminals. Only the original runs the agent and saves the chat.
+  **Esc** interrupts and **Ctrl+T** cycles
   thinking. **Ctrl+O** opens the transcript. **Ctrl+D** shows the same model
   context and **Tab** switches to the classifier. Each terminal scrolls
   independently and draws pictures in chat and **Ctrl+O**. Joined terminals
@@ -36,10 +38,11 @@ release heading when a version is cut.
   questions, and keep menus together on short screens while replies stream.
   Return to your list with **←** on an empty composer, `/agents` or
   **Ctrl+G** from anywhere.
-  If another keyboard changes the draft first, a delayed Enter won't send
-  the new text. **Ctrl+Y** restores unsent text after a conflict. Pastes
-  over 1 MiB are refused without disconnecting. A visible approval triggers
-  its notification even when the original terminal is in another chat.
+  A delayed key won't confirm a changed draft, checkbox, file, skill or
+  permission mode. **Ctrl+Y** restores unsent text after a conflict. Pastes
+  over 1 MiB are refused without disconnecting. Edit or paste again before
+  sending. An approval notifies once when shown, even when the original
+  terminal is in another chat.
   If the original exits, you're back at the list. Older versions still let
   you follow saved updates read-only.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)

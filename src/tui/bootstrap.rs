@@ -1571,7 +1571,7 @@ impl<'t> Session<'t> {
         // `Notification` hook fires — never for one settled while it queued
         // behind another (docs/extensions/hooks.md).
         // Reset the last-shown id on close even in a parked chat. An
-        // attached screen marks its own visible prompts at publication.
+        // attached screen acknowledges a prompt after drawing it.
         if self.app.permission().is_none() || (!self.term.parked() && !self.app.view.is_overlay()) {
             self.permissions.mark_shown(&self.app);
         }

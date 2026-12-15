@@ -156,6 +156,9 @@ saves the conversation. You can type in either terminal right away.
   new text before sending again. If **Text not sent** appears, **Ctrl+Y**
   restores your unsent text to the draft without submitting it. Restore it
   before leaving or clearing the chat.
+- **Permissions are shared too.** Either keyboard can change the mode or
+  remember a rule for the project. [Saved changes](permissions-and-safety.md)
+  stay in effect after you leave. Opening the chat alone grants no approval.
 - **Slash commands act on the shared chat.** You can open `/model` or
   `/settings` in one terminal and finish the choice in another. **`/clear`
   stops the current turn and clears the transcript for everyone.** You stay
@@ -171,7 +174,8 @@ saves the conversation. You can type in either terminal right away.
 - **Pictures** appear in chat and **Ctrl+O** when **Show images** is on.
   Each terminal draws them from the original files at its own cell size.
 - **Text pastes** can be up to 1 MiB each. If a paste is too large, try
-  smaller pieces. You stay in the chat.
+  smaller pieces. On that keyboard, edit the draft or paste again before
+  pressing **Enter** or **Tab**. Moving the cursor alone won't send it.
 - To leave without interrupting, press **←** on an **empty** composer or run
   `/agents`. You return to your own selection, search, grouping and filter.
   With text in the box, **←** moves the cursor. **Ctrl+G** leaves from
