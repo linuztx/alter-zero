@@ -85,7 +85,14 @@ fn plugin(scratch: &Scratch, args: &[&str]) -> Output {
 
 /// [`plugin`] with the binary run as `program` — itself, or a link to it.
 fn plugin_as(program: &Path, scratch: &Scratch, args: &[&str]) -> Output {
-    Command::new(program)
+    plugin_command(program, scratch, args)
+        .output()
+        .expect("binary runs")
+}
+
+fn plugin_command(program: &Path, scratch: &Scratch, args: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command
         .arg("plugin")
         .args(args)
         .current_dir(&scratch.work)
@@ -93,9 +100,8 @@ fn plugin_as(program: &Path, scratch: &Scratch, args: &[&str]) -> Output {
         .env("USERPROFILE", &scratch.home)
         .env("ALTER_ZERO_CONFIG_DIR", &scratch.config)
         .env_remove("ALTER_ZERO_PLUGINS_DIR")
-        .env_remove("NO_COLOR")
-        .output()
-        .expect("binary runs")
+        .env_remove("NO_COLOR");
+    command
 }
 
 fn stdout(out: &Output) -> String {
@@ -254,6 +260,46 @@ fn a_marketplace_is_added_and_its_plugins_installed_toggled_and_removed() {
     assert!(text.contains("uninstalled 1 plugin: guard@demo"), "{text}");
     let text = ok(&scratch, &["list"]);
     assert!(text.starts_with("No plugins installed"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cleanup_warning_cannot_fail_a_committed_uninstall_even_with_broken_stderr() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = scratch("cleanup");
+    ok(&scratch, &["marketplace", "add", "../market"]);
+    for broken in [false, true] {
+        ok(&scratch, &["install", "hello"]);
+        // The data can move to staging, but cleanup can't delete this file.
+        // Keep a handle to restore permissions after the rename.
+        let locked = scratch.config.join("plugins/data/demo/hello/locked");
+        write(&locked, "file", "retained");
+        let dir = std::fs::File::open(&locked).unwrap();
+        let permissions = dir.metadata().unwrap().permissions();
+        dir.set_permissions(std::fs::Permissions::from_mode(0o500))
+            .unwrap();
+        let privileged = std::fs::write(locked.join("probe"), "").is_ok();
+        let mut command = plugin_command(&bin(), &scratch, &["uninstall", "hello"]);
+        if broken {
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            command.stderr(writer);
+        }
+        let out = command.output().expect("binary runs");
+        dir.set_permissions(permissions).unwrap();
+        assert!(ok(&scratch, &["list"]).starts_with("No plugins installed"));
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        assert_eq!(stdout(&out), "Uninstalled hello@demo\n");
+        if !broken && !privileged {
+            let warning = stderr(&out);
+            assert!(
+                warning.starts_with("warning: Cleanup incomplete"),
+                "{warning}"
+            );
+            assert!(warning.contains("/plugins/staging/"), "{warning}");
+        }
+    }
 }
 
 /// Make `dir` a git repository with everything in it committed.

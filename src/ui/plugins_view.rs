@@ -200,7 +200,7 @@ fn status_row(menu: &PluginsMenu, hint: Line<'static>, width: u16) -> Line<'stat
     }
 }
 
-/// The last failure, in red, wrapped — it is the instruction.
+/// The last failure or cleanup warning, wrapped — it is the instruction.
 fn error_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
     menu.error
         .as_deref()
@@ -814,21 +814,35 @@ fn placeholder_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
 /// 5. the header-less compact page and its rungs ([`compact_page`]), down
 ///    to the search line alone.
 ///
-/// The status row is always one row in the hint's seat (`status_row`):
-/// what runs and what happened never move the page.
+/// A running job takes only the hint's seat. A committed job's cleanup
+/// warning must keep every staging path, even on the shortest rungs.
 fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> {
     let header = header_lines(menu, width);
     let tabs = [tab_strip(menu, width)];
     let search = search_line(&menu.query);
     let hint = list_hint(menu, width);
-    let mut tail = error_lines(menu, width);
-    if !tail.is_empty() {
-        tail.push(Line::default());
-    }
-    tail.push(status_row(menu, hint.clone(), width));
-    let compact_tail = [compact_status_row(menu, hint, width)];
+    let errors = error_lines(menu, width);
+    let compact_tail: &[_] = if menu.cleanup_incomplete {
+        &errors
+    } else {
+        &[compact_status_row(menu, hint.clone(), width)]
+    };
+    let compact = |window: &dyn Fn(usize) -> (usize, Vec<Line<'static>>, usize)| {
+        let mut lines = compact_page(height, &search, window, compact_tail, width);
+        // The last two rungs have only the search line and at most one
+        // result. Flow the warning above them rather than lose the tail
+        // or send the caret into scrollback.
+        if menu.cleanup_incomplete && lines.len() <= 2 {
+            lines.splice(..0, compact_tail.iter().cloned());
+        }
+        lines
+    };
     let page = |mut body: Vec<Line<'static>>| {
-        body.extend(tail.iter().cloned());
+        if !errors.is_empty() {
+            body.extend_from_slice(&errors);
+            body.push(Line::default());
+        }
+        body.push(status_row(menu, hint.clone(), width));
         picker_page(&header, &search, body, width)
     };
 
@@ -847,8 +861,8 @@ fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> 
                     }
                     page(body)
                 },
-                &|| compact_page_with_header(&tabs, &search, &window, &compact_tail, width),
-                &|| compact_page(height, &search, &window, &compact_tail, width),
+                &|| compact_page_with_header(&tabs, &search, &window, compact_tail, width),
+                &|| compact(&window),
             ],
         );
     }
@@ -880,9 +894,9 @@ fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> 
         &[
             &|| page(whole(true)),
             &|| page(whole(false)),
-            &|| compact_page_with_header(&header, &search, &window, &compact_tail, width),
-            &|| compact_page_with_header(&tabs, &search, &window, &compact_tail, width),
-            &|| compact_page(height, &search, &window, &compact_tail, width),
+            &|| compact_page_with_header(&header, &search, &window, compact_tail, width),
+            &|| compact_page_with_header(&tabs, &search, &window, compact_tail, width),
+            &|| compact(&window),
         ],
     )
 }

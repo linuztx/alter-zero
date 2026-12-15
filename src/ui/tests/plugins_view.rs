@@ -601,6 +601,48 @@ fn a_failure_is_said_in_red_on_the_page() {
 }
 
 #[test]
+fn a_compact_list_keeps_the_whole_cleanup_warning_in_scrollback_and_on_screen() {
+    let path = "/home/me/.alter-zero/plugins/staging/replaced-abc123/old";
+    let warning = format!("Cleanup incomplete — check {path} (Permission denied)");
+    for empty in [false, true] {
+        let mut app = plugins_app();
+        press(&mut app, KeyCode::Right);
+        app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        let mut updated = catalog();
+        if empty {
+            updated.plugins.clear();
+        }
+        let done = PluginDone {
+            cleanup_warning: Some(warning.clone()),
+            ..Default::default()
+        };
+        let round = app.plugins_job_round().unwrap();
+        assert!(app.finish_plugin_job(round, Some(updated), &Ok(done)));
+
+        // The shortest rungs even drop the hint. Read what the terminal can
+        // show before the next key dismisses the warning, including its flow.
+        let width = 40;
+        for height in (1..=12).rev() {
+            let mut buf = buffer(width, height);
+            render_live(buf.area, &mut buf, &app);
+            let (_, caret) = cursor_position(buf.area, &app);
+            assert_eq!(row(&buf, caret, width).trim(), "❯");
+            let mut rows = Vec::new();
+            if let Some(flow) = view_flow(&app, width, height, usize::MAX) {
+                rows.extend(flow.lines.iter().map(plain));
+            }
+            rows.extend((0..height).map(|y| row(&buf, y, width)));
+            let text: String = rows.iter().map(|line| line.trim()).collect();
+            assert!(has(&rows, "Cleanup incomplete — check"), "{rows:#?}");
+            assert!(text.contains(path), "{rows:#?}");
+            assert!(has(&rows, "(Permission denied)"), "{rows:#?}");
+        }
+        press(&mut app, KeyCode::Down);
+        assert!(view_flow(&app, width, 2, usize::MAX).is_none());
+    }
+}
+
+#[test]
 fn an_update_opens_the_description_on_an_amber_mark() {
     let mut catalog = catalog();
     catalog.plugins[0].installed.as_mut().unwrap().update = true;

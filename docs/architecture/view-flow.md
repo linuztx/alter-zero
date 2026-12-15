@@ -314,7 +314,8 @@ their facts.
   an event or a slow clock frame, and its ladder ends on its title row alone
   (`docs/slash-commands/usage.md`). `/plugins` is both kinds at once: its list is a
   search-line picker whose ladder ends on the search line (its tab strip
-  outlasting its title), so the list never flows, while a plugin's or a
+  outlasting its title). Only a cleanup warning can flow above that line:
+  keep the staging paths readable and the caret on screen. A plugin's or a
   marketplace's page bottom-anchors and flows like `/mcp`'s; its job line
   ticks once a second, but on the page's last rows, which the anchor keeps
   on screen, so the flowed top still signs on its rows (`docs/extensions/plugins.md`).

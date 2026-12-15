@@ -38,8 +38,8 @@ release heading when a version is cut.
   Plugin writes also coordinate with the CLI. **Esc** can cancel a staged
   change while it waits for another writer. A busy reload keeps unrelated
   plugins running. A failed registry write restores the old files. If a
-  successful change leaves files behind,
-  **Cleanup incomplete** tells you where to look.
+  successful change leaves files behind, **Cleanup incomplete** shows
+  the full paths in `/plugins`, even on short terminals.
   Other open chats in the same instance pick up plugin changes, hook
   revocations and saved project MCP decisions without a restart. Choose
   **Review** in `/mcp` for a pending server. An approval can't redirect a

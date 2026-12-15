@@ -235,8 +235,10 @@ pub struct PluginsMenu {
     pub query: String,
     /// The add page's field.
     pub input: TextArea,
-    /// The last operation's failure, said until the next key.
+    /// The last failure or cleanup warning, said until the next key.
     pub error: Option<String>,
+    /// The operation committed: `error` names files left to remove by hand.
+    pub(crate) cleanup_incomplete: bool,
     /// The operation running now.
     pub job: Option<PluginJob>,
     /// How long it has run — injected per draw.
@@ -250,6 +252,11 @@ pub struct PluginsMenu {
 }
 
 impl PluginsMenu {
+    fn clear_error(&mut self) {
+        self.error = None;
+        self.cleanup_incomplete = false;
+    }
+
     /// The tabs in strip order.
     #[must_use]
     pub fn tabs(&self) -> Vec<PluginsTab> {
@@ -476,6 +483,7 @@ impl App {
             query: String::new(),
             input: TextArea::new(),
             error: None,
+            cleanup_incomplete: false,
             job: None,
             job_elapsed: Duration::ZERO,
             now: 0,
@@ -572,7 +580,7 @@ impl App {
         }
         self.plugin_rounds += 1;
         let round = self.plugin_rounds;
-        menu.error = None;
+        menu.clear_error();
         // Turning a plugin off answers on its row at once; the registry
         // write follows.
         if let PluginOp::SetEnabled { id, enabled, .. } = &op
@@ -629,6 +637,7 @@ impl App {
             // own in the hint's seat.
             Ok(done) => {
                 menu.error.clone_from(&done.cleanup_warning);
+                menu.cleanup_incomplete = done.cleanup_warning.is_some();
                 if let (PluginOp::AddMarketplace(_), Some(name)) = (&job.op, &done.marketplace) {
                     // The plugins it brought, straight away.
                     menu.page = PluginsPage::List;
@@ -657,7 +666,7 @@ impl App {
             return Action::CancelPluginJob;
         }
         // A failure is said until the next key.
-        menu.error = None;
+        menu.clear_error();
         match menu.page.clone() {
             PluginsPage::List => self.on_key_plugins_list(key, keyboard),
             PluginsPage::Plugin(id) => self.on_key_plugin_page(key, &id, keyboard),
@@ -1045,7 +1054,7 @@ impl App {
         };
         let text: String = pasted.replace(['\n', '\r'], " ");
         let text = text.trim();
-        menu.error = None;
+        menu.clear_error();
         match menu.page {
             PluginsPage::Add => menu.input.insert_str(text),
             PluginsPage::List => {

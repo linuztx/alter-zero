@@ -11,6 +11,7 @@
 //! parse). Grammar errors never reach here — `parse` reports them and
 //! `resolve_cli` exits 2.
 
+use std::io::Write;
 use std::path::Path;
 
 use alter_zero::cli::{self, HelpPage, PluginCli};
@@ -124,7 +125,7 @@ fn installed(catalog: &PluginCatalog) -> Vec<PluginId> {
 /// script to retry an operation that already succeeded.
 fn report_cleanup(warning: Option<String>) {
     if let Some(warning) = warning {
-        eprintln!("warning: {warning}");
+        let _ = writeln!(std::io::stderr().lock(), "warning: {warning}");
     }
 }
 

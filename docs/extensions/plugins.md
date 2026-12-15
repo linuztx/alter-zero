@@ -418,8 +418,10 @@ restore itself fails, keep the backup and report its path. Only a successful
 write discards the old files. Prune empty live directories under the lock,
 then release it before deleting the isolated staging trees. If cleanup
 fails, keep the successful result and report the staging paths to check.
-The page shows the warning until the next key, a closed page gets a toast,
-and the CLI prints a warning on stderr with a successful exit.
+The page wraps the warning until the next key, flowing into scrollback
+rather than cutting paths on a short screen. A closed page gets a toast.
+The CLI writes a warning to stderr if possible; even a broken pipe on
+stderr must not turn the committed change into a failure.
 The affected chats still reload. This handles errors returned to the
 worker, not a process crash in the middle of a commit.
 

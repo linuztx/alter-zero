@@ -119,8 +119,9 @@ waits for another writer. Once it starts changing the live files, it finishes
 or rolls back. Other plugins keep working while a reload waits for the writer.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
-couldn't be deleted. Check the staging path in the warning. The CLI prints
-that warning on stderr and still exits with `0`.
+couldn't be deleted. Check the staging paths in the warning. On a short
+terminal, scroll up before pressing another key. The CLI tries to print
+that warning on stderr and still exits with `0` if stderr is unavailable.
 
 In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
 terminal can browse plugins and turn installed plugins on or off for the
