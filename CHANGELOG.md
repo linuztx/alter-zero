@@ -41,8 +41,9 @@ release heading when a version is cut.
   **Ctrl+G** from anywhere.
   A delayed key won't confirm a changed draft, checkbox, file, skill or
   permission mode. **Ctrl+Y** restores unsent text after a conflict. Pastes
-  over 1 MiB are refused without disconnecting. Edit or paste again before
-  sending. An approval notifies once when shown, even when the original
+  over 1 MiB are refused without disconnecting. Edit the draft or filter,
+  recall different text or paste a smaller piece to use **Enter** again.
+  An approval notifies once when shown, even when the original
   terminal is in another chat.
   If the original exits, you're back at the list. Older versions still let
   you follow saved updates read-only.

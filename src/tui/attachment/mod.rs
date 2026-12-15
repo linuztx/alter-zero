@@ -571,8 +571,11 @@ impl Session<'_> {
             }
             peer.applied += 1;
             self.note_user_activity();
-            let key = match press {
-                Press::Key(key) if key.kind == KeyEventKind::Press => key,
+            let before = self.app.shared_edit_marker();
+            let handled = match press {
+                Press::Key(key) if key.kind == KeyEventKind::Press => {
+                    Some((key, screen.key(&mut self.app, key)))
+                }
                 Press::Key(_) => continue,
                 Press::Paste(text) => {
                     if !screen.pager_open()
@@ -581,19 +584,18 @@ impl Session<'_> {
                         let local = std::mem::replace(&mut self.app.view, View::Conversation);
                         self.on_paste(&text);
                         self.app.view = local;
-                        peer.last_edit = peer.applied;
                     }
-                    continue;
+                    None
                 }
             };
-            // The editor revision also advances on cursor motion. An
-            // insertion or deletion, unlike motion or a no-op Backspace,
-            // changes the size of the field. Only report the press index.
-            let before = self.app.input.text().len();
-            let action = screen.key(&mut self.app, key);
-            if self.app.input.text().len() != before {
+            // A swallowed paste is no more an edit than a cursor move.
+            // Only the press index goes back to the keyboard.
+            if self.app.shared_edit_marker() != before {
                 peer.last_edit = peer.applied;
             }
+            let Some((key, action)) = handled else {
+                continue;
+            };
             match action {
                 Action::OpenAgentCenter | Action::Quit => return Ok(false),
                 // Ctrl+O or Ctrl+D then Home may navigate the pager,

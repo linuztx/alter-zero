@@ -41,11 +41,13 @@ dispatch (a small inline paste can land inside an `@token`).
 A keyboard joined through `/agents` checks sizes **before copying** a paste
 into its queue. The 1 MiB per paste and 2 MiB total paste limits are bytes,
 not the character threshold below. A refusal stays in the chat and won't
-submit a partial draft on a following Enter or Tab. Moving the cursor
-isn't an edit. Wait for a receipt confirming an edit or replacement paste
-from that keyboard **after** the refusal. A new prompt takes its own keys.
-On concurrent edits, Ctrl+Y
-restores unsent ordinary text through the same paste handler, never as
+submit a partial draft on a following Enter or Tab. Wait for a receipt
+confirming that keyboard changed the active field **after** the refusal.
+Typing into a picker filter, recalling different text of the same length or
+pasting a smaller piece counts. Moving a cursor or highlight, stepping
+through Ctrl+R previews and a paste the page ignores don't count. A new
+prompt takes its own keys. On concurrent edits, Ctrl+Y restores unsent
+ordinary text through the same paste handler, never as
 keystrokes (`docs/agents/agent-center.md`).
 
 ## The model

@@ -297,7 +297,7 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   disconnects and `/clear` across recording changes. Phase 201 draws real
   PNGs at different cell sizes in chat and Ctrl+O. Phase 202 checks local
   detach, a paste refusal through a confirmed redraw on both keyboards,
-  cursor movement, Enter and a smaller retry.
+  cursor movement, a smaller retry, filtering and equal-length history recall.
   Phase 203 holds a plugin worker at a registry read while its page closes
   and the chat switches. Phase 134 checks that a paused
   viewer of a parked chat doesn't trigger a notification until it actually

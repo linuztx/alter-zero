@@ -757,6 +757,57 @@ fn a_retry_does_not_replace_the_chat_title_with_an_ownership_notice() {
 }
 
 #[test]
+fn shared_edits_follow_the_visible_filter_not_the_highlight_or_hidden_composer() {
+    let cases: [fn(&mut App); 8] = [
+        |app| app.open_model_picker(""),
+        App::open_settings,
+        App::open_theme_picker,
+        App::open_spinner_picker,
+        App::open_mascot_picker,
+        |app| app.open_skills_menu(Vec::new(), Default::default(), true, Vec::new()),
+        |app| app.open_plugins_menu(true, Default::default()),
+        App::begin_history_search,
+    ];
+    for open in cases {
+        let mut app = App::new();
+        open(&mut app);
+        let empty = app.shared_edit_marker();
+        app.on_shared_key(key(KeyCode::Down));
+        app.on_shared_key(key(KeyCode::Backspace));
+        assert_eq!(empty, app.shared_edit_marker());
+        app.on_shared_key(key(KeyCode::Char('t')));
+        let filtered = app.shared_edit_marker();
+        assert_ne!(empty, filtered);
+        app.input.set_text("a different preview or draft");
+        assert_eq!(filtered, app.shared_edit_marker());
+        app.on_shared_key(key(KeyCode::Backspace));
+        assert_ne!(filtered, app.shared_edit_marker());
+    }
+}
+
+#[test]
+fn shared_recall_is_an_edit_but_a_cursor_move_or_history_preview_is_not() {
+    let mut app = App::new();
+    app.input_history.record("aardvark");
+    app.input_history.record("alpha");
+    app.input_history.record("bravo");
+    app.on_shared_key(key(KeyCode::Up));
+    let first = app.shared_edit_marker();
+    app.on_shared_key(key(KeyCode::Home));
+    assert_eq!(first, app.shared_edit_marker());
+    app.on_shared_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "alpha");
+    assert_ne!(first, app.shared_edit_marker());
+    app.on_shared_key(ctrl('r'));
+    app.on_shared_key(key(KeyCode::Char('a')));
+    let query = app.shared_edit_marker();
+    app.on_shared_key(key(KeyCode::Up));
+    app.on_shared_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "aardvark");
+    assert_eq!(app.shared_edit_marker(), query);
+}
+
+#[test]
 fn a_live_keyboard_edits_the_same_draft_without_moving_a_local_search() {
     let mut app = following();
     app.input.set_text("shared");

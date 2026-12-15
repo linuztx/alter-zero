@@ -20,6 +20,7 @@ search highlights and configurable keymap system stay **out of scope**
 pub struct TextArea {
     text: String,                              // the raw UTF-8 draft
     revision: u64,                             // local edit and cursor generation
+    content_revision: u64,                     // last revision that changed the text
     cursor: usize,                             // byte offset; always a grapheme boundary
     wrap_cache: RefCell<Option<WrapCache>>,    // cached wrapped rows, keyed on width
     preferred_col: Option<usize>,              // remembered column for vertical motion
@@ -30,8 +31,11 @@ struct WrapCache { width: u16, rows: Vec<Range<usize>> }
 The four editor fields mirror codex's `TextArea`. A local revision lets a
 shared keyboard refer to an edit without sending the raw draft or its byte
 length (`docs/agents/agent-center.md`). Editing, moving the cursor or restoring
-a search snapshot advances it; wrapping and painting do not. It does not
-participate in editor equality.
+a search snapshot advances it; wrapping and painting do not. Only a change
+to the text, including an equal-length replacement, also updates
+`content_revision`. This lets the writer distinguish an edit from cursor
+motion after a refused paste without cloning or hashing the draft on every
+key. Neither revision participates in editor equality.
 
 - **`text` + `cursor`** — the cursor is a byte offset into `text`, kept on a
   grapheme-cluster boundary (so CJK, emoji-ZWJ sequences and combining marks

@@ -565,6 +565,36 @@ impl App {
         action
     }
 
+    /// Compare immediately before and after one shared key or paste on the
+    /// same page. Never send this marker. A filter can only append, pop or
+    /// clear, but an editor can replace a draft with one of the same size.
+    /// A prompt's entry uses the composer, even over a picker. Ctrl+R edits
+    /// its query, not the preview in the composer.
+    #[must_use]
+    pub fn shared_edit_marker(&self) -> u64 {
+        if self.modal_open() {
+            return self.input.content_revision();
+        }
+        if let Some(menu) = &self.plugins_menu {
+            return match menu.page {
+                PluginsPage::List => menu.query.len() as u64,
+                PluginsPage::Add => menu.input.content_revision(),
+                PluginsPage::Plugin(_) | PluginsPage::Confirm(_) => 0,
+            };
+        }
+        let query = self
+            .history_search
+            .as_ref()
+            .map(|p| &p.query)
+            .or_else(|| self.model_picker.as_ref().map(|p| &p.query))
+            .or_else(|| self.settings_picker.as_ref().map(|p| &p.query))
+            .or_else(|| self.mascot_picker.as_ref().map(|p| &p.query))
+            .or_else(|| self.spinner_picker.as_ref().map(|p| &p.query))
+            .or_else(|| self.theme_picker.as_ref().map(|p| &p.query))
+            .or_else(|| self.skills_menu.as_ref().map(|p| &p.query));
+        query.map_or_else(|| self.input.content_revision(), |q| q.len() as u64)
+    }
+
     /// Disconnect or return from a live conversation. Keep the selected
     /// row and query, not a pending open or the old saved-only page.
     pub fn return_to_center(&mut self) {

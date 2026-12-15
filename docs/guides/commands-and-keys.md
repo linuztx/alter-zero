@@ -283,8 +283,9 @@ skill before your key arrives, review the change before confirming again.
 If you see **Text not sent**, press **Ctrl+Y** to paste your unsent text
 back into the composer. This never submits it. Leaving or clearing the chat
 discards the held text. Paste up to 1 MiB at a time.
-After a refusal, edit the draft or paste again before
-**Enter** or **Tab**. Moving the cursor doesn't count as an edit.
+After a refusal, change the active field before **Enter** or **Tab**.
+A smaller paste, typing in a search field or recalling a different draft
+counts. Moving the cursor or highlight doesn't.
 
 ### In the read-only saved transcript
 

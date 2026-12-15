@@ -176,8 +176,9 @@ saves the conversation. You can type in either terminal right away.
 - **Pictures** appear in chat and **Ctrl+O** when **Show images** is on.
   Each terminal draws them from the original files at its own cell size.
 - **Text pastes** can be up to 1 MiB each. If a paste is too large, try
-  smaller pieces. On that keyboard, edit the draft or paste again before
-  pressing **Enter** or **Tab**. Moving the cursor alone won't send it.
+  smaller pieces. Before pressing **Enter** or **Tab**, change the draft
+  or search field from that keyboard. Recalling different text counts;
+  moving the cursor or selection doesn't.
 - To leave without interrupting, press **←** on an **empty** composer or run
   `/agents`. You return to your own selection, search, grouping and filter.
   With text in the box, **←** moves the cursor. **Ctrl+G** leaves from

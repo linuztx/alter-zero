@@ -42,10 +42,13 @@ check_frame "$visitor" 'Ctrl+G detached over Ctrl+D' -F 'Agent command center'
 check_frame "$host" 'detaching kept the draft' -xF '❯ Review the patch'
 keys "$visitor" Enter
 check_frame "$visitor" 'rejoined with the same draft' -xF '❯ Review the patch'
-head -c 1048577 /dev/zero | tr '\0' x | tmux load-buffer -
-tmux paste-buffer -p -t "$visitor"
-keys "$visitor" Enter
-check_frame "$visitor" 'local paste limit' -F '1 MiB'
+refuse_paste() {
+	head -c 1048577 /dev/zero | tr '\0' x | tmux load-buffer -
+	tmux paste-buffer -p -t "$visitor"
+	keys "$visitor" Enter
+	check_frame "$visitor" 'local paste limit' -F '1 MiB'
+}
+refuse_paste
 # Observe both screens through a writer redraw while the notice is active.
 # Home in the original terminal moves the cursor without editing.
 keys "$host" Home
@@ -66,3 +69,35 @@ check_frame "$host" 'smaller paste appended to the unfinished draft' -xF '❯ Re
 expect_file_lacks "$file" -F 'Review the patch' 'a rejected paste submitted the unfinished draft'
 keys "$visitor" C-g
 check_frame "$visitor" 'Ctrl+G detached from a non-empty composer' -F 'Agent command center'
+
+# A picker has its own query. An ignored paste and an empty Backspace
+# must not release Enter. A real filter edit followed by Enter must.
+keys "$visitor" Enter
+check_frame "$visitor" 'rejoined with the edited draft' -xF '❯ Review the patch again'
+keys "$host" C-c
+check_frame "$visitor" 'empty composer' -xF '❯'
+submit "$visitor" /settings
+check_frame "$visitor" 'first setting' -E '→ Hide thinking +false'
+refuse_paste
+tmux set-buffer -- 'ignored'
+tmux paste-buffer -p -t "$visitor"
+keys "$visitor" BSpace Enter r e t r y Enter
+check_frame "$host" 'Enter after editing the picker query' -E 'Error retry +5'
+keys "$visitor" Escape
+check_frame "$host" 'the earlier Enter was discarded' -E '→ Hide thinking +false'
+keys "$visitor" C-c
+check_frame "$visitor" 'picker closed' -xF '❯'
+
+# Two consecutive recalls replace one draft with another of equal length.
+for word in alpha bravo; do
+	type_text "$host" "$word"
+	check_frame "$visitor" 'seed history' -xF "❯ $word"
+	keys "$host" C-c
+	check_frame "$visitor" 'cleared into history' -xF '❯'
+done
+keys "$visitor" Up
+check_frame "$visitor" 'first recall' -xF '❯ bravo'
+refuse_paste
+keys "$visitor" Up Enter
+wait_file 8 "$file" -F '"text":"alpha"' || fail 'Enter stayed blocked after a same-length recall'
+expect_file_lacks "$file" -F '"text":"bravo"' 'Enter submitted the pre-refusal draft'

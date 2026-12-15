@@ -41,6 +41,8 @@ pub struct TextArea {
     text: String,
     /// Local to the editor, not part of text equality or sent draft content.
     revision: u64,
+    /// The last revision that changed bytes, not just the paste destination.
+    content_revision: u64,
     /// Cursor byte offset into [`text`]; always kept on a grapheme boundary.
     ///
     /// [`text`]: TextArea::text
@@ -85,6 +87,7 @@ impl TextArea {
         Self {
             text: text.to_string(),
             revision: 0,
+            content_revision: 0,
             cursor: text.len(),
             wrap_cache: RefCell::new(None),
             preferred_col: None,
@@ -98,9 +101,19 @@ impl TextArea {
         self.revision
     }
 
+    /// For local edit receipts, not for positioning a delayed key.
+    pub(crate) const fn content_revision(&self) -> u64 {
+        self.content_revision
+    }
+
     /// Restore the entire snapshot, but don't roll the edit clock back.
     pub(crate) fn restore(&mut self, mut snapshot: Self) {
         snapshot.revision = self.revision.wrapping_add(1);
+        snapshot.content_revision = if snapshot.text == self.text {
+            self.content_revision
+        } else {
+            snapshot.revision
+        };
         *self = snapshot;
     }
 
@@ -124,10 +137,10 @@ impl TextArea {
 
     /// Replace the whole draft, putting the cursor at the end.
     pub fn set_text(&mut self, text: &str) {
-        self.text.clear();
-        self.text.push_str(text);
+        let changed = self.text != text;
+        text.clone_into(&mut self.text);
         self.cursor = self.text.len();
-        self.dirty();
+        self.dirty(changed);
     }
 
     /// Replace the whole draft, seating the cursor at byte `cursor` — clamped
@@ -138,8 +151,8 @@ impl TextArea {
     ///
     /// [`set_text`]: TextArea::set_text
     pub fn set_text_with_cursor(&mut self, text: &str, cursor: usize) {
-        self.text.clear();
-        self.text.push_str(text);
+        let changed = self.text != text;
+        text.clone_into(&mut self.text);
         let mut pos = cursor.min(self.text.len());
         while pos > 0 && !self.text.is_char_boundary(pos) {
             pos -= 1;
@@ -149,28 +162,29 @@ impl TextArea {
             pos = prev_grapheme(&self.text, pos);
         }
         self.cursor = pos;
-        self.dirty();
+        self.dirty(changed);
     }
 
     /// Empty the draft (e.g. after a slash command consumes the input).
     pub fn clear(&mut self) {
-        self.text.clear();
-        self.cursor = 0;
-        self.dirty();
+        self.set_text("");
     }
 
     /// Take the draft out, resetting the editor to empty — used on submit.
     pub fn take(&mut self) -> String {
         let text = std::mem::take(&mut self.text);
         self.cursor = 0;
-        self.dirty();
+        self.dirty(!text.is_empty());
         text
     }
 
     /// Mark derived state stale after a mutation: drop the wrap cache and the
     /// remembered vertical column.
-    fn dirty(&mut self) {
+    fn dirty(&mut self, changed: bool) {
         self.revision = self.revision.wrapping_add(1);
+        if changed {
+            self.content_revision = self.revision;
+        }
         self.wrap_cache.replace(None);
         self.preferred_col = None;
     }
@@ -181,7 +195,7 @@ impl TextArea {
     pub fn insert_str(&mut self, s: &str) {
         self.text.insert_str(self.cursor, s);
         self.cursor += s.len();
-        self.dirty();
+        self.dirty(!s.is_empty());
     }
 
     /// Replace the byte `range` with `with`, leaving the cursor **after** the
@@ -193,9 +207,10 @@ impl TextArea {
     /// [`insert_str`]: TextArea::insert_str
     pub fn replace_range(&mut self, range: Range<usize>, with: &str) {
         let start = range.start;
+        let changed = &self.text[range.clone()] != with;
         self.text.replace_range(range, with);
         self.cursor = start + with.len();
-        self.dirty();
+        self.dirty(changed);
     }
 
     /// Insert a single character at the cursor.
@@ -218,7 +233,7 @@ impl TextArea {
         let prev = prev_grapheme(&self.text, self.cursor);
         self.text.replace_range(prev..self.cursor, "");
         self.cursor = prev;
-        self.dirty();
+        self.dirty(true);
     }
 
     /// Delete the grapheme **at** the cursor (Delete). No-op at the end.
@@ -228,7 +243,7 @@ impl TextArea {
         }
         let next = next_grapheme(&self.text, self.cursor);
         self.text.replace_range(self.cursor..next, "");
-        self.dirty();
+        self.dirty(true);
     }
 
     // ===== horizontal movement =====
@@ -791,6 +806,41 @@ mod tests {
         let _ = warmed.wrapped_rows(4);
         assert_eq!(warmed, TextArea::from_text("a long line that wraps"));
         assert_eq!(TextArea::new(), TextArea::default());
+    }
+
+    #[test]
+    fn content_revision_ignores_motion_and_no_ops_but_catches_equal_size_rewrites() {
+        let mut field = TextArea::from_text("alpha");
+        let original = field.content_revision();
+        let cursor = field.revision();
+        field.move_home();
+        field.delete_backward();
+        field.insert_str("");
+        field.replace_range(0..1, "a");
+        field.set_text_with_cursor("alpha", 2);
+        field.set_text("alpha");
+        field.delete_forward();
+        assert_ne!(
+            field.revision(),
+            cursor,
+            "a pending paste must still see motion"
+        );
+        assert_eq!(field.content_revision(), original);
+        let saved = field.clone();
+        field.set_text("bravo");
+        let recalled = field.content_revision();
+        assert_ne!(recalled, original);
+        field.replace_range(0..1, "B");
+        let replaced = field.content_revision();
+        assert_ne!(replaced, recalled);
+        field.restore(saved);
+        assert_ne!(field.content_revision(), original);
+        assert_ne!(field.content_revision(), replaced);
+        field.clear();
+        let cleared = field.content_revision();
+        field.clear();
+        field.take();
+        assert_eq!(field.content_revision(), cleared);
     }
 
     // ===== editing at the cursor =====

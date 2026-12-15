@@ -189,9 +189,12 @@ two terminals cycling from edit must not accidentally advance to master.
   for 2,048 queued keys and one batch of 128. A refused paste isn't a
   disconnect. Only its sender sees the toast (`docs/screen/toast.md`).
   On that keyboard keep Enter and Tab behind a refused paste until a
-  replacement paste or a subsequent edit. The writer reports the last
-  press that edited the field, not its length or contents. Cursor moves,
-  no-op deletions and receipts for earlier keys don't release the guard.
+  replacement paste or a subsequent edit. Compare the active field, not
+  the hidden draft: typing into a picker filter or recalling a different
+  same-length draft counts. Moving a highlight, stepping through Ctrl+R
+  previews, moving a cursor, a no-op deletion and receipts for earlier keys
+  don't. The writer reports the last press that edited the field, not its
+  length or contents.
   A new question or permission prompt still takes its own answers.
 - **Commands.** Use the normal palette and inline pages, including their
   Enter, Tab, search, paste and Esc handling. A keyboard can open `/model`,
@@ -272,7 +275,7 @@ parked. The new chat stays writable and discoverable; the old one stays saved.
 and checks inline and Ctrl+O pictures across different directories and cell
 sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
-cursor movement, Enter and a smaller retry.
+cursor movement, an ignored paste, filtering and equal-length recall.
 `203-pluginjob` holds an uninstall across a switch and checks both the
 result and eventual idle retirement. `134-hooknotify` pauses the
 only viewer of a parked chat and checks for one notification after it draws.
