@@ -146,6 +146,9 @@ smoke_sanitize_env() {
 	# long would find in the strip it asserts on. Off for the suite; the
 	# tips phase (125) turns them back on for its own launches.
 	export ALTER_ZERO_TIPS=0
+	# Pin the footer and keep phases independent of other live terminals.
+	# The agent command center phases opt back in (docs/sessions/command-center.md).
+	export ALTER_ZERO_LIVE_SESSIONS=0
 	# The project's AGENTS.md (docs/context/project-doc.md) leads every context the
 	# app builds, and the suite runs from a real checkout that has one: its
 	# text fills the top of every Ctrl+D view and pushes off the page the rows
@@ -291,7 +294,7 @@ smoke_begin() {
 	# banner mascot's animation and the thread title are off for
 	# hermeticity too, and the permission mode is manual (the sanitizer's
 	# notes on them).
-	CFG_ENV="ALTER_ZERO_CONFIG_DIR=$SMOKE_CFG ALTER_ZERO_SESSIONS_DIR=$SMOKE_SESSIONS ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_TIPS=0 ALTER_ZERO_PERMISSION_MODE=manual ALTER_ZERO_VERBOSE=1 ALTER_ZERO_FIRST_VERB=$VERB_TURN1 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_THREAD_TITLE=0"
+	CFG_ENV="ALTER_ZERO_CONFIG_DIR=$SMOKE_CFG ALTER_ZERO_SESSIONS_DIR=$SMOKE_SESSIONS ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_TIPS=0 ALTER_ZERO_PERMISSION_MODE=manual ALTER_ZERO_VERBOSE=1 ALTER_ZERO_FIRST_VERB=$VERB_TURN1 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_THREAD_TITLE=0 ALTER_ZERO_LIVE_SESSIONS=0"
 	# Persistence seeds the input history from a file on startup; /dev/null
 	# gives every launch an EMPTY history so the ↑/↓ and Ctrl+R assertions are
 	# unaffected by earlier submissions.
@@ -307,6 +310,7 @@ smoke_begin() {
 	S="smoke"
 
 	SMOKE_EXIT_HOOKS=()
+	SMOKE_LIVE_ROOTS=()
 	trap smoke_finish EXIT
 	# A Ctrl+C on a long phase is ordinary, and an untrapped signal kills bash
 	# WITHOUT running the EXIT trap — which would strand the private server and
@@ -321,6 +325,38 @@ smoke_begin() {
 #   smoke_on_exit kill "$server_pid"
 smoke_on_exit() {
 	SMOKE_EXIT_HOOKS+=("$*")
+}
+
+# smoke_live_sessions [EXTRA_SESSIONS_DIR…] — opt in only for the phase's
+# private roots. A tmux hangup can skip the app's normal listener cleanup.
+smoke_live_sessions() {
+	SMOKE_LIVE_ROOTS=("$SMOKE_SESSIONS" "$@")
+	LIVE_ENV="env $CFG_ENV_NOHIST ALTER_ZERO_LIVE_SESSIONS=1"
+}
+
+# Match only this phase's sockets (src/tui/live/endpoint.rs). Their
+# per-user parent lives outside the temp tree to keep Unix names short.
+smoke_clear_live_sockets() {
+	python3 - "$SMOKE_TMP" "$@" <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import sys
+
+directory = Path(f"/tmp/alter-zero-live-{os.geteuid()}")
+if directory.is_symlink() or not directory.is_dir():
+    sys.exit(0)
+stat = directory.stat()
+if stat.st_uid != os.geteuid() or stat.st_mode & 0o077:
+    sys.exit(0)
+for root in sys.argv[2:]:
+    if Path(root).parent != Path(sys.argv[1]):
+        continue
+    scope = hashlib.sha256(os.fsencode(os.path.abspath(root))).hexdigest()[:24]
+    for path in directory.glob(f"v1-{scope}-" + "[0-9a-f]" * 32):
+        if not path.is_symlink() and path.is_socket():
+            path.unlink(missing_ok=True)
+PY
 }
 
 smoke_finish() {
@@ -339,6 +375,9 @@ smoke_finish() {
 	# The private server itself, and with it every pane the phase opened. Its
 	# socket file survives `kill-server`, so the tree holding it goes too.
 	tmux kill-server 2>/dev/null
+	if [ "${#SMOKE_LIVE_ROOTS[@]}" -gt 0 ]; then
+		smoke_clear_live_sockets "${SMOKE_LIVE_ROOTS[@]}"
+	fi
 	if [ -n "${SMOKE_KEEP:-}" ]; then
 		echo "==== Phase $SMOKE_PHASE: kept $SMOKE_TMP (SMOKE_KEEP) ===="
 	else
@@ -536,6 +575,15 @@ wait_for() {
 	local secs="$1" sess="$2"
 	shift 2
 	poll "$secs" pane_has "$sess" "$@"
+}
+# require_text SESSION TEXT — wait for the next interaction's precondition,
+# stopping this phase with a capture if the session is on the wrong screen.
+require_text() {
+	if ! wait_for 8 "$1" -F "$2"; then
+		pane "$1"
+		fail "$1 never showed '$2'"
+		exit 1
+	fi
 }
 # wait_pane SECONDS SESSION [capture opts --] [grep opts] PATTERN — the same
 # wait, printing the last capture taken (matched or not) so the phase can

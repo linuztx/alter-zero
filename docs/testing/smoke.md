@@ -119,7 +119,9 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   own scratchpad — land inside it;
 - the sanitized environment (`smoke_sanitize_env`: every `*_API_KEY`, every
   `ALTER_ZERO_*`, `OLLAMA_HOST`, `NO_COLOR`, the display variables unset;
-  telemetry, the update check, the spinner tips, the banner mascot's
+  telemetry, the update check, the spinner tips, live session sharing
+  (phases 193 through 193g enable it in their own sessions directories,
+  `docs/sessions/command-center.md`), the banner mascot's
   animation (whose moves, dealt afresh every session, would put a different
   pose in every capture of a fresh screen and a frame in every byte count of
   an idle one —
@@ -144,10 +146,12 @@ was not a safe transformation until each carried its own.
 | helper | what it does |
 |---|---|
 | `launch [-c DIR] [-w REGEX \| -n] SESSION COLS ROWS [CMD]` | `tmux new-session` sized as given (CMD defaults to `$APP`), then **waits for the composer prompt** instead of sleeping 0.4s and hoping. `-w` waits for another pattern, `-n` not at all (a shell pane, a `--help` run). |
+| `smoke_live_sessions [EXTRA_SESSIONS_DIR…]` | set `$LIVE_ENV` for live terminals. After tmux exits, remove any sockets left for the phase's private sessions directories directly under `$SMOKE_TMP` |
 | `submit SESSION TEXT` | type the text, pause `SMOKE_TYPE_SETTLE` (0.2s — an Enter riding straight on a key burst is read as part of a paste), press Enter |
 | `keys SESSION KEY…` / `type_text SESSION TEXT` | `send-keys` with key names / literal text |
 | `pane SESSION [capture opts]` | `capture-pane -p`; `-S -N` reaches scrollback, `-e` keeps the SGR escapes |
 | `wait_for SECS SESSION [capture opts --] [grep opts] PATTERN` | poll until the pane matches; 1 on timeout |
+| `require_text SESSION TEXT` | wait up to eight seconds for literal text before the next interaction. On timeout, print the pane and fail the phase immediately |
 | `wait_pane SECS SESSION … PATTERN` | the same wait, **printing the last capture** so the phase can assert on — and log — the frame that satisfied it |
 | `wait_row SECS SESSION ROW TEXT` | until the pane's row ROW (1-based) reads exactly TEXT, trailing blanks trimmed, printing the last capture: the wait for a key that **moves** the screen (below) |
 | `wait_settled SECS SESSION … PATTERN` | matches AND two identical samples 0.2s apart: the settled layout after a reply, not a mid-stream frame |
