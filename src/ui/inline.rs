@@ -43,6 +43,11 @@ pub(super) fn inline_spans(nodes: &[markdown::Inline], base: Style) -> Vec<(Stri
             }
             markdown::Inline::Link { text, url } => link_spans(text, url, base, &mut out),
             markdown::Inline::Image { alt } => out.push((alt.clone(), base)),
+            // The parser reads a secret placeholder as a URI. Keep its
+            // delimiters here so a shared row's final scan recognises it.
+            markdown::Inline::Url { text, .. } if crate::secrets::display_placeholder(text) => {
+                out.push((format!("<{text}>"), base));
+            }
             markdown::Inline::Url { text, target } => {
                 // An autolink shows its bare URL (the `<>` dropped) in the
                 // link dress, carrying its target like a bare URL in prose.

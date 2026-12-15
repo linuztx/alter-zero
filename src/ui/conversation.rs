@@ -6,6 +6,7 @@
 //! (`docs/screen/header.md`).
 
 use super::*;
+use crate::secrets::display_text;
 
 /// Whether `item` is a `!` shell command's header message (`Role::Shell`).
 /// Such an item gets **no** blank spacer after it: its tool's `⎿` output (or
@@ -137,7 +138,9 @@ fn push_step(
             Some(report) => lines.extend(hook_report_lines(report, width)),
             None => return,
         },
-        HistoryItem::Message(m) => lines.extend(message_lines(m.role, &m.text, width)),
+        HistoryItem::Message(m) => {
+            lines.extend(message_lines(m.role, &display_text(&m.text), width))
+        }
         HistoryItem::Tool(t) => lines.extend(tool_lines(t, width, paths)),
         HistoryItem::Summary(s) => lines.extend(summary_lines(s, width)),
         HistoryItem::Background(n) => lines.extend(background_notice_lines(n, width)),

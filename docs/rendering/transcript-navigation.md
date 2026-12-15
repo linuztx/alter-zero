@@ -13,6 +13,22 @@ move another terminal or cover its composer. The center's read-only fallback
 is different: it pages only saved records. There ← returns to the list and
 → does nothing (`docs/agents/agent-center.md`).
 
+On a joined screen, mask stored values **before** the inline and Ctrl+O
+builders wrap, clip or highlight the text. A value saved after the message
+was recorded can span two rows, neither of which matches it alone. Mask
+only what the builder reads, when it reads it: keep the bounded repaint tail
+and the pager's incremental walk, never a second copy of the history. A
+change to the secret registry invalidates both the inline frontier and the
+pager's frozen rows. The final check across colour spans preserves known
+placeholders, including those already drawn by Ctrl+D. None of these passes
+rewrites the writer's history or the saved record (`docs/slash-commands/secrets.md`).
+
+The same terminal can fit a menu that another has to flow into scrollback.
+While its flow stays in place, that screen alone holds back both streaming
+paragraphs and finished cells. The rebuild when the flow ends catches up
+from history and the current reply, not from a queue of extra rows
+(`docs/architecture/view-flow.md`).
+
 The Ctrl+D context view had already solved this for the raw context window
 (`docs/context/context.md` *Finding your way*): the entry the window opens inside is
 pinned over the top row, and ←/→ step between entries. The transcript pager

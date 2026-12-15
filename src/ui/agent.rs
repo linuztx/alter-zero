@@ -6,6 +6,7 @@ use super::theme::*;
 use super::tool::{bullet_span, result_row, shown_args};
 use super::wrap::{cols, truncate_cols};
 use super::*;
+use crate::secrets::display_text;
 
 /// The group header's noun phrase: `2 agents` / `1 agent`.
 fn agent_count_phrase(count: usize) -> String {
@@ -94,7 +95,7 @@ fn agent_tree_rows(
         AGENT_TREE_MID
     };
     let dim = Style::new().fg(tool_dim_color());
-    let mut description = description.to_string();
+    let mut description = display_text(description).into_owned();
     let counters_cols = cols(counters);
     if cols(&description) + counters_cols > budget {
         description = truncate_cols(&description, budget.saturating_sub(counters_cols + 1));
@@ -152,7 +153,7 @@ fn agent_cell_header(color: Color, blink: Option<Duration>, description: &str) -
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!("({description})"),
+            format!("({})", display_text(description)),
             Style::new().fg(tool_args_color()),
         ),
     ])
@@ -370,7 +371,7 @@ pub fn agent_notice_lines(notice: &crate::app::AgentNotice, width: u16) -> Vec<L
     };
     let bullet_style = Style::new().fg(color).add_modifier(Modifier::BOLD);
     let content_width = width.saturating_sub(BULLET_WIDTH).max(1);
-    wrap_text(&notice.headline(), content_width)
+    wrap_text(&display_text(&notice.headline()), content_width)
         .into_iter()
         .enumerate()
         .map(|(i, line)| {
@@ -502,7 +503,7 @@ pub(super) fn agent_cell_lines(
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!("({})", cell.description),
+            format!("({})", display_text(&cell.description)),
             Style::new().fg(tool_args_color()),
         ),
         // The id, dim: what the lead's `AgentSend`/`AgentOutput` calls and its
@@ -515,7 +516,7 @@ pub(super) fn agent_cell_lines(
         Span::styled(AGENT_PROMPT_LABEL.to_string(), section),
     ]));
     let body_width = width.saturating_sub(cols(AGENT_BODY_INDENT) as u16).max(1);
-    for row in wrap_text(&cell.prompt, body_width) {
+    for row in wrap_text(&display_text(&cell.prompt), body_width) {
         lines.push(Line::from(vec![
             Span::raw(AGENT_BODY_INDENT.to_string()),
             Span::styled(row, white),
@@ -539,7 +540,10 @@ pub(super) fn agent_cell_lines(
                 }
                 None => header.clone(),
             };
-            for (i, row) in wrap_text(&header, nested_width).into_iter().enumerate() {
+            for (i, row) in wrap_text(&display_text(&header), nested_width)
+                .into_iter()
+                .enumerate()
+            {
                 let indent = if i == 0 {
                     AGENT_NESTED_INDENT.to_string()
                 } else {
@@ -564,7 +568,7 @@ pub(super) fn agent_cell_lines(
             Span::styled(TOOL_RESULT_PREFIX.to_string(), dim),
             Span::styled(AGENT_RESPONSE_LABEL.to_string(), section),
         ]));
-        for row in wrap_text(&cell.result, body_width) {
+        for row in wrap_text(&display_text(&cell.result), body_width) {
             lines.push(Line::from(vec![
                 Span::raw(AGENT_BODY_INDENT.to_string()),
                 Span::styled(row, white),

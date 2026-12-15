@@ -24,6 +24,7 @@ use super::theme::*;
 use super::tool::bullet_span;
 use super::wrap::{cols, wrap_output};
 use super::*;
+use crate::secrets::display_text;
 
 use crate::app::{LiveThought, Reasoning};
 
@@ -156,7 +157,7 @@ pub(super) fn reasoning_live_full_lines(text: &str, width: u16) -> Vec<Line<'sta
 fn gutter_body(text: &str, width: u16) -> Vec<Line<'static>> {
     let inner = body_width(width);
     let mut rows: Vec<Line<'static>> = Vec::new();
-    for source in text.split('\n') {
+    for source in display_text(text).split('\n') {
         if source.trim().is_empty() {
             if !rows.is_empty() {
                 rows.push(Line::default());

@@ -29,6 +29,7 @@ use super::theme::*;
 use super::tool::tool_full_cell;
 use super::wrap::{cols, truncate_cols};
 use super::*;
+use crate::secrets::display_text;
 
 /// Build the full conversation transcript shown in the tool-output view: the
 /// startup header banner (docs/screen/header.md — the overlay mirrors the inline
@@ -304,11 +305,11 @@ fn transcript_item_into<R: RowSink>(
     let mut user_rows = None;
     let cells = match item {
         HistoryItem::Message(m) if m.role == Role::Assistant => {
-            assistant_message_rows(&m.text, width, |row| page.push_row(row));
+            assistant_message_rows(&display_text(&m.text), width, |row| page.push_row(row));
             ItemCells::One { header: 0 }
         }
         HistoryItem::Message(m) => {
-            let message = message_lines(m.role, &m.text, width);
+            let message = message_lines(m.role, &display_text(&m.text), width);
             if m.role == Role::User {
                 user_rows = Some(message.len());
             }
@@ -632,7 +633,10 @@ fn agent_transcript_into<R: RowSink>(
         walk,
     };
     if let Some(text) = run.streaming.as_deref().filter(|text| !text.is_empty()) {
-        out.cell(message_lines(Role::Assistant, text, width), 0);
+        out.cell(
+            message_lines(Role::Assistant, &display_text(text), width),
+            0,
+        );
     }
     // The agent's open thinking phase, whole — the main tail's order and its
     // reason: the pager has no row budget, unlike the strip's windowed block
@@ -1436,14 +1440,14 @@ impl TranscriptCache {
         }
         // Taken, not borrowed: the reply is over, and whatever streams next
         // is another buffer.
-        let Some(mut live) = self
-            .live
-            .take()
-            .filter(|live| live.follows(&message.text, width))
-        else {
+        let Some(mut live) = self.live.take() else {
             return false;
         };
-        let reply = live.rows(&message.text, width, self.live_kept);
+        let text = display_text(&message.text);
+        if !live.follows(&text, width) {
+            return false;
+        }
+        let reply = live.rows(&text, width, self.live_kept);
         let top = self.frozen_rows;
         self.rows.truncate(top + reply.keep);
         self.entries.truncate(self.frozen_entries);
@@ -1512,7 +1516,7 @@ impl TranscriptCache {
         let reply = match app.streaming_text().filter(|text| !text.is_empty()) {
             Some(text) => {
                 let live = self.live.get_or_insert_with(|| LiveReply::new(width));
-                Some(live.rows(text, width, self.live_kept))
+                Some(live.rows(&display_text(text), width, self.live_kept))
             }
             None => {
                 self.live = None;

@@ -117,9 +117,10 @@ impl<'a> Encoder<'a> {
 
     fn text(&self, mut runs: Vec<(Style, String)>) -> Row {
         if !self.store.is_empty() {
-            // Match across colour changes, not just within each span.
+            // Match across colour changes without redacting a piece of a
+            // placeholder the composer or one of the pagers already drew.
             let text: String = runs.iter().map(|(_, s)| s.as_str()).collect();
-            if let Cow::Owned(masked) = self.store.redact(&text) {
+            if let Cow::Owned(masked) = self.store.redact_display(&text) {
                 runs = vec![(Style::default(), masked)];
             }
         }
@@ -311,8 +312,14 @@ impl Inline {
                 app.streaming_text(),
             ),
         };
-        let text = encoder.store.redact(streaming.unwrap_or_default());
         let flow = ui::view_flow(app, w, h, RESIZE_REFLOW_MAX_ROWS);
+        // A flowed page fills this terminal. Leave both the reply and new
+        // history in the App: nothing may land between the page's top and
+        // bottom. Changing or leaving the flow rebuilds from source.
+        let text = match streaming {
+            Some(text) if flow.is_none() => encoder.store.redact_display(text),
+            _ => Cow::Borrowed(""),
+        };
         let layout = Layout {
             generation: app.history_generation(),
             agent: app.agent_view.clone(),
@@ -327,13 +334,16 @@ impl Inline {
             || (self.modal_height.is_some() && !modal);
         let mut rows = Vec::new();
         if !reset && !self.partial.is_empty() {
-            if let Some(HistoryItem::Message(m)) = history.get(self.committed)
-                && m.role == Role::Assistant
-                && m.text.starts_with(&self.partial)
-            {
+            let landed = match history.get(self.committed) {
+                Some(HistoryItem::Message(m)) if m.role == Role::Assistant => {
+                    Some(encoder.store.redact_display(&m.text))
+                }
+                _ => None,
+            };
+            if let Some(reply) = landed.filter(|s| s.starts_with(&self.partial)) {
                 // The frozen prefix is already in real scrollback. Only the
                 // final frontier and spacer still belong to this message.
-                rows.extend(self.render.finish(&m.text, w));
+                rows.extend(self.render.finish(&reply, w));
                 rows.push(Line::default());
                 self.render.reset();
                 self.partial.clear();
@@ -355,7 +365,7 @@ impl Inline {
                     verbose,
                 ),
             );
-        } else if history.len() > self.committed {
+        } else if flow.is_none() && history.len() > self.committed {
             rows.extend(ui::repaint_lines(
                 &history[self.committed..],
                 w,
@@ -365,8 +375,12 @@ impl Inline {
             ));
         }
         self.layout = Some(layout);
-        self.committed = history.len();
-        let preview = if text.is_empty() {
+        if reset || flow.is_none() {
+            self.committed = history.len();
+        }
+        let preview = if flow.is_some() {
+            Some(Vec::new())
+        } else if text.is_empty() {
             None
         } else {
             self.partial.push_str(&text[self.partial.len()..]);
@@ -415,6 +429,7 @@ pub(super) struct Screen {
     inline: Inline,
     transcript: ui::TranscriptCache,
     recheck: bool,
+    secrets_revision: u64,
     context: ui::ContextCache,
 }
 
@@ -427,6 +442,7 @@ impl Screen {
             inline: Inline::default(),
             transcript: ui::TranscriptCache::new(),
             recheck: true,
+            secrets_revision: 0,
             context: ui::ContextCache::new(),
         }
     }
@@ -513,8 +529,7 @@ impl Screen {
             font: self.size.font.unwrap_or(images::DEFAULT_FONT_SIZE),
         };
         // A join and a resize rebuild from files, just like a local reflow.
-        // Probe only then, before holding the redaction lock, never on a
-        // normal frame or on each scroll through the transcript.
+        // Probe only then, never on a normal frame or each pager scroll.
         policy.with_layout(|| {
             if std::mem::take(&mut self.recheck) {
                 self.transcript.clear();
@@ -523,11 +538,20 @@ impl Screen {
                     recheck_pictures(history);
                 }
             }
-            self.render(app, secrets)
+            secrets.with_shared_display(|revision, store| {
+                if revision != self.secrets_revision {
+                    // Old rows and the reply prefix reflect the old values,
+                    // even if the saved names and the history haven't changed.
+                    self.inline = Inline::default();
+                    self.transcript.clear();
+                    self.secrets_revision = revision;
+                }
+                self.render(app, store)
+            })
         })
     }
 
-    fn render(&mut self, app: &mut App, secrets: &SecretRegistry) -> (Paint, Option<Duration>) {
+    fn render(&mut self, app: &mut App, store: &SecretStore) -> (Paint, Option<Duration>) {
         let area = self.size.screen();
         self.nav.swap(app);
         let paint = if app.view.is_overlay() {
@@ -537,16 +561,14 @@ impl Screen {
             } else {
                 paint_transcript(app, &mut self.transcript, area, &mut buf);
             }
-            let (region, pictures) = secrets.with(|store| {
-                let mut encoder = Encoder::new(&self.cwd, store);
-                (encoder.region(&buf), encoder.pictures)
-            });
+            let mut encoder = Encoder::new(&self.cwd, store);
+            let region = encoder.region(&buf);
             Paint {
                 size: self.size,
                 reset: false,
                 rows: Vec::new(),
                 region,
-                pictures,
+                pictures: encoder.pictures,
                 cursor: (0, 0, false),
                 modal: false,
                 overlay: true,
@@ -570,29 +592,25 @@ impl Screen {
                 saved
             });
             let mut paint = ui::frame(|| {
-                secrets.with(|store| {
-                    // Mask before the editor wraps. A value split across two
-                    // terminal rows would not be caught by per-row masking.
-                    let original = match store.redact_message(app.input.text()).text {
-                        Cow::Borrowed(_) => None,
-                        Cow::Owned(text) => {
-                            let original = std::mem::take(&mut app.input);
-                            let prefix = &original.text()[..original.cursor()];
-                            app.input.set_text_with_cursor(
-                                &text,
-                                store.redact_message(prefix).text.len(),
-                            );
-                            Some(original)
-                        }
-                    };
-                    let paint = self
-                        .inline
-                        .advance(app, self.size, Encoder::new(&self.cwd, store));
-                    if let Some(original) = original {
-                        app.input = original;
+                // Mask before the editor wraps. A value split across two
+                // terminal rows would not be caught by per-row masking.
+                let original = match store.redact_display(app.input.text()) {
+                    Cow::Borrowed(_) => None,
+                    Cow::Owned(text) => {
+                        let original = std::mem::take(&mut app.input);
+                        let prefix = &original.text()[..original.cursor()];
+                        app.input
+                            .set_text_with_cursor(&text, store.redact_display(prefix).len());
+                        Some(original)
                     }
-                    paint
-                })
+                };
+                let paint = self
+                    .inline
+                    .advance(app, self.size, Encoder::new(&self.cwd, store));
+                if let Some(original) = original {
+                    app.input = original;
+                }
+                paint
             });
             if let Some((settings, toast)) = covered {
                 app.settings_picker = settings;
@@ -668,18 +686,223 @@ mod tests {
         assert!(committed.contains("unfinished tail"));
     }
 
-    #[test]
-    fn a_wrapped_draft_is_masked_before_render_without_changing_the_editor() {
+    fn example_store(value: &str) -> SecretStore {
         let mut store = SecretStore::new();
-        let value = "synthetic-credential-".repeat(5);
         store
             .apply(&SecretDraft {
                 original: None,
                 name: "EXAMPLE".into(),
-                value: Some(SecretValue::new(&value)),
+                value: Some(SecretValue::new(value)),
                 context: String::new(),
             })
             .unwrap();
+        store
+    }
+
+    #[test]
+    fn a_flowing_hooks_page_defers_both_streaming_and_finished_commits() {
+        let mut visitor = screen();
+        visitor.resize(Size {
+            height: 5,
+            ..visitor.size
+        });
+        let mut app = App::new();
+        let secrets = SecretRegistry::default();
+        app.begin_stream();
+        app.open_hooks_menu(Default::default(), None, true);
+        let first = visitor.paint(&mut app, &secrets).0;
+        assert!(first.reset && visitor.inline.layout.as_ref().unwrap().flow.is_some());
+        app.push_chunk("**held paragraph**\n\nunsettled");
+        let streaming = visitor.paint(&mut app, &secrets).0;
+        assert!(!streaming.reset);
+        assert!(streaming.rows.is_empty(), "paragraph split the Hooks page");
+        app.finish_stream();
+        app.end_turn(1);
+        let finished = visitor.paint(&mut app, &secrets).0;
+        assert!(!finished.reset);
+        assert!(
+            finished.rows.is_empty(),
+            "completed cells split the Hooks page"
+        );
+        app.close_hooks_menu();
+        let after = visitor.paint(&mut app, &secrets).0;
+        assert!(after.reset);
+        let rows = text(after.rows);
+        assert_eq!(rows.matches("held paragraph").count(), 1);
+        assert_eq!(rows.matches("unsettled").count(), 1);
+        assert!(visitor.paint(&mut app, &secrets).0.rows.is_empty());
+    }
+
+    #[test]
+    fn a_row_keeps_known_placeholders_but_still_masks_across_spans() {
+        let store = example_store("secret");
+        let mut encoder = Encoder::new(Path::new("/"), &store);
+        let masked = placeholder("EXAMPLE");
+        let row = encoder.history(Line::from(vec![
+            Span::raw(format!("{masked} sec")),
+            Span::styled("ret", Style::default().bold()),
+        ]));
+        assert_eq!(text(vec![row]), format!("{masked} {masked}"));
+        let mut app = App::new();
+        app.input.set_text("secret");
+        let draft = text(
+            screen()
+                .paint(&mut app, &SecretRegistry::new(store))
+                .0
+                .region,
+        );
+        assert!(draft.contains(&format!("❯ {masked}")), "{draft}");
+    }
+
+    #[test]
+    fn shared_history_masks_messages_and_tool_cells_before_wrapping() {
+        let value = "synthetic-credential-".repeat(5);
+        let mut app = App::new();
+        app.record_user_message(&value);
+        app.begin_stream();
+        app.push_chunk(&value);
+        app.finish_stream();
+        app.end_turn(1);
+        app.begin_shell(&format!("echo {value}"));
+        app.end_tool(&value, true);
+        app.finish_stream();
+        app.end_turn(1);
+        let history = app.history.clone();
+        let secrets = SecretRegistry::new(example_store(&value));
+        let mut visitor = screen();
+        let rows = text(visitor.paint(&mut app, &secrets).0.rows);
+        visitor.key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+        );
+        let pager = text(visitor.paint(&mut app, &secrets).0.region);
+        for display in [rows, pager] {
+            assert!(!display.contains("synthetic-credential-"), "{display}");
+            assert_eq!(
+                display.matches(&placeholder("EXAMPLE")).count(),
+                4,
+                "{display}"
+            );
+        }
+        assert_eq!(app.history, history);
+    }
+
+    #[test]
+    fn replacing_secrets_rebuilds_a_warm_pager_and_the_inline_frontier() {
+        let secrets = SecretRegistry::default();
+        let mut visitor = screen();
+        let mut app = App::new();
+        let value = "synthetic-credential-".repeat(5);
+        app.record_user_message(&value);
+        let ctrl_o = KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL);
+        assert!(text(visitor.paint(&mut app, &secrets).0.rows).contains("synthetic-credential-"));
+        visitor.key(&mut app, ctrl_o);
+        assert!(text(visitor.paint(&mut app, &secrets).0.region).contains("synthetic-credential-"));
+        secrets.replace(example_store(&value));
+        let pager = text(visitor.paint(&mut app, &secrets).0.region);
+        assert!(!pager.contains("synthetic-credential-"), "{pager}");
+        assert!(pager.contains(&placeholder("EXAMPLE")));
+        visitor.key(&mut app, ctrl_o);
+        let refresh = visitor.paint(&mut app, &secrets).0;
+        assert!(refresh.reset);
+        let rows = text(refresh.rows);
+        assert!(!rows.contains("synthetic-credential-"), "{rows}");
+        assert!(rows.contains(&placeholder("EXAMPLE")));
+        assert!(!visitor.paint(&mut app, &secrets).0.reset);
+    }
+
+    #[test]
+    fn ctrl_o_masks_a_live_reply_and_the_tail_that_lands_between_draws() {
+        let value = "synthetic-credential-".repeat(5);
+        let secrets = SecretRegistry::new(example_store(&value));
+        let mut visitor = screen();
+        let mut app = App::new();
+        app.begin_stream();
+        app.push_chunk(&format!("{value}\n\nnext "));
+        visitor.key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+        );
+        for copies in 1..=2 {
+            if copies == 2 {
+                app.push_chunk(&value);
+                app.finish_stream();
+            }
+            let page = text(visitor.paint(&mut app, &secrets).0.region);
+            assert!(!page.contains("synthetic-credential-"), "{page}");
+            assert_eq!(
+                page.matches(&placeholder("EXAMPLE")).count(),
+                copies,
+                "{page}"
+            );
+        }
+    }
+
+    #[test]
+    fn ctrl_o_masks_expanded_history_even_in_an_agent_view() {
+        let value = "synthetic-credential-".repeat(5);
+        let secrets = SecretRegistry::new(example_store(&value));
+        let mut visitor = screen();
+        let mut app = App::new();
+        app.record_hook_note("Stop", &value, None);
+        app.begin_stream();
+        app.begin_reasoning();
+        app.push_thinking(&value);
+        app.finish_reasoning(1);
+        app.start_agent_group(
+            false,
+            &[alter_zero::stream::AgentSpec {
+                id: "a1".into(),
+                description: "Summarize".into(),
+                agent_type: "explore".into(),
+                prompt: value.clone(),
+                background: false,
+                call_id: None,
+                arguments: None,
+            }],
+        );
+        visitor.key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+        );
+        let page = text(visitor.paint(&mut app, &secrets).0.region);
+        assert!(!page.contains("synthetic-credential-"), "{page}");
+        assert_eq!(page.matches(&placeholder("EXAMPLE")).count(), 3, "{page}");
+        app.open_agent_view("a1");
+        let page = text(visitor.paint(&mut app, &secrets).0.region);
+        assert!(!page.contains("synthetic-credential-"), "{page}");
+        assert!(page.contains(&placeholder("EXAMPLE")), "{page}");
+        assert!(
+            ui::agent_transcript_lines(&app, 68)
+                .unwrap()
+                .iter()
+                .any(|row| row.to_string().contains("synthetic-credential-")),
+            "local rendering must not inherit the visitor's mask"
+        );
+    }
+
+    #[test]
+    fn the_last_chunk_of_a_landed_reply_is_masked_before_wrapping() {
+        let value = "synthetic-credential-".repeat(5);
+        let secrets = SecretRegistry::new(example_store(&value));
+        let mut app = App::new();
+        let mut visitor = screen();
+        app.begin_stream();
+        app.push_chunk("**first**\n\nnext ");
+        assert!(text(visitor.paint(&mut app, &secrets).0.rows).contains("first"));
+        app.push_chunk(&value);
+        app.finish_stream();
+        let last = visitor.paint(&mut app, &secrets).0;
+        assert!(!last.reset);
+        let rows = text(last.rows);
+        assert!(!rows.contains("synthetic-credential-"), "{rows}");
+        assert!(rows.contains(&placeholder("EXAMPLE")), "{rows}");
+    }
+
+    #[test]
+    fn a_wrapped_draft_is_masked_before_render_without_changing_the_editor() {
+        let value = "synthetic-credential-".repeat(5);
+        let store = example_store(&value);
         let mut app = App::new();
         app.input.set_text(&value);
         let paint = screen().paint(&mut app, &SecretRegistry::new(store)).0;

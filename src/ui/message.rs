@@ -8,6 +8,7 @@ use super::assistant::{assistant_lines, assistant_rows, expand_code_tabs};
 use super::theme::*;
 use super::wrap::{cols, wrap_output};
 use super::*;
+use crate::secrets::display_text;
 
 /// An assistant reply's rows — [`message_lines`]`(Role::Assistant, …)`, the
 /// same rows from the same renderer — handed out one at a time instead of
@@ -140,7 +141,7 @@ pub(super) fn compaction_full_lines(
     }
     let body_width = width.saturating_sub(BULLET_WIDTH).max(1);
     let dim = Style::new().fg(tool_dim_color());
-    for row in wrap_text(&compaction.summary, body_width) {
+    for row in wrap_text(&display_text(&compaction.summary), body_width) {
         lines.push(Line::from(vec![
             Span::raw(INDENT.to_string()),
             Span::styled(row, dim),
@@ -157,11 +158,11 @@ pub(super) fn compaction_full_lines(
 pub(super) fn hook_note_lines(note: &crate::app::HookNote, width: u16) -> Vec<Line<'static>> {
     let dim = Style::new().fg(tool_dim_color());
     let mut lines = vec![Line::from(Span::styled(
-        format!("{SYSTEM_BULLET}{}", note.label),
+        format!("{SYSTEM_BULLET}{}", display_text(&note.label)),
         dim,
     ))];
     let body_width = width.saturating_sub(BULLET_WIDTH).max(1);
-    for row in wrap_text(&note.text, body_width) {
+    for row in wrap_text(&display_text(&note.text), body_width) {
         lines.push(Line::from(vec![
             Span::raw(INDENT.to_string()),
             Span::styled(row, dim),

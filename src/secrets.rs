@@ -16,6 +16,7 @@
 //! are the boundary's (`src/tui/secrets.rs`, `src/llm/secret_exec.rs`).
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -633,6 +634,18 @@ impl SecretStore {
         self.scan(text, false).text
     }
 
+    /// Mask display text without expanding existing placeholders or
+    /// collecting the composer toast's names on ordinary output. The direct
+    /// scan allocates no output buffer unless a value actually occurs.
+    #[must_use]
+    pub fn redact_display<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if text.contains(PLACEHOLDER_OPEN) {
+            self.redact_message(text).text
+        } else {
+            self.redact(text)
+        }
+    }
+
     /// [`redact`](Self::redact) for what the **user** typed — a message, a
     /// `!` command, an answer — before the conversation keeps it
     /// (`docs/slash-commands/secrets.md` *What the user types*). The one difference: a
@@ -1013,9 +1026,9 @@ pub fn format_secrets_file(store: &SecretStore) -> String {
 /// handle. Its `Debug` counts the secrets and names none.
 #[derive(Clone, Default)]
 pub struct SecretRegistry {
-    // The revision invalidates already wrapped Ctrl+D pages on replacement,
+    // The revision invalidates already wrapped pages on replacement,
     // even if the same names now refer to different values.
-    state: Arc<Mutex<(u64, SecretStore)>>,
+    state: Arc<Mutex<(u64, Arc<SecretStore>)>>,
 }
 
 impl fmt::Debug for SecretRegistry {
@@ -1032,7 +1045,7 @@ impl SecretRegistry {
     #[must_use]
     pub fn new(store: SecretStore) -> Self {
         Self {
-            state: Arc::new(Mutex::new((0, store))),
+            state: Arc::new(Mutex::new((0, Arc::new(store)))),
         }
     }
 
@@ -1045,6 +1058,27 @@ impl SecretRegistry {
         read(&store.1)
     }
 
+    /// Use one version of the registry throughout a shared terminal paint
+    /// (`docs/rendering/transcript-navigation.md`). Like the terminal's image
+    /// layout this applies only to synchronous renderers on this thread.
+    /// Neither copy the values nor keep the lock across a render: Ctrl+D
+    /// takes its own redacting handle to the same registry.
+    pub fn with_shared_display<T>(&self, paint: impl FnOnce(u64, &SecretStore) -> T) -> T {
+        let (revision, store) = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        struct Restore(Option<Arc<SecretStore>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                DISPLAY_STORE.replace(self.0.take());
+            }
+        }
+        let _restore = Restore(DISPLAY_STORE.replace((!store.is_empty()).then(|| store.clone())));
+        paint(revision, &store)
+    }
+
     /// Swap the whole store — a load, or a save's result.
     pub fn replace(&self, store: SecretStore) {
         let mut current = self
@@ -1052,7 +1086,7 @@ impl SecretRegistry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         current.0 = current.0.wrapping_add(1);
-        current.1 = store;
+        current.1 = Arc::new(store);
     }
 
     /// A copy of the store, values included — for the boundary's save.
@@ -1130,6 +1164,32 @@ impl SecretRegistry {
             registry: self.clone(),
         }
     }
+}
+
+thread_local! {
+    static DISPLAY_STORE: RefCell<Option<Arc<SecretStore>>> = const { RefCell::new(None) };
+}
+
+/// Mask only the text an attached screen is about to lay out. In particular
+/// don't build a display copy of historical items or touch model-only fields.
+pub(crate) fn display_text(text: &str) -> Cow<'_, str> {
+    DISPLAY_STORE.with_borrow(|store| match store {
+        Some(store) => store.redact_display(text),
+        None => Cow::Borrowed(text),
+    })
+}
+
+/// Markdown sees a placeholder as a URI and drops its brackets. Keep
+/// known ones literal on shared screens, so the last scan recognises them.
+pub(crate) fn display_placeholder(uri: &str) -> bool {
+    uri.strip_prefix(&PLACEHOLDER_OPEN[1..])
+        .is_some_and(|name| {
+            DISPLAY_STORE.with_borrow(|store| {
+                store
+                    .as_ref()
+                    .is_some_and(|store| store.lookup(name).is_some())
+            })
+        })
 }
 
 /// The redacting half of a [`SecretRegistry`]: it takes a value **out** of

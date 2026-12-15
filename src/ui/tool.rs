@@ -9,6 +9,7 @@ use super::file_cell::{
 use super::theme::*;
 use super::wrap::{WrapMode, cols, truncate_cols, wrap_output, wrap_output_hanging, wrap_verbatim};
 use super::*;
+use crate::secrets::display_text;
 
 /// The bullet colour for a tool's lifecycle: dim waiting, grey running, green
 /// ok, red fail — and green for a call that resolved by moving to the
@@ -123,6 +124,7 @@ pub(super) fn tool_header_lines(
     // non-ASCII first char, and the painted row and the reserved indent must
     // agree.
     let display = header_display_name(tool);
+    let display = display_text(&display);
     let lead = || header_lead(tool, &display, pulse);
     // An MCP call stores its **raw arguments JSON** (what makes the record
     // replayable — `docs/extensions/mcp.md`); the header derives the pretty
@@ -139,6 +141,7 @@ pub(super) fn tool_header_lines(
         // capitalization above, lives only at the render seam.
         shown_args(&tool.name, &tool.args, paths)
     };
+    let args = display_text(&args);
     if args.is_empty() {
         return vec![Line::from(lead())];
     }
@@ -195,7 +198,7 @@ pub(super) fn tool_header_lines(
     let (shown, cut) = if collapsed {
         header_cut(&args)
     } else {
-        (std::borrow::Cow::Borrowed(args.as_str()), false)
+        (std::borrow::Cow::Borrowed(args.as_ref()), false)
     };
     let marker = if cut { TOOL_HEADER_ELLIPSIS } else { "" };
     // The arguments keep their own whitespace — a run of spaces inside quotes
@@ -297,6 +300,7 @@ pub(super) fn pending_header_line(
     pulse: Option<Duration>,
 ) -> Line<'static> {
     let display = header_display_name(tool);
+    let display = display_text(&display);
     let frame = Style::new()
         .fg(tool_args_color())
         .add_modifier(Modifier::BOLD);
@@ -540,8 +544,9 @@ fn generated_image_body(
     {
         return None;
     }
-    let (path, _) = crate::llm::imagegen::generated_image(&tool.output)?;
-    let facts = crate::llm::imagegen::generated_facts(&tool.output)?;
+    let output = display_text(&tool.output);
+    let (path, _) = crate::llm::imagegen::generated_image(&output)?;
+    let facts = crate::llm::imagegen::generated_facts(&output)?;
     let room = width
         .saturating_sub(u16::try_from(cols(TOOL_RESULT_PREFIX)).unwrap_or(u16::MAX))
         .max(1);
@@ -616,7 +621,7 @@ pub(super) fn shell_running_line(elapsed: Duration) -> Line<'static> {
 /// together — while the stored output stays byte-exact, like the code-block
 /// render path.
 pub(super) fn tool_output_lines(tool: &ToolCall) -> Vec<String> {
-    split_display_lines(&tool.output)
+    split_display_lines(&display_text(&tool.output))
 }
 
 /// Split display `text` into lines: tabs expanded ([`expand_code_tabs`] — a
@@ -741,7 +746,7 @@ pub(super) fn exec_display_lines(tool: &ToolCall) -> Vec<String> {
     } else {
         command_display_output(&tool.output)
     };
-    let mut lines = split_display_lines(&prettify_json_lines(body));
+    let mut lines = split_display_lines(&prettify_json_lines(&display_text(body)));
     while lines.last().is_some_and(|line| is_blank_row(line)) {
         lines.pop();
     }
@@ -1022,7 +1027,7 @@ fn approval_note_row(tool: &ToolCall) -> Option<Line<'static>> {
     }
     tool.approval_note
         .as_ref()
-        .map(|note| result_row(0, note.clone()))
+        .map(|note| result_row(0, display_text(note).into_owned()))
 }
 
 /// Build the styled lines for one tool call as shown **inline**.
@@ -1907,8 +1912,7 @@ fn tool_full_body(tool: &ToolCall, width: u16, paths: &PathDisplay) -> (Vec<Line
         (ToolStatus::Waiting, _) => vec![(TOOL_WAITING.to_string(), None)],
         (ToolStatus::Running, true) => vec![(TOOL_RUNNING.to_string(), None)],
         (_, true) => vec![(TOOL_NO_OUTPUT.to_string(), None)],
-        _ if is_diff_tool(tool) => tool
-            .output
+        _ if is_diff_tool(tool) => display_text(&tool.output)
             .split('\n')
             .flat_map(|src| {
                 let color = diff_line_color(src);

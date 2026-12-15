@@ -21,9 +21,11 @@ A value lives in exactly three places:
 1. **`{config_home}/secrets.json`**, written owner-only (`0600`) through a
    temp file and a rename — the `.env` key store's write
    (`llm::keystore::EnvFile::update_if`), never a plain `fs::write`.
-2. **The shared [`SecretRegistry`](../../src/secrets.rs)** in memory — the
-   `SkillRegistry` shape: one `Arc<Mutex<SecretStore>>`, cloned by handle into
-   the backend, the subagents, the background registry and the `!` runner.
+2. **The shared [`SecretRegistry`](../../src/secrets.rs)** in memory. The
+   backend, subagents, background registry and `!` runner share one handle.
+   A mutex protects the revision and an `Arc<SecretStore>` together, so a
+   shared screen can take a consistent snapshot without copying values or
+   holding the lock while it renders.
 3. **The arguments of the one tool call that needs it**, for as long as that
    call runs.
 
@@ -223,9 +225,12 @@ context it rides: rewriting the conversation after the fact would move the
 cached prefix of every request after it. The **display** is separate. Ctrl+D
 and its classifier page mask currently stored values before wrapping, even in
 old messages, prompts, tool arguments and results. The registry revision
-invalidates an open context page on replacement. The same rules apply in
-joined terminals (`docs/agents/agent-center.md`); a picture whose path
-contains a stored value isn't advertised.
+invalidates an open context page on replacement. Joined terminals also
+mask history and Ctrl+O before wrapping, so narrowing the screen can't
+split a value across rows before the scan. Changing the registry rebuilds
+those rows. Preserve known placeholders during Markdown layout and the
+final row scan. Never advertise a picture whose path contains a stored
+value (`docs/agents/agent-center.md`).
 
 ## The permission prompt
 

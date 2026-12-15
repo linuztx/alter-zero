@@ -215,8 +215,10 @@ with Esc, or answer a prompt from either terminal without a handoff.
 - **Scrollback.** `src/tui/attachment/screen.rs` holds a `StreamRender` at
   each terminal's width and only emits new stable rows. On join, resize or
   withdrawal, rebuild from the same committed history as local reflow. The
-  screen is bounded at 320 columns by 160 rows. Mask stored credentials
-  before wrapping editor or context text. Omit picture paths containing
+  screen is bounded at 320 columns by 160 rows. A page flowing into scrollback
+  defers commits until its closing rebuild. Mask stored values before wrapping
+  editor, history and pager text and invalidate cached rows when the registry
+  changes (`docs/rendering/transcript-navigation.md`). Omit paths containing
   stored values. Strip process-local link and image handles from the styled
   rows, and strip control characters on receipt.
   `src/tui/attachment/viewer.rs` paints the ordinary inline viewport and

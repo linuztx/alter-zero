@@ -16,6 +16,7 @@ use super::file_cell::gutter_row;
 use super::theme::*;
 use super::wrap::{cols, wrap_output};
 use super::*;
+use crate::secrets::display_text;
 
 /// One row of the cell's body before it wraps: its words and the colour they
 /// wear.
@@ -57,7 +58,7 @@ impl<'a> Row<'a> {
     /// corner, the rest hanging under its text — tabs spaced out, as a
     /// tool's output is, since a tab paints as nothing.
     fn lines(&self, width: u16) -> Vec<Line<'static>> {
-        wrap_output(&expand_code_tabs(&self.text), width)
+        wrap_output(&expand_code_tabs(&display_text(&self.text)), width)
             .into_iter()
             .enumerate()
             .map(|(i, text)| gutter_row(i, text, Some(self.color)))
@@ -201,9 +202,12 @@ pub(super) fn hook_report_full_cell(
     let header = lines.len();
     for hook in &report.hooks {
         let ran = format!("{} ({})", hook.command, hook_duration(hook.millis));
-        let mut rows = wrap_output(&expand_code_tabs(&ran), wrap);
+        let mut rows = wrap_output(&expand_code_tabs(&display_text(&ran)), wrap);
         if let Some(config) = &hook.config {
-            rows.extend(wrap_output(&format!("{HOOK_CELL_CONFIG}{config}"), wrap));
+            rows.extend(wrap_output(
+                &format!("{HOOK_CELL_CONFIG}{}", display_text(config)),
+                wrap,
+            ));
         }
         lines.extend(
             rows.into_iter()
@@ -214,7 +218,7 @@ pub(super) fn hook_report_full_cell(
             lines.extend(Row::reading(said, hook.row_under(said)).lines(wrap));
             if let HookSaid::Context { text, .. } = said {
                 lines.extend(
-                    wrap_output(&expand_code_tabs(text), wrap)
+                    wrap_output(&expand_code_tabs(&display_text(text)), wrap)
                         .into_iter()
                         .map(|text| gutter_row(1, text, dim)),
                 );

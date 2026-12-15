@@ -6,6 +6,7 @@
 use super::theme::*;
 use super::wrap::{blend_color, breath, clamp_spans, cols, hop, lerp_color, ping_pong};
 use super::*;
+use crate::secrets::display_text;
 
 use crate::app::Spinner;
 
@@ -567,7 +568,7 @@ pub fn background_notice_lines(
     };
     let bullet_style = Style::new().fg(color).add_modifier(Modifier::BOLD);
     let content_width = width.saturating_sub(BULLET_WIDTH).max(1);
-    wrap_text(&notice.headline(), content_width)
+    wrap_text(&display_text(&notice.headline()), content_width)
         .into_iter()
         .enumerate()
         .map(|(i, line)| {
