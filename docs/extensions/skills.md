@@ -835,6 +835,9 @@ for the current directory. Typing filters names and descriptions. Up and Down
 move the selection. Enter or Space toggles the selected skill immediately and
 keeps the menu open. Esc clears a search and closes the menu when the field is
 empty. The footer shows the actions available with the current results.
+A joined keyboard's choice includes the highlighted name and enabled state,
+not just the search and row. A plugin reload in another chat can change
+which skill occupies that row (`docs/agents/agent-center.md`).
 
 The whole page shows up to five skills. A `→` marks the selection, and the
 counter below the names gives its position among the search results. The

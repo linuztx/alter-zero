@@ -134,7 +134,17 @@ impl Menu {
         } else if let Some(p) = &app.spinner_picker {
             menu("spinner", (p.selected, &p.query))
         } else if let Some(p) = &app.skills_menu {
-            menu("skills", (p.selected, &p.query))
+            // A sibling's plugin reload can replace the highlighted skill
+            // without moving the selection. Borrow the unfiltered row
+            // directly; a search uses the toggle's own matching rules.
+            let skill = if p.query.is_empty() {
+                p.skills
+                    .get(p.selected)
+                    .map(|s| sign((&s.name, !p.disabled.contains(&s.name))))
+            } else {
+                app.highlighted_skill().map(|s| sign((s.name, s.enabled)))
+            };
+            menu("skills", (p.selected, &p.query, skill))
         } else if let Some(p) = &app.hooks_menu {
             match p.level {
                 HooksLevel::Events { selected } => menu("events", selected),
@@ -817,6 +827,62 @@ mod tests {
         conversation_key(&mut app, key(KeyCode::Tab));
         assert_eq!(app.input.text(), "$apricot ");
         assert_ne!(first, second);
+    }
+
+    fn skills_menu() -> App {
+        use alter_zero::skills::SkillMetadata;
+        let mut app = App::new();
+        let skills = [
+            ("first", "other"),
+            ("apple:sync", "Zip"),
+            ("pear:sync", "Zip"),
+        ]
+        .map(|(name, description)| SkillMetadata {
+            name: name.into(),
+            description: description.into(),
+            dir: PathBuf::from(name),
+            path: PathBuf::from(name).join("SKILL.md"),
+            plugin: None,
+        });
+        app.open_skills_menu(skills.into(), Default::default(), true, Vec::new());
+        app
+    }
+
+    #[test]
+    fn a_skill_refresh_cannot_redirect_space_at_the_same_filtered_index() {
+        let mut app = skills_menu();
+        conversation_key(&mut app, key(KeyCode::Char('z')));
+        assert_eq!(app.highlighted_skill().unwrap().name, "apple:sync");
+        let before = Stamp::current(&app, 1);
+        // A sibling disabled the first matching plugin. The row index,
+        // search and first unfiltered skill are all unchanged.
+        app.skills_menu.as_mut().unwrap().skills.remove(1);
+        let after = Stamp::current(&app, 1);
+        assert_eq!(
+            conversation_key(&mut app, key(KeyCode::Char(' '))),
+            Action::SkillToggled {
+                name: "pear:sync".into(),
+                enabled: false,
+            }
+        );
+        assert!(before.same_page(&after));
+        assert_ne!(before, after, "late Space would disable pear instead");
+    }
+
+    #[test]
+    fn a_late_skill_toggle_cannot_undo_another_keyboards_choice() {
+        let mut app = skills_menu();
+        let enabled = Stamp::current(&app, 1);
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::SkillToggled {
+                name: "first".into(),
+                enabled: false,
+            }
+        );
+        let disabled = Stamp::current(&app, 1);
+        assert!(enabled.same_page(&disabled));
+        assert_ne!(enabled, disabled, "late Enter would re-enable the skill");
     }
 
     #[test]
