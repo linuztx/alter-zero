@@ -19,7 +19,8 @@ recorder, the date-dir walk + head-scan listing), `tui/src/resume_picker.rs`
 from the list or preview, before even restoring an archived file: a joined
 keyboard can start a turn while the picker is open. If it has, keep the
 selection and show the busy notice until the next key. With checkpoints
-on, `/resume` can restore files only when no other chat is working
+on, `/resume` skips restoring files if another chat **in this process** is
+working. Work in other processes sharing the checkout is not protected
 (`docs/sessions/checkpoint.md`).
 
 `/agents` (`docs/agents/agent-center.md`) opens unarchived chats even mid-turn
@@ -44,7 +45,11 @@ things:
 The center shares the dated-folder scan and archive move, but scans on a
 worker while the live rows are already usable. The two pickers share one
 round-tagged read channel for the center's list and `/resume`'s expanded
-row; neither takes an answer for the other.
+row; neither takes an answer for the other. Opening a saved chat has its
+own round: a failed open must not discard an in-flight refresh of the list
+and its live status subscriptions. If the refresh wins the race with a
+contended open, check the original recording ID before joining: the same
+path can now name a different chat or be gone entirely.
 
 ## What codex does (findings)
 

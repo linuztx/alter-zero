@@ -23,13 +23,13 @@ does nothing; add a space and more text to send it as a message instead.
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
-| `/resume` | Resume a saved chat between turns. Checkpoints can restore files only when no other chat is working | [Sessions](saving-and-resuming.md#resume-a-conversation) |
+| `/resume` | Resume a saved chat between turns. Another busy chat in this process blocks checkpoint restores; independent terminals do not | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/agents` | Switch chats, join a live chat or start a new one, even mid-turn. `/ag` is enough; `/a` still selects `/archive` | [Agent command center](#agent-command-center) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
-| `/worktree` | Continue or start fresh in a separate git checkout, or switch to or remove one. Unavailable while any chat, background shell or agent is working | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
+| `/worktree` | Continue or start fresh in a separate git checkout, or switch to or remove one. Unavailable while any chat, background shell or agent in this process is working | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
@@ -105,7 +105,7 @@ After **Esc Esc**, the transcript opens with your last message highlighted.
 | --- | --- |
 | **Esc**, **←** | Older message |
 | **→** | Newer message |
-| **Enter** | Rewind to the highlighted message. While another chat is working, files stay as they are |
+| **Enter** | Rewind to the highlighted message. While another chat in this process is working, files stay as they are |
 | **q**, **Ctrl+O** | Cancel |
 
 ## The transcript and context views

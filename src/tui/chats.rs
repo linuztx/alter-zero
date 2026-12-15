@@ -15,6 +15,8 @@ use super::resume::SessionRead;
 use super::session_lock;
 use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags, load_rollout};
 
+const CHAT_GONE: &str = "Chat no longer listed — pick it again";
+
 /// A destination ready to focus, as distinct from a picker's request to
 /// load one. A saved conversation arrives with its writer lock already held.
 pub(super) enum Focus {
@@ -111,36 +113,37 @@ impl<'t> Session<'t> {
             ChatTarget::Live(id) => Some(Focus::Live(id)),
             ChatTarget::Saved(path) | ChatTarget::Fork(path) => {
                 let Some(row) = self.app.center_session().filter(|s| s.path == path) else {
-                    self.app
-                        .center_open_failed("Chat no longer listed — pick it again".into());
+                    self.app.center_open_failed(CHAT_GONE.into());
                     return;
                 };
                 let id = row.id.clone();
                 // Back and Enter can revisit the same row in the same center
                 // while a cancelled retry is still reading it.
-                self.resume_round = self.resume_round.wrapping_add(1);
-                let round = self.resume_round;
+                self.chat_open_round = self.chat_open_round.wrapping_add(1);
+                let round = (self.resume_round, self.chat_open_round);
                 let tx = self.session_read_tx.clone();
                 std::thread::spawn(move || {
                     let result = open_chat(path, &id, mode);
-                    let _ = tx.send(SessionRead::Opened(round, result));
+                    let _ = tx.send(SessionRead::Opened(round, id, result));
                 });
                 None
             }
         };
     }
 
-    pub(super) fn on_chat_open(&mut self, result: Result<Option<Focus>, String>) {
+    pub(super) fn on_chat_open(&mut self, id: String, result: Result<Option<Focus>, String>) {
         let target = match result {
             Err(reason) => return self.app.center_open_failed(reason),
             Ok(Some(target)) => target,
             Ok(None) => {
-                let Some(row) = self.app.center_session() else {
-                    return;
-                };
-                if self.app.has_live_chat(&row.id) {
-                    Focus::Live(row.id.clone())
+                if self.app.has_live_chat(&id) {
+                    Focus::Live(id)
                 } else {
+                    // A refresh may have removed or replaced the selected
+                    // row while the worker was trying the writer lock.
+                    if self.app.center_session().is_none_or(|row| row.id != id) {
+                        return self.app.center_open_failed(CHAT_GONE.into());
+                    }
                     self.app.follow_center_chat();
                     #[cfg(unix)]
                     if self.app.center_preview().is_some() {
@@ -239,8 +242,12 @@ impl<'t> Session<'t> {
         let attached = next.attachments.has_viewers();
         #[cfg(not(unix))]
         let attached = false;
+        // Each Ctrl+V worker sends before dropping its sender. Check the
+        // senders first so a result queued mid-check stays with this chat.
+        let paste_pending = next.img_tx.strong_count() > 1 || !next.img_rx.is_empty();
         if next.recorder.read_only_path().is_some()
             || (!attached
+                && !paste_pending
                 && next.app.chat_is_idle()
                 && next.app.input.is_empty()
                 && next.inflight.is_none()

@@ -278,8 +278,10 @@ its index and branches are never touched.
 - `/resume`, `--continue` and `--resume` put back the files as the resumed
   session left them: `Restored files to this session's checkpoint`.
 
-Switching through `/agents` never restores files. While another chat is
-working, `/resume` and **Esc Esc** change only the conversation, not the files.
+Switching through `/agents` never restores files. While another chat **in the
+same process** is working, `/resume` and **Esc Esc** change only the
+conversation, not the files. A separate process working in the same checkout
+doesn't block a restore, even if you can see its chat in `/agents`.
 
 A restore asks for no confirmation. It resets the whole working directory,
 including edits you made yourself since that point. The state just before the

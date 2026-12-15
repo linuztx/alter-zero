@@ -918,7 +918,8 @@ an installer.
   opens an alternate-screen picker even mid-turn. Main and visible subagents
   appear at once. A `tui::resume` worker scans the latest 200 unarchived
   `/resume` records across directories, excluding the current file. Only
-  the open round accepts the result. No new config or service.
+  the open picker accepts the result. A separate chat-open counter lets a
+  retry supersede an earlier attempt without cancelling status discovery.
   Selection follows Main, agent id, live chat id or rollout path, never row
   number. Enter opens a task and `n` starts a new chat even during a turn.
   `x` stops only a running local subagent; `a` then `y` archives a saved chat
@@ -933,8 +934,11 @@ an installer.
   label. A chat waiting on a decision shows **Needs input** even if another
   task in it failed. A user interrupt is not a failure.
   Local chats share one checkout. The center never restores files. While
-  another chat here is busy, `/resume` and backtrack skip checkout restores
-  and `/worktree` cannot move the process. Quitting ends the chats hosted here.
+  another chat in this process is busy, `/resume` and backtrack skip checkout
+  restores and `/worktree` cannot move the process. Independent processes
+  sharing a directory aren't checked. A pending clipboard read keeps its chat
+  resident. Initialize each peer's checkpoint store before use; take a new
+  baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux
   and macOS, Enter on a chat held elsewhere joins the interactive writer
   over a private same-user Unix socket. The list subscribes only to status;

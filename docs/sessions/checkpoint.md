@@ -10,8 +10,9 @@ today's files: the transcript and the code disagreed.
 
 With **checkpoints** on, every turn snapshots the working directory into an
 isolated git store, keyed to the conversation length. `/resume` and backtrack
-can restore those files **only when no other chat is working**. Otherwise
-only the conversation changes.
+skip the file restore while **another chat in this process** is working.
+The check cannot see work in independent processes. A restore can overwrite
+another terminal's edits in the same checkout.
 
 Switching through `/agents` **never restores files**, even when opening a
 saved chat. Chats run by this process share the current checkout, so a
@@ -318,6 +319,12 @@ store-local file), no prompts, all stdio detached.
   the pristine snapshot — the last moment before the first frame at which the
   feature can still decide not to run. Over budget it calls `disable()`,
   re-syncs `SettingAvailability`, toasts the reason and takes no snapshot.
+- **Local `/agents` switches** respect a previous refusal for this checkout.
+  Otherwise every newly assembled chat with checkpoints on runs the same
+  `init` and pre-flight probe: the first chat may have started with them off,
+  leaving no store on disk. Only a fresh chat takes a new baseline. Saved
+  chats and forks keep their own checkpoint chains and never restore files
+  on the switch.
 - **Turn-end snapshot** rides `dispatch_after_turn` — the single choke point every
   turn end funnels through (`StreamDone`/`Error`, the Esc interrupt, an idle
   background completion) — via `checkpoint_turn_end`, *before* the next queued
@@ -333,9 +340,10 @@ store-local file), no prompts, all stdio detached.
   pristine snapshot re-seeds the chain.
 - **Restore triggers.** The `ResumeSession` arm reads the file's checkpoints
   (the load's one pass, `session::parse_rollout`). On an ordinary `/resume`
-  with no other chat working, it backs up the current tree and restores the
-  final checkpoint before the purge-repaint. `ConfirmBacktrack` likewise
-  skips the file restore while another chat works. Otherwise it restores
+  it backs up the current tree and restores the final checkpoint before the
+  purge-repaint. Both this path and `ConfirmBacktrack` skip the file restore
+  when `App::other_chat_busy` finds work in a **local** peer. The check does
+  not consult external `/agents` statuses. Otherwise backtrack restores
   `restore_target(recorder.checkpoints(), history.len())` before a
   **purge-rebuild** repaint (backtrack shrinks history, so — like `/resume` — an
   in-place overwrite would leave the dropped exchange stale in scrollback;

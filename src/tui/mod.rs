@@ -296,6 +296,8 @@ pub(crate) struct Session<'t> {
     #[cfg(unix)]
     attachments: attachment::Attachments,
     resume_round: u64,
+    /// A retry supersedes earlier chat opens, not the center's inventory scan.
+    chat_open_round: u64,
     /// The `/login` workers' channel — a sign-in's device flow
     /// (`docs/providers/copilot.md`) or a local server's connection test
     /// (`docs/providers/local-models.md`), one at a time — the `CancelToken` Esc reaps

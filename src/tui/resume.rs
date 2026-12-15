@@ -83,7 +83,11 @@ pub(super) enum SessionRead {
     Offers(u64, Vec<(PathBuf, String)>),
     #[cfg(unix)]
     Attachment(Box<super::attachment::Delivery>),
-    Opened(u64, Result<Option<super::chats::Focus>, String>),
+    Opened(
+        (u64, u64),
+        String,
+        Result<Option<super::chats::Focus>, String>,
+    ),
     Follow(Box<super::follow::Update>),
 }
 
@@ -787,8 +791,11 @@ impl Session<'_> {
             {
                 self.watch_offers(offers)
             }
-            SessionRead::Opened(round, result) if round == self.resume_round => {
-                self.on_chat_open(result);
+            SessionRead::Opened(round, id, result)
+                if self.app.view == View::AgentCenter
+                    && round == (self.resume_round, self.chat_open_round) =>
+            {
+                self.on_chat_open(id, result);
             }
             SessionRead::Follow(update) => self.on_follow_update(*update),
             SessionRead::Inventory(round, sessions)

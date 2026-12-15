@@ -20,7 +20,8 @@ release heading when a version is cut.
   **Needs you** to find **● Needs input** and **! Error** across chats.
   Status marks stay beside each task on narrow screens, and the details
   show the path and branch in neutral colours. Switching here never restores
-  files.
+  files. A pending image paste stays with its original chat, and switching
+  chats doesn't change how a running chat resizes images for the model.
 - **Join a running chat from another terminal.** On Linux and macOS, press
   **Enter** on a **Live chat** in `/agents`. Terminals under the same account
   share the ordinary composer, **including unsent drafts and answers**.

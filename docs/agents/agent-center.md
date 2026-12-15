@@ -37,9 +37,11 @@ server or infer another process's activity from a file timestamp.
   first recording appears during the scan. An answer for a closed picker, a
   previous opening or the other picker cannot change the screen.
   Enter on a saved row takes the lock and parses the rollout on a worker
-  too. Esc cancels the switch. Only the same round still waiting for it can
-  adopt the result. A discarded result drops its lock, and a draft that
-  arrived meanwhile stays in its original chat.
+  too. Esc cancels the switch. Give opens their own counter within a picker
+  round: retrying must not invalidate an outstanding status scan. Only the
+  latest attempt can land. On contention, recheck the selected recording ID
+  before joining; a refresh can replace a row at the same path. A discarded
+  result drops its lock.
 
 ## Reading the rows
 
@@ -90,14 +92,20 @@ stdin reader and pane reporter. Returning rebuilds the screen from that
 chat, including any partial answer. A background row summarizes the whole
 chat (including subagents), not a second copy of its history. It stays live
 through completion until visited. Leaving an idle, recorded conversation
-can release it to the saved list instead, unless a viewer is attached.
+can release it to the saved list instead, unless a viewer is attached,
+there's a draft or a Ctrl+V worker or its result is still pending. Finish
+that paste in the chat where it started.
 Quitting stops the chats this process runs; viewers elsewhere lose the live
 connection, not the saved conversation.
 
 A switch through the center **never restores a checkpoint**. Local chats
 share this checkout. A running chat keeps its host's checkout. Keep
 `/resume` as the explicit, between-turn restore route, but don't restore
-files or move the process to a different worktree under another chat's work.
+files or switch worktrees while another chat **in this process** is busy.
+This doesn't protect edits in other processes using the same checkout.
+Initialize and check the checkpoint store for each new peer, even when the
+original launch had it off. Saved chats and forks keep their existing chain;
+only a fresh chat needs a baseline (`docs/sessions/checkpoint.md`).
 Never open a live writer twice or archive its file. `x` stops a running
 subagent via the roster's cancellation path; it cannot clear a finished row.
 `a` then `y` puts a saved session away via `/resume`'s locked archive move.

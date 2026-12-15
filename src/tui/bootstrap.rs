@@ -788,6 +788,7 @@ impl<'t> Session<'t> {
             #[cfg(unix)]
             attachments: Default::default(),
             resume_round: 0,
+            chat_open_round: 0,
             paste_dir,
             device_tx,
             device_rx,
@@ -877,21 +878,15 @@ impl<'t> Session<'t> {
         // First of the startup's toasts: an update is news, not a problem, so
         // any of the reports below covers it.
         session.report_builtin_updates(&builtin_syncs);
-        if let Some(peer) = peer {
-            // Same checkout, same preflight verdict. A saved chat brings
-            // its own checkpoint chain; only a new chat needs a baseline.
-            if !peer.checkpoints.is_capable() {
-                session.checkpoints.disable();
-                session.sync_setting_availability();
-            } else if startup.is_none()
-                && let Some(commit) = session.checkpoints.snapshot("session start")
-            {
-                session
-                    .recorder
-                    .record_checkpoint(checkpoint::Checkpoint { after: 0, commit });
-            }
+        if peer.is_some_and(|chat| !chat.checkpoints.is_capable()) {
+            // A refused checkout stays refused across switches.
+            session.checkpoints.disable();
+            session.sync_setting_availability();
         } else {
-            session.seed_checkpoints(refusal, checkpoints_wanted)?;
+            // The previous chat may have launched with checkpoints off.
+            // Initialize even for saved chats and forks, but keep their chain.
+            let baseline = peer.is_none() || startup.is_none();
+            session.seed_checkpoints(refusal, checkpoints_wanted, baseline)?;
         }
         // After the checkpoint toast, so a session with both problems ends up
         // showing the hooks one — the actionable typo beats the size refusal.
@@ -1086,6 +1081,7 @@ impl<'t> Session<'t> {
         &mut self,
         scoped_out: Option<CheckpointRefusal>,
         wanted: bool,
+        baseline: bool,
     ) -> io::Result<()> {
         // The launch only looked for git on `PATH`; a store that is on runs
         // it once before its first use, and one that is off starts nothing
@@ -1117,6 +1113,9 @@ impl<'t> Session<'t> {
             if wanted {
                 self.toast(reason.to_string(), ToastKind::Info);
             }
+            return Ok(());
+        }
+        if !baseline {
             return Ok(());
         }
         // Say what the coming seconds are for *before* paying them. The

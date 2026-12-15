@@ -130,9 +130,10 @@ What a resumed conversation brings back:
   the environment win over it. If its provider is no longer signed in, you're
   told to run `/login`, and the session continues on the current model.
 - With [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
-  on, `/resume` can also restore the session's files, **only when no other
-  chat is working**. A restore overwrites changes made since the checkpoint,
-  including edits from other chats.
+  on, `/resume` can also restore the session's files. It skips the restore
+  while another chat **in this process** is working. Edits made since the
+  checkpoint, including work in independent terminals sharing the checkout,
+  can be overwritten.
 
 Resuming doesn't change directory. Start Alter Zero in the project the
 conversation belongs to.
@@ -216,7 +217,8 @@ naming the conversation instead.
 ([how](everyday-use.md#rewind-to-an-earlier-message)). The message returns to
 the composer, the agent forgets the removed part, and the saved file is
 rewritten to match. Rewinding restores files only when checkpoints are on
-and no other chat is working.
+and no other chat in this process is working. It does not check other
+processes for edits in the same directory.
 
 ## Fork a conversation
 
@@ -275,7 +277,8 @@ files and says so; ignored files, such as build output, go with it. The
 repository's main checkout, and the one the session is in, can't be removed.
 
 `/worktree` works between turns, only when no other chat, background shell
-or subagent is working. Let them finish or stop them first.
+or subagent **in this process** is working. Let them finish or stop them
+first. Check other terminals sharing the checkout separately.
 
 ## Start fresh
 

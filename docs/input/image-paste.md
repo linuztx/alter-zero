@@ -434,6 +434,12 @@ at quit finishes writing a temp file harmlessly. A double Ctrl+V spawns two
 workers and attaches two placeholders in completion order — exactly what
 codex's synchronous handler produces, minus the freeze.
 
+A local `/agents` switch keeps the source chat alive even before a placeholder
+appears. Each worker holds one extra sender until it queues its result, so
+`Session::focus_chat` checks for extra senders **before** checking the queue.
+A worker finishing between those checks cannot lose its result. The original
+chat receives the image or the error, never the newly focused composer.
+
 Two build-profile notes make the *encode itself* fast in dev runs (the shipped
 release binary was always fast — that is why codex feels instant): dependencies
 compile at `opt-level = 3` and our crate at `opt-level = 1` (the PNG encoder is
