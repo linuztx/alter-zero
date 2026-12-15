@@ -51,12 +51,15 @@ keys "$reader" q
 wait_for 5 "$reader" -E "$FOOTER_RE" || { fail 'no chat after Ctrl+O'; exit 1; }
 
 # Both terminals read the very same context, but can compare different pages.
+# A capture can see the title before tmux receives the bottom of the frame.
+context_hint='tab for classifier context'
 keys "$reader" C-d
-context="$(wait_pane 5 "$reader" -F 'C O N T E X T')" || { dump 'joined Ctrl+D' "$context"; fail 'Ctrl+D did not open'; exit 1; }
+context="$(wait_pane 5 "$reader" -F "$context_hint")" || { dump 'joined Ctrl+D' "$context"; fail 'Ctrl+D did not open'; exit 1; }
+expect_has "$context" -F 'C O N T E X T' 'missing context title'
 expect_has "$context" -F 'shot.png' 'the context is not the writer’s'
 expect_has "$(pane "$host")" -E "$FOOTER_RE" 'Ctrl+D displaced the writer'
 keys "$host" C-d
-local="$(wait_pane 5 "$host" -F 'C O N T E X T')" || { fail 'no writer Ctrl+D'; exit 1; }
+local="$(wait_pane 5 "$host" -F "$context_hint")" || { fail 'no writer Ctrl+D'; exit 1; }
 expect_eq "$context" "$local" 'same-size context pages differ'
 keys "$reader" Tab
 wait_for 5 "$reader" -F 'C L A S S I F I E R' || fail 'joined Tab did not switch to the classifier'
