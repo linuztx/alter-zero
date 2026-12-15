@@ -374,6 +374,12 @@ impl Session<'_> {
                 }
                 let stamp = Stamp::current(&self.app, self.clocks.turn_epoch);
                 let (paint, next) = screen.paint(&mut self.app, &self.secrets);
+                // A parked writer may have no other screen. Only count a
+                // frame that actually publishes the prompt, not a status
+                // subscription or a viewer reading a pager over it.
+                if paint.modal && !paint.overlay && self.app.permission().is_some() {
+                    self.permissions.mark_shown(&self.app);
+                }
                 if let Some(delay) = next {
                     self.frame.schedule_frame_in(delay);
                 }

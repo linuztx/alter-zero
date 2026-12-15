@@ -1570,7 +1570,9 @@ impl<'t> Session<'t> {
         // …and mark the prompt now open as on screen, which is when its
         // `Notification` hook fires — never for one settled while it queued
         // behind another (docs/extensions/hooks.md).
-        if !self.term.parked() {
+        // Reset the last-shown id on close even in a parked chat. An
+        // attached screen marks its own visible prompts at publication.
+        if self.app.permission().is_none() || (!self.term.parked() && !self.app.view.is_overlay()) {
             self.permissions.mark_shown(&self.app);
         }
         // …and any ask request dropped the same way, resolved as a decline so

@@ -116,7 +116,9 @@ the request is sent), the loop bottom marks the open prompt shown once
 (`PermissionStore::mark_shown`, which runs it), and the thread drops it when
 its request ends (`forget_shown`). Today that is the `Notification` hook's
 moment (`docs/extensions/hooks.md`); the job runs on the loop's thread, so it only hands
-work elsewhere.
+work elsewhere. When the writer is parked or behind a pager, the first
+attached frame showing that prompt counts too. The gate still fires once,
+not once per terminal or on a status-only subscription.
 
 ## What stays on screen
 

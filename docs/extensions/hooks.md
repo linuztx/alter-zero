@@ -361,8 +361,10 @@ never existed:
   permission gate (`PermissionGate::on_shown`, before the request is
   sent, so the loop cannot open it unseen), the loop marks the prompt
   shown at the bottom of the iteration that opens it (`mark_shown` — the
-  prompt open then is the one the next frame paints), and that is what
-  runs it. A request that ends first drops what it registered
+  prompt open then is the one the next frame paints). For a parked or
+  covered chat a frame publishing the prompt to a joined terminal also
+  counts, once per prompt, not once per screen. A request that ends first
+  drops what it registered
   (`forget_shown`): a prompt nobody saw notifies nobody.
 
   It is observation only and must not hold the prompt up, so it cannot

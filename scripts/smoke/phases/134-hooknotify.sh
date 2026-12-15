@@ -129,3 +129,24 @@ note "the command ran ${hn_delay_ms} ms after the answer (the notifier sleeps 4 
 if [ "$hn_delay_ms" -ge 2000 ]; then
 	fail "the notifier held the prompt up: the command ran ${hn_delay_ms} ms after the answer"
 fi
+
+# Park the original chat. Only the joined terminal sees this next prompt.
+# Repainting it must neither suppress the notification nor fire it twice.
+visitor="${S}_joined"
+launch -c "$WORK" "$visitor" 120 40 "env $CFG_ENV_NOHIST $BIN_ABS"
+keys "$visitor" Left
+wait_for 10 "$visitor" -E 'smoke134 notify +Ready' || { fail 'no live chat'; exit 1; }
+keys "$visitor" Down Enter
+wait_for 10 "$visitor" -F 'Done.' || { fail 'could not join the writer'; exit 1; }
+keys "$S134" Left n
+wait_for 10 "$S134" -xF '❯' || { fail 'could not park the writer'; exit 1; }
+submit "$visitor" 'notify while parked'
+wait_for 10 "$visitor" -F 'Bash command' || { fail 'no shared permission prompt'; exit 1; }
+expect_lacks "$(pane "$S134")" -F 'Bash command' 'the writer was not parked'
+keys "$visitor" Down
+wait_for 5 "$visitor" -F '❯ 2.' || fail 'the shared prompt did not repaint'
+keys "$visitor" Up Enter
+hn_second_done() { [ "$(hn_events | grep -c '^PostToolUse$')" -ge 2 ]; }
+poll 20 hn_second_done || fail 'the second command did not finish'
+expect_eq "$(hn_events | tr '\n' ' ')" 'PreToolUse Notification PostToolUse PreToolUse Notification PostToolUse ' \
+	'a shared prompt must notify once, including on a parked writer'

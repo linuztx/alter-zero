@@ -281,7 +281,9 @@ lease, update and telemetry checks and herdr reporter to the new owner.
 The original session keeps its own `App`, stream, scratchpad, permission
 and ask gates, and live subagents. A parked viewport is a sink, not `-p`:
 a command still waits for approval. Answer by focusing its chat or by
-answering directly in any attached terminal.
+answering directly in any attached terminal. A published permission prompt
+counts as shown for the Notification hook even in a parked chat. A status
+subscription or a pager covering the prompt doesn't count.
 The shared secret registry keeps redaction current across chats.
 
 `src/tui/event_loop.rs` prioritizes keys and the visible draw tick. Among
