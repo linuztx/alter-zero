@@ -14,8 +14,9 @@ release heading when a version is cut.
 
 ### Added
 
-- **Set a goal for the conversation** with `/goal <objective>`. The agent
-  can keep working across replies until it finishes or needs help. Type
+- **Set a goal for the conversation** with `/goal <objective>`. The first
+  request tells the agent the goal is already active so it can start work
+  directly and continue across replies until it finishes or needs help. Type
   `/goal` and a space to see **clear**, **edit**, **pause** and **resume**.
   Tab fills the selected word. Enter runs what you typed. The transcript
   shows the objective under **Goal set** and records each successful change.

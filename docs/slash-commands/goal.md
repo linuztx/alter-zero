@@ -76,6 +76,12 @@ before approval restores the previous goal and the `/goal` draft. Once
 approved, even a first turn interrupted before output keeps its objective
 and pauses the goal. See `docs/extensions/hooks.md`.
 
+The command creates the active goal before the first model request.
+The objective and the opening instructions can share a single user
+message. The instructions refer to the objective above them, tell the
+agent to start work directly and rule out a second `create_goal` call
+for that objective. The agent can check the saved state with `get_goal`.
+
 `App` arms the next goal turn only after an explicit activation or work on
 an active goal. The normal turn dispatcher drains queued input and pending
 background results first. An open goal editor or confirmation defers a
@@ -89,9 +95,9 @@ An objective is task data. It grants no additional authority. Each
 continuation includes the entire JSON-quoted objective when it fits in
 700 bytes. Otherwise it instructs the model to call `get_goal` before
 acting. A partial preview could omit a restriction. The full objective
-remains editable. The interactive main agent can call `create_goal` when
-explicitly asked and `update_goal` to finish, report a blocker or pause on
-request. See `docs/tools/tools.md`.
+remains editable. Only an explicit request for a new goal with no
+unfinished goal qualifies for `create_goal`. The agent uses `update_goal`
+to finish, report a blocker or pause on request. See `docs/tools/tools.md`.
 
 Mid-turn changes use a separate slot on the running turn's steering queue.
 Only the latest change needs delivery. The agent acknowledges that change

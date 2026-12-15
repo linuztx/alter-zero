@@ -404,6 +404,42 @@ fn a_later_ordinary_prompt_is_not_mistaken_for_the_goal_submission() {
 }
 
 #[test]
+fn a_first_message_goal_is_already_active_when_the_model_receives_it() {
+    use crate::goal::GoalStatus;
+    use crate::llm::GoalOp;
+
+    let mut app = App::new();
+    let objective = "Create an interactive website any theme just make it looks good";
+    let Action::Submit(prompt) = enter(&mut app, &format!("/goal {objective}")) else {
+        panic!("a new goal should start work immediately");
+    };
+    app.record_user_message(&prompt);
+    app.begin_stream();
+    app.include_goal_guidance();
+
+    let saved = app.handle_goal_request(&GoalOp::Get).unwrap().unwrap();
+    assert_eq!(saved.status, GoalStatus::Active);
+    assert_eq!(saved.objective, objective);
+    let context = crate::context::context_messages(&app.history);
+    assert_eq!(context.len(), 1);
+    let text = &context[0].text;
+    assert_eq!(text.matches(objective).count(), 1);
+    let guidance = text.strip_prefix(objective).unwrap();
+    for instruction in [
+        "already created",
+        "active",
+        "Do not call create_goal",
+        "get_goal",
+        "update_goal",
+    ] {
+        assert!(
+            guidance.contains(instruction),
+            "missing {instruction:?} in {guidance}"
+        );
+    }
+}
+
+#[test]
 fn a_tool_capable_lead_advances_the_goal_once_per_successful_turn() {
     use crate::goal::GoalStatus;
     use crate::llm::GoalOp;
@@ -429,6 +465,7 @@ fn a_tool_capable_lead_advances_the_goal_once_per_successful_turn() {
     let prompt = app.take_goal_continuation(true).unwrap();
     for fact in [
         "Audit the release",
+        "Do not call create_goal",
         "get_goal",
         "update_goal",
         "complete",
@@ -525,7 +562,9 @@ fn creation_cannot_overwrite_an_unfinished_goal_and_a_spent_budget_stops_dispatc
             .token_budget,
         Some(10)
     );
-    assert!(app.handle_goal_request(&create).is_err());
+    let refusal = app.handle_goal_request(&create).unwrap_err();
+    assert!(refusal.contains("get_goal"), "{refusal}");
+    assert_eq!(app.goal().unwrap().objective, "something");
     app.apply_usage(&crate::stream::TokenUsage {
         input: 109,
         cached: 100,

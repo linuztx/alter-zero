@@ -611,7 +611,11 @@ impl App {
                     .goal()
                     .is_some_and(|goal| goal.status != GoalStatus::Complete)
                 {
-                    return Err("This conversation already has an unfinished goal".into());
+                    return Err(
+                        "This conversation already has an unfinished goal. Use get_goal to check \
+                         its objective and status"
+                            .into(),
+                    );
                 }
                 let mut goal = Goal::new(self.redact_typed(objective.trim().to_owned()));
                 goal.token_budget = *token_budget;

@@ -386,7 +386,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and labels the model's update note
-  `Goal instructions` in the usual dim style.
+  `Goal instructions` in the usual dim style. The opening note tells
+  the agent the command has already created the goal.
 - **A tool cell** is a bold `● Name(args)` over a `⎿` result
   (`ui::tool_header_lines`). The bullet is its state: dim while it waits
   (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path

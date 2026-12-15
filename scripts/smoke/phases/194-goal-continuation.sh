@@ -235,6 +235,13 @@ assert len(requests) == 22, f"expected 22 requests, got {len(requests)}"
 assert "Await prompt review" not in json.dumps(requests), "the hook's pending objective reached the model"
 messages = [r["messages"] for r in requests]
 assert text(messages[0][-1]).count(prompts[0]) == 1, messages[0][-1]
+# The command has already created the goal before the first model request.
+# An ordinary, explicit creation request later in the same session still works.
+opening = text(messages[0][-1])
+assert "already created" in opening and "Do not call create_goal" in opening, opening
+create = next(t["function"] for t in requests[0]["tools"] if t["function"]["name"] == "create_goal")
+assert "/goal" in create["description"] and "get_goal" in create["description"], create
+assert "Do not call create_goal" not in text(messages[12][-1]), messages[12][-1]
 for message in messages[-1]:
     if message["role"] == "user":
         assert not any(label in text(message) for label in ["Goal set", *changes]), message

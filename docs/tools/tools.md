@@ -84,9 +84,12 @@ ChatGPT Codex sign-in is stored, whatever provider the session runs on.
 ### Conversation goals
 
 The interactive main agent can inspect the current goal with `get_goal`.
-When explicitly asked to create a goal, it calls `create_goal` with an
-objective and an optional positive token budget. The only statuses it can
-send to `update_goal` are `complete`, `blocked` and `paused`.
+`/goal` creates the goal before the agent starts work. The agent can use
+`create_goal` for a separate, explicit request to create a goal when
+none exists or the previous one is complete. It supplies an objective
+and an optional positive token budget. A duplicate creation leaves the
+saved goal intact and directs the agent to `get_goal`. The agent can send
+`complete`, `blocked` or `paused` to `update_goal`.
 The user controls edits, clearing and resuming. The tools are absent from
 headless runs, compaction and ordinary subagents. Forks that share the
 lead's tool definitions receive a refusal if they try to use them.
