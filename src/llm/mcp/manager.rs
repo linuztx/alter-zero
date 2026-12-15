@@ -328,6 +328,22 @@ struct Inner {
     protected_env: std::collections::BTreeSet<String>,
 }
 
+impl Inner {
+    /// A stale menu action cannot sign in or change a disabled server's client.
+    fn auth_target(&self, name: &str) -> Option<&ServerState> {
+        if !self.active || self.held.contains_key(name) || self.disabled.contains(name) {
+            return None;
+        }
+        self.servers.iter().find(|s| s.entry.name == name)
+    }
+
+    fn cancel_sign_in(&mut self, name: &str) {
+        if let Some(flow) = self.auth_flow.take_if(|flow| flow.server == name) {
+            flow.cancel.cancel();
+        }
+    }
+}
+
 /// One server's state as declared: its config resolved — `${VAR}`s from the
 /// session's environment, unless the entry is to be used as written — and
 /// its starting status: held by the review, switched off by the user,
@@ -975,6 +991,7 @@ impl McpManager {
         let (user_file, project) = {
             let mut inner = self.lock();
             if disabled {
+                inner.cancel_sign_in(name);
                 inner.disabled.insert(name.to_string());
             } else {
                 inner.disabled.remove(name);
@@ -1012,6 +1029,7 @@ impl McpManager {
             if approved {
                 inner.held.remove(name);
             } else {
+                inner.cancel_sign_in(name);
                 inner.held.insert(name.to_string(), McpHold::Declined);
             }
             let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) else {
@@ -1137,7 +1155,7 @@ impl McpManager {
                 });
                 return;
             }
-            let Some(server) = inner.servers.iter().find(|s| s.entry.name == name) else {
+            let Some(server) = inner.auth_target(name) else {
                 return;
             };
             if let Err(problem) = &server.resolved {
@@ -1221,7 +1239,11 @@ impl McpManager {
             };
             let result = match purpose {
                 SignInPurpose::Authenticate => {
-                    oauth::run_auth_flow(&target, &paste_rx, &progress, &cancel)
+                    oauth::run_auth_flow_guarded(&target, &paste_rx, &progress, &cancel, || {
+                        let inner = manager.lock();
+                        inner.auth_flow.as_ref().filter(|flow| flow.id == id)?;
+                        Some(inner)
+                    })
                 }
                 SignInPurpose::LookUpClient => {
                     let looked_up = oauth::client_lookup(&target, &cancel);
@@ -1297,7 +1319,7 @@ impl McpManager {
         Option<crate::mcp::OAuthClientConfig>,
     )> {
         let inner = self.lock();
-        let server = inner.servers.iter().find(|s| s.entry.name == name)?;
+        let server = inner.auth_target(name)?;
         Some((
             server.url()?.to_string(),
             inner.auth_path.clone(),
@@ -4606,6 +4628,13 @@ done
     /// Google's — not; its token endpoint turns away a client presenting the
     /// secret `wrong`.
     fn spawn_signin_server_with(registers: bool) -> String {
+        signin_server_before_token_reply(registers, || {})
+    }
+
+    fn signin_server_before_token_reply(
+        registers: bool,
+        before_reply: impl Fn() + Send + 'static,
+    ) -> String {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -4658,8 +4687,11 @@ done
                         );
                         continue;
                     }
-                    "/token" => r#"{"access_token":"tok","refresh_token":"rt","expires_in":3600}"#
-                        .to_string(),
+                    "/token" => {
+                        before_reply();
+                        r#"{"access_token":"tok","refresh_token":"rt","expires_in":3600}"#
+                            .to_string()
+                    }
                     _ => {
                         let _ = stream.write_all(
                             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -5463,6 +5495,112 @@ done
         );
         assert_eq!(status_of(&manager, "srv"), McpServerStatus::Off);
         manager.shutdown();
+    }
+
+    #[test]
+    fn a_retired_sign_in_cannot_replace_a_grant_after_the_token_request() {
+        let (requested, request) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let base = signin_server_before_token_reply(true, move || {
+            requested.send(()).unwrap();
+            paused.recv_timeout(Duration::from_secs(10)).unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("mcp-auth.json");
+        let (manager, mut rx) = signin_manager(&base, &store);
+        manager.lock().servers[0].entry.scope = McpScope::Plugin;
+        manager.authenticate("srv");
+        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        manager.submit_auth_paste(&redirect_for(&url));
+        request.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // The same server URL now belongs to a different OAuth client. A
+        // separate sign-in has already stored a grant at that address.
+        let target = format!("{base}/mcp");
+        let client = crate::mcp::OAuthClientConfig {
+            client_id: Some("replacement".into()),
+            ..Default::default()
+        };
+        let replacement = McpServerEntry {
+            scope: McpScope::Plugin,
+            ..http_entry("srv", &target, Some(client))
+        };
+        manager.set_plugin_servers(
+            vec![replacement],
+            [("srv".to_string(), McpHold::Review)].into(),
+        );
+        let grant = oauth::StoredTokens {
+            client_id: "replacement".into(),
+            access_token: "current".into(),
+            ..Default::default()
+        };
+        oauth::save_tokens(Some(&store), &target, Some(&grant)).unwrap();
+        let before = std::fs::read(&store).unwrap();
+        // Drain the synchronous reload event so only the worker can wake us.
+        while rx.try_recv().is_ok() {}
+        resume.send(()).unwrap();
+        assert_eq!(
+            next_event(&mut rx, Duration::from_secs(5), |event| Some(event.clone())),
+            Some(McpEvent::Changed)
+        );
+        assert_eq!(std::fs::read(&store).unwrap(), before);
+        assert_eq!(manager.awaiting_review(), ["srv"]);
+    }
+
+    #[test]
+    fn a_disable_retires_only_the_matching_sign_in() {
+        let base = spawn_signin_server();
+        for project in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (manager, mut rx) = signin_manager(&base, &dir.path().join("mcp-auth.json"));
+            manager.authenticate("srv");
+            next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+            let cancel = manager.lock().auth_flow.as_ref().unwrap().cancel.clone();
+            let disable = |name| {
+                if project {
+                    manager.set_approved(name, false);
+                } else {
+                    manager.set_disabled(name, true).unwrap();
+                }
+            };
+            disable("another");
+            assert!(!cancel.is_cancelled());
+            disable("srv");
+            assert!(cancel.is_cancelled());
+            assert!(manager.lock().auth_flow.is_none());
+        }
+    }
+
+    #[test]
+    fn a_stale_auth_form_cannot_edit_credentials_or_start_a_flow() {
+        let base = spawn_signin_server();
+        for status in [
+            McpServerStatus::Disabled,
+            McpServerStatus::AwaitingReview,
+            McpServerStatus::Off,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = dir.path().join("mcp-auth.json");
+            let (manager, _rx) = signin_manager(&base, &store);
+            match status {
+                McpServerStatus::Disabled => manager.set_disabled("srv", true).unwrap(),
+                McpServerStatus::Off => manager.set_active(false),
+                _ => {
+                    let mut inner = manager.lock();
+                    inner.servers[0].status = McpServerStatus::AwaitingReview;
+                    inner.held.insert("srv".into(), McpHold::Review);
+                }
+            }
+            manager.save_client("srv", &entered(&base, "stale", None, free_port()));
+            manager.authenticate("srv");
+            manager.look_up_client("srv");
+            assert!(!store.exists(), "a stale form wrote while {status:?}");
+            assert_eq!(
+                manager.lock().next_auth_flow,
+                0,
+                "flow started while {status:?}"
+            );
+        }
     }
 
     #[test]

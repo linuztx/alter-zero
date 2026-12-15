@@ -109,7 +109,7 @@ before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
 Serialize package changes with the registry commit, not the download.
 Propagate saved project and plugin server decisions only to matching files
-and entries.
+and entries. Drop queued calls and pending sign-ins for retired connections.
 A review awaiting input must not approve a replacement under the same name.
 Apply saved hook decisions by source file and exact hook identity, without
 re-reading configuration or copying unrelated trust records. Grants apply to

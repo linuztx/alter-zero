@@ -99,7 +99,8 @@ Only the original can change hook trust, install, update or uninstall
 plugins, or add, update or remove marketplaces. Plugin changes, saved
 project MCP decisions and hook revocations reach the other chats in that
 instance, even while parked. If a server changes during review, approve
-its new definition separately.
+its new definition separately. Disabling a server stops queued calls and
+cancels pending sign-ins, not work the server already received.
 `/quit` from a joined terminal leaves the chat without quitting the original.
 
 If the writer is too old or incompatible, `/agents` follows saved updates

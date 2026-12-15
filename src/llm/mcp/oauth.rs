@@ -819,6 +819,16 @@ fn entry_client(
 /// an error, never "empty" — rewriting it would drop every other server's
 /// grant.
 fn rewrite_store(path: &Path, rewrite: impl FnOnce(&str) -> Option<String>) -> Result<(), String> {
+    rewrite_store_guarded(path, rewrite, || Some(()))
+}
+
+/// Take the sign-in guard only for the commit, after the potentially slow
+/// process and file lock waits, the read and preparation of the new store.
+fn rewrite_store_guarded<G>(
+    path: &Path,
+    rewrite: impl FnOnce(&str) -> Option<String>,
+    commit_guard: impl FnOnce() -> Option<G>,
+) -> Result<(), String> {
     let _guard = STORE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -833,6 +843,7 @@ fn rewrite_store(path: &Path, rewrite: impl FnOnce(&str) -> Option<String>) -> R
     let Some(updated) = rewrite(&existing) else {
         return Ok(());
     };
+    let _commit = commit_guard().ok_or_else(|| "cancelled".to_string())?;
     write_private(path, &updated).map_err(|e| format!("couldn't write {}: {e}", path.display()))
 }
 
@@ -2661,6 +2672,39 @@ pub fn run_auth_flow(
     progress: &dyn AuthProgress,
     cancel: &CancelToken,
 ) -> Result<(), AuthError> {
+    run_auth_flow_guarded(target, paste_rx, progress, cancel, || {
+        (!cancel.is_cancelled()).then_some(())
+    })
+}
+
+/// The manager supplies a guard that serializes publishing this grant with
+/// retiring the flow. Never take it while exchanging the code or waiting for
+/// another process's store transaction.
+pub(super) fn run_auth_flow_guarded<G>(
+    target: &SignIn<'_>,
+    paste_rx: &mpsc::Receiver<String>,
+    progress: &dyn AuthProgress,
+    cancel: &CancelToken,
+    commit_guard: impl FnOnce() -> Option<G>,
+) -> Result<(), AuthError> {
+    let path = target
+        .store_path
+        .ok_or_else(|| "there is no config directory to keep the grant in".to_string())?;
+    let tokens = exchange_code(target, paste_rx, progress, cancel)?;
+    rewrite_store_guarded(
+        path,
+        |contents| Some(record_tokens(contents, target.server_url, Some(&tokens))),
+        commit_guard,
+    )
+    .map_err(|e| format!("signed in, but the grant couldn't be saved: {e}").into())
+}
+
+fn exchange_code(
+    target: &SignIn<'_>,
+    paste_rx: &mpsc::Receiver<String>,
+    progress: &dyn AuthProgress,
+    cancel: &CancelToken,
+) -> Result<StoredTokens, AuthError> {
     let SignIn {
         server_url,
         challenge,
@@ -2674,13 +2718,6 @@ pub fn run_auth_flow(
             Ok(())
         }
     };
-    // A grant with nowhere to go is a dead end — said before the URL is
-    // shown, not after the user has signed in.
-    if store_path.is_none() {
-        return Err("there is no config directory to keep the grant in"
-            .to_string()
-            .into());
-    }
     let meta = discover(server_url, challenge)?;
     still_wanted()?;
     let stored = load_tokens(store_path, server_url);
@@ -2965,10 +3002,8 @@ pub fn run_auth_flow(
         token_auth_method: client.auth_method,
         ..Default::default()
     };
-    let tokens = tokens_from_response(&response, &prior)
-        .ok_or_else(|| "token response carried no access_token".to_string())?;
-    save_tokens(store_path, server_url, Some(&tokens))
-        .map_err(|e| format!("signed in, but the grant couldn't be saved: {e}").into())
+    tokens_from_response(&response, &prior)
+        .ok_or_else(|| "token response carried no access_token".to_string().into())
 }
 
 #[cfg(test)]

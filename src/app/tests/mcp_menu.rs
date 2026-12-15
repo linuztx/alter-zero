@@ -562,6 +562,28 @@ fn a_replacement_definition_closes_the_old_server_page() {
 }
 
 #[test]
+fn a_client_form_closes_when_its_server_can_no_longer_sign_in() {
+    for status in [
+        McpServerStatus::Disabled,
+        McpServerStatus::Off,
+        McpServerStatus::AwaitingReview,
+    ] {
+        let mut app = form_app(&client_request());
+        type_text(&mut app, "linear-client");
+        app.on_key(key(KeyCode::Enter));
+        type_text(&mut app, "private");
+        let mut servers = app.mcp_menu.as_ref().unwrap().servers.clone();
+        servers[1].status = status;
+        app.update_mcp_snapshot(servers);
+        let menu = app.mcp_menu.as_ref().unwrap();
+        assert_eq!(menu.page, McpPage::List);
+        assert_eq!(menu.auth, Default::default());
+        assert!(!app.ask_mcp_client("linear", &client_request()));
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    }
+}
+
+#[test]
 fn a_client_form_follows_its_definition_through_a_reorder_and_status_change() {
     let mut app = form_app(&client_request());
     type_text(&mut app, "linear-client");

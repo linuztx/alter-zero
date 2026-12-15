@@ -1780,8 +1780,11 @@ shown. If a reload changed that entry, leave it held and show it again.
 Refresh an open `/mcp` before the next key. Details and sign-in forms follow
 the same definition across reordering, but return to the list if it goes
 away or changes. A changed source or review hold also retires the connection
-and cancels its sign-in. Connection generations come from the manager,
-not the server, so removing and re-adding a name never admits an old reply.
+and cancels its sign-in. Disabling the server from another chat clears the
+sign-in form too. Commit a sign-in grant only while the originating flow is
+current, without holding the manager lock over an exchange or a store lock
+wait. Connection generations come from the manager, not the server, so
+removing and re-adding a name never admits an old reply.
 A stdio entry may name its own `cwd` (a plugin's server runs
 from its plugin's directory). An Agent Plugins entry is `literal`: its
 `${PLUGIN_ROOT}`/`${PLUGIN_DATA}` were expanded once when the file was read,

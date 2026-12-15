@@ -113,9 +113,9 @@ Disabling a project or plugin server also disconnects it in other chats
 running in this instance. Turning off a plugin in `/plugins` disconnects
 all its servers. If a plugin changes a server while you're reviewing it,
 you'll see the new entry for a separate decision in the original terminal.
-If the server you're signing in to changes or disappears, `/mcp` clears
-the form and returns to the list. Disabling a server stops queued calls
-from going out. It can't undo a request the server already received.
+If a server changes, disappears or is disabled while you sign in, `/mcp`
+cancels the sign-in and clears the form. Disabling a server stops queued
+calls from going out. It can't undo a request the server already received.
 
 `/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.

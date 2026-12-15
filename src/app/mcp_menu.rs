@@ -609,7 +609,17 @@ impl App {
         if menu.page != McpPage::List {
             let target = menu.current_server().and_then(|old| {
                 servers.iter().position(|new| {
-                    new.name == old.name
+                    // A peer can withdraw permission without changing the
+                    // definition. Keep its detail page, never its sign-in.
+                    let revoked = menu.page == McpPage::Auth
+                        && matches!(
+                            new.status,
+                            McpServerStatus::Disabled
+                                | McpServerStatus::Off
+                                | McpServerStatus::AwaitingReview
+                        );
+                    !revoked
+                        && new.name == old.name
                         && new.scope == old.scope
                         && new.config_path == old.config_path
                         && new.config == old.config
