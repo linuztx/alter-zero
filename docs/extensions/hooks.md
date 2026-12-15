@@ -12,9 +12,9 @@ that feature, ported to this codebase.
      Config: ~/.alter-zero/hooks.json
 ```
 
-The **`/hooks`** command opens a read-only inline browser over this
-configuration — which events have hooks, under which matchers, running what —
-see `docs/extensions/hooks-menu.md`.
+The **`/hooks`** command shows which events have hooks, under which
+matchers, running what. In a shared chat either terminal can inspect them,
+but only the original can change trust (`docs/extensions/hooks-menu.md`).
 
 ## The contract
 

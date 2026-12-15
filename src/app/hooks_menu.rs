@@ -160,6 +160,7 @@ impl HooksMenu {
     /// read from no file).
     fn toggle_trust(
         &mut self,
+        keyboard: keys::Keyboard,
         event: usize,
         matcher: Option<usize>,
         hook: usize,
@@ -172,6 +173,11 @@ impl HooksMenu {
             .get(hook)?
             .trust_key
             .clone()?;
+        if keyboard == keys::Keyboard::Joined {
+            return Some(Action::Toast(
+                "Change hook trust in the original terminal".into(),
+            ));
+        }
         let key = Some((source.clone(), identity.clone()));
         let trusted = !self
             .overview
@@ -267,7 +273,7 @@ impl App {
     /// closes.
     ///
     /// [`on_key`]: App::on_key
-    pub(super) fn on_key_hooks(&mut self, key: KeyEvent) -> Action {
+    pub(super) fn on_key_hooks(&mut self, key: KeyEvent, keyboard: keys::Keyboard) -> Action {
         // Ctrl+C closes the menu (never quits — the picker family's rule).
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.close_hooks_menu();
@@ -297,7 +303,7 @@ impl App {
                 } = menu.level
                 {
                     return menu
-                        .toggle_trust(event, matcher, hook)
+                        .toggle_trust(keyboard, event, matcher, hook)
                         .unwrap_or(Action::None);
                 }
                 menu.activate();

@@ -9,8 +9,20 @@
 
 use super::*;
 
+/// The writer chooses this for each press, never from the page or a peer's
+/// message. Either keyboard may have opened a shared menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Keyboard {
+    Original,
+    Joined,
+}
+
 impl App {
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
+        self.on_key_from(key, Keyboard::Original)
+    }
+
+    pub(super) fn on_key_from(&mut self, key: KeyEvent, keyboard: Keyboard) -> Action {
         // Someone is at the keyboard — all the banner mascot asks of a key
         // (docs/screen/mascot-animation.md *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);
@@ -140,14 +152,14 @@ impl App {
         }
         // …and the `/plugins` page. See `docs/extensions/plugins.md`.
         if self.view == View::Conversation && self.plugins_menu.is_some() {
-            return self.on_key_plugins(key);
+            return self.on_key_plugins(key, keyboard);
         }
         if self.view == View::Conversation && self.skills_menu.is_some() {
             return self.on_key_skills(key);
         }
-        // …and the read-only `/hooks` menu. See `docs/extensions/hooks-menu.md`.
+        // …and the `/hooks` menu. See `docs/extensions/hooks-menu.md`.
         if self.view == View::Conversation && self.hooks_menu.is_some() {
-            return self.on_key_hooks(key);
+            return self.on_key_hooks(key, keyboard);
         }
         // The ↓ background manager band owns every key while open, the same
         // way the pickers do. See `docs/tools/background.md`.

@@ -367,6 +367,36 @@ fn enter_on_a_hooks_detail_page_toggles_its_trust() {
 }
 
 #[test]
+fn a_joined_keyboard_can_inspect_a_hook_but_cannot_change_its_trust() {
+    let file = HooksFile::parse(SAMPLE)
+        .unwrap()
+        .with_source(std::path::Path::new("hooks.json"));
+    let mut app = App::new();
+    app.open_hooks_menu(HooksOverview::from_file(&file), None, true);
+    for _ in 0..3 {
+        assert_eq!(app.on_shared_key(key(KeyCode::Enter)), Action::None);
+    }
+    assert!(matches!(level(&app), HooksLevel::Detail { .. }));
+    for was_trusted in [false, true] {
+        let before = app.hooks_menu.clone();
+        assert_eq!(
+            app.on_shared_key(key(KeyCode::Enter)),
+            Action::Toast("Change hook trust in the original terminal".into())
+        );
+        assert_eq!(
+            app.hooks_menu, before,
+            "even the displayed trust must stay put"
+        );
+        assert!(matches!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::SetHookTrust { trusted, .. } if trusted != was_trusted
+        ));
+    }
+    app.on_shared_key(key(KeyCode::Esc));
+    assert!(matches!(level(&app), HooksLevel::Hooks { .. }));
+}
+
+#[test]
 fn a_hook_read_from_no_file_has_no_trust_to_toggle() {
     let mut app = hooks_app();
     for _ in 0..3 {

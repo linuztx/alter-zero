@@ -206,6 +206,12 @@ two terminals cycling from edit must not accidentally advance to master.
   form, rewind or quit the writer from another terminal.
   When a settings change opens a private hook or server review, show the
   other screens where to finish it, not the settings picker behind it.
+  Keep `/hooks` and `/plugins` browsable. Only the original keyboard can
+  change a hook's trust or confirm an uninstall or marketplace removal:
+  these change which commands can run or delete data across projects.
+  Check the source of the **acting key**, not the keyboard that opened the
+  page, before changing the trust snapshot or starting a job. A refused
+  confirmation leaves the page open. Project enablement stays shared.
 - **`/clear` resets the conversation, not the keyboards.** Run the writer's
   normal cancellation, hooks, recorder reset and scrollback purge once.
   Unlink the old offer before releasing the lock and drop its status
@@ -277,8 +283,9 @@ sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
 cursor movement, an ignored paste, filtering and equal-length recall.
 `203-pluginjob` holds an uninstall across a switch and checks both the
-result and eventual idle retirement. `134-hooknotify` pauses the
-only viewer of a parked chat and checks for one notification after it draws.
+result and eventual idle retirement. `204-attachtrust` exercises both
+keyboards on the same hook and uninstall pages. `134-hooknotify` pauses
+the only viewer of a parked chat and checks for one notification after it draws.
 
 ## Following a chat open in another terminal (fallback)
 

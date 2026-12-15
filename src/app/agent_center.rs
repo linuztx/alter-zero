@@ -559,7 +559,7 @@ impl App {
     pub fn on_shared_key(&mut self, key: KeyEvent) -> Action {
         let view = std::mem::replace(&mut self.view, View::Conversation);
         let center = self.agent_center.take();
-        let action = self.on_key(key);
+        let action = self.on_key_from(key, keys::Keyboard::Joined);
         self.agent_center = center;
         self.view = view;
         action

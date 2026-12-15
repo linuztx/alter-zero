@@ -954,6 +954,9 @@ an installer.
   leaving a chat does not revert those changes. `/clear` starts a fresh
   recording without dropping the connected keyboards. Credential forms,
   switching sessions or checkouts and `/diff` stay on the original terminal.
+  Share `/hooks` and `/plugins`, but check which keyboard is acting before
+  toggling trust or confirming a plugin uninstall or marketplace removal.
+  Only the original can do those; a refusal doesn't change the shared page.
   After a paste refusal, require an edit in the active field before that
   keyboard submits. A picker query and a same-length recall count, not a
   cursor move or an ignored paste. Send only the edit's position in the batch.

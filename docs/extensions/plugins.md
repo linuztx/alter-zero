@@ -645,6 +645,12 @@ just chose: the question is the safeguard, so Enter confirms it, and Esc or
 *Cancel* goes back. Highlighting *Cancel* meant an arrow key every time to
 do what the user had already picked.
 
+In a chat shared through `/agents`, either keyboard can browse, change
+per-directory enablement, open a confirmation or cancel it. Both removals
+can erase data for other projects. Only the original terminal can confirm,
+by Enter or by digit, even when the joined keyboard opened the question.
+A refused digit doesn't move the original keyboard off *Cancel*.
+
 ### No flicker
 
 Acting on the page never moves it — the reported bug was Enter on

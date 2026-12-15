@@ -167,7 +167,8 @@ saves the conversation. You can type in either terminal right away.
   connected to the same blank composer. The old conversation stays saved;
   the next message starts a new recording.
 - **Esc** interrupts a running turn as usual. **Ctrl+T** cycles the model's
-  thinking level. Use the original terminal for a rewind or
+  thinking level. Use the original terminal for a rewind, changing hook
+  trust, confirming plugin or marketplace removal and
   [commands that require it](commands-and-keys.md#in-a-shared-live-chat).
 - **Ctrl+O** opens the full transcript. **Ctrl+D** shows the same model
   context, including instructions and tool results, with stored secrets

@@ -148,6 +148,11 @@ in the original terminal, including saving project rules and mode changes
 for future sessions. **Detaching doesn't undo them.** If another keyboard
 changes the mode first, check the new mode before switching again.
 
+In the shared menus, use the original terminal to change [hook trust](using-hooks.md)
+or confirm [uninstalling a plugin or removing a marketplace](using-plugins.md#update-and-remove).
+Those actions can run commands automatically or delete data for other projects.
+These menu rules don't isolate terminals that share the same OS account.
+
 ## Rules: what "don't ask again" saves
 
 A command rule covers the program, plus the subcommand for tools that have

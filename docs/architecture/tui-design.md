@@ -361,7 +361,10 @@ it.
   Share drafts, answers, menus and `/clear`, not pager scrolls. Keep Ctrl+O,
   Ctrl+D and Tab, and draw pictures locally. For private commands toast
   `Run /{name} in the original terminal`; over a private settings review,
-  `Finish the review in the original terminal`.
+  `Finish the review in the original terminal`. Keep `/hooks` and `/plugins`
+  open on a refused action. Show only the acting keyboard
+  `Change hook trust in the original terminal` or
+  `Confirm removal in the original terminal`.
   Return to the same list on disconnect, `/agents`, ← on empty input or
   Ctrl+G (always local). In text ← moves. Only the affected keyboard sees a
   paste refusal or a Ctrl+Y recovery hint. After a refusal, change the field

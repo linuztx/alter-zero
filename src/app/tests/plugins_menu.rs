@@ -507,6 +507,59 @@ fn uninstalling_asks_first_with_uninstall_highlighted() {
 }
 
 #[test]
+fn a_joined_keyboard_cannot_confirm_a_plugin_uninstall() {
+    let mut app = plugins_app();
+    app.on_shared_key(key(KeyCode::Enter));
+    app.on_shared_key(key(KeyCode::Char('3')));
+    let id = PluginId::parse("hookify@team").unwrap();
+    assert_only_original_can_remove(&mut app, PluginOp::Uninstall(id));
+}
+
+#[test]
+fn a_joined_keyboard_cannot_confirm_removing_a_marketplace_and_its_plugins() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ctrl('r'));
+    assert_only_original_can_remove(&mut app, PluginOp::RemoveMarketplace("team".into()));
+}
+
+fn assert_only_original_can_remove(app: &mut App, expected: PluginOp) {
+    let page = menu(app).page.clone();
+    assert!(matches!(page, PluginsPage::Confirm(_)));
+    for (selected, code) in [(0, KeyCode::Enter), (1, KeyCode::Char('1'))] {
+        assert_eq!(menu(app).selected, selected);
+        assert_eq!(
+            app.on_shared_key(key(code)),
+            Action::Toast("Confirm removal in the original terminal".into())
+        );
+        assert_eq!(menu(app).page, page);
+        assert_eq!(menu(app).selected, selected, "don't move Cancel to Remove");
+        assert!(app.plugins_job_round().is_none());
+        app.on_shared_key(key(KeyCode::Down));
+    }
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::PluginOp { op, .. } if op == expected
+    ));
+}
+
+#[test]
+fn a_joined_keyboard_can_cancel_removal_and_toggle_the_plugin_here() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('3')));
+    assert_eq!(app.on_shared_key(key(KeyCode::Char('2'))), Action::None);
+    assert!(matches!(menu(&app).page, PluginsPage::Plugin(_)));
+    assert!(matches!(
+        app.on_shared_key(key(KeyCode::Enter)),
+        Action::PluginOp {
+            op: PluginOp::SetEnabled { enabled: false, .. },
+            ..
+        }
+    ));
+}
+
+#[test]
 fn a_page_whose_plugin_is_gone_comes_back_to_the_list() {
     let mut app = plugins_app();
     app.on_key(key(KeyCode::Enter));

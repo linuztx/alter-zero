@@ -258,7 +258,9 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
   is marked `⚠ not trusted` in its list and its detail page says it does not
   run; Enter there trusts it, and on a trusted hook stops trusting it. Either
   is recorded and takes effect at once (the backend rebuild carries the new
-  set; a running turn finishes on the old one).
+  set; a running turn finishes on the old one). Like the review itself,
+  both trust decisions require the original terminal. Joining the chat
+  through `/agents` still lets another keyboard browse the details.
 - **`/settings` Hooks** turned on with hooks waiting for trust opens the hooks
   page of the review; **`/settings` MCP** turned on with project servers
   waiting for an answer opens the servers page (`docs/extensions/mcp.md`).

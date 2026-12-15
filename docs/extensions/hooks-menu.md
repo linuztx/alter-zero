@@ -9,7 +9,11 @@ user edits `hooks.json` (the menu says so on its face), because duplicating a
 settings-file editor in-menu is exactly the maintenance burden that made the
 reference go read-only. The one thing it changes is **trust**
 (`docs/config/config-review.md`): a hook runs only once the user trusts it, and the
-menu is where that changes after the startup review.
+menu is where that changes after the startup review. In a live chat shared
+through `/agents`, either keyboard can open a hook's details. Only Enter in
+the original terminal changes trust. Check the acting keyboard before
+updating even the displayed trust so a refused change never disagrees with
+the runner (`docs/agents/agent-center.md`).
 
 (codex grew its own `/hooks` browser too — `hooks_browser_view.rs`, a
 two-page events-table → handlers view with trust-review columns for its

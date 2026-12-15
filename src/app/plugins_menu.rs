@@ -31,6 +31,7 @@ use crate::plugins::{
 };
 use crate::textarea::TextArea;
 
+use super::keys::Keyboard;
 use super::views::TOOL_VIEW_PAGE;
 use super::{Action, App, Backtrack, wrap_step};
 
@@ -552,7 +553,7 @@ impl App {
 
     /// Keys while `/plugins` is open — routed first from
     /// [`on_key`](App::on_key). Ctrl+C closes, wherever the page is.
-    pub(super) fn on_key_plugins(&mut self, key: KeyEvent) -> Action {
+    pub(super) fn on_key_plugins(&mut self, key: KeyEvent, keyboard: Keyboard) -> Action {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             self.close_plugins_menu();
@@ -571,7 +572,7 @@ impl App {
             PluginsPage::List => self.on_key_plugins_list(key),
             PluginsPage::Plugin(id) => self.on_key_plugin_page(key, &id),
             PluginsPage::Add => self.on_key_plugins_add(key),
-            PluginsPage::Confirm(confirm) => self.on_key_plugins_confirm(key, &confirm),
+            PluginsPage::Confirm(confirm) => self.on_key_plugins_confirm(key, &confirm, keyboard),
         }
     }
 
@@ -759,7 +760,11 @@ impl App {
             KeyCode::Char(c @ '1'..='9') => {
                 let index = (c as usize) - ('1' as usize);
                 if index < count {
-                    menu.selected = index;
+                    // A digit activates a confirmation, but must never move
+                    // the writer's selection if that action is refused.
+                    if !matches!(menu.page, PluginsPage::Confirm(_)) {
+                        menu.selected = index;
+                    }
                     return Some(index);
                 }
             }
@@ -814,7 +819,12 @@ impl App {
         }
     }
 
-    fn on_key_plugins_confirm(&mut self, key: KeyEvent, confirm: &PluginsConfirm) -> Action {
+    fn on_key_plugins_confirm(
+        &mut self,
+        key: KeyEvent,
+        confirm: &PluginsConfirm,
+        keyboard: Keyboard,
+    ) -> Action {
         let back = |app: &mut Self| {
             if let Some(menu) = app.plugins_menu.as_mut() {
                 match confirm {
@@ -835,6 +845,11 @@ impl App {
             return Action::None;
         }
         match self.chosen_action(key, 2) {
+            // Both removals can delete data outside this project. Check
+            // before leaving the question or reserving a worker round.
+            Some(0) if keyboard == Keyboard::Joined => {
+                Action::Toast("Confirm removal in the original terminal".into())
+            }
             Some(0) => {
                 let op = match confirm {
                     PluginsConfirm::Uninstall(id) => PluginOp::Uninstall(id.clone()),

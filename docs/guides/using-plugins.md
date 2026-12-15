@@ -108,6 +108,12 @@ marketplace also uninstalls every plugin installed from it. The page asks you
 to confirm first, but `plugin marketplace remove` doesn't. A marketplace that is
 a folder on your machine is always current, so it never needs updating.
 
+In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
+terminal can browse plugins, install or update them, or turn them on or off
+for the project. Only the original terminal can confirm an uninstall or
+marketplace removal. Switching chats doesn't undo a change already in
+progress. The result goes back to the chat that started it.
+
 ## Manage plugins from the command line
 
 ```text

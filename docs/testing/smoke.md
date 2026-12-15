@@ -299,7 +299,8 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   detach, a paste refusal through a confirmed redraw on both keyboards,
   cursor movement, a smaller retry, filtering and equal-length history recall.
   Phase 203 holds a plugin worker at a registry read while its page closes
-  and the chat switches. Phase 134 checks that a paused
+  and the chat switches. Phase 204 checks which keyboard can change hook
+  trust or confirm a plugin uninstall. Phase 134 checks that a paused
   viewer of a parked chat doesn't trigger a notification until it actually
   draws the prompt (`docs/agents/agent-center.md`).
 - A phase whose assertion is a **measurement** — a latency, a byte count over

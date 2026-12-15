@@ -84,15 +84,18 @@ detaches locally even in a prompt or if the writer stops responding. If
 the original exits or disconnects, you're back at the list too. A delayed
 Enter won't submit a changed draft. After **Text not sent**, **Ctrl+Y**
 restores unsent text without sending it. Paste up to 1 MiB at a time.
-After a refusal, edit or paste again before Enter or Tab. Moving the
-cursor alone won't release a submission.
+After a refusal, change the active field before Enter or Tab. Typing into
+a filter or recalling a different message counts; moving the cursor or
+highlight doesn't.
 
 Use slash commands and menus like `/model`, `/settings`, `/theme` and
 `/context` from either keyboard. `/clear` starts a fresh chat for everyone
 without disconnecting the terminals. The previous chat stays saved. Run
 `/login`, `/secrets`, `/mcp`, `/worktree`, `/diff`, `/resume`, `/fork` and
-`/archive` in the original terminal. `/quit` from a joined terminal leaves
-that chat without quitting the original.
+`/archive` in the original terminal. Either keyboard can browse `/hooks`
+and `/plugins`. Only the original terminal can change hook trust, confirm
+a plugin uninstall or remove a marketplace in those menus. `/quit` from
+a joined terminal leaves that chat without quitting the original.
 
 If the writer is too old or incompatible, `/agents` follows saved updates
 read-only instead. ↑/↓ scroll, End follows, ← or Esc returns, `r` retries,

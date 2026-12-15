@@ -300,7 +300,9 @@ struct Peer {
     receipt: u64,
     applied: usize,
     last_edit: usize,
-    notice: Option<(Notice, Instant)>,
+    // Only the writer supplies text: a fixed wire notice or a local key's
+    // soft rejection. Never replace another keyboard's toast with either.
+    notice: Option<(String, Instant)>,
     // The exact highlight after this keyboard's most recent action, not
     // the state after any intervening key from a different terminal.
     accepted_at: Option<Stamp>,
@@ -424,12 +426,12 @@ impl Session<'_> {
                 // Use the normal toast layout for just this screen. Do not
                 // put a visitor's queue errors into the writer's history,
                 // toast deadline or another screen's frame.
-                let saved = peer.notice.and_then(|(notice, until)| {
+                let saved = peer.notice.as_ref().and_then(|(notice, until)| {
                     let wait = until.checked_duration_since(Instant::now())?;
                     self.frame.schedule_frame_in(wait);
                     let saved = self.app.toast().cloned();
                     self.app
-                        .show_toast(notice.text(), alter_zero::app::ToastKind::Info);
+                        .show_toast(notice.as_str(), alter_zero::app::ToastKind::Info);
                     Some(saved)
                 });
                 let (paint, next) = screen.paint(&mut self.app, &self.secrets);
@@ -546,7 +548,10 @@ impl Session<'_> {
                 return Ok(true);
             }
             Input::Notice(notice) => {
-                peer.notice = Some((notice, Instant::now() + super::commit::TOAST_TTL));
+                peer.notice = Some((
+                    notice.text().into(),
+                    Instant::now() + super::commit::TOAST_TTL,
+                ));
                 return Ok(true);
             }
             Input::Resize(size) => {
@@ -598,6 +603,9 @@ impl Session<'_> {
             };
             match action {
                 Action::OpenAgentCenter | Action::Quit => return Ok(false),
+                Action::Toast(text) => {
+                    peer.notice = Some((text, Instant::now() + super::commit::TOAST_TTL));
+                }
                 // Ctrl+O or Ctrl+D then Home may navigate the pager,
                 // but q then Enter must never confirm a hidden selection.
                 Action::ToggleToolView | Action::ToggleContextDebug if screen.pager_open() => {
