@@ -377,8 +377,11 @@ pub(crate) fn wire_tool_name(display: &str) -> String {
         "Read" => "read".to_string(),
         "Write" => "write".to_string(),
         "Edit" => "edit".to_string(),
-        // The one wire name with an underscore, so the lowercase fallback
-        // would miss it (docs/tools/interactive-shell.md).
+        // The lowercase fallback would lose the underscores in the goal
+        // tools and legacy session tool.
+        crate::llm::tools::GET_GOAL_DISPLAY => crate::llm::tools::GET_GOAL_TOOL.to_string(),
+        crate::llm::tools::CREATE_GOAL_DISPLAY => crate::llm::tools::CREATE_GOAL_TOOL.to_string(),
+        crate::llm::tools::UPDATE_GOAL_DISPLAY => crate::llm::tools::UPDATE_GOAL_TOOL.to_string(),
         crate::llm::tools::BASH_SESSION_TOOL_DISPLAY => {
             crate::llm::tools::BASH_SESSION_TOOL_NAME.to_string()
         }
@@ -545,9 +548,9 @@ pub fn context_messages(history: &[HistoryItem]) -> Vec<ContextMessage> {
 pub fn derives_conversation(history: &[HistoryItem]) -> bool {
     history.iter().any(|item| match item {
         // A `Role::Shell` header derives either itself (dangling) or through
-        // the shell tool right after it — a Message always means conversation.
-        HistoryItem::Message(_)
-        | HistoryItem::Tool(_)
+        // the shell tool right after it. Local notices are display-only.
+        HistoryItem::Message(m) => m.role != Role::Local,
+        HistoryItem::Tool(_)
         | HistoryItem::TaskCall(_)
         | HistoryItem::Background(_)
         | HistoryItem::AgentNotice(_)
@@ -815,11 +818,15 @@ fn is_call_bearing(item: &HistoryItem) -> bool {
     ) || matches!(item, HistoryItem::TaskCall(_) | HistoryItem::AgentGroup(_))
 }
 
+fn is_local_notice(item: &HistoryItem) -> bool {
+    matches!(item, HistoryItem::Message(m) if m.role == Role::Local)
+}
+
 fn is_deferrable_notice(item: &HistoryItem) -> bool {
     matches!(
         item,
         HistoryItem::Background(_) | HistoryItem::AgentNotice(_)
-    )
+    ) || is_local_notice(item)
 }
 
 /// The round starting at `position`, when the item there bears calls.
@@ -1013,7 +1020,11 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
         // it gave the model nothing, so nothing is replayed (an empty entry
         // would merge into the next user message as a stray blank line).
         HistoryItem::HookNote(note) => {
-            let replayed = out.reminders || !crate::reminder::is_reminder(&note.text);
+            // A summary can outlive its goal. Only the main request sees
+            // the fresh state placed after the resulting marker.
+            let replayed = out.reminders
+                || (note.label != crate::goal::GOAL_STATE_LABEL
+                    && !crate::reminder::is_reminder(&note.text));
             if !note.text.is_empty() && replayed {
                 push_user_text(out, note.text.clone(), vec![], TextOrigin::Notice);
             }
@@ -1032,7 +1043,21 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
                 TextOrigin::Typed,
             ),
             Role::Assistant => {
-                push_text(out, ContextRole::Assistant, message.text.clone(), vec![]);
+                // A local summary flushes the live buffer, sometimes even
+                // mid-word. Rejoin the two halves of that same segment
+                // without the blank line between distinct messages.
+                let before = &history[..position];
+                if before.last().is_some_and(is_local_notice)
+                    && matches!(
+                        before.iter().rev().find(|item| !is_local_notice(item)),
+                        Some(HistoryItem::Message(m)) if m.role == Role::Assistant
+                    )
+                    && let Some(previous) = out.last_mut()
+                {
+                    previous.text.push_str(&message.text);
+                } else {
+                    push_text(out, ContextRole::Assistant, message.text.clone(), vec![]);
+                }
             }
             Role::Error => push_user_text(
                 out,
@@ -1040,6 +1065,7 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
                 vec![],
                 TextOrigin::Notice,
             ),
+            Role::Local => {}
             Role::System => push_user_text(
                 out,
                 format!("[system] {}", message.text),
@@ -1052,9 +1078,10 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
                 // header: the app quit mid-command, so no tool ever
                 // landed (docs/sessions/resume.md). Emit the bare command then, or
                 // the run would vanish from the derived context while the
-                // transcript still shows it.
+                // transcript still shows it. Reading /goal while the shell
+                // runs can leave display-only notices between the two.
                 let resolved = matches!(
-                    history.get(position + 1),
+                    history[position + 1..].iter().find(|item| !is_local_notice(item)),
                     Some(HistoryItem::Tool(tool)) if tool.shell
                 );
                 if !resolved {
@@ -1573,6 +1600,29 @@ mod tests {
     }
 
     #[test]
+    fn reading_goal_mid_reply_keeps_the_streamed_text_byte_for_byte() {
+        let history = [
+            message(Role::Assistant, "The file is `src/"),
+            message(Role::Local, "Goal: inspect"),
+            message(Role::Local, "Goal: inspect"),
+            message(Role::Assistant, "main.rs`."),
+        ];
+        let expected = [message(Role::Assistant, "The file is `src/main.rs`.")];
+        assert_eq!(context_messages(&history), context_messages(&expected));
+    }
+
+    #[test]
+    fn a_local_goal_summary_does_not_split_a_tool_batch_or_enter_context() {
+        let mut history = vec![
+            batched("Read", "a.rs", "source A", 1, "call_a"),
+            batched("Read", "b.rs", "source B", 1, "call_b"),
+        ];
+        let expected = context_messages(&history);
+        history.insert(1, message(Role::Local, "Goal: inspect"));
+        assert_eq!(context_messages(&history), expected);
+    }
+
+    #[test]
     fn a_batch_replays_as_one_assistant_message_carrying_its_recorded_ids() {
         // A parallel batch is one assistant message on the wire, its calls
         // under the provider's own ids; the records carry both, so the
@@ -2012,6 +2062,26 @@ mod tests {
         assert_eq!(
             ctx,
             vec![ContextMessage::new(ContextRole::User, "$ pwd\n/home/user")]
+        );
+    }
+
+    #[test]
+    fn local_goal_notices_leave_the_shell_header_paired_with_its_output() {
+        let mut history = vec![
+            message(Role::Shell, "pwd"),
+            message(Role::Local, "Goal paused"),
+            message(Role::Local, "Goal cleared"),
+        ];
+        assert_eq!(
+            context_messages(&history),
+            [ContextMessage::new(ContextRole::User, "$ pwd")],
+            "a shell interrupted before its result still has a command"
+        );
+        history.push(tool("pwd", "", "/home/user", ToolStatus::Ok, true));
+        assert_eq!(
+            context_messages(&history),
+            [ContextMessage::new(ContextRole::User, "$ pwd\n/home/user")],
+            "a resolved command appears exactly once"
         );
     }
 
@@ -3250,6 +3320,24 @@ mod tests {
         let history = vec![tool_with_arguments("Bash", "ls", "not json", "ok")];
         let ctx = context_messages(&history);
         assert_eq!(ctx[0].tool_calls[0].arguments, r#"{"command":"ls"}"#);
+    }
+
+    #[test]
+    fn goal_tool_history_replays_the_original_wire_names_and_arguments() {
+        for (display, name, arguments) in [
+            ("GetGoal", "get_goal", "{}"),
+            (
+                "CreateGoal",
+                "create_goal",
+                r#"{"objective":"Test","token_budget":5}"#,
+            ),
+            ("UpdateGoal", "update_goal", r#"{"status":"complete"}"#),
+        ] {
+            let history = vec![tool_with_arguments(display, "", arguments, "ok")];
+            let ctx = context_messages(&history);
+            assert_eq!(ctx[0].tool_calls[0].name, name);
+            assert_eq!(ctx[0].tool_calls[0].arguments, arguments);
+        }
     }
 
     #[test]

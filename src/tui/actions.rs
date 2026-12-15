@@ -50,6 +50,7 @@ impl Session<'_> {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
                 self.note_user_activity();
+                let goal_page_open = self.app.goal_page.is_some();
                 let action = self.app.on_key(key);
                 // A send that masked a typed secret's value says so — first,
                 // so the action's own toast (a refusal) is the one left
@@ -58,6 +59,11 @@ impl Session<'_> {
                 let flow = self.on_action(action)?;
                 if flow == Flow::Quit {
                     return Ok(Flow::Quit);
+                }
+                // A reply may have ended while the user was deciding
+                // whether to change the goal (docs/slash-commands/goal.md).
+                if goal_page_open && self.app.goal_page.is_none() {
+                    self.start_goal_if_due();
                 }
                 self.after_key(&key);
                 Ok(Flow::Continue)
@@ -397,6 +403,17 @@ impl Session<'_> {
                 // in scrollback and history alike.
                 self.commit_system_notice(&text);
             }
+            Action::LocalNotice(text) => self.commit_local_notice(&text),
+            Action::GoalChanged(message) => {
+                self.toast(message, ToastKind::Info);
+                if self.app.turn_steerable() {
+                    self.models
+                        .backend()
+                        .steer_goal(self.app.goal_update().map(str::to_owned));
+                } else {
+                    self.start_goal_if_due();
+                }
+            }
             Action::Toast(text) => {
                 // A slash command's transient info toast — a soft rejection
                 // (/resume, /compact run mid-turn) that self-clears above the box
@@ -496,7 +513,11 @@ impl Session<'_> {
         let owed = self.begin_turn_agent_settle(width);
         // Interrupt only arises in the conversation view (overlay Esc returns
         // instead), so nothing here touches the alternate screen.
-        let interrupted = self.app.interrupt_turn(elapsed);
+        let interrupted = if self.withdraw_unapproved_goal() {
+            Some(alter_zero::app::InterruptedTurn::Undone)
+        } else {
+            self.app.interrupt_turn(elapsed)
+        };
         self.finish_turn_agent_settle(owed, width);
         match interrupted {
             Some(alter_zero::app::InterruptedTurn::Undone) => {
@@ -609,6 +630,7 @@ impl Session<'_> {
         // dropped receiver, so it can't repopulate the cleared state. See
         // docs/input/interrupt.md.
         self.abandon_inflight();
+        self.goal_clearance = None;
         // …and the title asked for the wiped conversation (docs/screen/thread-title.md).
         self.stop_title_job();
         self.render.reset();
@@ -760,7 +782,9 @@ impl Session<'_> {
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).
-            View::Conversation if self.app.secrets_page.is_some() => {
+            View::Conversation
+                if self.app.goal_page.is_some() || self.app.secrets_page.is_some() =>
+            {
                 self.app.on_paste(pasted);
             }
             // The `/mcp` manager: the auth page's `URL >` field takes pastes

@@ -1,6 +1,7 @@
-//! The bands below the input box: the slash-command palette, the `@` file
-//! picker, and the `?` shortcuts overlay.
-//! See `docs/input/file-search.md` and `docs/input/shortcuts.md`.
+//! The bands below the input box: the slash-command palette and its goal
+//! controls, the `@` file and `$` skill pickers, and the `?` shortcuts overlay.
+//! See `docs/slash-commands/goal.md`, `docs/input/file-search.md`,
+//! `docs/input/skill-mentions.md` and `docs/input/shortcuts.md`.
 
 use super::theme::*;
 use super::wrap::{cols, truncate_cols, wrap_text};
@@ -117,6 +118,22 @@ fn placeholder_line(text: &str) -> Line<'static> {
     ])
 }
 
+/// Command names and argument choices share the same marker and emphasis.
+fn menu_row_head(selected: bool) -> (Span<'static>, Style) {
+    let (marker, color) = if selected {
+        (MENU_MARKER, menu_selected_color())
+    } else {
+        (MENU_INDENT, menu_dim_color())
+    };
+    let style = Style::new().fg(color);
+    let name_style = if selected {
+        style.add_modifier(Modifier::BOLD)
+    } else {
+        style
+    };
+    (Span::styled(marker, style), name_style)
+}
+
 /// One palette entry's rows: the [`MENU_MARKER`] on the selected entry (the
 /// others open on [`MENU_INDENT`], its width in spaces, so every name starts in
 /// one column), `/name` padded out to [`MENU_DESC_COL`], then its description
@@ -129,20 +146,9 @@ fn placeholder_line(text: &str) -> Line<'static> {
 /// description room at all degrades to the marker and the name alone.
 fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'static>> {
     let name = format!("/{}", cmd.name);
-    // Name and description share one colour per entry, for consistency.
-    let color = if selected {
-        menu_selected_color()
-    } else {
-        menu_dim_color()
-    };
-    let name_style = if selected {
-        Style::new().fg(color).add_modifier(Modifier::BOLD)
-    } else {
-        Style::new().fg(color)
-    };
-    let desc_style = Style::new().fg(color);
-    let marker = if selected { MENU_MARKER } else { MENU_INDENT };
-    let marker_span = Span::styled(marker, desc_style);
+    let (marker_span, name_style) = menu_row_head(selected);
+    let desc_style = marker_span.style;
+    let marker = marker_span.content.as_ref();
     // Pad the name out to the description column so descriptions line up.
     let pad = " ".repeat(
         MENU_DESC_COL
@@ -213,6 +219,19 @@ fn counter_line(counter: String, width: u16) -> Option<Line<'static>> {
 /// when nothing matches. Empty when the palette is closed.
 #[must_use]
 pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
+    // Codex offers the goal controls as bare words in the same band.
+    if let Some(menu) = app.goal_completions() {
+        let mut lines = Vec::with_capacity(menu.choices.len() + 1);
+        for (index, control) in menu.choices.iter().enumerate() {
+            let (marker, style) = menu_row_head(index == menu.selected);
+            lines.push(super::wrap::clamp_spans(
+                vec![marker, Span::styled(control.word(), style)],
+                usize::from(width),
+            ));
+        }
+        lines.extend(menu_counter_line(menu.selected, menu.choices.len(), width));
+        return lines;
+    }
     let Some(menu) = &app.command_menu else {
         return Vec::new();
     };
@@ -524,12 +543,7 @@ pub fn shortcuts_rows(app: &App, width: u16) -> u16 {
     if !app.shortcuts_open {
         return 0;
     }
-    let lines = shortcuts_lines(
-        app.turn_active(),
-        app.has_backtrack_target(),
-        width,
-        u16::MAX,
-    );
+    let lines = shortcuts_for_app(app, width, u16::MAX);
     u16::try_from(lines.len()).unwrap_or(u16::MAX)
 }
 
@@ -549,24 +563,25 @@ pub fn band_rows(app: &App, width: u16) -> u16 {
         + skill_menu_rows(app, width)
 }
 
-/// The text a `SHORTCUTS` entry shows in a context state. Only the `esc`
-/// entry changes, three ways (codex's quit entry): [`SHORTCUTS_INTERRUPT`]
-/// while a turn is in flight, the [`SHORTCUTS_BACKTRACK`] `esc esc` edit hint
-/// when idle with a previous user message to edit, and its own ` to quit`
-/// only with nothing to backtrack to (docs/input/backtrack.md).
-fn shortcut_shown(
-    (key, label): (&'static str, &'static str),
-    turn_active: bool,
-    can_backtrack: bool,
-) -> (&'static str, &'static str) {
-    if key != "esc" {
-        (key, label)
-    } else if turn_active {
-        SHORTCUTS_INTERRUPT
-    } else if can_backtrack {
-        SHORTCUTS_BACKTRACK
-    } else {
-        (key, label)
+/// Both Esc and Ctrl+C interrupt a running goal. On other turns only
+/// Esc interrupts. While idle Esc can also offer to edit a prior message.
+#[derive(Clone, Copy)]
+enum ShortcutState {
+    Idle,
+    Backtrack,
+    Running,
+    Goal,
+}
+
+impl ShortcutState {
+    fn for_turn(turn_active: bool, can_backtrack: bool) -> Self {
+        if turn_active {
+            Self::Running
+        } else if can_backtrack {
+            Self::Backtrack
+        } else {
+            Self::Idle
+        }
     }
 }
 
@@ -591,11 +606,15 @@ fn terse_label(label: &'static str) -> &'static str {
 /// the terse wording.
 fn shortcut_text(
     entry: (&'static str, &'static str),
-    turn_active: bool,
-    can_backtrack: bool,
+    state: ShortcutState,
     terse: bool,
 ) -> (&'static str, &'static str) {
-    let (key, label) = shortcut_shown(entry, turn_active, can_backtrack);
+    let (key, label) = match (entry.0, state) {
+        ("esc", ShortcutState::Running | ShortcutState::Goal) => SHORTCUTS_INTERRUPT,
+        ("esc", ShortcutState::Backtrack) => SHORTCUTS_BACKTRACK,
+        ("ctrl+c", ShortcutState::Goal) => (entry.0, SHORTCUTS_INTERRUPT.1),
+        _ => entry,
+    };
     (key, if terse { terse_label(label) } else { label })
 }
 
@@ -603,14 +622,19 @@ fn shortcut_text(
 /// context state — what a column holding it is sized by, so a context swap
 /// under an open band never slides the columns after it.
 fn shortcut_widest(entry: (&'static str, &'static str), terse: bool) -> usize {
-    [(false, false), (true, false), (false, true)]
-        .into_iter()
-        .map(|(turn_active, can_backtrack)| {
-            let (key, label) = shortcut_text(entry, turn_active, can_backtrack, terse);
-            cols(key) + cols(label)
-        })
-        .max()
-        .unwrap_or(0)
+    [
+        ShortcutState::Idle,
+        ShortcutState::Running,
+        ShortcutState::Goal,
+        ShortcutState::Backtrack,
+    ]
+    .into_iter()
+    .map(|state| {
+        let (key, label) = shortcut_text(entry, state, terse);
+        cols(key) + cols(label)
+    })
+    .max()
+    .unwrap_or(0)
 }
 
 /// How the `?` band lays its entries out at one terminal width
@@ -733,7 +757,7 @@ impl ShortcutsGrid {
     /// column's width plus the gutter before the next. Padded from the text
     /// actually shown — a context swap can change the key too (`esc` →
     /// `esc esc`) — so the next column starts where it always does.
-    fn line(&self, row: usize, turn_active: bool, can_backtrack: bool) -> Line<'static> {
+    fn line(&self, row: usize, state: ShortcutState) -> Line<'static> {
         let mut spans = vec![Span::raw(MENU_INDENT)];
         let mut pad = None;
         for (column, &width) in self.columns.iter().zip(&self.widths) {
@@ -741,7 +765,7 @@ impl ShortcutsGrid {
                 break; // the columns only shorten to the right
             }
             let entry = SHORTCUTS[column.start + row];
-            let (key, label) = shortcut_text(entry, turn_active, can_backtrack, self.terse);
+            let (key, label) = shortcut_text(entry, state, self.terse);
             if let Some(pad) = pad {
                 spans.push(Span::raw(" ".repeat(pad)));
             }
@@ -762,7 +786,7 @@ impl ShortcutsGrid {
 /// keeps two columns, and one entry per row under that — never an entry cut
 /// mid-word, which is what the paint's clip did to a fixed second column
 /// once (`docs/input/shortcuts.md`). The `esc` entry follows the context
-/// (`shortcut_shown`).
+/// (`shortcut_text`).
 ///
 /// A band with more rows than `height` — a terminal too short for the whole
 /// band, where the region gave it fewer rows than [`shortcuts_rows`] asked
@@ -776,6 +800,23 @@ pub fn shortcuts_lines(
     width: u16,
     height: u16,
 ) -> Vec<Line<'static>> {
+    shortcut_grid_lines(
+        ShortcutState::for_turn(turn_active, can_backtrack),
+        width,
+        height,
+    )
+}
+
+pub(super) fn shortcuts_for_app(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
+    let state = if app.running_goal() {
+        ShortcutState::Goal
+    } else {
+        ShortcutState::for_turn(app.turn_active(), app.has_backtrack_target())
+    };
+    shortcut_grid_lines(state, width, height)
+}
+
+fn shortcut_grid_lines(state: ShortcutState, width: u16, height: u16) -> Vec<Line<'static>> {
     let grid = ShortcutsGrid::for_width(width);
     let rows = grid.rows();
     let height = usize::from(height);
@@ -784,9 +825,7 @@ pub fn shortcuts_lines(
     } else {
         height.saturating_sub(1)
     };
-    let mut lines: Vec<Line<'static>> = (0..shown)
-        .map(|row| grid.line(row, turn_active, can_backtrack))
-        .collect();
+    let mut lines: Vec<Line<'static>> = (0..shown).map(|row| grid.line(row, state)).collect();
     if shown < rows && height > 0 {
         lines.push(Line::from(vec![
             Span::raw(MENU_INDENT),

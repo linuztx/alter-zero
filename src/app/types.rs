@@ -21,6 +21,9 @@ pub enum Role {
     /// Rendered like a message — a distinct bullet colour — so it flows into
     /// scrollback and repaints uniformly.
     System,
+    /// A display-only notice such as a `/goal` summary. Repaints with the
+    /// conversation but never enters the model context.
+    Local,
     /// A `!` shell command the user ran — the header line of its cell, rendered
     /// like a user message but with a `! ` bullet (`! pwd` on the dark
     /// user-style background). Its tool's `⎿` output sits **flush** below it

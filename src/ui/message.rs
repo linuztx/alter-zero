@@ -28,7 +28,7 @@ pub fn message_lines(role: Role, text: &str, width: u16) -> Vec<Line<'static>> {
         Role::User => (USER_BULLET, user_color()),
         Role::Assistant => (AI_BULLET, ai_color()),
         Role::Error => (ERROR_BULLET, error_color()),
-        Role::System => (SYSTEM_BULLET, system_color()),
+        Role::System | Role::Local => (SYSTEM_BULLET, system_color()),
         Role::Shell => (SHELL_BULLET, shell_mode_color()),
     };
     // Only the assistant's replies are markdown; user/shell/notice text stays

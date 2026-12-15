@@ -8,7 +8,7 @@
 //! bound to it, and the retries ([`reach_title`], pure but for the closures
 //! it is handed, and unit-tested with scripts).
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::ChatMessage;
@@ -91,8 +91,8 @@ pub struct PromptClearance(Arc<Clearance>);
 
 #[derive(Debug)]
 struct Clearance {
-    /// `None` while the hooks rule; then whether the prompt may go out.
-    verdict: Mutex<Option<bool>>,
+    /// Empty while the hooks rule, then the turn's one final decision.
+    verdict: OnceLock<bool>,
     /// Rung when the verdict lands.
     wakes: Wakes,
 }
@@ -110,10 +110,19 @@ impl PromptClearance {
     #[must_use]
     pub fn pending() -> (Self, ClearanceVerdict) {
         let clearance = Arc::new(Clearance {
-            verdict: Mutex::new(None),
+            verdict: OnceLock::new(),
             wakes: Wakes::default(),
         });
         (Self(Arc::clone(&clearance)), ClearanceVerdict(clearance))
+    }
+
+    /// Has this prompt already passed the opening hooks? Never waits, even
+    /// if the verdict is still pending. Interrupting a goal submission
+    /// needs this answer independently of the turn's cancellation token
+    /// (`docs/slash-commands/goal.md`).
+    #[must_use]
+    pub fn is_cleared(&self) -> bool {
+        self.0.verdict.get() == Some(&true)
     }
 
     /// Block until the prompt is cleared or refused, or `cancel` trips:
@@ -132,13 +141,8 @@ impl PromptClearance {
             if cancel.is_cancelled() {
                 return false;
             }
-            let verdict = *self
-                .0
-                .verdict
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            match verdict {
-                Some(cleared) => return cleared,
+            match self.0.verdict.get() {
+                Some(cleared) => return *cleared,
                 None => {
                     bell.wait(None);
                 }
@@ -151,7 +155,7 @@ impl PromptClearance {
 impl Default for Clearance {
     fn default() -> Self {
         Self {
-            verdict: Mutex::new(Some(true)),
+            verdict: OnceLock::from(true),
             wakes: Wakes::default(),
         }
     }
@@ -164,18 +168,7 @@ impl ClearanceVerdict {
     }
 
     fn resolve(&self, cleared: bool) {
-        let landed = {
-            let mut verdict = self
-                .0
-                .verdict
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            verdict.is_none() && {
-                *verdict = Some(cleared);
-                true
-            }
-        };
-        if landed {
+        if self.0.verdict.set(cleared).is_ok() {
             self.0.wakes.ring();
         }
     }
@@ -462,9 +455,12 @@ mod tests {
     #[test]
     fn a_title_waits_until_its_prompt_clears_the_opening_hooks() {
         let (clearance, verdict) = PromptClearance::pending();
+        let snapshot = clearance.clone();
+        assert!(!snapshot.is_cleared());
         let (answer, handle) = waiting(&clearance, &CancelToken::new());
         assert!(answer.try_recv().is_err(), "still waiting");
         verdict.clear();
+        assert!(snapshot.is_cleared());
         assert!(answer.recv().expect("an answer"), "cleared: ask");
         handle.join().unwrap();
         assert!(clearance.wait(&CancelToken::new()), "and stays cleared");
@@ -477,6 +473,7 @@ mod tests {
         let (clearance, verdict) = PromptClearance::pending();
         let (answer, handle) = waiting(&clearance, &CancelToken::new());
         drop(verdict);
+        assert!(!clearance.is_cleared());
         assert!(!answer.recv().expect("an answer"), "refused: never ask");
         handle.join().unwrap();
     }
@@ -492,7 +489,21 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupt_preserves_a_prompt_whose_hooks_already_approved_it() {
+        let (clearance, verdict) = PromptClearance::pending();
+        verdict.clear();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(!clearance.wait(&cancel), "a cancelled title must not run");
+        assert!(
+            clearance.is_cleared(),
+            "the original prompt had already passed"
+        );
+    }
+
+    #[test]
     fn with_no_turn_yet_there_is_nothing_to_wait_for() {
+        assert!(PromptClearance::default().is_cleared());
         assert!(PromptClearance::default().wait(&CancelToken::new()));
     }
 

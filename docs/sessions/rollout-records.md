@@ -192,7 +192,7 @@ calls are guaranteed to sit between their own request and the next.
 
 ### Recording it
 
-A `usage` line is a **sidecar**, like `checkpoint`, `model` and `thread_title`
+A `usage` line is a **sidecar**, like `checkpoint`, `model`, `goal` and `thread_title`
 (`docs/sessions/resume.md`). It is not a history item: the transcript, the context the
 model reads, `/resume`'s history and the Ctrl+O view are untouched, and a
 build from before it skips the unknown record type.
@@ -235,6 +235,24 @@ each, so the line lands right after the items recorded before it.
   `agent_group` entry, never its transcript (`docs/agents/agent-tool.md`), so its
   calls' exit codes and durations are not in the file. Its requests' usage
   is.
+
+## Goal snapshots
+
+The goal's counters are cumulative (`docs/slash-commands/goal.md`). Read
+the latest valid `goal` for progress on that objective. Use the `usage`
+lines for per-request costs. Adding the goal snapshots together would
+count the same work repeatedly, including work copied into a fork.
+The optional `created_at` and `updated_at` fields are Unix seconds. An edit
+keeps the creation time. A replacement starts a new objective.
+
+```jsonl
+{"timestamp":"…","type":"goal","payload":{"objective":"Review the patch","status":"paused","tokens_used":1740,"time_used_ms":12400,"token_budget":5000,"created_at":1780000020,"updated_at":1780000041}}
+{"timestamp":"…","type":"goal_cleared"}
+```
+
+`goal_cleared` removes the objective until the next valid `goal`.
+A missing or malformed payload on a `goal` leaves the last state intact.
+Neither record contributes a history item or shifts a request's position.
 
 ## Compatibility
 

@@ -16,7 +16,35 @@
 //! the delivery event ([`crate::stream::StreamEvent::Steered`]) turns into a
 //! real user message once the model actually has it.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+
+use crate::stream::CancelToken;
+
+#[derive(Debug, Default)]
+struct Pending {
+    messages: Vec<String>,
+    // Only the running main turn owns its goal slot. An interrupted turn
+    // cannot drain a new turn's update, and a finished one retains nothing.
+    goal: Weak<GoalSlot>,
+}
+
+/// At most one goal edit awaits the next round. It belongs to this
+/// particular turn, separate from the user's recallable messages.
+#[derive(Debug)]
+pub(crate) struct GoalSlot {
+    cancel: CancelToken,
+    note: Mutex<Option<String>>,
+}
+
+impl GoalSlot {
+    pub(crate) fn take(&self) -> Option<String> {
+        self.note
+            .lock()
+            .ok()?
+            .take()
+            .filter(|_| !self.cancel.is_cancelled())
+    }
+}
 
 /// A running turn's pending user messages — cloneable, and every clone is the
 /// same queue (the [`crate::background::BackgroundRegistry`] shape). The
@@ -30,7 +58,7 @@ use std::sync::{Arc, Mutex};
 /// turn — where a panic here is not.
 #[derive(Clone, Default, Debug)]
 pub struct SteerQueue {
-    inner: Arc<Mutex<Vec<String>>>,
+    inner: Arc<Mutex<Pending>>,
 }
 
 impl SteerQueue {
@@ -40,10 +68,36 @@ impl SteerQueue {
         Self::default()
     }
 
+    /// Bind before spawning the tool thread, so even an immediate edit
+    /// reaches it through the queue shared by every backend rebuild.
+    pub(crate) fn goal_turn(&self, cancel: &CancelToken) -> Arc<GoalSlot> {
+        let slot = Arc::new(GoalSlot {
+            cancel: cancel.clone(),
+            note: Mutex::new(None),
+        });
+        if let Ok(mut pending) = self.inner.lock() {
+            pending.goal = Arc::downgrade(&slot);
+        }
+        slot
+    }
+
+    pub(crate) fn steer_goal(&self, note: Option<String>) {
+        let slot = self
+            .inner
+            .lock()
+            .ok()
+            .and_then(|pending| pending.goal.upgrade());
+        if let Some(slot) = slot
+            && let Ok(mut pending) = slot.note.lock()
+        {
+            *pending = note.filter(|_| !slot.cancel.is_cancelled());
+        }
+    }
+
     /// Hand one message to the running turn — read at its next round boundary.
     pub fn push(&self, text: &str) {
         if let Ok(mut pending) = self.inner.lock() {
-            pending.push(text.to_string());
+            pending.messages.push(text.to_string());
         }
     }
 
@@ -54,7 +108,7 @@ impl SteerQueue {
     pub fn take(&self) -> Vec<String> {
         self.inner
             .lock()
-            .map(|mut pending| std::mem::take(&mut *pending))
+            .map(|mut pending| std::mem::take(&mut pending.messages))
             .unwrap_or_default()
     }
 
@@ -63,19 +117,59 @@ impl SteerQueue {
     /// model has it, so there is nothing left to edit.
     #[must_use]
     pub fn take_last(&self) -> Option<String> {
-        self.inner.lock().ok()?.pop()
+        self.inner.lock().ok()?.messages.pop()
     }
 
     /// Is nothing waiting?
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.inner.lock().map_or(true, |pending| pending.is_empty())
+        self.inner
+            .lock()
+            .map_or(true, |pending| pending.messages.is_empty())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_edits_are_latest_only_and_separate_from_user_message_recall() {
+        let queue = SteerQueue::new();
+        let slot = queue.goal_turn(&CancelToken::new());
+        queue.push("follow up");
+        queue.steer_goal(Some("old".into()));
+        queue.clone().steer_goal(Some("new".into()));
+        assert_eq!(queue.take_last().as_deref(), Some("follow up"));
+        assert!(queue.is_empty());
+        assert!(queue.take().is_empty());
+        assert_eq!(slot.take().as_deref(), Some("new"));
+        assert_eq!(slot.take(), None);
+        queue.steer_goal(Some("withdrawn".into()));
+        queue.steer_goal(None);
+        assert_eq!(slot.take(), None);
+    }
+
+    #[test]
+    fn an_abandoned_turn_never_sees_a_later_turns_goal() {
+        let queue = SteerQueue::new();
+        let token = CancelToken::new();
+        let old = queue.goal_turn(&token);
+        queue.steer_goal(Some("abandoned".into()));
+        token.cancel();
+        assert_eq!(old.take(), None);
+        let current = queue.goal_turn(&CancelToken::new());
+        assert_eq!(current.take(), None);
+        queue.steer_goal(Some("new".into()));
+        assert_eq!(old.take(), None);
+        assert_eq!(current.take().as_deref(), Some("new"));
+        let weak = Arc::downgrade(&current);
+        drop(current);
+        assert!(
+            weak.upgrade().is_none(),
+            "the queue never owns a finished turn"
+        );
+    }
 
     #[test]
     fn a_pushed_message_is_taken_once() {

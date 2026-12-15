@@ -298,7 +298,7 @@ their facts.
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, the `/goal` replacement confirmation, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
   `/login`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user
@@ -322,6 +322,8 @@ their facts.
   too, and never actually flows either. It opens on a `--continue` boot's
   first frame, where a flow's purge would wipe the terminal's own
   scrollback, so its ladder ends on its title `…`-cut to one row.
+  The choice to resume a saved goal can open on that same first frame
+  and follows the same rule (`docs/slash-commands/goal.md`).
 
   The search-line pickers stay eligible but never actually flow: their `❯`
   search line sits in the page **top**, where a flow would take it into

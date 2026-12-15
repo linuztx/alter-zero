@@ -146,6 +146,7 @@ fn dummy_ai_emits_all_chunks_and_tool_calls_then_done() {
             StreamEvent::AskUser(_) => {
                 panic!("no ask gate attached — the dummy never questions")
             }
+            StreamEvent::GoalRequest(_) => panic!("the demo never changes conversation goals"),
             StreamEvent::ToolBackgrounded { .. } => {
                 panic!("the dummy never backgrounds a tool")
             }

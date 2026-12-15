@@ -5,7 +5,8 @@
 //! The keys themselves are documented with their features: editing and cursor
 //! motion in `docs/input/textarea.md`, the newline keys in `docs/input/shift-enter.md`, Esc
 //! in `docs/input/interrupt.md` and `docs/input/backtrack.md`, and the `?` band in
-//! `docs/input/shortcuts.md`.
+//! `docs/input/shortcuts.md`. The goal argument band and editor are covered
+//! in `docs/slash-commands/goal.md`.
 
 use super::*;
 
@@ -107,6 +108,9 @@ impl App {
         if self.view == View::Conversation && self.archive_confirm.is_some() {
             return self.on_key_archive_confirm(key);
         }
+        if self.view == View::Conversation && self.goal_page.is_some() {
+            return self.on_key_goal_page(key);
+        }
         // …and the `/worktree` page, its sibling with screens of its own.
         // See `docs/sessions/worktree.md`.
         if self.view == View::Conversation && self.worktree_page.is_some() {
@@ -171,10 +175,9 @@ impl App {
         {
             return action;
         }
-        // Ctrl+C: in the conversation, a first press with text in the input
-        // clears the draft instead of quitting (codex's composer-clear step —
-        // see docs/architecture/design.md); otherwise it quits, from either screen. The
-        // overlay never shows the input box, so there is nothing to clear there.
+        // Ctrl+C clears a draft first (codex's composer-clear step). In the
+        // empty main composer it interrupts a running goal. Other turns and
+        // the read-only overlays keep their usual quit shortcut.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             // The /resume picker closes on Ctrl+C — codex's from-a-session
             // picker "exit" leaves the picker, never the app (only its
@@ -200,9 +203,13 @@ impl App {
                 }
                 self.input_history.record_ephemeral(&text);
                 self.command_menu = None; // an emptied input can't be a /token
+                self.goal_selection = None;
                 self.file_search = None; // …nor an @token, so close the picker too
                 self.skill_picker = None; // …nor a $mention
                 return Action::None;
+            }
+            if self.running_goal() {
+                return Action::Interrupt;
             }
             return Action::Quit;
         }
@@ -227,9 +234,8 @@ impl App {
     /// Keys while the inline conversation is showing.
     ///
     /// When the slash-command palette is open it intercepts the navigation/select
-    /// keys (↑/↓ move, Tab/Enter run, Esc dismisses); typing still edits the input
-    /// (which filters the palette). With no palette open every key behaves as it
-    /// always has.
+    /// keys (↑/↓ move, Tab/Enter run, Esc dismisses). On `/goal`, Tab fills
+    /// and Enter submits the literal draft. Typing still edits the input.
     fn on_key_conversation(&mut self, key: KeyEvent) -> Action {
         // Any non-Esc key disarms a primed backtrack — codex resets its
         // priming on any other keypress, no timeout (docs/input/backtrack.md). The
@@ -273,6 +279,9 @@ impl App {
         // both bands above by construction: a token starts with exactly one
         // sigil.
         let skill_open = self.skill_band_active();
+        let newline = key
+            .modifiers
+            .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT);
         match key.code {
             // Esc dismisses the palette when it's open (codex's "popup wins"
             // rule — even mid-turn); else it interrupts an in-flight turn
@@ -291,6 +300,10 @@ impl App {
             // refresh_skill_picker), the same way.
             KeyCode::Esc if skill_open => {
                 self.skill_picker = None;
+                Action::None
+            }
+            KeyCode::Esc if self.goal_completions().is_some() => {
+                self.goal_selection = None;
                 Action::None
             }
             // Esc on an empty shell-mode composer exits the mode (codex's
@@ -338,7 +351,7 @@ impl App {
             KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.toggle_permission_mode()
             }
-            KeyCode::Tab if menu_open => self.run_selected_command(),
+            KeyCode::Tab if menu_open => self.run_selected_command(key.code),
             // Tab/Enter accept the highlighted file when the picker is open and
             // a match is selected (codex's accept) — replacing the `@token` with
             // the path. With no matches they fall through to the normal Tab/Enter
@@ -352,6 +365,9 @@ impl App {
             KeyCode::Tab if skill_open && self.highlighted_skill_match().is_some() => {
                 self.accept_skill_selection()
             }
+            // A goal is a local command even while a reply streams. Tab
+            // fills a matching control and never queues the raw slash text.
+            KeyCode::Tab if self.is_goal_command() => self.complete_goal_control(),
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
             // agent's own queue (docs/input/queue.md). It has to be checked before
@@ -381,14 +397,8 @@ impl App {
                 self.queue_draft(/*new_batch*/ true);
                 Action::None
             }
-            KeyCode::Enter if menu_open => {
-                if self.highlighted_command().is_some() {
-                    self.run_selected_command()
-                } else {
-                    // A query that matches nothing isn't a message — swallow Enter
-                    // rather than submitting the literal "/typo".
-                    Action::None
-                }
+            KeyCode::Enter if menu_open && !(newline && self.is_goal_command()) => {
+                self.run_selected_command(key.code)
             }
             KeyCode::Enter if file_open && self.highlighted_file().is_some() => {
                 self.accept_file_selection()
@@ -400,13 +410,14 @@ impl App {
             // box grows on demand; a plain Enter submits. Shift+Enter only reaches
             // us when keyboard enhancement is on (pushed by `term::init`); Ctrl+J
             // below is the universal fallback. See docs/input/shift-enter.md.
-            KeyCode::Enter
-                if key
-                    .modifiers
-                    .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
-            {
-                self.input.insert_newline();
-                Action::None
+            KeyCode::Enter if newline => self.insert_newline_and_refresh(),
+            // Submit exactly what the user typed. The first suggestion on
+            // `/goal ` is clear, and only an explicit word may invoke it.
+            KeyCode::Enter if self.is_goal_command() => {
+                self.goal_selection = None;
+                self.file_search = None;
+                self.skill_picker = None;
+                self.run_goal_command()
             }
             KeyCode::Enter => {
                 if self.shell_mode && self.input.text().trim().is_empty() {
@@ -476,8 +487,7 @@ impl App {
             // can't report a modified Enter (codex binds Ctrl+J the same way; see
             // docs/input/shift-enter.md).
             KeyCode::Char('j') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.input.insert_newline();
-                Action::None
+                self.insert_newline_and_refresh()
             }
             // Ctrl+V (and Ctrl+Alt+V — the WSL-friendly alias codex also binds)
             // pastes an image from the system clipboard. The decision is pure; the
@@ -755,6 +765,9 @@ impl App {
             self.move_skill_selection(-1);
             return Action::None;
         }
+        if self.move_goal_selection(-1) {
+            return Action::None;
+        }
         if self.should_browse_history()
             && let Some(text) = self.input_history.up()
         {
@@ -785,6 +798,9 @@ impl App {
             self.move_skill_selection(1);
             return Action::None;
         }
+        if self.move_goal_selection(1) {
+            return Action::None;
+        }
         if self.should_browse_history()
             && let Some(text) = self.input_history.down()
         {
@@ -802,6 +818,13 @@ impl App {
             }
         }
         self.input.move_down();
+        Action::None
+    }
+
+    /// A newline ends the bare palette token just like a typed space.
+    fn insert_newline_and_refresh(&mut self) -> Action {
+        self.input.insert_newline();
+        self.refresh_command_menu(false);
         Action::None
     }
 

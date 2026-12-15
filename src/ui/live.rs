@@ -935,6 +935,12 @@ pub fn render_live_with_preview(
         super::archive_view::render_archive_confirm(body, buf, app);
         return;
     }
+    if let Some(lines) = super::goal_view::goal_view_lines(app, area.width, area.height) {
+        let [strip, body] = view_split(area, u16::try_from(lines.len()).unwrap_or(u16::MAX));
+        render_strip_above(strip, buf, app, stream_preview);
+        super::view_flow::render_framed_tail(body, buf, lines);
+        return;
+    }
     // …and the `/worktree` page, the `/export` page's sibling with screens
     // of its own. See `docs/sessions/worktree.md`.
     if app.worktree_page.is_some() {
@@ -1063,20 +1069,22 @@ pub fn render_live_with_preview(
 
     // The input box: a top/bottom rule framing the wrapped input rows. Its
     // top rule carries a right-aligned label: an agent session view's
-    // agent's description (docs/agents/agent-tool.md), else the main
-    // conversation's title (docs/screen/thread-title.md).
+    // agent's description (docs/agents/agent-tool.md), the goal editor's
+    // label (docs/slash-commands/goal.md), or the main conversation's
+    // title (docs/screen/thread-title.md).
     let bx = input_box(
         area, &app.input, has_status, preview_n, hang_n, queued, toast, band, footer, agent_rows,
     );
     let mut block = Block::new()
         .borders(Borders::TOP | Borders::BOTTOM)
         .border_style(Style::new().fg(border_color()));
-    // Either is the model's own words, so the label is clipped to half the
+    // The title and description can be model-written, so clip to half the
     // rule before it is right-aligned into it: ratatui cuts an over-wide
     // right-aligned title off its LEFT end, which ate the whole frame and
     // lost the head of the description with it.
     let named = match app.viewed_agent() {
         Some(run) => Some(run.description.as_str()),
+        None if super::goal_view::editing(app) => Some(GOAL_EDIT_LABEL),
         None => app.thread_title(),
     };
     if let Some(label) = named.and_then(|text| composer_rule_label(text, bx.frame.width)) {
@@ -1139,9 +1147,8 @@ pub fn render_live_with_preview(
     if menu_rows(app, area.width) > 0 {
         Paragraph::new(command_menu_lines(app, band_area.width)).render(band_area, buf);
     } else if shortcuts_rows(app, area.width) > 0 {
-        Paragraph::new(shortcuts_lines(
-            app.turn_active(),
-            app.has_backtrack_target(),
+        Paragraph::new(super::menu::shortcuts_for_app(
+            app,
             band_area.width,
             band_area.height,
         ))
@@ -1156,9 +1163,9 @@ pub fn render_live_with_preview(
     // band is open (the band takes its place; see docs/screen/footer.md). An
     // open Ctrl+R search (docs/input/history-search.md), a `!command` shell
     // mode (docs/input/shell-command.md), a primed backtrack
-    // (docs/input/backtrack.md) or the roster selection's hints
-    // (docs/agents/agent-tool.md) take the model row's place with their own
-    // line; `footer_lines` picks, as many rows as `footer_rows` reserved.
+    // (docs/input/backtrack.md), the roster selection's hints
+    // (docs/agents/agent-tool.md) or the goal editor's hint take the
+    // model row's place. `footer_lines` paints the rows `footer_rows` reserved.
     if footer > 0 {
         Paragraph::new(footer_lines(app, footer_area.width)).render(footer_area, buf);
     }

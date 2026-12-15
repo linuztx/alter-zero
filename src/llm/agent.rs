@@ -417,7 +417,7 @@ pub enum RoundOutcome {
 }
 
 /// One thing waiting to be folded into the next round's context, taken at
-/// every round boundary by [`run_agent`]'s `pending_inputs` seam. Both
+/// every round boundary by [`run_agent`]'s `pending_inputs` seam. All
 /// variants become a user-role message; what separates them is whether the
 /// *user* said it.
 ///
@@ -432,6 +432,9 @@ pub enum PendingInput {
     /// [`StreamEvent::NoticeDelivered`] as it is taken, so the loop records
     /// the held notice cell exactly where the model reads it.
     Notice { seq: u64, text: String },
+    /// The latest goal change during this turn. Recorded at delivery as
+    /// a cell-less note (`docs/slash-commands/goal.md`).
+    Goal(String),
     /// A message the **user** queued while the turn was running
     /// (`docs/input/queue.md`). Announced with [`StreamEvent::Steered`] as it is
     /// taken, so the loop can turn its queued row into a real user bubble.
@@ -449,8 +452,8 @@ pub enum PendingInput {
 /// runs, so every round sees the full history.
 ///
 /// `pending_inputs` is taken at the top of **every** round, and it is what
-/// makes a turn *reachable while it runs*. Two kinds of
-/// [`PendingInput`] arrive there, both appended as user-role messages after
+/// makes a turn *reachable while it runs*. Three kinds of
+/// [`PendingInput`] arrive there, all appended as user-role messages after
 /// the prior round's tool results (the same form `context::context_messages`
 /// replays into later turns' contexts):
 ///
@@ -458,6 +461,8 @@ pub enum PendingInput {
 ///   since the last request: a completion, or a kill the model itself just
 ///   ran (`kill`/`pkill` in a bash call, or the user's `x` in the ↓ manager).
 ///   Invisible; the loop already recorded it (`docs/tools/background.md`).
+/// - [`PendingInput::Goal`] — the latest goal change during a turn, delivered
+///   before the queued messages (`docs/slash-commands/goal.md`).
 /// - [`PendingInput::User`] — a message the user queued **while this turn was
 ///   running**. Announced with [`StreamEvent::Steered`] as it is taken, so
 ///   the loop turns its queued row into a real user bubble at the moment the
@@ -551,6 +556,14 @@ pub fn run_agent(
                 PendingInput::Notice { seq, text } => {
                     let _ = tx.send(StreamEvent::NoticeDelivered { seq });
                     messages.push(ChatMessage::user(&text));
+                }
+                PendingInput::Goal(text) => {
+                    messages.push(ChatMessage::user(&text));
+                    let _ = tx.send(StreamEvent::HookNote {
+                        label: "Goal updated".into(),
+                        text,
+                        report: None,
+                    });
                 }
                 // The queued row above the user's box becomes a real bubble
                 // the moment the model actually has the text (docs/input/queue.md).

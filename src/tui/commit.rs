@@ -221,6 +221,11 @@ impl Session<'_> {
         self.commit_notice(Role::System, App::record_system_message, text);
     }
 
+    /// Keep a `/goal` summary in the transcript without adding model input.
+    pub(crate) fn commit_local_notice(&mut self, text: &str) {
+        self.commit_notice(Role::Local, App::record_local_message, text);
+    }
+
     /// Commit a dead turn's remains to scrollback — the kept partial reply,
     /// every tool call the death resolved as failed (the running one and each
     /// `⎿ Waiting…` sibling of its batch), the agent group it interrupted, then

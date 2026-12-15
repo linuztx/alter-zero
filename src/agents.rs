@@ -1101,6 +1101,7 @@ impl AgentRun {
             }
             StreamEvent::Permission(_)
             | StreamEvent::AskUser(_)
+            | StreamEvent::GoalRequest(_)
             | StreamEvent::ThinkingStart
             | StreamEvent::ThinkingEnd
             | StreamEvent::AgentBatch { .. }

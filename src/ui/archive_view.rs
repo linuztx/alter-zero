@@ -1,4 +1,5 @@
-//! The `/archive` confirmation page. See `docs/sessions/archive.md`.
+//! The `/archive` confirmation page and the two-answer frame shared with
+//! `/goal`. See `docs/sessions/archive.md` and `docs/slash-commands/goal.md`.
 //!
 //! The `/export` page's frame ([`super::export_view`]) — the family's rules
 //! and two-column inset, the `❯` marker on the highlighted row, the dim hint
@@ -14,17 +15,11 @@ use super::*;
 
 use crate::app::ArchiveChoice;
 
-/// The title row — the question — in the pages' title dress
-/// ([`page_title_line`](super::header::page_title_line)).
-fn title_line(width: u16) -> Line<'static> {
-    super::header::page_title_line(ARCHIVE_TITLE, width)
-}
-
 /// One answer's row: `{marker}{n}. {label}` — the `❯` marker, number and
 /// label in the accent on the highlighted row, the muted ink and a blank
 /// marker on the other. Nothing follows the label: what the answer does is
 /// the description under the list.
-fn answer_line(index: usize, choice: ArchiveChoice, selected: bool, width: u16) -> Line<'static> {
+pub(super) fn answer_line(index: usize, label: &str, selected: bool, width: u16) -> Line<'static> {
     let accent = Style::new().fg(model_selected_color());
     let (marker, marker_style, number_style, label_style) = if selected {
         (
@@ -49,7 +44,7 @@ fn answer_line(index: usize, choice: ArchiveChoice, selected: bool, width: u16) 
             Span::raw(MODEL_INDENT),
             Span::styled(marker.to_string(), marker_style),
             Span::styled(number, number_style),
-            Span::styled(ellipsize(choice.label(), room), label_style),
+            Span::styled(ellipsize(label, room), label_style),
         ],
         width as usize,
     )
@@ -87,21 +82,35 @@ pub fn archive_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let Some(confirm) = app.archive_confirm.as_ref() else {
         return Vec::new();
     };
-    let selected = confirm.selected;
-    let rows: Vec<Line<'static>> = ArchiveChoice::ALL
+    confirmation_lines(
+        ARCHIVE_TITLE,
+        warning(app),
+        ArchiveChoice::ALL.map(|choice| (choice.label(), description(choice))),
+        confirm.selected,
+        width,
+    )
+}
+
+/// A confirmation in the `/archive` frame. Each answer pairs its label with
+/// the description shown when selected. The first answer keeps the prior state.
+pub(super) fn confirmation_lines(
+    title: &str,
+    blurb: &str,
+    answers: [(&str, &str); 2],
+    selected: usize,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let rows = answers
         .iter()
         .enumerate()
-        .map(|(i, choice)| answer_line(i, *choice, i == selected, width))
+        .map(|(i, (label, _))| answer_line(i, label, i == selected, width))
         .collect();
-    let highlighted = ArchiveChoice::ALL
-        .get(selected)
-        .copied()
-        .unwrap_or(ArchiveChoice::Keep);
+    let (_, detail) = answers.get(selected).unwrap_or(&answers[0]);
     let blocks: Vec<Vec<Line<'static>>> = vec![
-        vec![title_line(width)],
-        model_wrapped_rows(warning(app), model_meta_color(), width),
+        vec![super::header::page_title_line(title, width)],
+        model_wrapped_rows(blurb, model_meta_color(), width),
         rows,
-        model_wrapped_rows(description(highlighted), model_meta_color(), width),
+        model_wrapped_rows(detail, model_meta_color(), width),
         vec![model_placeholder_row(
             ARCHIVE_HINT,
             model_meta_color(),

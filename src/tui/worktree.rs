@@ -34,6 +34,7 @@ use alter_zero::app::{
     WorktreeCreated, WorktreeRepo, WorktreeScreen, WorktreeSource, WorktreeSwitch,
 };
 use alter_zero::checkpoint;
+use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
 use alter_zero::session;
 use alter_zero::stream::CancelToken;
@@ -185,6 +186,8 @@ struct CarriedConversation {
     model: Option<ModelSelection>,
     /// Its title, which the copy goes by (`docs/screen/thread-title.md`).
     title: Option<String>,
+    /// The objective and its progress (`docs/slash-commands/goal.md`).
+    goal: Option<Goal>,
     /// The id of the file it was recorded in, which the copy names
     /// (`SessionMeta::forked_from`).
     original: Option<String>,
@@ -422,6 +425,7 @@ impl Session<'_> {
             original: self.recorder.session_id().map(str::to_string),
             model: self.recorder.conversation_model(),
             title: self.app.recorded_thread_title().map(str::to_string),
+            goal: self.app.goal().cloned(),
             items: std::mem::take(&mut self.app.history),
         });
         let resumed = matches!(opening, Opening::Resume(_));
@@ -485,7 +489,7 @@ impl Session<'_> {
 
     /// Install `conversation` as a fork of the one left
     /// (`docs/sessions/fork.md`): pictures of its own, the model it ran
-    /// on and its title, a new file recorded in this directory and naming
+    /// on, its title and goal, a new file recorded in this directory and naming
     /// the original —
     /// and, when the move happened, the `notice` for the model, whose
     /// history is full of the old checkout's paths. The checkpoint chain
@@ -496,6 +500,7 @@ impl Session<'_> {
             mut items,
             model,
             title,
+            goal,
             original,
         } = conversation;
         let arrival = self
@@ -508,6 +513,7 @@ impl Session<'_> {
         // The copy goes by the conversation's title, which its file takes at
         // the sync below (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
+        self.app.show_goal_snapshot(goal);
         self.sync_task_registry();
         let restored = self.restore_session_model(model.as_ref());
         self.recorder.start_fork(original);

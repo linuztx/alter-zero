@@ -47,6 +47,11 @@ pub enum Action {
     /// loop records it as a [`Role::System`] message and commits it to
     /// scrollback, like a normal message.
     Notice(String),
+    /// Commit a local, display-only notice (`docs/slash-commands/goal.md`).
+    LocalNotice(String),
+    /// A user changed the goal. Show the acknowledgement, sync the rollout
+    /// and notify the running agent or dispatch the pending goal turn.
+    GoalChanged(&'static str),
     /// A slash command cleared the conversation (`/clear`). [`App::history`] is
     /// already empty; the loop repaints the now-blank inline view.
     Clear,

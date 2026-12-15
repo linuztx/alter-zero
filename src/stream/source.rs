@@ -44,6 +44,18 @@ pub trait ReplySource {
         cancel: CancelToken,
     ) -> JoinHandle<()>;
 
+    /// Replace the current turn's pending goal instructions, or withdraw
+    /// them with `None`. Backends without a goal-aware tool loop ignore it
+    /// (`docs/slash-commands/goal.md`).
+    fn steer_goal(&self, _note: Option<String>) {}
+
+    /// Snapshot the latest turn's prompt approval when opening hooks can
+    /// refuse it. Capture just after [`Self::spawn`] so a later turn or
+    /// model switch cannot change which prompt this handle describes.
+    fn prompt_clearance(&self) -> Option<crate::llm::PromptClearance> {
+        None
+    }
+
     /// The model id this backend answers as, shown in the session-context
     /// footer under the input box (see `docs/screen/footer.md`). A real backend
     /// returns its real model name.

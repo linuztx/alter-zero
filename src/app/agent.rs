@@ -455,6 +455,9 @@ impl App {
         // — its background summary's too: the `/context` page's Since launch
         // row (docs/context/context-usage.md, docs/context/background-compaction.md
         // *Subagents*).
+        if let StreamEvent::Usage(usage) = event {
+            self.account_goal_usage(usage);
+        }
         if let StreamEvent::Usage(usage) | StreamEvent::CompactionUsage(usage) = event {
             self.usage_since_launch.record(usage);
         }

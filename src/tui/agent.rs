@@ -253,6 +253,9 @@ impl Session<'_> {
         let mut settled =
             self.app
                 .apply_agent_settled(id, &event, matches!(settle, Some((true, _))));
+        if matches!(event, StreamEvent::Usage(_)) {
+            self.steer_goal_budget();
+        }
         if viewing {
             self.commit_agent_view_event(&event, width, recorded);
         }

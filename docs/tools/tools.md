@@ -75,10 +75,36 @@ recorded before calls kept their raw arguments is rebuilt under `file_path`
 Other tools attach conditionally, each enabled by the boundary handing the
 backend the state it needs: `agent` (`docs/agents/agent-tool.md`),
 `askuserquestion` (`docs/tools/ask.md`), the four task tools
-(`docs/tools/task-tools.md`), and `skill` (`docs/extensions/skills.md`) — offered only when at
+(`docs/tools/task-tools.md`), the goal tools (`docs/slash-commands/goal.md`),
+and `skill` (`docs/extensions/skills.md`) — offered only when at
 least one `SKILL.md` was discovered, since with none it could answer nothing
 but "unknown skill" — and `imagegen` (`docs/tools/imagegen.md`), offered while the
 ChatGPT Codex sign-in is stored, whatever provider the session runs on.
+
+### Conversation goals
+
+The interactive main agent can inspect the current goal with `get_goal`.
+When explicitly asked to create a goal, it calls `create_goal` with an
+objective and an optional positive token budget. The only statuses it can
+send to `update_goal` are `complete`, `blocked` and `paused`.
+The user controls edits, clearing and resuming. The tools are absent from
+headless runs, compaction and ordinary subagents. Forks that share the
+lead's tool definitions receive a refusal if they try to use them.
+
+`src/llm/goal.rs` validates the arguments and sends a `GoalRequest` to
+the session. The app checks the current goal before answering. Only the
+tool thread waits, and cancellation or a dropped request wakes it.
+`ToolAnswered` records a short result for the cell and JSON for the
+model, including elapsed seconds, token usage and any remaining budget.
+The response reads `threadId` from the session answering the request,
+so a fork reports its own id. `createdAt` and `updatedAt` are Unix seconds.
+The `GetGoal`, `CreateGoal` and `UpdateGoal` headers replay under their
+original wire names.
+
+An edit during a turn replaces that turn's pending goal note. The next
+round takes it after background results and before queued user messages.
+A `HookNote` with no report records the same text at that point in
+history. Alt+Up recalls only queued user messages.
 
 ## Wire format (Chat Completions)
 
@@ -121,12 +147,11 @@ The heart of the feature is a **pure, generic driver** — like `llm::retry`'s
 `run_stream` — so the whole loop is unit-tested with fakes and no network:
 
 ```
-run_agent(tx, cancel, max_iterations, round, execute, pending_notices):
+run_agent(tx, cancel, max_iterations, round, execute, pending_inputs):
   loop:
     if cancel: return                       # silent — the UI owns the interrupt notice
-    for note in pending_notices():          # background completions since the last
-      messages.push(user(note))             # round — a killed shell is known to the
-                                            # model within the turn (docs/tools/background.md)
+    for input in pending_inputs():          # background results, latest goal edit,
+      messages.push(user(input.text))       # then queued user messages
     match round(&messages):                 # one streaming request (with its own retry)
       Complete(blank) | CutOff(text):       # no answer, or one cut off at the output
         if unfinished == MAX_CONTINUATIONS: # cap: keep what it said, ask for the rest
@@ -181,10 +206,10 @@ run_agent(tx, cancel, max_iterations, round, execute, pending_notices):
   turn ends with an error naming the ceiling and pointing at `/settings` — an
   error the model reads too, as an `[error] …` user entry, which is why the
   per-call results don't repeat the advice.
-- `pending_notices` takes the background registry's completion notice board
-  (`LlmBackend` wires it; empty without a registry) — each note a user-role
-  message appended after the prior round's tool results, exactly where the
-  settled history item replays it for later turns (`docs/tools/background.md`).
+- `pending_inputs` takes the background registry's completion notices,
+  the current goal note and the user's queued messages. They follow the
+  prior round's tool results, exactly where history replays them on later
+  turns (`docs/tools/background.md`, `docs/input/queue.md`).
 - **Cancellation** is checked between rounds, after each tool, and inside the tool
   itself — so Esc reaps promptly, same contract as the plain stream.
 

@@ -63,10 +63,11 @@ never repainted; only the live region at the bottom is redrawn.
 - A page replaces the box and nothing else: the strip keeps its rows above
   it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
   nothing of the turn.
-- At most one band sits below the box — the `/` palette, `@` files, `$`
-  skills, `?` shortcuts — and displaces the footer; the Ctrl+R search line,
-  the Esc-Esc hint, the `!` shell hint and the roster's hints take the
-  footer's model row, its workspace row staying under them. What sits below
+- At most one band sits below the box — the `/` palette (including goal
+  controls), `@` files, `$` skills, `?` shortcuts — and displaces the footer.
+  The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
+  hints and the goal editor's hint take the footer's model row, its workspace
+  row staying under them. What sits below
   the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
@@ -254,6 +255,7 @@ Reach for these before writing a builder.
 | a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
+| a two-answer confirmation | `archive_view::confirmation_lines` |
 | painting a framed page, its flow | `view_flow::render_framed_tail`, `view_flow::view_body_skip` |
 | the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
 | an overlay's title and rules | `transcript::overlay_header`, `transcript::labeled_separator` |
@@ -276,9 +278,12 @@ Reach for these before writing a builder.
   undone; copying keeps the page open, with a toast.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
-- **Confirmations** — `/archive`, `/worktree`'s removal: the question as the
-  title, what it does as the dim line under it, the safe answer first and
-  highlighted, so an Enter straight away changes nothing.
+- **Confirmations** — `/archive`, `/goal`'s replacement and resume pages and
+  `/worktree`'s removal ask the question in the title. A dim line below
+  states the change or objective. The safe answer comes first and starts
+  highlighted, so pressing Enter right away changes nothing. A paused goal
+  offers `Leave paused`. A stalled or usage-limited goal names the reason
+  beside the objective and offers `Leave stopped`.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
@@ -304,11 +309,11 @@ Reach for these before writing a builder.
   overflow slots (`model_view::compact_page_with_header`), then the header,
   then the `compact_page` ladder (`COMPACT_RUNGS`) down to the search line
   alone — or, on a page with no search line, its title in that seat.
-  `/hooks`, `/mcp`, `/export`, `/archive` and the ↓ manager don't shed; they
-  flow.
+  `/hooks`, `/mcp`, `/export`, `/archive`, goal replacement and the ↓ manager
+  flow without shedding.
 - A page that opens on the first frame (the startup review, the
-  open-elsewhere notice) never flows — a purge rebuild then would wipe the
-  terminal's own scrollback — so it sheds.
+  open-elsewhere notice, the goal resume prompt) never flows — a purge
+  rebuild then would wipe the terminal's own scrollback — so it sheds.
 
 ### Hints
 
@@ -319,8 +324,8 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 
 | dialect | shape | where |
 | --- | --- | --- |
-| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
-| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
+| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
@@ -418,6 +423,16 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
+- **Goal controls** share the palette band. Tab on `/goal` fills `/goal `
+  and lists `clear`, `edit`, `pause`, `resume` as bare words over the dim
+  counter. ↑/↓ and Ctrl+P/N wrap, Tab completes the first word under the
+  caret and preserves the tail, Esc hides suggestions until the next edit.
+  Enter submits the literal draft so the first suggestion can never clear a
+  goal by accident. `@` and `$` mentions take priority. During an active goal
+  turn the `?` grid labels both Esc and Ctrl+C `to interrupt`.
+- **Edit goal** uses the multiline composer. Its label takes the title's
+  place on the top rule and its hint takes the model row. Enter saves,
+  Ctrl+J inserts a newline, Esc or Ctrl+C cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
@@ -427,7 +442,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   same), and pinned right the permission mode, warming with its autonomy,
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
   its counts, then its bar, and the path and branch share their row
-  (`docs/screen/footer.md`).
+  (`docs/screen/footer.md`). A goal adds a dim status before the permission
+  mode. Narrow rows shed the detail in parentheses, then the whole status.
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
   (`docs/tools/background.md`).
@@ -502,6 +518,7 @@ says why. A new page adds its row in the same commit.
 | `donate_view` | `/donate` | boxed (the first), `hooks_view` | terse | `docs/slash-commands/donate.md` |
 | `effort_view` | `/effort` | slider in the picker frame | spoken | `docs/slash-commands/effort.md` |
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
+| `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
 | `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
@@ -534,8 +551,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
   in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
   manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
-- Respelled consts that should alias: `ARCHIVE_HINT` and `WORKTREE_MENU_HINT`
-  repeat `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
+- Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
+  `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
   `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
 - `/skills`, `/plugins` and `/worktree` paint page errors in
   `toast_error_color()`; the modals use `Color::Reset` for text.

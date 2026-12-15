@@ -42,6 +42,7 @@ mod drafts;
 mod effort;
 mod export;
 mod file_picker;
+mod goal;
 mod hooks_menu;
 mod input_history;
 mod keys;
@@ -101,6 +102,7 @@ pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_d
 pub use self::effort::{EffortPicker, EffortStop};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
+pub use self::goal::GoalPage;
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
 pub use self::login::{
@@ -164,6 +166,7 @@ pub(crate) use self::turn::elapsed_change_in;
 pub use self::turn::{
     CONNECTION_LOST_NOTICE, INTERRUPT_NOTICE, InterruptedTurn, SHELL_VERB, STATUS_VERBS,
     StatusVerb, StreamError, VERB_ROTATION, Withdrawn, format_elapsed, format_timeout,
+    format_token_count,
 };
 pub use self::types::{
     DebugPage, EntryJump, HistoryItem, HookNote, Message, PagerMove, Role, SessionInfo, Toast,
@@ -568,6 +571,10 @@ pub struct App {
     /// `None` when closed. Esc dismisses it (and it stays dismissed within the
     /// same token); see `App::refresh_command_menu`.
     pub command_menu: Option<CommandMenu>,
+    /// Highlight for `/goal ` argument completion. Esc and Tab dismiss it
+    /// until the next edit. The choices depend on the live caret position.
+    /// See `docs/slash-commands/goal.md`.
+    goal_selection: Option<usize>,
     /// The open `@` file picker (when the cursor is in an `@token`); `None` when
     /// closed. Esc dismisses it (sticky within the token); the boundary fetches
     /// its matches asynchronously. See `App::refresh_file_search` and
@@ -730,6 +737,12 @@ pub struct App {
     /// conversation, or put it away and start a new one. See
     /// `docs/sessions/archive.md`.
     pub archive_confirm: Option<ArchiveConfirm>,
+    /// The goal's multiline composer or one of its two confirmations.
+    /// See `docs/slash-commands/goal.md`.
+    pub goal_page: Option<GoalPage>,
+    goals: goal::GoalState,
+    /// Unix time for goal tool responses and snapshots, read only on change.
+    goal_clock: Option<fn() -> i64>,
     /// The open `/worktree` page; `None` when closed. A composer-replacing
     /// page with no text entry that moves the session into another checkout
     /// of the repository — a new git worktree or one that exists — and
@@ -1475,6 +1488,8 @@ impl App {
     /// survives: drafts aren't part of the conversation
     /// (`clear_command_keeps_the_recall_history`).
     fn clear_conversation(&mut self) {
+        self.goals = goal::GoalState::default();
+        self.goal_page = None;
         self.history.clear();
         self.history_generation += 1;
         self.history_epoch += 1;

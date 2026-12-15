@@ -637,6 +637,10 @@ pub enum StreamEvent {
     /// tool's execution. A backend with no ask gate attached never offers the
     /// tool, so it never sends this.
     AskUser(AskRequest),
+    /// A main-agent goal tool awaits the session's current state. The loop
+    /// answers synchronously after checking that the turn can still act
+    /// on this goal (`docs/slash-commands/goal.md`).
+    GoalRequest(crate::llm::GoalRequest),
     /// The backend failed; carries a human-readable message to show the user.
     Error(String),
     /// The reply is complete.
@@ -691,6 +695,7 @@ impl StreamEvent {
             | Self::CompactionUsage(_)
             | Self::Permission(_)
             | Self::AskUser(_)
+            | Self::GoalRequest(_)
             | Self::Error(_)
             | Self::StreamDone => false,
         }

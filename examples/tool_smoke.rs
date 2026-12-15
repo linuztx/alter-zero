@@ -140,6 +140,10 @@ fn main() {
                     request.questions.len()
                 );
             }
+            // This probe has no interactive session to hold a goal.
+            StreamEvent::GoalRequest(request) => {
+                request.respond(Err("Goal tools require an interactive session".into()));
+            }
             StreamEvent::ToolAnswered { display, .. } => {
                 println!("\n\x1b[90m[{display}]\x1b[0m");
             }

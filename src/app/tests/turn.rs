@@ -1959,6 +1959,38 @@ fn a_retry_takes_back_what_the_failed_attempt_recorded() {
 }
 
 #[test]
+fn a_retry_keeps_local_notices_and_withdraws_the_attempt_around_them() {
+    let mut app = streaming_turn();
+    let generation = app.history_generation();
+    stream_event(&mut app, StreamEvent::Chunk("First try".into()));
+    app.flush_streaming_segment();
+    app.record_local_message("Goal paused");
+    stream_event(&mut app, StreamEvent::ThinkingStart);
+    stream_event(&mut app, StreamEvent::ThinkingChunk("weighing it".into()));
+    stream_event(&mut app, StreamEvent::ThinkingEnd);
+    app.record_local_message("Goal status");
+    app.record_local_message("Goal cleared");
+    assert_eq!(
+        app.withdraw_attempt(),
+        Withdrawn {
+            records: 2,
+            live: false
+        }
+    );
+    assert_eq!(
+        history_lines(&app),
+        [
+            "User: explain the parser",
+            "Local: Goal paused",
+            "Local: Goal status",
+            "Local: Goal cleared"
+        ]
+    );
+    assert!(app.history_generation() > generation);
+    assert_eq!(app.settled_history_len(), app.history.len());
+}
+
+#[test]
 fn a_retry_drops_an_open_thought_and_a_call_being_generated() {
     let mut app = streaming_turn();
     stream_event(&mut app, StreamEvent::ThinkingStart);
@@ -2807,4 +2839,112 @@ fn block_prompt_rolls_the_submission_back_and_keeps_hook_notes() {
     assert!(app.status.is_none(), "no summary will be recorded");
     // A stale event (no turn open) rolls nothing.
     assert!(!app.block_prompt("again"));
+}
+
+// A prompt hook can answer while the user is already editing a goal.
+
+fn enter_goal_draft(app: &mut App, text: &str) -> Action {
+    type_str(app, text);
+    app.on_key(key(KeyCode::Enter))
+}
+
+#[test]
+fn a_refused_prompt_cannot_become_the_objective_in_an_open_goal_page() {
+    for edit in [true, false] {
+        let mut app = App::new();
+        app.restore_goal(Some(crate::goal::Goal::new("existing".into())), false);
+        app.record_user_message_with_images("refused [Image #1]", vec!["prompt.png".into()]);
+        app.begin_stream();
+        if edit {
+            enter_goal_draft(&mut app, "/goal edit");
+            app.on_key(ctrl('u'));
+            type_str(&mut app, "pending");
+        } else {
+            enter_goal_draft(&mut app, "/goal pending");
+        }
+        assert!(app.goal_page.is_some());
+        assert!(app.block_prompt("declined"));
+        assert!(
+            app.goal_page.is_none(),
+            "the refused prompt belongs in chat"
+        );
+        assert_eq!(app.goal().unwrap().objective, "existing");
+        assert_eq!(app.input.text(), "refused [Image #1]");
+        assert_eq!(app.images, [("[Image #1]".into(), "prompt.png".into())]);
+        assert_eq!(app.input_history.up().as_deref(), Some("/goal pending"));
+        assert!(app.take_unpersisted_inputs().is_empty());
+    }
+}
+
+#[test]
+fn a_refused_new_goal_recovers_an_intervening_edit_only_in_local_history() {
+    use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue};
+    let mut store = SecretStore::new();
+    store
+        .apply(&SecretDraft {
+            original: None,
+            name: "TOKEN".into(),
+            value: Some(SecretValue::new("typed-private-value")),
+            context: String::new(),
+        })
+        .unwrap();
+    let mut app = App::new();
+    app.set_secret_redactor(SecretRegistry::new(store).redactor());
+    enter_goal_draft(&mut app, "/goal first");
+    app.record_user_message("first");
+    app.begin_stream();
+    enter_goal_draft(&mut app, "/goal edit");
+    app.on_key(ctrl('u'));
+    let body = "a".repeat(crate::paste::LARGE_PASTE_CHAR_THRESHOLD);
+    app.on_paste(&format!("changed {body} typed-private-value"));
+    assert_eq!(app.pasted.len(), 1);
+
+    assert!(app.block_prompt("declined"));
+    assert!(app.goal_page.is_none() && app.goal().is_none());
+    assert_eq!(app.input.text(), "/goal first");
+    assert!(app.pasted.is_empty());
+    assert_eq!(
+        app.input_history.up(),
+        Some(format!("/goal changed {body} <secret:TOKEN>"))
+    );
+    assert_eq!(app.take_unpersisted_inputs(), ["/goal first"]);
+    assert!(app.take_masked_secrets().is_empty());
+}
+
+#[test]
+fn withdrawing_an_unapproved_goal_keeps_the_next_chat_draft_for_recall() {
+    for draft in ["next question", "!pwd"] {
+        let mut app = App::new();
+        enter_goal_draft(&mut app, "/goal first");
+        app.record_user_message("first");
+        app.begin_stream();
+        type_str(&mut app, draft);
+        assert!(app.withdraw_goal_submission());
+        assert_eq!(app.input.text(), "/goal first");
+        assert!(!app.shell_mode);
+        assert_eq!(app.input_history.up().as_deref(), Some(draft));
+        assert_eq!(app.take_unpersisted_inputs(), ["/goal first"]);
+    }
+}
+
+#[test]
+fn clearing_an_unapproved_replacement_also_clears_its_rollback_target() {
+    let mut app = App::new();
+    app.restore_goal(Some(crate::goal::Goal::new("old objective".into())), false);
+    enter_goal_draft(&mut app, "/goal replacement");
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('2'))),
+        Action::Submit("replacement".into())
+    );
+    app.record_user_message("replacement");
+    app.begin_stream();
+    app.include_goal_guidance();
+    enter_goal_draft(&mut app, "/goal clear");
+    assert!(app.goal().is_none() && app.submitting_goal());
+    assert!(app.block_prompt("declined"));
+    assert!(app.goal().is_none(), "the cleared goal must stay cleared");
+    assert_eq!(app.input.text(), "/goal replacement");
+    assert!(app.history.iter().any(|item| matches!(item,
+        HistoryItem::HookNote(note) if note.text.contains("cleared the conversation goal")
+    )));
 }

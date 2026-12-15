@@ -37,14 +37,13 @@ use ratatui::crossterm::event::EventStream;
 use ratatui::text::Line;
 
 use alter_zero::agents::AgentRegistry;
-use alter_zero::app::{App, CHECKPOINT_RESTORED_NOTICE, Mascot, Spinner, ToastKind};
+use alter_zero::app::{App, Mascot, Spinner, ToastKind};
 use alter_zero::background::{BackgroundRegistry, BgEvent};
 use alter_zero::checkpoint::{self, CheckpointRefusal, CheckpointStore};
 use alter_zero::frame;
 use alter_zero::paste::PasteBurst;
 use alter_zero::project_doc;
 use alter_zero::scratchpad;
-use alter_zero::session;
 use alter_zero::stream::StreamEvent;
 use alter_zero::term::InlineViewport;
 use alter_zero::ui;
@@ -124,6 +123,7 @@ impl<'t> Session<'t> {
         // sees a clock. Recorded items are stamped with the local time; the stamp
         // is shown only in the Ctrl+O transcript (see docs/rendering/timestamps.md).
         app.set_clock(host::local_timestamp);
+        app.set_goal_clock(host::unix_secs_signed);
         // How the local clock reads an instant — the /usage page's reset
         // times (docs/slash-commands/usage.md), the set_clock pattern.
         app.set_local_offset(host::local_offset);
@@ -830,6 +830,7 @@ impl<'t> Session<'t> {
             settings_path,
             tips_saved: Some(tips_file.next),
             inflight: None,
+            goal_clearance: None,
             reaping: Vec::new(),
             title_job: None,
             clipboard_lease: None,
@@ -860,7 +861,8 @@ impl<'t> Session<'t> {
         // is why `/login` and `/model` say it again whenever they open.
         let provider_issues = session.models.take_provider_issues();
         session.report_provider_issues(&provider_issues);
-        let picker = session.apply_startup(startup);
+        let offer_goal_resume = !headless && !switched && prompt.is_none();
+        let picker = session.apply_startup(startup, offer_goal_resume);
         // A `/worktree` switch's conversation carried on, recorded anew in
         // this directory — before the probe, which may follow its model.
         let landing_toast = landing.and_then(|landing| session.land(landing));
@@ -1204,7 +1206,7 @@ impl<'t> Session<'t> {
     /// checkpoint chain included).
     ///
     /// Returns whether to boot into the `/resume` picker.
-    fn apply_startup(&mut self, startup: Option<StartupSession>) -> bool {
+    fn apply_startup(&mut self, startup: Option<StartupSession>, offer_goal_resume: bool) -> bool {
         match startup {
             Some(StartupSession::Load(loaded)) => {
                 let LoadedSession {
@@ -1218,76 +1220,22 @@ impl<'t> Session<'t> {
                 // (docs/sessions/session-lock.md). A headless run never gets
                 // here: it refused the conversation before reading it.
                 let Ok(lock) = lock else {
-                    self.show_read_only(path, rollout.items, rollout.title);
+                    self.show_read_only(path, rollout);
                     super::view::recheck_pictures(&self.app.history);
                     return false;
                 };
-                // Everything the file holds came out of the one pass that
-                // read it (docs/performance/memory.md).
-                let session::Rollout {
-                    meta,
-                    items,
-                    checkpoints: session_checkpoints,
-                    usage,
-                    model: recorded_model,
-                    title,
-                    title_reach,
-                    torn,
-                } = rollout;
-                // A headless resume leaves the working tree as it is: in a
-                // pipeline the tree is whatever the pipeline made it, and
-                // reverting it to the conversation's last checkpoint would
-                // undo that silently (docs/cli/headless.md *Resume*).
-                let restored =
-                    !self.headless && self.restore_final_checkpoint(&session_checkpoints);
-                let count = items.len();
-                self.app.load_session(items);
-                // …under the name its file records, on the first frame
-                // already (docs/screen/thread-title.md).
-                self.app.restore_thread_title(title.clone());
+                let resumed = self.install_rollout(path, rollout, lock, offer_goal_resume);
                 // `paint_first_frame` commits the loaded transcript with no
                 // rebuild to look for its pictures, so look now: a paste gets
                 // its size back, and a picture whose file is gone — a `/tmp`
                 // screenshot after a reboot — reserves no rows
                 // (`docs/rendering/images.md`).
                 super::view::recheck_pictures(&self.app.history);
-                // The checklist came back with the conversation — the shared
-                // registry follows, exactly like the `/resume` picker's load
-                // (docs/tools/task-tools.md).
-                self.sync_task_registry();
-                // The model side of the resume (docs/sessions/session-model.md): the
-                // conversation comes back on the model its file records —
-                // before the recorder adopts the file, which is told whether
-                // that record is what the session now runs.
-                let model = self.restore_session_model(recorded_model.as_ref());
-                self.recorder.adopt(
-                    path,
-                    meta,
-                    count,
-                    torn,
-                    session_checkpoints,
-                    // Each request's usage line stays where it sat
-                    // (docs/sessions/rollout-records.md).
-                    usage,
-                    self.app.history_generation(),
-                    recorded_model,
-                    model.honoured,
-                    title,
-                    title_reach,
-                    lock,
-                );
-                self.record_session_model(false);
                 // A --continue/--resume boot is a *resume* boundary, not a
                 // startup one: swap the seeded source so the SessionStart
                 // hooks hear what actually happened (docs/extensions/hooks.md).
                 self.models.set_session_source("resume");
-                if restored {
-                    self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
-                }
-                // Last, so the actionable failure outranks the confirmation.
-                if let Some(failure) = model.failure {
-                    self.toast(failure, ToastKind::Error);
-                }
+                self.toast_resumed(resumed);
                 false
             }
             Some(StartupSession::Picker) => true,
@@ -1392,6 +1340,11 @@ impl<'t> Session<'t> {
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.
         self.settle_input_history();
+        // A quit during a prompt hook must not leave an unapproved goal
+        // in a saved conversation (docs/slash-commands/goal.md).
+        if self.withdraw_unapproved_goal() {
+            self.abandon_inflight();
+        }
         // The quit arms break before the loop-bottom sync — catch the last
         // change.
         self.sync_rollout();
@@ -1516,8 +1469,8 @@ impl<'t> Session<'t> {
         // Mirror the finished history to the session file (docs/sessions/resume.md):
         // append what this iteration added, rewrite on a backtrack truncation,
         // nothing when unchanged — so streaming chunks (which never touch history)
-        // cost no I/O. The conversation's title rides along
-        // (docs/screen/thread-title.md).
+        // cost no I/O. The conversation's title (docs/screen/thread-title.md)
+        // and goal (docs/slash-commands/goal.md) ride along.
         self.sync_rollout();
         // Tell the herdr pane what the session is doing now (docs/cli/herdr.md) —
         // after the recorder sync, so a conversation's first message reports

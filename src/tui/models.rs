@@ -2102,11 +2102,11 @@ fn session_backend(
         // tools — always attached; the checklist is the session's, so every
         // rebuild re-binds the same registry.
         .with_tasks(tasks.clone());
-    // The ask gate (docs/tools/ask.md): enables the `askuserquestion` tool —
-    // attached wherever somebody can answer (asking is not a permission),
-    // which is everywhere but a headless run (docs/cli/headless.md).
+    // Only the interactive session answers questions and goal requests
+    // (docs/tools/ask.md, docs/slash-commands/goal.md). Both stay available
+    // when permission prompts are disabled.
     if let Some(ask) = ask {
-        backend = backend.with_ask(ask.clone());
+        backend = backend.with_ask(ask.clone()).with_goals();
     }
     // A headless run's reply budget (`--max-turns`, docs/cli/headless.md): every
     // request the lead sends counts against it, over every rebuild.

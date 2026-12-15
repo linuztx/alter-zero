@@ -7,11 +7,11 @@ on an empty composer shows the most-used keys.
 ## Slash commands
 
 Type `/` on an empty composer to open the command palette. Keep typing to
-filter it; **Enter** or **Tab** runs the highlighted command, so a unique
-start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments.
-Once you type a space, the line is an ordinary message to the agent. A word
-after `/` that matches no command shows `No matching commands`, and **Enter**
-does nothing; add a space and more text to send it as a message instead.
+filter it. **Enter** runs the highlighted command, so `/co` and **Enter**
+runs `/copy`. **Tab** also runs the command, except on `/goal`, where it
+adds a space for the objective or a control. For other commands a space
+turns the line into an ordinary message. If you see `No matching commands`,
+**Enter** does nothing until you change the input.
 
 | Command | What it does | More |
 | --- | --- | --- |
@@ -30,6 +30,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
 | `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
+| `/goal` | Show the current goal. Add an objective to start work or use `clear`, `edit`, `pause` or `resume` | [Everyday use](everyday-use.md#set-a-goal) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
 | `/theme` | Choose the colour theme | [Configure Alter Zero](configuration.md#change-how-it-looks) |
@@ -63,7 +64,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Alt+D**, **Ctrl+Delete** | Delete the next word |
 | **Ctrl+U** / **Ctrl+K** | Delete to the start or end of the line |
 | **Ctrl+V** (**Alt+V**, **Ctrl+Alt+V**) | Paste an image from the clipboard |
-| **Ctrl+C** | Clear the draft. On an empty composer, quit |
+| **Ctrl+C** | Clear the draft. With an empty composer, interrupt a running goal or otherwise quit |
 | `?` | On an empty composer, show the shortcuts |
 | `/` | At the start of an empty composer, open the command palette |
 | `@` | Pick a file path |

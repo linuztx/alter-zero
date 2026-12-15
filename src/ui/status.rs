@@ -339,34 +339,7 @@ fn comet_spans(frame: &str) -> Vec<Span<'static>> {
 // (and every in-module unqualified use) keeps working: the app's own display
 // strings (an agent notice's `finished · 6m 2s`) humanize with the same
 // helper, so it lives beside the state that formats with it.
-pub use crate::app::{format_elapsed, format_timeout};
-
-/// Humanize a token count for the status line and the turn summary: bare under
-/// a thousand (`842`), one-decimal thousands up to a million (`8.1k`, a
-/// trailing `.0` dropped — `15k`), one-decimal millions past that (`1.2M`).
-/// Real provider usage counts the whole re-sent context per round, so an
-/// agentic turn's tally runs to six digits — unreadable raw in a one-line
-/// status (`docs/llm/prompt-caching.md`).
-#[must_use]
-pub fn format_token_count(tokens: usize) -> String {
-    /// One-decimal `value/scale` with a trailing `.0` dropped (`8.1`, `15`).
-    fn scaled(tokens: usize, scale: f64, suffix: &str) -> String {
-        #[allow(clippy::cast_precision_loss)] // display only — 1dp anyway
-        let value = (tokens as f64 / scale * 10.0).round() / 10.0;
-        if value.fract() == 0.0 {
-            format!("{value:.0}{suffix}")
-        } else {
-            format!("{value:.1}{suffix}")
-        }
-    }
-    if tokens < 1_000 {
-        tokens.to_string()
-    } else if tokens < 1_000_000 {
-        scaled(tokens, 1_000.0, "k")
-    } else {
-        scaled(tokens, 1_000_000.0, "M")
-    }
-}
+pub use crate::app::{format_elapsed, format_timeout, format_token_count};
 
 /// The live status line shown in the strip above the box while a turn is in
 /// flight:

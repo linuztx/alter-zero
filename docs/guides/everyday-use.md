@@ -27,6 +27,52 @@ whole paste.
 searches them as you type. The history is shared by all your sessions and
 folders.
 
+## Set a goal
+
+Describe the task and how the agent can verify that it has finished.
+
+```text
+/goal Fix the failing parser tests and verify the full suite passes
+```
+
+With a model and tools enabled, the agent can start another turn after a
+progress report. It stops when it marks the goal complete, gets stuck or
+you pause it. Automatic turns use your provider and the same permissions
+as your other requests. Queued messages take priority. The offline demo
+answers once per request. If Tools is off, turn it on in `/settings`
+before starting or resuming a goal.
+
+Type `/goal` and a space to see the controls. Use **↑/↓** or **Ctrl+P/N**
+to choose one, **Tab** to fill it and **Enter** to run it. Enter always
+uses the text in the composer. For example, `/goal pause the rollout`
+sets a new objective. Only the word `pause` by itself pauses the current
+one. As in Codex, `/goooal` also works.
+
+| Command | Result |
+| --- | --- |
+| `/goal` | Show the objective, status, time spent and tokens used |
+| `/goal clear` | Remove the goal and keep the conversation |
+| `/goal edit` | Edit the current text. **Ctrl+J** adds a line, **Enter** saves and **Esc** cancels |
+| `/goal pause` | Let the current reply finish and stop further goal turns |
+| `/goal resume` | Continue work on the saved objective |
+
+To stop a running turn immediately, press **Esc** with the suggestions
+closed. **Ctrl+C** on an empty composer also interrupts a running goal.
+Either key pauses the active goal. Press **?** on an empty composer to
+see these shortcuts. If you interrupt while a prompt hook is still
+reviewing a new goal, the command returns to the composer for revision.
+
+Each conversation has its own goal. Reopening the conversation with
+`/resume` brings the goal back. Replacing an unfinished goal asks for
+confirmation. Editing a paused goal keeps it paused.
+
+The footer shows the goal's status. If the agent stalls or hits a
+provider limit, resolve the cause and run `/goal resume`. You can also
+ask the agent in an ordinary message to create a goal with a token budget.
+At that limit the agent can finish its current reply, and automatic turns
+stop. To start with a new budget, set a new goal. Editing the old one
+keeps its usage.
+
 ## Point at files with `@`
 
 Type `@` followed by part of a file name. A picker lists matching files and

@@ -138,6 +138,9 @@ typed `PendingInput`s:
   note that landed while the model was writing a call in front of that call.)
 - `PendingInput::User(String)` — a message the user queued. Announced with
   `StreamEvent::Steered`.
+- `PendingInput::Goal(String)` carries the latest change to the objective
+  at the next round boundary. Its transcript entry is a cell-less note
+  (`docs/slash-commands/goal.md`).
 
 **Notices lead, the user's own messages close.** A completion is a *result* and
 belongs with the results it follows; the newest thing the user said must be the
@@ -189,7 +192,7 @@ the boundary is about to re-dispatch.
 - **Enter while a turn is in flight** (`on_key_conversation`): `steer_draft()`
   when `turn_steerable()`, else `queue_draft(false)`. Idle Enter is unchanged
   (`Action::Submit` / `Action::RunShell`); a bare `/token` keeps the palette
-  path.
+  path. `/goal` with an argument handles it locally before either queue.
 - **Tab while a turn is in flight** (after the palette's Tab arm so the menu
   still wins): `queue_draft(true)`. **Idle or empty Tab falls through to a
   no-op.**
@@ -430,9 +433,10 @@ The `tab to queue next turn` binding is listed in the `?` shortcuts band
 - **We keep the red interrupt notice.** Codex's steer path shows a gentle info;
   we keep our standard `Conversation interrupted` notice, then send whatever the
   turn never read — the interrupt honestly happened.
-- **Slash commands aren't queued.** A bare `/token` runs inline via the palette;
-  only plain text queues. (The palette's own Tab still runs the highlighted
-  command — it wins over the queue Tab.)
+- **Slash commands aren't queued.** A bare `/token` runs inline via the palette.
+  Tab on `/goal` or one of its suggestions completes the command. Enter reads
+  the literal argument. A goal that still needs work after the queue drains
+  can then start its next turn (`docs/slash-commands/goal.md`).
 - **Idle Tab is a no-op.** Codex's idle Tab submits like Enter (and inserts a tab
   in a `!` bang draft); ours does nothing — Tab only queues against a running
   turn, which is all the user asked for. In an agent session view "running"
