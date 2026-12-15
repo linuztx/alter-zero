@@ -560,7 +560,7 @@ pub fn run_agent(
                 PendingInput::Goal(text) => {
                     messages.push(ChatMessage::user(&text));
                     let _ = tx.send(StreamEvent::HookNote {
-                        label: "Goal updated".into(),
+                        label: crate::goal::GOAL_UPDATE_LABEL.into(),
                         text,
                         report: None,
                     });

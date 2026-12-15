@@ -90,7 +90,7 @@ impl App {
             .history
             .iter()
             .filter_map(|item| match item {
-                HistoryItem::Message(m) if m.role == Role::User => Some(m.text.as_str()),
+                HistoryItem::Message(m) if m.role.is_user() => Some(m.text.as_str()),
                 _ => None,
             })
             .collect();
@@ -144,7 +144,7 @@ impl App {
         let said = self
             .history
             .iter()
-            .filter(|item| matches!(item, HistoryItem::Message(m) if m.role == Role::User))
+            .filter(|item| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
             .count();
         let epoch = self.history_epoch;
         if let Some(asked) = self

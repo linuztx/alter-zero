@@ -65,8 +65,9 @@ true (`esc to quit` ↔ `esc esc to edit previous`).
 
 - `primed: bool` — the first Esc armed the gesture (codex's `primed`).
 - `selected: Option<usize>` — `Some(i)` while the overlay preview is active:
-  an index into the conversation's **user messages** (`Role::User` history
-  messages, oldest = 0 — codex's `nth_user_message`). `Role::Shell` exec
+  an index into the conversation's **user messages** (`Role::User` and
+  `Role::UserGoal`, oldest = 0 — codex's `nth_user_message`). A goal cell
+  recalls the objective without its display heading. `Role::Shell` exec
   headers are user-*typed* but not user *prompts*; like codex, stepping skips
   them (they still get dropped if a truncation point precedes them).
 - `scroll_pending: bool` — set when the preview opens or steps; the next

@@ -24,6 +24,107 @@ fn painted(app: &App, width: u16, height: u16) -> Vec<String> {
 }
 
 #[test]
+fn goal_cell_replaces_only_the_submitted_bubble_and_keeps_its_stamp() {
+    let mut app = App::new();
+    app.set_clock(|| "01:02 PM".to_owned());
+    command(&mut app, "/goal Check 世界");
+    app.record_user_message_with_images("Check 世界", Vec::new());
+    let inline = conversation_lines(&app.history, 40, &PathDisplay::VERBATIM, false);
+    assert_eq!(
+        inline.iter().map(plain).collect::<Vec<_>>(),
+        ["● Goal set", "  ⎿  Check 世界", ""]
+    );
+    assert_eq!(
+        inline[0].spans[0].style.fg,
+        Some(super::theme::system_color())
+    );
+    assert_eq!(
+        inline[1].spans[0].style.fg,
+        Some(super::theme::tool_dim_color())
+    );
+    assert!(inline.iter().all(|line| line.style.bg.is_none()));
+    let transcript = transcript_lines(&app, 40)
+        .iter()
+        .map(plain)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        transcript.contains("● Goal set\n  ⎿  Check 世界"),
+        "{transcript}"
+    );
+    assert_eq!(transcript.matches("Check 世界").count(), 1);
+    assert!(transcript.contains("01:02 PM"));
+
+    app.begin_stream();
+    app.record_user_message("Check 世界");
+    let reflow = conversation_lines(&app.history, 12, &PathDisplay::VERBATIM, false);
+    assert_eq!(plain(&reflow[0]), "● Goal set");
+    assert_eq!(plain(&reflow[1]).trim_end(), "  ⎿  Check");
+    assert_eq!(plain(&reflow[2]), "     世界");
+    assert!(reflow.iter().any(|line| plain(line).starts_with("❯ Check")));
+    assert!(reflow.iter().all(|line| cols(&plain(line)) <= 12));
+}
+
+#[test]
+fn goal_cell_distinguishes_the_edit_from_its_model_instructions() {
+    let mut app = App::new();
+    app.record_local_message("Goal updated\nReview the draft");
+    app.record_hook_note("Goal updated", "Instructions sent after the change", None);
+    let text = transcript_lines(&app, 60)
+        .iter()
+        .map(plain)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(text.matches("● Goal updated").count(), 1, "{text}");
+    assert!(text.contains("● Goal instructions\n  Instructions sent after the change"));
+    let context = crate::context::context_messages(&app.history);
+    assert_eq!(context.len(), 1);
+    assert_eq!(context[0].text, "Instructions sent after the change");
+}
+
+#[test]
+fn goal_cell_pins_only_the_heading_above_a_long_objective() {
+    let mut app = App::new();
+    command(&mut app, "/goal Review");
+    app.record_user_message("Review");
+    app.record_local_message("Goal updated\nfirst\nsecond\nthird\nfourth");
+    app.record_local_message("Goal paused");
+    for width in [10, 40] {
+        let page = transcript_page(&app, width);
+        let [set, edit, pause] = page.entries.as_slice() else {
+            panic!("one entry per goal action");
+        };
+        assert_eq!(set.body, set.start + 1);
+        assert_eq!(edit.body - edit.start, if width == 10 { 2 } else { 1 });
+        assert!(plain(&page.lines[edit.body]).starts_with("  ⎿  first"));
+        let pin = crate::ui::transcript::pinned_rows(&page.entries, edit.body + 1, 10).unwrap();
+        assert_eq!(pin.header, edit.start..edit.body);
+        assert_eq!(pause.start, pause.body, "no body to pin above");
+    }
+}
+
+#[test]
+fn goal_cell_hangs_literal_edits_and_keeps_controls_compact() {
+    let lines = message_lines(Role::Local, "Goal updated\n**raw**\n  日本語", 32);
+    assert_eq!(
+        lines.iter().map(plain).collect::<Vec<_>>(),
+        ["● Goal updated", "  ⎿  **raw**", "       日本語"]
+    );
+    for label in ["Goal paused", "Goal resumed", "Goal cleared"] {
+        let lines = message_lines(Role::Local, label, 32);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(plain(&lines[0]), format!("● {label}"));
+        let title = lines[0].spans.iter().find(|s| s.content == label).unwrap();
+        assert!(
+            title
+                .style
+                .add_modifier
+                .contains(ratatui::style::Modifier::BOLD)
+        );
+    }
+}
+
+#[test]
 fn the_goal_follows_the_session_in_the_existing_footer() {
     let mut app = with_session();
     app.set_permission_mode(Some(crate::permission::PermissionMode::Manual));

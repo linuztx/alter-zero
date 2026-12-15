@@ -23,6 +23,37 @@ release` sets an objective. The command runs before mid-turn steering or
 queueing. Shell input, agent chats and literal text inside a message keep
 their usual meaning.
 
+## Transcript cells
+
+Setting or replacing a goal shows the objective once, in its own cell.
+The heading uses the system notice's accent bullet. The objective uses
+the tool result's dim corner and hanging indent. For example, submitting
+`/goal Check the release notes` and then `/goal pause` leaves these cells.
+
+```text
+● Goal set
+  ⎿  Check the release notes
+
+● Goal paused
+```
+
+Saving an edit shows `Goal updated` over the revised objective. Pause,
+resume and clear each leave one line. Cancellations and refused commands
+leave no success cell. A prompt hook can withdraw the initial cell along
+with the submission. An automatic turn never repeats it.
+
+The initial cell is the original user message with its own presentation.
+It keeps the same text, attachments, timestamp and place in the conversation.
+The model receives the objective once. Changes during a turn and control
+confirmations use local messages. Their text is a snapshot, so a resize,
+Ctrl+O or a reopened session shows each objective as it was at the time.
+The footer continues to show the current state. An accepted change
+dismisses an earlier goal refusal, such as the notice that no goal is set.
+
+In Ctrl+O, the heading stays visible when scrolling inside a long
+objective. The dim `Goal instructions` entry shows what the model received
+after a change. Only an edit has the bold `Goal updated` heading.
+
 ## Changes
 
 An unfinished goal needs confirmation before replacement. Editing opens a

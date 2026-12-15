@@ -290,7 +290,10 @@ an installer.
   `q`, Esc, or Ctrl+C return to the preserved conversation. See `docs/slash-commands/diff.md`;
   `smoke.sh` Phase 120 covers the complete review flow in temporary repos.
 - **Conversation goals.** `/goal <objective>` starts work on a goal saved
-  with this conversation. A tool-capable main agent may automatically take
+  with this conversation. The submitted message appears once in a
+  `● Goal set` cell. An edit records the revised objective and each
+  successful control leaves a local confirmation in the transcript.
+  A tool-capable main agent may automatically take
   another turn after the queue drains. Completion, a blocker, interruption,
   `/goal pause` or `/goal clear` stops continuation. `/goal edit` opens the
   objective in the composer. `/goal resume` continues it. Bare `/goal` gives

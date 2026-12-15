@@ -27,6 +27,68 @@ fn goal_set_submits_only_the_objective_and_edit_reopens_its_text() {
 }
 
 #[test]
+fn goal_cell_dismisses_an_obsolete_refusal_but_keeps_unrelated_notices() {
+    let mut app = App::new();
+    let show_refusal = |app: &mut App, draft| {
+        let Action::Toast(text) = enter(app, draft) else {
+            panic!("expected a refusal for {draft}");
+        };
+        app.show_toast(text, ToastKind::Info);
+    };
+    show_refusal(&mut app, "/goal resume");
+    enter(&mut app, "/goal review");
+    assert!(app.toast().is_none(), "the goal now exists");
+    enter(&mut app, "/goal edit");
+    app.on_key(ctrl('u'));
+    show_refusal(&mut app, "  ");
+    enter(&mut app, "revision");
+    assert!(app.toast().is_none(), "the objective is no longer empty");
+    for kind in [ToastKind::Info, ToastKind::Error] {
+        app.show_toast("unrelated", kind);
+        enter(&mut app, "/goal pause");
+        assert_eq!(app.toast().unwrap().text, "unrelated");
+    }
+}
+
+#[test]
+fn goal_cell_records_the_objective_at_the_time_of_each_successful_control() {
+    let mut app = App::new();
+    app.begin_stream();
+    let changed = |app: &mut App, draft: &str| {
+        let Action::GoalChanged(text) = enter(app, draft) else {
+            panic!("expected a goal change for {draft}");
+        };
+        app.record_local_message(&text);
+    };
+    changed(&mut app, "/goal first");
+    enter(&mut app, "/goal edit");
+    app.on_key(ctrl('u'));
+    changed(&mut app, "revised");
+    changed(&mut app, "/goal pause");
+    changed(&mut app, "/goal resume");
+    changed(&mut app, "/goal clear");
+    let cells: Vec<_> = app
+        .history
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::Message(m) if m.role == Role::Local => Some(m.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        cells,
+        [
+            "Goal set\nfirst",
+            "Goal updated\nrevised",
+            "Goal paused",
+            "Goal resumed",
+            "Goal cleared"
+        ]
+    );
+    assert!(crate::context::context_messages(&app.history).is_empty());
+}
+
+#[test]
 fn goal_controls_never_steer_the_command_or_clear_the_conversation() {
     let mut app = App::new();
     app.record_user_message("keep this");

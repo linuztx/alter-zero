@@ -35,13 +35,17 @@ there" and fades it after a few seconds.
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
 | `/login` write fails | `Couldn't write {path}: {e}` | error |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
-| `/goal` changed | `Goal active`, `Goal updated`, `Goal paused`, `Goal resumed` or `Goal cleared` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
 | Start or resume a goal with Tools off | `Goals need tools. Turn on Tools in /settings` | info |
 | Resume a goal whose budget ran out | `Goal token budget spent. Use /goal <objective> to start a new goal` | info |
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+
+Successful goal changes have their own transcript cells
+(`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
+change dismisses a stale goal refusal immediately. Other toasts keep
+their normal lifetime.
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the

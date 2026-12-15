@@ -4,10 +4,18 @@
 
 use super::commands::{GoalControl, goal_args};
 use super::*;
-use crate::goal::{GOAL_GUIDANCE, GOAL_STATE_LABEL, Goal, GoalStatus};
+use crate::goal::{
+    GOAL_GUIDANCE, GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus,
+};
 use crate::llm::GoalOp;
 
 const TOOLS_OFF: &str = "Goals need tools. Turn on Tools in /settings";
+const IMAGES_BUSY: &str = "Wait for the turn to finish before setting a goal with images";
+const NOTHING_TO_CLEAR: &str = "No goal to clear";
+const NO_GOAL: &str = "No goal is set. Use /goal <objective> to create one";
+const BUDGET_SPENT: &str = "Goal token budget spent. Use /goal <objective> to start a new goal";
+const EMPTY_EDIT: &str = "Enter a goal objective";
+const MISSING_EDIT: &str = "No goal is currently set";
 const BUDGET_NOTE: &str =
     "The conversation goal has reached its token budget. Stop goal work and report progress.";
 
@@ -158,7 +166,7 @@ impl App {
         self.history.iter().rev().find(|item| match item {
             HistoryItem::HookNote(note) => matches!(
                 note.label.as_str(),
-                "Goal" | "Goal updated" | "Goal continuation" | GOAL_STATE_LABEL
+                "Goal" | GOAL_UPDATE_LABEL | "Goal continuation" | GOAL_STATE_LABEL
             ),
             HistoryItem::Tool(tool) => {
                 tool.name == crate::llm::tools::CREATE_GOAL_DISPLAY && tool.status == ToolStatus::Ok
@@ -230,9 +238,7 @@ impl App {
                 return Action::Toast(TOOLS_OFF.into());
             }
             if self.turn_active() && !self.images.is_empty() {
-                return Action::Toast(
-                    "Wait for the turn to finish before setting a goal with images".into(),
-                );
+                return Action::Toast(IMAGES_BUSY.into());
             }
             self.input.replace_range(0..command_len, "");
             self.submission_images = std::mem::take(&mut self.images);
@@ -255,7 +261,7 @@ impl App {
         self.take_draft();
         if control == GoalControl::Clear {
             if self.goals.current.take().is_none() {
-                return Action::Toast("No goal to clear".into());
+                return Action::Toast(NOTHING_TO_CLEAR.into());
             }
             // Keep the pending submission so a veto can still erase its
             // prompt, but never let that veto resurrect the cleared goal.
@@ -265,7 +271,7 @@ impl App {
             return self.goal_changed("Goal cleared");
         }
         let Some(goal) = &mut self.goals.current else {
-            return Action::Toast("No goal is set. Use /goal <objective> to create one".into());
+            return Action::Toast(NO_GOAL.into());
         };
         if control == GoalControl::Edit {
             self.input.set_text(&goal.objective);
@@ -273,9 +279,7 @@ impl App {
             return Action::None;
         }
         if goal.status == GoalStatus::BudgetLimited || goal.budget_exhausted() {
-            return Action::Toast(
-                "Goal token budget spent. Use /goal <objective> to start a new goal".into(),
-            );
+            return Action::Toast(BUDGET_SPENT.into());
         }
         if control == GoalControl::Pause {
             goal.status = GoalStatus::Paused;
@@ -298,8 +302,9 @@ impl App {
         self.goals.repeats = 0;
         self.goals.pending = None;
         if self.turn_active() {
-            self.goal_changed("Goal active")
+            self.goal_changed(format!("{GOAL_SET_LABEL}\n{objective}"))
         } else {
+            self.dismiss_goal_refusal();
             self.goals.submission = Some(GoalSubmission { previous });
             Action::Submit(objective)
         }
@@ -335,11 +340,11 @@ impl App {
                 }
                 let objective = self.take_input().trim().to_owned();
                 if objective.is_empty() {
-                    return Action::Toast("Enter a goal objective".into());
+                    return Action::Toast(EMPTY_EDIT.into());
                 }
                 self.goal_page = None;
                 let Some(goal) = &mut self.goals.current else {
-                    return Action::Toast("No goal is currently set".into());
+                    return Action::Toast(MISSING_EDIT.into());
                 };
                 goal.objective = objective;
                 if goal.budget_exhausted() {
@@ -347,7 +352,8 @@ impl App {
                 } else if goal.status == GoalStatus::Complete {
                     goal.status = GoalStatus::Active;
                 }
-                return self.goal_changed("Goal updated");
+                let cell = format!("Goal updated\n{}", goal.objective);
+                return self.goal_changed(cell);
             }
             GoalPage::Replace { selected, .. } | GoalPage::Resume { selected } => selected,
         };
@@ -412,7 +418,28 @@ impl App {
         }
     }
 
-    fn goal_changed(&mut self, message: &'static str) -> Action {
+    /// A committed goal cell takes the place of the previous feedback.
+    /// Keep a toast about unrelated work until its normal expiry.
+    fn dismiss_goal_refusal(&mut self) {
+        if self.toast().is_some_and(|toast| {
+            toast.kind == ToastKind::Info
+                && matches!(
+                    toast.text.as_str(),
+                    TOOLS_OFF
+                        | IMAGES_BUSY
+                        | NOTHING_TO_CLEAR
+                        | NO_GOAL
+                        | BUDGET_SPENT
+                        | EMPTY_EDIT
+                        | MISSING_EDIT
+                )
+        }) {
+            self.clear_toast();
+        }
+    }
+
+    fn goal_changed(&mut self, message: impl Into<String>) -> Action {
+        self.dismiss_goal_refusal();
         let elapsed = self.turn_elapsed();
         self.settle_goal_time(elapsed);
         if let Some(goal) = &mut self.goals.current {
@@ -442,7 +469,7 @@ impl App {
                 self.flush_goal_update();
             }
         }
-        Action::GoalChanged(message)
+        Action::GoalChanged(message.into())
     }
 
     fn note_goal_stopped(&mut self) {
@@ -489,7 +516,7 @@ impl App {
     /// change at the end of the turn so a later request sees it on replay.
     pub(super) fn flush_goal_update(&mut self) {
         if let Some(note) = self.goals.pending.take() {
-            self.record_hook_note("Goal updated", note.text(), None);
+            self.record_hook_note(GOAL_UPDATE_LABEL, note.text(), None);
         }
     }
 

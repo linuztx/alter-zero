@@ -380,6 +380,13 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
   accent `●`; a failure behind the red `●`; a `!` command behind the red
   `!`.
+- **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
+  the system notice's accent `●` and a bold heading. `Goal set` and
+  `Goal updated` hang the literal objective below it in the tool result's
+  `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
+  one line. The footer alone follows the live state. Ctrl+O pins the
+  heading above a long objective and labels the model's update note
+  `Goal instructions` in the usual dim style.
 - **A tool cell** is a bold `● Name(args)` over a `⎿` result
   (`ui::tool_header_lines`). The bullet is its state: dim while it waits
   (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path

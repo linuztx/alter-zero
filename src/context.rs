@@ -96,7 +96,7 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 /// origin, within `budget` approx tokens — codex's `build_compacted_history`
 /// selection ([`budget_walk`]). Two kinds collect:
 ///
-/// - the typed [`Role::User`] messages (tool records, shell transcripts, the
+/// - the typed user prompts, including goals (tool records, shell transcripts, the
 ///   app's notices, a hook's feedback and earlier compaction markers all drop
 ///   — codex's `collect_user_messages`; the summary covers them);
 /// - when `reminders` is set — the request's derivation, never the
@@ -111,7 +111,7 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 fn kept_texts(items: &[HistoryItem], budget: usize, reminders: bool) -> Vec<(String, TextOrigin)> {
     budget_walk(
         items.iter().filter_map(|item| match item {
-            HistoryItem::Message(message) if message.role == Role::User => {
+            HistoryItem::Message(message) if message.role.is_user() => {
                 Some((message.text.as_str(), TextOrigin::Typed))
             }
             HistoryItem::HookNote(note)
@@ -502,7 +502,7 @@ fn push_user_text(out: &mut Derived, text: String, images: Vec<PathBuf>, origin:
 
 /// Derive the raw context window from the conversation history, oldest first.
 ///
-/// - [`Role::User`] / [`Role::Assistant`] messages carry their text verbatim
+/// - User prompts (including goals) and assistant messages carry their text verbatim
 ///   (image placeholders included) — a user message also carries its
 ///   attachment paths.
 /// - A backend [`HistoryItem::Tool`] becomes a native tool-call pair: its
@@ -1036,7 +1036,7 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
             // leave Ctrl+D showing text the wire never carried
             // (`docs/input/image-paste.md`). Per message, before the merge, so
             // each draft's `[Image #1]` names its own picture.
-            Role::User => push_user_text(
+            Role::User | Role::UserGoal => push_user_text(
                 out,
                 crate::paste::annotate_image_placeholders(&message.text, &message.images),
                 message.images.clone(),

@@ -1450,14 +1450,21 @@ impl App {
 
     /// Record a finished user message in the history.
     pub fn record_user_message(&mut self, text: &str) {
-        self.record_message(Role::User, text);
+        self.record_user_message_with_images(text, Vec::new());
     }
 
     /// Record a finished user message together with its Ctrl+V image
     /// attachments — the submit path, so the message keeps its images for the
     /// conversation context and the session file (`docs/context/context.md`).
     pub fn record_user_message_with_images(&mut self, text: &str, images: Vec<PathBuf>) {
-        self.record_message_with_images(Role::User, text, images);
+        // Only the opening submission gets a goal cell. The prompt hooks
+        // may still be pending when an ordinary mid-turn steer arrives.
+        let role = if self.submitting_goal() && !self.turn_active() {
+            Role::UserGoal
+        } else {
+            Role::User
+        };
+        self.record_message_with_images(role, text, images);
     }
 
     /// Record a system notice (from a slash command) in the history, so it

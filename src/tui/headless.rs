@@ -29,7 +29,7 @@ use std::io::{self, Write};
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
-use alter_zero::app::{HistoryItem, Role};
+use alter_zero::app::HistoryItem;
 use alter_zero::headless::{
     self as core, Denial, Emit, Reporter, RunEnd, RunOutcome, RunStart, RunUsage, StdinKind,
     StdinRead,
@@ -779,9 +779,10 @@ impl Session<'_> {
         let answer = core::final_answer(run);
         let usage = RunUsage::from(self.app.usage_since_launch());
         // A run that never got as far as its prompt has nothing recorded.
-        let recorded = run.iter().any(
-            |item| matches!(item, HistoryItem::Message(message) if message.role == Role::User),
-        ) || start.resumed;
+        let recorded = run
+            .iter()
+            .any(|item| matches!(item, HistoryItem::Message(message) if message.role.is_user()))
+            || start.resumed;
         self.sync_rollout();
         let _ = self.shutdown();
         write(&reporter.finish(&RunEnd {

@@ -129,6 +129,10 @@ goal_reply() {
 
 submit "$S194" "/goal Audit the release"
 goal_reply 2 "Audit confirmed."
+history="$(pane "$S194" -S -200)"
+[[ "$(grep -c '^● Goal set$' <<<"$history")" == 1 ]] ||
+	fail "an automatic continuation must keep exactly one goal cell"
+expect_has "$history" -E '^  ⎿  Audit the release$' "the original goal is missing"
 keys "$S194" C-d Tab
 classifier="$(wait_pane 5 "$S194" -F 'C L A S S I F I E R')" || fail "the classifier page never opened"
 dump "classifier requests after the continuation" "$classifier"
@@ -222,9 +226,18 @@ submitted = [p["prompt"] for p in hooks]
 echoed = [r["payload"]["text"] for r in rollout
           if r["type"] == "message" and r["payload"]["role"] == "user"]
 assert submitted == echoed == prompts, (submitted, echoed)
+cells = [r["payload"] for r in rollout if r["type"] == "message"]
+goals = [m["text"] for m in cells if m.get("goal")]
+assert goals == [prompts[0], prompts[1], prompts[5]], goals
+changes = [m["text"] for m in cells if m["role"] == "local"]
+assert changes == ["Goal paused", "Goal resumed", "Goal updated\nReview version two", "Goal cleared"], changes
 assert len(requests) == 22, f"expected 22 requests, got {len(requests)}"
 assert "Await prompt review" not in json.dumps(requests), "the hook's pending objective reached the model"
 messages = [r["messages"] for r in requests]
+assert text(messages[0][-1]).count(prompts[0]) == 1, messages[0][-1]
+for message in messages[-1]:
+    if message["role"] == "user":
+        assert not any(label in text(message) for label in ["Goal set", *changes]), message
 assert "Read the new release policy." in json.dumps(messages[1]), "project guidance was not refreshed"
 for transcript in messages:
     for m in transcript:

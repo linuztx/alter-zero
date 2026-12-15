@@ -7,6 +7,13 @@ use serde::{Deserialize, Serialize};
 /// A user can also paste longer instructions directly into the composer.
 pub const MAX_GOAL_CHARS: usize = 4_000;
 
+/// Shared by the initial user prompt and a goal set during another turn.
+pub(crate) const GOAL_SET_LABEL: &str = "Goal set";
+
+/// The name of a delivered goal update on the stream and in older rollouts.
+/// Its instructions have a separate heading in the transcript.
+pub(crate) const GOAL_UPDATE_LABEL: &str = "Goal updated";
+
 /// A snapshot at a compaction or recovery boundary. Keep it distinct from
 /// a round's acknowledgement of a change the user made during a request.
 pub(crate) const GOAL_STATE_LABEL: &str = "Goal state";

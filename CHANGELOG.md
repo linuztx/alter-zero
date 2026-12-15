@@ -17,7 +17,8 @@ release heading when a version is cut.
 - **Set a goal for the conversation** with `/goal <objective>`. The agent
   can keep working across replies until it finishes or needs help. Type
   `/goal` and a space to see **clear**, **edit**, **pause** and **resume**.
-  Tab fills the selected word. Enter runs what you typed.
+  Tab fills the selected word. Enter runs what you typed. The transcript
+  shows the objective under **Goal set** and records each successful change.
   [Using goals](docs/guides/everyday-use.md#set-a-goal)
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.

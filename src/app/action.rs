@@ -49,9 +49,9 @@ pub enum Action {
     Notice(String),
     /// Commit a local, display-only notice (`docs/slash-commands/goal.md`).
     LocalNotice(String),
-    /// A user changed the goal. Show the acknowledgement, sync the rollout
+    /// A user changed the goal. Commit the local cell, sync the rollout
     /// and notify the running agent or dispatch the pending goal turn.
-    GoalChanged(&'static str),
+    GoalChanged(String),
     /// A slash command cleared the conversation (`/clear`). [`App::history`] is
     /// already empty; the loop repaints the now-blank inline view.
     Clear,

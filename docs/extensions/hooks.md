@@ -455,6 +455,8 @@ existing could express them:
   4's flush-before-you-interleave), records a **`HistoryItem::HookNote`** and
   commits the report's cell; a note with no report stays cell-less inline
   and shows in the Ctrl+O transcript under its dim `● {label}` heading. The
+  goal change note uses the display label `Goal instructions` so it stays
+  distinct from the edit confirmation (`docs/slash-commands/goal.md`). The
   text is replayed **verbatim**
   by `context_messages` as the user-role message the model actually read,
   and round-tripped through the rollout so a `/resume` keeps it. Context

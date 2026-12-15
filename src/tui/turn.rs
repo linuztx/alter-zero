@@ -34,8 +34,6 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use ratatui::text::Line;
-
 use alter_zero::app::{QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
@@ -86,16 +84,15 @@ impl Session<'_> {
         for (text, attached) in texts.iter().zip(&mut per_text) {
             self.app
                 .record_user_message_with_images(text, std::mem::take(attached));
-            if committing {
-                self.term
-                    .insert_before(ui::message_lines(Role::User, text, width));
-                // A Ctrl+V-pasted screenshot draws under its own bubble, the
-                // rows taken from the item just recorded so the commit and the
-                // rebuild agree (`docs/rendering/images.md`).
-                if let Some(item) = self.app.history.last() {
-                    self.term.insert_before(ui::image_block_lines(item, width));
-                }
-                self.term.insert_before(vec![Line::default()]);
+            // Render the recorded item just as a resize would. This keeps
+            // the goal heading, attached images and spacer in one place.
+            if committing && let Some(item) = self.app.history.last() {
+                self.term.insert_before(ui::conversation_lines(
+                    std::slice::from_ref(item),
+                    width,
+                    self.app.path_display(),
+                    self.app.settings().verbose,
+                ));
             }
         }
         self.app.begin_stream();

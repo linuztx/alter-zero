@@ -35,7 +35,12 @@ keys "$S193" Enter
 wait_for 5 "$S193" -F 'No goal is set' || fail "resume with no goal was silent"
 
 submit "$S193" '/goal inspect the release notes'
-wait_for 5 "$S193" -F 'Pursuing goal' || fail "setting a goal did not start a turn"
+started="$(wait_pane 5 "$S193" -F 'Pursuing goal')" || fail "setting a goal did not start a turn"
+dump "the goal cell at submission" "$started"
+expect_has "$started" -E '^● Goal set$' "the goal has no heading"
+expect_has "$started" -E '^  ⎿  inspect the release notes$' "the objective did not hang under the heading"
+expect_lacks "$started" -F '❯ inspect the release notes' "the goal also appeared as an ordinary message"
+expect_lacks "$started" -F 'No goal is set.' "the old refusal contradicts the new goal"
 keys "$S193" '?'
 wait_for 5 "$S193" -F 'ctrl+c to interrupt' || fail "shortcut help offered to quit during goal work"
 keys "$S193" Escape
@@ -45,6 +50,7 @@ expect_lacks "$filtered" -E '^  (edit|clear|resume)$' "the first-word filter sho
 keys "$S193" Tab Enter
 paused="$(wait_pane 5 "$S193" -F 'Goal paused (/goal resume)')" || fail "pause was queued as text"
 dump "paused while the reply runs" "$paused"
+expect_has "$paused" -E '^● Goal paused$' "pause never landed in the conversation"
 wait_summaries 20 "$S193" 1 -S -80 >/dev/null || fail "the paused turn did not settle"
 
 # Edit the actual objective with a multiline paste. Cancellation and a
@@ -58,7 +64,10 @@ tmux set-buffer $'review the draft\nand check the links'
 tmux paste-buffer -p -t "$S193"
 wait_for 5 "$S193" -F 'and check the links' || fail "the editor dropped a pasted line"
 keys "$S193" Enter
-wait_for 5 "$S193" -F 'Goal updated' || fail "Enter did not save the edit"
+edited="$(wait_pane 5 "$S193" -F 'Goal updated')" || fail "Enter did not save the edit"
+expect_has "$edited" -E '^● Goal updated$' "the edit has no heading"
+expect_has "$edited" -E '^  ⎿  review the draft$' "the edited text is missing"
+expect_has "$edited" -E '^     and check the links$' "the edit lost its hanging indent"
 submit "$S193" '/goal replace me'
 confirm="$(wait_pane 5 "$S193" -F 'Replace goal?')" || fail "replacement did not ask"
 dump "replacement confirmation" "$confirm"
@@ -82,13 +91,27 @@ dump "reopened paused goal" "$restored"
 expect_has "$restored" -F 'review the draft' "the resume prompt lost the saved goal"
 keys "$S193" Escape
 wait_for 5 "$S193" -F 'Goal paused (/goal resume)' || fail "Esc did not leave the goal paused"
+tmux resize-window -t "$S193" -x 90 -y 34
+keys "$S193" C-o
+transcript="$(wait_pane 5 "$S193" -F 'T R A N S C R I P T')" || fail "Ctrl+O never opened the transcript"
+expect_has "$transcript" -F '⎿  review the draft' "the saved edit disappeared on reopen"
+expect_has "$transcript" -E '^● Goal updated$' "the transcript lost the edited cell"
+keys "$S193" Home
+original="$(wait_pane 5 "$S193" -F 'inspect the release notes')" || fail "the original goal disappeared on edit"
+expect_has "$original" -E '^● Goal set$' "the original goal lost its heading after a restart"
+expect_has "$original" -E '^  ⎿  inspect the release notes$' "the original objective changed with the edit"
+expect_has "$original" -E '^● Goal paused$' "the pause disappeared on reopen"
+keys "$S193" C-o
+wait_for 5 "$S193" -F 'Goal paused (/goal resume)' || fail "did not return to the conversation"
 submit "$S193" '/goal resume'
-wait_for 5 "$S193" -F 'Pursuing goal' || fail "resume did not restart work"
+resuming="$(wait_pane 5 "$S193" -F 'Pursuing goal')" || fail "resume did not restart work"
+expect_has "$resuming" -E '^● Goal resumed$' "resume never landed in the conversation"
 keys "$S193" Escape
 wait_for 5 "$S193" -F 'Goal paused (/goal resume)' || fail "interrupt did not pause the goal"
 submit "$S193" '/goal clear'
 cleared="$(wait_pane 5 "$S193" -F 'Goal cleared')" || fail "clear was silent"
 dump "cleared goal" "$cleared"
+expect_has "$cleared" -E '^● Goal cleared$' "clear never landed in the conversation"
 expect_lacks "$cleared" -F 'Goal paused (/goal resume)' "the footer still says paused"
 wait_file 5 "${rollout:-/nonexistent}" -F '"type":"goal_cleared"' || fail "clear did not persist"
 expect_file_has "${rollout:-/nonexistent}" -F '"text":"inspect the release notes"' "clear removed the conversation"
@@ -102,3 +125,16 @@ expect_file_lacks "${rollout:-/nonexistent}" -F 'block my prompt' "a rejected ob
 launch -c "$WORK" "$S193" 100 30 "$GOAL_APP --continue"
 submit "$S193" '/goal'
 wait_for 5 "$S193" -F 'No goal is currently set' || fail "the cleared goal returned on resume"
+
+# Ctrl+O follows the tail. Only a pinned heading can be visible above
+# the last steps of an objective taller than the terminal.
+type_text "$S193" '/goal '
+tmux set-buffer "$(printf 'step %02d: verify **日本語**\n' {1..38})"
+tmux paste-buffer -p -t "$S193"
+keys "$S193" Enter
+wait_for 5 "$S193" -F 'Pursuing goal' || fail "the pasted objective did not start"
+keys "$S193" C-o
+long="$(wait_pane 5 "$S193" -F 'T R A N S C R I P T')" || fail "missing transcript"
+expect_has "$long" -E '^● Goal set$' "the heading scrolled off a long goal"
+expect_lacks "$long" -F 'step 01:' "the pager did not open inside the objective"
+expect_has "$long" -F 'step 38: verify **日本語**' "the objective did not stay literal"

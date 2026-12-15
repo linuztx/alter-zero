@@ -1,10 +1,12 @@
 //! Rendering one committed message: the role-bulleted user/assistant/system/
-//! error lines, and the `/compact` marker cell (`docs/context/compact.md`).
+//! error lines, the `/compact` marker cell (`docs/context/compact.md`) and the
+//! `/goal` cell with a tool result's hanging gutter (`docs/slash-commands/goal.md`).
 //!
 //! The walk over the whole history lives in
 //! [`conversation`](super::conversation).
 
 use super::assistant::{assistant_lines, assistant_rows, expand_code_tabs};
+use super::file_cell::gutter_row;
 use super::theme::*;
 use super::wrap::{cols, wrap_output};
 use super::*;
@@ -24,19 +26,39 @@ pub(super) fn assistant_message_rows(text: &str, width: u16, emit: impl FnMut(Li
 /// caller can hand them to `insert_before` without lifetime juggling.
 #[must_use]
 pub fn message_lines(role: Role, text: &str, width: u16) -> Vec<Line<'static>> {
+    message_cell(role, text, width).0
+}
+
+/// The same cell with its wrapped heading height for the Ctrl+O pager
+/// (docs/rendering/transcript-navigation.md). Plain messages have no heading.
+pub(super) fn message_cell(role: Role, text: &str, width: u16) -> (Vec<Line<'static>>, usize) {
     let (bullet, color) = match role {
         Role::User => (USER_BULLET, user_color()),
         Role::Assistant => (AI_BULLET, ai_color()),
         Role::Error => (ERROR_BULLET, error_color()),
-        Role::System | Role::Local => (SYSTEM_BULLET, system_color()),
+        Role::System | Role::Local | Role::UserGoal => (SYSTEM_BULLET, system_color()),
         Role::Shell => (SHELL_BULLET, shell_mode_color()),
     };
     // Only the assistant's replies are markdown; user/shell/notice text stays
     // literal (a user pasting ``` must not be code-blocked, and the dark-bg
     // padding math below assumes plain wrapped lines). See `docs/rendering/markdown.md`.
     if role == Role::Assistant {
-        return assistant_lines(text, width, bullet, color);
+        return (assistant_lines(text, width, bullet, color), 0);
     }
+    // A submitted goal stores only the objective. A local control or summary
+    // carries its own heading, followed by any detail on the next line.
+    let (text, detail) = match role {
+        Role::UserGoal => (crate::goal::GOAL_SET_LABEL, Some(text)),
+        Role::Local => text
+            .split_once('\n')
+            .map_or((text, None), |(title, body)| (title, Some(body))),
+        _ => (text, None),
+    };
+    let text_style = if matches!(role, Role::UserGoal | Role::Local) {
+        Style::new().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    };
     let content_width = width.saturating_sub(BULLET_WIDTH).max(1);
     let bullet_style = Style::new().fg(color).add_modifier(Modifier::BOLD);
 
@@ -56,7 +78,7 @@ pub fn message_lines(role: Role, text: &str, width: u16) -> Vec<Line<'static>> {
     // (a tab paints as zero cells but measures as one, which left the dark
     // row a column short of the edge). The composer shows the draft that
     // way, so the bubble it becomes agrees with it (`docs/input/textarea.md`).
-    wrap_output(&expand_code_tabs(text), content_width)
+    let mut lines: Vec<_> = wrap_output(&expand_code_tabs(text), content_width)
         .into_iter()
         .enumerate()
         .map(|(i, line)| {
@@ -68,17 +90,27 @@ pub fn message_lines(role: Role, text: &str, width: u16) -> Vec<Line<'static>> {
             } else {
                 line
             };
-            if i == 0 {
-                Line::from(vec![
-                    Span::styled(bullet.to_string(), bullet_style),
-                    Span::raw(padded),
-                ])
-                .style(bg)
+            let lead = if i == 0 {
+                Span::styled(bullet.to_string(), bullet_style)
             } else {
-                Line::from(vec![Span::raw(INDENT.to_string()), Span::raw(padded)]).style(bg)
-            }
+                Span::raw(INDENT.to_string())
+            };
+            Line::from(vec![lead, Span::styled(padded, text_style)]).style(bg)
         })
-        .collect()
+        .collect();
+    let Some(body) = detail else {
+        return (lines, 0);
+    };
+    let header = lines.len();
+    let gutter = u16::try_from(cols(TOOL_RESULT_PREFIX)).unwrap_or(u16::MAX);
+    let wrap_width = width.saturating_sub(gutter).max(1);
+    lines.extend(
+        wrap_output(&expand_code_tabs(body), wrap_width)
+            .into_iter()
+            .enumerate()
+            .map(|(i, row)| gutter_row(i, row, Some(tool_output_color()))),
+    );
+    (lines, header)
 }
 
 /// The inline `/compact` marker cell: the one-line `● Context compacted`
@@ -156,8 +188,14 @@ pub(super) fn compaction_full_lines(
 /// too), so this renders nowhere else.
 pub(super) fn hook_note_lines(note: &crate::app::HookNote, width: u16) -> Vec<Line<'static>> {
     let dim = Style::new().fg(tool_dim_color());
+    // An update can also be a pause or a clear. Reserve the edit heading
+    // for the user's action while keeping the delivered instructions visible.
+    let label = match note.label.as_str() {
+        crate::goal::GOAL_UPDATE_LABEL => "Goal instructions",
+        label => label,
+    };
     let mut lines = vec![Line::from(Span::styled(
-        format!("{SYSTEM_BULLET}{}", note.label),
+        format!("{SYSTEM_BULLET}{label}"),
         dim,
     ))];
     let body_width = width.saturating_sub(BULLET_WIDTH).max(1);

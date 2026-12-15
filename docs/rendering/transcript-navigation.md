@@ -53,9 +53,10 @@ answered question's one headline row, none for a `!` command's output),
 `hook_cell::hook_report_full_cell`, `file_cell::draft_cell` (a `write` still
 streaming its file) — so the count comes from the code that drew the rows
 rather than from a second guess at the same wrap. A thought, a compaction, a
-hook note and each agent have one-row headers. Messages and notices have none
-and never pin: a reply's first row is content, and pinned it would read as a
-line printed twice.
+hook note and each agent have one-row headers. A goal cell with a body
+pins its heading, including any wrapped rows (`docs/slash-commands/goal.md`).
+Other messages and notices have no header to pin. A reply's first row is
+content, and pinning it would repeat a line of the reply.
 
 What is **not** an entry: the startup banner, the empty transcript's
 placeholder, and a turn's receipt (`Done for 3s`) — a fact about the turn,

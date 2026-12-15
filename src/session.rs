@@ -634,6 +634,10 @@ struct MessageRecord {
     /// surfaces as the backend's `[image unavailable]` note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<String>,
+    /// Display this user prompt as a goal cell. Older readers still see
+    /// an ordinary user message (docs/slash-commands/goal.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    goal: bool,
 }
 
 /// A finished [`ToolCall`] on disk. Only finished statuses exist in history,
@@ -791,7 +795,7 @@ fn write_line(out: &mut impl io::Write, stamp: &str, item: ItemRecord) -> io::Re
 /// The lowercase on-disk name of `role`.
 const fn role_name(role: Role) -> &'static str {
     match role {
-        Role::User => "user",
+        Role::User | Role::UserGoal => "user",
         Role::Assistant => "assistant",
         Role::Error => "error",
         Role::System => "system",
@@ -921,6 +925,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
     match item {
         HistoryItem::Message(message) => ItemRecord::Message(MessageRecord {
             role: role_name(message.role).to_string(),
+            goal: message.role == Role::UserGoal,
             text: message.text.clone(),
             timestamp: message.timestamp.clone(),
             images: message
@@ -1125,7 +1130,7 @@ fn large_message_preview(item: &HistoryItem) -> Option<ItemRecord> {
     let HistoryItem::Message(message) = item else {
         return None;
     };
-    if message.role != Role::User || message.text.len() < LARGE_MESSAGE_BYTES {
+    if !message.role.is_user() || message.text.len() < LARGE_MESSAGE_BYTES {
         return None;
     }
     let text = message.text.trim_start();
@@ -1642,6 +1647,11 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
     match record {
         ItemRecord::Message(message) => {
             if let Some(role) = role_from(&message.role) {
+                let role = if role == Role::User && message.goal {
+                    Role::UserGoal
+                } else {
+                    role
+                };
                 items.push(HistoryItem::Message(Message {
                     role,
                     text: message.text,
@@ -1818,7 +1828,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
     }
 }
 
-/// The picker preview: the first user input in `items` — a [`Role::User`]
+/// The picker preview: the first user input in `items` — a user
 /// message, or a [`Role::Shell`] header shown as `! {command}` (our `!` cells
 /// are user input too; see `docs/sessions/resume.md`'s divergences) — with all
 /// whitespace runs flattened to single spaces so a multiline message stays one
@@ -1842,7 +1852,7 @@ pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
 /// them.
 fn message_preview(role: Role, text: &str) -> Option<String> {
     let prefix = match role {
-        Role::User => "",
+        Role::User | Role::UserGoal => "",
         Role::Shell => "! ",
         Role::Assistant | Role::Error | Role::System | Role::Local => return None,
     };
@@ -2105,6 +2115,30 @@ mod tests {
         assert_eq!(value["payload"]["role"], "user");
         assert_eq!(value["payload"]["text"], "hello there");
         assert_eq!(value["payload"]["timestamp"], "03:20 PM");
+    }
+
+    #[test]
+    fn goal_cell_preserves_user_text_and_images_across_a_rollout() {
+        let raw = r#"{"timestamp":"t","type":"message","payload":{"role":"user","text":"Review [Image #1]","timestamp":"03:20 PM","images":["shot.png"],"goal":true}}"#;
+        let file = format!("{}\n{raw}\n", meta_line(&meta(), "t"));
+        let (_, items) = parse_session(&file).unwrap();
+        let encoded = item_line(&items[0], "t");
+        assert!(encoded.contains(r#""goal":true"#), "{encoded}");
+        assert!(encoded.contains(r#""role":"user""#));
+        assert_eq!(preview_of(&items).as_deref(), Some("Review [Image #1]"));
+        assert_eq!(recent(file.as_bytes(), false, 10)[0].0, Role::User);
+        let messages = crate::context::context_messages(&items);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].text, "Review [Image #1: shot.png]");
+        assert_eq!(messages[0].images, [PathBuf::from("shot.png")]);
+        assert_eq!(crate::ui::item_image_paths(&items[0]), ["shot.png"]);
+        let HistoryItem::Message(m) = &items[0] else {
+            panic!("lost goal message")
+        };
+        assert_eq!(
+            crate::ui::message_lines(m.role, &m.text, 80)[0].to_string(),
+            "● Goal set"
+        );
     }
 
     #[test]
@@ -4920,7 +4954,7 @@ mod tests {
                 return None;
             }
             match message.role {
-                Role::User => Some(flat),
+                Role::User | Role::UserGoal => Some(flat),
                 Role::Shell => Some(format!("! {flat}")),
                 Role::Assistant | Role::Error | Role::System | Role::Local => None,
             }

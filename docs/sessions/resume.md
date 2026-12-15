@@ -116,8 +116,10 @@ overlay machinery.
   in, below); then one
   line per finished [`HistoryItem`] as it lands in `App::history`:
   - `"message"` → `{role: "user"|"assistant"|"system"|"local"|"error"|"shell",
-    text, timestamp}` (the display stamp the item already carries). A
-    `"local"` notice, such as the status shown by `/goal`, appears in the
+    text, timestamp}` (the display stamp the item already carries). A user
+    message submitted as an objective includes `"goal":true` to restore
+    the `Goal set` cell. Older messages keep their original appearance.
+    A `"local"` notice, such as a `/goal` summary or confirmation, appears in the
     transcript and stays out of the model context and the picker's message
     preview and excerpt.
   - `"tool"` → `{name, args, ok: bool, output, timestamp, shell, truncated}`

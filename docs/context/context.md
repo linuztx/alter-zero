@@ -77,14 +77,14 @@ session back restores its history, and therefore its context, in one move.
 
 | history item | context entry |
 | --- | --- |
-| `Message(User)` | `user`, text verbatim (placeholders included) + its image paths |
+| `Message(User)`, `Message(UserGoal)` | `user`, text verbatim (placeholders included) + its image paths. The goal cell heading stays in the TUI |
 | `Message(Assistant)` | `assistant`, text verbatim |
 | `Tool` (backend) | an assistant `tool_calls` entry (native `{id, name, arguments}` — the model's **verbatim** arguments) folded onto the preceding assistant segment, then a `tool`-role result carrying `ToolCall::context_text()` — the **model-facing** text |
 | `Tool` (`!` shell) | `user`, a `$ {command}\n{output}` transcript (the user ran it locally) |
 | `Message(Shell)` | Replay the bare command only if the shell never recorded a result. A display-only `/goal` notice between the header and result leaves the pair intact. |
 | `Message(Error)` | `user`, `[error] {text}` (interrupts and backend failures) |
 | `Message(System)` | `user`, `[system] {text}` (slash-command notices) |
-| `Message(Local)` | Display only. Reading a `/goal` summary leaves the request unchanged, including tool call batches |
+| `Message(Local)` | Display only. Goal summaries and control confirmations stay out of the request, including tool call batches |
 | `Summary` | skipped — `Done for Ns` is TUI chrome, not conversation |
 | `Reasoning` | skipped — Chat Completions has nowhere to put a previous round's raw chain-of-thought, and re-sending it would burn context for nothing (`docs/rendering/thinking-stream.md`) |
 
@@ -179,8 +179,9 @@ which is honest only because the arguments above it replay verbatim. (The
 `Backgrounded` split runs the other way: `output` holds the model-facing launch text and the *cell* row is
 synthesized from the status, so `context_output` stays `None` there.)
 
-Reading `/goal` during a reply can flush part of a word to scrollback. The
-assistant fragments on either side of the local summary rejoin verbatim.
+Reading or changing a goal during a reply can flush part of a word to
+scrollback. Assistant fragments on either side of the local cell rejoin
+verbatim.
 Adjacent same-role **plain-text** entries otherwise **merge** (texts joined with a
 blank line, attachments concatenated) so message batches and notice runs
 collapse; tool-call assistant messages and tool-result messages are never merge

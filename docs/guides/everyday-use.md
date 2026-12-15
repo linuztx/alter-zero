@@ -42,6 +42,13 @@ as your other requests. Queued messages take priority. The offline demo
 answers once per request. If Tools is off, turn it on in `/settings`
 before starting or resuming a goal.
 
+The conversation shows your objective once, under **● Goal set**. Saving
+an edit shows the revised text under **● Goal updated**. Pausing, resuming
+and clearing each leave a one-line confirmation. You can read those
+entries later with **Ctrl+O**, even after clearing the goal. As you scroll
+through a long objective, its heading stays visible. **Goal instructions**
+shows what the agent received after a change.
+
 Type `/goal` and a space to see the controls. Use **↑/↓** or **Ctrl+P/N**
 to choose one, **Tab** to fill it and **Enter** to run it. Enter always
 uses the text in the composer. For example, `/goal pause the rollout`

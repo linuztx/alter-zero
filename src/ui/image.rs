@@ -14,7 +14,7 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use crate::app::{HistoryItem, Message, Role, ToolCall};
+use crate::app::{HistoryItem, Message, ToolCall};
 use crate::images;
 
 /// The `read` tool's name, as the model spells it — one of the two tools
@@ -50,7 +50,7 @@ pub fn item_images(item: &HistoryItem) -> Vec<(String, (u32, u32))> {
 pub fn item_image_paths(item: &HistoryItem) -> Vec<String> {
     match item {
         HistoryItem::Tool(tool) => tool_image(tool).map(|(path, _)| path).into_iter().collect(),
-        HistoryItem::Message(message) if message.role == Role::User => message
+        HistoryItem::Message(message) if message.role.is_user() => message
             .images
             .iter()
             .filter_map(|path| path.to_str().map(str::to_string))
@@ -93,7 +93,7 @@ fn read_path(tool: &ToolCall) -> String {
 /// The Ctrl+V attachments a user message carries, for the paths the paste
 /// boundary recorded a size for.
 fn message_images(message: &Message) -> Vec<(String, (u32, u32))> {
-    if message.role != Role::User {
+    if !message.role.is_user() {
         return Vec::new();
     }
     message

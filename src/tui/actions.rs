@@ -405,7 +405,7 @@ impl Session<'_> {
             }
             Action::LocalNotice(text) => self.commit_local_notice(&text),
             Action::GoalChanged(message) => {
-                self.toast(message, ToastKind::Info);
+                self.commit_local_notice(&message);
                 if self.app.turn_steerable() {
                     self.models
                         .backend()

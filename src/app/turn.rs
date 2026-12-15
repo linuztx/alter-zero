@@ -304,7 +304,7 @@ impl App {
         text: &str,
         report: Option<crate::hooks::HookReport>,
     ) {
-        if label == "Goal updated" {
+        if label == crate::goal::GOAL_UPDATE_LABEL {
             self.acknowledge_goal_update(text);
         }
         // A note only ever comes between rounds — at the turn's start, after
@@ -794,7 +794,7 @@ impl App {
         // right call; otherwise this turn already produced output and the Kept
         // path below records the notice. See `docs/tools/tools.md` / `docs/input/interrupt.md`.
         let submission_is_intact =
-            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role == Role::User);
+            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         if !compacting
             && !goal_submission
             && submission_is_intact
@@ -903,7 +903,7 @@ impl App {
     }
 
     /// Remove and return the turn's just-submitted user message(s) — the
-    /// maximal run of trailing [`Role::User`] messages in [`history`] — joined
+    /// maximal run of trailing user prompts in [`history`] — joined
     /// with newlines (a batch flushed as one turn records several; codex's
     /// Alt+Up joins them the same way), plus their image attachments rebuilt
     /// as `(placeholder, path)` pairs: each message's paths are recorded in
@@ -922,7 +922,7 @@ impl App {
     fn take_trailing_user_messages(&mut self) -> (String, Vec<(String, PathBuf)>) {
         let mut messages = Vec::new();
         while self.history.len() > self.undo_floor
-            && matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role == Role::User)
+            && matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user())
         {
             if let Some(HistoryItem::Message(m)) = self.history.pop() {
                 messages.push(m);
@@ -996,7 +996,7 @@ impl App {
             }
         }
         let rolled =
-            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role == Role::User);
+            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         let restored = rolled.then(|| self.take_trailing_user_messages());
         kept.reverse();
         self.history.append(&mut kept);

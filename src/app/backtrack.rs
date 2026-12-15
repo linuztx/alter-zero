@@ -36,15 +36,15 @@ pub struct Backtrack {
 }
 
 impl App {
-    /// The history indices of the conversation's user messages ([`Role::User`]
-    /// prompts, oldest first) — the backtrack gesture's target list (codex's
+    /// The history indices of user prompts (including goals, oldest
+    /// first) — the backtrack gesture's target list (codex's
     /// `user_positions_iter`). A `!` shell header is user-*typed* but not a
     /// user *prompt*, so it is never a target (codex only walks user cells).
     fn user_message_positions(&self) -> Vec<usize> {
         self.history
             .iter()
             .enumerate()
-            .filter(|(_, item)| matches!(item, HistoryItem::Message(m) if m.role == Role::User))
+            .filter(|(_, item)| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
             .map(|(index, _)| index)
             .collect()
     }
@@ -56,7 +56,7 @@ impl App {
     pub fn has_backtrack_target(&self) -> bool {
         self.history
             .iter()
-            .any(|item| matches!(item, HistoryItem::Message(m) if m.role == Role::User))
+            .any(|item| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
     }
 
     /// Would Esc in the Ctrl+O transcript overlay **begin** the backtrack
@@ -169,7 +169,7 @@ impl App {
         // conversation entirely — orphaned temp files, queued for deletion.
         for item in &self.history[position + 1..] {
             if let HistoryItem::Message(m) = item
-                && m.role == Role::User
+                && m.role.is_user()
             {
                 self.discarded_images.extend(m.images.iter().cloned());
             }
