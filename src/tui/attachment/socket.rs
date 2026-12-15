@@ -1,5 +1,5 @@
 //! Private Unix transport for shared chats (`docs/agents/agent-center.md`).
-//! Only the rollout's writer advertises, once per adoption, while it holds
+//! Only the rollout's writer advertises, and only while it holds
 //! the lock (`docs/sessions/session-lock.md`). This is not a second lock:
 //! discovery is a hint and the join must still verify the conversation ID.
 //!
@@ -419,9 +419,16 @@ mod tests {
     async fn the_kernel_peer_uid_must_match_even_inside_a_private_directory() {
         let dir = tempfile::tempdir().unwrap();
         let host = UnixListener::bind(dir.path().join("s")).unwrap();
-        let viewer = UnixStream::connect(dir.path().join("s")).await.unwrap();
-        let (writer, _) = host.accept().await.unwrap();
-        for stream in [viewer, writer] {
+        // Each refusal closes the stream. Keep the other end alive for the
+        // credential lookup: macOS reports NotConnected once its peer exits.
+        for test_viewer in [true, false] {
+            let viewer = UnixStream::connect(dir.path().join("s")).await.unwrap();
+            let (writer, _) = host.accept().await.unwrap();
+            let (stream, _peer) = if test_viewer {
+                (viewer, writer)
+            } else {
+                (writer, viewer)
+            };
             let error = authenticated(stream, process_uid().wrapping_add(1)).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         }
@@ -457,8 +464,13 @@ mod tests {
         );
         let subdir = dir.path().join("x".repeat(150));
         fs::create_dir(&subdir).unwrap();
-        let rollout = subdir.join(OsStr::from_bytes(b"file\x80"));
-        let other = subdir.join(OsStr::from_bytes(b"file\x81"));
+        // APFS rejects invalid UTF-8 filenames. Exercise canonicalization
+        // with real non-ASCII files there, and lossily equal names on Linux.
+        #[cfg(target_os = "macos")]
+        let names = ["fileα".as_bytes(), "fileβ".as_bytes()];
+        #[cfg(not(target_os = "macos"))]
+        let names = [b"file\x80".as_slice(), b"file\x81".as_slice()];
+        let [rollout, other] = names.map(|name| subdir.join(OsStr::from_bytes(name)));
         let link = dir.path().join("link");
         fs::write(&rollout, "{}").unwrap();
         fs::write(&other, "{}").unwrap();
@@ -468,7 +480,10 @@ mod tests {
             "{:x}",
             Sha256::digest(rollout.canonicalize().unwrap().as_os_str().as_bytes())
         );
-        assert_eq!(name, format!("v4-{}.sock", &hash[..32]));
+        assert_eq!(
+            name,
+            format!("v{}-{}.sock", super::super::wire::VERSION, &hash[..32])
+        );
         assert_eq!(socket_name(&link).unwrap(), name);
         assert_ne!(socket_name(&other).unwrap(), name);
         fs::rename(&other, &rollout).unwrap();

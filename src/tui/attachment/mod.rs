@@ -304,8 +304,8 @@ impl Attachments {
 }
 
 impl Session<'_> {
-    /// Run after recorder sync, including for a parked session. Bind only
-    /// on a change of writer, and remember a failed bind until then too.
+    /// Run after recorder sync, including for a parked session. A path
+    /// identifies the lock holder, not necessarily a successful bind.
     pub(super) fn sync_attachments(&mut self) {
         if self.headless {
             return;
@@ -318,22 +318,25 @@ impl Session<'_> {
         }
         let path = self.recorder.locked_path();
         let id = self.recorder.conversation_id();
-        if let Some(host) = &mut self.attachments.host
-            && host.id == id
+        let host = &mut self.attachments.host;
+        if let Some(current) = host
+            && current.id == id
+            && current.path.is_none()
         {
-            if host.path.as_deref() == path {
-                return;
-            }
-            // The first message after /clear lazily creates the file.
-            if host.path.is_none()
-                && let Some(path) = path
-            {
-                host.server.advertise(path, id);
-                host.path = Some(path.to_owned());
-                return;
-            }
+            // First message after /clear: preserve the established screens.
+            current.path = path.map(Path::to_owned);
+        } else if !host
+            .as_ref()
+            .is_some_and(|h| h.id == id && h.path.as_deref() == path)
+        {
+            *host = path.map(|path| Host::new(path, id, self.session_read_tx.clone()));
         }
-        self.attachments.host = path.map(|path| Host::new(path, id, self.session_read_tx.clone()));
+        if let Some(host) = host
+            && let Some(path) = path
+            && let Some(delay) = host.server.advertise(path, id)
+        {
+            self.frame.schedule_frame_in(delay);
+        }
     }
 
     /// One writable slot per connection. Coalesce *before* advancing the
@@ -580,7 +583,7 @@ impl Host {
         Self {
             path: Some(path.to_owned()),
             id: id.into(),
-            server: wire::serve(path, id, tx),
+            server: wire::serve(tx),
             peers: HashMap::new(),
         }
     }

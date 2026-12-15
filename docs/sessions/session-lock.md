@@ -23,11 +23,25 @@ joining terminal's selection. Losing the connection, including when the
 writer exits, returns there too, without trying to become the writer.
 `/clear` on either keyboard withdraws the socket name before releasing the
 old lock. Established screens stay connected; new joins use the next file
-once it exists and the writer holds its lock.
+once it exists and the writer holds its lock. A fork or in-place resume
+(including a read-only one) withdraws the old offer before dropping its
+lock too, but ends those connections rather than carrying them across.
+
+A locked path is not proof that binding its socket succeeded. If a prior
+listener still has the name, retry publication with increasing delays while
+the writer still holds the file, keeping any established screens. A failed
+accept also backs off without dropping the listener. Neither a healthy
+listener nor a withdrawn offer polls. A failed bind schedules a frame and
+rechecks ownership at recorder sync; an accept failure waits in the socket
+job. Both start at 100 ms and double to a ceiling of 2 s. Pending handshakes,
+status subscriptions and interactive screens each have their own limit of
+32 per writer: a full set of passive task lists cannot consume the
+interactive slots.
 
 Only if the writer can't be joined in the first place does `/agents` follow
 the saved file read-only over the list (`docs/agents/agent-center.md`). It
-keeps the local session intact. No retry is automatic, even on writer exit.
+keeps the local session intact. A reader never retries the lock or the join
+automatically, even on writer exit.
 
 **An explicit resume never joins.** On contention, `/resume`, `--resume`
 and `--continue` show the saved chat read-only with this notice in place of

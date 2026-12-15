@@ -196,6 +196,10 @@ with Esc, or answer a prompt from either terminal without a handoff.
   collision, reclaim only a refused socket, checking device and inode again
   before unlinking. A crash can leave a name; a name is never authority.
   Access is scoped to the OS account, **not** proof of a particular binary.
+  Withdraw the offer before dropping the lock, including on fork and resume.
+  A failed bind isn't a published offer. Retry while still the writer, and
+  retry transient accept failures without dropping the listener. Both back
+  off from 100 ms to 2 s (`docs/sessions/session-lock.md`).
 - **Join.** The scan worker checks for candidates; the open picker subscribes
   to statuses only. Opening a contended path connects separately with the
   viewer size and optional pixel cell size. Both sides check the protocol
@@ -205,8 +209,9 @@ with Esc, or answer a prompt from either terminal without a handoff.
   hello, 128 KiB input parts and 512 KiB output parts. Only live connections
   accept multiple parts: the high bit promises a continuation after a full
   part. Deliver the whole paste (up to 1 MiB before JSON escaping) or paint
-  (16 MiB on the wire) atomically. Limit each writer to 32 connections and
-  give handshakes and writes five seconds. Independent read/write futures
+  (16 MiB on the wire) atomically. Per writer, allow up to 32 pending
+  handshakes, 32 status subscriptions and 32 interactive screens, counted
+  separately. Give handshakes and writes five seconds. Independent futures
   avoid cancelling half a frame. Each producer waits for its last
   `SessionRead` delivery. Reserve the single output slot **before** advancing
   a terminal's commit frontier, so a blocked write coalesces draws without

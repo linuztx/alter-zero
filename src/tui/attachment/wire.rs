@@ -4,15 +4,16 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use alter_zero::app::ChatStatus;
 use alter_zero::stream::CancelToken;
 use serde::{Deserialize, Serialize};
 use tokio::net::UnixStream;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep_until, timeout};
 
 use super::super::resume::SessionRead;
 use super::{Input, Size, Snapshot, Update, socket};
@@ -88,88 +89,165 @@ impl Drop for Job {
     }
 }
 
+/// Retry only the failed operation. Keep its deadline across unrelated
+/// frame ticks and client completions; healthy listeners never poll.
+struct Retry {
+    at: Instant,
+    delay: Duration,
+}
+
+impl Retry {
+    fn failed(previous: Option<Self>, now: Instant) -> Self {
+        let delay = previous.map_or(Duration::from_millis(100), |last| {
+            (last.delay * 2).min(Duration::from_secs(2))
+        });
+        Self {
+            at: now + delay,
+            delay,
+        }
+    }
+}
+
 /// The listener is tied to one locked file. Established connections are
 /// tied to the interactive session, which can outlive that file on /clear.
 struct Offer {
     listener: socket::Listener,
     id: String,
+    retry: Option<Retry>,
 }
 
 pub(super) struct Server {
     // Release the name synchronously while the recorder still owns the
     // lock. The task may be between polls when another writer resumes it.
     binding: Option<socket::Binding>,
+    retry: Option<Retry>,
     pub(super) job: Job,
     offers: mpsc::UnboundedSender<Option<Offer>>,
 }
 
 impl Server {
-    /// Only recorder transitions enqueue here, never keys or frames.
     pub(super) fn withdraw(&mut self) {
         self.binding = None;
+        self.retry = None;
         let _ = self.offers.send(None);
     }
 
-    pub(super) fn advertise(&mut self, path: &Path, id: &str) {
-        if let Ok((binding, listener)) = socket::listen(path) {
-            self.binding = Some(binding);
-            let _ = self.offers.send(Some(Offer {
-                listener,
-                id: id.to_owned(),
-            }));
+    /// The recorder still holds this file. Request a wake only if binding
+    /// failed; no detached timer can rebind a file the recorder has let go.
+    pub(super) fn advertise(&mut self, path: &Path, id: &str) -> Option<Duration> {
+        if self.binding.is_some() {
+            return None;
+        }
+        self.publish(path, id, Instant::now())
+    }
+
+    fn publish(&mut self, path: &Path, id: &str, now: Instant) -> Option<Duration> {
+        if let Some(retry) = &self.retry
+            && retry.at > now
+        {
+            return Some(retry.at - now);
+        }
+        match socket::listen(path) {
+            Ok((binding, listener)) => {
+                self.binding = Some(binding);
+                self.retry = None;
+                let _ = self.offers.send(Some(Offer {
+                    listener,
+                    id: id.to_owned(),
+                    retry: None,
+                }));
+                None
+            }
+            Err(_) => {
+                let retry = Retry::failed(self.retry.take(), now);
+                let delay = retry.delay;
+                self.retry = Some(retry);
+                Some(delay)
+            }
         }
     }
 }
 
-async fn accept(offer: Option<&Offer>) -> io::Result<(UnixStream, String)> {
+async fn accept(offer: Option<&mut Offer>) -> (UnixStream, String) {
     let Some(offer) = offer else {
         return std::future::pending().await;
     };
-    Ok((offer.listener.accept().await?, offer.id.clone()))
+    loop {
+        if let Some(retry) = &offer.retry {
+            sleep_until(retry.at).await;
+        }
+        match offer.listener.accept().await {
+            Ok(stream) => {
+                offer.retry = None;
+                return (stream, offer.id.clone());
+            }
+            // A rejected peer or an early disconnect affects that client
+            // only. In particular macOS can report NotConnected while
+            // fetching credentials for a peer which has already gone.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::PermissionDenied
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::NotConnected
+                ) =>
+            {
+                offer.retry = None
+            }
+            // Descriptor pressure can leave the same connection queued:
+            // don't spin, and don't discard the bound listener either.
+            Err(_) => offer.retry = Some(Retry::failed(offer.retry.take(), Instant::now())),
+        }
+    }
 }
 
-pub(super) fn serve(path: &Path, id: &str, tx: Sender) -> Server {
+// A full collection of open task lists must not displace a keyboard.
+// Until we have a checked hello we don't know which budget to charge.
+struct Slots {
+    screens: Semaphore,
+    lists: Semaphore,
+}
+
+pub(super) fn serve(tx: Sender) -> Server {
     let (offers, mut changes) = mpsc::unbounded_channel::<Option<Offer>>();
     let job = Job::start(move |token| async move {
         let mut offer: Option<Offer> = None;
         let mut clients = JoinSet::new();
+        let handshakes = Arc::new(Semaphore::new(CONNECTIONS));
+        let slots = Arc::new(Slots {
+            screens: Semaphore::new(CONNECTIONS),
+            lists: Semaphore::new(CONNECTIONS),
+        });
         let mut serial = 0_u64;
         loop {
             tokio::select! {
+                // Withdraw before accepting again. Reap finished tasks
+                // before reusing their slots, even under a flood of hellos.
+                biased;
                 change = changes.recv() => {
                     let Some(next) = change else { break };
                     offer = next;
                 }
                 _ = clients.join_next(), if !clients.is_empty() => {}
-                result = accept(offer.as_ref()) => {
-                    let (stream, id) = match result {
-                        Ok(pair) => pair,
-                        Err(e) if matches!(e.kind(),
-                            io::ErrorKind::PermissionDenied | io::ErrorKind::ConnectionAborted
-                        ) => continue,
-                        Err(_) => {
-                            offer = None;
-                            continue;
-                        }
-                    };
-                    if clients.len() >= CONNECTIONS {
+                (stream, id) = accept(offer.as_mut()) => {
+                    let Ok(pending) = handshakes.clone().try_acquire_owned() else {
                         continue;
-                    }
+                    };
                     serial = serial.wrapping_add(1);
                     clients.spawn(host_client(
-                        stream, id, token.clone(), serial, tx.clone(),
+                        stream, id, token.clone(), serial, tx.clone(), pending, slots.clone(),
                     ));
                 }
             }
         }
     });
-    let mut server = Server {
+    Server {
         binding: None,
+        retry: None,
         job,
         offers,
-    };
-    server.advertise(path, id);
-    server
+    }
 }
 
 async fn host_client(
@@ -178,11 +256,22 @@ async fn host_client(
     token: CancelToken,
     serial: u64,
     tx: Sender,
+    pending: OwnedSemaphorePermit,
+    slots: Arc<Slots>,
 ) -> io::Result<()> {
     let hello: Hello = timeout(DEADLINE, socket::read(&mut stream, HELLO)).await??;
     if hello.version != VERSION || hello.id != id {
         return Ok(());
     }
+    let budget = if hello.size.is_some() {
+        &slots.screens
+    } else {
+        &slots.lists
+    };
+    let Ok(_slot) = budget.try_acquire() else {
+        return Ok(());
+    };
+    drop(pending);
     timeout(DEADLINE, socket::write(&mut stream, &hello, HELLO)).await??;
     let (output, mut frames) = mpsc::channel(1);
     let event = |change| Event::Host(token.clone(), serial, change);
@@ -302,11 +391,61 @@ mod tests {
     use alter_zero::secrets::SecretRegistry;
 
     #[tokio::test]
+    async fn a_failed_bind_waits_for_backoff_then_republishes_on_the_same_server() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let previous = socket::listen(file.path()).unwrap();
+        let (tx, _inbox) = mpsc::unbounded_channel();
+        let mut host = serve(tx);
+        let start = Instant::now();
+        let delay = host.publish(file.path(), "chat", start).unwrap();
+        let retry = start + delay;
+        let longer = host.publish(file.path(), "chat", retry).unwrap();
+        assert!(longer > delay);
+        drop(previous);
+        assert_eq!(host.publish(file.path(), "chat", retry), Some(longer));
+        assert!(host.binding.is_none(), "an unrelated key retried too early");
+        assert_eq!(host.publish(file.path(), "chat", retry + longer), None);
+        assert!(host.binding.is_some());
+        let _viewer = join(file.path(), "chat".into(), None).await.unwrap();
+        host.withdraw();
+        assert!(!socket::offered(file.path()));
+    }
+
+    #[tokio::test]
+    async fn a_full_set_of_task_lists_does_not_displace_an_interactive_viewer() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let (tx, mut inbox) = mpsc::unbounded_channel();
+        let mut host = serve(tx);
+        assert_eq!(host.advertise(file.path(), "chat"), None);
+        let mut inventories = Vec::new();
+        for _ in 0..CONNECTIONS {
+            let client = join(file.path(), "chat".into(), None).await.unwrap();
+            let Some(SessionRead::Attachment(event)) = inbox.recv().await else {
+                panic!("missing inventory")
+            };
+            let Event::Host(_, _, Change::Join(_, None, output)) = event.take() else {
+                panic!("wrong connection type")
+            };
+            inventories.push((client, output));
+        }
+        let size = Size {
+            width: 80,
+            height: 24,
+            font: None,
+        };
+        let _viewer = join(file.path(), "chat".into(), Some(size))
+            .await
+            .expect("subscriptions took the interactive slots");
+        assert!(join(file.path(), "chat".into(), None).await.is_err());
+    }
+
+    #[tokio::test]
     async fn a_clear_releases_the_old_name_immediately_without_dropping_open_screens() {
         let old = tempfile::NamedTempFile::new().unwrap();
         let new = tempfile::NamedTempFile::new().unwrap();
         let (tx, mut inbox) = mpsc::unbounded_channel();
-        let mut host = serve(old.path(), "old", tx);
+        let mut host = serve(tx);
+        assert_eq!(host.advertise(old.path(), "old"), None);
         let size = Size {
             width: 80,
             height: 24,
@@ -323,7 +462,11 @@ mod tests {
         host.withdraw();
         assert!(!socket::offered(old.path()));
         let _resumed = socket::listen(old.path()).expect("another writer may resume the old chat");
-        host.advertise(new.path(), "new");
+        let previous = socket::listen(new.path()).unwrap();
+        assert!(host.advertise(new.path(), "new").is_some());
+        drop(previous);
+        let when = host.retry.as_ref().unwrap().at;
+        assert_eq!(host.publish(new.path(), "new", when), None);
         let _second = join(new.path(), "new".into(), Some(size)).await.unwrap();
         let Some(SessionRead::Attachment(second)) = inbox.recv().await else {
             panic!("no second screen")
@@ -354,7 +497,8 @@ mod tests {
             height: 35,
             font: None,
         };
-        let _host = serve(rollout.path(), "test-id", tx.clone());
+        let mut host = serve(tx.clone());
+        assert_eq!(host.advertise(rollout.path(), "test-id"), None);
         let (_keys, rx) = mpsc::channel(2);
         let _viewer = attach(rollout.path().to_owned(), "test-id".into(), size, rx, tx);
         let mut app = App::new();

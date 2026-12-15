@@ -1027,6 +1027,12 @@ impl Session<'_> {
             self.commit_error_notice(&format!("Failed to load session: {}", path.display()));
             return Ok(());
         };
+        // Both adoption and a read-only open release our previous lock.
+        // Withdraw its name first, but only after a successful read.
+        #[cfg(unix)]
+        {
+            self.attachments = Default::default();
+        }
         let resumed = match lock {
             Ok(lock) => Some(self.take_conversation(path, rollout, lock)),
             Err(OpenElsewhere) => {
@@ -1273,6 +1279,11 @@ impl Session<'_> {
     /// in the fork, which is the conversation they belong to.
     pub(crate) fn fork_conversation(&mut self) {
         self.end_shown_conversation("resume");
+        // As on resume, release the old name before the recorder unlocks.
+        #[cfg(unix)]
+        {
+            self.attachments = Default::default();
+        }
         self.recorder.fork(
             &self.app.history,
             self.app.history_generation(),
