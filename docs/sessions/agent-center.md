@@ -26,6 +26,17 @@ input from a visitor to a third session. A failed attachment or lost
 connection stops forwarding and leaves a visible way back, so keys meant
 for a vanished session cannot accidentally submit a draft at home.
 
+## Interaction
+
+The full-screen picker follows `/resume`'s title, selected row and
+keyed hints. A filled bullet marks work or a request for input, a hollow
+one marks a ready session. Tab and Shift+Tab choose a status, Ctrl+G
+changes grouping, / searches, ↑ and ↓ select and Enter opens the selected
+session. The home session is always a key away with **h** in the list.
+Esc backs out. The highlighted session survives a status refresh by
+identity. Wider terminals show the selected task's details alongside
+the list.
+
 ## Two screens
 
 The owner lays out the chat to the smallest width and height offered

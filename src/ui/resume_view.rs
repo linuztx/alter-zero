@@ -1,4 +1,6 @@
 //! The full-screen `/resume` session picker. See `docs/sessions/resume.md`.
+//! Its chips, selected rows, rule and hints also dress the live picker
+//! in `docs/sessions/agent-center.md`.
 //!
 //! One page, top to bottom: the title, the Filter/Status/Sort toolbar, the
 //! search line — each with a gap under it while the screen has rows to spare — then
@@ -35,10 +37,10 @@ const fn row_shape(density: ResumeDensity) -> (usize, usize) {
 
 /// One key hint: the key, what it does, and how readily it gives way on a
 /// narrow screen (the highest rank first; `0` never).
-struct Hint {
-    key: &'static str,
-    label: &'static str,
-    rank: u8,
+pub(super) struct Hint {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) rank: u8,
 }
 
 /// The toolbar's label for a filter mode.
@@ -69,7 +71,7 @@ const fn sort_label(sort: ResumeSort) -> &'static str {
 /// One toolbar value as a chip, ` {label} `: the chosen value of the
 /// focused control in the accent chip, the other control's chosen value on
 /// a quieter ground, and a value not chosen as dim text.
-fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
+pub(super) fn chip(label: &str, chosen: bool, focused: bool) -> Span<'static> {
     let style = match (chosen, focused) {
         (true, true) => Style::new()
             .fg(resume_focus_fg())
@@ -259,10 +261,27 @@ fn dense_cwd_column(
 }
 
 /// `text` padded with spaces to `width` display columns.
-fn padded(mut text: String, width: usize) -> String {
+pub(super) fn padded(mut text: String, width: usize) -> String {
     let pad = width.saturating_sub(cols(&text));
     text.push_str(&" ".repeat(pad));
     text
+}
+
+/// A clipped list row. The highlight fills the list column only, even
+/// when the live session picker puts a details pane beside it.
+pub(super) fn session_row(
+    spans: Vec<Span<'static>>,
+    width: usize,
+    selected: bool,
+) -> Line<'static> {
+    let line = clamp_spans(spans, width);
+    if !selected {
+        return line;
+    }
+    let mut spans = line.spans;
+    let pad = width.saturating_sub(spans_cols(&spans));
+    spans.push(Span::raw(" ".repeat(pad)));
+    Line::from(spans).style(Style::new().bg(resume_selected_bg()))
 }
 
 /// A session's lines, `width` columns wide. Comfortable, two: the marker and
@@ -343,16 +362,7 @@ fn session_lines(
     };
     let mut lines: Vec<Line<'static>> = rows
         .into_iter()
-        .map(|spans| {
-            let line = clamp_spans(spans, width);
-            if !selected {
-                return line;
-            }
-            let mut spans = line.spans;
-            let pad = width.saturating_sub(spans_cols(&spans));
-            spans.push(Span::raw(" ".repeat(pad)));
-            Line::from(spans).style(Style::new().bg(resume_selected_bg()))
-        })
+        .map(|spans| session_row(spans, width, selected))
         .collect();
     if expanded {
         let room = room.saturating_sub(lines.len());
@@ -605,7 +615,12 @@ fn render_list(
 /// The rule's label: the selection's place among the rows and how far down
 /// the window is (100% whenever every row is in it) — shortened, then cut to
 /// the position alone, to leave a dash at each end.
-fn rule_label(selected: usize, len: usize, window: (usize, usize), width: u16) -> String {
+pub(super) fn rule_label(
+    selected: usize,
+    len: usize,
+    window: (usize, usize),
+    width: u16,
+) -> String {
     let (start, end) = window;
     let hidden = len - (end - start);
     let pct = if hidden == 0 {
@@ -715,7 +730,7 @@ fn hint_lines(app: &App, picker: &ResumePicker, width: u16, rows: u16) -> Vec<Li
 
 /// One hint row: every hint while they fit, else without the ones that give
 /// way first, each key in the accent beside its dim label.
-fn hint_line(hints: &[Hint], width: u16) -> Line<'static> {
+pub(super) fn hint_line(hints: &[Hint], width: u16) -> Line<'static> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
     let row_cols = |kept: &[&Hint]| {
         cols(RESUME_INDENT)

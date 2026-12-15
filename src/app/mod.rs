@@ -26,6 +26,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod agent_center;
 mod archive;
 mod ask;
 mod background;
@@ -81,6 +82,8 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub(crate) use self::agent_center::CenterGroup;
+pub use self::agent_center::{AgentCenter, CenterAction, LiveSession, LiveStatus};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};

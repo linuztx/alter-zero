@@ -70,7 +70,7 @@ never repainted; only the live region at the bottom is redrawn.
   the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
-  `/diff` — take the alternate screen.
+  `/agents`, `/diff` — take the alternate screen.
 - A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
@@ -96,7 +96,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | `dim` | everything secondary: subtitles, descriptions, counters, hints, placeholders, the `⎿` corner, a toast, a waiting or running bullet, a settled summary, a reply's table borders and quote bar, the folders above the cwd and the branch (`tool_dim_color()`; `model_meta_color()` and `menu_dim_color()` over it) |
 | `border` | every rule (`border_color()`) |
 | `user_fg` / `user_bg` | the user's message on its muted bubble |
-| `selection_bg` | `/resume`'s selected row |
+| `selection_bg` | the selected session in `/resume` and `/agents` |
 | `accent` | what is selected or acted on: a selection, a hint's key, the system `●`, the footer's `◆` and model, inline code (`menu_selected_color()`); the title gradient's near end |
 | `on_accent` | ink on an `accent` chip: the ↓-focused footer chip, the composer rule's label, Ctrl+D's role chip |
 | `link` | a link, a list marker, the cwd's name and its `▸`; the title gradient's far end |
@@ -159,8 +159,11 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `♥` | a support or community page's title | `DONATE_HEART` |
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
-the ask chips' `☐ ☒`, the effort track's `●━◉─○`, `/resume`'s `›`, the agent
-tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
+the ask chips' `☐ ☒`, the effort track's `●━◉─○`, the session pickers'
+`›`, the agent tree's `├ └ │`, the theme swatches' `●`, the footer gauge's
+`▰ ▱`. The command center pairs its status word with `●` for work or a
+request for input (amber) and `○` for ready. The marker tracks the
+highlight independently of the Home and Current labels.
 
 ### Geometry
 
@@ -286,9 +289,18 @@ Reach for these before writing a builder.
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
-- **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
-  (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O and
-  Ctrl+D fill past its end with `~`, `TOOL_VIEW_FILL`), hint rows at the foot.
+- **Pagers** (Ctrl+O, Ctrl+D, `/resume`, `/agents`, `/diff`) have a
+  spaced-capitals title (`T R A N S C R I P T`) or the page's title, a
+  scrolling body and hints at the foot. Ctrl+O and Ctrl+D fill past
+  the end with `~` (`TOOL_VIEW_FILL`).
+  The command center puts counted status filters over the live session
+  groups. Details sit beside a wide list or use spare rows below it.
+  In a narrow list, the status moves under each title. Even the shortest
+  list keeps the selection in view. A short ID distinguishes new chats
+  and duplicate titles, surviving even when the title is cut.
+  A shared screen keeps an accent `● Live` above the conversation and
+  pins `ctrl+g agents` on the right so the way back stays visible over
+  any page. The project gives way before the session name.
 
 ### Short terminals and long pages
 
@@ -321,7 +333,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
-| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
+| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/agents`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
 
@@ -490,6 +502,7 @@ says why. A new page adds its row in the same commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
+| `agent_center_view` | `/agents` | pager picker, `resume_view` | keyed | `docs/sessions/agent-center.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |

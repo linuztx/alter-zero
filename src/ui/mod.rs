@@ -38,6 +38,7 @@ use crate::markdown;
 use crate::textarea::TextArea;
 
 mod agent;
+mod agent_center_view;
 mod animation;
 mod archive_view;
 mod ask_view;
@@ -104,6 +105,7 @@ pub use self::agent::{
     agent_group_lines, agent_hint_line, agent_list_lines, agent_list_rows, agent_notice_lines,
     agent_view_status, live_agent_group_lines,
 };
+pub use self::agent_center_view::{agent_center_page, agent_mirror_header, render_agent_center};
 pub use self::animation::animation_frame_in;
 pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};

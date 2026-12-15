@@ -1283,6 +1283,60 @@ pub(super) fn resume_choice_fg() -> Color {
     ai_color()
 }
 
+// --- Agent command center, the live sibling of /resume
+// (docs/sessions/agent-center.md). Same inset, highlighted row, status
+// chips and ranked hints. A filled bullet marks work, a hollow one rest. ---
+
+pub(super) const CENTER_TITLE: &str = "Agent command center";
+pub(super) const CENTER_GROUP: &str = "Group: ";
+pub(super) const CENTER_PROJECT: &str = "Project";
+pub(super) const CENTER_DIRECTORY: &str = "Directory";
+pub(super) const CENTER_STATUS: &str = "Status";
+pub(super) const CENTER_MODEL: &str = "Model";
+pub(super) const CENTER_SESSIONS: &str = "Sessions";
+pub(super) const CENTER_SESSION_DETAILS: &str = "Session details";
+pub(super) const CENTER_WORKING: &str = "Working";
+pub(super) const CENTER_READY: &str = "Ready";
+pub(super) const CENTER_NEEDS_INPUT: &str = "Needs input";
+pub(super) const CENTER_TABS: [&str; 4] = ["All", "Needs you", CENTER_WORKING, CENTER_READY];
+pub(super) const CENTER_BUSY_MARK: &str = TOOL_BULLET;
+pub(super) const CENTER_READY_MARK: &str = "○ ";
+pub(super) const CENTER_HOME: &str = "Home";
+pub(super) const CENTER_CURRENT: &str = "Current";
+pub(super) const CENTER_LIVE: &str = "Live";
+pub(super) const CENTER_NEW_CHAT: &str = "New chat";
+pub(super) const CENTER_ACTIVITY: &str = "Latest activity";
+pub(super) const CENTER_PROMPT: &str = "Prompt";
+pub(super) const CENTER_NO_MATCH: &str = "No matching sessions";
+pub(super) const CENTER_NO_LIVE: &str = "No live sessions · r to refresh";
+pub(super) const CENTER_LOADING: &str = "Finding live sessions…";
+pub(super) const CENTER_CONNECTING: &str = "Connecting…";
+pub(super) const CENTER_BRANCH: &str = "Branch";
+pub(super) const CENTER_MIRROR_HINT: &str = " agents";
+pub(super) const CENTER_OPEN_HINT: (&str, &str) = ("enter", "open");
+pub(super) const CENTER_BACK_HINT: (&str, &str) = ("esc", "back");
+pub(super) const CENTER_DISMISS_HINT: (&str, &str) = ("esc", "dismiss");
+pub(super) const CENTER_CLOSE_HINT: (&str, &str) = ("ctrl+c", "back");
+pub(super) const CENTER_RETRY_HINT: (&str, &str) = ("ctrl+r", "refresh");
+pub(super) const CENTER_CANCEL_HINT: (&str, &str) = ("esc", "cancel");
+pub(super) const CENTER_SEARCH_BACK_HINT: (&str, &str) = ("esc", "clear search");
+pub(super) const CENTER_MOVE_HINT: (&str, &str) = ("↑/↓", "move");
+pub(super) const CENTER_HOME_HINT: (&str, &str) = ("h", "home");
+pub(super) const CENTER_SEARCH_HINT: (&str, &str) = ("/", "search");
+pub(super) const CENTER_REFRESH_HINT: (&str, &str) = ("r", "refresh");
+pub(super) const CENTER_FILTER_HINT: (&str, &str) = ("tab/⇧tab", "filter");
+pub(super) const CENTER_GROUP_HINT: (&str, &str) = ("ctrl+g", "group");
+pub(super) const CENTER_PAGE_HINT: (&str, &str) = ("pgup/pgdn", "page");
+
+/// Codex's two-column layout, measured inside the session picker's insets.
+pub(super) const CENTER_WIDE_COLS: u16 = 90;
+pub(super) const CENTER_DETAIL_COLS: u16 = 38;
+pub(super) const CENTER_DETAIL_GAP: u16 = 3;
+/// A narrower list puts its status on a second row.
+pub(super) const CENTER_SINGLE_ROW_COLS: u16 = 54;
+/// Enough of the random endpoint to distinguish otherwise identical chats.
+pub(super) const CENTER_ID_PREFIX: usize = 6;
+
 // --- Inline `/model` picker (docs/llm/llm.md). Unlike `/resume`, this one is
 // **inline** — it replaces the composer in the bottom live region with its own
 // `❯` search prompt over a scrolling model list, framed by top/bottom rules
