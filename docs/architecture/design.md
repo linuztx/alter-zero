@@ -948,8 +948,9 @@ an installer.
   or rollback. Keep changes reversible until the registry is saved; unlock
   before deleting retired copies and report any paths left in staging.
   Check queued operations against the installations and marketplace members
-  the user saw. Read committed packages under the same lock. If busy,
-  defer the result, never the keyboard. Apply plugin changes and
+  the user saw. Read committed packages under the same lock. If busy, retire
+  affected code immediately, keep unrelated integrations and retry the read
+  after the writer finishes, without blocking input. Apply plugin changes and
   saved hook and MCP decisions to other resident chats
   before processing new work, not just when focus changes. Bind approvals,
   queued calls and sign-ins to the reviewed entry. Recheck the destination

@@ -765,8 +765,13 @@ discard any outdated removal confirmation. Preserve a detail action by
 name, not index, falling back to **Back** if that action disappeared.
 Read the enabled packages once for the shared project, under the same
 lock as placement and rollback. Never wait for a writer on the event
-loop. If busy, return the original completion to its channel after the
-commit or rollback releases the lock and read the current state then.
+loop. If busy, retire only the packages the completed job removed,
+disabled or replaced, in each chat's own resident set. Never read files
+mid-placement or drop unrelated integrations because a lock is busy.
+Deliver the job's result once. A worker waits for the writer without
+polling; when it wakes, take a fresh shared read, not a snapshot from
+before the wait. The refresh has no page round or success notice. An
+unavailable lock reports an error instead of retrying indefinitely.
 A chat opening during a write can use its sibling's last committed set.
 Each chat adopts the same packages into its own skill and agent registries,
 hook runner and MCP manager before the next event. Only the

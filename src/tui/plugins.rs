@@ -47,8 +47,10 @@ pub(crate) struct PluginResult {
     // round cannot satisfy or cancel an unrelated page in the new owner.
     round: Option<u64>,
     outcome: Result<PluginDone, String>,
-    reload: bool,
-    // A failed wait must complete the job, not launch another waiter.
+    // None for catalog-only results. A refresh after contention carries
+    // no retirements: never replay a removal against a newer installation.
+    reload: Option<Vec<String>>,
+    // A lock error, as distinct from contention, ends a deferred read.
     refresh_error: Option<String>,
 }
 
@@ -140,8 +142,8 @@ fn counted(n: usize, noun: &str) -> String {
     }
 }
 
-/// Run `op` against `store` — on the worker — and say what it did, and
-/// whether what the session loads may have changed. `project` is the
+/// Run `op` against `store` — on the worker — and say what it did.
+/// `project` is the
 /// session's directory, where found marketplaces and relative sources are
 /// read; `key` is the per-directory key a plugin is turned on or off under
 /// (`Session::started_in`).
@@ -151,7 +153,7 @@ fn run_op(
     project: &Path,
     key: &str,
     cancel: &CancelToken,
-) -> (Result<PluginDone, String>, bool) {
+) -> Result<PluginDone, String> {
     let now = host::unix_secs_signed();
     let done = |message: String, cleanup_warning| PluginDone {
         message,
@@ -170,7 +172,7 @@ fn run_op(
             // ordinary install reads no other catalog on this thread
             // (`docs/performance/memory.md`).
             let found = found.then(|| found_marketplaces(project));
-            let result = store
+            store
                 .install_for_record(
                     id,
                     expected.as_deref(),
@@ -190,34 +192,24 @@ fn run_op(
                         None => format!("{verb} {}", id.name),
                     };
                     done(message, installed.cleanup_warning)
-                });
-            let ok = result.is_ok();
-            (result, ok)
+                })
         }
-        PluginOp::Uninstall { id, expected } => {
-            let result = store
-                .uninstall_for_install(id, expected)
-                .map(|removed| done(format!("Uninstalled {}", id.name), removed.cleanup_warning));
-            let ok = result.is_ok();
-            (result, ok)
-        }
+        PluginOp::Uninstall { id, expected } => store
+            .uninstall_for_install(id, expected)
+            .map(|removed| done(format!("Uninstalled {}", id.name), removed.cleanup_warning)),
         PluginOp::SetEnabled {
             id,
             enabled,
             expected,
-        } => {
-            let result = store
-                .set_enabled_for_install(key, id, *enabled, expected)
-                .map(|()| {
-                    let state = if *enabled { "Enabled" } else { "Disabled" };
-                    done(format!("{state} {} in this directory", id.name), None)
-                });
-            let ok = result.is_ok();
-            (result, ok)
-        }
+        } => store
+            .set_enabled_for_install(key, id, *enabled, expected)
+            .map(|()| {
+                let state = if *enabled { "Enabled" } else { "Disabled" };
+                done(format!("{state} {} in this directory", id.name), None)
+            }),
         PluginOp::AddMarketplace(text) => {
             let home = host::home_dir();
-            let result = parse_marketplace_source(text, project, home.as_deref())
+            parse_marketplace_source(text, project, home.as_deref())
                 .and_then(|source| store.add_marketplace(&source, cancel, now))
                 .map(|added| PluginDone {
                     message: if added.already {
@@ -231,48 +223,40 @@ fn run_op(
                     },
                     marketplace: Some(added.name),
                     cleanup_warning: added.cleanup_warning,
-                });
-            (result, false)
+                })
         }
-        PluginOp::UpdateMarketplace { name, expected } => {
-            let result = store
-                .update_marketplace_for_record(name, expected, cancel, now)
-                .map(|updated| {
-                    let message = match updated.updates.len() {
-                        0 if updated.changed => format!("Updated {}", updated.name),
-                        0 => format!("{} is up to date", updated.name),
-                        n => format!(
-                            "Updated {} — {} to update: {}",
-                            updated.name,
-                            counted(n, "plugin"),
-                            updated.updates.join(", ")
-                        ),
-                    };
-                    done(message, updated.cleanup_warning)
-                });
-            (result, false)
-        }
+        PluginOp::UpdateMarketplace { name, expected } => store
+            .update_marketplace_for_record(name, expected, cancel, now)
+            .map(|updated| {
+                let message = match updated.updates.len() {
+                    0 if updated.changed => format!("Updated {}", updated.name),
+                    0 => format!("{} is up to date", updated.name),
+                    n => format!(
+                        "Updated {} — {} to update: {}",
+                        updated.name,
+                        counted(n, "plugin"),
+                        updated.updates.join(", ")
+                    ),
+                };
+                done(message, updated.cleanup_warning)
+            }),
         PluginOp::RemoveMarketplace {
             name,
             expected,
             members,
-        } => {
-            let result = store
-                .remove_marketplace_for_records(name, expected, members)
-                .map(|removed| {
-                    let message = if removed.plugins.is_empty() {
-                        format!("Removed {name}")
-                    } else {
-                        format!(
-                            "Removed {name} and uninstalled {}",
-                            counted(removed.plugins.len(), "plugin")
-                        )
-                    };
-                    done(message, removed.cleanup_warning)
-                });
-            let ok = result.is_ok();
-            (result, ok)
-        }
+        } => store
+            .remove_marketplace_for_records(name, expected, members)
+            .map(|removed| {
+                let message = if removed.plugins.is_empty() {
+                    format!("Removed {name}")
+                } else {
+                    format!(
+                        "Removed {name} and uninstalled {}",
+                        counted(removed.plugins.len(), "plugin")
+                    )
+                };
+                done(message, removed.cleanup_warning)
+            }),
     }
 }
 
@@ -333,7 +317,7 @@ impl<'t> Session<'t> {
                 round: Some(round),
                 refresh_error: None,
                 outcome: Err(no_store()),
-                reload: false,
+                reload: None,
             });
             return;
         };
@@ -342,7 +326,21 @@ impl<'t> Session<'t> {
         let project = self.cwd.clone();
         let key = self.started_in.display().to_string();
         std::thread::spawn(move || {
-            let (outcome, reload) = run_op(&store, &op, &project, &key, &cancel);
+            let outcome = run_op(&store, &op, &project, &key, &cancel);
+            // Only a successful change can retire installed code. Keep
+            // just its affected keys, not a catalog or a staged package.
+            let reload = match op {
+                _ if outcome.is_err() => None,
+                PluginOp::Install { id, expected, .. } => {
+                    Some(expected.map(|_| id.key()).into_iter().collect())
+                }
+                PluginOp::SetEnabled { enabled: true, .. } => Some(Vec::new()),
+                PluginOp::SetEnabled { id, .. } | PluginOp::Uninstall { id, .. } => {
+                    Some(vec![id.key()])
+                }
+                PluginOp::RemoveMarketplace { members, .. } => Some(members.into_keys().collect()),
+                PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. } => None,
+            };
             let _ = tx.send(PluginResult {
                 round: Some(round),
                 refresh_error: None,
@@ -394,50 +392,66 @@ impl<'t> Session<'t> {
     ) where
         't: 'a,
     {
-        // A sibling can be between a rename and the registry write. Read
-        // the catalog and runtime packages together, or defer this exact
-        // result (including its page round) without blocking the loop.
         let mut peers: Vec<_> = others
             .filter(|peer| peer.started_in == self.started_in)
             .collect();
         let refresh_peers =
             result.outcome.is_ok() && peers.iter().any(|peer| peer.app.plugins_menu.is_some());
         let need_catalog = self.app.plugins_menu.is_some() || refresh_peers;
+        let reload = result.reload.is_some();
         let read = || {
             let catalog = need_catalog.then(|| self.read_plugin_catalog());
-            let loaded = result
-                .reload
-                .then(|| load_plugins(self.plugin_store.as_ref(), &self.started_in));
+            let loaded = reload.then(|| load_plugins(self.plugin_store.as_ref(), &self.started_in));
             (catalog, loaded)
         };
-        let (catalog, loaded) = if let Some(store) = &self.plugin_store {
+        let (catalog, loaded) = if let Some(store) = &self.plugin_store
+            && (need_catalog || reload)
+        {
             if let Some(snapshot) = store.try_read_committed(|_| read()) {
                 snapshot
             } else if let Some(error) = &result.refresh_error {
-                // A committed removal must not leave its tools live. Don't
-                // adopt an unprotected tree or mistake a failed write for
-                // a removal. An empty catalog also clears optimistic rows.
                 let message = format!("Couldn't reload plugins — {error}");
+                if self.app.plugins_menu.is_none() {
+                    self.toast(message.clone(), ToastKind::Error);
+                }
                 let catalog = need_catalog.then(|| PluginCatalog {
-                    error: Some(message.clone()),
+                    error: Some(message),
                     ..PluginCatalog::default()
                 });
-                let loaded = result.reload.then(|| LoadedPlugins {
-                    errors: vec![message],
-                    ..LoadedPlugins::default()
-                });
-                (catalog, loaded)
+                (catalog, None)
             } else {
+                // A sibling may be halfway through placement. Enforce
+                // committed revocations now without reading that tree or
+                // publishing one chat's older packages over another's.
                 let store = store.clone();
+                if let Some(retired) = &result.reload
+                    && !retired.is_empty()
+                {
+                    for chat in
+                        std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
+                    {
+                        let packages = &mut chat.plugins.packages;
+                        let before = packages.len();
+                        packages.retain(|p| !retired.contains(&p.id.key()));
+                        if packages.len() != before {
+                            chat.reload_plugins(false);
+                        }
+                    }
+                }
+                // Complete this job exactly once, including any cleanup
+                // warning. The worker only signals a new shared read, not
+                // another completion or a snapshot that could go stale.
                 let tx = self.plugin_tx.clone();
                 std::thread::spawn(move || {
                     let refresh_error = store.wait_for_commit().err();
                     let _ = tx.send(PluginResult {
+                        round: None,
+                        outcome: Ok(PluginDone::default()),
+                        reload: reload.then(Vec::new),
                         refresh_error,
-                        ..result
                     });
                 });
-                return;
+                (None, None)
             }
         } else {
             read()

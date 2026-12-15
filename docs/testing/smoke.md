@@ -302,8 +302,10 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   cancelling history search, Ctrl+D, a smaller retry and equal-length recall.
   Phase 203 holds a plugin worker across a chat switch and a locked
   `/resume`. A new chat must keep the last committed skills while a package
-  is moved aside. Phase 204 checks which keyboard can change hook trust
-  or make an account-wide plugin change, checking notices after a writer
+  is moved aside. With a second writer holding the reload lock, a removed
+  skill disappears but another remains. Releasing the lock brings in a
+  third skill without another key. Phase 204 checks which keyboard can
+  change hook trust or make an account-wide plugin change after a writer
   redraw. Phase 205 checks hook revocation, a project server disabled in a
   sibling chat, retrying Enable after either file fails to save, opening a
   single pending server and replacing it during review. A failed registry

@@ -658,13 +658,19 @@ impl PluginStore {
         Some(read(self))
     }
 
-    /// Wait on a worker, never on the event loop. Another commit could start
-    /// before the loop wakes, so the reader must still use `try_read_committed`.
+    /// Wait on a worker, never on the event loop. Unlike a new edit, a
+    /// committed change cannot be abandoned on a timeout. Sleep in the OS
+    /// until the writer releases the lock. Another writer could then win,
+    /// so the loop still has to use `try_read_committed`.
     ///
     /// # Errors
-    /// The lock is unavailable or the writer stayed busy.
+    /// The store lock could not be opened or acquired.
     pub fn wait_for_commit(&self) -> Result<(), String> {
-        StoreLock::acquire(&self.layout, false, None).map(drop)
+        let file = StoreLock::open(&self.layout)?;
+        file.lock_shared()
+            .map_err(|error| format!("Could not lock plugin store: {error}"))?;
+        drop(StoreLock(file));
+        Ok(())
     }
 
     /// The only writer. Read and validate before touching live files; a

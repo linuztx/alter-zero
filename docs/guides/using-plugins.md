@@ -116,7 +116,7 @@ needs updating.
 
 **Esc** can cancel an install, marketplace addition or Git update while it
 waits for another writer. Once it starts changing the live files, it finishes
-or rolls back.
+or rolls back. Other plugins keep working while a reload waits for the writer.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. Check the staging path in the warning. The CLI prints

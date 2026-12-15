@@ -109,9 +109,10 @@ before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
 Serialize package changes with the registry commit, not the download.
 Keep the old package and data until the registry write succeeds. A reload
-reads only committed packages. If a writer is busy, defer its sibling's
-completion without blocking input, and use the last committed packages
-for a new chat. Check the displayed install identity at the joined key
+reads only committed packages. If a writer is busy, retire removed,
+disabled and replaced code without unloading unrelated plugins. A new
+chat inherits that set. Defer the full read, not the keyboard or the
+job's notice. Check the displayed install identity at the joined key
 and the worker commit. A queued removal also checks the installation or
 the marketplace and its full membership, not just the names.
 Propagate saved project and plugin server decisions only to matching files
@@ -313,6 +314,8 @@ sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
 cursor movement, a cancelled history search, filtering and equal-length recall.
 `203-pluginjob` holds an uninstall across a switch and a locked `/resume`.
+It also checks that a busy reload retires only the removed skill and adopts
+the next committed set when the writer releases the lock.
 `204-attachtrust` checks original-keyboard decisions on shared hook and
 plugin pages after a writer redraw. `205-chatconfig` verifies revocation on
 a still-parked turn, plugin disablement in both directions, a project server

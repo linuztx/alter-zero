@@ -39,6 +39,7 @@ there" and fades it after a few seconds.
 | `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
 | `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
 | A plugin change succeeded but left files behind after the page closed | `Cleanup incomplete — check {paths}` | error |
+| A deferred reload can't open or acquire the store lock after the page closed | `Couldn't reload plugins — {reason}` | error |
 | `/mcp` can't save an explicit Enable over an older disable | `Couldn't enable {name} — check {file}` | error |
 | `/model` switch succeeds | `Switched model to {id}` | info |
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |

@@ -44,7 +44,8 @@ start_uninstall() {
 finish_uninstall() {
 	touch "$gate_dir/release"
 	wait "$gate" || fail 'could not supply the registry'
-	wait_file 5 "$registry" -xF '{}' || fail 'the uninstall did not finish'
+	local empty='{}'
+	wait_file 5 "$registry" -xF "${1:-$empty}" || fail 'the uninstall did not finish'
 }
 
 seed_plugin
@@ -118,3 +119,44 @@ see "$chat" '→ peach:greet'
 finish_uninstall
 see "$chat" 'Uninstalled peach'
 expect_lacks "$frame" -F '→ peach:greet' 'retained the removed plugin after a locked resume'
+
+# A writer takes the store between a successful removal and the reload.
+# Interpose a locked file at the reader's path while the worker still owns
+# its original handle, rather than racing the event loop to take the lock.
+chat="${S}_busy"
+seed_plugin
+installed="${plugin%/*}"
+for fruit in plum pear; do
+	cp -R "$plugin" "$installed/$fruit"
+	printf '{"name":"%s"}\n' "$fruit" >"$installed/$fruit/.claude-plugin/plugin.json"
+done
+printf '%s\n' '{"plugins":{"peach@demo":{},"plum@demo":{}}}' >"$registry"
+launch -n -c "$work" "$chat" 120 36 "$APP_ABS"
+see "$chat" '^❯$'
+start_uninstall
+type_text "$chat" '$p'
+see "$chat" '→ peach:greet'
+expect_has "$frame" -F 'plum:greet' 'unrelated plugin not loaded at startup'
+mkfifo "$gate_dir/unlock"
+python3 - "$SMOKE_CFG/.plugins.lock" "$gate_dir" <<'PY' &
+import fcntl, os, pathlib, sys
+lock, gate = sys.argv[1], pathlib.Path(sys.argv[2])
+with (gate / 'next').open('w') as handle:
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    os.replace(handle.name, lock)
+    (gate / 'busy').touch()
+    (gate / 'unlock').read_bytes()
+PY
+holder=$!
+smoke_on_exit "[ -f '$gate_dir/freed' ] || kill $holder"
+poll 5 test -f "$gate_dir/busy" || { fail 'could not hold the store'; exit 1; }
+finish_uninstall '    "plum@demo": {}'
+see "$chat" '→ plum:greet'
+expect_lacks "$frame" -F 'peach:greet' 'the removed plugin stayed live during a busy reload'
+# Publish a sibling change. No keypress or page reopen should be needed.
+printf '%s\n' '{"plugins":{"pear@demo":{},"plum@demo":{}}}' >"$registry"
+echo release >"$gate_dir/unlock"
+wait "$holder" || fail 'could not release the store'
+touch "$gate_dir/freed"
+see "$chat" 'pear:greet'
+expect_has "$frame" -F 'plum:greet' 'lost the unrelated plugin after the deferred reload'
