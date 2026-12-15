@@ -16,7 +16,7 @@ use super::*;
 
 /// Tests that move the process-global policy hold this, so they can't see
 /// each other's settings (`cargo test` runs them on parallel threads).
-fn policy_lock() -> MutexGuard<'static, ()> {
+pub(crate) fn policy_lock() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
@@ -169,6 +169,7 @@ fn only_a_flagged_rgb_underline_decodes() {
 
 #[test]
 fn a_viewer_can_reserve_at_its_own_cell_size_without_changing_the_writer() {
+    let _guard = policy_lock();
     let host = ImagePolicy {
         available: true,
         ..ImagePolicy::default()

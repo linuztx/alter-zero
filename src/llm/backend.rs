@@ -12,6 +12,7 @@
 //! (`docs/tools/tool-search.md`).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 
@@ -34,6 +35,7 @@ use crate::compaction::CompactionSlot;
 use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
+use crate::images::registry::with_upload_policy;
 use crate::permission::PermissionGate;
 use crate::steer::SteerQueue;
 use crate::stream::{
@@ -121,6 +123,8 @@ pub struct LlmBackend {
     /// notes on a known non-vision model) and the `read` tool's image branch
     /// (`docs/tools/tools.md`).
     vision: Option<bool>,
+    /// This chat's live upload switch, independent of which chat owns the screen.
+    auto_resize_images: Option<Arc<AtomicBool>>,
     /// The runtime half of [`system_prompt`](Self::system_prompt) alone — the
     /// environment and scratchpad blocks, without the persona
     /// (`docs/agents/subagents.md`). Kept apart so an agent definition whose body
@@ -322,6 +326,7 @@ impl LlmBackend {
             agent_tools: Arc::default(),
             background: None,
             vision,
+            auto_resize_images: None,
             prompt_context: None,
             agents: None,
             // Every backend knows the built-in types, definitions attached
@@ -508,6 +513,14 @@ impl LlmBackend {
             self.mcp = Some(manager);
             self.tools_changed();
         }
+        self
+    }
+
+    /// Bind the chat's **Auto-resize images** switch to its attachments
+    /// and tool calls, including subagents (`docs/rendering/images.md`).
+    #[must_use]
+    pub fn with_auto_resize_images(mut self, enabled: Arc<AtomicBool>) -> Self {
+        self.auto_resize_images = Some(enabled);
         self
     }
 
@@ -1072,6 +1085,7 @@ impl ReplySource for LlmBackend {
         let system = self.system_prompt.clone();
         let background = self.background.clone();
         let vision = self.vision;
+        let auto_resize_images = self.auto_resize_images.clone();
         let agents = self.agents.clone();
         let subagent = self.subagent_config();
         let permissions = self.permissions.clone();
@@ -1124,13 +1138,13 @@ impl ReplySource for LlmBackend {
             crate::images::retain_attachments(&carried);
             // The context is spent on the request: its strings become the
             // request's own, the turn's one copy of the conversation.
-            let mut messages = build_messages_owned(
-                vision,
-                system.as_deref(),
-                &prompt,
-                context,
-                crate::images::attachment_data_url,
-            );
+            let encode = |path: &Path| {
+                with_upload_policy(auto_resize_images.as_deref(), || {
+                    crate::images::attachment_data_url(path)
+                })
+            };
+            let mut messages =
+                build_messages_owned(vision, system.as_deref(), &prompt, context, encode);
             // The turn's opening hooks (docs/extensions/hooks.md): the SessionStart
             // drain, then UserPromptSubmit — here on the backend thread, the
             // codex placement, so nothing ever blocks the loop or the first
@@ -1261,7 +1275,7 @@ impl ReplySource for LlmBackend {
                                 system.as_deref(),
                                 &prompt,
                                 context,
-                                crate::images::attachment_data_url,
+                                encode,
                             );
                             if let Some(registry) = &skills {
                                 *loaded_skills.borrow_mut() =
@@ -1390,7 +1404,9 @@ impl ReplySource for LlmBackend {
                                 (Some(gate), tools::ASK_TOOL_NAME) => {
                                     super::ask::ask_user(gate, &tx, &cancel, call)
                                 }
-                                _ => executor.execute(call, &cancel, on_output),
+                                _ => with_upload_policy(auto_resize_images.as_deref(), || {
+                                    executor.execute(call, &cancel, on_output)
+                                }),
                             }
                         },
                     )
@@ -1771,6 +1787,7 @@ struct SubagentConfig {
     /// — the shared handle, so a type added mid-session is launchable at once.
     definitions: crate::subagents::SubagentRegistry,
     vision: Option<bool>,
+    auto_resize_images: Option<Arc<AtomicBool>>,
     detach_helper: Option<std::path::PathBuf>,
     /// The shared background-shell registry, so a subagent's `bash` can
     /// `run_in_background` too — its shells stack into the same footer count
@@ -1850,6 +1867,7 @@ impl LlmBackend {
             prompt_context: self.prompt_context.clone(),
             definitions: self.subagents.clone(),
             vision: self.vision,
+            auto_resize_images: self.auto_resize_images.clone(),
             detach_helper: self
                 .background
                 .as_ref()
@@ -2536,6 +2554,7 @@ fn spawn_subagent_run(
     let client = client
         .with_tools(specs)
         .with_deferred(Arc::clone(&deferred));
+    let auto_resize_images = config.auto_resize_images.clone();
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -2786,7 +2805,9 @@ fn spawn_subagent_run(
                                 }
                             };
                         }
-                        executor.execute(call, &cancel, on_output)
+                        with_upload_policy(auto_resize_images.as_deref(), || {
+                            executor.execute(call, &cancel, on_output)
+                        })
                     },
                 )
             },
@@ -3818,6 +3839,58 @@ mod tests {
                 .filter_map(|part| part["text"].as_str())
                 .collect(),
             _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn a_parked_chats_upload_setting_reaches_attachments_and_both_read_workers() {
+        // One picture replayed at turn start, read by the lead, then read
+        // by a fresh agent. Check the actual bytes on the loopback wire.
+        let _guard = crate::images::policy_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.png");
+        image::RgbImage::from_pixel(4000, 8, image::Rgb([10, 120, 220]))
+            .save(&path)
+            .unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let small = crate::images::downscale_to(&original, image::ImageFormat::Png, 2000)
+            .expect("the fixture shrinks");
+        let read = serde_json::json!({"file_path": path}).to_string();
+        let agent = launch_call("a", "explore", "Read the picture");
+        let done = || SseAnswer {
+            frames: vec![delta_frame("content", "Done.")],
+            cut: false,
+        };
+        for (auto_resize, expected) in [(false, &original), (true, &small.bytes)] {
+            let (port, bodies) = sse_server_recording(vec![
+                calling("lead", "read", &read),
+                calling("a", "agent", &agent.arguments),
+                calling("child", "read", &read),
+                done(),
+                done(),
+            ]);
+            let backend = forking_backend(port)
+                .with_auto_resize_images(Arc::new(AtomicBool::new(auto_resize)));
+            let mut context = ContextMessage::new(ContextRole::User, "Look at this");
+            context.images.push(path.clone());
+            let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+            backend
+                .spawn(
+                    context.text.clone(),
+                    vec![],
+                    vec![context],
+                    tx,
+                    CancelToken::new(),
+                )
+                .join()
+                .expect("the turn");
+            let mut url = String::from("data:image/png;base64,");
+            crate::clipboard::base64_encode_into(expected, &mut url);
+            let copies: Vec<_> = bodies
+                .try_iter()
+                .map(|body| body.matches(&url).count())
+                .collect();
+            assert_eq!(copies, [1, 2, 0, 1, 2], "owner auto-resize: {auto_resize}");
         }
     }
 

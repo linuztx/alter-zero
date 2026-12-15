@@ -75,6 +75,15 @@ capability the viewer reserves nothing. `ImagePolicy::with_layout` scopes
 this to one synchronous render, leaving the foreground terminal and workers
 alone. A join or resize rechecks files like a local rebuild.
 
+**Auto-resize images belongs to the chat, not to the terminal.** Each
+`ModelSession` shares its own switch with its backend, including rebuilds,
+compaction and subagent runs. A worker snapshots that switch for one
+attachment encode or tool call. The override is local to that operation:
+the cache stamp and the pixels sent must agree even if the setting changes
+mid-encode. The next `read` or `imagegen` sees a change made in its own
+chat, never a different chat's setting when focus moves. A parked chat
+changing its settings must not publish its layout to the foreground.
+
 The placement id is process-local. For each paint, `tui::attachment` maps
 reserved blank rows to a table of paths resolved against the writer's
 working directory, column and row counts, and each row's offset within its

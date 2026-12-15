@@ -68,6 +68,24 @@ thread_local! {
     // A joined terminal can have a different cell size (or no graphics).
     // Never change the policy seen by transcript and upload workers.
     static LAYOUT: Cell<Option<ImagePolicy>> = const { Cell::new(None) };
+    static UPLOAD_RESIZE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Snapshot the owning chat's switch for a synchronous encode or tool call.
+/// Its cache stamp must name the setting the payload used, even if the user
+/// toggles it mid-call. Embedders without a chat keep the ordinary policy.
+pub(crate) fn with_upload_policy<T>(setting: Option<&AtomicBool>, run: impl FnOnce() -> T) -> T {
+    let Some(setting) = setting else {
+        return run();
+    };
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            UPLOAD_RESIZE.set(self.0);
+        }
+    }
+    let _restore = Restore(UPLOAD_RESIZE.replace(Some(setting.load(Ordering::Relaxed))));
+    run()
 }
 
 impl ImagePolicy {
@@ -117,7 +135,7 @@ pub fn showing() -> bool {
 /// Whether a large image is downscaled before it is sent to the model.
 #[must_use]
 pub fn auto_resizing() -> bool {
-    policy().auto_resize
+    UPLOAD_RESIZE.get().unwrap_or_else(|| policy().auto_resize)
 }
 
 /// One reserved block: which picture, at what size, under which id.

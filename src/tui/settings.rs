@@ -243,10 +243,12 @@ impl Session<'_> {
     /// The policy is process-global rather than an argument on every line
     /// builder ([`crate::images::registry`] explains why), so this is the one
     /// place it is written: bootstrap calls it once, and every cycle of an
-    /// image row calls it again. Pure `ui` reads it to reserve a picture's
-    /// rows; the `read` executor reads its `auto_resize` to decide whether to
-    /// downscale before uploading.
+    /// image row calls it again. Only the foreground terminal publishes a
+    /// layout. Uploads use the chat's own switch, even while parked.
     pub(crate) fn sync_image_policy(&mut self) {
+        if self.term.parked() {
+            return;
+        }
         let (available, font, _) = self.term.image_capability();
         let settings = self.app.settings();
         images::set_policy(ImagePolicy {
@@ -370,7 +372,11 @@ impl Session<'_> {
             }
             // Read by the `read` executor per call — nothing to redraw, since
             // this row is about the request and not the screen.
-            SettingKey::AutoResizeImages => self.sync_image_policy(),
+            SettingKey::AutoResizeImages => {
+                self.models
+                    .set_auto_resize_images(settings.auto_resize_images);
+                self.sync_image_policy();
+            }
             // Every committed read and search changes shape — one collapsed
             // line, or a cell per call — so the conversation is rebuilt from
             // history at once, the Show images rule (docs/tools/tool-groups.md).

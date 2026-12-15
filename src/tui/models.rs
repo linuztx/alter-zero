@@ -37,6 +37,8 @@
 //! resolve.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use alter_zero::agents::AgentRegistry;
@@ -122,6 +124,8 @@ pub(crate) struct ModelSession {
     /// never — the `/settings` **Tool search** knob
     /// (`docs/tools/tool-search.md`). Every rebuild reads it.
     tool_search: ToolSearchMode,
+    /// Shared only within this chat, including already running tool workers.
+    auto_resize_images: Arc<AtomicBool>,
     /// The persona + environment system prompt every rebuild inherits.
     system_prompt: Option<String>,
     /// Its runtime half alone — the environment and scratchpad blocks — for a
@@ -388,6 +392,7 @@ impl ModelSession {
         let max_retries = settings.error_retry;
         let max_tool_calls = settings.max_tool_calls;
         let tool_search = settings.tool_search;
+        let auto_resize_images = Arc::new(AtomicBool::new(settings.auto_resize_images));
         // The **Skills** knob and the discovered set are separate: an empty
         // registry attaches nothing either way, but holding it through an off
         // spell means turning the row back on needs no rescan.
@@ -541,6 +546,7 @@ impl ModelSession {
                 max_retries,
                 max_tool_calls,
                 tool_search,
+                &auto_resize_images,
                 registry,
                 agents,
                 steer,
@@ -638,6 +644,7 @@ impl ModelSession {
             max_retries,
             max_tool_calls,
             tool_search,
+            auto_resize_images,
             system_prompt,
             prompt_context,
             stall_ms,
@@ -995,6 +1002,7 @@ impl ModelSession {
             self.max_retries,
             self.max_tool_calls,
             self.tool_search,
+            &self.auto_resize_images,
             &self.registry,
             &self.agents,
             &self.steer,
@@ -1268,6 +1276,11 @@ impl ModelSession {
         self.imagegen
             .as_ref()
             .is_some_and(|setup| setup.signin.get().is_some())
+    }
+
+    /// A chat can change this mid-turn; its next image upload sees the change.
+    pub(crate) fn set_auto_resize_images(&self, enabled: bool) {
+        self.auto_resize_images.store(enabled, Ordering::Relaxed);
     }
 
     /// The `/settings` **Image generation** row (`docs/tools/imagegen.md`): rebuilds
@@ -1710,7 +1723,8 @@ impl ModelSession {
                     cfg,
                     Some(alter_zero::context::COMPACT_SYSTEM_PROMPT.to_string()),
                     /*tools_enabled=*/ false,
-                );
+                )
+                .with_auto_resize_images(Arc::clone(&self.auto_resize_images));
                 // The compact events (docs/extensions/hooks.md): PreCompact's context
                 // becomes extra summarization instructions, PostCompact hears
                 // the summary — via the wrapper, so the ordinary session
@@ -2050,6 +2064,7 @@ fn session_backend(
     max_retries: u32,
     max_tool_calls: usize,
     tool_search: ToolSearchMode,
+    auto_resize_images: &Arc<AtomicBool>,
     registry: &BackgroundRegistry,
     agents: &AgentRegistry,
     steer: &alter_zero::steer::SteerQueue,
@@ -2075,6 +2090,7 @@ fn session_backend(
     let mut backend = LlmBackend::configure(cfg, system_prompt, tools)
         .with_max_retries(max_retries)
         .with_max_tool_calls(max_tool_calls)
+        .with_auto_resize_images(Arc::clone(auto_resize_images))
         // The **Tool search** row, before the MCP tools attach: whether
         // their schemas wait for a search (docs/tools/tool-search.md).
         .with_tool_search(tool_search)

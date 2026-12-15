@@ -130,4 +130,7 @@ pub fn resize_target(px: (u32, u32), max: u32) -> Option<(u32, u32)> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::policy_lock;
+
+#[cfg(test)]
 mod tests;

@@ -135,6 +135,9 @@ with Esc, or answer a prompt from either terminal without a handoff.
   path, cell dimensions and slice offset. The receiver validates the file
   and geometry, interns its own placement and stamps it with its own graphics
   protocol, including in Ctrl+O. Never relay terminal escapes or pixels.
+  Uploads use the owning chat's Auto-resize images setting, even for a
+  parked chat's subagents. Snapshot the switch per encode or tool call
+  (`docs/rendering/images.md`).
 - **Navigation.** Each terminal keeps its own geometry, pager scroll,
   command center, query, grouping and selection. Left on an empty composer
   or `/agents` returns to that terminal's list; in an editor Left moves the

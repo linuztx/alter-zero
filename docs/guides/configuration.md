@@ -75,7 +75,7 @@ under `"projects"` in the files above.
 | Verbose output | `false` | `true` | Give every read, search, command and scratchpad edit its own cell |
 | Show images | `true` | `false` | Draw pasted screenshots and image reads as pictures |
 | Image width | `120` | `60`, `80` | Widest picture, in columns |
-| Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them |
+| Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them. Switching chats leaves each running chat’s setting in effect |
 | Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
 | Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
 | Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
