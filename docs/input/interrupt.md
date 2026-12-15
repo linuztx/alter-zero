@@ -33,6 +33,14 @@ turn ends on — `Hatched for 8s · ≈24.3k tokens` — so stopping a turn no l
 erases the two numbers that showed what it had cost (see *The receipt an
 interrupted turn keeps*, below).
 
+**Esc pauses an active goal** (`docs/slash-commands/goal.md`), whichever turn
+it stops — codex's `pause_active_goal_for_interrupt`: a `● Goal paused`
+notice lands under the turn's receipt (`Session::pause_goal_on_interrupt`),
+before the queue's next turn goes out, so the next message is not followed
+by goal work the user did not ask for. A goal turn holds no user message, so
+Esc on one takes the keep path even before it has shown anything: there is no
+submission to undo.
+
 ## What codex does (ported from `/tmp/codex/codex-rs/tui`)
 
 - **A single Esc interrupts immediately** while a task is running — no

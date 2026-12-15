@@ -54,13 +54,16 @@ impl Session<'_> {
     }
 
     /// Mirror the conversation to its rollout (`docs/sessions/resume.md`):
-    /// the title it has now, then its history. The title is read off `App`
+    /// the title and the goal it has now, then its history. The title is read off `App`
     /// at every sync, never kept in step by hand, so one taken back with its
     /// message is gone from the rewrite that erases the message, and a
     /// resume brings back the name the conversation last had. A compare
     /// when nothing changed.
     pub(crate) fn sync_rollout(&mut self) {
         self.recorder.set_title(self.app.recorded_thread_title());
+        // …and the goal, read off `App` the same way
+        // (docs/slash-commands/goal.md *Saving*).
+        self.recorder.set_goal(self.app.goal.as_ref());
         self.recorder
             .sync(&self.app.history, self.app.history_generation());
     }

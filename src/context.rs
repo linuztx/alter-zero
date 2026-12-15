@@ -373,6 +373,11 @@ pub(crate) fn wire_tool_name(display: &str) -> String {
     if let Some(wire) = crate::mcp::wire_from_display(display) {
         return wire;
     }
+    // A goal tool's wire name has an underscore (`update_goal`), which the
+    // lowercase fallback would miss (docs/slash-commands/goal.md).
+    if let Some(wire) = crate::goal::goal_wire_name(display) {
+        return wire.to_string();
+    }
     match display {
         "Read" => "read".to_string(),
         "Write" => "write".to_string(),
@@ -3293,6 +3298,20 @@ mod tests {
             ctx[0].tool_calls[0].arguments,
             crate::llm::tool_search::wrap_tool_call("mcp__github__get_issue", r#"{"id":"7"}"#)
         );
+    }
+
+    #[test]
+    fn a_goal_tool_call_replays_under_its_wire_name() {
+        // `UpdateGoal` lowercases to `updategoal`, a tool nobody offers: the
+        // replay names the call the model made (docs/slash-commands/goal.md).
+        let history = vec![tool_with_arguments(
+            "UpdateGoal",
+            "complete",
+            r#"{"status":"complete"}"#,
+            "Goal complete",
+        )];
+        let ctx = context_messages(&history);
+        assert_eq!(ctx[0].tool_calls[0].name, crate::goal::UPDATE_GOAL_TOOL);
     }
 
     #[test]

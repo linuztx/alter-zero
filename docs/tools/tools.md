@@ -75,7 +75,8 @@ recorded before calls kept their raw arguments is rebuilt under `file_path`
 Other tools attach conditionally, each enabled by the boundary handing the
 backend the state it needs: `agent` (`docs/agents/agent-tool.md`),
 `askuserquestion` (`docs/tools/ask.md`), the four task tools
-(`docs/tools/task-tools.md`), and `skill` (`docs/extensions/skills.md`) — offered only when at
+(`docs/tools/task-tools.md`), the three goal tools on the main session's
+backend (`docs/slash-commands/goal.md`), and `skill` (`docs/extensions/skills.md`) — offered only when at
 least one `SKILL.md` was discovered, since with none it could answer nothing
 but "unknown skill" — and `imagegen` (`docs/tools/imagegen.md`), offered while the
 ChatGPT Codex sign-in is stored, whatever provider the session runs on.

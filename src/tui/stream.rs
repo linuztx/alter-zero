@@ -182,8 +182,10 @@ impl Session<'_> {
                 // this very command issued) commits right after the round's
                 // results, where the agent reads it (`NoticeDelivered`,
                 // docs/tools/background.md).
-                if self.app.end_tool(&output, ok).is_some() {
+                if let Some(call) = self.app.end_tool(&output, ok) {
                     self.commit_tool_cell(committing, width);
+                    // A goal tool's change comes back (docs/slash-commands/goal.md).
+                    self.adopt_goal_call(&call.name);
                 }
                 // The command resolved — stop its Ctrl+B-hint clock (the turn may
                 // continue with more text/tools).
@@ -229,8 +231,12 @@ impl Session<'_> {
                 if truncated {
                     self.app.set_tool_truncated();
                 }
-                if self.app.answer_tool(&display, &result).is_some() {
+                if let Some(call) = self.app.answer_tool(&display, &result) {
                     self.commit_tool_cell(committing, width);
+                    // …and a goal tool answers this way too: its cell shows
+                    // how the goal stands while the model reads the JSON
+                    // (docs/slash-commands/goal.md).
+                    self.adopt_goal_call(&call.name);
                 }
                 self.clocks.command_start = None;
                 false
@@ -553,6 +559,9 @@ impl Session<'_> {
                 // request's own `usage` line, where it finished, among the
                 // items recorded so far (docs/sessions/rollout-records.md).
                 self.app.apply_usage(&usage);
+                // What the goal spent, for its tools' next answer — before the
+                // round's calls run (docs/slash-commands/goal.md).
+                self.sync_goal_registry();
                 self.recorder.record_usage(RequestUsage {
                     after: self.app.history.len(),
                     usage,

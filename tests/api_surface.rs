@@ -49,6 +49,17 @@ use alter_zero::app::{
     USAGE_REFRESH_SECS,
     FileSearch,
     Gaze,
+    GoalEditor,
+    GoalList,
+    GoalPage,
+    GoalReplace,
+    ReplaceChoice,
+    GOAL_AGENT_VIEW_NOTICE,
+    GOAL_CLEARED_NOTICE,
+    GOAL_NOTE_LABEL,
+    GOAL_PAUSED_NOTICE,
+    GOAL_RESUMED_NOTICE,
+    GOAL_UNSET_NOTICE,
     DeviceLogin,
     DeviceStatus,
     DonatePicker,
@@ -439,6 +450,37 @@ use alter_zero::tasks::{
     task_display_name,
 };
 
+// --- `goal` — `/goal`'s pure model (docs/slash-commands/goal.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::goal::{
+    Goal,
+    GoalCommand,
+    GoalControl,
+    GoalRegistry,
+    GoalSlot,
+    GoalStatus,
+    GoalToolAnswer,
+    CREATE_GOAL_TOOL,
+    GET_GOAL_TOOL,
+    GOAL_COMMAND,
+    GOAL_NOTE_OPEN,
+    GOAL_TOOL_NAMES,
+    IDLE_GOAL_TURNS_LIMIT,
+    MAX_OBJECTIVE_CHARS,
+    UPDATE_GOAL_TOOL,
+    continuation_note,
+    goal_argument,
+    goal_display_name,
+    goal_wire_name,
+    is_goal_cell,
+    is_goal_tool,
+    matching_controls,
+    note_objective,
+    parse_goal_command,
+    validate_objective,
+};
+
 // --- `ui` — rendering ---
 #[rustfmt::skip]
 #[allow(unused_imports)]
@@ -470,6 +512,8 @@ use alter_zero::ui::{
     animation_frame_in,
     archive_confirm_height,
     archive_view_lines,
+    goal_page_height,
+    goal_view_lines,
     background_notice_lines,
     background_view_height,
     background_view_lines,
@@ -560,6 +604,7 @@ use alter_zero::ui::{
     render_effort_picker,
     render_export_picker,
     render_archive_confirm,
+    render_goal_page,
     render_worktree_page,
     render_hooks_menu,
     render_mcp_menu,

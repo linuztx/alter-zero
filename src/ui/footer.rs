@@ -317,8 +317,9 @@ pub fn backtrack_hint_line() -> Line<'static> {
 /// (codex's status line with theme colours on), a reasoning-capable model's
 /// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
-/// then ` · {n} shell(s)` while background shells run — and the context
-/// gauge pinned at the right edge, over the permission mode. Too narrow, the
+/// then ` · {n} shell(s)` while background shells run and ` · ` the goal's
+/// label while a goal is set (`docs/slash-commands/goal.md`) — and the
+/// context gauge pinned at the right edge, over the permission mode. Too narrow, the
 /// gauge sheds its counts, then its bar, and only then is the chain behind
 /// the mark cut with a trailing `…`; the mark never is
 /// (`docs/screen/footer.md`). Empty when no session info has been injected.
@@ -368,6 +369,18 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         chain.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
         chain.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
+    // The goal follows, last so it is the first thing a narrow row cuts —
+    // codex's footer label (docs/slash-commands/goal.md *The footer*). The
+    // goal is the main conversation's: an agent's view leaves it out.
+    if app.agent_view.is_none()
+        && let Some(goal) = &app.goal
+    {
+        chain.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+        chain.push(Span::styled(
+            goal_label(app, goal),
+            Style::new().fg(footer_goal_color(goal.status)),
+        ));
+    }
     // The context gauge of the conversation ON SCREEN — the main session's
     // pair, or a subagent's own context against its model's window inside
     // its session view (`App::context_gauge`,
@@ -386,6 +399,30 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
     left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
     seat(left, form, width)
+}
+
+/// The goal's footer label — codex's: what an active goal has used, time or
+/// tokens against its budget; how a stopped one stands; what a finished one
+/// took.
+fn goal_label(app: &App, goal: &crate::goal::Goal) -> String {
+    use crate::goal::GoalStatus;
+    let tokens = |count: u64| format_token_count(usize::try_from(count).unwrap_or(usize::MAX));
+    let time = || format_elapsed(app.goal_seconds(goal));
+    let used = tokens(goal.tokens_used);
+    match (goal.status, goal.token_budget) {
+        (GoalStatus::Active, Some(budget)) => {
+            format!("{GOAL_FOOTER_ACTIVE} ({used} / {})", tokens(budget))
+        }
+        (GoalStatus::Active, None) => format!("{GOAL_FOOTER_ACTIVE} ({})", time()),
+        (GoalStatus::Paused, _) => GOAL_FOOTER_PAUSED.to_string(),
+        (GoalStatus::Blocked, _) => GOAL_FOOTER_STALLED.to_string(),
+        (GoalStatus::BudgetLimited, Some(budget)) => {
+            format!("{GOAL_FOOTER_UNMET} ({used} / {} tokens)", tokens(budget))
+        }
+        (GoalStatus::BudgetLimited, None) => format!("{GOAL_FOOTER_UNMET} ({used} tokens)"),
+        (GoalStatus::Complete, Some(_)) => format!("{GOAL_FOOTER_ACHIEVED} ({used} tokens)"),
+        (GoalStatus::Complete, None) => format!("{GOAL_FOOTER_ACHIEVED} ({})", time()),
+    }
 }
 
 /// The footer's workspace row — where the work happens: the

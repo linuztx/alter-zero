@@ -2250,6 +2250,78 @@ pub(super) const ARCHIVE_DESC: &str =
 /// The dim key hint — the `/export` page's grammar.
 pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- /goal (docs/slash-commands/goal.md): the `/goal ` list on the palette's
+// band, the *Replace goal?* confirmation (the /archive confirmation's frame)
+// and the *Edit goal* form (the /secrets form's field), and the footer's goal
+// label.
+
+/// The `/goal ` list's descriptions, one per control, in the palette's
+/// description column (codex's rows carry none; ours say what each does).
+pub(super) const GOAL_CLEAR_DESC: &str = "Clear the goal";
+pub(super) const GOAL_EDIT_DESC: &str = "Edit the goal's objective";
+pub(super) const GOAL_PAUSE_DESC: &str = "Pause work toward the goal";
+pub(super) const GOAL_RESUME_DESC: &str = "Resume work toward the goal";
+
+/// *Replace goal?*'s title — codex's question.
+pub(super) const GOAL_REPLACE_TITLE: &str = "Replace goal?";
+
+/// What leads the dim row under the title: the objective that would replace
+/// the goal, flattened to one row and cut with a `…` (codex's subtitle).
+pub(super) const GOAL_REPLACE_OBJECTIVE: &str = "New objective: ";
+
+/// The most columns of the new objective that row keeps before its `…` —
+/// codex's 200; the width may cut it sooner.
+pub(super) const GOAL_REPLACE_OBJECTIVE_MAX_COLS: usize = 200;
+
+/// The answers' descriptions under the list — codex's, as sentences.
+pub(super) const GOAL_REPLACE_KEEP_DESC: &str = "Keep the current goal.";
+pub(super) const GOAL_REPLACE_DESC: &str = "Set the new objective and start it now.";
+
+/// *Replace goal?*'s dim key hint — the `/archive` confirmation's.
+pub(super) const GOAL_REPLACE_HINT: &str = ARCHIVE_HINT;
+
+/// *Edit goal*'s title — codex's.
+pub(super) const GOAL_EDIT_TITLE: &str = "Edit goal";
+
+/// The dim row under it: what saving keeps (codex's `edited_goal_status`).
+pub(super) const GOAL_EDIT_BLURB: &str =
+    "Saving keeps the time and tokens spent so far. An achieved goal starts again.";
+
+/// The field's prompt — the search line's `❯`, in the accent: where the
+/// typing goes.
+pub(super) const GOAL_EDIT_PROMPT: &str = MODEL_PROMPT;
+
+/// What an emptied field shows, dim, where the objective will go — codex's
+/// placeholder.
+pub(super) const GOAL_EDIT_EMPTY: &str = "Type a goal objective and press Enter";
+
+/// The most rows *Edit goal*'s field shows — codex's editor's eight; a
+/// longer objective scrolls with the caret.
+pub(super) const GOAL_EDIT_MAX_ROWS: u16 = 8;
+
+/// *Edit goal*'s dim key hint — the `/secrets` form's dialect.
+pub(super) const GOAL_EDIT_HINT: &str = "enter save  shift+enter newline  esc back";
+
+/// The footer's goal labels — codex's words — on the model row after the
+/// shells. Active and the two finished ones take their use in parentheses.
+pub(super) const GOAL_FOOTER_ACTIVE: &str = "Pursuing goal";
+pub(super) const GOAL_FOOTER_PAUSED: &str = "Goal paused (/goal resume)";
+pub(super) const GOAL_FOOTER_STALLED: &str = "Goal stalled (/goal resume)";
+pub(super) const GOAL_FOOTER_UNMET: &str = "Goal unmet";
+pub(super) const GOAL_FOOTER_ACHIEVED: &str = "Goal achieved";
+
+/// The footer's goal label's ink: a status is a fact, not an alert — dim
+/// while the goal runs or rests, amber when it is stuck or out of budget,
+/// green once achieved (`docs/slash-commands/goal.md` *The footer*).
+pub(super) fn footer_goal_color(status: crate::goal::GoalStatus) -> Color {
+    use crate::goal::GoalStatus;
+    match status {
+        GoalStatus::Active | GoalStatus::Paused => footer_color(),
+        GoalStatus::Blocked | GoalStatus::BudgetLimited => status_retry_color(),
+        GoalStatus::Complete => tool_ok_color(),
+    }
+}
+
 // --- the /worktree page (docs/sessions/worktree.md). The /export page's
 // frame — the family's indent, its `❯` marker, the dim meta ink — over each
 // of the page's screens: the read, the menu, the checkouts, a checkout's

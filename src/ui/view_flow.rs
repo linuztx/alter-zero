@@ -287,6 +287,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.goal_page.is_some() {
+        // …and so are the goal pages: they change on a keystroke
+        // (`docs/slash-commands/goal.md`).
+        return Some(FlowPage::framed(
+            super::goal_view::goal_view_lines(app, width),
+            term_height,
+        ));
+    }
     if app.worktree_page.is_some() {
         // The `/worktree` page is still too — it changes on a keystroke or
         // when git answers (docs/sessions/worktree.md).

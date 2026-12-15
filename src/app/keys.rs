@@ -107,6 +107,12 @@ impl App {
         if self.view == View::Conversation && self.archive_confirm.is_some() {
             return self.on_key_archive_confirm(key);
         }
+        // …and the goal's pages: *Replace goal?*, the confirmation's
+        // sibling, and *Edit goal*, the `/secrets` form's. See
+        // `docs/slash-commands/goal.md`.
+        if self.view == View::Conversation && self.goal_page.is_some() {
+            return self.on_key_goal_page(key);
+        }
         // …and the `/worktree` page, its sibling with screens of its own.
         // See `docs/sessions/worktree.md`.
         if self.view == View::Conversation && self.worktree_page.is_some() {
@@ -278,7 +284,7 @@ impl App {
             // rule — even mid-turn); else it interrupts an in-flight turn
             // (codex-style, see docs/input/interrupt.md); else it quits as before.
             KeyCode::Esc if menu_open => {
-                self.command_menu = None;
+                self.dismiss_command_menu();
                 Action::None
             }
             // Esc likewise dismisses the file picker (sticky within the token —
@@ -338,7 +344,7 @@ impl App {
             KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.toggle_permission_mode()
             }
-            KeyCode::Tab if menu_open => self.run_selected_command(),
+            KeyCode::Tab if menu_open => self.tab_command_menu(),
             // Tab/Enter accept the highlighted file when the picker is open and
             // a match is selected (codex's accept) — replacing the `@token` with
             // the path. With no matches they fall through to the normal Tab/Enter
@@ -362,7 +368,8 @@ impl App {
             KeyCode::Tab
                 if self.agent_view.is_some()
                     && self.viewed_agent_running()
-                    && !self.input.text().trim().is_empty() =>
+                    && !self.input.text().trim().is_empty()
+                    && !self.is_goal_draft() =>
             {
                 self.queue_agent_draft();
                 Action::None
@@ -376,19 +383,23 @@ impl App {
             KeyCode::Tab
                 if self.agent_view.is_none()
                     && self.is_streaming()
-                    && !self.input.text().trim().is_empty() =>
+                    && !self.input.text().trim().is_empty()
+                    // A `/goal` draft is a command, never a queued message.
+                    && !self.is_goal_draft() =>
             {
                 self.queue_draft(/*new_batch*/ true);
                 Action::None
             }
-            KeyCode::Enter if menu_open => {
-                if self.highlighted_command().is_some() {
-                    self.run_selected_command()
-                } else {
-                    // A query that matches nothing isn't a message — swallow Enter
-                    // rather than submitting the literal "/typo".
-                    Action::None
-                }
+            // The open band acts on Enter — except that Shift/Alt+Enter on
+            // the `/goal ` list breaks the line, an objective being typed.
+            KeyCode::Enter
+                if menu_open
+                    && !(self.goal_list_open()
+                        && key
+                            .modifiers
+                            .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT)) =>
+            {
+                self.enter_command_menu()
             }
             KeyCode::Enter if file_open && self.highlighted_file().is_some() => {
                 self.accept_file_selection()
@@ -405,7 +416,10 @@ impl App {
                     .modifiers
                     .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
             {
+                let had_query = command_query(self.input.text()).is_some();
                 self.input.insert_newline();
+                // A line break ends a `/goal ` word: the list hides.
+                self.refresh_command_menu(had_query);
                 Action::None
             }
             KeyCode::Enter => {
@@ -416,6 +430,10 @@ impl App {
                 }
                 if self.input.text().trim().is_empty() {
                     Action::None
+                } else if self.is_goal_draft() {
+                    // `/goal …` is a command, run mid-turn too — never a
+                    // message, steered or queued (docs/slash-commands/goal.md).
+                    self.submit_goal_draft()
                 } else if let Some(id) = self.agent_view.clone() {
                     // Inside an agent session view the draft goes to *that
                     // agent*. How it lands is the registry's call, not ours —

@@ -14,6 +14,20 @@ release heading when a version is cut.
 
 ### Added
 
+- **Goals that keep the agent working.** `/goal <objective>` gives the
+  session one objective, and the agent keeps working toward it turn after
+  turn, without being asked again, until it reports the goal achieved or
+  that it is stuck. The footer shows how the goal stands (`Pursuing goal
+  (6m 12s)`, `Goal paused (/goal resume)`, `Goal achieved (12m 4s)`), and
+  `/goal` on its own shows the goal with the time and tokens it has used.
+  Typing `/goal ` lists `clear`, `edit`, `pause` and `resume`; **Esc** stops
+  the turn and pauses the goal, setting a new goal over an unfinished one
+  asks first, and `/goal edit` opens the objective to change it. The model
+  can read the goal, set one when you ask (with a token budget if you give
+  one) and mark it complete, stuck or paused. The goal is saved with the
+  conversation: `/resume` and `--continue` bring it back, paused if it was
+  being pursued, so reopening a conversation never starts work on its own.
+  Ported from Codex CLI's `/goal`. See [goals](docs/slash-commands/goal.md).
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

@@ -31,6 +31,7 @@ mod effort_view;
 mod export_view;
 mod file_cell;
 mod footer;
+mod goal;
 mod header;
 mod hook_cell;
 mod hooks_view;
@@ -332,7 +333,10 @@ pub(super) fn tool(name: &str, args: &str, status: ToolStatus, output: &str) -> 
 pub(super) fn palette(input: &str, selected: usize) -> App {
     let mut app = App::new();
     app.input = TextArea::from_text(input);
-    app.command_menu = Some(crate::app::CommandMenu { selected });
+    app.command_menu = Some(crate::app::CommandMenu {
+        selected,
+        highlighted: true,
+    });
     app
 }
 

@@ -99,7 +99,7 @@ fn generating(index: usize, name: &str, arguments: &str) -> StreamEvent {
 /// *anything* is also the one that teaches the key — and the transcript has
 /// something to expand that the inline cell doesn't show (`scripts/smoke.sh`
 /// pages to `__main__` to prove it).
-const DUMMY_ABOUT_PATH: &str = "about.py";
+pub(super) const DUMMY_ABOUT_PATH: &str = "about.py";
 const DUMMY_ABOUT_V1: &str = "#!/usr/bin/env python3\n\
     \"\"\"Print the alter-zero calling card.\"\"\"\n\n\
     NAME = \"alter-zero\"\n\
@@ -113,7 +113,7 @@ const DUMMY_ABOUT_V1: &str = "#!/usr/bin/env python3\n\
     print(card())";
 /// The same file after the `edit`: one line, wiring the credit the card was
 /// carrying all along into what it actually prints.
-const DUMMY_ABOUT_V2: &str = "#!/usr/bin/env python3\n\
+pub(super) const DUMMY_ABOUT_V2: &str = "#!/usr/bin/env python3\n\
     \"\"\"Print the alter-zero calling card.\"\"\"\n\n\
     NAME = \"alter-zero\"\n\
     TAGLINE = \"an autonomous AI agent that lives in your terminal\"\n\
@@ -159,7 +159,7 @@ pub(super) struct ScriptedCall {
 
 impl ScriptedCall {
     /// A `read` of `path` resolving with the executor's numbered gutter.
-    fn read(path: &str, source: &str) -> Self {
+    pub(super) fn read(path: &str, source: &str) -> Self {
         Self {
             name: "Read",
             args: path.to_string(),

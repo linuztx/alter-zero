@@ -175,6 +175,36 @@ work gets a checklist under it: `◼` marks the step in progress, `◻` the step
 waiting, and `✔` the finished ones. A tip may appear after a few seconds; turn
 those off with **Show tips** in `/settings`.
 
+## Keep it working toward a goal
+
+For work that takes more than one turn, give the agent a goal:
+
+```
+/goal make every test pass on macOS
+```
+
+It starts at once and keeps going on its own, turn after turn, until it
+reports the goal achieved, or that it is stuck. The footer says how the goal
+stands — `Pursuing goal (6m 12s)`, `Goal paused (/goal resume)`,
+`Goal achieved (12m 4s)` — and `/goal` on its own shows the goal, its
+status and the time and tokens it has used. A message you send while a goal
+is active is answered first; then the agent goes back to the goal.
+
+Type `/goal ` (with the space) to list what you can do with it:
+
+- `clear` drops the goal.
+- `edit` opens the objective to change it; the time and tokens spent so far
+  stay.
+- `pause` lets the turn under way finish and starts no more; `resume` picks
+  the goal up again.
+
+**Esc** stops the turn and pauses the goal too, so the agent never starts
+another turn you didn't ask for. Setting a new goal over one that isn't
+finished asks first. Ask the agent itself for a goal with a token budget, and
+it stops once the budget is spent. The goal is saved with the conversation:
+`/resume` and `--continue` bring it back, paused if it was being pursued, and
+`/clear` drops it.
+
 ## The conversation's title
 
 After each message you send, the model is asked for a short title, beside the

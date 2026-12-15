@@ -136,9 +136,7 @@ fn a_prompt_the_demo_refuses_is_never_titled() {
     assert_eq!(
         crate::stream::dummy::scenario::select(
             &crate::stream::dummy::scenario::Cue::new(prompt, 0),
-            false,
-            false,
-            false
+            crate::stream::dummy::scenario::Attached::NONE,
         )
         .name,
         "prompt-block",

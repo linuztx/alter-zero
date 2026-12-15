@@ -206,6 +206,10 @@ pub(crate) struct ModelSession {
     /// The shared task list (docs/tools/task-tools.md) — enables the four task
     /// tools on every rebuild.
     tasks: alter_zero::tasks::TaskRegistry,
+    /// The session's goal as the goal tools see it
+    /// (docs/slash-commands/goal.md) — enables them on every rebuild; `None`
+    /// in a headless run, where no goal turn follows a reply.
+    goals: Option<alter_zero::goal::GoalRegistry>,
     /// The subagent definitions (`docs/agents/subagents.md`) — the shared handle
     /// every rebuild re-attaches, so a type the per-turn rescan found is
     /// launchable without one.
@@ -297,6 +301,7 @@ impl ModelSession {
         permissions: Option<&PermissionGate>,
         ask: Option<&alter_zero::ask::AskGate>,
         tasks: &alter_zero::tasks::TaskRegistry,
+        goals: Option<&alter_zero::goal::GoalRegistry>,
         skills: &alter_zero::skills::SkillRegistry,
         subagents: &alter_zero::subagents::SubagentRegistry,
         mcp: Option<&alter_zero::llm::mcp::McpManager>,
@@ -549,6 +554,7 @@ impl ModelSession {
                 permissions,
                 ask,
                 tasks,
+                goals,
                 skills_enabled.then_some(&skills),
                 &subagents,
                 mcp,
@@ -581,6 +587,13 @@ impl ModelSession {
                 // The asking demo only where somebody can answer it.
                 let dummy = match ask {
                     Some(gate) => dummy.with_ask(gate.clone()),
+                    None => dummy,
+                };
+                // …and the goal demo only where the session keeps a goal: a
+                // goal turn's `update_goal` completes it there, as the real
+                // executor does (docs/slash-commands/goal.md).
+                let dummy = match goals {
+                    Some(goals) => dummy.with_goals(goals.clone()),
                     None => dummy,
                 };
                 Box::new(match permissions {
@@ -663,6 +676,7 @@ impl ModelSession {
             ask: ask.cloned(),
             round_budget: round_budget.cloned(),
             tasks: tasks.clone(),
+            goals: goals.cloned(),
             subagents,
             // What the backend built just above was handed: the same three
             // gates, so the first `refresh_skills` measures a real change
@@ -1003,6 +1017,7 @@ impl ModelSession {
             self.permissions.as_ref(),
             self.ask.as_ref(),
             &self.tasks,
+            self.goals.as_ref(),
             self.skills_enabled.then_some(&self.skills),
             &self.subagents,
             self.mcp.as_ref(),
@@ -2058,6 +2073,7 @@ fn session_backend(
     permissions: Option<&PermissionGate>,
     ask: Option<&alter_zero::ask::AskGate>,
     tasks: &alter_zero::tasks::TaskRegistry,
+    goals: Option<&alter_zero::goal::GoalRegistry>,
     skills: Option<&alter_zero::skills::SkillRegistry>,
     subagents: &alter_zero::subagents::SubagentRegistry,
     mcp: Option<&alter_zero::llm::mcp::McpManager>,
@@ -2107,6 +2123,12 @@ fn session_backend(
     // which is everywhere but a headless run (docs/cli/headless.md).
     if let Some(ask) = ask {
         backend = backend.with_ask(ask.clone());
+    }
+    // The session's goal (docs/slash-commands/goal.md): enables codex's
+    // three goal tools wherever a goal turn can follow a reply, which is
+    // everywhere but a headless run — the one registry over every rebuild.
+    if let Some(goals) = goals {
+        backend = backend.with_goals(goals.clone());
     }
     // A headless run's reply budget (`--max-turns`, docs/cli/headless.md): every
     // request the lead sends counts against it, over every rebuild.

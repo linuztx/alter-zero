@@ -30,6 +30,7 @@ mod effort;
 mod export;
 mod file_picker;
 mod fork;
+mod goal;
 mod hooks_menu;
 mod input_history;
 mod keys;

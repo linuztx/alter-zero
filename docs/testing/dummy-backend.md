@@ -58,6 +58,7 @@ subtree inside it:
 | `dummy/script.rs` | The canned replies, the `handoff!()` sentence they close on, and the streaming/output primitives (`chunks`, `tokens` — the token-sized split the slow-stream stress demo streams by (`docs/architecture/slow-stream.md`), `dummy_response`, `reply_parts`, `image_ack`; the file-cell bodies come straight from `llm::tools::write_report`/`update_report`). |
 | `dummy/turns.rs` | The **pure** scripted turns — one `Cue -> Vec<StreamEvent>` per scenario. |
 | `dummy/gated.rs` | The turns that *ask*, blocking on the permission gate. |
+| `dummy/goal.rs` | The **goal turn**: a prompt that is a goal turn's continuation note checks the work, then completes the goal through the real goal executor on the session's registry (`docs/slash-commands/goal.md`). |
 | `dummy/agent.rs` | The two turns that stream a **launched subagent's own round** on the agent channel, so the agent session view is drivable offline (`docs/agents/agent-view-streaming.md`) — one that streams a table, one whose own parallel `bash` batch **asks** on the shared permission gate. |
 
 Everything above the dummy is the seam a real backend implements: `event.rs`
@@ -101,12 +102,14 @@ Three types carry it:
 - **`Stage`** — what a gated demo streams through: the gate, the channel, the
   cancel flag.
 
-`select(cue, gate_attached)` walks the table in order and is **total** — the
-last entry matches everything, so no prompt can fall off the end. A gated
-scenario is only offered when a gate was actually attached; without one it
+`select(cue, attached)` walks the table in order and is **total** — the
+last entry matches everything, so no prompt can fall off the end. `Attached`
+says which handles the session gave the dummy — the permission gate, the ask
+gate, the subagent registry, the goal registry — and a scenario that needs
+one is only offered when it was actually attached; without it a gated demo
 would block forever on an answer nobody can give, so the prompt falls through
-to a script. That is what keeps `turn_events` — which has no gate — able to
-answer *any* prompt.
+to a script. That is what keeps `turn_events` — which has none
+(`Attached::NONE`) — able to answer *any* prompt.
 
 Both entry points now dispatch through the one table:
 
@@ -114,11 +117,11 @@ Both entry points now dispatch through the one table:
 // the pure twin, for tests and offline callers
 pub fn turn_events(prompt: &str, image_count: usize) -> Vec<StreamEvent> {
     let cue = Cue::new(prompt, image_count);
-    match scenario::select(&cue, false).play { … }
+    match scenario::select(&cue, Attached::NONE).play { … }
 }
 
 // the ReplySource impl
-match (scenario::select(&cue, permissions.is_some()).play, &permissions) {
+match (scenario::select(&cue, attached).play, &permissions) {
     (Play::Gated(play), Some(gate)) => play(&Stage { gate, tx: &tx, cancel: &cancel }),
     (Play::Script(script), _)       => replay(script(&cue), &tx, &cancel),
     …
@@ -160,6 +163,7 @@ picked. Same trick `ui::TranscriptCache`'s counters use.
 
 | Name | Cue | What it demonstrates |
 |------|-----|----------------------|
+| `goal` | a prompt opening with `<goal_context>` | a **goal turn** (`docs/slash-commands/goal.md`): it says it is checking the work, reads `about.py`, says the audit passed and calls `update_goal` with `complete` through the **real** executor on the session's goal registry, so `/goal <anything>` runs one goal turn offline and leaves `Goal achieved` in the footer; a goal cleared while it works makes the call fail red, and the reply says so (`smoke.sh` Phase 193) |
 | `agent-permission` | "subagent" + "permission" | one **foreground** subagent whose own parallel `bash` batch asks: the prompt raised inside its session view is about *its* calls, not the lead's `● Agent(…)` cell (`docs/agents/agent-view-streaming.md`) |
 | `permission-auto` | "permission" + "auto" | auto mode's classifier deciding a `bash` batch in the user's stead (`docs/tools/permissions.md`) |
 | `permission-parallel` | "permission" + "parallel" | two gated `bash` calls — back-to-back prompts with no pause between them |
@@ -182,8 +186,10 @@ picked. Same trick `ui::TranscriptCache`'s counters use.
 | `tools` | anything | the default turn: think, then read `about.py`, `Edit` in the credit it forgot, and run it |
 
 Cue order is registry order, so a narrower cue sits above a broader one that
-would also match it — `agent-stream` sits above `table` because the table is
-what its subagent streams, so a prompt naming both means that one, and
+would also match it — `goal` sits above them all, since the note carries the
+user's objective, which can name any other demo's cue; `agent-stream` sits
+above `table` because the table is what its subagent streams, so a prompt
+naming both means that one, and
 `agent-permission` sits above the whole permission block for the same reason
 (its cue is "permission" plus one more word), and `scratchpad` sits above
 `files` because a prompt about the scratchpad may well say "write". Two cues
@@ -202,8 +208,10 @@ scripted calls keep their few canned pieces, which only tick the tally.
 
 A scenario can also need a **handle** the session may not have attached, and
 `select` skips it when it is missing so the prompt falls through to a script:
-the permission demos need the gate, the ask demo the ask gate, and
-`agent-stream` the subagent registry (`Play::Gated`/`Asked`/`Agent`).
+the permission demos need the gate, the ask demo the ask gate,
+`agent-stream` the subagent registry, and the goal demo the goal registry
+(`Play::Gated`/`Asked`/`Agent`/`Goal`). Without its registry a goal turn's
+note falls through to whatever else it matches, like any prompt.
 `agent-permission` wants **both**: it is a `Play::Agent`, so the registry
 gates its selection, and `AgentStage` carries the permission gate as an
 `Option` — with none attached (permissions off) its subagent runs its calls

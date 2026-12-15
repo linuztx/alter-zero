@@ -457,6 +457,11 @@ pays a search for:
   - deferred, it would cost a search round, seconds, on every turn that
     plans.
 
+The three goal tools (`get_goal`, `create_goal`, `update_goal`,
+`docs/slash-commands/goal.md`) stay loaded too, as codex offers them on
+every step: a goal turn's note asks for `update_goal` once the audit passes,
+and a search there would cost a round. They postdate the measurements above.
+
 ## The prompt cache
 
 The rule of `docs/llm/prompt-caching.md` holds: the tools and the reminder

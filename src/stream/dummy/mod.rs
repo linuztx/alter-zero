@@ -28,11 +28,12 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::context::ContextMessage;
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
-use self::scenario::{Cue, Play, Stage};
+use self::scenario::{Attached, Cue, Play, Stage};
 use super::{CancelToken, ReplySource, StreamEvent};
 
 pub(super) mod agent;
 mod gated;
+mod goal;
 pub(super) mod scenario;
 pub(super) mod script;
 pub(super) mod title;
@@ -57,12 +58,12 @@ pub use self::turns::AGENT_DELAY;
 #[must_use]
 pub fn turn_events(prompt: &str, image_count: usize) -> Vec<StreamEvent> {
     let cue = Cue::new(prompt, image_count);
-    match scenario::select(&cue, false, false, false).play {
+    match scenario::select(&cue, Attached::NONE).play {
         Play::Script(script) => script(&cue),
         // Unreachable: selecting with nothing attached skips every gated,
-        // asked and agent entry. Answering with the default turn beats
+        // asked, agent and goal entry. Answering with the default turn beats
         // panicking.
-        Play::Gated(_) | Play::Asked(_) | Play::Agent(_) => turns::tools_turn(&cue),
+        Play::Gated(_) | Play::Asked(_) | Play::Agent(_) | Play::Goal(_) => turns::tools_turn(&cue),
     }
 }
 
@@ -126,6 +127,11 @@ pub struct DummyAi {
     /// agent **session view** is drivable offline
     /// (`docs/agents/agent-view-streaming.md`).
     agents: Option<crate::agents::AgentRegistry>,
+    /// The session's goal registry, when the app attached one — what the
+    /// goal demo's `update_goal` call changes through the real executor,
+    /// so a goal turn ends offline as it does live
+    /// (`docs/slash-commands/goal.md` *The offline demo*).
+    goals: Option<crate::goal::GoalRegistry>,
     /// The session's mid-turn message queue (`docs/input/queue.md`), so the whole
     /// round trip is drivable offline: a scripted turn takes what the user
     /// queued once each **tool round resolves** — its batch's last call, the
@@ -154,6 +160,7 @@ impl Default for DummyAi {
             permissions: None,
             ask: None,
             agents: None,
+            goals: None,
             steer: crate::steer::SteerQueue::new(),
             background: None,
             scratchpad: None,
@@ -234,6 +241,15 @@ impl DummyAi {
         self
     }
 
+    /// Attach the session's goal registry, enabling the goal demo: a goal
+    /// turn's `update_goal` call completes the goal there, as the real
+    /// executor does (`docs/slash-commands/goal.md` *The offline demo*).
+    #[must_use]
+    pub fn with_goals(mut self, registry: crate::goal::GoalRegistry) -> Self {
+        self.goals = Some(registry);
+        self
+    }
+
     /// Attach the session's mid-turn message queue, so a scripted turn takes
     /// what the user queued into it once its tool round resolves — the
     /// offline mirror of a real round boundary (`docs/input/queue.md`).
@@ -287,6 +303,7 @@ impl ReplySource for DummyAi {
         let permissions = self.permissions.clone();
         let ask = self.ask.clone();
         let agents = self.agents.clone();
+        let goals = self.goals.clone();
         let scratchpad = self.scratchpad.clone();
         let inputs = Inputs {
             steer: self.steer.clone(),
@@ -300,9 +317,13 @@ impl ReplySource for DummyAi {
                 return;
             }
             let cue = Cue::new(&prompt, image_count).with_scratchpad(scratchpad);
-            match scenario::select(&cue, permissions.is_some(), ask.is_some(), agents.is_some())
-                .play
-            {
+            let attached = Attached {
+                gate: permissions.is_some(),
+                ask: ask.is_some(),
+                agents: agents.is_some(),
+                goals: goals.is_some(),
+            };
+            match scenario::select(&cue, attached).play {
                 // A gated demo asks, blocking on the permission gate exactly
                 // as a real backend's tool thread does, and streams as it
                 // resolves. Selection only offers one when the gate was
@@ -354,6 +375,24 @@ impl ReplySource for DummyAi {
                         // (docs/tools/permissions.md).
                         gate: permissions.as_ref(),
                         pace,
+                    }),
+                    None => replay(
+                        turns::tools_turn(&cue),
+                        &tx,
+                        &cancel,
+                        &inputs,
+                        chunk_delay,
+                        pace,
+                    ),
+                },
+                // The goal demo plays its scripted stretches as a script
+                // is played, around one call it runs on the goal registry
+                // (docs/slash-commands/goal.md).
+                Play::Goal(play) => match &goals {
+                    Some(registry) => play(&scenario::GoalStage {
+                        goals: registry,
+                        cancel: &cancel,
+                        play: &|events| replay(events, &tx, &cancel, &inputs, chunk_delay, pace),
                     }),
                     None => replay(
                         turns::tools_turn(&cue),

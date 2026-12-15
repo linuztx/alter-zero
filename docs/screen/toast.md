@@ -38,6 +38,12 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| `/goal`, `/goal edit`, `pause` or `resume` with no goal set | `No goal is set — /goal <objective> to set one` | info |
+| `/goal clear` with no goal set | `No goal to clear` | info |
+| `/goal pause` or `resume` the goal's status refuses | `Can't pause the goal: it is complete` (`it is already paused` when it is) | info |
+| `/goal resume` on a goal that used its budget | `Can't resume the goal: it used its token budget` | info |
+| `/goal <objective>` past the limit | `Can't set the goal: the objective is over 4000 characters` | info |
+| `/goal` in an agent's view | `/goal is unavailable in an agent's view` | info |
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the
@@ -47,7 +53,8 @@ transcript or a `/resume` rollout). Idle `/help` was the one exception: its
 multi-line command list committed as a `Role::System` message, since it was
 content to scroll. `/help` has since been removed — the palette lists every
 command and what it does, with a `(n/total)` count — so no slash command
-commits a message any more.
+commits a message any more, save `/goal`: what it changes is a `●` notice the
+model reads too (`docs/slash-commands/goal.md`), and its refusals are toasts.
 
 ## `/model` and `/login` now work mid-turn
 

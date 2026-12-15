@@ -446,6 +446,22 @@ pub enum Action {
     /// [`App::archive_confirm`] is already cleared and the conversation goes
     /// on; the loop repaints the collapsed region.
     CloseArchiveConfirm,
+    /// The user changed the goal (`/goal`, its list or its pages):
+    /// [`App::goal`] already holds the change, and the text is the notice
+    /// that says so (`Goal set: …`, `Goal paused`). The loop commits it as
+    /// a system notice the model reads too, hands the goal to the model's
+    /// goal tools and the rollout, and — when no turn runs — starts the
+    /// goal turn [`App::take_goal_continuation`] hands out. See
+    /// `docs/slash-commands/goal.md`.
+    GoalChanged(String),
+    /// A goal page opened (*Replace goal?* or *Edit goal*); the pure open
+    /// already happened, so the loop just repaints. See
+    /// `docs/slash-commands/goal.md` *The pages*.
+    OpenGoalPage,
+    /// A goal page closed without a change (Keep, Esc, Ctrl+C):
+    /// [`App::goal_page`] is already cleared; the loop repaints the
+    /// collapsed region.
+    CloseGoalPage,
     /// The confirmation was answered Yes: the page is already closed, and
     /// nothing else in the App has changed. The loop moves the
     /// conversation's file into the archive and, once it has, wipes the

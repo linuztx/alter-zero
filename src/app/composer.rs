@@ -106,6 +106,12 @@ impl App {
             self.paste_into_secrets_page(pasted);
             return;
         }
+        // …and so does a goal page: an objective pasted into *Edit goal*
+        // belongs in its field (docs/slash-commands/goal.md).
+        if self.view == View::Conversation && self.goal_page.is_some() {
+            self.paste_into_goal_page(pasted);
+            return;
+        }
         // …and so does `/plugins`: a pasted marketplace URL belongs in its
         // field (`docs/extensions/plugins.md`).
         if self.view == View::Conversation && self.plugins_menu.is_some() {

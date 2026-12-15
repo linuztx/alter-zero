@@ -49,7 +49,9 @@ Listing (`list.rs`):
 - Per file a **head scan** (up to 10 lines, extended to ~210 while hunting for
   a user message) extracts the meta line and the **first user message**, which
   doubles as the picker preview. A session is eligible **only if both are
-  found** — sessions the user never typed into don't list.
+  found** — sessions the user never typed into don't list. A goal turn's note
+  counts as one, previewing its objective, so a conversation `/goal` started
+  lists too (codex's rule, `docs/slash-commands/goal.md` *Saving*).
 
 The picker (`resume_picker.rs`) — an alternate-screen overlay:
 
@@ -133,7 +135,7 @@ overlay machinery.
   Streaming deltas, the status line, and token tallies are never recorded —
   codex's persistence policy. (A *settled* thinking phase is an ordinary
   history item and does get its line; the raw deltas do not.)
-  Four **sidecar** records ride the same file without being history items:
+  Five **sidecar** records ride the same file without being history items:
   `"checkpoint"` (`docs/sessions/checkpoint.md`), `"model"` — the session's own
   model selection (`docs/sessions/session-model.md`: `llm::settings::ModelSelection`,
   the `config.json` entry's shape, written right after the meta line and
@@ -151,7 +153,10 @@ overlay machinery.
   again before more than `session::TITLE_REACH` (32 KiB) would lie past it,
   so the listing finds it in the file's tail; the newest wins,
   `Rollout::title`, and `Rollout::title_reach` says how far from the end it
-  starts).
+  starts) — and `"goal"`, the session's goal (`docs/slash-commands/goal.md`:
+  `session::goal_line`, written whenever the goal changes — `{"goal":null}`
+  once it is cleared — and again on a rewrite; the newest wins,
+  `Rollout::goal`), which a resume restores, an active goal paused.
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the
@@ -181,7 +186,8 @@ overlay machinery.
   text.
 - Listing helpers: `scan_head` (the listing's head scan, below),
   `preview_of` (the first non-blank `user` — or `shell`, see divergences —
-  message's text, whitespace flattened, `! ` prefix for shell) and
+  message's text, whitespace flattened, `! ` prefix for shell, or the
+  objective a goal turn's note carries, `goal::note_objective`) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
   preview, title, id, branch, repo, archived }` is what the picker holds:

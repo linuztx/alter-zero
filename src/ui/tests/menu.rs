@@ -563,7 +563,10 @@ fn the_palette_lists_the_active_models_speed_tiers_after_model() {
     );
     // A query narrows to the tier rows like any other command.
     app.input = TextArea::from_text("/ultra");
-    app.command_menu = Some(crate::app::CommandMenu { selected: 0 });
+    app.command_menu = Some(crate::app::CommandMenu {
+        selected: 0,
+        highlighted: true,
+    });
     let narrowed = command_rows(&command_menu_lines(&app, 100));
     assert_eq!(narrowed.len(), 1, "{narrowed:?}");
     assert!(narrowed[0].starts_with("→ /ultrafast"), "{narrowed:?}");
@@ -771,7 +774,10 @@ fn cursor_stays_in_the_box_when_the_palette_opens() {
         ),
     );
     let closed = cursor_position(closed_area, &app);
-    app.command_menu = Some(crate::app::CommandMenu { selected: 0 });
+    app.command_menu = Some(crate::app::CommandMenu {
+        selected: 0,
+        highlighted: true,
+    });
     let menu = menu_rows(&app, 40);
     let open_area = Rect::new(
         0,

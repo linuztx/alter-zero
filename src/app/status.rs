@@ -291,6 +291,8 @@ impl App {
         if self.status.is_none() {
             return;
         }
+        // What the goal spends (docs/slash-commands/goal.md *Accounting*).
+        self.goal_spent(usage);
         // One frame ends one round: this is where the round's `Thought for
         // …` cells trade their token estimate for the provider's own
         // `reasoning_tokens` (docs/rendering/thinking-stream.md).
@@ -486,6 +488,7 @@ impl App {
             || self.secrets_page.is_some()
             || self.export_picker.is_some()
             || self.archive_confirm.is_some()
+            || self.goal_page.is_some()
             || self.worktree_page.is_some()
             || self.effort_picker.is_some()
             || self.context_usage.is_some()

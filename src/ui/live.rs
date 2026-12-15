@@ -935,6 +935,14 @@ pub fn render_live_with_preview(
         super::archive_view::render_archive_confirm(body, buf, app);
         return;
     }
+    // …and the goal pages, `/archive`'s and the `/secrets` form's
+    // siblings. See `docs/slash-commands/goal.md`.
+    if app.goal_page.is_some() {
+        let [strip, body] = view_split(area, super::goal_view::goal_menu_rows(app, area.width));
+        render_strip_above(strip, buf, app, stream_preview);
+        super::goal_view::render_goal_page(body, buf, app);
+        return;
+    }
     // …and the `/worktree` page, the `/export` page's sibling with screens
     // of its own. See `docs/sessions/worktree.md`.
     if app.worktree_page.is_some() {

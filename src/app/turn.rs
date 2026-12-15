@@ -199,6 +199,35 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// Humanize a token count for the status line and the turn summary: bare under
+/// a thousand (`842`), one-decimal thousands up to a million (`8.1k`, a
+/// trailing `.0` dropped — `15k`), one-decimal millions past that (`1.2M`).
+/// Real provider usage counts the whole re-sent context per round, so an
+/// agentic turn's tally runs to six digits — unreadable raw in a one-line
+/// status (`docs/llm/prompt-caching.md`). Lives in the pure core beside
+/// [`format_elapsed`], for the notices it words (`/goal`'s summary); `ui`
+/// re-exports it.
+#[must_use]
+pub fn format_token_count(tokens: usize) -> String {
+    /// One-decimal `value/scale` with a trailing `.0` dropped (`8.1`, `15`).
+    fn scaled(tokens: usize, scale: f64, suffix: &str) -> String {
+        #[allow(clippy::cast_precision_loss)] // display only — 1dp anyway
+        let value = (tokens as f64 / scale * 10.0).round() / 10.0;
+        if value.fract() == 0.0 {
+            format!("{value:.0}{suffix}")
+        } else {
+            format!("{value:.1}{suffix}")
+        }
+    }
+    if tokens < 1_000 {
+        tokens.to_string()
+    } else if tokens < 1_000_000 {
+        scaled(tokens, 1_000.0, "k")
+    } else {
+        scaled(tokens, 1_000_000.0, "M")
+    }
+}
+
 /// How long after `elapsed` its [`format_elapsed`] reading next changes: the
 /// next whole second while it shows seconds, the next whole minute once it
 /// reads `{h}h {m}m`. The frame a region that is otherwise still books for a
@@ -358,6 +387,9 @@ impl App {
             offline: None,
             tip: None,
         });
+        // Whose turn it is, and which goal its time counts toward
+        // (docs/slash-commands/goal.md *Goal turns*).
+        self.goal_turn_began();
     }
 
     /// Begin a `!` shell command as a turn, reusing the AI turn machinery so the
@@ -494,6 +526,9 @@ impl App {
         if status.shell {
             return None;
         }
+        // A model turn finished normally: the goal counts its time and, while
+        // active, is due its next turn (docs/slash-commands/goal.md).
+        self.goal_turn_finished(elapsed_secs);
         // A finished turn's tokens are its frames' alone: the receipt is
         // never a guess (docs/llm/prompt-caching.md).
         Some(self.turn_summary(&status, elapsed_secs, 0))
@@ -553,6 +588,13 @@ impl App {
     pub fn fail_stream(&mut self, error: &str) -> Option<StreamError> {
         self.tool_drafts.clear();
         let streamed = self.streaming.take()?;
+        // A failed turn stalls an active goal; its time so far still counts
+        // (docs/slash-commands/goal.md *Goal turns*).
+        let elapsed = self
+            .status
+            .as_ref()
+            .map_or(0, |status| status.elapsed.as_secs());
+        self.goal_turn_cut(elapsed, /*failed*/ true);
         // A /compact turn's half summary dies with the request — the marker
         // lands only at StreamDone, so the old context stands (docs/context/compact.md).
         self.compact_buffer = None;
@@ -711,6 +753,9 @@ impl App {
         if !self.is_streaming() && !self.turn_active() {
             return None;
         }
+        // The goal counts the time; the loop pauses an active one
+        // (`pause_goal_for_interrupt`, docs/slash-commands/goal.md).
+        self.goal_turn_cut(elapsed_secs, /*failed*/ false);
         // A /compact turn: drop the half-streamed summary — the swap happens
         // only at StreamDone (codex replaces history at the very end), so an
         // interrupt leaves the old context standing. Taking the buffer also

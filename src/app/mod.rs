@@ -42,6 +42,7 @@ mod drafts;
 mod effort;
 mod export;
 mod file_picker;
+mod goal;
 mod hooks_menu;
 mod input_history;
 mod keys;
@@ -101,6 +102,11 @@ pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_d
 pub use self::effort::{EffortPicker, EffortStop};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
+pub use self::goal::{
+    GOAL_AGENT_VIEW_NOTICE, GOAL_CLEARED_NOTICE, GOAL_NOTE_LABEL, GOAL_PAUSED_NOTICE,
+    GOAL_RESUMED_NOTICE, GOAL_UNSET_NOTICE, GoalEditor, GoalList, GoalPage, GoalReplace,
+    ReplaceChoice,
+};
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
 pub use self::login::{
@@ -164,6 +170,7 @@ pub(crate) use self::turn::elapsed_change_in;
 pub use self::turn::{
     CONNECTION_LOST_NOTICE, INTERRUPT_NOTICE, InterruptedTurn, SHELL_VERB, STATUS_VERBS,
     StatusVerb, StreamError, VERB_ROTATION, Withdrawn, format_elapsed, format_timeout,
+    format_token_count,
 };
 pub use self::types::{
     DebugPage, EntryJump, HistoryItem, HookNote, Message, PagerMove, Role, SessionInfo, Toast,
@@ -730,6 +737,25 @@ pub struct App {
     /// conversation, or put it away and start a new one. See
     /// `docs/sessions/archive.md`.
     pub archive_confirm: Option<ArchiveConfirm>,
+    /// The session's goal (`/goal`): one objective the agent keeps working
+    /// toward across turns, `None` when there is none. Changed by the
+    /// user's `/goal` commands and pages, the turns it is accounted on, and
+    /// the model's goal tools (adopted through [`App::adopt_goal`]). See
+    /// `docs/slash-commands/goal.md`.
+    pub goal: Option<crate::goal::Goal>,
+    /// The id the next new goal takes — never reused, so a goal the model's
+    /// tools created is told from an update of the one they read.
+    goal_next_id: u64,
+    /// The open goal page — *Replace goal?* or *Edit goal*; `None` when
+    /// closed. See `docs/slash-commands/goal.md` *The pages*.
+    pub goal_page: Option<GoalPage>,
+    /// The draft the `/goal ` list was dismissed (Esc) over: the list stays
+    /// hidden while the draft is exactly this, and the next edit shows it
+    /// again (codex's dismissal rule).
+    goal_list_dismissed: Option<String>,
+    /// What the turns owe the goal: the goal turn due next, the running
+    /// turn's accounting, the count of goal turns that called no tool.
+    goal_turns: goal::GoalTurns,
     /// The open `/worktree` page; `None` when closed. A composer-replacing
     /// page with no text entry that moves the session into another checkout
     /// of the repository — a new git worktree or one that exists — and
@@ -1547,6 +1573,8 @@ impl App {
         // queue go the same way (docs/tools/ask.md).
         self.discard_permissions();
         self.discard_asks();
+        // …and the goal: it was this conversation's (docs/slash-commands/goal.md).
+        self.drop_goal();
     }
 }
 

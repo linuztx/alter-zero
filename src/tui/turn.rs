@@ -270,6 +270,32 @@ impl Session<'_> {
         self.spawn_reply(prompt, Vec::new(), context);
     }
 
+    /// Start a **goal turn** (`docs/slash-commands/goal.md` *Goal turns*):
+    /// the continuation `note` is recorded as a cell-less note — Ctrl+O shows
+    /// it under `Goal`, and the model reads it, now and on every later turn,
+    /// as the turn's message — and a turn starts on it. Loop-initiated, like
+    /// [`Session::start_background_turn`]: no user message, no
+    /// `UserPromptSubmit` hook.
+    pub(crate) fn start_goal_turn(&mut self, note: String) {
+        self.app
+            .record_hook_note(alter_zero::app::GOAL_NOTE_LABEL, &note, None);
+        self.models.mark_synthetic_turn();
+        self.app.begin_stream();
+        self.app.count_user_input(&note);
+        self.render.reset();
+        self.clocks.start_turn();
+        // A real model turn: the turn before it may have written a skill or
+        // an agent definition (docs/extensions/skills.md).
+        self.rescan_skills();
+        self.rescan_agents();
+        let context = context::context_messages_full(
+            self.app.user_instructions.as_deref(),
+            self.app.listings.as_deref(),
+            &self.app.history,
+        );
+        self.spawn_reply(note, Vec::new(), context);
+    }
+
     /// Start the `/compact` summarization turn (`docs/context/compact.md`,
     /// `Action::Compact`) — compaction by hand; compaction on its own runs in
     /// the background (`docs/context/background-compaction.md`), and a summary being
@@ -398,8 +424,20 @@ impl Session<'_> {
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
         self.inflight = None;
-        if !self.flush_next_queued() && unheard.iter().any(|note| note.from_model) {
+        // The turn counted its time toward the goal, and may have stalled
+        // it: the goal tools' copy follows (docs/slash-commands/goal.md).
+        self.sync_goal_registry();
+        if self.flush_next_queued() {
+            return;
+        }
+        if unheard.iter().any(|note| note.from_model) {
             self.start_background_turn(&unheard);
+        } else if let Some(note) = self.app.take_goal_continuation() {
+            // Nothing queued and nothing to report: an active goal keeps
+            // going (docs/slash-commands/goal.md *Goal turns*). A goal turn
+            // owed behind a queued batch or a follow-up is owed again when
+            // that turn finishes.
+            self.start_goal_turn(note);
         }
     }
 

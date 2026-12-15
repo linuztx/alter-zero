@@ -1,10 +1,14 @@
-//! The bands below the input box: the slash-command palette, the `@` file
-//! picker, and the `?` shortcuts overlay.
-//! See `docs/input/file-search.md` and `docs/input/shortcuts.md`.
+//! The bands below the input box: the slash-command palette (and its
+//! `/goal ` list), the `@` file picker, and the `?` shortcuts overlay.
+//! See `docs/input/file-search.md`, `docs/input/shortcuts.md` and
+//! `docs/slash-commands/goal.md`.
 
 use super::theme::*;
 use super::wrap::{cols, truncate_cols, wrap_text};
 use super::*;
+
+use crate::app::GoalList;
+use crate::goal::GoalControl;
 
 /// How many rows the command palette occupies for `app` at `width`: 0 when
 /// closed, otherwise **the built line count** of [`command_menu_lines`] — the
@@ -128,7 +132,20 @@ fn placeholder_line(text: &str) -> Line<'static> {
 /// runs where the colour cannot. No background bar. A width with no
 /// description room at all degrades to the marker and the name alone.
 fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'static>> {
-    let name = format!("/{}", cmd.name);
+    menu_entry_lines(&format!("/{}", cmd.name), &cmd.description, selected, width)
+}
+
+/// One band entry's rows — [`menu_row_lines`]' layout for any `name`: the
+/// marker or its inset, the name, and `description` wrapped from
+/// [`MENU_DESC_COL`]; an empty `description` leaves the name alone, as a
+/// width with no room for one does.
+fn menu_entry_lines(
+    name: &str,
+    description: &str,
+    selected: bool,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let name = name.to_string();
     // Name and description share one colour per entry, for consistency.
     let color = if selected {
         menu_selected_color()
@@ -150,18 +167,21 @@ fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'s
             .max(1),
     );
     let desc_width = (width as usize).saturating_sub(MENU_DESC_COL);
-    if desc_width == 0 {
-        // Too narrow for a description column at all: the marker and the
-        // name (the file picker's marker-and-name degradation), `…`-cut to
-        // the room left — codex's popup ellipsizes the name the same way
-        // (`/statuslin…`).
+    if desc_width == 0 || description.is_empty() {
+        // Too narrow for a description column at all, or nothing to put in
+        // it: the marker and the name (the file picker's marker-and-name
+        // degradation), `…`-cut to the room left — codex's popup
+        // ellipsizes the name the same way (`/statuslin…`).
         let room = (width as usize).saturating_sub(cols(marker)).max(1);
-        return vec![Line::from(vec![
-            marker_span,
-            Span::styled(super::wrap::ellipsize(&name, room), name_style),
-        ])];
+        return vec![super::wrap::clamp_spans(
+            vec![
+                marker_span,
+                Span::styled(super::wrap::ellipsize(&name, room), name_style),
+            ],
+            width as usize,
+        )];
     }
-    let mut rows = wrap_text(&cmd.description, desc_width as u16).into_iter();
+    let mut rows = wrap_text(description, desc_width as u16).into_iter();
     let first = rows.next().unwrap_or_default();
     let mut lines = vec![Line::from(vec![
         marker_span,
@@ -216,6 +236,9 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let Some(menu) = &app.command_menu else {
         return Vec::new();
     };
+    if let Some(list) = app.goal_list() {
+        return goal_list_lines(&list, width);
+    }
     let Some(query) = command_query(app.input.text()) else {
         return Vec::new();
     };
@@ -245,6 +268,50 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let selected = menu.selected.min(matches.len() - 1);
     lines.extend(menu_counter_line(selected, matches.len(), width));
     lines
+}
+
+/// What a `/goal ` list row says its control does.
+const fn goal_control_description(control: GoalControl) -> &'static str {
+    match control {
+        GoalControl::Clear => GOAL_CLEAR_DESC,
+        GoalControl::Edit => GOAL_EDIT_DESC,
+        GoalControl::Pause => GOAL_PAUSE_DESC,
+        GoalControl::Resume => GOAL_RESUME_DESC,
+    }
+}
+
+/// The `/goal ` list on the palette's band (`docs/slash-commands/goal.md`):
+/// the controls the typed word matches, each a palette row with its bare
+/// word for a name, `→` only on the highlighted one — none until the user
+/// picks a row. No counter: four rows never window. A width where the
+/// wrapped descriptions would take more than the band's
+/// [`MENU_MAX_ROWS`] sheds all of them, leaving the words.
+fn goal_list_lines(list: &GoalList, width: u16) -> Vec<Line<'static>> {
+    let rows = |described: bool| -> Vec<Line<'static>> {
+        list.controls
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &control)| {
+                let description = if described {
+                    goal_control_description(control)
+                } else {
+                    ""
+                };
+                menu_entry_lines(
+                    control.word(),
+                    description,
+                    list.highlighted == Some(i),
+                    width,
+                )
+            })
+            .collect()
+    };
+    let described = rows(true);
+    if described.len() <= usize::from(MENU_MAX_ROWS) {
+        described
+    } else {
+        rows(false)
+    }
 }
 
 /// How many rows the `@` file picker occupies for `app` at `width`: **the

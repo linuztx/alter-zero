@@ -4341,7 +4341,12 @@ fn live_streamed_table_never_squeezes_the_composer() {
             app.set_status_times(std::time::Duration::from_secs(9), None);
             app.input = alter_zero::textarea::TextArea::from_text(band_key);
             match band_key {
-                "/" => app.command_menu = Some(alter_zero::app::CommandMenu { selected: 0 }),
+                "/" => {
+                    app.command_menu = Some(alter_zero::app::CommandMenu {
+                        selected: 0,
+                        highlighted: true,
+                    })
+                }
                 "?" => app.shortcuts_open = true,
                 _ => {}
             }

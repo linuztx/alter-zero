@@ -312,6 +312,12 @@ impl<'t> Session<'t> {
         // on the tool thread, the loop reads and — on a rewind — replaces it.
         let task_registry = alter_zero::tasks::TaskRegistry::new();
 
+        // The session's goal as the goal tools see it
+        // (docs/slash-commands/goal.md): the tools change it on the tool
+        // thread, the loop takes their change back and hands it every change
+        // of its own.
+        let goal_registry = alter_zero::goal::GoalRegistry::new();
+
         // The skills on disk (docs/extensions/skills.md): a `<root>/<name>/SKILL.md` walk
         // over the project's and the user's roots, done once here so the
         // listing and the tool set are settled before the backend is built.
@@ -582,6 +588,8 @@ impl<'t> Session<'t> {
             // (docs/cli/headless.md).
             (!headless).then_some(&ask),
             &task_registry,
+            // The goal tools only where a goal turn can follow a reply.
+            (!headless).then_some(&goal_registry),
             &skill_registry,
             &subagents,
             Some(&mcp_manager),
@@ -807,6 +815,7 @@ impl<'t> Session<'t> {
             permissions,
             ask,
             task_registry,
+            goal_registry,
             skill_registry,
             subagents,
             secrets,
@@ -1231,6 +1240,7 @@ impl<'t> Session<'t> {
                     usage,
                     model: recorded_model,
                     title,
+                    goal,
                     title_reach,
                     torn,
                 } = rollout;
@@ -1255,6 +1265,11 @@ impl<'t> Session<'t> {
                 // registry follows, exactly like the `/resume` picker's load
                 // (docs/tools/task-tools.md).
                 self.sync_task_registry();
+                // …and the goal, paused if it was active: reopening a
+                // conversation never spends tokens on its own
+                // (docs/slash-commands/goal.md *Saving*).
+                self.app.restore_goal(goal.clone());
+                self.sync_goal_registry();
                 // The model side of the resume (docs/sessions/session-model.md): the
                 // conversation comes back on the model its file records —
                 // before the recorder adopts the file, which is told whether
@@ -1276,6 +1291,7 @@ impl<'t> Session<'t> {
                     title_reach,
                     lock,
                 );
+                self.recorder.adopt_goal(goal);
                 self.record_session_model(false);
                 // A --continue/--resume boot is a *resume* boundary, not a
                 // startup one: swap the seeded source so the SessionStart

@@ -968,6 +968,7 @@ impl Session<'_> {
             usage,
             model: recorded_model,
             title,
+            goal,
             title_reach,
             torn,
         } = rollout;
@@ -989,6 +990,11 @@ impl Session<'_> {
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
         self.sync_task_registry();
+        // …and the goal, paused if it was active: reopening a conversation
+        // never spends tokens on its own (docs/slash-commands/goal.md
+        // *Saving*).
+        self.app.restore_goal(goal.clone());
+        self.sync_goal_registry();
         // The model side of the resume (docs/sessions/session-model.md): the
         // conversation comes back on the model its file records — before the
         // recorder adopts the file, which is told whether that record is
@@ -1015,6 +1021,7 @@ impl Session<'_> {
             title_reach,
             lock,
         );
+        self.recorder.adopt_goal(goal);
         self.record_session_model(false);
         // …and the resumed one begins: SessionStart(resume), in the background
         // now that the recorder names its id (docs/extensions/hooks.md).
@@ -1120,6 +1127,7 @@ impl Session<'_> {
             mut items,
             model: recorded_model,
             title,
+            goal,
             ..
         } = rollout;
         // The original keeps its pictures, and the fork gets its own: either
@@ -1130,6 +1138,10 @@ impl Session<'_> {
         // at its first sync (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
         self.sync_task_registry();
+        // …and keeps its goal, as `/fork` does — paused if it was active
+        // (docs/slash-commands/goal.md *Saving*).
+        self.app.restore_goal(goal);
+        self.sync_goal_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
         // The fork's file names the conversation it copies
         // (docs/sessions/fork.md).

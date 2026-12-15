@@ -294,16 +294,20 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/goal`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
+  `/goal` is the one command that takes an argument: a space after it turns the
+  band into the goal's own list (`clear`, `edit`, `pause`, `resume`), and Enter
+  parses the line as a goal command rather than sending it
+  (`docs/slash-commands/goal.md`).
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
   commands at a time over a dim `(n/total)` counter in the names' column — which
   match the highlight is on, of how many the query matched, the pickers' counter
   (`docs/architecture/view-flow.md` *A picker's page*), left out only on a terminal too narrow
   to hold it whole, since a count cut at the edge would misread. The registry
   has outgrown the window, so a bare `/` shows `/clear` through `/compact` over
-  `(1/26)`, and the window keeps the highlight **centered** the way the `/model` and
+  `(1/29)`, and the window keeps the highlight **centered** the way the `/model` and
   `/resume` lists do (`centered_window`): ↓ walks it down to the middle row, then
   the list scrolls under it, so the commands above *and* below it stay in view
   and each step scrolls the next one in, sliding to an edge only where the list

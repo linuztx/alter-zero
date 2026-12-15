@@ -111,6 +111,11 @@ pub enum CommandEffect {
     /// like `/context` — it only replaces the composer, and it is live. See
     /// `docs/slash-commands/usage.md`.
     Usage,
+    /// The session's goal (`/goal`): from the palette it shows the goal, or
+    /// toasts that none is set; typed with an argument it sets, clears,
+    /// edits, pauses or resumes it (`App::goal_command`). Works
+    /// **mid-turn**, as codex's does. See `docs/slash-commands/goal.md`.
+    Goal,
     /// Ask whether to put the conversation away (`/archive`): the
     /// confirmation page opens, and its Yes has the loop move the file to
     /// the archive and start a new conversation as `/clear` does. Works
@@ -326,6 +331,14 @@ pub const COMMANDS: &[SlashCommand] = &[
         "Show your subscriptions' usage limits",
         CommandEffect::Usage,
     ),
+    // Codex's words, capitalised. The first command that takes an argument:
+    // `/goal ` turns the band into its controls (docs/slash-commands/goal.md).
+    // Nothing else starts with `g`.
+    SlashCommand::builtin(
+        "goal",
+        "Set or view the goal for a long-running task",
+        CommandEffect::Goal,
+    ),
     // The command that puts a conversation away, beside the one that brings
     // it back (docs/sessions/archive.md). Nothing else starts with `a`.
     SlashCommand::builtin(
@@ -418,6 +431,11 @@ pub const COMMANDS: &[SlashCommand] = &[
 pub struct CommandMenu {
     /// Index of the highlighted command within the current filtered matches.
     pub selected: usize,
+    /// Whether a row is highlighted at all: always in the palette; in the
+    /// `/goal ` list only once the user picks one (a typed letter, ↑ or
+    /// ↓), so a bare Enter never runs a control they did not choose
+    /// (`docs/slash-commands/goal.md` *The `/goal ` list*).
+    pub highlighted: bool,
 }
 
 /// The slash-command query in `input`, if it is a **bare command token**: a
@@ -490,6 +508,11 @@ impl App {
             self.command_menu = None;
             return;
         }
+        // `/goal ` and a word: the band lists the goal's controls instead
+        // (docs/slash-commands/goal.md *The `/goal ` list*).
+        if self.refresh_goal_list() {
+            return;
+        }
 
         match command_query(self.input.text()) {
             None => self.command_menu = None,
@@ -498,7 +521,12 @@ impl App {
                 match &mut self.command_menu {
                     Some(menu) => menu.selected = menu.selected.min(matches.saturating_sub(1)),
                     // Just entered command mode → open at the top.
-                    None if !had_query => self.command_menu = Some(CommandMenu { selected: 0 }),
+                    None if !had_query => {
+                        self.command_menu = Some(CommandMenu {
+                            selected: 0,
+                            highlighted: true,
+                        });
+                    }
                     // Dismissed earlier and still in the same token → stay closed.
                     None => {}
                 }
@@ -510,6 +538,9 @@ impl App {
     /// at the ends (`wrap_step` — ↓ past the last command comes back to the
     /// first, ↑ from the first to the last).
     pub(super) fn move_command_selection(&mut self, delta: isize) {
+        if self.move_goal_selection(delta) {
+            return;
+        }
         let Some(query) = command_query(self.input.text()) else {
             return;
         };
@@ -613,6 +644,7 @@ impl App {
                     Action::Compact
                 }
             }
+            CommandEffect::Goal => self.goal_command(crate::goal::GoalCommand::Show),
             CommandEffect::Archive => {
                 // Asked first, since it takes the conversation off the
                 // screen. Mid-turn it opens too: like /clear it stops the

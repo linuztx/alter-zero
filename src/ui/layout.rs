@@ -841,7 +841,7 @@ pub(super) fn input_box(
 /// otherwise the window shifts down just enough to keep `cursor_row` visible
 /// (codex's `effective_scroll`, recomputed from the cursor each draw rather than
 /// persisted). Clamped so the last window sits flush with the end.
-fn input_scroll(total: usize, cursor_row: usize, height: usize) -> usize {
+pub(super) fn input_scroll(total: usize, cursor_row: usize, height: usize) -> usize {
     if height == 0 || total <= height {
         return 0;
     }
@@ -941,6 +941,11 @@ pub fn cursor_visible(app: &App) -> bool {
     // (`docs/slash-commands/secrets.md`).
     if let Some(page) = &app.secrets_page {
         return page.form.is_some();
+    }
+    // *Replace goal?* is a confirmation; *Edit goal* is typed into
+    // (`docs/slash-commands/goal.md`).
+    if let Some(page) = &app.goal_page {
+        return matches!(page, crate::app::GoalPage::Edit(_));
     }
     true
 }
@@ -1272,6 +1277,20 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // question the lines alone cannot answer (docs/slash-commands/secrets.md).
     if app.secrets_page.is_some() {
         let build = super::secrets_view::secrets_build(app, area.width, area.height);
+        let Some((col, row)) = build.cursor else {
+            return menu_marker_seat(&build.lines, area);
+        };
+        let rows = u16::try_from(build.lines.len()).unwrap_or(u16::MAX);
+        let [_, body] = view_split(area, rows);
+        let x = area.x + col.min(area.width.saturating_sub(1));
+        let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
+        return (x, view_cursor_y(area, body, row));
+    }
+    // The goal pages: *Replace goal?* seats on its `❯` like `/archive`;
+    // *Edit goal* puts the caret where the builder reports it, the
+    // `/secrets` form's rule (docs/slash-commands/goal.md).
+    if app.goal_page.is_some() {
+        let build = super::goal_view::goal_build(app, area.width);
         let Some((col, row)) = build.cursor else {
             return menu_marker_seat(&build.lines, area);
         };

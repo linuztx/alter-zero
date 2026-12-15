@@ -63,10 +63,11 @@ never repainted; only the live region at the bottom is redrawn.
 - A page replaces the box and nothing else: the strip keeps its rows above
   it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
   nothing of the turn.
-- At most one band sits below the box — the `/` palette, `@` files, `$`
-  skills, `?` shortcuts — and displaces the footer; the Ctrl+R search line,
-  the Esc-Esc hint, the `!` shell hint and the roster's hints take the
-  footer's model row, its workspace row staying under them. What sits below
+- At most one band sits below the box — the `/` palette (or its `/goal `
+  list), `@` files, `$` skills, `?` shortcuts — and displaces the footer;
+  the Ctrl+R search line, the Esc-Esc hint, the `!` shell hint and the
+  roster's hints take the footer's model row, its workspace row staying
+  under them. What sits below
   the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
@@ -276,12 +277,14 @@ Reach for these before writing a builder.
   undone; copying keeps the page open, with a toast.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
-- **Confirmations** — `/archive`, `/worktree`'s removal: the question as the
-  title, what it does as the dim line under it, the safe answer first and
-  highlighted, so an Enter straight away changes nothing.
+- **Confirmations** — `/archive`, `/worktree`'s removal, `/goal`'s
+  *Replace goal?*: the question as the title, what it does as the dim line
+  under it, the safe answer first and highlighted, so an Enter straight
+  away changes nothing.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
-  client form: a field per row, introduced by what it asks for; a secret is
-  masked in the builder, never at paint time; a failure stays on the page.
+  client form, *Edit goal*: a field per row, introduced by what it asks
+  for; a secret is masked in the builder, never at paint time; a failure
+  stays on the page.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
@@ -320,7 +323,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | dialect | shape | where |
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
-| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/goal`'s pages, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
@@ -416,16 +419,20 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`docs/screen/toast.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
-  (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
-  (`docs/input/shortcuts.md`).
+  (`ui::menu_rows`). The `/goal ` list is the palette's band with no
+  counter, highlighting nothing until a row is picked and shedding its
+  descriptions whole when they would outgrow the band
+  (`docs/slash-commands/goal.md`). The `?` band is a grid of accent keys
+  over dim labels (`docs/input/shortcuts.md`).
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
-  speed modes in purple, `· N shells`, and pinned right the context gauge — a
-  bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
-  red. The workspace row: `▸` in the link blue and the cwd's name bold in
-  it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
-  same), and pinned right the permission mode, warming with its autonomy,
-  behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
+  speed modes in purple, `· N shells`, the goal's label (dim, amber when
+  stuck, green once achieved; cut first), and pinned right the context
+  gauge — a bar of `▰` over `▱`, the counts, the whole percent — dim, then
+  amber, then red. The workspace row: `▸` in the link blue and the cwd's
+  name bold in it, its folders, ` ⎇ ` and the branch dim (the banner's cwd
+  wears the same), and pinned right the permission mode, warming with its
+  autonomy, behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
   its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
@@ -502,6 +509,7 @@ says why. A new page adds its row in the same commit.
 | `donate_view` | `/donate` | boxed (the first), `hooks_view` | terse | `docs/slash-commands/donate.md` |
 | `effort_view` | `/effort` | slider in the picker frame | spoken | `docs/slash-commands/effort.md` |
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
+| `goal_view` | *Replace goal?*, *Edit goal* | confirmation, `archive_view`; form, `secrets_view` | terse | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
 | `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |

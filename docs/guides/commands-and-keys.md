@@ -8,10 +8,17 @@ on an empty composer shows the most-used keys.
 
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it; **Enter** or **Tab** runs the highlighted command, so a unique
-start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments.
-Once you type a space, the line is an ordinary message to the agent. A word
-after `/` that matches no command shows `No matching commands`, and **Enter**
-does nothing; add a space and more text to send it as a message instead.
+start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments,
+except `/goal`: once you type a space after any other, the line is an ordinary
+message to the agent. A word after `/` that matches no command shows `No
+matching commands`, and **Enter** does nothing; add a space and more text to
+send it as a message instead.
+
+`/goal <objective>` sets a goal, and a space after `/goal` lists the goal's
+controls in place of the commands: **clear**, **edit**, **pause** and
+**resume**. Typing filters them; **↑**/**↓** or the first letter highlights
+one, **Enter** runs it and **Tab** completes its word. With none highlighted,
+**Enter** sends the line as typed. **Esc** hides the list.
 
 | Command | What it does | More |
 | --- | --- | --- |
@@ -22,6 +29,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/compact` | Summarize the conversation to free up context. Not while a turn runs | [Sessions](saving-and-resuming.md#keep-a-long-conversation-going) |
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
+| `/goal` | Set a goal the agent keeps working toward across turns, or show the goal; `/goal clear`, `edit`, `pause` and `resume` control it | [Everyday use](everyday-use.md#keep-it-working-toward-a-goal) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
@@ -177,6 +185,7 @@ Some pages add their own:
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
 | `/archive` | **1** keeps the conversation, **2** archives it |
+| `/goal` | On *Replace goal?*, **1** keeps the current goal and **2** replaces it; on *Edit goal*, **Enter** saves and **Shift+Enter** starts a new line |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
 
 ## A conversation open in another app

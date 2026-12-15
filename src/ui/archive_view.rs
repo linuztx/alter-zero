@@ -23,8 +23,9 @@ fn title_line(width: u16) -> Line<'static> {
 /// One answer's row: `{marker}{n}. {label}` — the `❯` marker, number and
 /// label in the accent on the highlighted row, the muted ink and a blank
 /// marker on the other. Nothing follows the label: what the answer does is
-/// the description under the list.
-fn answer_line(index: usize, choice: ArchiveChoice, selected: bool, width: u16) -> Line<'static> {
+/// the description under the list. The confirmations' row — `/goal`'s
+/// *Replace goal?* answers on it too.
+pub(super) fn answer_line(index: usize, label: &str, selected: bool, width: u16) -> Line<'static> {
     let accent = Style::new().fg(model_selected_color());
     let (marker, marker_style, number_style, label_style) = if selected {
         (
@@ -49,7 +50,7 @@ fn answer_line(index: usize, choice: ArchiveChoice, selected: bool, width: u16) 
             Span::raw(MODEL_INDENT),
             Span::styled(marker.to_string(), marker_style),
             Span::styled(number, number_style),
-            Span::styled(ellipsize(choice.label(), room), label_style),
+            Span::styled(ellipsize(label, room), label_style),
         ],
         width as usize,
     )
@@ -91,7 +92,7 @@ pub fn archive_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let rows: Vec<Line<'static>> = ArchiveChoice::ALL
         .iter()
         .enumerate()
-        .map(|(i, choice)| answer_line(i, *choice, i == selected, width))
+        .map(|(i, choice)| answer_line(i, choice.label(), i == selected, width))
         .collect();
     let highlighted = ArchiveChoice::ALL
         .get(selected)

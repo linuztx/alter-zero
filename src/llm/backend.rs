@@ -158,6 +158,7 @@ pub struct LlmBackend {
     /// offered the tools in the lead's set, and its calls are refused
     /// (`docs/agents/fork-agent.md`).
     tasks: Option<crate::tasks::TaskRegistry>,
+    goals: Option<crate::goal::GoalRegistry>,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
     /// `SKILL.md` body into the conversation on demand. Attached only when
@@ -335,6 +336,7 @@ impl LlmBackend {
             permissions: None,
             ask: None,
             tasks: None,
+            goals: None,
             skills: None,
             mcp: None,
             imagegen: None,
@@ -451,6 +453,21 @@ impl LlmBackend {
     pub fn with_tasks(mut self, registry: crate::tasks::TaskRegistry) -> Self {
         if self.tools_enabled {
             self.tasks = Some(registry);
+            self.tools_changed();
+        }
+        self
+    }
+
+    /// Attach the session's goal, **enabling the goal tools**
+    /// (`docs/slash-commands/goal.md`): the client's tool set gains codex's
+    /// three goal specs (tools must already be enabled). The
+    /// [`with_tasks`](Self::with_tasks) rule: the boundary calls this on
+    /// every main backend it builds; the one-off `/compact` backend and
+    /// subagents never do.
+    #[must_use]
+    pub fn with_goals(mut self, registry: crate::goal::GoalRegistry) -> Self {
+        if self.tools_enabled {
+            self.goals = Some(registry);
             self.tools_changed();
         }
         self
@@ -573,9 +590,11 @@ impl LlmBackend {
 
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
-    /// when a task registry is, the MCP specs when a manager is — in one
-    /// fixed order, so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
-    /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
+    /// when a task registry is, the goal specs when a goal registry is, the
+    /// MCP specs when a manager is — in one fixed order, so
+    /// [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
+    /// [`with_tasks`](Self::with_tasks)/[`with_goals`](Self::with_goals)/
+    /// [`with_mcp`](Self::with_mcp) compose
     /// in any order. The schemas carry the whole capability story — no prose
     /// note rides the system prompt, so enabling tools costs no prompt tokens.
     ///
@@ -598,6 +617,9 @@ impl LlmBackend {
         }
         if self.tasks.is_some() {
             specs.extend(tools::task_specs());
+        }
+        if self.goals.is_some() {
+            specs.extend(tools::goal_specs());
         }
         if self.skills.is_some() {
             specs.push(tools::skill_spec());
@@ -1077,6 +1099,7 @@ impl ReplySource for LlmBackend {
         let permissions = self.permissions.clone();
         let ask = self.ask.clone();
         let task_list = self.tasks.clone();
+        let goal = self.goals.clone();
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
@@ -1322,6 +1345,12 @@ impl ReplySource for LlmBackend {
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
                             {
                                 return super::task::run_task_tool(registry, call);
+                            }
+                            if let Some(registry) = goal
+                                .as_ref()
+                                .filter(|_| crate::goal::is_goal_tool(&call.name))
+                            {
+                                return super::goal::run_goal_tool(registry, call);
                             }
                             // A `skill` call (docs/extensions/skills.md): read the named
                             // `SKILL.md` and hand its body back as the
@@ -2160,8 +2189,8 @@ fn fork_messages(parent: &[ChatMessage], note: &str, directive: &str) -> Vec<Cha
 
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
-/// requests share the lead's cached prefix, but the user's attention and the
-/// task list are the lead's. `None` for every other tool.
+/// requests share the lead's cached prefix, but the user's attention, the
+/// task list and the goal are the lead's. `None` for every other tool.
 fn fork_refusal(name: &str) -> Option<&'static str> {
     if name == tools::ASK_TOOL_NAME {
         Some(
@@ -2172,6 +2201,11 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
              forked you. Say in your report what is left to do.",
+        )
+    } else if crate::goal::is_goal_tool(name) {
+        Some(
+            "A fork cannot read or change the goal: it belongs to the agent \
+             that forked you. Say in your report how your task stands.",
         )
     } else {
         None
@@ -4388,6 +4422,33 @@ mod tests {
             .iter()
             .map(|definition| definition.name.clone())
             .collect()
+    }
+
+    #[test]
+    fn goals_attach_only_when_tools_are_enabled_and_offer_codexs_three_tools() {
+        // The `with_tasks` rule (docs/slash-commands/goal.md): the main
+        // backend offers the goal tools; a tools-off one, a subagent's and
+        // the `/compact` one never get the registry.
+        let on = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_goals(crate::goal::GoalRegistry::new());
+        assert!(on.goals.is_some());
+        let names = tool_names(&on);
+        for name in crate::goal::GOAL_TOOL_NAMES {
+            assert!(names.contains(&name.to_string()), "{name} in {names:?}");
+        }
+        let off = LlmBackend::configure(ModelConfig::fallback(), None, false)
+            .with_goals(crate::goal::GoalRegistry::new());
+        assert!(off.goals.is_none());
+        let bare = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert!(!tool_names(&bare).contains(&"get_goal".to_string()));
+    }
+
+    #[test]
+    fn a_fork_is_refused_the_goal_which_is_the_leads() {
+        for name in crate::goal::GOAL_TOOL_NAMES {
+            let refusal = fork_refusal(name).unwrap_or_else(|| panic!("{name} is refused"));
+            assert!(refusal.contains("goal"), "{refusal}");
+        }
     }
 
     #[test]

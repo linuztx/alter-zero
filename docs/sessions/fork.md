@@ -106,7 +106,8 @@ would take the `/f` + Enter that toggles `/fast`.
    `f`).
 
 Everything else carries on into the fork untouched, because the fork *is* the
-live conversation: the task list, the permission grants, the background
+live conversation: the task list, the goal and its status
+(`docs/slash-commands/goal.md`), the permission grants, the background
 shells and agents. A shell or agent launched before the fork reports into the
 fork. The original's file is not written again.
 

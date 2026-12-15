@@ -1,7 +1,7 @@
 //! The scenario registry: how a prompt picks the demo the dummy plays
 //! (`docs/testing/dummy-backend.md`).
 
-use super::super::dummy::scenario::{Cue, Play, SCENARIOS, select};
+use super::super::dummy::scenario::{Attached, Cue, Play, SCENARIOS, select};
 use super::super::dummy::script::HANDOFF;
 use super::*;
 
@@ -12,6 +12,11 @@ use super::*;
 /// check, and an example that lands on an *earlier* entry — the shadowing a
 /// hand-written `if`/`else` chain used to hide — fails it on the name.
 const EXAMPLES: &[&str] = &[
+    // A goal turn's note (docs/slash-commands/goal.md): its objective names
+    // the ask, permission, table and subagent demos' cues, and the note's
+    // opening tag outranks them all.
+    "<goal_context>\nContinue working toward the active goal.\n<objective>\nask a \
+     question about the permission table in a subagent\n</objective>\n</goal_context>",
     "launch a subagent that needs permission",
     "ask me some questions",
     "auto permission demo",
@@ -44,14 +49,14 @@ const EXAMPLES: &[&str] = &[
 /// permission gate, the ask gate and the subagent registry — the app's
 /// default posture).
 fn gated(prompt: &str) -> &'static str {
-    select(&Cue::new(prompt, 0), true, true, true).name
+    select(&Cue::new(prompt, 0), Attached::ALL).name
 }
 
 /// Select for `prompt` as the dummy would with nothing attached — the
 /// `turn_events` path, where the gated, asked and agent demos are
 /// unreachable.
 fn ungated(prompt: &str) -> &'static str {
-    select(&Cue::new(prompt, 0), false, false, false).name
+    select(&Cue::new(prompt, 0), Attached::NONE).name
 }
 
 #[test]
@@ -144,14 +149,14 @@ fn a_gated_scenario_is_only_selected_when_a_gate_is_attached() {
     ] {
         assert!(
             matches!(
-                select(&Cue::new(prompt, 0), true, true, true).play,
+                select(&Cue::new(prompt, 0), Attached::ALL).play,
                 Play::Gated(_)
             ),
             "{prompt:?} should reach a gated demo when a gate is attached"
         );
         assert!(
             matches!(
-                select(&Cue::new(prompt, 0), false, false, false).play,
+                select(&Cue::new(prompt, 0), Attached::NONE).play,
                 Play::Script(_)
             ),
             "{prompt:?} must fall through to a script with no gate attached"
@@ -169,13 +174,27 @@ fn the_agent_demo_is_only_selected_when_the_registry_is_attached() {
     let prompt = "launch a subagent that streams a table";
     assert!(
         matches!(
-            select(&Cue::new(prompt, 0), false, false, true).play,
+            select(
+                &Cue::new(prompt, 0),
+                Attached {
+                    agents: true,
+                    ..Attached::NONE
+                }
+            )
+            .play,
             Play::Agent(_)
         ),
         "{prompt:?} should reach the agent demo when the registry is attached"
     );
     assert_eq!(
-        select(&Cue::new(prompt, 0), true, true, false).name,
+        select(
+            &Cue::new(prompt, 0),
+            Attached {
+                agents: false,
+                ..Attached::ALL
+            }
+        )
+        .name,
         "table",
         "with no registry it falls through to the next matching script"
     );
@@ -189,7 +208,14 @@ fn the_ask_demo_is_only_selected_when_an_ask_gate_is_attached() {
     let prompt = "ask me some questions";
     assert!(
         matches!(
-            select(&Cue::new(prompt, 0), false, true, false).play,
+            select(
+                &Cue::new(prompt, 0),
+                Attached {
+                    ask: true,
+                    ..Attached::NONE
+                }
+            )
+            .play,
             Play::Asked(_)
         ),
         "{prompt:?} should reach the ask demo when the ask gate is attached \
@@ -197,10 +223,70 @@ fn the_ask_demo_is_only_selected_when_an_ask_gate_is_attached() {
     );
     assert!(
         matches!(
-            select(&Cue::new(prompt, 0), true, false, false).play,
+            select(
+                &Cue::new(prompt, 0),
+                Attached {
+                    gate: true,
+                    ..Attached::NONE
+                }
+            )
+            .play,
             Play::Script(_)
         ),
         "{prompt:?} must fall through to a script with no ask gate attached"
+    );
+}
+
+#[test]
+fn a_goal_turn_plays_the_goal_demo_whatever_its_objective_names() {
+    // The continuation note carries the user's objective inline
+    // (docs/slash-commands/goal.md *Goal turns*), so any demo's cue can ride
+    // in it — and the note's own boilerplate already says "task" and
+    // "table". It is generated text, known by its exact opening tag, which
+    // must outrank every word cue in the registry.
+    let goal = crate::goal::Goal::new(
+        1,
+        "ask a question about the permission table in a subagent",
+        None,
+    );
+    assert_eq!(gated(&crate::goal::continuation_note(&goal)), "goal");
+}
+
+#[test]
+fn the_goal_demo_is_only_selected_when_the_goal_registry_is_attached() {
+    // The goal demo completes the goal on the session's shared registry
+    // (docs/slash-commands/goal.md *The offline demo*); without one there is
+    // no goal to complete, so the note falls through to a script, exactly
+    // like the gated demos.
+    let goal = crate::goal::Goal::new(1, "tidy up", None);
+    let note = crate::goal::continuation_note(&goal);
+    assert!(
+        matches!(
+            select(
+                &Cue::new(&note, 0),
+                Attached {
+                    goals: true,
+                    ..Attached::NONE
+                }
+            )
+            .play,
+            Play::Goal(_)
+        ),
+        "a goal note reaches the goal demo when the registry is attached"
+    );
+    assert!(
+        matches!(
+            select(
+                &Cue::new(&note, 0),
+                Attached {
+                    goals: false,
+                    ..Attached::ALL
+                }
+            )
+            .play,
+            Play::Script(_)
+        ),
+        "a goal note must fall through to a script with no registry attached"
     );
 }
 
@@ -901,7 +987,7 @@ fn turn_events_plays_the_scenario_the_registry_selects() {
         crate::context::SUMMARIZATION_PROMPT,
     ] {
         let cue = Cue::new(prompt, 0);
-        let Play::Script(script) = select(&cue, false, false, false).play else {
+        let Play::Script(script) = select(&cue, Attached::NONE).play else {
             panic!("{prompt:?} selected a gated demo with no gate attached");
         };
         assert_eq!(

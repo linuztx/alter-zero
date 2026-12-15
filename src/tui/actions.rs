@@ -22,7 +22,8 @@
 use ratatui::crossterm::event::{Event, KeyEventKind};
 
 use alter_zero::app::{
-    ARCHIVED_NOTICE, Action, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE, ToastKind, View,
+    ARCHIVED_NOTICE, Action, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE, GOAL_PAUSED_NOTICE,
+    ToastKind, View,
 };
 use alter_zero::checkpoint;
 use alter_zero::clipboard;
@@ -348,6 +349,18 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::ArchiveConversation => self.archive_conversation()?,
+            // `/goal` (docs/slash-commands/goal.md): the user changed the
+            // goal — its notice, the tools' copy, and on an idle session the
+            // goal turn it is due.
+            Action::GoalChanged(notice) => self.goal_changed(&notice),
+            Action::OpenGoalPage => {
+                // The pure open already happened (the objective is App's —
+                // nothing to fetch or inject); after_key schedules the frame.
+            }
+            Action::CloseGoalPage => {
+                // Answered Cancel, or dismissed: nothing to reap; the region
+                // collapses back to the composer on the next draw.
+            }
             // The `/worktree` page (docs/sessions/worktree.md): its git runs
             // on workers, answering with the round they were asked under.
             Action::ReadWorktrees { round } => self.read_worktrees(round),
@@ -512,6 +525,7 @@ impl Session<'_> {
                 // completions held during the turn still settle
                 // (docs/tools/background.md).
                 self.repaint_conversation()?;
+                self.pause_goal_on_interrupt();
                 self.dispatch_after_turn();
             }
             Some(alter_zero::app::InterruptedTurn::Kept {
@@ -546,6 +560,7 @@ impl Session<'_> {
                 if let Some(summary) = summary {
                     self.commit_turn_summary(summary);
                 }
+                self.pause_goal_on_interrupt();
                 // The user interrupted to send their queued follow-ups right away
                 // (their spec; codex's submit-pending-steers-after-interrupt).
                 // The front entry — the first queue — goes out now (a text batch
@@ -645,6 +660,9 @@ impl Session<'_> {
         // shared registry follows so the model's next `tasklist` agrees
         // (docs/tools/task-tools.md).
         self.sync_task_registry();
+        // …and the goal, which went with the conversation
+        // (docs/slash-commands/goal.md).
+        self.sync_goal_registry();
         // The session boundary for the hooks (docs/extensions/hooks.md), Claude Code's
         // pair for its /clear: SessionEnd(clear) now — before the recorder
         // moves on, so it names the conversation that ended, and bounded, so
@@ -757,6 +775,12 @@ impl Session<'_> {
             View::Conversation if self.app.usage_page.is_some() => {}
             // …nor the `/worktree` page (docs/sessions/worktree.md).
             View::Conversation if self.app.worktree_page.is_some() => {}
+            // *Edit goal* takes pastes into its field — an objective is
+            // often a pasted issue — and *Replace goal?* swallows them, never
+            // the composer draft underneath (docs/slash-commands/goal.md).
+            View::Conversation if self.app.goal_page.is_some() => {
+                self.app.on_paste(pasted);
+            }
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).
@@ -837,5 +861,55 @@ impl Session<'_> {
     /// event.
     pub(crate) fn sync_task_registry(&self) {
         self.task_registry.replace(self.app.tasks().clone());
+    }
+
+    /// Hand the goal tools the goal as `App` has it now
+    /// (`docs/slash-commands/goal.md`), so the model's next `get_goal`
+    /// agrees with the footer: after every change the user makes — a
+    /// `/goal` command, Esc's pause, `/clear`, a resume — and every one the
+    /// app counts — a usage frame, a turn's end. Never on the loop's own
+    /// account between a goal call and its resolution, which would undo the
+    /// model's change before the loop took it back
+    /// ([`Session::adopt_goal_call`]): a usage frame reaches the loop before
+    /// its round's calls run, and the turn's end after them. A user's change
+    /// may land in that window, and then it wins.
+    pub(crate) fn sync_goal_registry(&self) {
+        self.goal_registry.replace(self.app.goal_slot());
+    }
+
+    /// A goal tool's call resolved (`docs/slash-commands/goal.md`): take
+    /// back what it changed — the status the model set, or the goal it
+    /// created — and hand the tools the result, so the two copies agree.
+    pub(crate) fn adopt_goal_call(&mut self, name: &str) {
+        if alter_zero::goal::is_goal_cell(name) {
+            self.app.adopt_goal(self.goal_registry.snapshot());
+            self.sync_goal_registry();
+        }
+    }
+
+    /// The user changed the goal (`docs/slash-commands/goal.md`): the
+    /// notice, which the model reads at the frontier; the tools' copy; and,
+    /// when nothing runs, the goal turn an active goal is due. Mid-turn the
+    /// turn's end starts it ([`Session::dispatch_after_turn`]).
+    fn goal_changed(&mut self, notice: &str) {
+        self.commit_system_notice(notice);
+        self.sync_goal_registry();
+        if !self.app.turn_active()
+            && let Some(note) = self.app.take_goal_continuation()
+        {
+            self.start_goal_turn(note);
+        }
+    }
+
+    /// Esc stopped a turn: an active goal pauses with it, under its notice
+    /// (`docs/slash-commands/goal.md`), so the next message the user sends
+    /// is not followed by goal work they did not ask for — codex's
+    /// `pause_active_goal_for_interrupt`. Before the queue's next turn
+    /// dispatches, so that turn's time is not the goal's.
+    fn pause_goal_on_interrupt(&mut self) {
+        if self.app.pause_goal_for_interrupt() {
+            self.commit_system_notice(GOAL_PAUSED_NOTICE);
+            self.sync_goal_registry();
+        }
     }
 }

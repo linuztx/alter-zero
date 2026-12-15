@@ -210,6 +210,9 @@ the shared queue back, calls `reclaim_steered`, then `flush_next_queued`, which
 pops the next entry and dispatches by kind — a `Messages` batch through
 `start_turn` (record + commit each user bubble, open the stream, spawn the
 backend on the newline-joined prompt), a `Shell` entry through `run_shell`.
+With nothing queued and no background note owing a follow-up, an active
+goal's turn starts there instead, after a turn that finished normally
+(`docs/slash-commands/goal.md` *Goal turns*).
 
 - **`StreamDone` / `Error`**: reclaim, then flush — **under the Ctrl+O overlay
   too** (codex's queue drains at turn end regardless of its Ctrl+T view). That

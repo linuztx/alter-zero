@@ -1035,6 +1035,40 @@ pub(super) fn view_row_of(lines: &[Line<'static>], prompt: &str) -> Option<u16> 
         .and_then(|row| u16::try_from(row).ok())
 }
 
+/// One block of a framed page and, when the caret sits in it, its
+/// `(column, row within the block)` — what [`framed_page`] joins.
+pub(super) type CaretBlock = (Vec<Line<'static>>, Option<(u16, usize)>);
+
+/// A framed page built with its caret: the lines, rule to rule, and the
+/// caret's `(column, row)` within them — `None` on a page with no field,
+/// whose hidden cursor seats on its `❯`. A form reports its caret because
+/// where a field's text ends is a question its lines alone cannot answer.
+pub(super) struct FramedPage {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) cursor: Option<(u16, usize)>,
+}
+
+/// `blocks` framed: a top rule, the blocks joined by exactly one blank row
+/// (the `/login` page rule, so no two blank rows ever stack and none hugs
+/// either rule — `docs/architecture/view-flow.md` — an empty block is
+/// skipped), a bottom rule; and the caret's seat in the result, when one of
+/// the blocks holds it. The `/secrets` and `/goal` forms' frame.
+pub(super) fn framed_page(blocks: Vec<CaretBlock>, width: u16) -> FramedPage {
+    let mut lines = vec![model_rule(width)];
+    let mut cursor = None;
+    for (i, (block, seat)) in blocks.into_iter().filter(|b| !b.0.is_empty()).enumerate() {
+        if i > 0 {
+            lines.push(Line::default());
+        }
+        if let Some((col, row)) = seat {
+            cursor = Some((col, lines.len() + row));
+        }
+        lines.extend(block);
+    }
+    lines.push(model_rule(width));
+    FramedPage { lines, cursor }
+}
+
 /// A full-width `─` rule in the box's border colour (the picker's top/bottom
 /// frame, matching the input box's rules).
 pub(super) fn model_rule(width: u16) -> Line<'static> {

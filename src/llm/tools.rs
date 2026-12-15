@@ -87,15 +87,17 @@ pub struct ToolOutcome {
     /// `None` for every other tool.
     pub tasks: Option<crate::tasks::TaskStore>,
     /// `Some(text)` when the **model-facing result differs from the displayed
-    /// cell text**. Three tools split this way: `write`/`edit`, whose cell
+    /// cell text**. These tools split this way: `write`/`edit`, whose cell
     /// keeps the numbered content or diff hunks while the model reads a
     /// one-line ack ([`write_ack`]/[`edit_ack`], `docs/tools/tools.md`); `skill`,
     /// whose cell is one green line over the rendered body
-    /// (`docs/extensions/skills.md`); and `AskUserQuestion` (`docs/tools/ask.md`), where
+    /// (`docs/extensions/skills.md`); `AskUserQuestion` (`docs/tools/ask.md`), where
     /// `output` is the committed cell's text (`User answered Alter
     /// Zero's questions:` over the `· Q → A` rows) while this is what the tool call
     /// returns to the model (the answers JSON, or the declined/chat
-    /// stop-and-wait instruction). The agent loop surfaces the pair as
+    /// stop-and-wait instruction); and the goal tools
+    /// (`docs/slash-commands/goal.md`), whose cell says how the goal stands
+    /// while the model reads the goal as JSON. The agent loop surfaces the pair as
     /// `StreamEvent::ToolAnswered` (ok) / `ToolRejected` (not ok) instead of
     /// a plain `ToolEnd`, so the recorded call keeps both texts
     /// ([`crate::app::ToolCall::context_output`]). `None` for every ordinary
@@ -1711,11 +1713,93 @@ pub fn parse_args<T: for<'de> Deserialize<'de>>(arguments: &str) -> Result<T, St
     serde_json::from_str(text).map_err(|e| format!("invalid tool arguments: {e}"))
 }
 
+/// The three goal tool definitions (`docs/slash-commands/goal.md`) —
+/// codex's `get_goal`, `create_goal` and `update_goal`, offered only when a
+/// [`crate::goal::GoalRegistry`] is attached (`LlmBackend::with_goals`).
+/// Codex's contract in fewer words: the model creates a goal only when
+/// asked, and may mark one complete, blocked or paused but never resume
+/// it. A fork is offered them in the lead's set, and its calls are refused,
+/// as the task tools' are.
+#[must_use]
+pub fn goal_specs() -> Vec<Value> {
+    vec![get_goal_spec(), create_goal_spec(), update_goal_spec()]
+}
+
+fn get_goal_spec() -> Value {
+    function_spec(
+        crate::goal::GET_GOAL_TOOL,
+        "Get this session's goal: its objective and status, its token budget, \
+         the tokens and time spent on it, and the tokens left.",
+        json!({
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+        }),
+    )
+}
+
+fn create_goal_spec() -> Value {
+    function_spec(
+        crate::goal::CREATE_GOAL_TOOL,
+        "Create a goal only when the user or your instructions explicitly ask \
+         for one; never infer a goal from an ordinary task. Fails while an \
+         unfinished goal exists; update_goal only changes its status.",
+        json!({
+            "type": "object",
+            "properties": {
+                "objective": {
+                    "type": "string",
+                    "description": "The concrete objective to pursue."
+                },
+                "token_budget": {
+                    "type": "integer",
+                    "description": "A positive token budget, only when one \
+                        is explicitly requested."
+                }
+            },
+            "required": ["objective"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+fn update_goal_spec() -> Value {
+    function_spec(
+        crate::goal::UPDATE_GOAL_TOOL,
+        "Update the goal's status. `complete` only when the objective is \
+         achieved and no required work remains, never because the budget is \
+         nearly spent or you are stopping. `blocked` only when the same \
+         blocking condition has recurred for three consecutive goal turns and \
+         you cannot progress without the user or an outside change, never \
+         because the work is hard, slow or uncertain; a resumed goal starts \
+         the count afresh. `paused` only at the user's explicit request; then \
+         report the status and stop goal work. Resuming is the user's. After \
+         completing a goal with a budget, report its final token usage from \
+         the result.",
+        json!({
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["complete", "blocked", "paused"],
+                    "description": "The goal's new status."
+                }
+            },
+            "required": ["status"],
+            "additionalProperties": false
+        }),
+    )
+}
+
 /// The display name shown in the `● name(args)` cell header for a model tool
 /// (title-cased), falling back to the raw name for anything unrecognised.
 #[must_use]
 pub fn display_name(name: &str) -> String {
     if let Some(display) = crate::tasks::task_display_name(name) {
+        return display.to_string();
+    }
+    if let Some(display) = crate::goal::goal_display_name(name) {
         return display.to_string();
     }
     // An `mcp__server__tool` call wears Claude Code's user-facing
@@ -1876,6 +1960,12 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
                 None => id,
             }
         }),
+        // `● GetGoal`, `● CreateGoal(ship the release)`,
+        // `● UpdateGoal(complete)`: the objective set, or the status asked
+        // for (docs/slash-commands/goal.md).
+        crate::goal::GET_GOAL_TOOL => Some(String::new()),
+        crate::goal::CREATE_GOAL_TOOL => field("objective"),
+        crate::goal::UPDATE_GOAL_TOOL => field("status"),
         // The ask tool's header summarizes as its first question (+ how many
         // more ride along) — what the Ctrl+O transcript shows while the call
         // waits on the user (`docs/tools/ask.md`).
@@ -4017,6 +4107,60 @@ mod tests {
         assert_eq!(display_name("write"), "Write");
         assert_eq!(display_name("edit"), "Edit");
         assert_eq!(display_name("mystery"), "mystery");
+    }
+
+    #[test]
+    fn the_goal_tools_wear_codexs_names_and_say_what_they_did_in_the_header() {
+        // `● GetGoal`, `● CreateGoal(ship it)`, `● UpdateGoal(complete)`
+        // (docs/slash-commands/goal.md).
+        use crate::goal::{CREATE_GOAL_TOOL, GET_GOAL_TOOL, UPDATE_GOAL_TOOL};
+        assert_eq!(display_name(GET_GOAL_TOOL), "GetGoal");
+        assert_eq!(display_name(CREATE_GOAL_TOOL), "CreateGoal");
+        assert_eq!(display_name(UPDATE_GOAL_TOOL), "UpdateGoal");
+        assert_eq!(summarize_call(GET_GOAL_TOOL, "{}"), "");
+        assert_eq!(
+            summarize_call(
+                CREATE_GOAL_TOOL,
+                r#"{"objective":"ship\nit","token_budget":5}"#
+            ),
+            "ship it"
+        );
+        assert_eq!(
+            summarize_call(UPDATE_GOAL_TOOL, r#"{"status":"complete"}"#),
+            "complete"
+        );
+    }
+
+    #[test]
+    fn the_goal_specs_follow_codexs_contract_in_few_words() {
+        let specs = goal_specs();
+        let names: Vec<&str> = specs
+            .iter()
+            .filter_map(|spec| spec.pointer("/function/name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(names, crate::goal::GOAL_TOOL_NAMES);
+        let required = |i: usize| specs[i].pointer("/function/parameters/required").cloned();
+        assert_eq!(required(0), Some(json!([])));
+        assert_eq!(required(1), Some(json!(["objective"])));
+        assert_eq!(required(2), Some(json!(["status"])));
+        assert_eq!(
+            specs[2].pointer("/function/parameters/properties/status/enum"),
+            Some(&json!(["complete", "blocked", "paused"])),
+            "never active: resuming is the user's"
+        );
+        assert!(
+            specs[1]
+                .pointer("/function/parameters/properties/token_budget/type")
+                .is_some_and(|kind| kind == "integer")
+        );
+        for spec in &specs {
+            assert_eq!(
+                spec.pointer("/function/parameters/additionalProperties"),
+                Some(&json!(false))
+            );
+            let words = spec.to_string().split_whitespace().count();
+            assert!(words < 260, "every word rides every request: {words}");
+        }
     }
 
     #[test]

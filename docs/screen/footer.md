@@ -12,9 +12,10 @@ directly below the input box's bottom rule, giving ambient session context —
 ```
 
 — the **model row**, behind its `◆`, names what the session talks to: the
-model, its thinking mode and speed tier, the running background shells, and
-pinned flush at its **right edge** the **context gauge**, a bar of how full
-the window is beside the counts and the percent. The **workspace row** under
+model, its thinking mode and speed tier, the running background shells, the
+goal it works toward, and pinned flush at its **right edge** the **context
+gauge**, a bar of how full the window is beside the counts and the percent.
+The **workspace row** under
 it, behind its `▸`, names where the work happens: the working directory, the
 git branch checked out there, and pinned under the gauge the session's
 **permission mode** (`auto` until a project saves another, the posture
@@ -144,8 +145,9 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
 
 ### The model row
 
-`◆ {model} {mode} {tier} · {n} shell(s)` on the left — a full row reads
-`◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right edge:
+`◆ {model} {mode} {tier} · {n} shell(s) · {goal}` on the left — a full row
+reads `◆ deepseek-v3.2 medium · 1 shell · Pursuing goal (6m 12s)` — and the
+gauge at the right edge:
 
 - The **thinking mode** follows the model's name on a reasoning-capable
   model (Ctrl+T cycles it, `docs/llm/reasoning.md`), and a selected **speed
@@ -158,6 +160,13 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
   opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes, and a cut carries the style through.
+- The **goal**'s label follows while a goal is set, codex's words
+  (`docs/slash-commands/goal.md` *The footer*): `Pursuing goal (6m 12s)`,
+  `Goal paused (/goal resume)`, `Goal achieved (12m 4s)` — dim while it
+  works or waits, amber (`warning`) when stalled or out of budget, green
+  (`success`) once achieved (`footer_goal_color()`). It is last in the
+  chain, so a narrow row cuts it first, and an agent's view leaves it out:
+  the goal is the main conversation's.
 - **Inside a subagent's session view the row describes that agent**
   (`docs/agents/agent-context-gauge.md`): the gauge is the viewed agent's own
   context — `AgentRun::context_used`, the last usage frame's `input` plus the
@@ -328,9 +337,9 @@ accounts for both rows.
   doesn't fit; ours splits what the session talks to from where it works, so
   neither half cuts the other (*What we build*).
 - **Not configurable.** Codex's `/statusline` lets users pick items and turn
-  its theme colours off; ours is a fixed set — model, modes, shells and gauge
-  over cwd, branch and mode — always in theme colour, painted from the active
-  `/theme` palette.
+  its theme colours off; ours is a fixed set — model, modes, shells, the
+  goal and gauge over cwd, branch and mode — always in theme colour, painted
+  from the active `/theme` palette.
 - **A mark on each row.** Codex's items stand bare; each of our rows leads
   with a mark, `◆` before the model and `▸` before the path (*The marks*).
 - **A bar for the context.** Codex's context items are words (`Context 73%

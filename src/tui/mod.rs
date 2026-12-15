@@ -420,6 +420,11 @@ pub(crate) struct Session<'t> {
     /// (`docs/tools/task-tools.md`) — the loop syncs it to `App::tasks` after every
     /// history rewind so the model's next `tasklist` agrees with the strip.
     task_registry: alter_zero::tasks::TaskRegistry,
+    /// The session's goal as the goal tools see it
+    /// (`docs/slash-commands/goal.md`): the loop hands it every change the
+    /// user makes ([`Session::sync_goal_registry`]) and takes back what a
+    /// goal tool call changed when its cell resolves.
+    goal_registry: alter_zero::goal::GoalRegistry,
     /// The skills on disk (`docs/extensions/skills.md`) — the set every backend build
     /// offers the `skill` tool over, and the source of the
     /// `<system-reminder>` listing the derived context leads with. Re-walked

@@ -24,10 +24,11 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::agents::AgentRegistry;
 use crate::ask::AskGate;
+use crate::goal::GoalRegistry;
 use crate::permission::PermissionGate;
 
 use super::super::{CancelToken, StreamEvent};
-use super::{Pace, agent, gated, turns};
+use super::{Pace, agent, gated, goal, turns};
 
 /// The turn's inputs as a scenario reads them: the prompt, its lowercased
 /// form (cue matching is case-insensitive) and how many Ctrl+V images rode
@@ -129,6 +130,19 @@ pub(in crate::stream) struct AgentStage<'a> {
     pub(in crate::stream) pace: Pace,
 }
 
+/// What the **goal** scenario streams through (`docs/slash-commands/goal.md`
+/// *The offline demo*): the session's shared goal registry, which its
+/// `update_goal` call resolves on through the real executor, and `play`,
+/// which plays the scripted stretches around that call exactly as a
+/// [`Play::Script`] turn is played — its pauses, and the round boundaries
+/// where queued messages and background notices are taken.
+pub(in crate::stream) struct GoalStage<'a> {
+    pub(in crate::stream) goals: &'a GoalRegistry,
+    /// The turn's cancel flag: a cancelled turn must not run the call.
+    pub(in crate::stream) cancel: &'a CancelToken,
+    pub(in crate::stream) play: &'a dyn Fn(Vec<StreamEvent>),
+}
+
 /// How a selected scenario produces its events.
 #[derive(Clone, Copy)]
 pub(in crate::stream) enum Play {
@@ -151,6 +165,11 @@ pub(in crate::stream) enum Play {
     /// that drives the agent session view (`docs/agents/agent-view-streaming.md`).
     /// Only ever selected when an agent registry is attached.
     Agent(fn(&AgentStage<'_>)),
+    /// A **goal turn**: scripted around one `update_goal` call that changes
+    /// the session's goal through the real executor, so the loop adopts it
+    /// as it adopts a live model's (`docs/slash-commands/goal.md`). Only
+    /// ever selected when the goal registry is attached.
+    Goal(fn(&GoalStage<'_>)),
 }
 
 /// One offline demo the dummy can play.
@@ -171,6 +190,16 @@ pub(in crate::stream) struct Scenario {
 /// cues are the narrowest), then the scripted turns, then the default turn —
 /// which matches anything, so selection never falls off the end.
 pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
+    // A goal turn (docs/slash-commands/goal.md *The offline demo*): known by
+    // the continuation note's exact opening tag. First in the table, since
+    // the note carries the user's objective inline and so can name any
+    // other demo's cue.
+    Scenario {
+        #[cfg(test)]
+        name: "goal",
+        selects: |cue| cue.starts_with(crate::goal::GOAL_NOTE_OPEN),
+        play: Play::Goal(goal::goal_turn),
+    },
     // A subagent that **asks**: its own parallel `bash` batch raises the
     // shared permission prompt from inside its session view, which is the
     // one place the view's context cells had no offline coverage — and so
@@ -417,30 +446,62 @@ pub(in crate::stream) fn blocks_prompt(cue: &Cue) -> bool {
     cue.mentions("hook") && cue.mentions("block my prompt")
 }
 
-/// The scenario `cue` selects. `gate_attached` / `ask_attached` /
-/// `agents_attached` report what the session handed the dummy: without the
-/// matching handle a gated/asked demo would block forever on an answer
-/// nobody can give (and an agent demo would have no channel to stream its
-/// subagent on), so it is skipped and the prompt falls through to a scripted
-/// turn — which is why `turn_events` can answer *any* prompt.
+/// Which of the session's shared handles the dummy was handed — what a
+/// demo that needs one can be played with. Without the matching handle a
+/// gated or asked demo would block forever on an answer nobody can give,
+/// and an agent demo would have no channel to stream its subagent on.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::stream) struct Attached {
+    /// The permission gate: the [`Play::Gated`] demos.
+    pub(in crate::stream) gate: bool,
+    /// The ask gate: the [`Play::Asked`] demo.
+    pub(in crate::stream) ask: bool,
+    /// The subagent registry: the [`Play::Agent`] demos.
+    pub(in crate::stream) agents: bool,
+    /// The goal registry: the [`Play::Goal`] demo.
+    pub(in crate::stream) goals: bool,
+}
+
+impl Attached {
+    /// Nothing attached — `turn_events`' posture, where every prompt
+    /// resolves to a script.
+    pub(in crate::stream) const NONE: Self = Self {
+        gate: false,
+        ask: false,
+        agents: false,
+        goals: false,
+    };
+
+    /// Everything attached — the app's own posture.
+    #[cfg(test)]
+    pub(in crate::stream) const ALL: Self = Self {
+        gate: true,
+        ask: true,
+        agents: true,
+        goals: true,
+    };
+
+    /// Can a demo that plays this way be played with what is attached?
+    fn plays(self, play: Play) -> bool {
+        match play {
+            Play::Script(_) => true,
+            Play::Gated(_) => self.gate,
+            Play::Asked(_) => self.ask,
+            Play::Agent(_) => self.agents,
+            Play::Goal(_) => self.goals,
+        }
+    }
+}
+
+/// The scenario `cue` selects with what is `attached`: a demo needing a
+/// handle the session did not hand over is skipped, and the prompt falls
+/// through to a scripted turn — which is why `turn_events` can answer *any*
+/// prompt.
 ///
 /// Total by construction: [`SCENARIOS`]'s last entry matches everything.
-pub(in crate::stream) fn select(
-    cue: &Cue,
-    gate_attached: bool,
-    ask_attached: bool,
-    agents_attached: bool,
-) -> &'static Scenario {
+pub(in crate::stream) fn select(cue: &Cue, attached: Attached) -> &'static Scenario {
     SCENARIOS
         .iter()
-        .find(|scenario| {
-            let playable = match scenario.play {
-                Play::Script(_) => true,
-                Play::Gated(_) => gate_attached,
-                Play::Asked(_) => ask_attached,
-                Play::Agent(_) => agents_attached,
-            };
-            playable && (scenario.selects)(cue)
-        })
+        .find(|scenario| attached.plays(scenario.play) && (scenario.selects)(cue))
         .unwrap_or(&SCENARIOS[SCENARIOS.len() - 1])
 }
