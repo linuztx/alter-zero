@@ -944,6 +944,7 @@ an installer.
   Apply plugin changes and hook trust decisions to the other resident chats
   before processing new work, not just when focus changes. Keep approvals
   scoped to the exact reviewed entries. Don't broadcast page answers.
+  Order hook revocation with spawn, never the child's wait.
   Initialize each peer's checkpoint store before use; take a new
   baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux

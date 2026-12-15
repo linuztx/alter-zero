@@ -750,8 +750,8 @@ impl CommandHooks {
         context
     }
 
-    /// Hold the read lock only for a pointer copy, never across a matcher,
-    /// a payload build, a notification wait or a child process.
+    /// Snapshot before matching, building the payload or waiting on the
+    /// notification lane. Only the final spawn needs a live read guard.
     fn trusted_file(&self) -> Arc<HooksFile> {
         match &self.handles.trusted {
             Some(file) => Arc::clone(
@@ -763,22 +763,46 @@ impl CommandHooks {
         }
     }
 
-    /// The selection can predate a long wait or an earlier handler. Recheck
-    /// before each launch, without killing a command that already started.
-    fn still_trusted(
+    /// The original selection has one slot per command. After a trust
+    /// change, fill that same slot from the turn's still-trusted definitions:
+    /// a duplicate may supply a different source, environment or timeout.
+    fn spawn_selected(
         &self,
         selected: &Arc<HooksFile>,
         event: HookEvent,
         query: Option<&str>,
-        handler: &CommandHook,
-    ) -> bool {
-        let now = self.trusted_file();
-        Arc::ptr_eq(selected, &now)
-            || self
-                .file
-                .select_within(event, query, &now)
-                .handlers
-                .contains(handler)
+        mut handler: CommandHook,
+        until: Option<Instant>,
+    ) -> Option<(CommandHook, std::io::Result<subprocess::ShellChild>)> {
+        let mut selected = Arc::clone(selected);
+        loop {
+            let guard = self.handles.trusted.as_ref().map(|file| {
+                file.read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            });
+            if let Some(now) = guard.as_deref()
+                && !Arc::ptr_eq(&selected, now)
+            {
+                selected = Arc::clone(now);
+                drop(guard);
+                handler = self
+                    .file
+                    .select_within(event, query, &selected)
+                    .handlers
+                    .into_iter()
+                    .find(|h| h.command == handler.command)?;
+                continue;
+            }
+            if let Some(until) = until {
+                let remaining = until.checked_duration_since(Instant::now())?;
+                handler.timeout_secs = handler.timeout_secs.min(remaining.as_secs().max(1));
+            }
+            // Publication and launch are ordered, but publishing never waits
+            // on the child's pipes, timeout or exit.
+            let spawned = self.spawn_handler(&handler);
+            drop(guard);
+            return Some((handler, spawned));
+        }
     }
 
     /// Run every handler `event` selects for `query`, in order, and merge
@@ -818,19 +842,26 @@ impl CommandHooks {
             // A notification already shown runs first, so the event's hooks
             // see the session in the order things happened (`docs/extensions/hooks.md`)
             // — unless this is that lane's own dispatch.
+            // SessionEnd shares one budget across that wait and all children.
+            let until =
+                (event == HookEvent::SessionEnd).then(|| Instant::now() + SESSION_END_BUDGET);
             if event != HookEvent::Notification {
-                self.handles.notifications.wait_for_earlier(cancel, None);
+                self.handles.notifications.wait_for_earlier(cancel, until);
             }
-            for handler in &selection.handlers {
-                if cancel.is_cancelled() {
+            for handler in selection.handlers {
+                if cancel.is_cancelled() || until.is_some_and(|end| Instant::now() >= end) {
                     break;
                 }
-                if !self.still_trusted(&trusted, event, query, handler) {
+                let Some((handler, spawned)) =
+                    self.spawn_selected(&trusted, event, query, handler, until)
+                else {
                     continue;
+                };
+                let run = self.finish_handler(handler, spawned, &payload, cancel);
+                if event != HookEvent::SessionEnd {
+                    let parsed = parse_run(&run, event);
+                    runs.push((run, parsed));
                 }
-                let run = self.run_handler(handler, &payload, cancel);
-                let parsed = parse_run(&run, event);
-                runs.push((run, parsed));
             }
         }
         Dispatch {
@@ -859,6 +890,8 @@ impl CommandHooks {
         #[cfg(windows)]
         type Command = windows_spawn::Command;
         let configure = |cmd: &mut Command| {
+            #[cfg(all(test, unix))]
+            tests::probe_publication(&self.handles, true);
             cmd.stdin(subprocess::ShellStdio::piped())
                 .current_dir(&self.cwd);
             for var in PROJECT_DIR_VARS {
@@ -915,19 +948,19 @@ impl CommandHooks {
         }
     }
 
-    /// Spawn one handler, feed it `payload` on stdin, and wait for it.
-    fn run_handler(
+    /// Feed the spawned handler `payload` on stdin and wait for it.
+    fn finish_handler(
         &self,
-        handler: &CommandHook,
+        handler: CommandHook,
+        spawned: std::io::Result<subprocess::ShellChild>,
         payload: &Arc<String>,
         cancel: &CancelToken,
     ) -> HookRun {
         let mut run = HookRun {
-            command: handler.command.clone(),
-            file: handler.source.clone(),
+            command: handler.command,
+            file: handler.source,
             ..HookRun::default()
         };
-        let spawned = self.spawn_handler(handler);
         let mut child = match spawned {
             Ok(child) => child,
             Err(err) => {
@@ -936,6 +969,8 @@ impl CommandHooks {
             }
         };
 
+        #[cfg(all(test, unix))]
+        tests::probe_publication(&self.handles, false);
         // Write the payload on its own thread and close the pipe, so a handler
         // blocked on EOF (`cat`, `jq`, `read`) proceeds. A `BrokenPipe` means
         // the handler exited without reading its input, which is legitimate —
@@ -1968,42 +2003,13 @@ impl HookSink for CommandHooks {
     }
 
     fn session_end(&self, reason: &str) {
-        let trusted = self.trusted_file();
-        let selection = self
-            .file
-            .select_within(HookEvent::SessionEnd, Some(reason), &trusted);
-        // Nothing to run, nothing to build (`dispatch_runs`' rule).
-        if selection.handlers.is_empty() {
-            return;
-        }
-        let payload = Arc::new(crate::hooks::session_end_payload(
-            &self.live_context(),
-            reason,
-        ));
-        let started = Instant::now();
-        let cancel = CancelToken::new();
-        // Last, after any notification already shown — within the event's
-        // own budget, so a notifier that hangs cannot hang the quit.
-        self.handles
-            .notifications
-            .wait_for_earlier(&cancel, Some(started + SESSION_END_BUDGET));
-        for handler in &selection.handlers {
-            if !self.still_trusted(&trusted, HookEvent::SessionEnd, Some(reason), handler) {
-                continue;
-            }
-            let remaining = SESSION_END_BUDGET.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                break;
-            }
-            // Each handler gets what is left of the event budget, never more
-            // than its own timeout (and at least the 1 s floor a zero would
-            // defeat).
-            let capped = CommandHook {
-                timeout_secs: handler.timeout_secs.min(remaining.as_secs().max(1)),
-                ..handler.clone()
-            };
-            let _ = self.run_handler(&capped, &payload, &cancel);
-        }
+        let payload = || crate::hooks::session_end_payload(&self.live_context(), reason);
+        self.dispatch_runs(
+            HookEvent::SessionEnd,
+            Some(reason),
+            payload,
+            &CancelToken::new(),
+        );
     }
 
     fn for_subagent(&self, agent_id: &str, agent_type: &str) -> Option<Arc<dyn HookSink>> {
@@ -2807,6 +2813,89 @@ mod tests {
             &CancelToken::new(),
         );
         assert!(dispatch.runs.is_empty(), "revoked before launch");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn revoking_the_first_match_during_dispatch_keeps_the_trusted_duplicate_once() {
+        let layer = |source: &str, commands: &[&str]| {
+            let handlers: Vec<_> = commands
+                .iter()
+                .map(|command| serde_json::json!({"command": command}))
+                .collect();
+            let config = serde_json::json!({"hooks":{"PreToolUse":[{"hooks":handlers}]}});
+            HooksFile::parse(&config.to_string())
+                .unwrap()
+                .with_source(Path::new(source))
+                .with_env(&[("ORIGIN".into(), source.into())])
+        };
+        let duplicate = "echo $ORIGIN";
+        let user = layer("user", &[duplicate, "echo last"]);
+        let project = layer("project", &[duplicate]);
+        let mut hooks = hooks_for(&pre_hook("true"));
+        hooks.file = Arc::new(user.merged(&project));
+        hooks.handles.publish_hooks(&hooks.file);
+        let mut handles = hooks.handles.clone();
+        let dispatch = hooks.dispatch_runs(
+            HookEvent::PreToolUse,
+            Some("bash"),
+            || {
+                // Selection has already deduplicated on the user's definition.
+                let updated = layer("user", &["echo last", "echo new"]).merged(&project);
+                handles.publish_hooks(&Arc::new(updated));
+                "{}".into()
+            },
+            &CancelToken::new(),
+        );
+        let output: Vec<_> = dispatch
+            .runs
+            .iter()
+            .map(|(run, _)| run.stdout.trim())
+            .collect();
+        assert_eq!(output, ["project", "last"]);
+        assert_eq!(
+            dispatch.runs[0].0.file.as_deref(),
+            Some(Path::new("project"))
+        );
+    }
+
+    #[cfg(unix)]
+    thread_local! {
+        static PUBLICATION: std::cell::RefCell<Vec<(bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[cfg(unix)]
+    pub(super) fn probe_publication(handles: &HookHandles, spawning: bool) {
+        if let Some(file) = &handles.trusted {
+            let writable = file.try_write().is_ok();
+            PUBLICATION.with_borrow_mut(|probes| probes.push((spawning, writable)));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publishing_a_revocation_is_excluded_during_spawn_but_not_during_the_child_wait() {
+        let command = serde_json::json!([{"hooks":[{"command":"cat >/dev/null"}]}]);
+        let config = serde_json::json!({"hooks":{"PreToolUse":command,"SessionEnd":command}});
+        let mut hooks = hooks_for(&config.to_string());
+        hooks.handles.publish_hooks(&hooks.file);
+        for event in [HookEvent::PreToolUse, HookEvent::SessionEnd] {
+            PUBLICATION.with_borrow_mut(Vec::clear);
+            if event == HookEvent::SessionEnd {
+                hooks.session_end("clear");
+            } else {
+                hooks.pre_tool_use(&call("bash", "{}"), &CancelToken::new());
+            }
+            // A missing setsid can cause multiple configure callbacks, but
+            // only one successful child. It is still waiting on stdin here.
+            let mut probes = PUBLICATION.take();
+            assert_eq!(probes.pop(), Some((false, true)), "{event:?}: child wait");
+            assert!(!probes.is_empty());
+            assert!(
+                probes.iter().all(|p| *p == (true, false)),
+                "{event:?}: spawn {probes:?}"
+            );
+        }
     }
 
     #[cfg(unix)]

@@ -18,10 +18,17 @@ but only the original can change trust (`docs/extensions/hooks-menu.md`).
 Saved decisions reach each resident chat's own runner, even when parked.
 For an older turn, intersect its handlers with the current trusted file
 before deduplication, matching source, event, matcher, command and plugin
-environment. Recheck before launching after a wait or an earlier handler.
-This also covers queued notifications and session end. Never hold the lock
-while a command runs. Revocation doesn't kill an already launched process;
-a new grant doesn't add a handler to a turn already under way.
+environment. The initial list gives each command one slot, in order. If
+trust changes during a wait or an earlier handler, fill that slot with the
+first still-trusted definition from the original turn, including its own
+source and environment. Skip the slot if none survives. Never append a
+newly trusted command. This also covers notifications and session end.
+
+Match outside the trust lock. At launch, check the selected file is still
+current under the read lock that excludes publication of a revocation;
+retry selection if it changed. Release the lock as soon as spawn returns,
+before feeding stdin or waiting for the child. Revoking trust doesn't kill
+an already launched process.
 
 ## The contract
 

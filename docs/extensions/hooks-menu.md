@@ -43,8 +43,10 @@ the bottom rule, whose far corner is where such a page used to park the
 seat (`docs/architecture/view-flow.md`).
 
 `/hooks` works mid-turn. A new grant applies to the next backend build.
-Revoking trust also prevents future launches by existing runners, including
-in the other parked chats. It doesn't kill a command already running.
+Revoking trust also prevents future launches of that definition by existing
+runners, including in parked chats. It doesn't kill a command already
+running. If another matching definition of the same command remains trusted,
+it can still run once (`docs/extensions/hooks.md`).
 Closing the browser leaves the loop nothing to reap.
 
 ## The four levels
