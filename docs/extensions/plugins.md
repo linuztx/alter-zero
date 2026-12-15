@@ -379,9 +379,18 @@ the marketplace's presence, source and revision before touching the
 destination. Adding the same source again only refreshes `updated_at` and
 doesn't invalidate staged work. An install also rechecks the full previous
 plugin record. Removing a marketplace takes its list of plugins inside the
-same lock.
-Catalog browsing, git and staging a copy never take this mutex. It does not
-coordinate separate processes.
+same lock. Catalog browsing, git and staging a copy never take this mutex.
+It does not coordinate separate processes.
+
+**Keep the old files until the registry write succeeds.** A commit moves
+managed checkouts, package copies and data being removed aside under
+`plugins/staging/`. It records the renames, including placement of a new
+copy. On a failed placement, package read, data directory creation or
+registry write, undo the renames in reverse order before releasing the
+lock. Remove a newly created data directory only if still empty. If a
+restore itself fails, keep the backup and report its path. Only a successful
+write discards the old files. This handles errors returned to the worker,
+not a process crash in the middle of a commit.
 
 A `plugins.json` that will not parse is **never written over** — the session
 runs with no plugins and says so, and the installs it records wait for the

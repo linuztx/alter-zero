@@ -107,8 +107,10 @@ acts on the directory you run it in.
 
 Uninstalling deletes the plugin's copy and its data folder. Removing a
 marketplace also uninstalls every plugin installed from it. The page asks you
-to confirm first, but `plugin marketplace remove` doesn't. A marketplace that is
-a folder on your machine is always current, so it never needs updating.
+to confirm first, but `plugin marketplace remove` doesn't. If the registry
+can't be saved, the previous installation and its data are restored. A
+marketplace that's a folder on your machine is always current, so it never
+needs updating.
 
 In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
 terminal can browse plugins and turn installed plugins on or off for the

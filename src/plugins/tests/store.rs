@@ -1284,3 +1284,149 @@ fn a_found_catalog_cannot_pass_for_the_official_marketplace() {
     assert!(error.contains("reserved"), "{error}");
     assert!(fixture.store.registry().unwrap().marketplaces.is_empty());
 }
+
+// ===== a failure after the registry was read =====
+
+/// Force only the final write to fail. On Unix the registry's symlink
+/// target fits a filename, but the longer temporary name beside it cannot.
+/// On Windows hold the file open for reads without sharing deletion.
+fn fail_registry_write<T: std::fmt::Debug>(
+    fixture: &Fixture,
+    operation: impl FnOnce() -> Result<T, String>,
+) {
+    let path = fixture.store.layout.registry_file();
+    let before = std::fs::read(&path).unwrap();
+    #[cfg(unix)]
+    {
+        let target = path.with_file_name("r".repeat(255));
+        std::fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink(target, &path).unwrap();
+    }
+    #[cfg(windows)]
+    let _reader = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap()
+    };
+    let err = operation().unwrap_err();
+    assert!(err.contains("could not save plugins.json"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn registry_failure_preserves_the_uninstalled_plugin_and_its_data() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    let package = fixture.install(&id.key()).unwrap().package;
+    let data = fixture.store.layout.data_dir(&id);
+    write(&data, "state", "important");
+    fail_registry_write(&fixture, || fixture.store.uninstall(&id));
+    assert_eq!(
+        std::fs::read_to_string(data.join("state")).unwrap(),
+        "important"
+    );
+    assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+}
+
+#[test]
+fn registry_failure_preserves_a_removed_marketplace_and_every_plugin() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let checkout = fixture.store.layout.marketplace_dir("team");
+    let before = tree_digest(&checkout).unwrap();
+    let ids = ["formatter@team", "bare@team"].map(|name| PluginId::parse(name).unwrap());
+    for id in &ids {
+        fixture.install(&id.key()).unwrap();
+        write(&fixture.store.layout.data_dir(id), "state", &id.key());
+    }
+    fail_registry_write(&fixture, || fixture.store.remove_marketplace("team"));
+    assert_eq!(tree_digest(&checkout).unwrap(), before);
+    for id in &ids {
+        fixture.store.installed_package(id).unwrap();
+        let state = fixture.store.layout.data_dir(id).join("state");
+        assert_eq!(std::fs::read_to_string(state).unwrap(), id.key());
+    }
+}
+
+#[test]
+fn registry_failure_restores_the_previous_plugin_copy() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    let package = fixture.install(&id.key()).unwrap().package;
+    let checkout = fixture.store.layout.marketplace_dir("team");
+    write(
+        &checkout,
+        "plugins/formatter/skills/lint/SKILL.md",
+        &skill_md("lint"),
+    );
+    fail_registry_write(&fixture, || fixture.install(&id.key()));
+    assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+}
+
+#[test]
+fn registry_failure_leaves_no_new_copy_or_data() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    fail_registry_write(&fixture, || fixture.install(&id.key()));
+    assert!(!fixture.store.layout.installed_dir(&id).exists());
+    assert!(!fixture.store.layout.data_dir(&id).exists());
+}
+
+#[test]
+fn registry_failure_restores_the_previous_checkout() {
+    let fixture = Fixture::new();
+    let market = team_marketplace(&fixture);
+    fixture.add_git(&market);
+    let checkout = fixture.store.layout.marketplace_dir("team");
+    let before = tree_digest(&checkout).unwrap();
+    write(&market, "new", "changed");
+    commit(&market, "next");
+    fail_registry_write(&fixture, || {
+        fixture
+            .store
+            .update_marketplace("team", &fixture.cancel, 300)
+    });
+    assert_eq!(tree_digest(&checkout).unwrap(), before);
+}
+
+#[test]
+fn registry_failure_leaves_no_new_checkout() {
+    let fixture = Fixture::new();
+    fixture.store.record(|_| {}).unwrap();
+    let market = team_marketplace(&fixture);
+    commit(&market, "initial");
+    let source = MarketplaceSource::Git {
+        url: file_url(&market),
+        ref_name: None,
+    };
+    fail_registry_write(&fixture, || {
+        fixture.store.add_marketplace(&source, &fixture.cancel, 100)
+    });
+    assert!(!fixture.store.layout.marketplace_dir("team").exists());
+}
+
+#[test]
+fn failing_to_create_data_restores_the_previous_plugin_copy() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    let package = fixture.install(&id.key()).unwrap().package;
+    let checkout = fixture.store.layout.marketplace_dir("team");
+    write(
+        &checkout,
+        "plugins/formatter/skills/lint/SKILL.md",
+        &skill_md("lint"),
+    );
+    let data = fixture.store.layout.data_dir(&id);
+    std::fs::remove_dir(&data).unwrap();
+    std::fs::write(&data, "not a directory").unwrap();
+    let err = fixture.install(&id.key()).unwrap_err();
+    assert!(err.contains(&data.display().to_string()), "{err}");
+    assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+}

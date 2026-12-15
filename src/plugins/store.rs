@@ -307,6 +307,116 @@ fn marketplace_input(record: &MarketplaceRecord) -> (&MarketplaceSource, Option<
     (&record.source, record.revision.as_deref())
 }
 
+/// File changes made under the registry writer lock. A replacement is two
+/// moves: take the old copy aside, then move the staged copy into its place.
+/// Undo them in reverse order while the caller still owns the staging area.
+#[derive(Default)]
+struct FileChanges(Vec<FileChange>);
+
+enum FileChange {
+    Removed {
+        path: PathBuf,
+        aside: tempfile::TempDir,
+    },
+    Placed {
+        path: PathBuf,
+        from: PathBuf,
+    },
+    CreatedData(PathBuf),
+}
+
+impl FileChanges {
+    fn remove(&mut self, store: &PluginStore, path: &Path) -> Result<(), String> {
+        match std::fs::symlink_metadata(path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(format!("{}: {err}", path.display())),
+            Ok(_) => {}
+        }
+        let mut aside = store.stage("replaced-")?;
+        std::fs::rename(path, aside.path().join("old"))
+            .map_err(|err| format!("{}: {err}", path.display()))?;
+        // Don't let unwinding drop the only copy either.
+        aside.disable_cleanup(true);
+        self.0.push(FileChange::Removed {
+            path: path.to_owned(),
+            aside,
+        });
+        Ok(())
+    }
+
+    fn place(&mut self, store: &PluginStore, from: &Path, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("{}: {err}", parent.display()))?;
+        }
+        self.remove(store, path)?;
+        std::fs::rename(from, path).map_err(|err| format!("{}: {err}", path.display()))?;
+        self.0.push(FileChange::Placed {
+            path: path.to_owned(),
+            from: from.to_owned(),
+        });
+        Ok(())
+    }
+
+    fn create_data(&mut self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("{}: {err}", parent.display()))?;
+        }
+        match std::fs::create_dir(path) {
+            Ok(()) => self.0.push(FileChange::CreatedData(path.to_owned())),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {}
+            Err(err) => return Err(format!("{}: {err}", path.display())),
+        }
+        Ok(())
+    }
+
+    fn rollback(self, mut error: String) -> String {
+        for change in self.0.into_iter().rev() {
+            match change {
+                FileChange::Removed { path, aside } => {
+                    let old = aside.path().join("old");
+                    if let Err(err) = std::fs::rename(&old, &path) {
+                        error.push_str(&format!(
+                            " — couldn't restore {}: {err}; the previous copy is kept at {}",
+                            path.display(),
+                            old.display()
+                        ));
+                    } else {
+                        let _ = aside.close();
+                    }
+                }
+                FileChange::Placed { path, from } => {
+                    if let Err(err) = std::fs::rename(&path, from) {
+                        error.push_str(&format!(
+                            " — couldn't undo placement of {}: {err}",
+                            path.display()
+                        ));
+                    }
+                }
+                FileChange::CreatedData(path) => {
+                    // Never discard data written to it in the meantime.
+                    if let Err(err) = std::fs::remove_dir(&path) {
+                        error.push_str(&format!(" — couldn't remove {}: {err}", path.display()));
+                    }
+                }
+            }
+        }
+        error
+    }
+
+    fn finish(self) {
+        for change in self.0 {
+            if let FileChange::Removed { path, aside } = change {
+                let _ = aside.close();
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::remove_dir(parent);
+                }
+            }
+        }
+    }
+}
+
 /// The plugins root, operated on.
 #[derive(Debug, Clone)]
 pub struct PluginStore {
@@ -363,27 +473,44 @@ impl PluginStore {
         })
     }
 
-    /// The only writer. Read and validate before touching live files; a
-    /// staged job may find its target has changed or gone in the meantime.
-    /// Browsing and preparing the next copy never wait on this lock.
+    /// A registry-only change (for instance, a project toggle).
     fn commit<T>(
         &self,
         change: impl FnOnce(&mut Registry) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.commit_files(|registry, _| change(registry))
+    }
+
+    /// The only writer. Read and validate before touching live files; a
+    /// staged job may find its target has changed or gone in the meantime.
+    /// Browsing and preparing the next copy never wait on this lock.
+    fn commit_files<T>(
+        &self,
+        change: impl FnOnce(&mut Registry, &mut FileChanges) -> Result<T, String>,
     ) -> Result<T, String> {
         static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _update = UPDATES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut registry = self.registry()?;
-        let result = change(&mut registry)?;
         let path = self.layout.registry_file();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|err| format!("{}: {err}", parent.display()))?;
         }
-        crate::llm::mcp::write_config_file(&path, &registry.serialize())
-            .map_err(|err| format!("could not save plugins.json: {err}"))?;
-        Ok(result)
+        let mut files = FileChanges::default();
+        let result = change(&mut registry, &mut files).and_then(|result| {
+            crate::llm::mcp::write_config_file(&path, &registry.serialize())
+                .map_err(|err| format!("could not save plugins.json: {err}"))?;
+            Ok(result)
+        });
+        match result {
+            Ok(result) => {
+                files.finish();
+                Ok(result)
+            }
+            Err(error) => Err(files.rollback(error)),
+        }
     }
 
     /// Where the marketplace `name`'s files are: a git source's checkout, or
@@ -483,36 +610,6 @@ impl PluginStore {
             .map_err(|err| format!("{}: {err}", staging.display()))
     }
 
-    /// Put the directory `from` at `to`, replacing what is there: the old
-    /// one is moved aside first and put back if the move fails, so `to` is
-    /// always either the old directory or the new one.
-    fn put_in_place(&self, from: &Path, to: &Path) -> Result<(), String> {
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|err| format!("{}: {err}", parent.display()))?;
-        }
-        if !to.exists() {
-            return std::fs::rename(from, to).map_err(|err| format!("{}: {err}", to.display()));
-        }
-        let aside = self.stage("replaced-")?;
-        let old = aside.path().join("old");
-        std::fs::rename(to, &old).map_err(|err| format!("{}: {err}", to.display()))?;
-        if let Err(err) = std::fs::rename(from, to) {
-            if std::fs::rename(&old, to).is_err() {
-                // Never let the staging area's cleanup delete the only copy
-                // of what was there: keep it, and say where.
-                let kept = aside.keep().join("old");
-                return Err(format!(
-                    "{}: {err} — the previous copy is kept at {}",
-                    to.display(),
-                    kept.display()
-                ));
-            }
-            return Err(format!("{}: {err}", to.display()));
-        }
-        Ok(())
-    }
-
     // ===== marketplaces =====
 
     /// Add the marketplace `source` names: a git repository is fetched into
@@ -558,7 +655,7 @@ impl PluginStore {
         validate_name(&name)
             .map_err(|reason| format!("invalid marketplace name `{name}`: {reason}"))?;
         check_reserved(&name, source)?;
-        let already = self.commit(|registry| {
+        let already = self.commit_files(|registry, files| {
             if let Some(existing) = registry.marketplaces.get_mut(&name) {
                 if existing.source != *source {
                     return Err(format!(
@@ -570,7 +667,7 @@ impl PluginStore {
                 return Ok(true);
             }
             if let Some((_stage, checkout)) = &staged {
-                self.put_in_place(checkout, &self.layout.marketplace_dir(&name))?;
+                files.place(self, checkout, &self.layout.marketplace_dir(&name))?;
             }
             registry.marketplaces.insert(
                 name.clone(),
@@ -634,7 +731,7 @@ impl PluginStore {
                 ));
             }
             changed = record.revision.as_deref() != Some(revision.as_str());
-            self.commit(|registry| {
+            self.commit_files(|registry, files| {
                 let current = registry
                     .marketplaces
                     .get_mut(name)
@@ -642,7 +739,7 @@ impl PluginStore {
                     .ok_or_else(|| {
                         format!("marketplace `{name}` changed during the update — try again")
                     })?;
-                self.put_in_place(&checkout, &self.layout.marketplace_dir(name))?;
+                files.place(self, &checkout, &self.layout.marketplace_dir(name))?;
                 current.revision = Some(revision);
                 current.updated_at = Some(now);
                 Ok(())
@@ -679,7 +776,7 @@ impl PluginStore {
     /// # Errors
     /// An unknown marketplace, or a registry that cannot be written.
     pub fn remove_marketplace(&self, name: &str) -> Result<Vec<String>, String> {
-        self.commit(|registry| {
+        self.commit_files(|registry, files| {
             let record = registry
                 .marketplaces
                 .remove(name)
@@ -687,12 +784,12 @@ impl PluginStore {
             let plugins = registry.plugins_of(name);
             for key in &plugins {
                 if let Ok(id) = PluginId::parse(key) {
-                    self.remove_files(&id);
+                    self.remove_files(files, &id)?;
                 }
                 registry.remove_plugin(key);
             }
             if record.source.is_git() {
-                let _ = std::fs::remove_dir_all(self.layout.marketplace_dir(name));
+                files.remove(self, &self.layout.marketplace_dir(name))?;
             }
             Ok(plugins)
         })
@@ -860,7 +957,7 @@ impl PluginStore {
             (copy, digest, notes)
         };
 
-        self.commit(|current| {
+        self.commit_files(|current, files| {
             let key = id.key();
             if current
                 .marketplaces
@@ -877,10 +974,10 @@ impl PluginStore {
                 read_plugin(id, &prepared, &data, Some(entry))?
             } else {
                 let dest = self.layout.installed_dir(id);
-                self.put_in_place(&prepared, &dest)?;
+                files.place(self, &prepared, &dest)?;
                 read_plugin(id, &dest, &data, None)?
             };
-            std::fs::create_dir_all(&data).map_err(|err| format!("{}: {err}", data.display()))?;
+            files.create_data(&data)?;
             let version = package
                 .manifest
                 .version
@@ -922,24 +1019,18 @@ impl PluginStore {
     /// # Errors
     /// A plugin that is not installed, or a registry that cannot be written.
     pub fn uninstall(&self, id: &PluginId) -> Result<(), String> {
-        self.commit(|registry| {
+        self.commit_files(|registry, files| {
             if !registry.remove_plugin(&id.key()) {
                 return Err(format!("`{id}` is not installed"));
             }
-            self.remove_files(id);
-            Ok(())
+            self.remove_files(files, id)
         })
     }
 
-    /// Remove `id`'s copy and data directory, and the marketplace directory
-    /// above them once it is empty.
-    fn remove_files(&self, id: &PluginId) {
-        for dir in [self.layout.installed_dir(id), self.layout.data_dir(id)] {
-            let _ = std::fs::remove_dir_all(&dir);
-            if let Some(parent) = dir.parent() {
-                let _ = std::fs::remove_dir(parent);
-            }
-        }
+    /// Only managed paths: never move the source of an in-place install.
+    fn remove_files(&self, files: &mut FileChanges, id: &PluginId) -> Result<(), String> {
+        files.remove(self, &self.layout.installed_dir(id))?;
+        files.remove(self, &self.layout.data_dir(id))
     }
 
     /// Turn `id` on or off in the directory `project`.

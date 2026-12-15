@@ -230,6 +230,33 @@ see "$writer" 'plugin:guard:waiting · ✔ connected'
 [ -f "$plugin/started" ] || fail 'the reviewed replacement did not start'
 keys "$writer" C-c
 see "$writer" '^❯$'
+
+# Fail the registry write after it has been read. The symlink target fits
+# in one filename, but the longer temporary name beside it cannot. Neither
+# chat should lose the plugin or keep a live tool over a missing package.
+registry="$SMOKE_CFG/plugins.json"
+data="$SMOKE_CFG/plugins/data/demo/guard"
+mkdir -p "$data"
+printf 'saved\n' >"$data/keep"
+submit "$writer" /plugins
+see "$writer" '→ guard +✔ enabled'
+keys "$writer" Enter 2
+see "$writer" 'Uninstall guard\?'
+original="$(cksum <"$registry")"
+long="$SMOKE_CFG/$(printf '%0255d' 0)"
+mv "$registry" "$long" && ln -s "$long" "$registry" || { fail 'could not set up failing registry write'; exit 1; }
+keys "$writer" Enter
+see "$writer" 'could not save plugins.json'
+[ "$(cksum <"$registry")" = "$original" ] || fail 'failed uninstall changed the registry'
+[ -f "$plugin/started" ] && [ -f "$plugin/.mcp.json" ] || fail 'failed uninstall lost the installed package'
+expect_file_has "$data/keep" -xF saved 'failed uninstall lost the plugin data'
+rm "$registry" && mv "$long" "$registry" || { fail 'could not restore registry'; exit 1; }
+keys "$writer" C-c
+see "$writer" '^❯$'
+submit "$writer" /mcp
+see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
+keys "$writer" C-c
+see "$writer" '^❯$'
 keys "$writer" Left
 see "$writer" 'echo birch +Ready'
 keys "$writer" Down Enter

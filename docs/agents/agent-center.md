@@ -108,6 +108,7 @@ change to their loaded plugins, registries, hook runners and MCP managers
 before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
 Serialize package changes with the registry commit, not the download.
+Keep the old package and data until the registry write succeeds.
 Propagate saved project and plugin server decisions only to matching files
 and entries. Drop queued calls and pending sign-ins for retired connections.
 A review or tool prompt awaiting input must not approve a replacement under
@@ -311,7 +312,9 @@ cursor movement, a cancelled history search, filtering and equal-length recall.
 plugin pages after a writer redraw. `205-chatconfig` verifies revocation on
 a still-parked turn, plugin disablement in both directions, a project server
 disabled from another chat, an explicit Enable over a legacy disable and a
-pending plugin server replaced while another entry stays unchanged.
+pending plugin server replaced while another entry stays unchanged. It also
+checks the package, plugin data and both live managers after an uninstall
+that couldn't save the registry.
 `206-chatmode` covers new chats after a sibling changes the saved mode,
 including a launch override and a worktree switch.
 `134-hooknotify` pauses the only viewer of a parked chat and checks for one

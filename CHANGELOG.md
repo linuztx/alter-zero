@@ -32,12 +32,13 @@ release heading when a version is cut.
   mode or remember approvals. Detaching doesn't undo those changes.
   Use the original terminal for hook trust and account-wide plugin and
   marketplace changes. Either keyboard can turn installed plugins on or
-  off for this project. Other open chats in the same instance pick up
-  plugin changes, hook revocations and saved project MCP decisions without
-  a restart. Choose **Review** in `/mcp` for a pending server. An approval
-  can't redirect a call to a replacement server. Disabling a server cancels
-  pending sign-ins, stops queued tool calls and prevents tool and
-  authentication retries.
+  off for this project.
+  If an uninstall can't save the registry, it restores the plugin and its
+  data. Other open chats in the same instance pick up plugin changes, hook
+  revocations and saved project MCP decisions without a restart. Choose
+  **Review** in `/mcp` for a pending server. An approval can't redirect a
+  call to a replacement server. Disabling a server cancels pending sign-ins,
+  stops queued tool calls and prevents tool and authentication retries.
   **`/clear`** starts a fresh conversation for everyone without disconnecting
   the other terminals. Only the original runs the agent and saves the chat.
   **Esc** interrupts and **Ctrl+T** cycles

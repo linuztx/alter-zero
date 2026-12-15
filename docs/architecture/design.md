@@ -942,7 +942,8 @@ an installer.
   drain its outstanding plugin results without handing another page its round.
   A new gate takes the run's explicit override or the latest saved project
   mode, not another chat's live mode. Returning to a chat keeps its gate.
-  Commit plugin files and registry changes together across workers. Apply
+  Commit plugin files and registry changes together across workers. Keep
+  package changes reversible until the registry is saved. Apply
   plugin changes and saved hook and MCP decisions to other resident chats
   before processing new work, not just when focus changes. Bind approvals,
   queued calls and sign-ins to the reviewed entry. Recheck the destination
