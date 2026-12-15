@@ -199,6 +199,35 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// Humanize a token count for the status line and the turn summary: bare under
+/// a thousand (`842`), one-decimal thousands up to a million (`8.1k`, a
+/// trailing `.0` dropped — `15k`), one-decimal millions past that (`1.2M`).
+/// Real provider usage counts the whole re-sent context per round, so an
+/// agentic turn's tally runs to six digits — unreadable raw in a one-line
+/// status (`docs/llm/prompt-caching.md`). Lives beside [`format_elapsed`]
+/// for the same reason — the app's own notices count tokens too — and
+/// `ui` re-exports it.
+#[must_use]
+pub fn format_token_count(tokens: usize) -> String {
+    /// One-decimal `value/scale` with a trailing `.0` dropped (`8.1`, `15`).
+    fn scaled(tokens: usize, scale: f64, suffix: &str) -> String {
+        #[allow(clippy::cast_precision_loss)] // display only — 1dp anyway
+        let value = (tokens as f64 / scale * 10.0).round() / 10.0;
+        if value.fract() == 0.0 {
+            format!("{value:.0}{suffix}")
+        } else {
+            format!("{value:.1}{suffix}")
+        }
+    }
+    if tokens < 1_000 {
+        tokens.to_string()
+    } else if tokens < 1_000_000 {
+        scaled(tokens, 1_000.0, "k")
+    } else {
+        scaled(tokens, 1_000_000.0, "M")
+    }
+}
+
 /// How long after `elapsed` its [`format_elapsed`] reading next changes: the
 /// next whole second while it shows seconds, the next whole minute once it
 /// reads `{h}h {m}m`. The frame a region that is otherwise still books for a
