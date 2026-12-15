@@ -1044,6 +1044,66 @@ pub(super) fn model_rule(width: u16) -> Line<'static> {
     ))
 }
 
+/// A built page that may hold a field: its lines, and the caret's
+/// `(column, row)` within them — `None` on a page with nothing to type
+/// into, whose hidden cursor seats on its `❯` (`layout::menu_marker_seat`).
+/// What a form's builder hands both the paint and the cursor, since a form
+/// with fields makes "the row with the `❯`" a question the lines alone
+/// cannot answer (`/secrets`' form).
+pub(super) struct FramedPage {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) cursor: Option<(u16, usize)>,
+}
+
+/// One block of a [`FramedPage`] and, when the caret sits in it, its
+/// `(column, row within the block)`.
+pub(super) type PageBlock = (Vec<Line<'static>>, Option<(u16, usize)>);
+
+/// `blocks` framed: a top rule, the blocks joined by exactly one blank row
+/// (the `/login` page rule, so no two blank rows ever stack and none hugs
+/// either rule — `docs/architecture/view-flow.md` — an empty block is
+/// skipped), a bottom rule; and the caret's seat in the result, when one of
+/// the blocks holds it.
+pub(super) fn framed_page(blocks: Vec<PageBlock>, width: u16) -> FramedPage {
+    let mut lines = vec![model_rule(width)];
+    let mut cursor = None;
+    for (i, (block, seat)) in blocks.into_iter().filter(|b| !b.0.is_empty()).enumerate() {
+        if i > 0 {
+            lines.push(Line::default());
+        }
+        if let Some((col, row)) = seat {
+            cursor = Some((col, lines.len() + row));
+        }
+        lines.extend(block);
+    }
+    lines.push(model_rule(width));
+    FramedPage { lines, cursor }
+}
+
+/// A form field's rows — its text wrapped to the field (one column kept for
+/// the caret, `layout::text_field_width`), or the dim `empty` hint — and the
+/// caret's `(column, row)` within them. `room` is the columns the field's
+/// text may take.
+pub(super) fn text_field_rows(
+    area: &crate::textarea::TextArea,
+    empty: &str,
+    style: Style,
+    room: usize,
+) -> (Vec<Vec<Span<'static>>>, (usize, usize)) {
+    if area.is_empty() {
+        let hint = Span::styled(ellipsize(empty, room), Style::new().fg(model_meta_color()));
+        return (vec![vec![hint]], (0, 0));
+    }
+    let wrap = super::layout::text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
+    let (row, col) = area.cursor_row_col(wrap);
+    let rows = area
+        .display_rows(wrap)
+        .into_iter()
+        .map(|text| vec![Span::styled(text, style)])
+        .collect();
+    (rows, (col, row))
+}
+
 /// The framed page as lines — the shape of the user's mock and of every
 /// picker's page (`docs/architecture/view-flow.md` *A picker's page*): a top rule, the
 /// `Select model` title over its dim subtitle, a gap, the `❯` search line, a

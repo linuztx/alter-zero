@@ -10,12 +10,12 @@
 //! path puts a value into a `Line` (a flowed row is committed to real
 //! scrollback as text). [`secrets_build`] returns the form's caret seat with
 //! the lines, since three fields make "the row with the `❯`" a question the
-//! lines alone cannot answer.
+//! lines alone cannot answer — the kit's [`FramedPage`], which any form
+//! builds through.
 
-use super::layout::text_field_width;
 use super::model_view::{
-    first_page_that_fits, list_window, model_compact_list, model_placeholder_row, model_rule,
-    model_wrapped_rows,
+    FramedPage, PageBlock, first_page_that_fits, framed_page, list_window, model_compact_list,
+    model_placeholder_row, model_rule, model_wrapped_rows, text_field_rows,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize};
@@ -23,18 +23,6 @@ use super::*;
 
 use crate::app::{SecretField, SecretForm, SecretsPage};
 use crate::secrets::{SecretMeta, placeholder};
-use crate::textarea::TextArea;
-
-/// A built page: its lines, and the form's caret `(column, row)` within
-/// them — `None` on the list, whose cursor hides on its `❯`.
-pub(super) struct SecretsBuild {
-    pub(super) lines: Vec<Line<'static>>,
-    pub(super) cursor: Option<(u16, usize)>,
-}
-
-/// One block of the page and, when the caret sits in it, its
-/// `(column, row within the block)`.
-type Block = (Vec<Line<'static>>, Option<(u16, usize)>);
 
 /// A title row, in the pages' title dress
 /// ([`page_title_line`](super::header::page_title_line)).
@@ -176,14 +164,14 @@ fn list_lines(
 ) -> Vec<Line<'static>> {
     let parts = list_parts(metas, page, width);
     let whole = |headed: bool| {
-        let mut blocks: Vec<Block> = Vec::new();
+        let mut blocks: Vec<PageBlock> = Vec::new();
         if headed {
             blocks.push((parts.head.clone(), None));
         }
         blocks.push((parts.empty.clone(), None));
         blocks.push((parts.rows.clone(), None));
         blocks.push((parts.tail.clone(), None));
-        framed(blocks, width).lines
+        framed_page(blocks, width).lines
     };
     if metas.is_empty() {
         return first_page_that_fits(height, &[&|| whole(true), &|| whole(false)]);
@@ -197,7 +185,7 @@ fn list_lines(
             // Straight under the top rule a reserved `↑` slot would hug it
             // blank, so without the header the slots go as a pair: the
             // window and the tail as the page's own blocks.
-            return framed(vec![(window, None), (parts.tail.clone(), None)], width).lines;
+            return framed_page(vec![(window, None), (parts.tail.clone(), None)], width).lines;
         }
         let mut lines = vec![model_rule(width)];
         lines.extend(parts.head.iter().cloned());
@@ -242,34 +230,11 @@ fn field_line(
     clamp_spans(spans, width as usize)
 }
 
-/// A text field's rows — its text wrapped to the field (one column kept for
-/// the caret, `text_field_width`), or the dim `empty` hint — and the caret's
-/// `(column, row)` within them.
-fn text_rows(
-    area: &TextArea,
-    empty: &str,
-    style: Style,
-    room: usize,
-) -> (Vec<Vec<Span<'static>>>, (usize, usize)) {
-    if area.is_empty() {
-        let hint = Span::styled(ellipsize(empty, room), Style::new().fg(model_meta_color()));
-        return (vec![vec![hint]], (0, 0));
-    }
-    let wrap = text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
-    let (row, col) = area.cursor_row_col(wrap);
-    let rows = area
-        .display_rows(wrap)
-        .into_iter()
-        .map(|text| vec![Span::styled(text, style)])
-        .collect();
-    (rows, (col, row))
-}
-
 /// The form's blocks: the title (`New secret`, or `Edit <secret:NAME>`)
 /// and blurb; the three fields — the name previewing its placeholder, the
 /// value **masked**, the context wrapped — with the caret in the focused
 /// one; the refusal in red when there is one; and the hint.
-fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
+fn form_blocks(form: &SecretForm, width: u16) -> Vec<PageBlock> {
     let dim = model_meta_color();
     let ink = Style::new().fg(model_id_color());
     let room = (width as usize)
@@ -299,7 +264,7 @@ fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
         }
     };
 
-    let (rows, seat) = text_rows(
+    let (rows, seat) = text_field_rows(
         &form.name,
         SECRETS_NAME_EMPTY,
         ink.add_modifier(Modifier::BOLD),
@@ -353,7 +318,7 @@ fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
         seat,
     );
 
-    let (rows, seat) = text_rows(&form.context, SECRETS_CONTEXT_EMPTY, ink, room);
+    let (rows, seat) = text_field_rows(&form.context, SECRETS_CONTEXT_EMPTY, ink, room);
     push_rows(
         &mut fields,
         SECRETS_CONTEXT_LABEL,
@@ -363,7 +328,7 @@ fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
     );
 
     let col = SECRETS_FIELD_COL.saturating_add(u16::try_from(caret.0).unwrap_or(u16::MAX));
-    let mut blocks: Vec<Block> = vec![(head, None), (fields, Some((col, caret.1)))];
+    let mut blocks: Vec<PageBlock> = vec![(head, None), (fields, Some((col, caret.1)))];
     if let Some(error) = &form.error {
         blocks.push((
             model_wrapped_rows(
@@ -383,42 +348,21 @@ fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
     blocks
 }
 
-/// `blocks` framed: a top rule, the blocks joined by exactly one blank row
-/// (the `/login` page rule, so no two blank rows ever stack and none hugs
-/// either rule — `docs/architecture/view-flow.md` — an empty block is skipped), a bottom
-/// rule; and the caret's seat in the result, when one of the blocks holds
-/// it.
-fn framed(blocks: Vec<Block>, width: u16) -> SecretsBuild {
-    let mut lines = vec![model_rule(width)];
-    let mut cursor = None;
-    for (i, (block, seat)) in blocks.into_iter().filter(|b| !b.0.is_empty()).enumerate() {
-        if i > 0 {
-            lines.push(Line::default());
-        }
-        if let Some((col, row)) = seat {
-            cursor = Some((col, lines.len() + row));
-        }
-        lines.extend(block);
-    }
-    lines.push(model_rule(width));
-    SecretsBuild { lines, cursor }
-}
-
 /// The framed page and the form's caret — the form ([`form_blocks`],
 /// [`framed`]), or the list's first page that fits `height` rows
 /// ([`list_lines`]). `height` is the terminal's, or the region already
 /// reserved for the page, which builds the same page. Empty when the page
 /// is closed.
-pub(super) fn secrets_build(app: &App, width: u16, height: u16) -> SecretsBuild {
+pub(super) fn secrets_build(app: &App, width: u16, height: u16) -> FramedPage {
     let Some(page) = app.secrets_page.as_ref() else {
-        return SecretsBuild {
+        return FramedPage {
             lines: Vec::new(),
             cursor: None,
         };
     };
     match &page.form {
-        Some(form) => framed(form_blocks(form, width), width),
-        None => SecretsBuild {
+        Some(form) => framed_page(form_blocks(form, width), width),
+        None => FramedPage {
             lines: list_lines(app.secret_metas(), page, width, height),
             cursor: None,
         },
