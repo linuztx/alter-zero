@@ -51,8 +51,24 @@ fn plugin(key: &str, installed: Option<bool>) -> CatalogPlugin {
 }
 
 fn market(name: &str, git: bool) -> CatalogMarketplace {
+    use crate::plugins::{MarketplaceRecord, MarketplaceSource};
     CatalogMarketplace {
         name: name.to_string(),
+        record: std::sync::Arc::new(MarketplaceRecord {
+            addition_id: None,
+            source: if git {
+                MarketplaceSource::Git {
+                    url: format!("https://example.com/{name}.git"),
+                    ref_name: None,
+                }
+            } else {
+                MarketplaceSource::Local {
+                    path: format!("/srv/{name}"),
+                }
+            },
+            revision: None,
+            updated_at: None,
+        }),
         source: if git {
             format!("https://example.com/{name}.git")
         } else {

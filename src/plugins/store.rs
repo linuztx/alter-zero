@@ -7,7 +7,9 @@
 //! Placement or removal and the read-modify-write of `plugins.json` share
 //! that lock so a worker cannot publish a copy another one just removed.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::stream::CancelToken;
 
@@ -303,8 +305,39 @@ pub type CatalogRead = Result<(PathBuf, Marketplace), String>;
 
 /// What a staged copy depends on. Adding the same source again refreshes
 /// `updated_at` without changing the checkout or the work based on it.
-fn marketplace_input(record: &MarketplaceRecord) -> (&MarketplaceSource, Option<&str>) {
-    (&record.source, record.revision.as_deref())
+fn marketplace_input(
+    record: &MarketplaceRecord,
+) -> (&MarketplaceSource, Option<&str>, Option<&str>) {
+    (
+        &record.source,
+        record.revision.as_deref(),
+        record.addition_id.as_deref(),
+    )
+}
+
+/// Home precedes project: both the displayed choice and the later install
+/// must refer to the same winning directory, not just the same name.
+fn found_source(found: &[FoundMarketplace], name: &str) -> Option<MarketplaceSource> {
+    found
+        .iter()
+        .find(|market| {
+            market
+                .catalog
+                .as_ref()
+                .is_ok_and(|catalog| catalog.name == name)
+        })
+        .map(|market| MarketplaceSource::Local {
+            path: market.root.display().to_string(),
+        })
+}
+
+/// A timestamp is not an identity: a local copy can be reinstalled with
+/// the same path, version and clock reading and still be a new target.
+fn fresh_id() -> Result<String, String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|err| format!("could not identify the new plugin record: {err}"))?;
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 
 /// File changes made under the registry writer lock. A replacement is two
@@ -672,6 +705,7 @@ impl PluginStore {
             registry.marketplaces.insert(
                 name.clone(),
                 MarketplaceRecord {
+                    addition_id: Some(fresh_id()?),
                     source: source.clone(),
                     revision,
                     updated_at: Some(now),
@@ -701,6 +735,29 @@ impl PluginStore {
         now: i64,
     ) -> Result<UpdatedMarketplace, String> {
         self.update_marketplace_from(&self.registry()?, name, cancel, now)
+    }
+
+    /// Update only the marketplace whose tab was displayed. Check before
+    /// fetching; the commit also rechecks after the fetch.
+    ///
+    /// # Errors
+    /// A stale tab, or any error from [`Self::update_marketplace`].
+    pub fn update_marketplace_for_record(
+        &self,
+        name: &str,
+        expected: &MarketplaceRecord,
+        cancel: &CancelToken,
+        now: i64,
+    ) -> Result<UpdatedMarketplace, String> {
+        let registry = self.registry()?;
+        if registry.marketplaces.get(name).map(marketplace_input)
+            != Some(marketplace_input(expected))
+        {
+            return Err(format!(
+                "marketplace `{name}` changed — check it and try again"
+            ));
+        }
+        self.update_marketplace_from(&registry, name, cancel, now)
     }
 
     pub(super) fn update_marketplace_from(
@@ -776,12 +833,45 @@ impl PluginStore {
     /// # Errors
     /// An unknown marketplace, or a registry that cannot be written.
     pub fn remove_marketplace(&self, name: &str) -> Result<Vec<String>, String> {
+        self.remove_marketplace_if(name, |_, _, _| true)
+    }
+
+    /// Remove only the marketplace and exact installations confirmed in
+    /// `/plugins`. A new member or a replacement of any member invalidates it.
+    ///
+    /// # Errors
+    /// A stale confirmation, or any error from [`Self::remove_marketplace`].
+    pub fn remove_marketplace_for_records(
+        &self,
+        name: &str,
+        expected: &MarketplaceRecord,
+        members: &BTreeMap<String, Arc<InstalledRecord>>,
+    ) -> Result<Vec<String>, String> {
+        self.remove_marketplace_if(name, |record, plugins, registry| {
+            marketplace_input(record) == marketplace_input(expected)
+                && plugins.len() == members.len()
+                && plugins
+                    .iter()
+                    .all(|key| members.get(key).map(Arc::as_ref) == registry.plugins.get(key))
+        })
+    }
+
+    fn remove_marketplace_if(
+        &self,
+        name: &str,
+        matches: impl FnOnce(&MarketplaceRecord, &[String], &Registry) -> bool,
+    ) -> Result<Vec<String>, String> {
         self.commit_files(|registry, files| {
             let record = registry
                 .marketplaces
                 .remove(name)
                 .ok_or_else(|| format!("no marketplace named `{name}` is added"))?;
             let plugins = registry.plugins_of(name);
+            if !matches(&record, &plugins, registry) {
+                return Err(format!(
+                    "marketplace `{name}` changed — check it and try again"
+                ));
+            }
             for key in &plugins {
                 if let Ok(id) = PluginId::parse(key) {
                     self.remove_files(files, &id)?;
@@ -833,6 +923,37 @@ impl PluginStore {
         self.install_from(&self.registry()?, id, found, cancel, now)
     }
 
+    /// Start an install or update from a displayed catalog, including the
+    /// case where there was no installation or the marketplace was found.
+    /// [`Self::install_found`] has the same checks once staging begins.
+    ///
+    /// # Errors
+    /// A stale selection, or any error from [`Self::install_found`].
+    pub fn install_for_record(
+        &self,
+        id: &PluginId,
+        expected: Option<&InstalledRecord>,
+        market: &MarketplaceRecord,
+        found: Option<&[FoundMarketplace]>,
+        cancel: &CancelToken,
+        now: i64,
+    ) -> Result<(InstalledPlugin, Option<AddedMarketplace>), String> {
+        let registry = self.registry()?;
+        let same_market = match (registry.marketplaces.get(&id.marketplace), found) {
+            (Some(current), None) => marketplace_input(current) == marketplace_input(market),
+            (None, Some(found)) => {
+                found_source(found, &id.marketplace).as_ref() == Some(&market.source)
+            }
+            _ => false,
+        };
+        if !same_market || registry.plugins.get(&id.key()) != expected {
+            return Err(format!(
+                "`{id}` or its marketplace changed — check it and try again"
+            ));
+        }
+        self.install_from(&registry, id, found.unwrap_or_default(), cancel, now)
+    }
+
     pub(super) fn install_from(
         &self,
         registry: &Registry,
@@ -846,21 +967,12 @@ impl PluginStore {
         let record = if let Some(record) = existing {
             record
         } else {
-            let market = found
-                .iter()
-                .find(|market| {
-                    market
-                        .catalog
-                        .as_ref()
-                        .is_ok_and(|catalog| catalog.name == id.marketplace)
-                })
+            let source = found_source(found, &id.marketplace)
                 .ok_or_else(|| format!("no marketplace named `{}` is added", id.marketplace))?;
-            let source = MarketplaceSource::Local {
-                path: market.root.display().to_string(),
-            };
             validate_name(&id.marketplace)?;
             check_reserved(&id.marketplace, &source)?;
             new = MarketplaceRecord {
+                addition_id: Some(fresh_id()?),
                 source,
                 revision: None,
                 updated_at: Some(now),
@@ -994,6 +1106,7 @@ impl PluginStore {
                 }
             });
             let installed = InstalledRecord {
+                install_id: Some(fresh_id()?),
                 version,
                 revision,
                 installed_at: Some(now),
@@ -1019,8 +1132,32 @@ impl PluginStore {
     /// # Errors
     /// A plugin that is not installed, or a registry that cannot be written.
     pub fn uninstall(&self, id: &PluginId) -> Result<(), String> {
+        self.commit_uninstall(id, None)
+    }
+
+    /// Uninstall only the copy confirmed in `/plugins`.
+    ///
+    /// # Errors
+    /// A stale confirmation, or any error from [`Self::uninstall`].
+    pub fn uninstall_for_install(
+        &self,
+        id: &PluginId,
+        expected: &InstalledRecord,
+    ) -> Result<(), String> {
+        self.commit_uninstall(id, Some(expected))
+    }
+
+    fn commit_uninstall(
+        &self,
+        id: &PluginId,
+        expected: Option<&InstalledRecord>,
+    ) -> Result<(), String> {
         self.commit_files(|registry, files| {
-            if !registry.remove_plugin(&id.key()) {
+            let key = id.key();
+            if expected.is_some() && registry.plugins.get(&key) != expected {
+                return Err(format!("`{id}` changed — check the plugin and try again"));
+            }
+            if !registry.remove_plugin(&key) {
                 return Err(format!("`{id}` is not installed"));
             }
             self.remove_files(files, id)

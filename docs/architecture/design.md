@@ -943,9 +943,10 @@ an installer.
   A new gate takes the run's explicit override or the latest saved project
   mode, not another chat's live mode. Returning to a chat keeps its gate.
   Commit plugin files and registry changes together across workers. Keep
-  package changes reversible until the registry is saved. Check a queued
-  toggle against the displayed install record under the same lock. Apply
-  plugin changes and saved hook and MCP decisions to other resident chats
+  package changes reversible until the registry is saved. Check queued
+  operations against the installations and marketplace members the user
+  saw. Apply plugin changes and
+  saved hook and MCP decisions to other resident chats
   before processing new work, not just when focus changes. Bind approvals,
   queued calls and sign-ins to the reviewed entry. Recheck the destination
   after a tool approval and retire transport retries with the connection.

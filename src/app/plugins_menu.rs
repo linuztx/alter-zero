@@ -21,14 +21,15 @@
 //! until the next key. A reopened page shows the catalog it kept while the
 //! read runs behind it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::plugins::{
-    CatalogMarketplace, CatalogPlugin, InstalledRecord, MarketplaceSuggestion, PluginCatalog,
-    PluginId, SUGGESTED_MARKETPLACES,
+    CatalogMarketplace, CatalogPlugin, InstalledRecord, MarketplaceRecord, MarketplaceSuggestion,
+    PluginCatalog, PluginId, SUGGESTED_MARKETPLACES,
 };
 use crate::textarea::TextArea;
 
@@ -125,8 +126,16 @@ pub enum PluginsPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginOp {
     /// Install a plugin — or update it, when it is installed.
-    Install(PluginId),
-    Uninstall(PluginId),
+    Install {
+        id: PluginId,
+        expected: Option<Arc<InstalledRecord>>,
+        market: Arc<MarketplaceRecord>,
+        found: bool,
+    },
+    Uninstall {
+        id: PluginId,
+        expected: Arc<InstalledRecord>,
+    },
     /// Turn a plugin on or off in this directory.
     SetEnabled {
         id: PluginId,
@@ -135,8 +144,15 @@ pub enum PluginOp {
     },
     /// Add the marketplace this text names.
     AddMarketplace(String),
-    UpdateMarketplace(String),
-    RemoveMarketplace(String),
+    UpdateMarketplace {
+        name: String,
+        expected: Arc<MarketplaceRecord>,
+    },
+    RemoveMarketplace {
+        name: String,
+        expected: Arc<MarketplaceRecord>,
+        members: BTreeMap<String, Arc<InstalledRecord>>,
+    },
 }
 
 impl PluginOp {
@@ -154,9 +170,9 @@ impl PluginOp {
     #[must_use]
     pub fn label(&self, installed: bool) -> String {
         match self {
-            Self::Install(id) if installed => format!("Updating {}…", id.name),
-            Self::Install(id) => format!("Installing {}…", id.name),
-            Self::Uninstall(id) => format!("Uninstalling {}…", id.name),
+            Self::Install { id, .. } if installed => format!("Updating {}…", id.name),
+            Self::Install { id, .. } => format!("Installing {}…", id.name),
+            Self::Uninstall { id, .. } => format!("Uninstalling {}…", id.name),
             Self::SetEnabled {
                 id, enabled: true, ..
             } => format!("Enabling {}…", id.name),
@@ -164,8 +180,8 @@ impl PluginOp {
                 id, enabled: false, ..
             } => format!("Disabling {}…", id.name),
             Self::AddMarketplace(source) => format!("Adding {source}…"),
-            Self::UpdateMarketplace(name) => format!("Updating {name}…"),
-            Self::RemoveMarketplace(name) => format!("Removing {name}…"),
+            Self::UpdateMarketplace { name, .. } => format!("Updating {name}…"),
+            Self::RemoveMarketplace { name, .. } => format!("Removing {name}…"),
         }
     }
 }
@@ -532,21 +548,20 @@ impl App {
         // before reserving a round or changing the displayed state.
         if keyboard == Keyboard::Joined && !matches!(op, PluginOp::SetEnabled { .. }) {
             let notice = match op {
-                PluginOp::Uninstall(_) | PluginOp::RemoveMarketplace(_) => {
+                PluginOp::Uninstall { .. } | PluginOp::RemoveMarketplace { .. } => {
                     "Confirm removal in the original terminal"
                 }
                 _ => "Make account-wide changes in the original terminal",
             };
             return Action::Toast(notice.into());
         }
-        let installed = match &op {
-            PluginOp::Install(id) => self
-                .plugins_menu
-                .as_ref()
-                .and_then(|menu| menu.plugin(id))
-                .is_some_and(|plugin| plugin.installed.is_some()),
-            _ => false,
-        };
+        let installed = matches!(
+            &op,
+            PluginOp::Install {
+                expected: Some(_),
+                ..
+            }
+        );
         let Some(menu) = self.plugins_menu.as_mut() else {
             return Action::None;
         };
@@ -730,8 +745,11 @@ impl App {
                 market.name
             ));
         }
-        let name = market.name.clone();
-        self.start_plugin_op(keyboard, PluginOp::UpdateMarketplace(name))
+        let op = PluginOp::UpdateMarketplace {
+            name: market.name.clone(),
+            expected: Arc::clone(&market.record),
+        };
+        self.start_plugin_op(keyboard, op)
     }
 
     /// Ctrl+R on a marketplace's tab: ask before removing it, naming what
@@ -856,7 +874,24 @@ impl App {
             return Action::None;
         };
         let op = match actions[index] {
-            PluginAction::Install | PluginAction::Update => PluginOp::Install(id.clone()),
+            PluginAction::Install | PluginAction::Update => {
+                let Some(market) = self
+                    .plugins_menu
+                    .as_ref()
+                    .and_then(|menu| menu.marketplace(&id.marketplace))
+                else {
+                    return Action::None;
+                };
+                PluginOp::Install {
+                    id: id.clone(),
+                    expected: plugin
+                        .installed
+                        .as_ref()
+                        .map(|state| Arc::clone(&state.record)),
+                    market: Arc::clone(&market.record),
+                    found: market.found.is_some(),
+                }
+            }
             PluginAction::Enable | PluginAction::Disable => {
                 let Some(toggle) = PluginOp::toggle(&plugin) else {
                     return Action::None;
@@ -915,10 +950,42 @@ impl App {
         }
         match self.chosen_action(key, 2) {
             Some(0) => {
+                // Every catalog replacement closes the confirmation. Snapshot
+                // only what this one covers before handing it to a worker.
+                let Some(menu) = self.plugins_menu.as_ref() else {
+                    return Action::None;
+                };
                 let op = match confirm {
-                    PluginsConfirm::Uninstall(id) => PluginOp::Uninstall(id.clone()),
+                    PluginsConfirm::Uninstall(id) => {
+                        let Some(state) = menu.plugin(id).and_then(|p| p.installed.as_ref()) else {
+                            return Action::None;
+                        };
+                        PluginOp::Uninstall {
+                            id: id.clone(),
+                            expected: Arc::clone(&state.record),
+                        }
+                    }
                     PluginsConfirm::RemoveMarketplace { name, .. } => {
-                        PluginOp::RemoveMarketplace(name.clone())
+                        let Some(market) = menu.marketplace(name) else {
+                            return Action::None;
+                        };
+                        let members = menu
+                            .catalog
+                            .plugins
+                            .iter()
+                            .filter(|plugin| plugin.id.marketplace == *name)
+                            .filter_map(|plugin| {
+                                Some((
+                                    plugin.id.key(),
+                                    Arc::clone(&plugin.installed.as_ref()?.record),
+                                ))
+                            })
+                            .collect();
+                        PluginOp::RemoveMarketplace {
+                            name: name.clone(),
+                            expected: Arc::clone(&market.record),
+                            members,
+                        }
                     }
                 };
                 let action = self.start_plugin_op(keyboard, op);

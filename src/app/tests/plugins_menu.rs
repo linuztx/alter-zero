@@ -37,8 +37,24 @@ fn plugin(key: &str, installed: Option<bool>) -> CatalogPlugin {
 }
 
 fn market(name: &str, git: bool) -> CatalogMarketplace {
+    use crate::plugins::{MarketplaceRecord, MarketplaceSource};
     CatalogMarketplace {
         name: name.to_string(),
+        record: std::sync::Arc::new(MarketplaceRecord {
+            addition_id: None,
+            source: if git {
+                MarketplaceSource::Git {
+                    url: format!("https://example.com/{name}.git"),
+                    ref_name: None,
+                }
+            } else {
+                MarketplaceSource::Local {
+                    path: format!("/srv/{name}"),
+                }
+            },
+            revision: None,
+            updated_at: None,
+        }),
         source: format!("https://example.com/{name}.git"),
         git,
         description: None,
@@ -440,6 +456,70 @@ fn a_plugin_page_offers_what_its_state_affords() {
 }
 
 #[test]
+fn a_job_answer_cannot_retarget_an_open_confirmation() {
+    let mut app = plugins_app();
+    let Action::PluginOp { round, .. } = app.on_key(key(KeyCode::Char(' '))) else {
+        panic!("expected a toggle");
+    };
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ctrl('r'));
+    let mut changed = catalog();
+    changed.plugins.push(plugin("new@team", Some(true)));
+    app.finish_plugin_job(round, Some(changed), &Ok(PluginDone::default()));
+    assert_eq!(menu(&app).page, PluginsPage::List);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+}
+
+#[test]
+fn queued_writes_capture_the_install_and_marketplace_seen_on_the_page() {
+    let action = |catalog: PluginCatalog, keys: &[KeyEvent]| {
+        let mut app = App::new();
+        app.open_plugins_menu(true, catalog);
+        let mut result = Action::None;
+        for press in keys {
+            result = app.on_key(*press);
+        }
+        let Action::PluginOp { op, .. } = result else {
+            panic!("expected a worker, got {result:?}")
+        };
+        op
+    };
+    let enter = key(KeyCode::Enter);
+    let tab = key(KeyCode::Right);
+    let remove = [tab, ctrl('r'), enter];
+    let mut replaced = catalog();
+    let state = replaced.plugins[0].installed.as_mut().unwrap();
+    std::sync::Arc::make_mut(&mut state.record).installed_at = Some(200);
+    for keys in [
+        &[enter, key(KeyCode::Char('2'))][..],
+        &[enter, key(KeyCode::Char('3')), enter],
+        &remove,
+    ] {
+        assert_ne!(
+            action(catalog(), keys),
+            action(replaced.clone(), keys),
+            "{keys:?}"
+        );
+    }
+    let mut extra = catalog();
+    extra.plugins.push(plugin("new@team", Some(true)));
+    assert_ne!(action(catalog(), &remove), action(extra, &remove));
+    let mut moved = catalog();
+    std::sync::Arc::make_mut(&mut moved.marketplaces[0].record).revision = Some("new".into());
+    for keys in [
+        &[tab, ctrl('u')][..],
+        &remove,
+        &[tab, key(KeyCode::Down), enter, enter],
+    ] {
+        assert_ne!(
+            action(catalog(), keys),
+            action(moved.clone(), keys),
+            "{keys:?}"
+        );
+    }
+}
+
+#[test]
 fn installing_from_a_plugins_page_stays_on_it() {
     let mut app = plugins_app();
     app.on_key(key(KeyCode::Right));
@@ -467,7 +547,7 @@ fn installing_from_a_plugins_page_stays_on_it() {
             marketplace: None,
         }),
     );
-    assert_eq!(op, PluginOp::Install(deploy.clone()));
+    assert!(matches!(op, PluginOp::Install {id, expected:None, ..} if id == deploy));
     assert_eq!(menu(&app).page, PluginsPage::Plugin(deploy));
     // Its actions are an installed plugin's now; Esc goes back to its row.
     assert_eq!(app.on_key(key(KeyCode::Char('9'))), Action::None);
@@ -512,7 +592,10 @@ fn updating_an_installed_plugin_says_so() {
     assert!(matches!(
         action,
         Action::PluginOp {
-            op: PluginOp::Install(_),
+            op: PluginOp::Install {
+                expected: Some(_),
+                ..
+            },
             ..
         }
     ));
@@ -541,7 +624,7 @@ fn uninstalling_asks_first_with_uninstall_highlighted() {
     app.on_key(key(KeyCode::Char('3')));
     let action = app.on_key(key(KeyCode::Enter));
     assert!(
-        matches!(action, Action::PluginOp { op: PluginOp::Uninstall(ref id), .. } if *id == hookify)
+        matches!(action, Action::PluginOp { op: PluginOp::Uninstall {ref id, ..}, .. } if *id == hookify)
     );
     assert_eq!(menu(&app).page, PluginsPage::Plugin(hookify));
 }
@@ -580,7 +663,12 @@ fn a_joined_keyboard_can_browse_but_not_install_a_plugin() {
     assert_account_change_is_local(
         &mut app,
         key(KeyCode::Enter),
-        PluginOp::Install(PluginId::parse("deploy@team").unwrap()),
+        PluginOp::Install {
+            id: PluginId::parse("deploy@team").unwrap(),
+            expected: None,
+            market: market("team", true).record,
+            found: false,
+        },
     );
 }
 
@@ -591,7 +679,12 @@ fn a_joined_digit_cannot_replace_a_shared_plugin_or_move_the_highlight() {
     assert_account_change_is_local(
         &mut app,
         key(KeyCode::Char('2')),
-        PluginOp::Install(PluginId::parse("hookify@team").unwrap()),
+        PluginOp::Install {
+            id: PluginId::parse("hookify@team").unwrap(),
+            expected: Some(Default::default()),
+            market: market("team", true).record,
+            found: false,
+        },
     );
 }
 
@@ -602,7 +695,10 @@ fn only_the_original_keyboard_can_update_a_marketplace() {
     assert_account_change_is_local(
         &mut app,
         ctrl('u'),
-        PluginOp::UpdateMarketplace("team".into()),
+        PluginOp::UpdateMarketplace {
+            name: "team".into(),
+            expected: market("team", true).record,
+        },
     );
 }
 
@@ -635,7 +731,13 @@ fn a_joined_keyboard_cannot_confirm_a_plugin_uninstall() {
     app.on_shared_key(key(KeyCode::Enter));
     app.on_shared_key(key(KeyCode::Char('3')));
     let id = PluginId::parse("hookify@team").unwrap();
-    assert_only_original_can_remove(&mut app, PluginOp::Uninstall(id));
+    assert_only_original_can_remove(
+        &mut app,
+        PluginOp::Uninstall {
+            id,
+            expected: Default::default(),
+        },
+    );
 }
 
 #[test]
@@ -643,7 +745,14 @@ fn a_joined_keyboard_cannot_confirm_removing_a_marketplace_and_its_plugins() {
     let mut app = plugins_app();
     app.on_key(key(KeyCode::Right));
     app.on_key(ctrl('r'));
-    assert_only_original_can_remove(&mut app, PluginOp::RemoveMarketplace("team".into()));
+    assert_only_original_can_remove(
+        &mut app,
+        PluginOp::RemoveMarketplace {
+            name: "team".into(),
+            expected: market("team", true).record,
+            members: [("hookify@team".into(), Default::default())].into(),
+        },
+    );
 }
 
 fn assert_only_original_can_remove(app: &mut App, expected: PluginOp) {
@@ -730,7 +839,7 @@ fn a_marketplace_tab_updates_with_ctrl_u_and_removes_with_ctrl_r() {
     assert_eq!(menu(&app).tab, tab("team"));
     let action = app.on_key(ctrl('u'));
     assert!(
-        matches!(action, Action::PluginOp { op: PluginOp::UpdateMarketplace(ref name), .. } if name == "team"),
+        matches!(action, Action::PluginOp { op: PluginOp::UpdateMarketplace {ref name, ..}, .. } if name == "team"),
         "{action:?}"
     );
 
@@ -759,7 +868,7 @@ fn a_marketplace_tab_updates_with_ctrl_u_and_removes_with_ctrl_r() {
     after.marketplaces.remove(0);
     after.plugins.retain(|p| p.id.marketplace != "team");
     let op = finish(&mut app, action, after, Ok(PluginDone::default()));
-    assert_eq!(op, PluginOp::RemoveMarketplace("team".to_string()));
+    assert!(matches!(op, PluginOp::RemoveMarketplace {name, ..} if name == "team"));
     // Its tab is gone: the page lands on All.
     assert_eq!(menu(&app).page, PluginsPage::List);
     assert_eq!(menu(&app).tab, PluginsTab::All);

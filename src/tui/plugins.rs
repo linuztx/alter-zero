@@ -156,21 +156,26 @@ fn run_op(
         marketplace: None,
     };
     match op {
-        PluginOp::Install(id) => {
+        PluginOp::Install {
+            id,
+            expected,
+            market,
+            found,
+        } => {
             // Install and record a found marketplace together. Look it up
             // only for unknown names (`docs/config/agents-dir.md`), so an
             // ordinary install reads no other catalog on this thread
             // (`docs/performance/memory.md`).
-            let known = store
-                .registry()
-                .is_ok_and(|registry| registry.marketplaces.contains_key(&id.marketplace));
-            let found = if known {
-                Vec::new()
-            } else {
-                found_marketplaces(project)
-            };
+            let found = found.then(|| found_marketplaces(project));
             let result = store
-                .install_found(id, &found, cancel, now)
+                .install_for_record(
+                    id,
+                    expected.as_deref(),
+                    market,
+                    found.as_deref(),
+                    cancel,
+                    now,
+                )
                 .map(|(installed, added)| {
                     let verb = if installed.replaced {
                         "Updated"
@@ -185,9 +190,9 @@ fn run_op(
             let ok = result.is_ok();
             (result, ok)
         }
-        PluginOp::Uninstall(id) => {
+        PluginOp::Uninstall { id, expected } => {
             let result = store
-                .uninstall(id)
+                .uninstall_for_install(id, expected)
                 .map(|()| done(format!("Uninstalled {}", id.name)));
             let ok = result.is_ok();
             (result, ok)
@@ -224,9 +229,10 @@ fn run_op(
                 });
             (result, false)
         }
-        PluginOp::UpdateMarketplace(name) => {
-            let result = store.update_marketplace(name, cancel, now).map(|updated| {
-                match updated.updates.len() {
+        PluginOp::UpdateMarketplace { name, expected } => {
+            let result = store
+                .update_marketplace_for_record(name, expected, cancel, now)
+                .map(|updated| match updated.updates.len() {
                     0 if updated.changed => done(format!("Updated {}", updated.name)),
                     0 => done(format!("{} is up to date", updated.name)),
                     n => done(format!(
@@ -235,21 +241,26 @@ fn run_op(
                         counted(n, "plugin"),
                         updated.updates.join(", ")
                     )),
-                }
-            });
+                });
             (result, false)
         }
-        PluginOp::RemoveMarketplace(name) => {
-            let result = store.remove_marketplace(name).map(|removed| {
-                if removed.is_empty() {
-                    done(format!("Removed {name}"))
-                } else {
-                    done(format!(
-                        "Removed {name} and uninstalled {}",
-                        counted(removed.len(), "plugin")
-                    ))
-                }
-            });
+        PluginOp::RemoveMarketplace {
+            name,
+            expected,
+            members,
+        } => {
+            let result = store
+                .remove_marketplace_for_records(name, expected, members)
+                .map(|removed| {
+                    if removed.is_empty() {
+                        done(format!("Removed {name}"))
+                    } else {
+                        done(format!(
+                            "Removed {name} and uninstalled {}",
+                            counted(removed.len(), "plugin")
+                        ))
+                    }
+                });
             let ok = result.is_ok();
             (result, ok)
         }

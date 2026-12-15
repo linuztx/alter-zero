@@ -469,6 +469,172 @@ fn a_queued_project_toggle_cannot_change_another_install_of_the_same_id() {
 }
 
 #[test]
+fn a_queued_toggle_rejects_an_in_place_reinstall_in_the_same_second() {
+    let fixture = Fixture::new();
+    let root = team_marketplace(&fixture);
+    fixture.add_local(&root);
+    let id = PluginId::parse("formatter@team").unwrap();
+    let store = &fixture.store;
+    fixture.install(&id.key()).unwrap();
+    let first = store.registry().unwrap();
+    store.uninstall(&id).unwrap();
+    write(
+        &root,
+        "plugins/formatter/commands/new.md",
+        "Another command.",
+    );
+    fixture.install(&id.key()).unwrap();
+    let second = store.registry().unwrap();
+    let displayed = &first.plugins[&id.key()];
+    assert_eq!(
+        displayed.installed_at,
+        second.plugins[&id.key()].installed_at
+    );
+    assert!(displayed.digest.is_none());
+    assert!(
+        store
+            .set_enabled_for_install("/p", &id, false, displayed)
+            .is_err()
+    );
+    assert_eq!(store.registry().unwrap(), second);
+    fixture.install(&id.key()).unwrap();
+    assert_ne!(
+        store.registry().unwrap(),
+        second,
+        "an update is a new copy too"
+    );
+}
+
+#[test]
+fn a_queued_uninstall_cannot_delete_a_successors_package_or_data() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    let store = &fixture.store;
+    fixture.install(&id.key()).unwrap();
+    let shown = store.registry().unwrap();
+    let replacement = store.install(&id, &fixture.cancel, 300).unwrap().package;
+    let current = store.registry().unwrap();
+    assert_ne!(shown, current);
+    let data = store.layout.data_dir(&id);
+    write(&data, "state", "still in use");
+    let result = store.uninstall_for_install(&id, &shown.plugins[&id.key()]);
+    assert!(result.unwrap_err().contains("changed"));
+    assert_eq!(store.registry().unwrap(), current);
+    assert_eq!(store.installed_package(&id).unwrap(), replacement);
+    assert_eq!(
+        std::fs::read_to_string(data.join("state")).unwrap(),
+        "still in use"
+    );
+}
+
+#[test]
+fn a_queued_marketplace_removal_requires_the_exact_members_shown() {
+    let fixture = Fixture::new();
+    let market = team_marketplace(&fixture);
+    fixture.add_local(&market);
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    fixture.install(&id.key()).unwrap();
+    let data = store.layout.data_dir(&id);
+    write(&data, "state", "keep");
+    for replace in [false, true] {
+        let stale = store.registry().unwrap();
+        if replace {
+            store.install(&id, &fixture.cancel, 300).unwrap();
+        } else {
+            fixture.install("bare@team").unwrap();
+        }
+        let current = store.registry().unwrap();
+        assert_ne!(stale, current);
+        let members = stale
+            .plugins
+            .into_iter()
+            .map(|(key, record)| (key, std::sync::Arc::new(record)))
+            .collect();
+        let result =
+            store.remove_marketplace_for_records("team", &stale.marketplaces["team"], &members);
+        assert!(result.unwrap_err().contains("changed"));
+        assert_eq!(store.registry().unwrap(), current);
+        assert_eq!(std::fs::read_to_string(data.join("state")).unwrap(), "keep");
+    }
+}
+
+#[test]
+fn a_queued_marketplace_action_rejects_a_same_source_replacement() {
+    let fixture = Fixture::new();
+    let market = team_marketplace(&fixture);
+    fixture.add_git(&market);
+    let store = &fixture.store;
+    let first = store.registry().unwrap();
+    store.remove_marketplace("team").unwrap();
+    store
+        .add_marketplace(&first.marketplaces["team"].source, &fixture.cancel, 100)
+        .unwrap();
+    let current = store.registry().unwrap();
+    assert!(
+        store
+            .update_marketplace_for_record(
+                "team",
+                &first.marketplaces["team"],
+                &fixture.cancel,
+                400
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .update_marketplace_from(&first, "team", &fixture.cancel, 400)
+            .is_err()
+    );
+    let result = store.remove_marketplace_for_records(
+        "team",
+        &first.marketplaces["team"],
+        &Default::default(),
+    );
+    assert!(result.unwrap_err().contains("changed"));
+    assert_eq!(store.registry().unwrap(), current);
+}
+
+#[test]
+fn a_queued_install_cannot_overwrite_an_unseen_copy_or_resurrect_an_uninstall() {
+    let fixture = Fixture::new();
+    fixture.add_local(&team_marketplace(&fixture));
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    let uninstalled = store.registry().unwrap();
+    fixture.install(&id.key()).unwrap();
+    let installed = store.registry().unwrap();
+    assert!(
+        store
+            .install_for_record(
+                &id,
+                None,
+                &uninstalled.marketplaces["team"],
+                None,
+                &fixture.cancel,
+                300
+            )
+            .is_err()
+    );
+    assert_eq!(store.registry().unwrap(), installed);
+    store.uninstall(&id).unwrap();
+    assert!(
+        store
+            .install_for_record(
+                &id,
+                Some(&installed.plugins[&id.key()]),
+                &installed.marketplaces["team"],
+                None,
+                &fixture.cancel,
+                400
+            )
+            .is_err()
+    );
+    assert_eq!(store.registry().unwrap(), uninstalled);
+}
+
+#[test]
 fn concurrent_toggles_from_independent_stores_keep_every_disable() {
     let fixture = Fixture::new();
     let ids: Vec<_> = (0..8)
@@ -1191,6 +1357,27 @@ fn install_found(
     fixture
         .store
         .install_found(&PluginId::parse(key).unwrap(), found, &fixture.cancel, 200)
+}
+
+#[test]
+fn a_queued_install_follows_only_the_displayed_found_directory() {
+    let fixture = Fixture::new();
+    let other = Fixture::new();
+    let found = found_at(&team_marketplace(&fixture));
+    let replacement = found_at(&team_marketplace(&other));
+    let store = &fixture.store;
+    let catalog = crate::plugins::build_catalog(store, "/p", &found);
+    let displayed = &catalog.marketplaces[0].record;
+    let id = PluginId::parse("formatter@team").unwrap();
+    let install = |markets: &[_]| {
+        store.install_for_record(&id, None, displayed, Some(markets), &fixture.cancel, 200)
+    };
+    assert!(install(&replacement).is_err());
+    assert!(store.registry().unwrap().plugins.is_empty());
+    install(&found).unwrap();
+    let current = store.registry().unwrap();
+    assert_eq!(current.marketplaces["team"].source, displayed.source);
+    assert!(current.marketplaces["team"].addition_id.is_some());
 }
 
 #[test]

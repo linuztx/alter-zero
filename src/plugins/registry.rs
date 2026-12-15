@@ -66,6 +66,9 @@ impl MarketplaceSource {
 /// One added marketplace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarketplaceRecord {
+    /// Stable until removal, even across an update or timestamp refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addition_id: Option<String>,
     pub source: MarketplaceSource,
     /// The commit its checkout is at — a git source's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,6 +81,9 @@ pub struct MarketplaceRecord {
 /// One installed plugin: facts about the copy under `plugins/installed/`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct InstalledRecord {
+    /// A fresh identity even on a same-second reinstall of a local path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_id: Option<String>,
     /// The manifest's version, else the marketplace entry's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,

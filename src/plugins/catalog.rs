@@ -17,7 +17,7 @@ use super::id::{PluginId, validate_name};
 use super::manifest::{PluginFormat, PluginManifest};
 use super::marketplace::{Marketplace, MarketplaceEntry, PluginSource, check_reserved};
 use super::mcp::{AGENT_PLUGIN_MCP_FILE, LEGACY_MCP_FILE, PluginServer};
-use super::registry::{InstalledRecord, MarketplaceSource, Registry};
+use super::registry::{InstalledRecord, MarketplaceRecord, MarketplaceSource, Registry};
 use super::store::{CatalogCache, PluginStore, update_available};
 
 /// An installed plugin's state, as the page shows it.
@@ -101,6 +101,9 @@ impl CatalogPlugin {
 /// One added marketplace, as `/plugins` lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogMarketplace {
+    /// The source and identity a queued operation acts on, never parsed
+    /// back out of its display label. A found directory has no addition id.
+    pub record: Arc<MarketplaceRecord>,
     pub name: String,
     /// Where it comes from, in one line.
     pub source: String,
@@ -179,6 +182,7 @@ pub fn build_catalog(
         let record = &registry.marketplaces[&name];
         let mut market = CatalogMarketplace {
             name: name.clone(),
+            record: Arc::new(record.clone()),
             source: record.source.label(),
             git: record.source.is_git(),
             description: None,
@@ -211,6 +215,14 @@ pub fn build_catalog(
         }
         let mut market = CatalogMarketplace {
             name: found.found_in.label().to_string(),
+            record: Arc::new(MarketplaceRecord {
+                addition_id: None,
+                source: MarketplaceSource::Local {
+                    path: found.root.display().to_string(),
+                },
+                revision: None,
+                updated_at: None,
+            }),
             source: found.root.display().to_string(),
             git: false,
             description: None,

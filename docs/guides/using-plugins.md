@@ -125,7 +125,9 @@ Switching chats doesn't undo an operation in progress. A new or changed
 server still needs your approval in the original terminal.
 
 If another chat updates the catalog, the plugin page keeps the highlighted
-action or selects **Back** if that action is gone.
+action or selects **Back** if that action is gone. A queued update or
+removal won't act on a replacement. If the plugins a marketplace removal
+would delete have changed, review the new list and confirm again.
 
 ## Manage plugins from the command line
 

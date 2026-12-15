@@ -155,11 +155,8 @@ fn a_change_is_made_over_the_file_as_it_is_now() {
             "new@team".to_string(),
             InstalledRecord {
                 version: Some("2.0.0".to_string()),
-                revision: None,
                 installed_at: Some(7),
-                digest: None,
-                root: None,
-                offered: None,
+                ..Default::default()
             },
         );
     })

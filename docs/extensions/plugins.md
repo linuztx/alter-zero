@@ -378,9 +378,22 @@ had just removed. After staging, installs and git marketplace updates recheck
 the marketplace's presence, source and revision before touching the
 destination. Adding the same source again only refreshes `updated_at` and
 doesn't invalidate staged work. An install also rechecks the full previous
-plugin record. Removing a marketplace takes its list of plugins inside the
-same lock. Catalog browsing, git and staging a copy never take this mutex.
-It does not coordinate separate processes.
+plugin record. A fresh `install_id` distinguishes every install or update,
+even two local copies installed in the same second with the same metadata.
+A new marketplace gets an `addition_id`, kept across updates and timestamp
+refreshes but not a removal and re-add. Both are random 128-bit identifiers;
+older entries without them remain valid until replaced.
+
+A queued page operation carries only the relevant records from the catalog
+that the user acted on. A new install expects no previous copy; updates and
+uninstalls expect the exact copy. A marketplace removal requires the same
+source, revision, addition and complete set of installed records as the
+confirmation, including plugins the marketplace no longer lists. Recheck
+those expectations inside the writer lock before moving any files. A
+sibling changing another plugin doesn't invalidate a single-plugin action.
+Git and staging a copy never take this mutex. The event loop never waits
+for it, even when refreshing open catalogs. It does not coordinate
+separate processes.
 
 **Keep the old files until the registry write succeeds.** A commit moves
 managed checkouts, package copies and data being removed aside under
@@ -664,7 +677,9 @@ row it was opened from.
 removed with the plugins installed from it — highlights the answer the user
 just chose: the question is the safeguard, so Enter confirms it, and Esc or
 *Cancel* goes back. Highlighting *Cancel* meant an arrow key every time to
-do what the user had already picked.
+do what the user had already picked. A catalog replacement, including a
+local job's answer, closes an open confirmation. Once confirmed, the
+worker checks the recorded targets before touching files (*On disk*).
 
 In a chat shared through `/agents`, either keyboard can browse, change
 per-directory enablement, open a confirmation or cancel it. Check the
@@ -730,9 +745,9 @@ stopped or that nothing changed on disk.
 On success, refresh open catalogs without completing another page's job;
 discard any outdated removal confirmation. Preserve a detail action by
 name, not index, falling back to **Back** if that action disappeared.
-Read the enabled packages once
-for the shared project. Each chat adopts them into its own skill and agent
-registries, hook runner and MCP manager before the next event. Only the
+Read the enabled packages once for the shared project.
+Each chat adopts the same packages into its own skill and agent registries,
+hook runner and MCP manager before the next event. Only the
 initiating chat requests a private review for new code. A changed server
 waits for approval even if the same name was trusted before; the saved
 decision reaches matching entries in the other chats.
