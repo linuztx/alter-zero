@@ -1153,37 +1153,41 @@ pub(crate) fn run_imagegen(
     let model = setup.model.clone();
     let worker_dir = dir.clone();
     let worker_cancel = cancel.clone();
-    let result = crate::llm::off_thread(
-        move || -> Result<(Saved, Attachment, Made), String> {
-            let target = resolve_target(&cfg)?;
-            let mut images = references
-                .iter()
-                .map(|path| {
-                    crate::images::attachment_data_url(path).ok_or_else(|| {
-                        format!("could not read the referenced image {}", path.display())
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            images.extend(newest);
-            let request = ImageRequest {
-                prompt: args.prompt,
-                transparent_background: args.transparent_background,
-                images,
-                model,
-            };
-            // A backend that refuses the newest model by name is asked once
-            // more with the older one; each model's request has its retries.
-            let (saved, made) = with_model_fallback(&request, &worker_cancel, |request| {
-                with_retries(RETRY_PAUSE, &worker_cancel, || {
-                    request_image(&target, request, &worker_dir, &worker_cancel)
+    // The executor's upload override is thread-local. Carry its snapshot to
+    // the worker for both the references and the attachment it sends back.
+    let resize = std::sync::atomic::AtomicBool::new(crate::images::auto_resizing());
+    let work = move || -> Result<(Saved, Attachment, Made), String> {
+        let target = resolve_target(&cfg)?;
+        let mut images = references
+            .iter()
+            .map(|path| {
+                crate::images::attachment_data_url(path).ok_or_else(|| {
+                    format!("could not read the referenced image {}", path.display())
                 })
             })
-            .map_err(|error| error.text(unix_now()))?;
-            // Encoded here, on the worker the turn abandons on Esc: a picture
-            // past the cap is decoded and shrunk.
-            let attachment = Attachment::for_saved(&saved.path, vision);
-            Ok((saved, attachment, made))
-        },
+            .collect::<Result<Vec<_>, _>>()?;
+        images.extend(newest);
+        let request = ImageRequest {
+            prompt: args.prompt,
+            transparent_background: args.transparent_background,
+            images,
+            model,
+        };
+        // A backend that refuses the newest model by name is asked once
+        // more with the older one; each model's request has its retries.
+        let (saved, made) = with_model_fallback(&request, &worker_cancel, |request| {
+            with_retries(RETRY_PAUSE, &worker_cancel, || {
+                request_image(&target, request, &worker_dir, &worker_cancel)
+            })
+        })
+        .map_err(|error| error.text(unix_now()))?;
+        // Encoded here, on the worker the turn abandons on Esc: a picture
+        // past the cap is decoded and shrunk.
+        let attachment = Attachment::for_saved(&saved.path, vision);
+        Ok((saved, attachment, made))
+    };
+    let result = crate::llm::off_thread(
+        move || crate::images::registry::with_upload_policy(Some(&resize), work),
         cancel,
     );
     match result {
@@ -1835,6 +1839,89 @@ mod tests {
         let body: Value = serde_json::from_slice(&received.body).unwrap();
         assert_eq!(body["images"][0]["image_url"], "data:image/png;base64,Zm9v");
         assert_eq!(body["background"], "transparent");
+    }
+
+    #[test]
+    fn the_imagegen_worker_uses_the_owning_chats_upload_setting_in_both_directions() {
+        use std::sync::atomic::AtomicBool;
+
+        // Both the issuer and the foreground display policy are process-wide.
+        // Give this loopback run its own copies, away from concurrent tests.
+        const PROBE: &str = "ALTER_ZERO_TEST_IMAGEGEN_UPLOAD";
+        if std::env::var_os(PROBE).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "llm::imagegen::tests::the_imagegen_worker_uses_the_owning_chats_upload_setting_in_both_directions",
+                ])
+                .env(PROBE, "1")
+                .env("NO_PROXY", "127.0.0.1")
+                .env("no_proxy", "127.0.0.1")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let reference = dir.path().join("wide.png");
+        image::RgbImage::from_pixel(4000, 8, image::Rgb([10, 120, 220]))
+            .save(&reference)
+            .unwrap();
+        let png = std::fs::read(&reference).unwrap();
+        let small = crate::images::downscale_to(&png, image::ImageFormat::Png, 2000)
+            .expect("the fixture shrinks");
+        let args = json!({"prompt": "edit", "referenced_image_paths": [reference]}).to_string();
+        let setup = ImagegenSetup {
+            dir: dir.path().to_owned(),
+            ..setup()
+        };
+        for (resize, expected) in [(false, &png), (true, &small.bytes)] {
+            crate::images::set_policy(crate::images::ImagePolicy {
+                auto_resize: !resize,
+                ..Default::default()
+            });
+            let (base, server) = serve(vec![
+                (200, r#"{"access_token":"stub","expires_in":3600}"#.into()),
+                (200, image_answer(&png)),
+            ]);
+            crate::llm::chatgpt::set_issuer(&base);
+            let mut cfg = crate::llm::ModelConfig::fallback();
+            cfg.api_base = base;
+            cfg.auth = crate::llm::AuthScheme::ChatGptCodex;
+            cfg.api_key = Some(format!("offline-{resize}"));
+            setup.signin.set(Some(cfg));
+            let outcome =
+                crate::images::registry::with_upload_policy(Some(&AtomicBool::new(resize)), || {
+                    run_imagegen(
+                        &args,
+                        &setup,
+                        Some(true),
+                        &ConversationImages::default(),
+                        &CancelToken::new(),
+                    )
+                });
+            assert!(outcome.ok, "{}", outcome.output);
+            let received = server.join().unwrap();
+            let body: Value = serde_json::from_slice(&received[1].body).unwrap();
+            let url = format!(
+                "data:image/png;base64,{}",
+                crate::clipboard::base64_encode(expected)
+            );
+            assert_eq!(
+                (
+                    body["images"][0]["image_url"] == url,
+                    outcome.image.as_deref() == Some(&url)
+                ),
+                (true, true),
+                "(reference upload, generated attachment) with owner auto-resize: {resize}"
+            );
+        }
     }
 
     #[test]

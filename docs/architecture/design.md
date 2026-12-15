@@ -955,7 +955,8 @@ an installer.
   Each terminal owns its size, command center, Ctrl+O transcript and Ctrl+D
   context scroll. Tab shows the writer's live classifier page. Pictures use
   the chat's display settings and each terminal's own graphics support.
-  Uploads take the owning chat's resize setting, not the foreground chat's.
+  Uploads take the owning chat's resize setting, including inside an
+  `imagegen` worker.
   Showing a permission prompt on any screen triggers its Notification hook
   once, including while the writer is parked. ← on an empty composer or
   `/agents` returns to the local selection, search, grouping and filter.

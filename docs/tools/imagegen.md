@@ -163,8 +163,11 @@ keywords.
    shared encoding (`images::attachment_data_url`, `docs/performance/memory.md`), and an
    image named by count as the conversation's own copy. A picture already in
    the conversation costs no second copy, and
-   **Auto-resize images** applies as it does to every upload. The edit body
-   is streamed (`llm::body::streamed_request`), never built whole.
+   **Auto-resize images** applies as it does to every upload. The tool
+   passes its chat's setting to the worker for both file references and
+   the generated attachment. Switching chats while it runs changes neither,
+   whether the lead or a subagent made the call (`docs/rendering/images.md`).
+   The edit body is streamed (`llm::body::streamed_request`), never built whole.
 4. **Waiting.** A generation takes from tens of seconds to a few minutes. The
    whole request runs on a worker thread while the tool thread polls the
    turn's `CancelToken` every 20 ms (`llm::off_thread`, the MCP transport's
