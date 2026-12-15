@@ -2973,8 +2973,13 @@ fn exchange_code(
         ("resource".to_string(), meta.resource.clone()),
     ];
     params.extend(client_params);
-    let (status, body) = post_form_raw(&meta.token_endpoint, &params, basic.as_deref(), None)
-        .map_err(|e| format!("token exchange failed: {e}"))?;
+    let (status, body) = post_form_raw(
+        &meta.token_endpoint,
+        &params,
+        basic.as_deref(),
+        Some(cancel),
+    )
+    .map_err(|e| format!("token exchange failed: {e}"))?;
     if !(200..300).contains(&status) {
         let detail = oauth_error_detail(status, &body);
         // A verdict on the user's own client is theirs to answer: the form
@@ -6799,6 +6804,56 @@ mod tests {
             refresh_failure_kind(Some(400), page),
             RefreshFailure::Transient("HTTP 400: a web page titled \"403 Forbidden\"".to_string())
         );
+    }
+
+    /// The callback wait can return a code even as the server is retired.
+    /// Cancel from the first paste's rejection while the same poll already
+    /// has the valid redirect queued, without racing a timer or a browser.
+    #[test]
+    fn a_retired_sign_in_does_not_redeem_a_queued_code() {
+        struct Retire {
+            paste: mpsc::Sender<String>,
+            cancel: CancelToken,
+        }
+        impl AuthProgress for Retire {
+            fn on_url(&self, url: &str) {
+                let redirect = redirect_param(url, "redirect_uri").unwrap();
+                let state = redirect_param(url, "state").unwrap();
+                self.paste.send("not a redirect".into()).unwrap();
+                self.paste
+                    .send(format!("{redirect}?code=fixture&state={state}"))
+                    .unwrap();
+            }
+            fn on_paste_rejected(&self, _: &str) {
+                self.cancel.cancel();
+            }
+        }
+        let fixture = spawn_auth_server(None);
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("mcp-auth.json");
+        let (paste, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        let result = run_auth_flow(
+            &SignIn {
+                server_url: &format!("{}/mcp", fixture.base),
+                challenge: None,
+                store_path: Some(&store),
+                client: None,
+            },
+            &rx,
+            &Retire {
+                paste,
+                cancel: cancel.clone(),
+            },
+            &cancel,
+        );
+        assert!(cancel.is_cancelled());
+        assert!(
+            fixture.token_requests.lock().unwrap().is_empty(),
+            "retired flow redeemed its code"
+        );
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+        assert!(!store.exists());
     }
 
     /// Esc during discovery means no authorize URL is ever shown; and with
