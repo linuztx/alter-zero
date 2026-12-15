@@ -5,7 +5,9 @@
 //! The keys themselves are documented with their features: editing and cursor
 //! motion in `docs/input/textarea.md`, the newline keys in `docs/input/shift-enter.md`, Esc
 //! in `docs/input/interrupt.md` and `docs/input/backtrack.md`, and the `?` band in
-//! `docs/input/shortcuts.md`.
+//! `docs/input/shortcuts.md`. See `docs/sessions/command-center.md` for ←.
+
+use ratatui::crossterm::event::KeyEventKind;
 
 use super::*;
 
@@ -224,6 +226,23 @@ impl App {
         }
     }
 
+    /// Shared by the composer's footer and the open-elsewhere notice. A
+    /// held prompt behind that notice is out of reach. In the composer even
+    /// a space, an image placeholder or the absorbed `!` keeps ← for editing.
+    pub(crate) fn command_center_shortcut(&self) -> bool {
+        self.command_center_available
+            && (self.open_elsewhere.is_some() || (self.input.is_empty() && !self.shell_mode))
+    }
+
+    /// Only the composer and the open-elsewhere notice route keys here.
+    /// Holding ← while editing must never open a picker on a repeat.
+    pub(super) fn command_center_key(&self, key: KeyEvent) -> bool {
+        key.code == KeyCode::Left
+            && key.modifiers.is_empty()
+            && key.kind == KeyEventKind::Press
+            && self.command_center_shortcut()
+    }
+
     /// Keys while the inline conversation is showing.
     ///
     /// When the slash-command palette is open it intercepts the navigation/select
@@ -259,6 +278,9 @@ impl App {
             if key.code == KeyCode::Esc {
                 return Action::None;
             }
+        }
+        if self.command_center_key(key) {
+            return Action::OpenCommandCenter;
         }
         let menu_open = self.command_menu.is_some();
         // The `@` file picker (docs/input/file-search.md): when its band is open it

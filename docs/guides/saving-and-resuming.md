@@ -1,7 +1,7 @@
 # Sessions: save, resume, rewind
 
 Every conversation is saved as you go, so you can close the terminal and pick
-up where you stopped. This page covers resuming, rewinding to an earlier
+up where you stopped. This page covers switching live sessions, resuming, rewinding to an earlier
 message, forking, starting fresh, and keeping a long conversation within the
 model's context window.
 
@@ -27,6 +27,41 @@ everything you and the agent wrote, including any command output. Delete old
 ones yourself if they hold anything sensitive. Images you paste are kept beside
 them in `~/.alter-zero/image-cache/`, which is capped at 512 MiB; the oldest
 sessions' images are removed first.
+
+## Switch between live sessions
+
+Open Alter Zero in two terminals under the same system account. They can be
+in different projects. In either terminal press **←** with an empty composer,
+press **F6** from any screen, or run `/agents`. The command center lists
+running chats that use the same sessions directory. Even a new chat with
+no saved messages appears here.
+
+1. Use **↑/↓** or **Ctrl+P**/**Ctrl+N** to select a chat. **Tab** cycles
+   through all chats, those waiting for an answer, those working and those
+   ready. **Ctrl+G** groups by project, status or model. Press **/** to
+   search by title, path, prompt, model or process number.
+2. Press **Enter** to join. The **Live** row identifies the chat. Watch a
+   reply, edit the same draft from either keyboard, send a message, answer a
+   question, approve a tool, or press **Esc** to interrupt. **Ctrl+O** shows
+   the transcript. Each terminal fits the conversation to its own window.
+   When a long prompt shows **pgup/pgdn scroll**, use **Page Up** and
+   **Page Down** to review the whole change before answering. This scrolls
+   only your window.
+3. Press **F6**, then **h** to return to your own chat. Its work kept
+   running and its draft is still there. **Esc** closes a search or the
+   command center without switching.
+
+**Both keyboards control the same session.** Commands, file operations,
+clipboard actions and approvals run where that session started. Quitting
+from a live view quits the shared chat. Use **F6**, then **h** to leave it
+running. Paste up to 8 MiB at a time in a live view. If the original
+process closes, the command center lets you switch or return home. You can
+still [resume](#resume-a-conversation) the saved chat.
+
+Live control is local to your computer. Anyone running software as your
+system account can operate a shared chat. Start with
+`ALTER_ZERO_LIVE_SESSIONS=0 az` to keep a terminal private. Headless runs
+(`-p`) never participate.
 
 ## Resume a conversation
 
@@ -111,7 +146,7 @@ conversation belongs to.
 
 ### A conversation open in another terminal
 
-A conversation is open in one Alter Zero at a time. If you resume one that is
+One process saves each conversation. If you resume one that is
 still running in another terminal (`-c` picks the newest conversation, which
 is often that one), you see it read-only, with this notice where the composer
 was:
@@ -120,11 +155,12 @@ was:
   🔒  This conversation is open in another app                      r to retry
       Close it there and press R to continue here.
 
-  r retry · f fork · n new chat · esc other chats · q quit
+  r retry · f fork · n new chat · esc other chats · q quit · ← for agents
 ```
 
 | Key | What it does |
 | --- | --- |
+| **←**, **F6** | [Join the live session](#switch-between-live-sessions) to work in the same chat while the original terminal stays open |
 | **r** | Try again. Once you've closed the conversation in the other terminal, it opens here, with any turns added there since. Until then the notice stays and says *Still open in another app* |
 | **f** | Fork it: continue here in a new conversation that starts as a copy. The other terminal keeps the original |
 | **n** | Leave it to the other terminal and start a new, empty conversation here, as `/clear` does |

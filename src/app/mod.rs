@@ -869,6 +869,9 @@ pub struct App {
     /// ([`App::set_session_info`]). `None` — the unit-test default — means no
     /// footer rows. See `docs/screen/footer.md`.
     pub session: Option<SessionInfo>,
+    /// The boundary enables the empty-composer shortcut and its footer hint
+    /// when this terminal can switch live sessions.
+    command_center_available: bool,
     /// The directory the per-directory rules are kept for, `~`-relative, when
     /// it is not the one the footer names ([`App::set_rules_dir`]).
     rules_dir: Option<String>,
@@ -1198,6 +1201,13 @@ impl App {
     /// with the directory the run started in (`docs/sessions/worktree.md`).
     pub fn set_rules_dir(&mut self, dir: Option<String>) {
         self.rules_dir = dir;
+    }
+
+    /// Enable or disable the live-session shortcut and hint for this run.
+    /// `/agents` remains available to explain an unavailable command center
+    /// (`docs/sessions/command-center.md`).
+    pub fn set_command_center_available(&mut self, available: bool) {
+        self.command_center_available = available;
     }
 
     /// Name the branch checked out in the working directory, or `None` when

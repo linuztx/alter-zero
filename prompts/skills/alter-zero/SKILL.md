@@ -90,7 +90,7 @@ guide that covers it, never from memory.
 | Settings, appearance, `AGENTS.md`, every file and environment variable, telemetry | `docs/guides/configuration.md` |
 | Steering a turn, `@` files, `!` commands, images, background work, `/diff` | `docs/guides/everyday-use.md` |
 | Permission modes, approvals, checkpoints, `/secrets` | `docs/guides/permissions-and-safety.md` |
-| `/resume`, rewinding, `/fork`, `/worktree`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
+| `/agents`, `/resume`, rewinding, `/fork`, `/worktree`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
 | `alter-zero -p` in scripts and CI | `docs/guides/scripting-and-ci.md` |
 | Every command, key and option, by context | `docs/guides/commands-and-keys.md` |
 | Skills | `docs/guides/using-skills.md` |

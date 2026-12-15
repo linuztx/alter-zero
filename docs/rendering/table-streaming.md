@@ -131,7 +131,7 @@ the terminal actually drew the cluster.
 | --- | --- |
 | `draw_lines` | `insert_before`'s scrollback commits, and `reflow` |
 | `blit` | a full live-region repaint (the forming table's strip) |
-| `draw_overlay` | the alt screen — Ctrl+O transcript, `/resume`, Ctrl+D |
+| `draw_overlay`, `draw_panel` | the alternate screen for Ctrl+O, Ctrl+D, `/resume`, `/diff`, `/agents` and live chats |
 
 Fixing only the first two leaves the tear alive in the Ctrl+O transcript, the
 one view you open to read a table in full: measured at 80 columns, its emoji

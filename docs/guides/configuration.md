@@ -246,6 +246,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
+| `ALTER_ZERO_LIVE_SESSIONS=0` | Keep this terminal out of [live session sharing](saving-and-resuming.md#switch-between-live-sessions) and disable its command center |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
 **Features and limits**

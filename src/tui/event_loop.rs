@@ -1,13 +1,14 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
+//! The event sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, the background summary's worker, the telemetry ping's
 //! report, the update check's, the rows the transcript worker has
-//! rendered, and the `/worktree` page's git runs.
+//! rendered, the `/worktree` page's git runs and live sessions
+//! (`docs/sessions/command-center.md`).
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -64,6 +65,7 @@ use alter_zero::ui;
 use super::Session;
 use super::actions::Flow;
 use super::diff::DiffResult;
+use super::live;
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
@@ -99,6 +101,7 @@ pub(crate) async fn run(
         let Some(next) = drive(&mut session).await? else {
             return Ok(session.shutdown());
         };
+        session.close_live_view()?;
         let (next_startup, next_carried) = session.hand_over(next, system_prompt.clone());
         startup = next_startup;
         carried = Some(next_carried);
@@ -118,13 +121,17 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
         session.after_iteration();
     }
     loop {
+        let read_input = session
+            .live
+            .as_deref()
+            .is_none_or(live::Live::reading_input);
+        let full_keyboard = session.live.as_deref().and_then(live::Live::full_keyboard);
         tokio::select! {
             biased;
 
-            // 1. Terminal input, ahead of everything: a key waits behind
-            //    nothing. The branch always matches (it binds the Option), so
-            //    `select!` can never run out of armed branches.
-            maybe_read = next_event(&mut session.events) => {
+            // 1. Terminal input first. Only a full remote typeahead buffer
+            //    pauses this branch, until an owner's frame or disconnect.
+            maybe_read = next_event(&mut session.events, full_keyboard), if read_input => {
                 // Stdin closing (or `read?` bailing below) can leave the loop
                 // with an overlay still up — no exit_overlay runs on these
                 // paths, so main's term.restore() leaves the alternate screen
@@ -139,10 +146,14 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
             //    refresh the injected times, then paint. The scheduler emits
             //    at most one per frame floor, so painting first costs the
             //    sources below nothing they would notice.
-            Some(()) = session.draw_rx.recv() => session.on_draw_tick()?,
+            Some(()) = session.draw_rx.recv() => {
+                session.on_draw_tick()?;
+                session.publish_live_frames();
+            }
 
             // 3. Every other source, fairly among themselves.
             wake = next_wake(Sources {
+                live: &mut session.live,
                 reply: &mut session.reply_rx,
                 file: &mut session.file_rx,
                 image: &mut session.img_rx,
@@ -179,6 +190,8 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
 /// What woke the loop besides a key or a frame — one event off one of the
 /// data channels ([`next_wake`]).
 enum Wake {
+    /// A local session probe, attached keyboard or incoming view.
+    Live(live::Notice),
     /// A streamed reply event. App state is always updated; lines are only
     /// committed to scrollback in the conversation view (in an overlay we
     /// hold off and repaint on return).
@@ -236,6 +249,7 @@ enum Wake {
 /// own field, so the loop's `select!` can hold them beside the terminal's
 /// events and the draw ticks (the module docs).
 struct Sources<'a> {
+    live: &'a mut Option<Box<live::Live>>,
     reply: &'a mut UnboundedReceiver<StreamEvent>,
     file: &'a mut UnboundedReceiver<FileSearchResult>,
     image: &'a mut UnboundedReceiver<Result<PathBuf, String>>,
@@ -271,6 +285,7 @@ struct Sources<'a> {
 /// arrive in a flood (a reply, a subagent's own stream, a shell's output).
 async fn next_wake(sources: Sources<'_>) -> Wake {
     tokio::select! {
+        Some(event) = live::next(sources.live) => Wake::Live(event),
         Some(event) = sources.reply.recv() => Wake::Reply(event),
         Some(result) = sources.file.recv() => Wake::File(result),
         Some(result) = sources.image.recv() => Wake::Image(result),
@@ -305,6 +320,7 @@ impl Session<'_> {
     /// ends: a `/worktree` creation's answer switches into the new checkout.
     fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
         match wake {
+            Wake::Live(event) => return self.on_live_notice(event),
             Wake::Reply(event) => self.on_reply_event(event),
             Wake::File(result) => self.on_file_matches(result),
             Wake::Image(result) => self.on_image_paste(result),
@@ -342,7 +358,15 @@ impl Session<'_> {
 /// way, so `select!` can never run out of branches).
 async fn next_event(
     events: &mut Option<ratatui::crossterm::event::EventStream>,
+    full_keyboard: Option<tokio::sync::mpsc::Sender<ratatui::crossterm::event::Event>>,
 ) -> Option<io::Result<ratatui::crossterm::event::Event>> {
+    // Let the bounded writer drain before taking another unbracketed
+    // key. Other loop sources (including a disconnect) remain responsive.
+    if let Some(sender) = full_keyboard
+        && sender.reserve().await.is_err()
+    {
+        return std::future::pending().await;
+    }
     match events {
         Some(events) => events.next().await,
         None => std::future::pending().await,

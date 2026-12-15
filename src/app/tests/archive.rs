@@ -40,13 +40,16 @@ fn the_palette_lists_archive_right_before_resume() {
 }
 
 #[test]
-fn slash_a_reaches_archive_alone() {
-    // No other command starts with `a`, so `/a` and Enter reach it — and
-    // Enter only opens the confirmation.
+fn slash_a_still_reaches_archive_before_agents() {
+    // Keep the established /a shortcut when /agents joins the palette.
     let commands = App::new().commands();
     let matches = matching_commands(&commands, "a");
     let names: Vec<&str> = matches.iter().map(|c| c.name.as_ref()).collect();
-    assert_eq!(names, ["archive"]);
+    assert_eq!(names, ["archive", "agents"]);
+    let mut app = App::new();
+    exchange(&mut app, "explain the parser", "It is a Pratt parser.");
+    type_chars(&mut app, "/a");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::OpenArchiveConfirm);
 }
 
 #[test]

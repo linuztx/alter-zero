@@ -71,6 +71,17 @@ fn closed_builds_nothing() {
 }
 
 #[test]
+fn the_notice_offers_the_command_center_while_a_draft_is_held() {
+    let mut app = open();
+    app.hold_in_composer("held draft");
+    app.set_command_center_available(true);
+    let lines = page_at(&app, 80, TALL);
+    assert_eq!(lines[4], format!("{HINT} · ← for agents"));
+    let lines = page_at(&app, 40, TALL);
+    assert_eq!(lines[lines.len() - 2], "  ← for agents");
+}
+
+#[test]
 fn the_page_reads_the_title_and_its_retry_the_message_and_the_hint() {
     assert_eq!(
         page_at(&open(), 80, TALL),
@@ -124,7 +135,9 @@ fn a_narrow_page_hangs_its_text_under_the_title_and_breaks_the_hint_between_keys
 
 #[test]
 fn the_title_wears_the_page_title_dress_and_the_keys_light_in_the_accent() {
-    let lines = open_elsewhere_lines(&open(), 80, TALL);
+    let mut app = open();
+    app.set_command_center_available(true);
+    let lines = open_elsewhere_lines(&app, 80, TALL);
     let title = &lines[1];
     assert!(
         wears_the_title_dress(&Line::from(title_spans(title))),
@@ -150,7 +163,7 @@ fn the_title_wears_the_page_title_dress_and_the_keys_light_in_the_accent() {
         .iter()
         .filter(|s| !s.content.trim().is_empty())
     {
-        let key = ["r", "f", "n", "esc", "q"].contains(&span.content.as_ref());
+        let key = ["r", "f", "n", "esc", "q", "←"].contains(&span.content.as_ref());
         let ink = if key {
             model_selected_color()
         } else {
@@ -162,21 +175,27 @@ fn the_title_wears_the_page_title_dress_and_the_keys_light_in_the_accent() {
 
 #[test]
 fn every_page_fits_its_terminal_hugs_its_frame_and_never_flows() {
+    let mut app = open();
+    assert_notice_fits(&app);
+    app.set_command_center_available(true);
+    assert_notice_fits(&app);
+}
+
+fn assert_notice_fits(app: &App) {
     // The notice opens on a `--continue` boot's first frame, where a flowed
     // page would purge the terminal's own scrollback when it closed, so every
     // height builds a page that fits — down to the title alone.
-    let app = open();
     for width in 20u16..=100 {
         for height in 1..=12u16 {
-            let lines = open_elsewhere_lines(&app, width, height);
-            let texts = page_at(&app, width, height);
+            let lines = open_elsewhere_lines(app, width, height);
+            let texts = page_at(app, width, height);
             let what = format!("width {width} on {height} rows");
             assert!(
                 lines.len() <= usize::from(height),
                 "{what}: fits: {texts:#?}"
             );
             assert!(
-                crate::ui::view_flow(&app, width, height, 1000).is_none(),
+                crate::ui::view_flow(app, width, height, 1000).is_none(),
                 "{what}: flows"
             );
             assert!(

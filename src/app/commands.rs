@@ -4,7 +4,7 @@
 //!
 //! Each command's behaviour is documented where the feature lives —
 //! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`,
-//! `docs/context/compact.md`, `docs/sessions/resume.md`,
+//! `docs/context/compact.md`, `docs/sessions/resume.md`, `docs/sessions/command-center.md`,
 //! `docs/sessions/fork.md` — and a mid-turn rejection surfaces as a toast
 //! rather than a scrollback bullet (`docs/screen/toast.md`).
 //!
@@ -122,6 +122,9 @@ pub enum CommandEffect {
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
     Resume,
+    /// Open the agent command center for live sessions, even during a turn.
+    /// See `docs/sessions/command-center.md`.
+    Agents,
     /// Continue in a copy of the conversation (`/fork`, codex's): the loop
     /// records it on to a file of its own under a new id, and the original
     /// stays as it was at the fork, to `/resume`. Rejected with a
@@ -327,13 +330,18 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Usage,
     ),
     // The command that puts a conversation away, beside the one that brings
-    // it back (docs/sessions/archive.md). Nothing else starts with `a`.
+    // it back (docs/sessions/archive.md). Keep /archive first for /a.
     SlashCommand::builtin(
         "archive",
         "Archive the conversation and start a new one",
         CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    SlashCommand::builtin(
+        "agents",
+        "Switch to another live session",
+        CommandEffect::Agents,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -638,6 +646,7 @@ impl App {
                     Action::OpenResumePicker
                 }
             }
+            CommandEffect::Agents => Action::OpenCommandCenter,
             CommandEffect::Fork => {
                 // Codex refuses /fork while a task runs, and before there is
                 // a turn to fork. Idle, the *loop* moves the recording on to

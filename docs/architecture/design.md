@@ -294,7 +294,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/agents`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -771,6 +771,23 @@ an installer.
   width** (a cap in columns), and **Auto-resize images** — the last one about
   the *request* rather than the screen, downscaling a large picture before it
   is uploaded.
+- **`/agents` switches live sessions** (`docs/sessions/command-center.md`).
+  The empty-composer ← and F6 reach the command center, even mid-turn.
+  Each interactive process owns one chat and can show another process's chat.
+  Its listener and outgoing connection use the existing runtime. The loop
+  receives probes, keys and frames alongside worker results. A remote key
+  enters the owner's usual action path once. The local switcher stays private
+  to its keyboard. In particular two owners can view one another without
+  forwarding keys in circles. The original process keeps its backend,
+  working directory, recorder and lock. It may finish a turn out of sight.
+  `ui::MirrorView` renders the current view at the receiver's dimensions.
+  Page Up and Page Down let that terminal inspect an overflowing inline
+  prompt, including the beginning of a long edit, before answering.
+  `term::SharedFrame` carries styled text, links, image reservations and the
+  cursor to the receiver's terminal. The alternate screen covers the home
+  conversation, preserving queued commits until the return. A resize or a
+  history replacement under the cover defers a purge rebuild to that return.
+  `ALTER_ZERO_LIVE_SESSIONS=0` disables registration and switching.
 - **`/resume` picks up a saved session** (codex's `/resume` — see
   `docs/sessions/resume.md`). Every conversation records to a rollout JSONL file
   (`{config_home}/sessions/YYYY/MM/DD/rollout-…-{id}.jsonl` —
@@ -873,7 +890,7 @@ an installer.
   it from /resume` toast. A move that is refused or fails keeps the
   conversation on screen under an error toast. It lists right before
   `/resume`.
-- **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
+- **One conversation, one writer** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
   the lock before the file is read or created, and lets it go at `/clear`,
@@ -887,6 +904,7 @@ an installer.
   - `r` takes the conversation once it is free, re-read from disk;
   - `f` forks it into a file of its own;
   - `n` leaves it to its holder for a new conversation, as `/clear` does;
+  - ← opens the command center to operate the running session when sharing is available.
   - Esc opens the `/resume` picker;
   - `q` quits.
 
@@ -1560,12 +1578,13 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   by `App::on_key` (`PasteImage` sends the loop to the clipboard for a Ctrl+V
   image — `docs/input/image-paste.md`; `RunShell` carries an idle `!command` to run
   locally — `docs/input/shell-command.md`).
-- `View { Conversation, ToolOutput, ResumePicker }` — which screen is showing
-  (Ctrl+O toggles the transcript; `/resume` opens the picker —
-  `docs/sessions/resume.md`).
+- `View { Conversation, ToolOutput, ContextDebug, ResumePicker, DiffReview }`
+  selects the owner's screen. The command center and a live attachment can
+  cover any of these screens in one terminal without changing the shared
+  `View` (`docs/sessions/command-center.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Init, Compact, Resume, Agents, Model, Login, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/agents`, `/model`, `/login`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,
@@ -1912,6 +1931,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   reseating the selection; Enter yields `ResumeSession` with the selected
   *filtered* row's path (nothing on an empty list); `load_session` installs
   the history, returns to the conversation, and wipes dead-turn leftovers.
+- `command_center` and `ui` cover session identity across refreshes, search,
+  grouping, status counts and the selection at different terminal sizes.
+  The live view tests cover streamed rows, pagers, cursor motion and
+  images. See `docs/sessions/command-center.md` for multi-terminal checks.
 - `ui` (`/resume` picker): the page title, toolbar, search and list rows
   with their gaps; the search placeholder vs the `Search: {query}` echo; the
   toolbar's chips following the toggles and the focus — `Repo` only inside

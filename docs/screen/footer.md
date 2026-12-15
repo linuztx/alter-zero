@@ -7,12 +7,13 @@ directly below the input box's bottom rule, giving ambient session context —
 ──────────────────────────────────────── Ping google.com 50 times in background ─
 ❯
 ─────────────────────────────────────────────────────────────────────────────────
-  ◆ gpt-6.1-terra low fast · 1 shell                     ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
+  ◆ gpt-6.1-terra low fast · 1 shell · ← for agents      ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
   ▸ ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                       ⏵⏵ master
 ```
 
 — the **model row**, behind its `◆`, names what the session talks to: the
-model, its thinking mode and speed tier, the running background shells, and
+model, its thinking mode and speed tier, the running background shells,
+the shortcut to live sessions when there is room, and
 pinned flush at its **right edge** the **context gauge**, a bar of how full
 the window is beside the counts and the percent. The **workspace row** under
 it, behind its `▸`, names where the work happens: the working directory, the
@@ -38,6 +39,10 @@ reminders, the `?` shortcut overlay, queue hints); the piece we port is the
   segments joined by a **dim ` · ` separator**; with theme colours disabled
   every segment is plain `Style::default().dim()` (with them enabled, items get
   accent colours — cyan model, green path, magenta branch).
+- **Live sessions** (`bottom_pane/footer.rs::passive_footer_suffix`):
+  an empty composer appends ` · ← for agents` to the status line when the
+  shortcut is available. The key and the hint share the availability
+  check in `bottom_pane/chat_composer/agents_navigation.rs`.
 - **Branch**: the `git-branch` item is the bare branch name, looked up off
   the render path (`git branch --show-current`) and left out on a detached
   `HEAD`.
@@ -82,6 +87,9 @@ things pinned right line up as one column.
   the boundary does the env reads, the pure core only sees strings). Unset —
   the unit-test default — means no footer, so geometry tests without session
   info are unaffected.
+- `App::set_command_center_available` enables the ← shortcut for a terminal
+  that can switch live sessions. Both the footer and the open-elsewhere
+  notice use `App::command_center_shortcut` to decide when to show the hint.
 - `App::set_git_branch` / `App::git_branch` — the branch checked out in the
   working directory, injected the same way (*The branch* below); `None`
   outside a checkout, on a detached `HEAD`, and in unit tests.
@@ -158,6 +166,13 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
   opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes, and a cut carries the style through.
+- **` · ← for agents`** follows the names and shell count when the
+  [agent command center](../sessions/command-center.md) is available and
+  the composer is empty, including during a turn. Typing hides the hint so
+  ← can move through a draft. The footer first chooses the gauge it would show
+  without the hint, then adds the hint only if the whole segment fits
+  in the remaining space. The shortcut still works when the hint is
+  hidden for lack of space. F6 works with a draft or another view open.
 - **Inside a subagent's session view the row describes that agent**
   (`docs/agents/agent-context-gauge.md`): the gauge is the viewed agent's own
   context — `AgentRun::context_used`, the last usage frame's `input` plus the
@@ -266,6 +281,8 @@ the names stays dim:
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
   box wears the same hue, so the effort and the thinking it buys read as one
   fact (`docs/screen/status-indicator.md`).
+- **live-session shortcut** — the ← in `FOOTER_AGENTS_HINT` wears the
+  accent (`shortcuts_key_color()`) and its label stays dim (`footer_color()`).
 - **cwd** — two parts, split by `footer::cwd_spans` after the last
   separator: the platform's own, so a `\` on Windows as well as a `/`, and
   after any mark that combines with it, since a mark left to open a span
@@ -359,6 +376,10 @@ accounts for both rows.
 - `stream`: `DummyAi` reports its model name.
 - `app`: session info and the branch are unset by default;
   `set_session_info` stores the display strings, `set_git_branch` the branch.
+- `app` and `ui` check that the command center key and hint follow the
+  availability injected through `App::set_command_center_available`. The
+  width sweep checks that adding the hint leaves the gauge and the model
+  intact and a narrow row drops the whole hint.
 - `tui::git_info` (`cargo test --bin alter-zero git_info`): `branch` names
   what `checkout` names from any depth of a plain checkout and in a linked
   worktree, and nothing on a detached `HEAD`, outside a checkout, or for a

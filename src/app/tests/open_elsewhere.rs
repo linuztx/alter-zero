@@ -90,9 +90,21 @@ fn n_leaves_the_conversation_to_its_holder_and_starts_a_new_one_as_clear_does() 
 }
 
 #[test]
+fn left_opens_the_command_center_without_touching_the_notice_or_held_prompt() {
+    let mut app = read_only_app();
+    app.hold_in_composer("saved for later");
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    app.set_command_center_available(true);
+    assert_eq!(app.on_key(alt(KeyCode::Left)), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenCommandCenter);
+    assert!(app.open_elsewhere.is_some());
+    assert_eq!(app.input.text(), "saved for later");
+}
+
+#[test]
 fn esc_opens_the_resume_picker_over_the_notice() {
-    // Codex's Esc opens its command center; here the conversations to go
-    // to are the `/resume` picker's, and dismissing it comes back here.
+    // Esc still offers saved conversations. Dismissing the picker comes
+    // back to this notice.
     let mut app = read_only_app();
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::OpenResumePicker);
     assert!(app.open_elsewhere.is_some());

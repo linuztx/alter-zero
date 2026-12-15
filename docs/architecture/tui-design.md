@@ -352,6 +352,12 @@ A page owns **every** key while it is open — routed near the top of
 `App::on_key()` in precedence order — so nothing reaches the composer behind
 it.
 
+- F6 opens or closes the terminal's own command center over any page,
+  including a prompt. The page underneath keeps its state. In the picker
+  Ctrl+P and Ctrl+N also move the selection, Tab cycles status, Ctrl+G
+  regroups, Ctrl+R refreshes, / searches and `h` returns to this terminal's
+  home chat while attached. Enter switches
+  sessions. The picker owns these keys locally (`docs/sessions/command-center.md`).
 - Opening a page closes the bands (`shortcuts_open`, `command_menu`,
   `file_search`, `skill_picker`) and any primed backtrack.
 - ↑/↓ move and wrap at the ends of a list; Home/End jump; a slider stops at
@@ -417,6 +423,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`docs/rendering/links.md`).
 
 ## The live region
+
+- **Live sessions** add `← for agents` to the model row when the composer
+  is empty and the whole hint fits beside the gauge. The open-elsewhere
+  notice offers the same shortcut. With any draft, ← moves the caret.
+  Both hints disappear when live sessions are unavailable.
 
 - **The status line**: the session's spinner, a verb from `STATUS_VERBS` in
   the title gradient under a shimmer, then its metrics in parentheses joined

@@ -3,7 +3,7 @@
 //!
 //! `App::on_key` is pure: it updates the composer, moves a selection, decides —
 //! and returns an [`Action`] describing the I/O it cannot do itself. This module
-//! is the other half: [`Session::on_terminal_event`] routes each key press,
+//! is the other half: [`Session::on_session_event`] routes each key press,
 //! resize and bracketed paste, and [`Session::on_action`] is the routing table
 //! from an `Action` to the method that performs it.
 //!
@@ -41,7 +41,11 @@ impl Session<'_> {
     /// Handle one terminal event: a key press (through `App::on_key` and the
     /// action it returns), a resize, or a bracketed paste. Anything else — key
     /// releases, focus, mouse — is ignored.
-    pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
+    pub(super) fn on_session_event(
+        &mut self,
+        event: Event,
+        peer: Option<u64>,
+    ) -> std::io::Result<Flow> {
         // ↑, Ctrl+R and a send read or add to the input history: no event
         // meets it before it is seeded.
         self.settle_input_history();
@@ -50,12 +54,19 @@ impl Session<'_> {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
                 self.note_user_activity();
-                let action = self.app.on_key(key);
+                let action = self.apply_session_key(key, peer);
                 // A send that masked a typed secret's value says so — first,
                 // so the action's own toast (a refusal) is the one left
                 // showing (docs/slash-commands/secrets.md).
                 self.toast_masked_secrets();
-                let flow = self.on_action(action)?;
+                // A request to switch views belongs to the keyboard that
+                // made it, even if the session owner is itself looking away.
+                let flow = if let (Action::OpenCommandCenter, Some(peer)) = (&action, peer) {
+                    self.request_peer_center(peer);
+                    Flow::Continue
+                } else {
+                    self.on_action(action)?
+                };
                 if flow == Flow::Quit {
                     return Ok(Flow::Quit);
                 }
@@ -83,7 +94,9 @@ impl Session<'_> {
     pub(super) fn on_action(&mut self, action: Action) -> std::io::Result<Flow> {
         match action {
             Action::None => {}
+            Action::OpenCommandCenter => self.open_command_center()?,
             Action::Quit => {
+                self.close_live_view()?;
                 // Drop back to the main screen before the loop exits if an
                 // overlay (the Ctrl+O transcript or the /resume picker) is up,
                 // so restore() lands on the chat. A turn may have finished

@@ -462,6 +462,55 @@ fn gauged(model: &str, input: u64, window: u64) -> App {
 }
 
 #[test]
+fn the_command_center_hint_follows_the_model_and_preserves_the_context_gauge() {
+    let mut app = gauged("kimi-k3", 18_000, 300_000);
+    app.set_command_center_available(true);
+    let row = plain(&footer_model_line(&app, 80));
+    assert!(row.starts_with("  ◆ kimi-k3 · ← for agents"), "{row}");
+    assert!(row.ends_with("▰▱▱▱▱▱▱▱ 18k/300k (6%)"), "{row}");
+    assert_eq!(cols(&row), 80);
+}
+
+#[test]
+fn the_command_center_hint_yields_to_a_draft_and_wears_the_shortcut_colours() {
+    let mut app = with_session();
+    let row = |app: &App| footer_model_line(app, 80);
+    assert_eq!(plain(&row(&app)), "  ◆ dummy_model_name");
+    app.set_command_center_available(true);
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let line = row(&app);
+            assert_eq!(plain(&line), "  ◆ dummy_model_name · ← for agents");
+            let n = line.spans.len();
+            let key = &line.spans[n - 2];
+            assert_eq!(key.content, "←");
+            assert_eq!(key.style.fg, Some(crate::ui::theme::shortcuts_key_color()));
+            assert_eq!(line.spans[n - 1].style.fg, Some(footer_color()));
+        });
+    }
+    app.input.set_text(" ");
+    assert_eq!(plain(&row(&app)), "  ◆ dummy_model_name");
+}
+
+#[test]
+fn the_command_center_hint_uses_only_spare_columns_and_never_breaks() {
+    let mut app = gauged("模型", 18_000, 300_000);
+    app.bg_started("bash_1", "echo hello", None, true, None);
+    let hint = " · ← for agents";
+    let gap = " ".repeat(cols(hint));
+    for width in 1..=100 {
+        app.set_command_center_available(false);
+        let baseline = plain(&footer_model_line(&app, width));
+        app.set_command_center_available(true);
+        let shown = plain(&footer_model_line(&app, width));
+        assert_eq!(shown.replace(hint, &gap), baseline, "{width} columns");
+        if width >= 80 {
+            assert!(shown.contains("模型 · 1 shell · ← for agents"), "{shown}");
+        }
+    }
+}
+
+#[test]
 fn the_footer_shows_the_context_gauge_when_the_window_is_known() {
     // Pinned at the model row's right edge, as the mode is under it: the
     // share as a bar, then the counts and the whole percent.

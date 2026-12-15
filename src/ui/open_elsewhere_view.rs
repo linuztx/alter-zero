@@ -1,4 +1,5 @@
-//! The open-elsewhere notice's page. See `docs/sessions/session-lock.md`.
+//! The open-elsewhere notice's page. See `docs/sessions/session-lock.md`
+//! and `docs/sessions/command-center.md`.
 //!
 //! The framed page in the composer's seat while the conversation on screen
 //! is another alter-zero's — codex's read-only card
@@ -155,16 +156,17 @@ fn message_rows(width: u16) -> Vec<Line<'static>> {
 /// label, joined by the dim separator, and broken between entries rather
 /// than inside one where the row is too narrow for them all (a label too
 /// wide for any row is `…`-cut).
-fn hint_rows(width: u16) -> Vec<Line<'static>> {
+fn hint_rows(width: u16, agents: bool) -> Vec<Line<'static>> {
     let room = usize::from(width).saturating_sub(cols(MODEL_INDENT)).max(1);
     let accent = Style::new().fg(model_selected_color());
     let dim = Style::new().fg(model_meta_color());
     let separator = cols(OPEN_ELSEWHERE_HINT_SEPARATOR);
     let mut rows: Vec<(usize, Vec<Span<'static>>)> = Vec::new();
-    for (key, label) in OPEN_ELSEWHERE_HINTS {
+    let shortcut = agents.then_some(FOOTER_AGENTS_HINT);
+    for (key, label) in OPEN_ELSEWHERE_HINTS.iter().copied().chain(shortcut) {
         let label = ellipsize(label, room.saturating_sub(cols(key)));
         let entry = cols(key) + cols(&label);
-        let spans = [Span::styled(*key, accent), Span::styled(label, dim)];
+        let spans = [Span::styled(key, accent), Span::styled(label, dim)];
         match rows.last_mut() {
             Some((used, row)) if *used + separator + entry <= room => {
                 row.push(Span::styled(OPEN_ELSEWHERE_HINT_SEPARATOR, dim));
@@ -182,7 +184,7 @@ fn hint_rows(width: u16) -> Vec<Line<'static>> {
 }
 
 /// One rung's page.
-fn build(shape: Shape, width: u16) -> Vec<Line<'static>> {
+fn build(shape: Shape, width: u16, agents: bool) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if shape.rules {
         lines.push(model_rule(width));
@@ -195,7 +197,7 @@ fn build(shape: Shape, width: u16) -> Vec<Line<'static>> {
         if shape.gap {
             lines.push(Line::default());
         }
-        lines.extend(hint_rows(width));
+        lines.extend(hint_rows(width, agents));
     }
     if shape.rules {
         lines.push(model_rule(width));
@@ -224,7 +226,7 @@ pub fn open_elsewhere_lines(app: &App, width: u16, height: u16) -> Vec<Line<'sta
     }
     LADDER
         .into_iter()
-        .map(|shape| build(shape, width))
+        .map(|shape| build(shape, width, app.command_center_shortcut()))
         .find(|page| page.len() <= usize::from(height))
         .unwrap_or_else(|| cut_title(width))
 }

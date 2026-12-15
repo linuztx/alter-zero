@@ -4,6 +4,25 @@
 use super::*;
 
 #[test]
+fn slash_agents_opens_the_command_center_even_during_a_turn() {
+    for (token, key_code) in [("/agents", KeyCode::Enter), ("/ag", KeyCode::Tab)] {
+        for working in [false, true] {
+            let mut app = App::new();
+            if working {
+                app.begin_stream();
+            }
+            type_chars(&mut app, token);
+            assert_eq!(app.highlighted_command().expect("/agents").name, "agents");
+            assert_eq!(app.on_key(key(key_code)), Action::OpenCommandCenter);
+            assert!(app.input.is_empty());
+            assert!(app.command_menu.is_none());
+            assert_eq!(app.turn_active(), working);
+            assert_eq!(app.view, View::Conversation);
+        }
+    }
+}
+
+#[test]
 fn diff_command_is_available_for_review() {
     let app = App::new();
     let commands = app.commands();

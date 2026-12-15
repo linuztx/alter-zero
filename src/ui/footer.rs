@@ -3,6 +3,7 @@
 //! Ctrl+R search line, the `!` shell hint, the backtrack hint, the roster's
 //! hints), plus the toast above the box and the queued-message rows.
 //! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
+//! The live-session shortcut is in `docs/sessions/command-center.md`.
 
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, truncate_cols};
@@ -317,8 +318,9 @@ pub fn backtrack_hint_line() -> Line<'static> {
 /// (codex's status line with theme colours on), a reasoning-capable model's
 /// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
-/// then ` · {n} shell(s)` while background shells run — and the context
-/// gauge pinned at the right edge, over the permission mode. Too narrow, the
+/// then ` · {n} shell(s)` while background shells run, ` · ← for agents`
+/// when available and space permits, and the context gauge pinned at the
+/// right edge, over the permission mode. Too narrow, the
 /// gauge sheds its counts, then its bar, and only then is the chain behind
 /// the mark cut with a trailing `…`; the mark never is
 /// (`docs/screen/footer.md`). Empty when no session info has been injected.
@@ -383,8 +385,21 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     // gauge's form is chosen in, and the names behind it take any cut.
     let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
     let mark_cols = spans_cols(&left);
-    let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
+    let names = mark_cols + spans_cols(&chain);
+    let (form, budget) = pin(names, forms, width);
     left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
+    // The shortcut can use the spare columns but never shrink a gauge,
+    // truncate a name or leave a dangling separator.
+    let (key, label) = FOOTER_AGENTS_HINT;
+    if app.command_center_shortcut()
+        && names + cols(FOOTER_SEPARATOR) + cols(key) + cols(label) <= budget
+    {
+        left.extend([
+            Span::styled(FOOTER_SEPARATOR, dim),
+            Span::styled(key, Style::new().fg(shortcuts_key_color())),
+            Span::styled(label, dim),
+        ]);
+    }
     seat(left, form, width)
 }
 

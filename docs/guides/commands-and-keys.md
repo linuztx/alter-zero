@@ -23,6 +23,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
+| `/agents` | Switch to a running chat, including during a turn | [Sessions](saving-and-resuming.md#switch-between-live-sessions) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
@@ -54,6 +55,7 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
 | **Ctrl+R** | Search earlier messages |
+| **←** on an empty composer, **F6** from any screen | Open the [agent command center](saving-and-resuming.md#switch-between-live-sessions) |
 | **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |
 | **Home** / **End**, **Ctrl+A** / **Ctrl+E** | Start or end of the line |
@@ -152,12 +154,12 @@ this**, let you answer in your own words.
 
 ## Pickers and menus
 
-`/model`, `/resume`, `/settings`, `/theme` and the other pages that take the
-composer's place share these keys:
+The `/model`, `/agents`, `/resume`, `/settings` and `/theme` pickers share
+these navigation keys.
 
 | Key | What it does |
 | --- | --- |
-| Typing | Filter the list, in the pages that search |
+| Typing | Filter a searchable list. In `/agents`, press **/** first |
 | **↑** / **↓** | Move, wrapping around at the ends |
 | **PgUp** / **PgDn**, **Home** / **End** | Jump |
 | **Enter** | Choose |
@@ -169,6 +171,7 @@ Some pages add their own:
 | Page | Keys |
 | --- | --- |
 | `/model` | **Ctrl+R** fetches the model lists again |
+| `/agents` | **↑/↓** or **Ctrl+P**/**Ctrl+N** select a session, **Enter** switches, **Tab** filters by status, **Ctrl+G** changes grouping, **/** searches and **Ctrl+R** refreshes. From a live chat press **F6**, then **h** to go home |
 | `/resume` | **Tab** then **←/→** switches between this directory, this repository (inside a git checkout) and all sessions, between active and archived conversations, and between sorting by update and creation time; **Ctrl+A** archives the highlighted conversation, or puts an archived one back; **Ctrl+O** shows two lines per conversation, or one; **Ctrl+E** expands the highlighted conversation with its details and last lines; **Ctrl+T** shows the whole conversation before you resume it; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
 | `/settings` | **Enter** or **Space** changes the highlighted setting |
 | `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
@@ -190,6 +193,7 @@ A conversation another Alter Zero has open is shown read-only, with the
 | **r** | Try again: the conversation opens here once it's closed in the other terminal |
 | **f** | Fork it into a new conversation of your own |
 | **n** | Start a new, empty conversation instead, as `/clear` does |
+| **←**, **F6** | Open the command center to join the running chat |
 | **Esc** | Open `/resume` to pick another conversation |
 | **q**, **Ctrl+C** | Quit |
 | **Ctrl+O**, **Ctrl+D** | Read the transcript or the context. **Esc** there comes back to the notice; there is no rewind from it |

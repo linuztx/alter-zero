@@ -3541,6 +3541,9 @@ pub(super) const FOOTER_INDENT: &str = "  ";
 /// Separator between the footer's segments (codex's dim ` · `).
 pub(super) const FOOTER_SEPARATOR: &str = " · ";
 
+/// The live-session shortcut in the footer and the open-elsewhere notice.
+pub(super) const FOOTER_AGENTS_HINT: (&str, &str) = (ASK_ARROW_LEFT, " for agents");
+
 /// Between the cwd and the branch checked out there — `~/repo ⎇ main`. The
 /// `⎇` (alternative key) is the prompts' and editors' branch mark, and on
 /// this row it means exactly that: what follows is a git branch. Dim, like

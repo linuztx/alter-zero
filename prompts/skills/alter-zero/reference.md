@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/agents` | Switch to another live session and control it from this terminal |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -61,10 +62,18 @@ that starts with `!` runs a shell command.
 | Ctrl+T | Cycle the thinking level |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
+| ← in an empty composer or F6 from any screen | Open the agent command center |
+| F6 then h | Return to this terminal's own session |
 | ↓ in an empty composer | Manage background shells and agents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; on an empty composer, quit |
+
+In the command center, pick a running session with ↑ or ↓ and press Enter.
+Both terminals share the same draft, replies and approvals. Your own session
+keeps running while you are away. Sessions must be on this machine, under
+the same user account and using the same sessions directory. Closing the
+terminal that started the session ends the live connection.
 
 ## Permission modes
 
@@ -165,6 +174,7 @@ Each applies to the run it is set for and is never saved;
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | Choose the provider and model before launch |
 | `ALTER_ZERO_CONFIG_DIR` | Use another configuration folder |
+| `ALTER_ZERO_LIVE_SESSIONS=0` | Turn off live session sharing for this run, especially on a shared account |
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |
 | `ALTER_ZERO_SYSTEM_PROMPT` | Replace the built-in system prompt |
 | `ALTER_ZERO_SKILLS=0` | Run without skills |

@@ -706,6 +706,7 @@ impl<'t> Session<'t> {
         let cwd_display = ui::display_cwd(&cwd, home.as_deref());
         let mut session = Self {
             term,
+            live: None,
             app,
             models,
             render: ui::StreamRender::new(),
@@ -876,6 +877,7 @@ impl<'t> Session<'t> {
             session.models.fire_session_start();
             return Ok(session);
         }
+        session.start_live_sessions();
         // The startup review (docs/config/config-review.md), open on the very first
         // frame when a hook or a project server is new or changed: nothing
         // it asks about runs until it is answered, and the SessionStart

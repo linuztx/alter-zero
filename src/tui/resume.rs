@@ -28,6 +28,7 @@
 //! notice's keys (`docs/sessions/session-lock.md`), and `/fork`'s
 //! (`docs/sessions/fork.md`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use std::io::{Read, Seek, SeekFrom};
@@ -37,6 +38,7 @@ use alter_zero::app::{
     ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
+use alter_zero::images::{FontSize, registry::with_terminal};
 use alter_zero::session::{self, Rollout, SessionSummary};
 use alter_zero::stream::CancelToken;
 use alter_zero::ui::{self, SessionTranscript, SessionTranscriptJob};
@@ -77,10 +79,26 @@ pub(crate) const RESUME_TAIL_BYTES: u64 = 1024 * 1024;
 /// round), the session file, and what was read of it.
 pub(crate) type ExcerptResult = (u64, PathBuf, ResumeExcerpt);
 
+/// Word wrapping depends on columns. Picture footprints also depend on
+/// the viewer's font, even for two terminals of the same width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct PreviewLayout {
+    width: u16,
+    font: Option<FontSize>,
+}
+
+impl PreviewLayout {
+    fn new(screen_width: u16, font: Option<FontSize>) -> Self {
+        Self {
+            width: ui::resume_preview_width(screen_width),
+            font,
+        }
+    }
+}
+
 /// A worker's answer for the transcript preview: the picker it was asked
-/// for (its round), the session file, the width it rendered at, and what
-/// came of it.
-pub(crate) type PreviewResult = (u64, PathBuf, u16, PreviewRender);
+/// for (its round), the session file, its layout and what came of it.
+pub(crate) type PreviewResult = (u64, PathBuf, PreviewLayout, PreviewRender);
 
 /// What came of a transcript preview's read.
 pub(crate) enum PreviewRender {
@@ -95,7 +113,7 @@ pub(crate) enum PreviewRender {
 pub(crate) struct PreviewRead {
     round: u64,
     path: PathBuf,
-    width: u16,
+    layout: PreviewLayout,
     cancel: CancelToken,
 }
 
@@ -103,9 +121,9 @@ impl PreviewRead {
     /// Whether this read is still the one wanted: the open picker's (its
     /// `round`), and the read its preview wants (`wish`,
     /// [`PreviewPage::wanted`]).
-    fn wanted(&self, round: u64, wish: Option<&(PathBuf, u16)>) -> bool {
+    fn wanted(&self, round: u64, wish: Option<&(PathBuf, PreviewLayout)>) -> bool {
         self.round == round
-            && wish.is_some_and(|(path, width)| *path == self.path && *width == self.width)
+            && wish.is_some_and(|(path, layout)| *path == self.path && *layout == self.layout)
     }
 }
 
@@ -117,22 +135,57 @@ pub(crate) struct PreviewPage {
     path: PathBuf,
     /// The width last asked for: the transcript's own, or the one a worker
     /// is rendering it at since a resize.
-    asked: u16,
+    asked: PreviewLayout,
     /// The transcript, once a worker has rendered one; an older width's
     /// shows until the new one comes.
     page: Option<SessionTranscript>,
+    /// The same worker renders each additional attached width once. Drop
+    /// it as soon as the last viewer at that width leaves or resizes.
+    /// None records a failed read so it is not retried on every draw.
+    viewers: BTreeMap<PreviewLayout, Option<SessionTranscript>>,
 }
 
 impl PreviewPage {
-    /// The read this preview still needs — its session at the width last
-    /// asked — while it holds no transcript at that width and its file was
-    /// not found `unreadable` (one is not read again).
-    fn wanted(&self, unreadable: bool) -> Option<(PathBuf, u16)> {
-        let held = self
+    /// Prioritize the owner's page, then one copy per attached layout.
+    /// A resize or a disconnect can change the set while a read is out
+    /// (docs/sessions/command-center.md). Never retry an unreadable file.
+    fn wanted(
+        &mut self,
+        unreadable: bool,
+        viewers: &BTreeSet<PreviewLayout>,
+    ) -> Option<(PathBuf, PreviewLayout)> {
+        self.viewers
+            .retain(|layout, _| viewers.contains(layout) && *layout != self.asked);
+        if unreadable {
+            return None;
+        }
+        if self
             .page
             .as_ref()
-            .is_some_and(|page| page.width() == self.asked);
-        (!held && !unreadable).then(|| (self.path.clone(), self.asked))
+            .is_none_or(|page| page.width() != self.asked.width)
+        {
+            return Some((self.path.clone(), self.asked));
+        }
+        viewers
+            .iter()
+            .find(|&&layout| layout != self.asked && !self.viewers.contains_key(&layout))
+            .map(|&layout| (self.path.clone(), layout))
+    }
+
+    pub(super) fn for_viewer(
+        &self,
+        screen_width: u16,
+        font: Option<FontSize>,
+    ) -> Option<&SessionTranscript> {
+        let layout = PreviewLayout::new(screen_width, font);
+        if layout == self.asked {
+            self.page()
+        } else {
+            // Keep a readable copy if the file disappeared between reads.
+            self.viewers
+                .get(&layout)
+                .and_then(|p| p.as_ref().or(self.page()))
+        }
     }
 
     /// The transcript held, if a worker has rendered one.
@@ -718,11 +771,12 @@ impl Session<'_> {
     /// Ctrl+T in the picker: the preview of the session at `path` needs its
     /// whole conversation, rendered at the preview's width on a worker.
     pub(crate) fn load_resume_transcript(&mut self, path: PathBuf) {
-        let width = ui::resume_preview_width(self.term.screen().width);
+        let layout = PreviewLayout::new(self.term.screen().width, self.term.image_capability().1);
         self.resume_preview = Some(PreviewPage {
             path,
-            asked: width,
+            asked: layout,
             page: None,
+            viewers: BTreeMap::new(),
         });
         self.settle_resume_transcript();
     }
@@ -744,17 +798,23 @@ impl Session<'_> {
             .as_ref()
             .and_then(|picker| picker.preview.as_ref())
             .is_some_and(|preview| preview.state == ResumePreviewState::Unreadable);
+        let viewers = self
+            .live
+            .iter()
+            .flat_map(|live| live.displays())
+            .map(|(area, font)| PreviewLayout::new(area.width, font))
+            .collect();
         let wish = self
             .resume_preview
-            .as_ref()
-            .and_then(|held| held.wanted(unreadable));
+            .as_mut()
+            .and_then(|held| held.wanted(unreadable, &viewers));
         if let Some(out) = &self.preview_read {
             if !out.wanted(self.resume_round, wish.as_ref()) {
                 out.cancel.cancel();
             }
             return;
         }
-        let Some((path, width)) = wish else {
+        let Some((path, layout)) = wish else {
             return;
         };
         let round = self.resume_round;
@@ -762,19 +822,19 @@ impl Session<'_> {
         self.preview_read = Some(PreviewRead {
             round,
             path: path.clone(),
-            width,
+            layout,
             cancel: cancel.clone(),
         });
         let tx = self.preview_tx.clone();
-        let job = SessionTranscriptJob::new(width, self.app.path_display());
+        let job = SessionTranscriptJob::new(layout.width, self.app.path_display());
         std::thread::spawn(move || {
             // Always an answer, which frees the worker: a read that panicked
             // must not strand every later preview. It reads as unreadable.
             let render = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                read_transcript(&path, &job, &cancel)
+                with_terminal(layout.font, || read_transcript(&path, &job, &cancel))
             }))
             .unwrap_or(PreviewRender::Done(None));
-            let _ = tx.send((round, path, width, render));
+            let _ = tx.send((round, path, layout, render));
         });
     }
 
@@ -783,24 +843,29 @@ impl Session<'_> {
     /// other answer (an older picker's, a preview closed or moved on since,
     /// a width a resize has passed, a read stopped) is dropped. Either way
     /// the worker is free, and what the preview wants now starts.
-    pub(crate) fn on_resume_preview(&mut self, (round, path, width, render): PreviewResult) {
+    pub(crate) fn on_resume_preview(&mut self, (round, path, layout, render): PreviewResult) {
         self.preview_read = None;
         if let PreviewRender::Done(page) = render
             && round == self.resume_round
             && let Some(held) = self
                 .resume_preview
                 .as_mut()
-                .filter(|held| held.path == path && held.asked == width)
+                .filter(|held| held.path == path)
         {
-            let state = if page.is_some() {
-                ResumePreviewState::Ready
+            if layout == held.asked {
+                let state = if page.is_some() {
+                    ResumePreviewState::Ready
+                } else {
+                    ResumePreviewState::Unreadable
+                };
+                if self.app.set_resume_preview(&path, state) {
+                    held.page = page;
+                } else {
+                    self.resume_preview = None;
+                }
             } else {
-                ResumePreviewState::Unreadable
-            };
-            if self.app.set_resume_preview(&path, state) {
-                held.page = page;
-            } else {
-                self.resume_preview = None;
+                // settle_resume_transcript prunes a layout no viewer needs.
+                held.viewers.insert(layout, page);
             }
             self.frame.schedule_frame();
         }
@@ -812,7 +877,7 @@ impl Session<'_> {
     /// list), and ask for it again when the screen's width has changed
     /// under it (the old one shows until then).
     pub(crate) fn follow_resume_preview(&mut self) {
-        let width = ui::resume_preview_width(self.term.screen().width);
+        let layout = PreviewLayout::new(self.term.screen().width, self.term.image_capability().1);
         if let Some(held) = self.resume_preview.as_mut() {
             let shown = self
                 .app
@@ -823,9 +888,9 @@ impl Session<'_> {
             match shown {
                 None => self.resume_preview = None,
                 Some(preview)
-                    if held.asked != width && preview.state != ResumePreviewState::Unreadable =>
+                    if held.asked != layout && preview.state != ResumePreviewState::Unreadable =>
                 {
-                    held.asked = width;
+                    held.asked = layout;
                 }
                 Some(_) => {}
             }
@@ -1734,19 +1799,23 @@ mod tests {
         ));
     }
 
+    fn layout(width: u16) -> PreviewLayout {
+        PreviewLayout { width, font: None }
+    }
+
     /// The previews' worker out on `path` at `width` for picker `round`.
     fn read_out(round: u64, path: &str, width: u16) -> PreviewRead {
         PreviewRead {
             round,
             path: PathBuf::from(path),
-            width,
+            layout: layout(width),
             cancel: CancelToken::new(),
         }
     }
 
     #[test]
     fn the_worker_is_wanted_while_its_read_is_the_open_previews_wish() {
-        let wish = (PathBuf::from("s"), 80);
+        let wish = (PathBuf::from("s"), layout(80));
         assert!(read_out(7, "s", 80).wanted(7, Some(&wish)));
         assert!(
             !read_out(6, "s", 80).wanted(7, Some(&wish)),
@@ -1804,7 +1873,8 @@ mod tests {
     fn preview_page(path: &str, asked: u16, shown: Option<u16>) -> PreviewPage {
         PreviewPage {
             path: PathBuf::from(path),
-            asked,
+            asked: layout(asked),
+            viewers: BTreeMap::new(),
             page: shown.map(|width| {
                 SessionTranscriptJob::new(width, &alter_zero::app::PathDisplay::default())
                     .render(&[])
@@ -1813,18 +1883,54 @@ mod tests {
     }
 
     #[test]
+    fn the_preview_shares_one_transcript_per_layout_and_releases_unused_sizes() {
+        let mut page = preview_page("s", 80, None);
+        let images = PreviewLayout {
+            width: 80,
+            font: Some((5, 10)),
+        };
+        let viewers = BTreeSet::from([layout(40), layout(80), images]);
+        assert_eq!(page.wanted(false, &viewers), Some(("s".into(), layout(80))));
+        page.page = preview_page("s", 80, Some(80)).page;
+        assert_eq!(page.wanted(false, &viewers), Some(("s".into(), layout(40))));
+        page.viewers
+            .insert(layout(40), preview_page("s", 40, Some(40)).page);
+        assert_eq!(page.wanted(false, &viewers), Some(("s".into(), images)));
+        page.viewers.insert(images, None);
+        assert_eq!(page.wanted(false, &viewers), None);
+        assert_eq!(page.wanted(false, &BTreeSet::from([layout(80)])), None);
+        assert!(page.viewers.is_empty());
+        assert_eq!(page.wanted(true, &viewers), None);
+    }
+
+    #[test]
     fn a_preview_wants_its_session_at_the_width_last_asked() {
         // Until a transcript at that width is held: none yet, or an older
         // width's, which shows meanwhile.
-        let wanted = Some((PathBuf::from("s"), 80));
-        assert_eq!(preview_page("s", 80, None).wanted(false), wanted);
-        assert_eq!(preview_page("s", 80, Some(120)).wanted(false), wanted);
-        assert_eq!(preview_page("s", 80, Some(80)).wanted(false), None);
+        let wanted = Some((PathBuf::from("s"), layout(80)));
+        assert_eq!(
+            preview_page("s", 80, None).wanted(false, &BTreeSet::new()),
+            wanted
+        );
+        assert_eq!(
+            preview_page("s", 80, Some(120)).wanted(false, &BTreeSet::new()),
+            wanted
+        );
+        assert_eq!(
+            preview_page("s", 80, Some(80)).wanted(false, &BTreeSet::new()),
+            None
+        );
     }
 
     #[test]
     fn an_unreadable_session_is_not_read_again() {
-        assert_eq!(preview_page("s", 80, None).wanted(true), None);
-        assert_eq!(preview_page("s", 80, Some(120)).wanted(true), None);
+        assert_eq!(
+            preview_page("s", 80, None).wanted(true, &BTreeSet::new()),
+            None
+        );
+        assert_eq!(
+            preview_page("s", 80, Some(120)).wanted(true, &BTreeSet::new()),
+            None
+        );
     }
 }

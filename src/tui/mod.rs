@@ -104,6 +104,7 @@ pub(crate) mod headless;
 pub(crate) mod herdr;
 pub(crate) mod history_store;
 pub(crate) mod host;
+pub(crate) mod live;
 pub(crate) mod login;
 pub(crate) mod mascot;
 pub(crate) mod mcp;
@@ -148,6 +149,9 @@ pub(crate) struct Session<'t> {
     term: &'t mut InlineViewport,
     /// The pure conversation state — the only thing that *decides* anything.
     app: App,
+    /// One local display choice, independent of this chat's shared App view.
+    /// Only interactive sessions register (docs/sessions/command-center.md).
+    live: Option<Box<live::Live>>,
     /// Who replies, and how (`docs/llm/llm.md`).
     models: ModelSession,
 

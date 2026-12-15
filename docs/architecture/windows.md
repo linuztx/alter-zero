@@ -45,6 +45,11 @@ stdout, without relying on the console code page. Without a graphics capability
 from the environment, images use half blocks. The native input reader does not
 negotiate kitty keys or bracketed paste.
 
+Interactive sessions share the [agent command center](../sessions/command-center.md)
+over local named pipes. The empty registration markers live under
+`%LOCALAPPDATA%\alter-zero\live` and inherit that profile's access controls.
+A viewer sends typed key events from the existing console input reader.
+
 Headless runs never enter console modes. Redirected files and pipes are read
 through EOF; Windows reports pipes and sockets as the same handle type, so the
 Unix idle-socket cutoff does not apply. Ctrl+C and Ctrl+Break during a session

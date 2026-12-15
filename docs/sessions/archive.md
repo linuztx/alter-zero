@@ -16,9 +16,9 @@ archived from inside it.
 
 `/archive` is `CommandEffect::Archive`, described as `Archive the
 conversation and start a new one`. It lists **right before `/resume`**: the
-command that puts a conversation away beside the one that brings it back. No
-other command starts with `a`, so `/a` and Enter reach it, and Enter only
-opens the confirmation below. Its arm in `App::run_selected_command` answers:
+command that puts a conversation away beside the one that brings it back.
+`/a` also matches `/agents`, but lists `/archive` first. Enter still opens
+the confirmation below. Its arm in `App::run_selected_command` answers:
 
 - `Action::Toast(ARCHIVE_EMPTY_NOTICE)` (`Nothing to archive`) when the user
   has said nothing yet. The rule is `session::preview_of`, the one `/resume`
@@ -144,7 +144,7 @@ succeeds and the new conversation starts.
 ## Testing
 
 - `src/app/tests/archive.rs`: the palette row, its place before `/resume`
-  and `/a` reaching it alone; the empty refusal; the page opening on No,
+  and `/a` selecting it first; the empty refusal; the page opening on No,
   idle and mid-turn, closing the bands that share the composer; the keys
   (wrap, Home/End, digits, Enter, Esc, Ctrl+C, every other key swallowed,
   Ctrl+O included); No and Yes closing the page with their actions and

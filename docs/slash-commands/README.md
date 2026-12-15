@@ -2,7 +2,7 @@
 
 Slash commands that are a page of their own. A command that belongs to a
 larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
-`/login` in [providers/](../providers/), `/resume`, `/fork`, `/archive` and
+`/login` in [providers/](../providers/), `/agents`, `/resume`, `/fork`, `/archive` and
 `/worktree` in [sessions/](../sessions/), `/compact` and `/context` in
 [context/](../context/), `/settings` in [config/](../config/), `/hooks`,
 `/mcp`, `/skills` and `/plugins` in [extensions/](../extensions/), `/theme` in

@@ -451,7 +451,7 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   holds no message text, one vast tool output, shows `No messages to show`
   rather than reading further back.
 - `Action::LoadResumeTranscript(path)` → `Session::load_resume_transcript`
-  holds a `PreviewPage { path, asked, page }` for the preview, whose wish
+  holds a `PreviewPage` for the preview, whose wish
   (`PreviewPage::wanted`) is its session at the width last asked until it
   holds a transcript of that width (none for a file found unreadable). The
   previews share **one worker** (`settle_resume_transcript`, the read out
@@ -460,7 +460,12 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   transcript `ui::resume_preview_width` wide with a
   `ui::SessionTranscriptJob` — the theme and the link display taken on the
   loop's thread, as the Ctrl+O pager's jobs take them — answering
-  `(round, path, width, render)` on a channel of its own. One worker, so a
+  `(round, path, layout, render)` on a channel of its own. A layout is
+  the preview width and the terminal's cell size for images. When another
+  terminal [joins the live chat](command-center.md), the same worker
+  renders any extra visible layouts in turn, sharing one transcript for
+  each. Closing or resizing a viewer releases layouts no longer needed.
+  One worker, so a
   burst of Ctrl+T presses or a dragged resize holds one conversation's
   render at a time, where a worker each would hold one apiece; a wish made
   while it is out waits for its answer, and a read nobody wants any more —

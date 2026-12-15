@@ -270,6 +270,7 @@ The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents
 
 ### Pick up where you left off
 
+- **Live conversations.** Press **←** in an empty composer or **F6** from any screen to open the [agent command center](docs/guides/saving-and-resuming.md#switch-between-live-sessions). Pick a running session on this machine and press **Enter**. Both terminals share the draft, replies and approvals. Press **F6**, then **h** to return home.
 - **Saved conversations.** `/resume` opens a searchable session picker. Use `--continue` for the latest session in this directory or `--resume <id>` for a specific one.
 - **Settings that stay with the project.** Model choices, permissions, skills, the mascot and the spinner are remembered per directory, and every saved conversation resumes on the model it was using. Input history carries across sessions and is searchable with **Ctrl+R**.
 - **Managed context.** `/context` shows what fills the context window and how much of it the prompt cache served, and `/usage` how much of each subscription's plan you've used. `/compact` summarises long conversations, with automatic compaction as the window fills. A session scratchpad holds temporary scripts and notes outside your project.
@@ -301,6 +302,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
+| `/agents` | Switch to another live session and control it from this terminal |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
@@ -341,6 +343,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `Ctrl+T` | Cycle the thinking mode |
 | `Shift+Tab` | Cycle the permission mode |
 | `Ctrl+B` | Move a running command or agent to the background |
+| `←` (empty composer) or `F6` | Open the agent command center |
 | `↓` (empty composer) | Manage background shells and agents |
 | `Ctrl+V` | Paste an image |
 | `!` | Run a shell command |

@@ -107,8 +107,18 @@ impl Session<'_> {
     }
 
     pub(crate) fn draw_diff_review(&mut self) -> io::Result<()> {
-        self.app
-            .settle_diff_scroll(ui::diff_body_rows(self.term.screen()));
+        // Patch lines don't word-wrap. Share the offset, giving even the
+        // shortest window room to reach the end. Each renderer caps the
+        // first visible row to its own height (docs/sessions/command-center.md).
+        let rows = self
+            .live
+            .iter()
+            .flat_map(|live| live.displays().map(|(area, _)| area))
+            .chain([self.term.screen()])
+            .map(ui::diff_body_rows)
+            .min()
+            .unwrap_or_default();
+        self.app.settle_diff_scroll(rows);
         let app = &self.app;
         self.term
             .draw_overlay(|area, buf| ui::render_diff_view(app, area, buf))

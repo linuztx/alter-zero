@@ -4,6 +4,81 @@
 
 use super::*;
 
+/// A live session with the command center available
+/// (`docs/sessions/command-center.md`).
+fn live_session() -> App {
+    let mut app = App::new();
+    app.set_session_info("model", "~/project");
+    app.set_command_center_available(true);
+    app
+}
+
+#[test]
+fn left_opens_the_command_center_from_an_empty_composer_even_mid_turn() {
+    let mut app = live_session();
+    for working in [false, true] {
+        if working {
+            app.begin_stream();
+        }
+        assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenCommandCenter);
+        assert_eq!(app.turn_active(), working);
+        assert!(app.input.is_empty());
+        assert!(app.queued.is_empty());
+        assert_eq!(app.view, View::Conversation);
+    }
+}
+
+#[test]
+fn the_command_center_only_takes_a_plain_left_press() {
+    use ratatui::crossterm::event::KeyEventKind;
+
+    let mut app = live_session();
+    for event in [
+        alt(KeyCode::Left),
+        KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT),
+        KeyEvent::new_with_kind(KeyCode::Left, KeyModifiers::NONE, KeyEventKind::Release),
+        KeyEvent::new_with_kind(KeyCode::Left, KeyModifiers::NONE, KeyEventKind::Repeat),
+        ctrl('b'),
+        key(KeyCode::Right),
+    ] {
+        assert_eq!(app.on_key(event), Action::None, "{event:?}");
+    }
+    app.set_command_center_available(false);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+}
+
+#[test]
+fn the_command_center_leaves_left_to_editors_and_other_pages() {
+    for text in ["a界", " ", "/ag", "@file", "$skill"] {
+        let mut app = live_session();
+        type_chars(&mut app, text);
+        assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+        assert_eq!(
+            app.input.cursor(),
+            text.char_indices().next_back().unwrap().0
+        );
+        app.input.move_home();
+        assert_eq!(app.on_key(key(KeyCode::Left)), Action::None, "{text}");
+    }
+    let mut app = live_session();
+    app.attach_image("picture.png".into());
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert_eq!(app.images.len(), 1);
+    app.on_key(ctrl('c'));
+    app.on_key(key(KeyCode::Char('!')));
+    assert!(app.shell_mode);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ctrl('r'));
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(app.history_search.is_some());
+    app.on_key(key(KeyCode::Esc));
+    app.open_model_picker("model");
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(app.model_picker.is_some());
+}
+
 #[test]
 fn enter_with_text_submits_and_clears_input() {
     let mut app = App::new();

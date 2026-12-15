@@ -194,6 +194,9 @@ opening the viewport, running the loop — and everything else lives here:
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
 | `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/slash-commands/diff.md`). |
 | `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/slash-commands/diff.md`), and the `git` command `/diff`'s and `/worktree`'s runs start from. |
+| `live/mod.rs` | The local picker's lifecycle, incoming keyboards, outbound control and live display (`docs/sessions/command-center.md`). |
+| `live/endpoint.rs` | Private discovery by sessions directory, Unix sockets and Windows named pipes. |
+| `live/transport.rs` | Probes, attach, ordered input and bounded, coalesced screen updates. |
 | `git_info.rs` | The checkout a directory lies in — its branch and shared repository — read from its `.git` files without running `git`, for a session's meta line and the `/resume` picker (`docs/sessions/resume.md`), and the branch the footer names, re-read as turns and tools settle (`Session::sync_git_branch`, `docs/screen/footer.md`). |
 | `worktree.rs` | `/worktree`'s boundary: the git runs on workers (the read, a creation, a removal, a late checkout's discard) under time limits, each in a process group stopped on cancel; the switch, the hand-over to the next session and its landing (`docs/sessions/worktree.md`). |
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |

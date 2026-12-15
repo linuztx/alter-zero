@@ -14,6 +14,10 @@ release heading when a version is cut.
 
 ### Added
 
+- The [agent command center](docs/guides/saving-and-resuming.md#switch-between-live-sessions)
+  lets you control running conversations across terminals. Press **←** on an
+  empty composer or **F6** from any screen. Both terminals share the draft,
+  live output, pictures, and prompts. Press **F6**, then **h** to return home.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 
