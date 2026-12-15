@@ -304,9 +304,9 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   locked `/resume`. Phase 204 checks which keyboard can change hook trust
   or make an account-wide plugin change, checking notices after a writer
   redraw. Phase 205 checks hook revocation, a project server disabled in a
-  sibling chat, retrying Enable after either file fails to save and a plugin
-  server replaced during review. It uses a loopback provider and local stdio
-  fixtures. Phase 206 checks saved permission modes, explicit run overrides
+  sibling chat, retrying Enable after either file fails to save, opening a
+  single pending server and replacing it during review. It uses a loopback
+  provider and local stdio. Phase 206 checks saved modes, run overrides
   and worktree handoff. Phase 134 checks that a paused viewer of a parked
   chat doesn't trigger a notification until it actually draws the prompt
   (`docs/agents/agent-center.md`).

@@ -228,6 +228,24 @@ fn an_off_servers_page_says_why_it_is_off() {
 }
 
 #[test]
+fn a_pending_server_offers_review_even_when_mcp_is_off() {
+    for on in [true, false] {
+        let mut app = App::new();
+        app.settings_mut().mcp = on;
+        app.open_mcp_menu(vec![snapshot(
+            "orchard",
+            McpScope::Project,
+            McpServerStatus::AwaitingReview,
+        )]);
+        app.on_key(key(KeyCode::Enter));
+        let all = texts(&app).join("\n");
+        assert!(all.contains("⚠ awaiting review"), "{all}");
+        assert!(all.contains("❯ 1. Review"), "{all}");
+        assert!(!all.contains("Enable"), "{all}");
+    }
+}
+
+#[test]
 fn the_server_detail_shows_facts_and_actions() {
     let mut app = mcp_app();
     app.on_key(key(KeyCode::Enter)); // linear detail

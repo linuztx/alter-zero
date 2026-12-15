@@ -49,6 +49,7 @@ pub enum McpServerAction {
     ChangeClient,
     /// Forget the client entered here, and the login it was granted.
     ForgetClient,
+    Review,
     Reconnect,
     Disable,
     Enable,
@@ -65,6 +66,7 @@ impl McpServerAction {
             Self::ClearAuth => "Clear authentication",
             Self::ChangeClient => "Change OAuth client",
             Self::ForgetClient => "Forget OAuth client",
+            Self::Review => "Review",
             Self::Reconnect => "Reconnect",
             Self::Disable => "Disable",
             Self::Enable => "Enable",
@@ -144,10 +146,8 @@ pub fn server_actions(server: &McpServerSnapshot) -> Vec<McpServerAction> {
         // Reconnect first: the page a Reconnect or an Enable lands on, so
         // a second Enter on it restarts the attempt rather than disabling.
         McpServerStatus::Pending => vec![A::Reconnect, A::Disable],
-        // A project server waiting for the startup review has no actions
-        // here: the review on screen is where it is answered
-        // (`docs/config/config-review.md`).
-        McpServerStatus::AwaitingReview => Vec::new(),
+        // A dismissed or deferred review is still a review, not Enable.
+        McpServerStatus::AwaitingReview => vec![A::Review],
         // MCP is off for the session (`/settings`): nothing connects, so
         // the one decision left is the server's own switch — whether it
         // runs once MCP is back on (`docs/extensions/mcp.md`).
@@ -846,6 +846,7 @@ impl App {
                 McpServerAction::ForgetClient => {
                     Action::McpOp(McpOp::ForgetAuthClient { server: name })
                 }
+                McpServerAction::Review => Action::McpOp(McpOp::Review { server: name }),
                 McpServerAction::Reconnect => Action::McpOp(McpOp::Reconnect { server: name }),
                 McpServerAction::Disable => Action::McpOp(McpOp::SetDisabled {
                     server: name,

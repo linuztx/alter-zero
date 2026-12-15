@@ -1451,7 +1451,10 @@ mid-turn (the strip stays above it). Pages:
    `Reconnect` / `Disable`; needs-auth → `Authenticate` / `Disable`;
    failed → `Re-authenticate` + `Clear authentication` (when tokens exist) /
    `Reconnect` / `Disable`; connecting → `Reconnect` / `Disable`; disabled →
-   `Enable`; off (MCP off for the session, above) → `Disable`. Wherever a
+   `Enable`; awaiting review → `Review` for this server only; off (MCP off
+   for the session, above) → `Disable`. Review is explicit, so a server left
+   pending in another chat remains reachable without repeating a dismissed
+   review on a focus switch. A decision never turns on MCP itself. Wherever a
    sign-in can be made and a client is in effect, a client row follows the
    sign-in rows: `Change OAuth client` — entered here, or the entry's own,
    whether its file spells the secret or not — and `Forget OAuth client`

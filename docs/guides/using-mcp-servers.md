@@ -100,14 +100,16 @@ with its status:
 | `△ needs authentication` | Waiting for you to sign in |
 | `✘ failed` | Couldn't connect; its page says why |
 | `◯ disabled` | Turned off by you |
-| `⚠ awaiting review` | A project server you haven't answered the startup review for |
+| `⚠ awaiting review` | Choose **Review** to decide on this project or plugin server in the original terminal |
 | `◯ off` | MCP is turned off for this session |
 
 Choose a server to see its details (the command or URL, where it's
 configured, its tools) and the actions that fit its state: **View tools**,
 **Authenticate**, **Re-authenticate**, **Clear authentication**, **Reconnect**,
-and **Disable** or **Enable**. Disabling a server is remembered for the current
-directory. **Esc** goes back a page; **Ctrl+C** closes the menu.
+**Review**, and **Disable** or **Enable**. Disabling a server is remembered
+for the current directory. **Esc** goes back a page; **Ctrl+C** cancels a
+requested review or closes the menu. Reviewing a server while MCP is off
+won't turn MCP on.
 
 Disabling a project or plugin server also disconnects it in other chats
 running in this instance. Turning off a plugin in `/plugins` disconnects

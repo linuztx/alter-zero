@@ -162,6 +162,16 @@ pending_servers first-choice
 keys "$visitor" Space
 see "$visitor" 'Finish the review in the original terminal'
 see "$writer" 'plugin:guard:probe · ⚠ awaiting review'
+# Open just this pending server in the other chat. Cancel the private
+# review without answering either entry or dismissing the manager.
+keys "$writer" 3
+see "$writer" '1\. Review'
+keys "$writer" Enter
+see "$writer" 'first-choice'
+expect_lacks "$frame" -F 'plugin:guard:waiting' 'Review opened an unrelated pending server'
+keys "$writer" C-c
+see "$writer" '1\. Review'
+expect_has "$frame" -F '⚠ awaiting review' 'cancelling review enabled the server'
 keys "$writer" C-c
 see "$writer" '^❯$'
 # The review in cedar is still about "first-choice". Replace the same named

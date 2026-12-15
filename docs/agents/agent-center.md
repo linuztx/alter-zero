@@ -111,7 +111,8 @@ Serialize package changes with the registry commit, not the download.
 Propagate saved project and plugin server decisions only to matching files
 and entries. Drop queued calls and pending sign-ins for retired connections.
 A review or tool prompt awaiting input must not approve a replacement under
-the same name.
+the same name. Use **Review** in `/mcp` to decide on a pending entry from a
+sibling chat. A focus switch alone never repeats a dismissed review.
 Apply saved hook decisions by source file and exact hook identity, without
 re-reading configuration or copying unrelated trust records. Grants apply to
 new turns. Revocations also stop future launches in a turn already underway

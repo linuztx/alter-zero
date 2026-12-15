@@ -149,6 +149,27 @@ fn server_actions_follow_the_state() {
 }
 
 #[test]
+fn a_pending_server_requests_review_of_just_that_server_without_enabling_it() {
+    for press in [KeyCode::Enter, KeyCode::Char('1')] {
+        let mut app = App::new();
+        let mut project = snapshot("orchard", McpServerStatus::AwaitingReview, 0);
+        project.scope = McpScope::Project;
+        let mut plugin = snapshot("plugin:guard:probe", McpServerStatus::AwaitingReview, 0);
+        plugin.scope = McpScope::Plugin;
+        app.open_mcp_menu(vec![project, plugin]);
+        app.on_key(key(KeyCode::Char('2')));
+        let before = app.mcp_menu.clone();
+        assert_eq!(
+            app.on_key(key(press)),
+            Action::McpOp(McpOp::Review {
+                server: "plugin:guard:probe".into(),
+            })
+        );
+        assert_eq!(app.mcp_menu, before);
+    }
+}
+
+#[test]
 fn authenticate_opens_the_auth_page_and_dispatches_the_op() {
     let mut app = mcp_app();
     // Down to linear (needs auth), enter its detail.

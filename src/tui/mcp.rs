@@ -189,6 +189,16 @@ impl Session<'_> {
     pub(crate) fn apply_mcp_op(&mut self, op: McpOp) {
         let manager = self.mcp.clone();
         match op {
+            McpOp::Review { server } => {
+                // A peer can add a server without opening its review here.
+                // Even with MCP off the user can decide; only turning it on
+                // lets this manager connect.
+                if manager.awaiting_review().contains(&server)
+                    && let Some(page) = self.trust.mcp_page(&[server], host::home_dir().as_deref())
+                {
+                    self.app.open_requested_review(vec![page]);
+                }
+            }
             McpOp::Reconnect { server } => manager.reconnect(&server),
             McpOp::SetDisabled { server, disabled } => {
                 let state = if disabled { "disabled" } else { "enabled" };

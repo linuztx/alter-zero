@@ -653,6 +653,8 @@ pub enum Action {
 /// live manager. See `docs/extensions/mcp.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum McpOp {
+    /// Open the private review for one pending server without enabling it.
+    Review { server: String },
     /// Re-connect one server (the detail page's `Reconnect`, and `Enable`'s
     /// follow-up).
     Reconnect { server: String },

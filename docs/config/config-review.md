@@ -279,7 +279,8 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
   here. Save trust first, then remove the old switch from the user file.
   Only after both succeed do the local and matching peer managers clear the
   switch. On either failure keep it disabled so Enable can retry in place.
-  A review alone never clears it.
+  A review alone never clears it. **Review** on a pending server in `/mcp`
+  opens only that entry, including when a different chat installed it.
 - **Plugin reloads** compare the pending review keys before and after the
   change. Show only new definitions, even when the user dismissed an earlier
   review and the replacement has the same name.
@@ -288,8 +289,9 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
 
 - `ALTER_ZERO_HOOKS=0`, or **Hooks** off for the directory: no hooks page —
   nothing would run.
-- **MCP** off for the directory, or `ALTER_ZERO_MCP=0` for the run: no MCP
-  page — nothing would run. Turning the row on asks then.
+- **MCP** off for the directory, or `ALTER_ZERO_MCP=0` for the run: no
+  automatic MCP review. Turning the row on asks then. Explicitly choosing
+  **Review** in `/mcp` can record a decision without turning MCP on.
 - `ALTER_ZERO_PROJECT_CONFIG=0`: no project layer at all; the user's own hooks
   are still reviewed. The smoke suite sets it in its base environment, and the
   phases that load a `hooks.json` answer the hooks page first.

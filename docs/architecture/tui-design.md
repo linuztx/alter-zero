@@ -387,8 +387,8 @@ it.
 - Ctrl+C closes pickers and declines permissions. It quits in local Ctrl+O
   and Ctrl+D, the startup review and open-elsewhere notice. Joined keyboards
   never quit the writer.
-- Changed servers need fresh review. `/mcp` drops stale forms and details
-  and returns to the list.
+- `/mcp`: `Review` opens one pending entry. Drop stale forms and details
+  on replacement. Failed legacy saves keep `Enable` available.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
   repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global
