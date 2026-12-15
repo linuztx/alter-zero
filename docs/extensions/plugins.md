@@ -395,7 +395,12 @@ source, revision, addition and complete set of installed records as the
 confirmation, including plugins the marketplace no longer lists. Recheck
 those expectations inside the writer lock before moving any files. A
 sibling changing another plugin doesn't invalidate a single-plugin action.
-The event loop only tries a shared lock. Never run Git under the store lock.
+The event loop only tries a shared lock. A worker staging from a managed
+Git checkout takes a shared lock, validates the source and revision again
+before reading the catalog, and keeps that checkout stable through copying
+relative files. This also excludes a temporary revision that later rolls
+back. Release it before fetching a separate repository and before taking
+the exclusive commit lock. Never run Git under the store lock.
 
 **Keep the old files until the registry write succeeds.** A commit moves
 managed checkouts, package copies and data being removed aside under

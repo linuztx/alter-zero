@@ -683,6 +683,32 @@ fn plugin_commit_never_writes_without_a_store_lock() {
 }
 
 #[test]
+fn plugin_commit_rejects_a_stale_checkout_before_reading_its_catalog() {
+    let fixture = Fixture::new();
+    let repo = team_marketplace(&fixture);
+    fixture.add_git(&repo);
+    let snapshot = fixture.store.registry().unwrap();
+    // The newer catalog must not even select what the stale job fetches.
+    write(
+        &repo,
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"team","plugins":[]}"#,
+    );
+    commit(&repo, "retire formatter");
+    fixture
+        .store
+        .update_marketplace("team", &fixture.cancel, 300)
+        .unwrap();
+    let error = fixture
+        .install_from(&snapshot, "formatter@team")
+        .unwrap_err();
+    assert!(
+        error.contains("changed"),
+        "read the replacement checkout: {error}"
+    );
+}
+
+#[test]
 fn concurrent_toggles_from_independent_stores_keep_every_disable() {
     let fixture = Fixture::new();
     let ids: Vec<_> = (0..8)

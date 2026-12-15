@@ -943,7 +943,8 @@ an installer.
   A new gate takes the run's explicit override or the latest saved project
   mode, not another chat's live mode. Returning to a chat keeps its gate.
   Commit plugin files and registry changes under one store lock across
-  chats and CLI processes. Keep
+  chats and CLI processes. Pin the checkout while staging relative files.
+  Keep
   package changes reversible until the registry is saved. Check queued
   operations against the installations and marketplace members the user
   saw. Read the committed packages under the same lock; if a worker has

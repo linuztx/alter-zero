@@ -1052,6 +1052,24 @@ impl PluginStore {
             };
             &new
         };
+        // Even a failed marketplace update can put a different checkout
+        // at the same path temporarily. Pin this one from the registry
+        // recheck through staging its relative files, not just at commit.
+        let mut checkout_guard = None;
+        if record.source.is_git() {
+            checkout_guard = Some(StoreLock::acquire(&self.layout, false)?);
+            let current = self.registry()?;
+            if current
+                .marketplaces
+                .get(&id.marketplace)
+                .map(marketplace_input)
+                != Some(marketplace_input(record))
+            {
+                return Err(format!(
+                    "`{id}` marketplace changed — check it and try again"
+                ));
+            }
+        }
         let root = self.marketplace_root(&id.marketplace, record);
         let catalog = read_catalog(&root)?;
         if catalog.name != id.marketplace {
@@ -1095,6 +1113,9 @@ impl PluginStore {
                 ref_name,
                 sha,
             } => {
+                // This entry has its own repository. The parsed catalog is
+                // all we need from the marketplace while Git runs.
+                drop(checkout_guard.take());
                 fetched = self.stage("source-")?;
                 let checkout = fetched.path().join("checkout");
                 let revision = self.git(cancel).fetch_commit(
@@ -1142,6 +1163,9 @@ impl PluginStore {
             (copy, digest, notes)
         };
 
+        // Never try to upgrade a shared lock. The commit independently
+        // checks whether the staged copy still belongs here.
+        drop(checkout_guard);
         self.commit_files(|current, files| {
             let key = id.key();
             if current
