@@ -224,7 +224,7 @@ pub fn clean_title(raw: &str) -> Option<String> {
 /// The bidirectional formatting characters: the embeddings, overrides and
 /// isolates and the two marks. Zero-width joiners are not among them — an
 /// emoji sequence needs those.
-const fn is_bidi_control(c: char) -> bool {
+pub(crate) const fn is_bidi_control(c: char) -> bool {
     matches!(
         c,
         '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'

@@ -70,7 +70,7 @@ never repainted; only the live region at the bottom is redrawn.
   the box is reserved below it, so the box and caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
-  `/diff` — take the alternate screen.
+  `/agents`, `/diff` — take the alternate screen.
 - A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
@@ -286,9 +286,23 @@ Reach for these before writing a builder.
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
-- **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
+- **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/agents`, `/diff`: a spaced-capitals title
   (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O and
   Ctrl+D fill past its end with `~`, `TOOL_VIEW_FILL`), hint rows at the foot.
+
+- **The agent command center** shares the `/resume` picker’s title,
+  selection and key dress. Status tabs count search matches. A filled ●
+  marks work, amber when input is needed, and the hollow agent bullet marks
+  a ready chat. The current session and the highlighted target have
+  separate marks. A wide screen gives the selected chat a side panel, a
+  narrow one stacks its details under the list. Drop the status heading
+  and column together before cutting process numbers. Keep the selected row in
+  view as sizes and statuses change. On joining, a single `● Live` line
+  identifies the owner with a process number and keeps `F6 agents` at
+  the right. When an inline page extends above the live view, add
+  `pgup/pgdn scroll` beside it. Those keys let this terminal alone read
+  the rows an inline window would have put in scrollback. Tiny screens
+  give the chat every row.
 
 ### Short terminals and long pages
 
@@ -321,7 +335,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
-| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
+| keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/agents`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
 
@@ -494,6 +508,7 @@ says why. A new page adds its row in the same commit.
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
 | `classifier_view` | Ctrl+D, Tab | pager, `context_view` | pager | `docs/tools/permissions.md` |
+| `command_center_view` | ←, F6, `/agents` | live session pager, `resume_view` | keyed | `docs/sessions/command-center.md` |
 | `config_review_view` | startup review | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
 | `context_usage_view` | `/context` | info, `donate_view` | terse | `docs/context/context-usage.md` |
 | `context_view` | Ctrl+D | pager, Ctrl+O's | pager | `docs/context/context.md` |

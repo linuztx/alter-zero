@@ -29,6 +29,8 @@
 //!   the terminal through tmux's buffer or an OSC 52 escape); the copy's
 //!   routing and the base64/escape framing are the tested pure core, the rest
 //!   is I/O.
+//! - [`command_center`] — live session metadata, grouping, search and the
+//!   per-terminal selection (`docs/sessions/command-center.md`).
 //! - [`context`]     — the per-session LLM conversation context: derive the
 //!   raw message list a real backend sends (and the Ctrl+D context-debug
 //!   view shows) from history. See `docs/context/context.md`.
@@ -180,6 +182,7 @@ pub mod builtins;
 pub mod checkpoint;
 pub mod cli;
 pub mod clipboard;
+pub mod command_center;
 pub mod compaction;
 pub mod context;
 pub mod context_usage;

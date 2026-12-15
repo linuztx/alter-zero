@@ -26,6 +26,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 
 | Module | Holds |
 | --- | --- |
+| `src/command_center.rs` | The command center's live session summaries, grouping, selection, search, keys and actions (`docs/sessions/command-center.md`). |
 | `src/term/shared.rs` | `SharedFrame` transports styled rows, links, image placements and the caret to another terminal (`docs/sessions/command-center.md`). |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
@@ -149,6 +150,7 @@ widened for the split.
 | `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
 | `open_elsewhere_view.rs` | The open-elsewhere notice's framed page (the `🔒` title with `r to retry` flush right, the message, the key hint) and its shed ladder, so it never flows (`docs/sessions/session-lock.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
+| `command_center_view.rs`, `tests/command_center_view.rs` | The command center and the identity row above an attached chat (`docs/sessions/command-center.md`). |
 | `mirror.rs`, `tests/mirror.rs` | `MirrorView` renders the current conversation or pager at a viewer's size (`docs/sessions/command-center.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band; the box's top-rule label, an agent view's name or the conversation's title (`composer_rule_label`, `docs/screen/thread-title.md`). |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |

@@ -104,7 +104,7 @@ fn line_rect(area: Rect, offset: u16) -> Rect {
     )
 }
 
-fn joined_row(
+pub(super) fn joined_row(
     mut left: Vec<Span<'static>>,
     right: Vec<Span<'static>>,
     width: u16,

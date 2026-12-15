@@ -1560,7 +1560,7 @@ impl App {
 /// jump keys (PageUp/PageDown/Home/End) still clamp, and the history-style
 /// walks (↑ recall, Ctrl+R, the Esc-Esc backtrack, the footer's roster walk)
 /// keep their own saturating grammar.
-fn wrap_step(selected: usize, len: usize, delta: isize) -> usize {
+pub(crate) fn wrap_step(selected: usize, len: usize, delta: isize) -> usize {
     let Some(last) = len.checked_sub(1) else {
         return 0;
     };

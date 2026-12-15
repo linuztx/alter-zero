@@ -45,6 +45,7 @@ mod assistant;
 mod background_view;
 mod cached_lines;
 mod classifier_view;
+mod command_center_view;
 mod compaction_row;
 mod config_review_view;
 mod context_usage_view;
@@ -110,6 +111,9 @@ pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
 pub use self::classifier_view::{classifier_body, classifier_lines};
+pub use self::command_center_view::{
+    command_center_page, render_command_center, render_live_header,
+};
 pub use self::config_review_view::{
     config_review_height, config_review_lines, render_config_review,
 };

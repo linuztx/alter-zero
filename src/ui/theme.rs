@@ -4323,3 +4323,32 @@ pub(super) fn diff_border_color(focused: bool) -> Color {
         tool_dim_color()
     }
 }
+
+// --- Agent command center and attached session (docs/sessions/command-center.md).
+// The /resume picker's inset, selection, chips and hints, the roster's
+// bullets, and the /diff workbench's pane divider and search caret.
+
+pub(super) const CENTER_TITLE: &str = "Agent command center";
+pub(super) const CENTER_DETAILS: &str = "Session details";
+pub(super) const CENTER_LIVE: &str = "Live";
+pub(super) const CENTER_RETURN_KEY: &str = "F6";
+pub(super) const CENTER_RETURN_LABEL: &str = " agents";
+pub(super) const CENTER_SCROLL_KEY: &str = "pgup/pgdn";
+pub(super) const CENTER_SCROLL_LABEL: &str = " scroll";
+pub(super) const CENTER_HOME: &str = "home";
+pub(super) const CENTER_CURRENT: &str = "current";
+pub(super) const CENTER_ALL: &str = PLUGINS_TAB_ALL;
+pub(super) const CENTER_ATTENTION: &str = "Needs you";
+pub(super) const CENTER_NEEDS_INPUT: &str = "Needs input";
+pub(super) const CENTER_WORKING: &str = "Working";
+pub(super) const CENTER_READY: &str = "Ready";
+pub(super) const CENTER_NO_MATCH: &str = "No matching sessions";
+pub(super) const CENTER_ALONE: &str = "No other live sessions";
+
+/// Keep a session's name and state together on the left before opening a
+/// detail pane to its right. On narrower screens a short preview goes below.
+pub(super) const CENTER_SPLIT_WIDTH: u16 = 94;
+pub(super) const CENTER_DETAIL_WIDTH: u16 = 38;
+pub(super) const CENTER_PANE_GAP: u16 = 3;
+pub(super) const CENTER_STACK_ROWS: u16 = 4;
+pub(super) const CENTER_MIN_TITLE: usize = 8;
