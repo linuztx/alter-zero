@@ -309,7 +309,8 @@ Reach for these before writing a builder.
   `/hooks`, `/mcp`, `/export`, `/archive` and the ↓ manager don't shed; they
   flow.
 - Startup reviews and open-elsewhere notices never flow: a purge wipes scrollback.
-- `/plugins` wraps and flows cleanup paths; after close, use a toast.
+- `/plugins` flows cleanup paths; after close, toast. Follow an add only
+  until the user navigates or edits.
 
 ### Hints
 

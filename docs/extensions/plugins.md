@@ -590,6 +590,9 @@ mid-turn like every other — codex's `/plugins`, a tab per marketplace.
   page below. With only the two official catalogs listed, nothing on the
   tab said the `❯` line took any other source. A success lands on the new
   marketplace's tab and says nothing more: the tab and its rows show it.
+  If the catalog read has to wait, deliver the job result and any cleanup
+  warning once. Follow the add on the first fresh catalog only. Navigating,
+  editing, starting another job or closing the page cancels the jump.
 - **Search** matches the name, the id, the marketplace, the description and
   the keywords, case-insensitively.
 - **Keys.** ↑/↓ (wrapping), PageUp/PageDown, Home/End; Enter opens the row;

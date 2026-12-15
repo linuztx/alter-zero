@@ -220,6 +220,14 @@ pub enum AddRow {
     Other,
 }
 
+/// Follow an add only until the user moves on. The job can finish before
+/// the first committed catalog is available, but its notice never waits.
+#[derive(Debug, Clone)]
+enum FollowAdd {
+    WaitingForJob,
+    WaitingForCatalog(String),
+}
+
 /// The open `/plugins` page.
 #[derive(Debug, Clone)]
 pub struct PluginsMenu {
@@ -241,6 +249,7 @@ pub struct PluginsMenu {
     pub(crate) cleanup_incomplete: bool,
     /// The operation running now.
     pub job: Option<PluginJob>,
+    follow_add: Option<FollowAdd>,
     /// How long it has run — injected per draw.
     pub job_elapsed: Duration,
     /// The wall clock in Unix seconds, injected per draw — what a
@@ -406,6 +415,17 @@ impl PluginsMenu {
                 .unwrap_or(actions.len() - 1);
         }
         self.catalog = catalog;
+        // A sibling refresh before the answer must not consume the jump.
+        // After it, use just the first fresh catalog: if another writer
+        // removed the marketplace, reconcile_page falls back to All.
+        if let Some(FollowAdd::WaitingForCatalog(name)) = &mut self.follow_add {
+            let tab = PluginsTab::Marketplace(std::mem::take(name));
+            self.follow_add = None;
+            self.page = PluginsPage::List;
+            self.input.clear();
+            self.show_tab(tab);
+            return;
+        }
         // Never leave Enter on a removal whose contents may have changed.
         if matches!(self.page, PluginsPage::Confirm(_)) {
             self.page = PluginsPage::List;
@@ -485,6 +505,7 @@ impl App {
             error: None,
             cleanup_incomplete: false,
             job: None,
+            follow_add: None,
             job_elapsed: Duration::ZERO,
             now: 0,
             session_enabled,
@@ -593,6 +614,8 @@ impl App {
         {
             state.enabled = *enabled;
         }
+        menu.follow_add =
+            matches!(op, PluginOp::AddMarketplace(_)).then_some(FollowAdd::WaitingForJob);
         menu.job = Some(PluginJob {
             label: op.label(installed),
             op: op.clone(),
@@ -602,7 +625,7 @@ impl App {
         Action::PluginOp { op, round }
     }
 
-    /// Another chat changed the store. This isn't the answer to a local job.
+    /// A sibling change or a deferred read, never another job answer.
     pub fn refresh_plugin_catalog(&mut self, catalog: PluginCatalog) {
         let Some(menu) = &mut self.plugins_menu else {
             return;
@@ -624,12 +647,10 @@ impl App {
         let Some(menu) = self.plugins_menu.as_mut() else {
             return false;
         };
-        let Some(job) = menu.job.take_if(|job| job.round == round) else {
+        if menu.job.take_if(|job| job.round == round).is_none() {
             return false;
-        };
-        if let Some(catalog) = catalog {
-            menu.replace_catalog(catalog);
         }
+        let follow_add = menu.follow_add.take();
         match outcome {
             Err(error) => menu.error = Some(error.clone()),
             // What went right shows on the page itself — the row, the page's
@@ -638,13 +659,13 @@ impl App {
             Ok(done) => {
                 menu.error.clone_from(&done.cleanup_warning);
                 menu.cleanup_incomplete = done.cleanup_warning.is_some();
-                if let (PluginOp::AddMarketplace(_), Some(name)) = (&job.op, &done.marketplace) {
-                    // The plugins it brought, straight away.
-                    menu.page = PluginsPage::List;
-                    menu.input.clear();
-                    menu.show_tab(PluginsTab::Marketplace(name.clone()));
+                if let Some(FollowAdd::WaitingForJob) = follow_add {
+                    menu.follow_add = done.marketplace.clone().map(FollowAdd::WaitingForCatalog);
                 }
             }
+        }
+        if let Some(catalog) = catalog {
+            menu.replace_catalog(catalog);
         }
         menu.reconcile_page();
         true
@@ -667,12 +688,31 @@ impl App {
         }
         // A failure is said until the next key.
         menu.clear_error();
-        match menu.page.clone() {
+        // Only an actual move or edit supersedes an add, not a refused key.
+        // Compare one key at a time so moving away and back counts too.
+        let position = |menu: &PluginsMenu| {
+            (
+                menu.selected,
+                menu.query.len(),
+                menu.input.content_revision(),
+                menu.input.cursor(),
+            )
+        };
+        let page = menu.page.clone();
+        let before = position(menu);
+        let action = match &page {
             PluginsPage::List => self.on_key_plugins_list(key, keyboard),
-            PluginsPage::Plugin(id) => self.on_key_plugin_page(key, &id, keyboard),
+            PluginsPage::Plugin(id) => self.on_key_plugin_page(key, id, keyboard),
             PluginsPage::Add => self.on_key_plugins_add(key, keyboard),
-            PluginsPage::Confirm(confirm) => self.on_key_plugins_confirm(key, &confirm, keyboard),
+            PluginsPage::Confirm(confirm) => self.on_key_plugins_confirm(key, confirm, keyboard),
+        };
+        if let Some(menu) = &mut self.plugins_menu
+            && menu.follow_add.is_some()
+            && (menu.tab != PluginsTab::Add || menu.page != page || position(menu) != before)
+        {
+            menu.follow_add = None;
         }
+        action
     }
 
     fn on_key_plugins_list(&mut self, key: KeyEvent, keyboard: Keyboard) -> Action {
@@ -1055,6 +1095,7 @@ impl App {
         let text: String = pasted.replace(['\n', '\r'], " ");
         let text = text.trim();
         menu.clear_error();
+        menu.follow_add = None;
         match menu.page {
             PluginsPage::Add => menu.input.insert_str(text),
             PluginsPage::List => {

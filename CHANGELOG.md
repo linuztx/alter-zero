@@ -38,7 +38,8 @@ release heading when a version is cut.
   Plugin writes also coordinate with the CLI. **Esc** can cancel a staged
   change while it waits for another writer. During a busy reload, new
   chats respect plugins disabled from the CLI, and late results won't
-  switch off a replacement. A failed registry write restores the old files. If a
+  switch off a replacement. Adding a marketplace opens its tab when ready
+  unless you've moved on. A failed registry write restores the old files. If a
   successful change leaves files behind, **Cleanup incomplete** shows
   the full paths in `/plugins`, even on short terminals.
   Other open chats in the same instance pick up plugin changes, hook

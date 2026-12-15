@@ -23,6 +23,9 @@ Or type a source and press **Enter**:
 | A git URL (`https://…`, `ssh://…`, `git@host:path`), optionally with `#ref` | That repository |
 | A path such as `~/work/plugins`, `./plugins`, or `C:\work\plugins` on Windows | That folder, read in place, so edits show up without updating |
 
+Once the catalog is ready, `/plugins` opens the new marketplace's tab.
+If you've already moved to another tab or started editing, it leaves you there.
+
 From the shell, the same is:
 
 ```bash

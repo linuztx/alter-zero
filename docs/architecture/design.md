@@ -952,6 +952,7 @@ an installer.
   only resident copies that match the published installation and are still
   enabled here. A new chat checks before starting hooks or servers. Both
   paths retry the read after the writer finishes, without blocking input.
+  A delayed marketplace tab opens only if the user hasn't moved on.
   Apply plugin changes and saved hook and MCP decisions to other resident
   chats before processing new work, not just on focus. Bind approvals,
   queued calls and sign-ins to the reviewed entry. Recheck the destination

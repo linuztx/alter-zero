@@ -1051,6 +1051,155 @@ fn a_typed_source_is_added_and_lands_on_its_tab() {
     assert_eq!(menu(&app).query, "");
 }
 
+const ADD_WARNING: &str = "Cleanup incomplete — check /plugins/staging/old";
+
+fn adding_team(use_field: bool) -> (App, u64) {
+    let mut app = App::new();
+    app.open_plugins_menu(true, PluginCatalog::default());
+    if use_field {
+        app.on_key(key(KeyCode::End));
+        app.on_key(key(KeyCode::Enter));
+    }
+    app.on_paste("acme/team");
+    let Action::PluginOp { op, round } = app.on_key(key(KeyCode::Enter)) else {
+        panic!("expected an add");
+    };
+    assert_eq!(op, PluginOp::AddMarketplace("acme/team".into()));
+    (app, round)
+}
+
+fn finish_team_add(app: &mut App, round: u64, catalog: Option<PluginCatalog>) {
+    let done = PluginDone {
+        message: "Added team".into(),
+        marketplace: Some("team".into()),
+        cleanup_warning: Some(ADD_WARNING.into()),
+    };
+    assert!(app.finish_plugin_job(round, catalog, &Ok(done)));
+}
+
+#[test]
+fn a_deferred_add_follows_the_fresh_catalog_without_replaying_the_job() {
+    for use_field in [false, true] {
+        let (mut app, round) = adding_team(use_field);
+        // Another writer holds the lock. The job answers now; the read comes later.
+        finish_team_add(&mut app, round, None);
+        assert_eq!(app.plugins_job_round(), None);
+        assert_eq!(menu(&app).error.as_deref(), Some(ADD_WARNING));
+        assert!(menu(&app).cleanup_incomplete);
+        assert!(menu(&app).tabs().contains(&menu(&app).tab));
+
+        app.refresh_plugin_catalog(catalog());
+        assert_eq!(menu(&app).tab, tab("team"));
+        assert_eq!(menu(&app).page, PluginsPage::List);
+        assert_eq!(menu(&app).selected, 0);
+        assert_eq!(menu(&app).query, "");
+        assert!(menu(&app).input.is_empty());
+        assert_eq!(menu(&app).error.as_deref(), Some(ADD_WARNING));
+        app.on_key(key(KeyCode::Down));
+        app.refresh_plugin_catalog(catalog());
+        assert_eq!(menu(&app).selected, 1);
+        assert!(menu(&app).error.is_none());
+        assert!(!menu(&app).cleanup_incomplete);
+    }
+}
+
+#[test]
+fn a_sibling_read_and_keys_that_do_not_move_or_edit_still_follow_the_add() {
+    let (mut app, round) = adding_team(true);
+    app.refresh_plugin_catalog(PluginCatalog::default());
+    assert!(matches!(
+        app.on_shared_key(key(KeyCode::Enter)),
+        Action::Toast(_)
+    ));
+    finish_team_add(&mut app, round, None);
+    app.on_key(key(KeyCode::End)); // Already at the end; dismiss just the warning.
+    app.refresh_plugin_catalog(catalog());
+    assert_eq!(menu(&app).tab, tab("team"));
+    assert!(menu(&app).error.is_none());
+}
+
+#[test]
+fn a_deferred_add_removed_before_the_read_cannot_claim_a_later_tab() {
+    let (mut app, round) = adding_team(false);
+    // A sibling saw the add first, but the next writer removes it.
+    app.refresh_plugin_catalog(catalog());
+    finish_team_add(&mut app, round, None);
+    app.refresh_plugin_catalog(PluginCatalog::default());
+    assert_eq!(menu(&app).tab, PluginsTab::All);
+    app.refresh_plugin_catalog(catalog());
+    assert_eq!(menu(&app).tab, PluginsTab::All);
+}
+
+#[test]
+fn navigating_during_an_add_wins_over_both_immediate_and_deferred_catalogs() {
+    for deferred in [false, true] {
+        let (mut app, round) = adding_team(false);
+        app.refresh_plugin_catalog(catalog());
+        app.on_key(key(KeyCode::Right)); // All
+        app.on_key(key(KeyCode::Enter));
+        let page = menu(&app).page.clone();
+        assert!(matches!(page, PluginsPage::Plugin(_)));
+        finish_team_add(&mut app, round, (!deferred).then(catalog));
+        if deferred {
+            app.refresh_plugin_catalog(catalog());
+        }
+        assert_eq!(menu(&app).page, page);
+        assert_eq!(menu(&app).tab, PluginsTab::All);
+        assert_eq!(menu(&app).error.as_deref(), Some(ADD_WARNING));
+    }
+}
+
+#[test]
+fn a_deferred_add_yields_to_typing_pasting_or_leaving_and_returning() {
+    for use_field in [false, true] {
+        let (mut app, round) = adding_team(use_field);
+        finish_team_add(&mut app, round, None);
+        if use_field {
+            app.on_paste("-next");
+        } else {
+            type_str(&mut app, "-next");
+        }
+        app.refresh_plugin_catalog(catalog());
+        assert_eq!(menu(&app).tab, PluginsTab::Add);
+        if use_field {
+            assert_eq!(menu(&app).page, PluginsPage::Add);
+            assert_eq!(menu(&app).input.text(), "acme/team-next");
+        } else {
+            assert_eq!(menu(&app).query, "acme/team-next");
+        }
+        assert!(menu(&app).error.is_none());
+    }
+
+    let (mut app, round) = adding_team(false);
+    finish_team_add(&mut app, round, None);
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Left));
+    app.refresh_plugin_catalog(catalog());
+    assert_eq!(menu(&app).tab, PluginsTab::Add);
+}
+
+#[test]
+fn a_deferred_add_belongs_to_neither_a_new_job_nor_a_reopened_page() {
+    for reopen in [false, true] {
+        let (mut app, round) = adding_team(false);
+        finish_team_add(&mut app, round, None);
+        if reopen {
+            app.close_plugins_menu();
+            app.open_plugins_menu(true, PluginCatalog::default());
+        } else {
+            assert!(matches!(
+                app.on_key(key(KeyCode::Enter)),
+                Action::PluginOp { .. }
+            ));
+        }
+        let job = app.plugins_job_round();
+        app.refresh_plugin_catalog(catalog());
+        assert_eq!(menu(&app).tab, PluginsTab::Add);
+        assert_eq!(app.plugins_job_round(), job);
+        assert!(menu(&app).error.is_none());
+    }
+}
+
 #[test]
 fn the_other_row_opens_a_field_for_any_source() {
     let mut app = add_tab();
