@@ -55,7 +55,10 @@ mkdir -p "$plugin/../spare/.claude-plugin"
 printf '%s\n' '{"name":"spare"}' >"$plugin/../spare/.claude-plugin/plugin.json"
 printf '%s\n' '{"plugins":{"guard@demo":{},"spare@demo":{}}}' >"$SMOKE_CFG/plugins.json"
 printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh"]}}}' >"$plugin/.mcp.json"
-printf '%s\n' '{"mcpServers":{"orchard":{"command":"sh","args":["./orchard.sh"]}}}' >"$work/.mcp.json"
+printf '%s\n' '{"mcpServers":{"orchard":{"command":"sh","args":["./orchard.sh"]},"legacy":{"command":"sh","args":["./orchard.sh"]}}}' >"$work/.mcp.json"
+# A review approval must not clear this old per-directory disable; only
+# an explicit /mcp Enable does that, once, for both live managers.
+printf '{"projects":{"%s":{"disabled":["legacy"]}}}\n' "$work" >"$SMOKE_CFG/mcp.json"
 cat >"$plugin/server.sh" <<'SH'
 if [ "$1" = replacement ]; then touch "${CLAUDE_PLUGIN_ROOT}/started"; fi
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":60000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"probe","version":"1.0"}}}}'
@@ -77,6 +80,7 @@ rm "$work/ran"
 submit "$writer" /mcp
 see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
 see "$writer" 'orchard · ✔ connected · 1 tool'
+expect_has "$frame" -F 'legacy · ◯ disabled' 'ordinary review cleared a legacy disable'
 keys "$writer" C-c
 see "$writer" '^❯$'
 launch -n -c "$work" "$visitor" 135 43 "env $CFG_ENV_NOHIST ALTER_ZERO_CONFIG_DIR=$SMOKE_TMP/visitor $BIN_ABS"
@@ -98,6 +102,13 @@ keys "$writer" Enter
 see "$writer" '3\. Disable'
 keys "$writer" 3
 see "$writer" 'Status: +◯ disabled'
+keys "$writer" Escape
+see "$writer" 'legacy · ◯ disabled'
+keys "$writer" 2
+see "$writer" 'Legacy MCP Server'
+keys "$writer" Enter
+see "$writer" 'Status: +✔ connected'
+expect_file_lacks "$SMOKE_CFG/mcp.json" -F 'legacy' 'Enable left the legacy disable on disk'
 keys "$writer" C-c
 see "$writer" '^❯$'
 
@@ -131,7 +142,10 @@ see "$writer" 'orchard · ◯ disabled'
 expect_lacks "$frame" -F 'plugin:guard:probe' 'the disabled plugin still offers its server'
 # Project enablement still works in a parked chat. The old approval must
 # not cover a changed server. Only the original can approve its new entry.
-printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","first-choice"]}}}' >"$plugin/.mcp.json"
+pending_servers() {
+	printf '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","%s"]},"waiting":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh"]}}}\n' "$1" >"$plugin/.mcp.json"
+}
+pending_servers first-choice
 keys "$visitor" Space
 see "$visitor" 'Finish the review in the original terminal'
 see "$writer" 'plugin:guard:probe · ⚠ awaiting review'
@@ -139,11 +153,17 @@ keys "$writer" C-c
 see "$writer" '^❯$'
 # The review in cedar is still about "first-choice". Replace the same named
 # entry and reload both managers by toggling an unrelated plugin in birch.
-printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","replacement"]}}}' >"$plugin/.mcp.json"
+pending_servers replacement
 submit "$writer" /plugins
 see "$writer" '→ guard +✔ enabled'
 keys "$writer" Down Space
 see "$visitor" 'spare +◯ disabled'
+# Only the changed definition needs a new decision. Leave it pending in
+# birch; the original review still open in cedar must not approve it.
+see "$writer" 'replacement'
+expect_lacks "$frame" -F 'plugin:guard:waiting' 'unchanged pending server was asked about again'
+keys "$writer" C-c
+see "$writer" '→ spare +◯ disabled'
 keys "$writer" C-c
 see "$writer" '^❯$'
 # Keep birch resident without granting another keyboard access to the review.
@@ -181,6 +201,9 @@ see "$visitor" '^❯$'
 submit "$writer" /mcp
 see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
 expect_has "$frame" -F 'orchard · ◯ disabled' 'cedar kept its project server after birch disabled it'
+see "$writer" 'legacy · (✔ connected|◯ disabled)'
+expect_has "$frame" -F 'legacy · ✔ connected' 'cedar kept the legacy disable after birch enabled it'
+see "$writer" 'plugin:guard:waiting · ✔ connected'
 [ -f "$plugin/started" ] || fail 'the reviewed replacement did not start'
 keys "$writer" C-c
 see "$writer" '^❯$'
@@ -194,6 +217,6 @@ see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
 submit "$visitor" /plugins
 see "$visitor" '→ guard +✔ enabled'
 keys "$visitor" Space
-see "$writer" '^  1 server$'
+see "$writer" '^  2 servers$'
 expect_has "$frame" -F 'orchard · ◯ disabled' 'the project decision did not survive plugin reload'
 expect_lacks "$frame" -F 'plugin:guard:probe' 'disabled server survived a focus switch'

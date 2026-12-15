@@ -470,12 +470,10 @@ impl<'t> Session<'t> {
     /// their skills and agents re-listed; and, when something that runs
     /// waits for a decision, the review asked at once.
     fn reload_plugins(&mut self, initiating: bool) {
-        // What already waited for a decision: a hook or server the user has
-        // just declined is asked about again at the next launch, not every
-        // time another plugin changes.
-        let hooks_before = self.trust.untrusted_plugin_hooks();
-        let servers_before: std::collections::BTreeSet<String> =
-            self.mcp.awaiting_review().into_iter().collect();
+        // The same name can now refer to a different command. Compare the
+        // review's exact keys (including source and server fingerprint),
+        // not the labels or which kinds of page were already pending.
+        let before = initiating.then(|| self.review_pages(true, true));
         // An open page says it on the plugin's own row (`✘ not loaded`): a
         // toast over the page would move it.
         if initiating && self.app.plugins_menu.is_none() {
@@ -511,15 +509,20 @@ impl<'t> Session<'t> {
         self.models.refresh_mcp();
         self.sync_listings();
         self.sync_setting_availability();
-        let new_hooks = !self.trust.untrusted_plugin_hooks().is_subset(&hooks_before);
-        let new_servers = self
-            .mcp
-            .awaiting_review()
-            .iter()
-            .any(|name| !servers_before.contains(name));
         self.frame.schedule_frame();
-        if initiating && (new_hooks || new_servers) {
-            let pages = self.review_pages(new_hooks, new_servers);
+        if let Some(before) = before {
+            let mut pages = self.review_pages(true, true);
+            for page in &mut pages {
+                page.sections.retain_mut(|section| {
+                    section.items.retain(|item| {
+                        !before
+                            .iter()
+                            .flat_map(|p| p.items())
+                            .any(|prior| prior.key == item.key)
+                    });
+                    !section.items.is_empty()
+                });
+            }
             self.app.open_requested_review(pages);
         }
     }

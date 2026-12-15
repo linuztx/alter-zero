@@ -1082,6 +1082,19 @@ impl McpManager {
         self.lock().disabled.contains(name)
     }
 
+    /// A sibling already saved an explicit Enable for this same entry.
+    /// Remove only the in-memory legacy switch. Ordinary review approval
+    /// leaves that switch alone, and an outstanding review still wins.
+    pub fn adopt_legacy_enable(&self, name: &str) {
+        let connect = {
+            let mut inner = self.lock();
+            inner.disabled.remove(name) && !inner.held.contains_key(name)
+        };
+        if connect {
+            self.spawn_connect(name);
+        }
+    }
+
     /// Delete a server's stored OAuth tokens (the `/mcp` "Clear
     /// authentication" action).
     ///
@@ -3789,6 +3802,32 @@ done
         std::thread::sleep(Duration::from_millis(150));
         assert_eq!(manager.snapshot()[0].status, McpServerStatus::Disabled);
         assert!(!manager.has_tools());
+        manager.shutdown();
+    }
+
+    #[test]
+    fn an_explicit_enable_in_a_sibling_clears_the_legacy_disable_without_rewriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        let original = "{\"projects\":{}}\n";
+        std::fs::write(&path, original).unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let manager = McpManager::new(
+            tx,
+            McpSources {
+                entries: vec![plugin_entry("fix")],
+                disabled: ["fix".to_string(), "other".to_string()].into(),
+                user_file: Some(path.clone()),
+                ..Default::default()
+            },
+        );
+        manager.set_approved("fix", true);
+        assert!(manager.is_user_disabled("fix"), "review is not Enable");
+        manager.adopt_legacy_enable("fix");
+        assert!(!manager.is_user_disabled("fix"));
+        assert!(manager.is_user_disabled("other"));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+        wait_connected(&manager, "fix");
         manager.shutdown();
     }
 

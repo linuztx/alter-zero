@@ -308,7 +308,8 @@ cursor movement, a cancelled history search, filtering and equal-length recall.
 `204-attachtrust` checks original-keyboard decisions on shared hook and
 plugin pages after a writer redraw. `205-chatconfig` verifies revocation on
 a still-parked turn, plugin disablement in both directions, a project server
-disabled from another chat and a plugin server replaced during review.
+disabled from another chat, an explicit Enable over a legacy disable and a
+pending plugin server replaced while another entry stays unchanged.
 `206-chatmode` covers new chats after a sibling changes the saved mode,
 including a launch override and a worktree switch.
 `134-hooknotify` pauses the only viewer of a parked chat and checks for one

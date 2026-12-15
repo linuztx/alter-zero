@@ -102,7 +102,11 @@ enum Decision {
         trusted: Vec<HookIdentity>,
         distrusted: Vec<HookIdentity>,
     },
-    Servers(mcp::McpScope, FileDecisions),
+    Servers {
+        scope: mcp::McpScope,
+        change: FileDecisions,
+        cleared_legacy: bool,
+    },
 }
 
 /// What the review decides over: `trust.json` and the files it is about.
@@ -251,24 +255,6 @@ impl TrustState {
             Some(owner) => format!("{} {owner}", alter_zero::ui::REVIEW_PLUGIN_SCOPE),
             None => alter_zero::ui::REVIEW_PLUGIN_SCOPE.to_string(),
         }
-    }
-
-    /// The enabled plugins' hooks the user has not trusted, each under its
-    /// file — what a reload compares to know whether it brought anything
-    /// new to ask about.
-    pub(crate) fn untrusted_plugin_hooks(&self) -> BTreeSet<(String, HookIdentity)> {
-        self.plugins
-            .hooks
-            .iter()
-            .flat_map(|(path, file)| {
-                let source = path.display().to_string();
-                self.store
-                    .review_hooks(&source, file)
-                    .into_iter()
-                    .filter(|review| review.trust != HookTrust::Trusted)
-                    .map(move |review| (source.clone(), review.identity))
-            })
-            .collect()
     }
 
     /// The MCP files server decisions are made over: the project's, then
@@ -445,8 +431,13 @@ impl TrustState {
         Ok(())
     }
 
-    /// Record server decisions — `(file, name, enabled)`.
-    fn record_servers(&mut self, decisions: &[(String, String, bool)]) -> Result<(), String> {
+    /// Record server decisions — `(file, name, enabled)`. Only an explicit
+    /// single-server Enable can also clear a saved user-file disable.
+    fn record_servers(
+        &mut self,
+        decisions: &[(String, String, bool)],
+        cleared_legacy: bool,
+    ) -> Result<(), String> {
         let sources: BTreeSet<&String> = decisions.iter().map(|(source, _, _)| source).collect();
         let mut files: Vec<FileDecisions> = Vec::new();
         for source in sources {
@@ -477,7 +468,11 @@ impl TrustState {
                 } else {
                     mcp::McpScope::Project
                 };
-                self.decisions.push(Decision::Servers(scope, change));
+                self.decisions.push(Decision::Servers {
+                    scope,
+                    change,
+                    cleared_legacy,
+                });
             }
         }
         Ok(())
@@ -769,7 +764,7 @@ impl Session<'_> {
         if decisions.is_empty() {
             return Ok(());
         }
-        let result = self.trust.record_servers(&decisions);
+        let result = self.trust.record_servers(&decisions, false);
         for (_, name, enabled) in &decisions {
             self.mcp.set_approved(name, *enabled);
         }
@@ -819,7 +814,13 @@ impl Session<'_> {
                             hooks_changed = true;
                         }
                     }
-                    Decision::Servers(scope, change) => peer.adopt_servers(*scope, change),
+                    Decision::Servers {
+                        scope,
+                        change,
+                        cleared_legacy,
+                    } => {
+                        peer.adopt_servers(*scope, change, *cleared_legacy);
+                    }
                 }
             }
             if hooks_changed {
@@ -835,7 +836,12 @@ impl Session<'_> {
 
     /// Compare the unexpanded entry in the same project or plugin file, then
     /// check the manager's winning scope. Never release a shadowing server.
-    fn adopt_servers(&mut self, scope: mcp::McpScope, (source, file, named): &FileDecisions) {
+    fn adopt_servers(
+        &mut self,
+        scope: mcp::McpScope,
+        (source, file, named): &FileDecisions,
+        cleared_legacy: bool,
+    ) {
         let path = Path::new(source);
         let local = match scope {
             mcp::McpScope::Project => self.trust.project.as_ref().and_then(|project| {
@@ -874,6 +880,9 @@ impl Session<'_> {
             self.trust.store.record_servers(source, local, &matching);
             for (name, enabled) in matching {
                 self.mcp.set_approved(&name, enabled);
+                if enabled && cleared_legacy {
+                    self.mcp.adopt_legacy_enable(&name);
+                }
             }
             if self.app.mcp_menu.is_some() {
                 self.app.update_mcp_snapshot(self.mcp.snapshot());
@@ -915,18 +924,19 @@ impl Session<'_> {
         let Some(review) = self.server_reviews_named(name).filter(|_| project) else {
             return false;
         };
-        let result = self
-            .trust
-            .record_servers(&[(review.source, name.to_string(), enabled)]);
         manager.set_approved(name, enabled);
-        // A project server turned off in `/mcp` before the review existed
-        // sits in the user file's disabled set; enabling it here clears that
-        // too, or it would stay off.
-        let cleared = if enabled && manager.is_user_disabled(name) {
+        // Only forward the legacy change if the user-file write succeeded.
+        // A review, unlike this explicit Enable, respects the old switch.
+        let legacy = enabled && manager.is_user_disabled(name);
+        let cleared = if legacy {
             manager.set_disabled(name, false)
         } else {
             Ok(())
         };
+        let result = self.trust.record_servers(
+            &[(review.source, name.to_string(), enabled)],
+            legacy && cleared.is_ok(),
+        );
         if let Err(error) = result.and(cleared) {
             self.toast(error, ToastKind::Error);
         }

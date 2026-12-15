@@ -117,6 +117,10 @@ If a server changes, disappears or is disabled while you sign in, `/mcp`
 cancels the sign-in and clears the form. Disabling a server stops queued
 calls from going out. It can't undo a request the server already received.
 
+For a server still disabled by an older per-directory setting, choose
+**Enable** in `/mcp` to clear that setting. Approving the review alone
+leaves it off.
+
 `/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.
 

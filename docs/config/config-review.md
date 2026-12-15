@@ -275,8 +275,12 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
   Show a replacement entry for its own decision, without re-asking about
   unchanged entries or undoing decisions made in another chat. A project
   server disabled through `/mcp` before this design (the user file's
-  per-directory `disabled` list) stays disabled until enabled here, which
-  clears it.
+  per-directory `disabled` list) stays disabled until explicitly enabled
+  here. Only a successful clear of that list removes the cached disable in
+  other chats for the same entry. A review alone never clears it.
+- **Plugin reloads** compare the pending review keys before and after the
+  change. Show only new definitions, even when the user dismissed an earlier
+  review and the replacement has the same name.
 
 ## What is off
 
