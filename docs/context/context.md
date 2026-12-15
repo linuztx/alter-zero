@@ -77,7 +77,8 @@ session back restores its history, and therefore its context, in one move.
 
 | history item | context entry |
 | --- | --- |
-| `Message(User)`, `Message(UserGoal)` | `user`, text verbatim (placeholders included) + its image paths. The goal cell heading stays in the TUI |
+| `Message(User)` | `user`, text verbatim (placeholders included) + its image paths |
+| `Message(UserGoal)` | `user`, the full objective and its initial `active` status in one `alter_zero_internal_context` block, with image paths as usual. Older messages followed by a `Goal` note replay the original text and note instead (`docs/slash-commands/goal.md`). |
 | `Message(Assistant)` | `assistant`, text verbatim |
 | `Tool` (backend) | an assistant `tool_calls` entry (native `{id, name, arguments}` — the model's **verbatim** arguments) folded onto the preceding assistant segment, then a `tool`-role result carrying `ToolCall::context_text()` — the **model-facing** text |
 | `Tool` (`!` shell) | `user`, a `$ {command}\n{output}` transcript (the user ran it locally) |

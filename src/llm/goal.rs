@@ -71,9 +71,8 @@ pub(super) fn specs() -> [Value; 3] {
         ),
         function_spec(
             CREATE_GOAL_TOOL,
-            "Create a new goal only on explicit user, system or developer request when no unfinished \
-             goal exists. Never infer a goal from an ordinary task. The /goal command already \
-             creates the goal. Use get_goal to inspect it.",
+            "Create a goal only when explicitly requested by the user or system/developer instructions. \
+             Never infer a goal from an ordinary task. An unfinished goal cannot be replaced.",
             json!({
                 "type": "object",
                 "properties": {

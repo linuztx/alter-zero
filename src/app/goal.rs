@@ -4,9 +4,7 @@
 
 use super::commands::{GoalControl, goal_args};
 use super::*;
-use crate::goal::{
-    GOAL_GUIDANCE, GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus,
-};
+use crate::goal::{GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus};
 use crate::llm::GoalOp;
 
 const TOOLS_OFF: &str = "Goals need tools. Turn on Tools in /settings";
@@ -161,9 +159,10 @@ impl App {
     }
 
     /// A conversation without a goal can still have earlier instructions
-    /// to pursue one. A goal created by the agent starts with a tool result.
+    /// to pursue one. Older submissions had a separate `Goal` note.
     fn last_goal_record(&self) -> Option<&HistoryItem> {
         self.history.iter().rev().find(|item| match item {
+            HistoryItem::Message(message) => message.role == Role::UserGoal,
             HistoryItem::HookNote(note) => matches!(
                 note.label.as_str(),
                 "Goal" | GOAL_UPDATE_LABEL | "Goal continuation" | GOAL_STATE_LABEL
@@ -502,12 +501,10 @@ impl App {
         }
     }
 
-    /// Attach the goal's instructions to a real submission. A queued user
-    /// message may be the first request to see a change made mid-turn.
+    /// A queued user message may be the first request to see a mid-turn
+    /// change. An opening `UserGoal` already carries its own context.
     pub fn include_goal_guidance(&mut self) {
-        if self.goals.submission.is_some() {
-            self.record_hook_note("Goal", GOAL_GUIDANCE, None);
-        } else {
+        if !self.submitting_goal() {
             self.flush_goal_update();
         }
     }
@@ -611,11 +608,7 @@ impl App {
                     .goal()
                     .is_some_and(|goal| goal.status != GoalStatus::Complete)
                 {
-                    return Err(
-                        "This conversation already has an unfinished goal. Use get_goal to check \
-                         its objective and status"
-                            .into(),
-                    );
+                    return Err("This conversation already has an unfinished goal".into());
                 }
                 let mut goal = Goal::new(self.redact_typed(objective.trim().to_owned()));
                 goal.token_budget = *token_budget;

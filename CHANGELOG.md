@@ -14,12 +14,13 @@ release heading when a version is cut.
 
 ### Added
 
-- **Set a goal for the conversation** with `/goal <objective>`. The first
-  request tells the agent the goal is already active so it can start work
-  directly and continue across replies until it finishes or needs help. Type
-  `/goal` and a space to see **clear**, **edit**, **pause** and **resume**.
-  Tab fills the selected word. Enter runs what you typed. The transcript
-  shows the objective under **Goal set** and records each successful change.
+- **Set a goal for the conversation** with `/goal <objective>`. The agent
+  receives the objective and its active status together, so it can start
+  without a lookup and keep working across replies until it finishes or
+  needs help. Type `/goal` and a space to see **clear**, **edit**, **pause**
+  and **resume**. Tab fills the selected word. Enter runs what you typed.
+  The transcript shows the objective under **Goal set** and records each
+  successful change.
   [Using goals](docs/guides/everyday-use.md#set-a-goal)
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.

@@ -35,8 +35,9 @@ Describe the task and how the agent can verify that it has finished.
 /goal Fix the failing parser tests and verify the full suite passes
 ```
 
-`/goal` creates the goal before the first model request, so the agent can
-start work immediately. With tools enabled, it can start another turn after a
+`/goal` sends your objective and its **active** status together, so the
+agent can start without looking up the goal. Press **Ctrl+D** to see the
+message. With tools enabled, the agent can start another turn after a
 progress report. It stops when it marks the goal complete, gets stuck or
 you pause it. Automatic turns use your provider and the same permissions
 as your other requests. Queued messages take priority. The offline demo

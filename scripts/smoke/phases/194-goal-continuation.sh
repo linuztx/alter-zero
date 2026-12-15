@@ -234,14 +234,17 @@ assert changes == ["Goal paused", "Goal resumed", "Goal updated\nReview version 
 assert len(requests) == 22, f"expected 22 requests, got {len(requests)}"
 assert "Await prompt review" not in json.dumps(requests), "the hook's pending objective reached the model"
 messages = [r["messages"] for r in requests]
-assert text(messages[0][-1]).count(prompts[0]) == 1, messages[0][-1]
-# The command has already created the goal before the first model request.
-# An ordinary, explicit creation request later in the same session still works.
-opening = text(messages[0][-1])
-assert "already created" in opening and "Do not call create_goal" in opening, opening
 create = next(t["function"] for t in requests[0]["tools"] if t["function"]["name"] == "create_goal")
-assert "/goal" in create["description"] and "get_goal" in create["description"], create
-assert "Do not call create_goal" not in text(messages[12][-1]), messages[12][-1]
+assert "get_goal" not in create["description"], create
+# Only /goal submissions get a block. Hooks and the rollout kept the plain text.
+for n, objective in zip((1, 5, 19), goals):
+    opening = text(messages[n - 1][-1])
+    block = ('<alter_zero_internal_context source="user_goal">\n'
+             f'  User set the goal: {json.dumps(objective)}\n'
+             '  User set goal status: "active".\n'
+             '</alter_zero_internal_context>')
+    assert opening.endswith(block) and opening.count(objective) == 1, opening
+assert 'source="user_goal"' not in text(messages[12][-1]), messages[12][-1]
 for message in messages[-1]:
     if message["role"] == "user":
         assert not any(label in text(message) for label in ["Goal set", *changes]), message
@@ -256,6 +259,7 @@ for n, prompt in zip((1, 5, 7, 12, 13, 19, 21, 22), prompts):
 for n, objective in [(2, prompts[0]), (9, prompts[1])]:
     last = messages[n - 1][-1]
     assert last["role"] == "user" and objective in text(last), (n, last)
+    assert "get_goal" not in text(last) and "update_goal" in text(last), last
     offered = {tool["function"]["name"] for tool in requests[n - 1]["tools"]}
     assert {"get_goal", "create_goal", "update_goal"} <= offered, offered
 

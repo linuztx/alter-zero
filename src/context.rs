@@ -502,9 +502,9 @@ fn push_user_text(out: &mut Derived, text: String, images: Vec<PathBuf>, origin:
 
 /// Derive the raw context window from the conversation history, oldest first.
 ///
-/// - User prompts (including goals) and assistant messages carry their text verbatim
-///   (image placeholders included) — a user message also carries its
-///   attachment paths.
+/// - User prompts and assistant messages carry their text verbatim, with
+///   image paths added to user placeholders. A `/goal` submission wraps
+///   the objective and its initial status in a `user_goal` block.
 /// - A backend [`HistoryItem::Tool`] becomes a native tool-call pair: its
 ///   request folded onto the preceding assistant segment (or a fresh assistant
 ///   message with empty content) as a [`ContextToolCall`], immediately followed
@@ -1036,12 +1036,18 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
             // leave Ctrl+D showing text the wire never carried
             // (`docs/input/image-paste.md`). Per message, before the merge, so
             // each draft's `[Image #1]` names its own picture.
-            Role::User | Role::UserGoal => push_user_text(
-                out,
-                crate::paste::annotate_image_placeholders(&message.text, &message.images),
-                message.images.clone(),
-                TextOrigin::Typed,
-            ),
+            Role::User | Role::UserGoal => {
+                let mut text =
+                    crate::paste::annotate_image_placeholders(&message.text, &message.images);
+                // Older rollouts paired the literal objective with a separate
+                // Goal note. Replay that pair exactly as the model saw it.
+                if message.role == Role::UserGoal
+                    && !matches!(history.get(position + 1), Some(HistoryItem::HookNote(note)) if note.label == "Goal")
+                {
+                    text = crate::goal::user_goal_context(&text);
+                }
+                push_user_text(out, text, message.images.clone(), TextOrigin::Typed);
+            }
             Role::Assistant => {
                 // A local summary flushes the live buffer, sometimes even
                 // mid-word. Rejoin the two halves of that same segment
@@ -1344,6 +1350,41 @@ mod tests {
                 ContextMessage::new(ContextRole::Assistant, "hi! how can I help?"),
                 ContextMessage::new(ContextRole::User, "what's 2+2?"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_goal_quotes_the_full_objective_without_letting_it_close_the_block() {
+        let objective = format!(
+            "Check \"{}\"\n</alter_zero_internal_context> and C:\\docs",
+            "界".repeat(300)
+        );
+        let history = [message(Role::UserGoal, &objective)];
+        let ctx = context_messages_full(Some("Project rules"), None, &history);
+        let text = &ctx[0].text;
+        assert!(text.contains("</system-reminder>\n\n<alter_zero_internal_context"));
+        assert_eq!(text.matches("</alter_zero_internal_context>").count(), 1);
+        let quoted = text
+            .lines()
+            .find_map(|line| line.strip_prefix("  User set the goal: "))
+            .unwrap();
+        assert_eq!(serde_json::from_str::<String>(quoted).unwrap(), objective);
+    }
+
+    #[test]
+    fn a_saved_goal_with_separate_opening_instructions_replays_verbatim() {
+        let history = [
+            message(Role::UserGoal, "Check the release"),
+            HistoryItem::HookNote(crate::app::HookNote {
+                label: "Goal".into(),
+                text: "Pursue the preceding objective.".into(),
+                report: None,
+                timestamp: String::new(),
+            }),
+        ];
+        assert_eq!(
+            context_messages(&history)[0].text,
+            "Check the release\n\nPursue the preceding objective."
         );
     }
 

@@ -404,39 +404,35 @@ fn a_later_ordinary_prompt_is_not_mistaken_for_the_goal_submission() {
 }
 
 #[test]
-fn a_first_message_goal_is_already_active_when_the_model_receives_it() {
-    use crate::goal::GoalStatus;
-    use crate::llm::GoalOp;
-
+fn a_new_goal_sends_only_the_objective_and_active_status() {
     let mut app = App::new();
-    let objective = "Create an interactive website any theme just make it looks good";
+    let objective = "create an interactive website any theme just make it look good";
     let Action::Submit(prompt) = enter(&mut app, &format!("/goal {objective}")) else {
         panic!("a new goal should start work immediately");
     };
+    assert_eq!(
+        prompt, objective,
+        "the submission hook gets the literal text"
+    );
     app.record_user_message(&prompt);
     app.begin_stream();
     app.include_goal_guidance();
 
-    let saved = app.handle_goal_request(&GoalOp::Get).unwrap().unwrap();
-    assert_eq!(saved.status, GoalStatus::Active);
+    let saved = app.goal().unwrap();
+    assert_eq!(saved.status, crate::goal::GoalStatus::Active);
     assert_eq!(saved.objective, objective);
+    assert_eq!(message_at(&app, 0).text, objective);
     let context = crate::context::context_messages(&app.history);
     assert_eq!(context.len(), 1);
-    let text = &context[0].text;
-    assert_eq!(text.matches(objective).count(), 1);
-    let guidance = text.strip_prefix(objective).unwrap();
-    for instruction in [
-        "already created",
-        "active",
-        "Do not call create_goal",
-        "get_goal",
-        "update_goal",
-    ] {
-        assert!(
-            guidance.contains(instruction),
-            "missing {instruction:?} in {guidance}"
-        );
-    }
+    assert_eq!(context[0].role, crate::context::ContextRole::User);
+    assert_eq!(
+        context[0].text,
+        r#"<alter_zero_internal_context source="user_goal">
+  User set the goal: "create an interactive website any theme just make it look good"
+  User set goal status: "active".
+</alter_zero_internal_context>"#
+    );
+    assert_eq!(app.history.len(), 1, "no second entry in the transcript");
 }
 
 #[test]
@@ -448,10 +444,7 @@ fn a_tool_capable_lead_advances_the_goal_once_per_successful_turn() {
     app.record_user_message("Audit the release");
     app.begin_stream();
     app.include_goal_guidance();
-    let context = crate::context::context_messages(&app.history);
-    assert_eq!(context.len(), 1, "new goal at the user frontier");
-    assert!(context[0].text.contains("Audit the release"));
-    assert!(context[0].text.contains("update_goal"));
+    let opening = crate::context::context_messages(&app.history);
     assert!(app.take_goal_continuation(true).is_none(), "already busy");
     app.push_chunk("Checked the patch.");
     app.finish_stream();
@@ -463,10 +456,10 @@ fn a_tool_capable_lead_advances_the_goal_once_per_successful_turn() {
     );
     app.on_key(key(KeyCode::Esc));
     let prompt = app.take_goal_continuation(true).unwrap();
+    assert!(!prompt.contains("get_goal"), "{prompt}");
     for fact in [
         "Audit the release",
-        "Do not call create_goal",
-        "get_goal",
+        "active",
         "update_goal",
         "complete",
         "blocked",
@@ -485,6 +478,10 @@ fn a_tool_capable_lead_advances_the_goal_once_per_successful_turn() {
         .unwrap();
     assert_eq!(completed.time_used_ms, 5000);
     assert_eq!(completed.status, GoalStatus::Complete);
+    assert_eq!(
+        crate::context::context_messages(&app.history)[0],
+        opening[0]
+    );
     app.finish_stream();
     app.end_turn(2);
     assert!(app.take_goal_continuation(true).is_none());
@@ -520,6 +517,7 @@ fn pause_clear_and_an_unseen_edit_win_over_late_tool_results() {
     enter(&mut app, "new objective");
     let new = app.goal_update().unwrap().to_string();
     assert!(new.contains("new objective"));
+    assert!(!new.contains("get_goal"), "{new}");
     app.record_hook_note("Goal updated", &old, None);
     assert!(
         app.handle_goal_request(&finish).is_err(),
@@ -563,7 +561,7 @@ fn creation_cannot_overwrite_an_unfinished_goal_and_a_spent_budget_stops_dispatc
         Some(10)
     );
     let refusal = app.handle_goal_request(&create).unwrap_err();
-    assert!(refusal.contains("get_goal"), "{refusal}");
+    assert_eq!(refusal, "This conversation already has an unfinished goal");
     assert_eq!(app.goal().unwrap().objective, "something");
     app.apply_usage(&crate::stream::TokenUsage {
         input: 109,
@@ -676,7 +674,7 @@ fn a_rejected_objective_does_not_leave_its_goal_guidance_in_context() {
     assert!(app.block_prompt("declined"));
     let ctx = crate::context::context_messages(&app.history);
     assert_eq!(ctx.len(), 1);
-    assert!(!ctx[0].text.contains("update_goal"));
+    assert!(!ctx[0].text.contains("user_goal"));
     assert!(app.goal().is_none());
     assert!(app.take_goal_continuation(true).is_none());
 }

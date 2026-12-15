@@ -2129,7 +2129,11 @@ mod tests {
         assert_eq!(recent(file.as_bytes(), false, 10)[0].0, Role::User);
         let messages = crate::context::context_messages(&items);
         assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].text, "Review [Image #1: shot.png]");
+        assert!(
+            messages[0]
+                .text
+                .contains(r#"User set the goal: "Review [Image #1: shot.png]""#)
+        );
         assert_eq!(messages[0].images, [PathBuf::from("shot.png")]);
         assert_eq!(crate::ui::item_image_paths(&items[0]), ["shot.png"]);
         let HistoryItem::Message(m) = &items[0] else {

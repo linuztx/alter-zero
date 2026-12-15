@@ -77,10 +77,21 @@ approved, even a first turn interrupted before output keeps its objective
 and pauses the goal. See `docs/extensions/hooks.md`.
 
 The command creates the active goal before the first model request.
-The objective and the opening instructions can share a single user
-message. The instructions refer to the objective above them, tell the
-agent to start work directly and rule out a second `create_goal` call
-for that objective. The agent can check the saved state with `get_goal`.
+The request derives one block from the original `UserGoal` message, at
+its position in user context. For `/goal Check the release notes`:
+
+```text
+<alter_zero_internal_context source="user_goal">
+  User set the goal: "Check the release notes"
+  User set goal status: "active".
+</alter_zero_internal_context>
+```
+
+The objective is JSON-quoted in full, including any annotated image paths.
+The status describes the submission, not the live goal on a later replay.
+There is no extra opening note or request to look up the status. The hook,
+transcript and editor still use the original text. Older sessions with a
+separate opening `Goal` note replay the original message and note together.
 
 `App` arms the next goal turn only after an explicit activation or work on
 an active goal. The normal turn dispatcher drains queued input and pending
@@ -91,13 +102,13 @@ history as a cell-less `HookNote` at the frontier of the model request.
 This leaves the system prompt stable and adds no user bubble, input-history
 entry, submission hook or permission classifier request.
 
-An objective is task data. It grants no additional authority. Each
-continuation includes the entire JSON-quoted objective when it fits in
-700 bytes. Otherwise it instructs the model to call `get_goal` before
-acting. A partial preview could omit a restriction. The full objective
-remains editable. Only an explicit request for a new goal with no
-unfinished goal qualifies for `create_goal`. The agent uses `update_goal`
-to finish, report a blocker or pause on request. See `docs/tools/tools.md`.
+An objective is task data. It grants no additional authority. Continuations
+and active changes name the active goal and include the entire JSON-quoted
+objective when it fits in 700 bytes. Only when it does not fit do they ask
+for `get_goal` before acting: a partial preview could omit a restriction.
+The full objective remains editable. The interactive main agent can call
+`create_goal` when explicitly asked and `update_goal` to finish, report a
+blocker or pause on request. See `docs/tools/tools.md`.
 
 Mid-turn changes use a separate slot on the running turn's steering queue.
 Only the latest change needs delivery. The agent acknowledges that change
