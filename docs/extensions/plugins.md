@@ -291,13 +291,13 @@ too: `plugin list --available`, and `plugin marketplace list` with
 `found in …, not added` after the count. A found marketplace is **listed,
 never installed**.
 
-**Installing from one adds it.** `PluginStore::install_found` adds the found
-directory first, as `plugin marketplace add <dir>` would, and then installs.
-Its plugins load in place, as any directory marketplace's do, so the
-marketplace has to stay known for them to keep loading. From then on it is an
-added marketplace in every directory, read as the same one when found again,
-and Ctrl+R removes it. An install that fails takes back the marketplace it
-added, so the tab is left as it was.
+**Installing from one adds it.** `PluginStore::install_found` records the
+found directory and the plugin in the same write. Its plugins load in place,
+as any directory marketplace's do, so the marketplace has to stay known for
+them to keep loading. From then on it is an added marketplace in every
+directory, read as the same one when found again, and Ctrl+R removes it.
+A failed install has nothing to roll back, so it cannot remove a marketplace
+another chat just added.
 
 **Names.** Plugin ids are `plugin@marketplace`, so one name means one
 marketplace: an added marketplace keeps its name, then the home folder's,
@@ -370,11 +370,15 @@ turns it off** — `skills.json`'s shape and reason (`docs/config/per-directory-
 which plugins earn their context is a fact about a project. Turning one off
 everywhere is uninstalling it.
 
-Every write goes through `PluginStore::record`. Workers in different chats
-can run at once, so a process-wide mutex covers the read, change and atomic
-replacement of `plugins.json`. A rename alone would let two workers read
-the same registry and the last write undo the first. Catalog reads and git
-work never take the mutex. It does not coordinate separate processes.
+Every write, including `PluginStore::record`, goes through the same commit.
+Workers in different chats can run at once, so a process-wide mutex covers
+the registry read, placement or removal of the files and atomic replacement
+of `plugins.json`. A rename alone would let one worker record a copy another
+had just removed. An install rechecks its marketplace and previous install
+against the current registry after staging, before touching the destination.
+Removing a marketplace takes its list of plugins inside the same lock.
+Catalog browsing, git and staging a copy never take this mutex. It does not
+coordinate separate processes.
 
 A `plugins.json` that will not parse is **never written over** — the session
 runs with no plugins and says so, and the installs it records wait for the
@@ -690,12 +694,12 @@ each height change scrolling or blanking the bottom of a full screen. Now:
 A toggle rewrites the rows it changes and nothing else: `smoke.sh` Phase 161
 records the bytes and holds the page's bottom rule on one row throughout.
 
-**While a job runs** every other operation waits (a second one is refused
-with a toast naming the first), and Esc cancels the job: the git child is
-killed, and the worker still answers, so the page never waits on a job that
-is gone; the catalog is read again on the loop as the answer lands, from
-whatever the job left on disk. One job at a time: they all write one
-registry. Each answer carries its round (`/usage`'s rule), so one that
+**While a job runs** the page refuses a second operation with a toast
+naming the first, and Esc cancels the job: the git child is killed, and
+the worker still answers, so the page never waits on a job that is gone.
+The catalog is read again on the loop as the answer lands, from whatever
+the job left on disk. Other chats can run their own jobs; only their commits
+are serialized. Each answer carries its round (`/usage`'s rule), so one that
 comes back after the page closed — or after a newer job began — is not
 taken; a change it made is still loaded into the session, and a failure
 nobody saw is a toast. Switching chats in `/agents` keeps that session alive

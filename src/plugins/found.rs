@@ -3,7 +3,7 @@
 //!
 //! Finding one only lists it — on the `/plugins` page and in `alter-zero
 //! plugin list --available` — and nothing it offers is installed. Installing
-//! a plugin it lists adds it first ([`super::store::PluginStore::install_found`]),
+//! a plugin also records its source ([`super::store::PluginStore::install_found`]),
 //! since a plugin of a marketplace kept in a directory loads in place and its
 //! marketplace has to stay known for it to keep loading.
 

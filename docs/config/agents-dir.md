@@ -112,11 +112,11 @@ installed either.
 
 - **Installing from one adds it.** A plugin of a marketplace kept in a
   directory loads in place (`docs/extensions/plugins.md`), so the marketplace must stay
-  known for the plugin to keep loading. The install adds the found
-  directory first, exactly as `alter-zero plugin marketplace add <dir>` would
-  (`PluginStore::install_found`), and from then on it is an added marketplace
-  in every directory, removable with Ctrl+R. An install that fails takes the
-  marketplace back off. Codex copies the plugin into its cache instead and
+  known for the plugin to keep loading. `PluginStore::install_found` records
+  the found directory and its first plugin together. It then appears as an
+  added marketplace in every directory, removable with Ctrl+R. A failed
+  install leaves other chats' additions alone. Codex copies the plugin into
+  its cache instead and
   records nothing about the marketplace, but Codex has no in-place install to
   keep working.
 - **Added marketplaces win their names, then home, then the project.** Plugin

@@ -157,10 +157,10 @@ fn run_op(
     };
     match op {
         PluginOp::Install(id) => {
-            // A plugin of a marketplace found and never added adds it first
-            // (`docs/config/agents-dir.md`) — looked for only when no marketplace
-            // of its name is added, so an ordinary install reads no other
-            // catalog on this thread (`docs/performance/memory.md`).
+            // Install and record a found marketplace together. Look it up
+            // only for unknown names (`docs/config/agents-dir.md`), so an
+            // ordinary install reads no other catalog on this thread
+            // (`docs/performance/memory.md`).
             let known = store
                 .registry()
                 .is_ok_and(|registry| registry.marketplaces.contains_key(&id.marketplace));

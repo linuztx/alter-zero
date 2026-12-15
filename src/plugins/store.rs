@@ -3,10 +3,9 @@
 //! and turning one on or off for a directory — every operation the page and
 //! the CLI run, with its file I/O and its git.
 //!
-//! Each operation records through one read-modify-write of `plugins.json`
-//! ([`super::update_registry`]), and everything it puts in place is made
-//! beside its destination under the tree's `staging/` and renamed in, so a
-//! failure half way leaves what was there before.
+//! Workers prepare copies under `staging/` before taking the writer lock.
+//! Placement or removal and the read-modify-write of `plugins.json` share
+//! that lock so a worker cannot publish a copy another one just removed.
 
 use std::path::{Path, PathBuf};
 
@@ -22,9 +21,7 @@ use super::marketplace::{
     MARKETPLACE_MANIFESTS, MARKETPLACE_MAX_BYTES, Marketplace, MarketplaceEntry, PluginSource,
     check_reserved, parse_marketplace, single_plugin_marketplace,
 };
-use super::registry::{
-    InstalledRecord, MarketplaceRecord, MarketplaceSource, Registry, update_registry,
-};
+use super::registry::{InstalledRecord, MarketplaceRecord, MarketplaceSource, Registry};
 
 /// The most entries a plugin copy may hold.
 pub const COPY_MAX_ENTRIES: usize = 20_000;
@@ -354,21 +351,33 @@ impl PluginStore {
     /// # Errors
     /// The file cannot be read, will not parse, or cannot be written.
     pub fn record(&self, change: impl FnOnce(&mut Registry)) -> Result<Registry, String> {
-        // Each chat has its own store. Serialize workers from the read through
-        // the rename, not just the write; catalog readers need no lock.
+        self.commit(|registry| {
+            change(registry);
+            Ok(registry.clone())
+        })
+    }
+
+    /// The only writer. Read and validate before touching live files; a
+    /// staged job may find its target has changed or gone in the meantime.
+    /// Browsing and preparing the next copy never wait on this lock.
+    fn commit<T>(
+        &self,
+        change: impl FnOnce(&mut Registry) -> Result<T, String>,
+    ) -> Result<T, String> {
         static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _update = UPDATES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let text = update_registry(&self.registry_text()?, change)?;
+        let mut registry = self.registry()?;
+        let result = change(&mut registry)?;
         let path = self.layout.registry_file();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|err| format!("{}: {err}", parent.display()))?;
         }
-        crate::llm::mcp::write_config_file(&path, &text)
+        crate::llm::mcp::write_config_file(&path, &registry.serialize())
             .map_err(|err| format!("could not save plugins.json: {err}"))?;
-        Registry::parse(&text)
+        Ok(result)
     }
 
     /// Where the marketplace `name`'s files are: a git source's checkout, or
@@ -513,7 +522,6 @@ impl PluginStore {
         cancel: &CancelToken,
         now: i64,
     ) -> Result<AddedMarketplace, String> {
-        let registry = self.registry()?;
         let (catalog, revision, staged) = match source {
             MarketplaceSource::Local { path } => {
                 let root = PathBuf::from(path);
@@ -544,29 +552,20 @@ impl PluginStore {
         validate_name(&name)
             .map_err(|reason| format!("invalid marketplace name `{name}`: {reason}"))?;
         check_reserved(&name, source)?;
-        if let Some(existing) = registry.marketplaces.get(&name) {
-            if existing.source != *source {
-                return Err(format!(
-                    "a marketplace named `{name}` is already added from {} — remove it first",
-                    existing.source.label()
-                ));
-            }
-            self.record(|registry| {
-                if let Some(record) = registry.marketplaces.get_mut(&name) {
-                    record.updated_at = Some(now);
+        let already = self.commit(|registry| {
+            if let Some(existing) = registry.marketplaces.get_mut(&name) {
+                if existing.source != *source {
+                    return Err(format!(
+                        "a marketplace named `{name}` is already added from {} — remove it first",
+                        existing.source.label()
+                    ));
                 }
-            })?;
-            return Ok(AddedMarketplace {
-                name,
-                already: true,
-                plugins: catalog.plugins.len(),
-            });
-        }
-        if let Some((_stage, checkout)) = &staged {
-            let dest = self.layout.marketplace_dir(&name);
-            self.put_in_place(checkout, &dest)?;
-        }
-        self.record(|registry| {
+                existing.updated_at = Some(now);
+                return Ok(true);
+            }
+            if let Some((_stage, checkout)) = &staged {
+                self.put_in_place(checkout, &self.layout.marketplace_dir(&name))?;
+            }
             registry.marketplaces.insert(
                 name.clone(),
                 MarketplaceRecord {
@@ -575,11 +574,12 @@ impl PluginStore {
                     updated_at: Some(now),
                 },
             );
+            Ok(false)
         })?;
         Ok(AddedMarketplace {
             plugins: catalog.plugins.len(),
             name,
-            already: false,
+            already,
         })
     }
 
@@ -620,12 +620,18 @@ impl PluginStore {
                 ));
             }
             changed = record.revision.as_deref() != Some(revision.as_str());
-            self.put_in_place(&checkout, &self.layout.marketplace_dir(name))?;
-            self.record(|registry| {
-                if let Some(record) = registry.marketplaces.get_mut(name) {
-                    record.revision = Some(revision.clone());
-                    record.updated_at = Some(now);
-                }
+            self.commit(|registry| {
+                let current = registry
+                    .marketplaces
+                    .get_mut(name)
+                    .filter(|current| **current == record)
+                    .ok_or_else(|| {
+                        format!("marketplace `{name}` changed during the update — try again")
+                    })?;
+                self.put_in_place(&checkout, &self.layout.marketplace_dir(name))?;
+                current.revision = Some(revision);
+                current.updated_at = Some(now);
+                Ok(())
             })?;
         }
         let registry = self.registry()?;
@@ -659,85 +665,26 @@ impl PluginStore {
     /// # Errors
     /// An unknown marketplace, or a registry that cannot be written.
     pub fn remove_marketplace(&self, name: &str) -> Result<Vec<String>, String> {
-        let registry = self.registry()?;
-        let record = registry
-            .marketplaces
-            .get(name)
-            .ok_or_else(|| format!("no marketplace named `{name}` is added"))?
-            .clone();
-        let plugins = registry.plugins_of(name);
-        for key in &plugins {
-            if let Ok(id) = PluginId::parse(key) {
-                self.remove_files(&id);
-            }
-        }
-        if record.source.is_git() {
-            let _ = std::fs::remove_dir_all(self.layout.marketplace_dir(name));
-        }
-        self.record(|registry| {
+        self.commit(|registry| {
+            let record = registry
+                .marketplaces
+                .remove(name)
+                .ok_or_else(|| format!("no marketplace named `{name}` is added"))?;
+            let plugins = registry.plugins_of(name);
             for key in &plugins {
+                if let Ok(id) = PluginId::parse(key) {
+                    self.remove_files(&id);
+                }
                 registry.remove_plugin(key);
             }
-            registry.remove_marketplace(name);
-        })?;
-        Ok(plugins)
+            if record.source.is_git() {
+                let _ = std::fs::remove_dir_all(self.layout.marketplace_dir(name));
+            }
+            Ok(plugins)
+        })
     }
 
     // ===== plugins =====
-
-    /// Install the plugin `id` as [`Self::install`] does — first adding its
-    /// marketplace when no marketplace of that name is added yet and one of
-    /// `found` is called that (`docs/config/agents-dir.md`). A plugin of a
-    /// marketplace kept in a directory loads in place, so the marketplace has
-    /// to stay known for it to keep loading: from here on it is an added
-    /// marketplace like any other. Returns the install, and the marketplace
-    /// added for it when one was.
-    ///
-    /// An added marketplace keeps its name, so a found catalog of the same
-    /// name is never installed from; and `found` lists home's before the
-    /// project's, so the home directory's wins over a checkout's.
-    ///
-    /// # Errors
-    /// What adding the marketplace or installing refuses. An install that
-    /// fails takes back the marketplace added for it.
-    pub fn install_found(
-        &self,
-        id: &PluginId,
-        found: &[FoundMarketplace],
-        cancel: &CancelToken,
-        now: i64,
-    ) -> Result<(InstalledPlugin, Option<AddedMarketplace>), String> {
-        let added = if self.registry()?.marketplaces.contains_key(&id.marketplace) {
-            None
-        } else {
-            found
-                .iter()
-                .find(|found| {
-                    found
-                        .catalog
-                        .as_ref()
-                        .is_ok_and(|catalog| catalog.name == id.marketplace)
-                })
-                .map(|found| {
-                    let source = MarketplaceSource::Local {
-                        path: found.root.display().to_string(),
-                    };
-                    self.add_marketplace(&source, cancel, now)
-                })
-                .transpose()?
-        };
-        match self.install(id, cancel, now) {
-            Ok(installed) => Ok((installed, added)),
-            Err(error) => {
-                if added.is_some() {
-                    // Best effort: the install's own reason is the one to
-                    // say, and a marketplace left added is still listed.
-                    let _ = self.remove_marketplace(&id.marketplace);
-                }
-                Err(error)
-            }
-        }
-    }
 
     /// Install the plugin `id` from its marketplace — or update it, when it
     /// is installed: fetch its source, read it, copy it into place, record
@@ -753,14 +700,60 @@ impl PluginStore {
         cancel: &CancelToken,
         now: i64,
     ) -> Result<InstalledPlugin, String> {
+        self.install_found(id, &[], cancel, now)
+            .map(|(installed, _)| installed)
+    }
+
+    /// As [`Self::install`], also considering marketplaces found in the home
+    /// directory and project (`docs/config/agents-dir.md`), in that order.
+    /// An added marketplace keeps its name. A found one is recorded with
+    /// the install, never separately: rollback must not remove a marketplace
+    /// another chat has since adopted.
+    ///
+    /// # Errors
+    /// What adding the marketplace or installing refuses.
+    pub fn install_found(
+        &self,
+        id: &PluginId,
+        found: &[FoundMarketplace],
+        cancel: &CancelToken,
+        now: i64,
+    ) -> Result<(InstalledPlugin, Option<AddedMarketplace>), String> {
         let registry = self.registry()?;
-        let record = registry
-            .marketplaces
-            .get(&id.marketplace)
-            .ok_or_else(|| format!("no marketplace named `{}` is added", id.marketplace))?
-            .clone();
-        let root = self.marketplace_root(&id.marketplace, &record);
+        let existing = registry.marketplaces.get(&id.marketplace);
+        let new;
+        let record = if let Some(record) = existing {
+            record
+        } else {
+            let market = found
+                .iter()
+                .find(|market| {
+                    market
+                        .catalog
+                        .as_ref()
+                        .is_ok_and(|catalog| catalog.name == id.marketplace)
+                })
+                .ok_or_else(|| format!("no marketplace named `{}` is added", id.marketplace))?;
+            let source = MarketplaceSource::Local {
+                path: market.root.display().to_string(),
+            };
+            validate_name(&id.marketplace)?;
+            check_reserved(&id.marketplace, &source)?;
+            new = MarketplaceRecord {
+                source,
+                revision: None,
+                updated_at: Some(now),
+            };
+            &new
+        };
+        let root = self.marketplace_root(&id.marketplace, record);
         let catalog = read_catalog(&root)?;
+        if catalog.name != id.marketplace {
+            return Err(format!(
+                "marketplace `{}` is now named `{}` — try again",
+                id.marketplace, catalog.name
+            ));
+        }
         let entry = catalog
             .plugins
             .iter()
@@ -824,78 +817,74 @@ impl PluginStore {
         // place (Claude Code's rule): its folder is the plugin, edits and
         // all — nothing is copied, and there is never an update to fetch.
         let data = self.layout.data_dir(id);
-        if !record.source.is_git() && matches!(entry.source, PluginSource::Local { .. }) {
-            let package = read_plugin(id, &source_dir, &data, Some(entry))?;
-            let replaced = registry.is_installed(&id.key());
+        let in_place =
+            !record.source.is_git() && matches!(entry.source, PluginSource::Local { .. });
+        let assembly;
+        let (prepared, digest, notes) = if in_place {
+            (source_dir, None, Vec::new())
+        } else {
+            // Reject an invalid package before copying. Do the tree walk and
+            // copy outside the commit; only the final rename needs the lock.
+            read_plugin(id, &source_dir, &data, Some(entry))?;
+            let digest = tree_digest(&source_dir).ok();
+            assembly = self.stage("install-")?;
+            let copy = assembly.path().join(&id.name);
+            let notes = copy_tree(&source_dir, &copy)?;
+            if find_manifest(&copy)?.is_none() {
+                write_entry_manifest(&copy, entry)?;
+            }
+            (copy, digest, notes)
+        };
+
+        self.commit(|current| {
+            let key = id.key();
+            if current.marketplaces.get(&id.marketplace) != existing
+                || current.plugins.get(&key) != registry.plugins.get(&key)
+            {
+                return Err(format!(
+                    "`{id}` or its marketplace changed during installation — try again"
+                ));
+            }
+            let package = if in_place {
+                read_plugin(id, &prepared, &data, Some(entry))?
+            } else {
+                let dest = self.layout.installed_dir(id);
+                self.put_in_place(&prepared, &dest)?;
+                read_plugin(id, &dest, &data, None)?
+            };
             std::fs::create_dir_all(&data).map_err(|err| format!("{}: {err}", data.display()))?;
             let version = package
                 .manifest
                 .version
                 .clone()
                 .or_else(|| entry.version.clone());
-            let root = source_dir.display().to_string();
-            self.record(|registry| {
-                registry.plugins.insert(
-                    id.key(),
-                    InstalledRecord {
-                        version,
-                        revision: None,
-                        installed_at: Some(now),
-                        digest: None,
-                        root: Some(root),
-                        offered: entry.version.clone(),
-                    },
-                );
-            })?;
-            return Ok(InstalledPlugin {
-                package,
-                replaced,
-                notes: Vec::new(),
+            let added = existing.is_none().then(|| {
+                current
+                    .marketplaces
+                    .insert(id.marketplace.clone(), record.clone());
+                AddedMarketplace {
+                    name: id.marketplace.clone(),
+                    already: false,
+                    plugins: catalog.plugins.len(),
+                }
             });
-        }
-
-        // Read it before anything is copied: a plugin its own format rejects
-        // is never installed.
-        read_plugin(id, &source_dir, &data, Some(entry))?;
-        let digest = tree_digest(&source_dir).ok();
-
-        let assembly = self.stage("install-")?;
-        let copy = assembly.path().join(&id.name);
-        let notes = copy_tree(&source_dir, &copy)?;
-        if find_manifest(&copy)?.is_none() {
-            // The entry is the manifest of a directory that has none (Claude
-            // Code's rule): written into the copy, so it is read the same
-            // way without the marketplace.
-            write_entry_manifest(&copy, entry)?;
-        }
-        let dest = self.layout.installed_dir(id);
-        let replaced = dest.exists();
-        self.put_in_place(&copy, &dest)?;
-        std::fs::create_dir_all(&data).map_err(|err| format!("{}: {err}", data.display()))?;
-
-        let package = read_plugin(id, &dest, &data, None)?;
-        let version = package
-            .manifest
-            .version
-            .clone()
-            .or_else(|| entry.version.clone());
-        self.record(|registry| {
-            registry.plugins.insert(
-                id.key(),
-                InstalledRecord {
-                    version,
-                    revision,
-                    installed_at: Some(now),
-                    digest,
-                    root: None,
-                    offered: entry.version.clone(),
+            let installed = InstalledRecord {
+                version,
+                revision,
+                installed_at: Some(now),
+                digest,
+                root: in_place.then(|| prepared.display().to_string()),
+                offered: entry.version.clone(),
+            };
+            let replaced = current.plugins.insert(key, installed).is_some();
+            Ok((
+                InstalledPlugin {
+                    package,
+                    replaced,
+                    notes,
                 },
-            );
-        })?;
-        Ok(InstalledPlugin {
-            package,
-            replaced,
-            notes,
+                added,
+            ))
         })
     }
 
@@ -905,14 +894,13 @@ impl PluginStore {
     /// # Errors
     /// A plugin that is not installed, or a registry that cannot be written.
     pub fn uninstall(&self, id: &PluginId) -> Result<(), String> {
-        if !self.registry()?.is_installed(&id.key()) {
-            return Err(format!("`{id}` is not installed"));
-        }
-        self.remove_files(id);
-        self.record(|registry| {
-            registry.remove_plugin(&id.key());
-        })?;
-        Ok(())
+        self.commit(|registry| {
+            if !registry.remove_plugin(&id.key()) {
+                return Err(format!("`{id}` is not installed"));
+            }
+            self.remove_files(id);
+            Ok(())
+        })
     }
 
     /// Remove `id`'s copy and data directory, and the marketplace directory
@@ -931,11 +919,13 @@ impl PluginStore {
     /// # Errors
     /// A plugin that is not installed, or a registry that cannot be written.
     pub fn set_enabled(&self, project: &str, id: &PluginId, enabled: bool) -> Result<(), String> {
-        if !self.registry()?.is_installed(&id.key()) {
-            return Err(format!("`{id}` is not installed"));
-        }
-        self.record(|registry| registry.set_enabled(project, &id.key(), enabled))?;
-        Ok(())
+        self.commit(|registry| {
+            if !registry.is_installed(&id.key()) {
+                return Err(format!("`{id}` is not installed"));
+            }
+            registry.set_enabled(project, &id.key(), enabled);
+            Ok(())
+        })
     }
 }
 

@@ -455,6 +455,68 @@ fn concurrent_toggles_from_independent_stores_keep_every_disable() {
     }
 }
 
+/// An install reads the registry before staging. Supply its old snapshot
+/// only for that read, then let the real file show what another worker did.
+#[cfg(unix)]
+fn with_snapshot<T: Send>(
+    fixture: &Fixture,
+    snapshot: &str,
+    start: impl FnOnce() -> T + Send,
+) -> T {
+    use std::io::Write;
+
+    let path = fixture.store.layout.registry_file();
+    let current = path.with_extension("saved");
+    std::fs::rename(&path, &current).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(start);
+        let mut writer = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        std::fs::rename(current, path).unwrap();
+        writer.write_all(snapshot.as_bytes()).unwrap();
+        drop(writer);
+        worker.join().unwrap()
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn a_staged_update_cannot_restore_a_plugin_uninstalled_by_another_chat() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    fixture.install("formatter@team").unwrap();
+    let snapshot = fixture.store.registry().unwrap().serialize();
+    let id = PluginId::parse("formatter@team").unwrap();
+    fixture.store.uninstall(&id).unwrap();
+
+    let updated = with_snapshot(&fixture, &snapshot, || fixture.install("formatter@team"));
+    assert!(updated.is_err(), "a stale update undid the uninstall");
+    assert!(!fixture.store.registry().unwrap().is_installed(&id.key()));
+    assert!(!fixture.store.layout.installed_dir(&id).exists());
+    assert!(!fixture.store.layout.data_dir(&id).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_in_place_install_cannot_outlive_its_removed_marketplace() {
+    let fixture = Fixture::new();
+    let market = team_marketplace(&fixture);
+    fixture.add_local(&market);
+    let snapshot = fixture.store.registry().unwrap().serialize();
+    fixture.store.remove_marketplace("team").unwrap();
+
+    let installed = with_snapshot(&fixture, &snapshot, || fixture.install("formatter@team"));
+    assert!(installed.is_err(), "installed from a removed marketplace");
+    assert!(fixture.store.registry().unwrap().plugins.is_empty());
+    assert!(market.join("plugins/formatter").is_dir());
+}
+
 #[test]
 fn uninstalling_removes_the_copy_and_its_data() {
     let fixture = Fixture::new();
@@ -1094,13 +1156,30 @@ fn a_found_marketplace_never_takes_the_name_of_an_added_one() {
 
 #[test]
 fn a_failed_install_leaves_a_found_marketplace_found() {
-    // The marketplace is added for the plugin's sake: an install that fails
-    // takes it back off, so the page shows it as it was.
+    // Only a successful install records the found marketplace.
     let fixture = Fixture::new();
     let market = team_marketplace(&fixture);
     let error = install_found(&fixture, "remote-only@team", &found_at(&market)).unwrap_err();
     assert!(error.contains("cannot be installed"), "{error}");
     assert!(fixture.store.registry().unwrap().marketplaces.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_found_install_cannot_remove_another_chats_plugins() {
+    let fixture = Fixture::new();
+    let market = team_marketplace(&fixture);
+    fixture.add_local(&market);
+    fixture.install("formatter@team").unwrap();
+    // Another chat added this same marketplace after ours found it but
+    // before we tried to install a plugin from it that cannot be fetched.
+    let result = with_snapshot(&fixture, "{}", || {
+        install_found(&fixture, "remote-only@team", &found_at(&market))
+    });
+    assert!(result.is_err());
+    let registry = fixture.store.registry().unwrap();
+    assert!(registry.is_installed("formatter@team"));
+    assert!(registry.marketplaces.contains_key("team"));
 }
 
 #[test]

@@ -107,8 +107,9 @@ sessions in this loop share one project key and checkout. Apply a plugin
 change to their loaded plugins, registries, hook runners and MCP managers
 before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
-Serialize the registry read through replacement, not the whole job. Propagate
-saved project and plugin server decisions only to matching files and entries.
+Serialize package changes with the registry commit, not the download.
+Propagate saved project and plugin server decisions only to matching files
+and entries.
 A review awaiting input must not approve a replacement under the same name.
 Apply saved hook decisions by source file and exact hook identity, without
 re-reading configuration or copying unrelated trust records. Grants apply to
