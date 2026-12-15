@@ -156,6 +156,13 @@ pub fn place(path: &str, px: (u32, u32), avail_cols: u16) -> Option<Placement> {
     }
     let policy = policy();
     let (cols, rows) = image_cells(px, policy.font, policy.max_cols, avail_cols)?;
+    intern_placement(path, cols, rows)
+}
+
+/// Give a block of known dimensions a local carrier. A shared screen has
+/// already reserved its cells at the owner's font size. Recomputing the
+/// footprint here could shift or clip the next row (docs/sessions/agent-center.md).
+pub(crate) fn intern_placement(path: &str, cols: u16, rows: u16) -> Option<Placement> {
     let key = (path.to_string(), cols, rows);
     let mut guard = placements().lock().ok()?;
     if let Some(&id) = guard.ids.get(&key) {

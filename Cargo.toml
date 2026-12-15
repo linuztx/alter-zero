@@ -29,6 +29,9 @@ sha2 = "0.10"
 # `images` ride as their carrier), `layout-cache` (a default that costs
 # nothing).
 ratatui = { version = "0.30.1", default-features = false, features = ["crossterm", "underline-color", "layout-cache"] }
+# Serialize shared cell colours (docs/sessions/agent-center.md). Enable
+# serde on the core alone to avoid extra terminal backends.
+ratatui-core = { version = "0.1.1", default-features = false, features = ["serde"] }
 unicode-width = "0.2"
 # Grapheme-cluster segmentation for the codex-style textarea: the cursor moves and
 # deletes by grapheme (so emoji-ZWJ sequences / combining marks count as one), and

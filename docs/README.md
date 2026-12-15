@@ -173,6 +173,7 @@ message — is the page of that name below.
 
 | Page | Folder |
 | --- | --- |
+| [agent-center](sessions/agent-center.md) | sessions |
 | [agent-context-gauge](agents/agent-context-gauge.md) | agents |
 | [agent-progress](agents/agent-progress.md) | agents |
 | [agent-tool](agents/agent-tool.md) | agents |

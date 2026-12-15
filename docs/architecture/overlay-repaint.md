@@ -92,6 +92,13 @@ anyway.
 table-tearing fix rather than reopening it (`docs/rendering/table-streaming.md` *Wide
 glyphs*).
 
+The agent command center and shared-session display use the same diff
+(`docs/sessions/agent-center.md`). A visitor can have a visible cursor.
+Only an unchanged cursor **and** unchanged cells suppress the write.
+An arrow key can move the cursor without repainting any text. The
+owner's pager can keep changing underneath a local visit without
+replacing the local baseline.
+
 ### 2. The clock chain stops under an overlay — a CPU saving, not part of the fix
 
 Be clear about what this is and is not. With §1 in place a re-armed frame over

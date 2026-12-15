@@ -17,6 +17,10 @@
 //! math, `write_above`'s multi-screenful scroll plan, `resized`'s re-clamp) is
 //! this module's own, smoke-covered like the rest of the boundary.
 //!
+//! Live visitors see this same layout before this terminal encodes its
+//! images. The agent command center and visits to another terminal cover
+//! this one on its alternate screen (`docs/sessions/agent-center.md`).
+//!
 //! Two operations:
 //! - [`InlineViewport::insert_before`] **queues** finished lines for scrollback
 //!   above the viewport (codex's `pending_history_lines`); the actual write — a
@@ -93,8 +97,10 @@ use crate::links;
 use crate::ui;
 
 mod anchor;
+mod mirror;
 mod output;
 pub mod query;
+pub mod shared;
 
 use self::output::Output;
 
@@ -102,8 +108,16 @@ use self::output::Output;
 /// top stays put; it grows downward in place).
 pub struct InlineViewport {
     backend: CrosstermBackend<Output>,
-    /// The full terminal area, `(0, 0, width, height)`.
+    /// Dimensions for the owner, constrained by its attached terminals.
     screen: Rect,
+    /// The host's actual area. Local pickers and visits use it in full.
+    physical: Rect,
+    share_limit: Option<(u16, u16)>,
+    mirror: Option<Box<mirror::Mirror>>,
+    /// While covered locally, whether a hidden purge requires a rebuild
+    /// on return. Ordinary commits simply wait in `pending`.
+    cover: Option<bool>,
+    overlay_cursor: Option<(u16, u16)>,
     /// The live region: full width, `height` rows, anchored by its top row.
     view: Rect,
     /// The live-region buffer last painted, kept so a follow-up [`draw`] at the
@@ -413,6 +427,11 @@ impl InlineViewport {
         Ok(Self {
             backend,
             screen,
+            physical: screen,
+            share_limit: None,
+            mirror: None,
+            cover: None,
+            overlay_cursor: None,
             view,
             prev: None,
             overlay_prev: None,
@@ -445,6 +464,11 @@ impl InlineViewport {
         Self {
             backend: CrosstermBackend::new(Output::Nowhere),
             screen,
+            physical: screen,
+            share_limit: None,
+            mirror: None,
+            cover: None,
+            overlay_cursor: None,
             view: Rect::new(0, 0, width, 1),
             prev: None,
             overlay_prev: None,
@@ -473,6 +497,7 @@ impl InlineViewport {
     pub fn offscreen(width: u16, height: u16) -> Self {
         Self {
             screen: Rect::new(0, 0, width, height),
+            physical: Rect::new(0, 0, width, height),
             view: Rect::new(0, 0, width, 1),
             headless: false,
             ..Self::headless()
@@ -524,7 +549,98 @@ impl InlineViewport {
         self.images.invalidate();
     }
 
-    /// The full terminal area, `(0, 0, width, height)` — not the live region,
+    /// The actual terminal, including space outside the shared chat.
+    /// Local screens always use this, even when visiting one another.
+    #[must_use]
+    pub const fn physical_screen(&self) -> Rect {
+        self.physical
+    }
+
+    /// Whether another terminal is looking at this conversation.
+    #[must_use]
+    pub const fn is_sharing(&self) -> bool {
+        self.mirror.is_some()
+    }
+
+    /// Begin or end sharing. Seed a first visitor from the visible history
+    /// without purging the owner's scrollback. A real size change will
+    /// replace those rows through the ordinary resize path.
+    pub fn set_share_limit(&mut self, limit: Option<(u16, u16)>, seed: &[Line<'static>]) {
+        self.share_limit = limit;
+        if limit.is_none() {
+            self.mirror = None;
+        } else if self.mirror.is_none() {
+            let mut mirror = mirror::Mirror::new(self.screen);
+            mirror.insert(seed);
+            self.mirror = Some(Box::new(mirror));
+        }
+    }
+
+    fn shared_screen(&self, width: u16, height: u16) -> Rect {
+        let (w, h) = self.share_limit.unwrap_or((width, height));
+        Rect::new(0, 0, width.min(w.max(1)), height.min(h.max(1)))
+    }
+
+    /// Rebuild only when an attachment actually changes the layout.
+    #[must_use]
+    pub fn size_changed(&self, width: u16, height: u16) -> bool {
+        self.physical.width != width
+            || self.physical.height != height
+            || self.screen != self.shared_screen(width, height)
+    }
+
+    /// Consume at most one complete frame per draw. Image escape sequences
+    /// are terminal-specific, so the capture precedes every image stamp.
+    pub fn take_shared_frame(&mut self, cwd: &std::path::Path) -> Option<shared::SharedFrame> {
+        let mirror = self.mirror.as_mut()?;
+        std::mem::take(&mut mirror.ready)
+            .then(|| shared::SharedFrame::capture(&mirror.buffer, mirror.cursor, cwd))
+    }
+
+    fn capture_live(&mut self, buf: &Buffer, app: &App) {
+        if let Some(mirror) = &mut self.mirror {
+            let cursor = ui::cursor_visible(app).then(|| ui::cursor_position(buf.area, app));
+            mirror.live(buf, cursor, self.anchor.as_ref());
+        }
+    }
+
+    /// A local picker or visit borrows the alternate screen from an open
+    /// pager. Home can still open and close its own pagers under that cover.
+    pub fn begin_cover(&mut self, overlay: bool) -> io::Result<()> {
+        if self.cover.is_none() {
+            if !overlay {
+                self.enter_overlay()?;
+            }
+            self.cover = Some(false);
+        }
+        Ok(())
+    }
+
+    /// Return true if a hidden reflow invalidated the inline screen.
+    pub fn end_cover(&mut self, overlay: bool) -> io::Result<bool> {
+        let Some(rebuild) = self.cover.take() else {
+            return Ok(false);
+        };
+        if !overlay {
+            self.exit_overlay()?;
+        }
+        Ok(rebuild)
+    }
+
+    /// Local-only screen. Never forward it to a visitor of this session.
+    pub fn draw_cover(
+        &mut self,
+        render: impl FnOnce(Rect, &mut Buffer) -> Option<(u16, u16)>,
+    ) -> io::Result<()> {
+        if self.headless || self.physical.is_empty() {
+            return Ok(());
+        }
+        let mut buf = Buffer::empty(self.physical);
+        let cursor = render(self.physical, &mut buf);
+        self.paint_overlay(buf, cursor)
+    }
+
+    /// The full chat area, `(0, 0, width, height)` — not the live region,
     /// which is the private `view` field.
     #[must_use]
     pub const fn screen(&self) -> Rect {
@@ -682,6 +798,14 @@ impl InlineViewport {
             return Ok(());
         }
         let height = height.clamp(1, self.screen.height.max(1));
+        if self.cover.is_some() {
+            if self.mirror.is_some() {
+                let mut buf = Buffer::empty(Rect::new(0, 0, self.screen.width, height));
+                render(buf.area, &mut buf);
+                self.capture_live(&buf, app);
+            }
+            return Ok(());
+        }
         // Emit the whole frame inside a synchronized update (BSU/ESU, DEC mode 2026):
         // the terminal buffers everything between the markers and swaps it in one
         // atomic step, so neither a fast burst of keystrokes nor a scrollback commit
@@ -765,6 +889,7 @@ impl InlineViewport {
         self.view = Rect::new(0, repin.top, self.screen.width, height);
         let mut buf = Buffer::empty(self.view);
         render(self.view, &mut buf);
+        self.capture_live(&buf, app);
         self.images.stamp(&mut buf);
         self.paint_frame(&buf, &repin, height, app)?;
         Ok(buf)
@@ -910,7 +1035,12 @@ impl InlineViewport {
         if self.headless {
             return;
         }
-        self.pending.extend(lines);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.insert(&lines);
+        }
+        if self.cover != Some(true) {
+            self.pending.extend(lines);
+        }
     }
 
     /// Write any queued [`insert_before`] lines above the viewport and empty the
@@ -1144,8 +1274,13 @@ impl InlineViewport {
     ///
     /// [`reflow`]: InlineViewport::reflow
     pub fn resized(&mut self, width: u16, height: u16) -> bool {
-        let changed = (width, height) != (self.screen.width, self.screen.height);
-        self.screen = Rect::new(0, 0, width, height);
+        let changed = self.size_changed(width, height);
+        self.physical = Rect::new(0, 0, width, height);
+        self.screen = self.shared_screen(width, height);
+        if changed && self.mirror.is_some() {
+            self.mirror = Some(Box::new(mirror::Mirror::new(self.screen)));
+        }
+        let (width, height) = (self.screen.width, self.screen.height);
         let view_height = self.view.height.clamp(1, height.max(1));
         let view_top = self.view.y.min(height.saturating_sub(view_height));
         self.view = Rect::new(0, view_top, width, view_height);
@@ -1218,6 +1353,13 @@ impl InlineViewport {
         // keeps every rebuild source honest — the resize purge and the
         // Ctrl+O / Ctrl+D / agent-view returns alike (`docs/tools/permissions.md`).
         self.modal_scrolled |= ui::region_is_modal(app);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.replace(&tail);
+        }
+        if self.cover.is_some() {
+            self.cover = Some(true);
+            return self.draw(height, render, app);
+        }
         queue!(self.backend, BeginSynchronizedUpdate)?;
         // Hide the cursor before the rebuild (see [`draw`]): a reflow homes the
         // cursor to the top (`clear_scrollback_and_screen`'s `ESC[H`, or
@@ -1266,6 +1408,7 @@ impl InlineViewport {
         };
         let mut buf = Buffer::empty(self.view);
         render(self.view, &mut buf);
+        self.capture_live(&buf, app);
         self.images.stamp(&mut buf);
         self.paint_frame(&buf, &repin, height, app)?;
         Ok(buf)
@@ -1279,7 +1422,7 @@ impl InlineViewport {
     /// [`exit_overlay`]: InlineViewport::exit_overlay
     /// [`draw_overlay`]: InlineViewport::draw_overlay
     pub fn enter_overlay(&mut self) -> io::Result<()> {
-        if self.headless {
+        if self.headless || self.cover.is_some() {
             return Ok(());
         }
         // Record the switch BEFORE emitting it: if the write fails part-way,
@@ -1331,7 +1474,7 @@ impl InlineViewport {
     ///
     /// [`reflow`]: InlineViewport::reflow
     pub fn exit_overlay(&mut self) -> io::Result<()> {
-        if self.headless {
+        if self.headless || self.cover.is_some() {
             return Ok(());
         }
         execute!(self.backend, LeaveAlternateScreen)?;
@@ -1374,8 +1517,21 @@ impl InlineViewport {
         if self.screen.width == 0 || self.screen.height == 0 {
             return Ok(());
         }
+        if self.cover.is_some() && self.mirror.is_none() {
+            return Ok(());
+        }
         let mut buf = Buffer::empty(self.screen);
         render(self.screen, &mut buf);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.overlay(&buf);
+        }
+        if self.cover.is_some() {
+            return Ok(());
+        }
+        self.paint_overlay(buf, None)
+    }
+
+    fn paint_overlay(&mut self, mut buf: Buffer, cursor: Option<(u16, u16)>) -> io::Result<()> {
         // Stamp before the diff, so the baseline describes the picture too and
         // a still page stays silent (`docs/rendering/images.md`, `docs/architecture/overlay-repaint.md`).
         self.images.stamp(&mut buf);
@@ -1385,12 +1541,12 @@ impl InlineViewport {
         // holding a selection over this page sees no write at all. (Skipping
         // the Hide here is safe: the alternate screen is always entered with a
         // Full frame right behind it, which asserts it.)
-        if matches!(paint, OverlayPaint::Unchanged) {
+        if matches!(paint, OverlayPaint::Unchanged) && cursor == self.overlay_cursor {
             return Ok(());
         }
         // The policy seat for the hidden cursor: just past the frame's last
         // glyph — the closing `q/esc/… to quit` hint (see below).
-        let (seat_x, seat_y) = ui::overlay_cursor_seat(&buf);
+        let (seat_x, seat_y) = cursor.unwrap_or_else(|| ui::overlay_cursor_seat(&buf));
         // Atomic frame (see `draw`): the overlay swaps in one shot, so scrolling it
         // never tears.
         queue!(self.backend, BeginSynchronizedUpdate)?;
@@ -1402,10 +1558,14 @@ impl InlineViewport {
         queue!(self.backend, Hide)?;
         let drawn = match paint {
             OverlayPaint::Diff(updates) => self.draw_cells(updates.into_iter()),
-            // No comparable frame on screen: every visible cell goes out,
-            // minus the wide-glyph shadows.
-            _ => {
-                let width = self.screen.width as usize;
+            OverlayPaint::Unchanged => Ok(()),
+            // A larger terminal may still show a previous local screen in
+            // the unused columns and rows outside the shared pager.
+            OverlayPaint::Full => {
+                if buf.area != self.physical {
+                    queue!(self.backend, CrosstermClear(CrosstermClearType::All))?;
+                }
+                let width = buf.area.width as usize;
                 self.draw_cells(visible_cells(&buf.content, width, Position::new(0, 0)))
             }
         };
@@ -1417,7 +1577,13 @@ impl InlineViewport {
         // opening Ctrl+O / Ctrl+D used to streak the animation to nowhere;
         // now it lands on the hint. The inline `paint_frame` seats its
         // cursor the same way, via [`ui::cursor_position`].
-        let seated = self.queue_cursor(seat_x, seat_y);
+        let seated = self.queue_cursor(seat_x, seat_y).and_then(|()| {
+            if cursor.is_some() {
+                queue!(self.backend, Show)?;
+            }
+            Ok(())
+        });
+        self.overlay_cursor = cursor;
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         let painted = drawn
             .and(seated)
@@ -1484,7 +1650,7 @@ impl InlineViewport {
         // shell doesn't inherit it.
         #[cfg(unix)]
         let _ = execute!(self.backend, DisableBracketedPaste);
-        match ui::restore_cursor_row(self.view.y, self.view.height, self.screen.height) {
+        match ui::restore_cursor_row(self.view.y, self.view.height, self.physical.height) {
             // Room below the box: land there and wipe anything beneath it (there
             // shouldn't be any — the box is the bottom-most content) so the prompt
             // resumes on a clean line right under the box.
@@ -1600,7 +1766,7 @@ impl InlineViewport {
     /// here, at the one place the screen scrolls.
     fn scroll_up(&mut self, n: u16) -> io::Result<()> {
         if n > 0 {
-            self.queue_cursor(0, self.screen.height.saturating_sub(1))?;
+            self.queue_cursor(0, self.physical.height.saturating_sub(1))?;
             // Queued, where the backend's `append_lines` would flush: the
             // scroll and the repaint it makes room for are one write.
             for _ in 0..n {
@@ -2093,6 +2259,98 @@ mod tests {
         assert!(term.exit_overlay().is_ok());
         assert!(term.restore().is_ok());
         assert!(term.take_typeahead().is_empty());
+    }
+
+    #[test]
+    fn a_covered_chat_sends_its_own_frame_and_keeps_its_pending_commits() {
+        let (mut term, capture) = captured(64, 16);
+        let app = crate::app::App::new();
+        term.set_share_limit(Some((48, 13)), &[]);
+        assert!(term.resized(64, 16));
+        assert_eq!(term.screen(), Rect::new(0, 0, 48, 13));
+        assert_eq!(term.physical_screen(), Rect::new(0, 0, 64, 16));
+        // Reuse an already open alternate screen to avoid toggling the
+        // process-wide panic guard from a unit test.
+        term.begin_cover(true).unwrap();
+        term.insert_before(vec!["ours".into()]);
+        term.draw(
+            4,
+            |area, buf| {
+                buf.set_string(0, area.y, "draft", Style::default());
+            },
+            &app,
+        )
+        .unwrap();
+        term.draw_cover(|_, buf| {
+            buf.set_string(0, 0, "elsewhere", Style::default());
+            None
+        })
+        .unwrap();
+        let bytes = String::from_utf8(written(&capture)).unwrap();
+        assert!(bytes.contains("elsewhere"));
+        assert!(!bytes.contains("ours") && !bytes.contains("draft"));
+        let frame = term.take_shared_frame(std::path::Path::new("/")).unwrap();
+        let mut buf = Buffer::empty(term.screen());
+        let _ = frame.paint(buf.area, &mut buf);
+        assert_eq!(buf[(0, 0)].symbol(), "o");
+        assert_eq!(buf[(0, 1)].symbol(), "d");
+        assert!(term.take_shared_frame(std::path::Path::new("/")).is_none());
+        assert!(!term.end_cover(true).unwrap());
+        term.draw(4, |_, _| {}, &app).unwrap();
+        assert!(
+            String::from_utf8(written(&capture))
+                .unwrap()
+                .contains("ours")
+        );
+
+        term.begin_cover(true).unwrap();
+        term.reflow(vec!["new".into()], 4, |_, _| {}, &app).unwrap();
+        assert!(written(&capture).is_empty());
+        assert!(
+            term.end_cover(true).unwrap(),
+            "a hidden purge needs a rebuild on return"
+        );
+        term.set_share_limit(None, &[]);
+        assert!(term.resized(64, 16));
+        assert_eq!(term.screen(), term.physical_screen());
+        assert!(term.take_shared_frame(std::path::Path::new("/")).is_none());
+    }
+
+    #[test]
+    fn a_shared_cursor_can_move_without_rewriting_the_same_draft() {
+        let (mut term, capture) = captured(20, 8);
+        let mut paint = |cursor| {
+            term.draw_cover(|_, buf| {
+                buf.set_string(0, 0, "draft", Style::default());
+                cursor
+            })
+            .unwrap();
+            String::from_utf8(written(&capture)).unwrap()
+        };
+        assert!(paint(Some((5, 0))).contains("draft"));
+        let moved = paint(Some((4, 0)));
+        assert!(moved.contains("\x1b[1;5H") && moved.contains("\x1b[?25h"));
+        assert!(!moved.contains("draft"));
+        assert!(paint(Some((4, 0))).is_empty());
+        assert!(paint(None).contains("\x1b[?25l"));
+    }
+    #[test]
+    fn an_attached_terminal_sees_the_same_banner_pose_and_release() {
+        let (mut term, _) = captured(64, 16);
+        let app = crate::app::App::new();
+        term.set_share_limit(Some((64, 16)), &[]);
+        let banner = vec!["awake".into()];
+        term.insert_before(banner.clone());
+        term.anchor_above(banner);
+        term.pose_anchor(vec!["sleeping".into()]);
+        term.draw(4, |_, _| {}, &app).unwrap();
+        assert_eq!(term.mirror.as_ref().unwrap().buffer[(0, 0)].symbol(), "s");
+        term.release_anchor();
+        term.insert_before(vec!["message".into()]);
+        term.draw(4, |_, _| {}, &app).unwrap();
+        let screen = &term.mirror.as_ref().unwrap().buffer;
+        assert_eq!(screen[(0, 0)].symbol(), "a");
+        assert_eq!(screen[(0, 1)].symbol(), "m");
     }
 
     /// Where a [`captured`] viewport's bytes go.

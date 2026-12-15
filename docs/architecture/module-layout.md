@@ -26,6 +26,8 @@ model implements was about 250 and the offline demo backend was 1,100. See
 
 | Module | Holds |
 | --- | --- |
+| `src/term/mirror.rs` | The last screenful of committed rows and the current live region or pager, kept only while a terminal is attached (`docs/sessions/agent-center.md`). |
+| `src/term/shared.rs` | A shared frame of styled text, localizable image and link references, and a cursor (`docs/sessions/agent-center.md`). |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |

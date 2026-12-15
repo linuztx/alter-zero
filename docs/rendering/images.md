@@ -67,6 +67,18 @@ well as the path is what makes a resize correct: a narrower terminal produces a
 different placement id, so the boundary encodes a fresh picture instead of
 re-placing the old one at the wrong size.
 
+### A picture in a shared chat
+
+The [agent command center](../sessions/agent-center.md) captures a
+picture before the stamp. A visitor receives the owner's absolute path,
+reserved columns and rows, and the offsets of the visible rows. It
+interns a placement with those dimensions even when local font metrics
+differ. `ImageStore::stamp` on the visitor encodes it on that terminal's
+alternate screen. Its primary screen keeps its own encodings. Phase
+193b uses two files with the same relative name and different colours
+to check both screens and Ctrl+O. It also checks that a kitty visitor
+uploads the picture exactly once while the owner uses half blocks.
+
 ### A file rewritten in place
 
 The key is the path and the size — which is also what it is **not**: the

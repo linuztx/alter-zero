@@ -10,6 +10,7 @@ checkout of the repository.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
+| [agent-center.md](agent-center.md) | Share a running conversation with another terminal | `src/term/mirror.rs`, `src/term/shared.rs` |
 | [resume.md](resume.md) | Rollout files and the `/resume` picker | `src/session.rs`, `src/tui/recorder.rs`, `src/app/resume.rs`, `src/ui/resume_view.rs` |
 | [fork.md](fork.md) | `/fork`: continue in a copy of the conversation, the original kept to resume | `src/app/commands.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs` |
 | [archive.md](archive.md) | `/archive`: put the conversation away, asked first, and start a new one | `src/app/archive.rs`, `src/ui/archive_view.rs`, `src/tui/actions.rs`, `src/tui/recorder.rs`, `src/tui/resume.rs` |
