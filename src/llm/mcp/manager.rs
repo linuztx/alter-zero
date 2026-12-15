@@ -248,6 +248,9 @@ struct ServerState {
     /// A manager-issued connection id, or zero when invalidated. A worker
     /// must never match a replacement that happens to have the same name.
     generation: u64,
+    /// The pending handshake and any grant renewals on this generation
+    /// share this lifetime, even when queued behind another chat's refresh.
+    lifetime: Option<CancelToken>,
     /// A listing prompted by the server's change notification is running —
     /// a burst of them is one listing, plus one more if any arrived while it
     /// ran (`relist_again`), never one each.
@@ -304,6 +307,9 @@ impl ServerState {
     }
 
     fn retire_transport(&mut self) -> Option<Arc<Mutex<Transport>>> {
+        if let Some(cancel) = self.lifetime.take() {
+            cancel.cancel();
+        }
         if let Some(dispatch) = self.dispatch.take() {
             dispatch.retire();
         }
@@ -412,6 +418,7 @@ fn server_state(
         challenge: None,
         declared: 0,
         generation: 0,
+        lifetime: None,
         relisting: false,
         relist_again: false,
         entry,
@@ -715,22 +722,16 @@ impl McpManager {
     /// Connect (or re-connect) one server on a worker thread — never one the
     /// review is holding, and nothing at all while MCP is off, whoever asks.
     fn spawn_connect(&self, name: &str) {
-        let (config, auth_path, cwd, timeout, generation, names_client) = {
+        let (config, auth_path, cwd, timeout, generation, names_client, cancel) = {
             let mut inner = self.lock();
-            if inner.held.contains_key(name) {
+            if inner.held.contains_key(name) || inner.disabled.contains(name) {
                 return;
             }
-            // MCP is off for the session: the server waits, off, for it to
-            // come back on — unless its own switch says off, which it keeps.
+            // MCP is off for the session: the server waits until it returns.
             if !inner.active {
-                let status = if inner.disabled.contains(name) {
-                    McpServerStatus::Disabled
-                } else {
-                    McpServerStatus::Off
-                };
                 if let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) {
                     server.drop_connection();
-                    server.status = status;
+                    server.status = McpServerStatus::Off;
                 }
                 drop(inner);
                 self.notify(McpEvent::Changed);
@@ -758,6 +759,8 @@ impl McpManager {
             server.drop_connection();
             server.status = McpServerStatus::Pending;
             server.generation = generation;
+            let cancel = CancelToken::new();
+            server.lifetime = Some(cancel.clone());
             server.has_tokens = server
                 .url()
                 .is_some_and(|url| oauth::load_tokens(auth_path.as_deref(), url).is_some());
@@ -773,22 +776,35 @@ impl McpManager {
                 || config
                     .oauth()
                     .is_some_and(|oauth| oauth.client_id.is_some());
-            (config, auth_path, cwd, timeout, generation, names_client)
+            (
+                config,
+                auth_path,
+                cwd,
+                timeout,
+                generation,
+                names_client,
+                cancel,
+            )
         };
         self.notify(McpEvent::Changed);
         let manager = self.clone();
         let name = name.to_string();
         std::thread::spawn(move || {
-            let cancel = CancelToken::new();
+            if cancel.is_cancelled() {
+                return;
+            }
             // The stored access token, refreshed first when it is inside the
             // expiry skew (a transient refresh failure still sends the
             // stored token — the 401 dance below is the backstop). On this
             // worker, never under the manager lock: a refresh is a blocking
             // HTTP call, and holding the lock across it would freeze every
             // snapshot for the duration.
-            let bearer = config
-                .url()
-                .and_then(|url| oauth::connect_bearer(auth_path.as_deref(), url));
+            let bearer = config.url().and_then(|url| {
+                oauth::connect_bearer_for(auth_path.as_deref(), url, Some(&cancel))
+            });
+            if cancel.is_cancelled() {
+                return;
+            }
             let (cwd, helper) = cwd;
             // A remote connect presenting nothing: no stored grant, no
             // `Authorization` header in the entry.
@@ -801,9 +817,15 @@ impl McpManager {
                 .filter(|_| anonymous && !names_client)
                 .map(|url| {
                     let url = url.to_string();
-                    std::thread::spawn(move || oauth::protected_without_registration(&url))
+                    let probe = cancel.clone();
+                    std::thread::spawn(move || {
+                        !probe.is_cancelled() && oauth::protected_without_registration(&url)
+                    })
                 });
             let launch = |bearer: Option<String>| {
+                if cancel.is_cancelled() {
+                    return Err(ConnectError::Failed("cancelled".into()));
+                }
                 connect_with_helper(
                     &config,
                     bearer,
@@ -822,6 +844,7 @@ impl McpManager {
             // and reads as an ordinary connect failure Reconnect retries.
             let mut transient_refresh: Option<String> = None;
             if matches!(result, Err(ConnectError::NeedsAuth(_)))
+                && !cancel.is_cancelled()
                 && let Some(url) = config.url()
             {
                 // The token the store held when this connect was refused —
@@ -829,7 +852,12 @@ impl McpManager {
                 // refresh lock is ours, we take theirs instead of replaying.
                 let presented =
                     oauth::load_tokens(auth_path.as_deref(), url).map(|t| t.access_token);
-                match oauth::refresh_grant(auth_path.as_deref(), url, presented.as_deref()) {
+                match oauth::refresh_grant_for(
+                    auth_path.as_deref(),
+                    url,
+                    presented.as_deref(),
+                    Some(&cancel),
+                ) {
                     Ok(tokens) => {
                         anonymous = false;
                         result = launch(Some(tokens.access_token));
@@ -1673,6 +1701,7 @@ impl McpManager {
                     server.entry.name.clone(),
                     raw_tool,
                     server.transport.clone()?,
+                    server.lifetime.clone()?,
                     server.url().map(str::to_string),
                     inner.auth_path.clone(),
                     inner.tool_timeout,
@@ -1685,6 +1714,7 @@ impl McpManager {
             server_name,
             raw_tool,
             transport,
+            lifetime,
             server_url,
             auth_path,
             timeout,
@@ -1787,8 +1817,9 @@ impl McpManager {
         let stale_refresh = match &server_url {
             Some(url) => {
                 let (path, url) = (auth_path.clone(), url.clone());
+                let lifetime = lifetime.clone();
                 match crate::llm::off_thread(
-                    move || oauth::refresh_if_stale(path.as_deref(), &url),
+                    move || oauth::refresh_if_stale_for(path.as_deref(), &url, Some(&lifetime)),
                     cancel,
                 ) {
                     Some(refreshed) => refreshed,
@@ -1813,13 +1844,21 @@ impl McpManager {
                     // single-flight and we take its grant instead.
                     let presented =
                         oauth::load_tokens(path.as_deref(), &url).map(|t| t.access_token);
-                    oauth::refresh_grant(path.as_deref(), &url, presented.as_deref())
+                    oauth::refresh_grant_for(
+                        path.as_deref(),
+                        &url,
+                        presented.as_deref(),
+                        Some(&lifetime),
+                    )
                 },
                 cancel,
             ) {
                 Some(refreshed) => refreshed,
                 None => return ToolOutcome::error("tool call cancelled"),
             };
+            if check_connection().is_err() {
+                return ToolOutcome::error("tool call cancelled");
+            }
             match refreshed {
                 Ok(tokens) => result = request(Some(tokens.access_token)),
                 Err(oauth::RefreshFailure::Transient(detail)) => {
@@ -4271,6 +4310,13 @@ done
     /// `Authorization: Bearer tok-{required}` (anything else 401s with a
     /// challenge), `/token` answers a refresh grant per [`TokenMode`].
     fn spawn_oauth_fixture(mode: TokenMode) -> OauthFixture {
+        oauth_fixture_before_reply(mode, |_| {})
+    }
+
+    fn oauth_fixture_before_reply(
+        mode: TokenMode,
+        mut before_reply: impl FnMut(&str) + Send + 'static,
+    ) -> OauthFixture {
         use std::io::{BufRead, BufReader, Read, Write};
         use std::sync::atomic::{AtomicUsize, Ordering};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -4316,6 +4362,7 @@ done
                     );
                     let _ = stream.write_all(response.as_bytes());
                 };
+                before_reply(&path);
                 if path.starts_with("/token") {
                     match mode {
                         TokenMode::Rotate => {
@@ -4539,6 +4586,157 @@ done
             "the proactive refresh means no 401 ever happened"
         );
         manager.shutdown();
+    }
+
+    /// Supersede the worker while the server holds its answer. Count what
+    /// actually arrived, not just the status (which already ignored a stale
+    /// worker's result). The first bearer is rejected; a live worker would
+    /// renew it and present the second one.
+    fn interrupt_connect(
+        expires_at: Option<u64>,
+        pause_at: &'static str,
+        retire: impl FnOnce(&McpManager),
+    ) -> Vec<String> {
+        let (record, requests) = mpsc::channel();
+        let (ready, arrived) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let mut first = true;
+        let fixture = oauth_fixture_before_reply(TokenMode::Rotate, move |path| {
+            record.send(path.to_string()).unwrap();
+            if first && path == pause_at {
+                first = false;
+                ready.send(()).unwrap();
+                paused.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        });
+        fixture
+            .required
+            .store(2, std::sync::atomic::Ordering::SeqCst);
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("mcp-auth.json");
+        seed_tokens(&store, &fixture, expires_at);
+        let manager = oauth_manager(&fixture, &store);
+        manager.start_connections();
+        arrived.recv_timeout(Duration::from_secs(5)).unwrap();
+        retire(&manager);
+        resume.send(()).unwrap();
+        // The connect worker owns the only other strong handle. Once it
+        // drops, neither a refresh nor a handshake can still be scheduled.
+        wait_status(&manager, "fix", |_| Arc::strong_count(&manager.inner) == 1);
+        assert!(!manager.has_tools());
+        requests.try_iter().collect()
+    }
+
+    #[test]
+    fn a_pending_connect_does_not_refresh_a_401_after_disable() {
+        assert_eq!(
+            interrupt_connect(None, "/mcp", |m| m.set_approved("fix", false)),
+            ["/mcp"]
+        );
+    }
+
+    #[test]
+    fn a_pending_connect_does_not_refresh_a_401_after_shutdown() {
+        assert_eq!(
+            interrupt_connect(None, "/mcp", McpManager::shutdown),
+            ["/mcp"]
+        );
+    }
+
+    #[test]
+    fn a_pending_connect_cannot_restart_a_disabled_server() {
+        let (manager, _events) = manager_with(vec![stdio_entry("fix")]);
+        manager.set_disabled("fix", true).unwrap();
+        manager.reconnect("fix");
+        assert_eq!(status_of(&manager, "fix"), McpServerStatus::Disabled);
+    }
+
+    #[test]
+    fn a_pending_connect_does_not_retry_after_disable_during_refresh() {
+        let requests = interrupt_connect(None, "/token", |m| m.set_disabled("fix", true).unwrap());
+        assert_eq!(requests, ["/mcp", "/token"]);
+    }
+
+    #[test]
+    fn a_pending_connect_cannot_launch_after_mcp_off_during_proactive_refresh() {
+        assert_eq!(
+            interrupt_connect(Some(1), "/token", |m| m.set_active(false)),
+            ["/token"]
+        );
+    }
+
+    /// Hold the same per-URL lock another chat's renewal holds, retire the
+    /// server once our worker queues, then check the actual request count.
+    fn retire_queued_refresh(pre_call: Option<bool>) {
+        let (seen, requests) = mpsc::channel();
+        let fixture = oauth_fixture_before_reply(TokenMode::Rotate, move |path| {
+            if path == "/token" {
+                seen.send(()).unwrap();
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("mcp-auth.json");
+        let manager = oauth_manager(&fixture, &store);
+        manager.lock().servers[0].entry.scope = McpScope::Plugin;
+        let lock = oauth::refresh_lock_for(&fixture.url);
+        let held = lock.lock().unwrap();
+        let worker = if let Some(proactive) = pre_call {
+            seed_tokens(&store, &fixture, None);
+            manager.start_connections();
+            wait_connected(&manager, "fix");
+            if proactive {
+                seed_tokens(&store, &fixture, Some(1));
+            }
+            fixture
+                .required
+                .store(2, std::sync::atomic::Ordering::SeqCst);
+            let caller = manager.clone();
+            Some(std::thread::spawn(move || {
+                caller.call_tool(&call("mcp__fix__hello"), &CancelToken::new())
+            }))
+        } else {
+            seed_tokens(&store, &fixture, Some(1));
+            manager.start_connections();
+            None
+        };
+        // One handle in the lock table, one here, one in the worker.
+        wait_status(&manager, "fix", |_| Arc::strong_count(&lock) == 3);
+        if worker.is_some() {
+            manager.set_approved("fix", false);
+        } else {
+            manager.set_plugin_servers(Vec::new(), Default::default());
+        }
+        drop(held);
+        if let Some(worker) = worker {
+            assert!(!worker.join().unwrap().ok);
+        } else {
+            for _ in 0..200 {
+                if Arc::strong_count(&manager.inner) == 1 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            assert_eq!(Arc::strong_count(&manager.inner), 1);
+        }
+        assert!(
+            requests.try_recv().is_err(),
+            "token renewal outlived the server"
+        );
+    }
+
+    #[test]
+    fn a_pending_connect_abandons_its_place_in_the_refresh_queue() {
+        retire_queued_refresh(None);
+    }
+
+    #[test]
+    fn a_pending_connect_or_pre_call_renewal_cannot_outlive_disable() {
+        retire_queued_refresh(Some(true));
+    }
+
+    #[test]
+    fn a_pending_connect_or_mid_session_401_cannot_renew_after_disable() {
+        retire_queued_refresh(Some(false));
     }
 
     #[test]

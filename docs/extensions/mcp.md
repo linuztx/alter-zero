@@ -1197,6 +1197,14 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
   which is empty unless `Connected`), so what this changes is only whether
   the page tells the truth while a server is down.
 
+  Each connect gets its own cancellation token *before* the worker starts.
+  Keep it for that generation's lifetime, so disable, replacement, shutdown
+  and reconnect also retire the worker's handshake and grant renewals. A
+  refresh queued behind another chat checks again after the renewal locks,
+  before posting. A rotation already in flight still settles against the
+  grant it presented, but cannot launch a new handshake or retry a call on
+  behalf of the retired connection. The manager lock never waits on OAuth.
+
   `call_tool` guards the connection it runs on. Two calls to one server
   share it, so the second **waits for the first polling the turn's
   cancel** (`lock_unless_cancelled`) — it used to take the lock blind, and

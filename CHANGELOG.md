@@ -36,7 +36,8 @@ release heading when a version is cut.
   plugin changes, hook revocations and saved project MCP decisions without
   a restart. Choose **Review** in `/mcp` for a pending server. An approval
   can't redirect a call to a replacement server. Disabling a server cancels
-  pending sign-ins and stops queued calls and retries from going out.
+  pending sign-ins, stops queued tool calls and prevents tool and
+  authentication retries.
   **`/clear`** starts a fresh conversation for everyone without disconnecting
   the other terminals. Only the original runs the agent and saves the chat.
   **Esc** interrupts and **Ctrl+T** cycles

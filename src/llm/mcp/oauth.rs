@@ -52,7 +52,7 @@ static REFRESH_LOCKS: std::sync::Mutex<
 > = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// The refresh lock for one server, minted on first use.
-fn refresh_lock_for(server_url: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
+pub(super) fn refresh_lock_for(server_url: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
     let mut locks = REFRESH_LOCKS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -972,6 +972,21 @@ pub fn refresh_grant(
     server_url: &str,
     presented: Option<&str>,
 ) -> Result<StoredTokens, RefreshFailure> {
+    refresh_grant_for(path, server_url, presented, None)
+}
+
+/// A manager-owned renewal belongs to one connection, not just its URL.
+/// A token request already in flight must still settle a rotation, but a
+/// worker retired while waiting for another renewal must not send its own.
+pub(super) fn refresh_grant_for(
+    path: Option<&Path>,
+    server_url: &str,
+    presented: Option<&str>,
+    lifetime: Option<&CancelToken>,
+) -> Result<StoredTokens, RefreshFailure> {
+    if lifetime.is_some_and(CancelToken::is_cancelled) {
+        return Err(RefreshFailure::Transient("cancelled".into()));
+    }
     // Single-flight, per server: only one thread may present this grant's
     // refresh token to the network at a time…
     let lock = refresh_lock_for(server_url);
@@ -1011,7 +1026,7 @@ pub fn refresh_grant(
     }
     let params = refresh_params(&tokens, server_url);
     let (_, basic) = client_authentication_of(&tokens);
-    let outcome = match post_form_raw(&tokens.token_endpoint, &params, basic.as_deref()) {
+    let outcome = match post_form_raw(&tokens.token_endpoint, &params, basic.as_deref(), lifetime) {
         Err(detail) => Err(RefreshFailure::Transient(detail)),
         Ok((status, body)) if !(200..300).contains(&status) => {
             Err(refresh_failure_kind(Some(status), &body))
@@ -1076,11 +1091,19 @@ fn settle_refresh(
 /// bare and a 401 resolves as needs-auth, the truthful state.
 #[must_use]
 pub fn connect_bearer(path: Option<&Path>, server_url: &str) -> Option<String> {
+    connect_bearer_for(path, server_url, None)
+}
+
+pub(super) fn connect_bearer_for(
+    path: Option<&Path>,
+    server_url: &str,
+    lifetime: Option<&CancelToken>,
+) -> Option<String> {
     let tokens = load_tokens(path, server_url)?;
     if tokens_fresh(&tokens, unix_now()) {
         return Some(tokens.access_token);
     }
-    match refresh_grant(path, server_url, Some(&tokens.access_token)) {
+    match refresh_grant_for(path, server_url, Some(&tokens.access_token), lifetime) {
         Ok(refreshed) => Some(refreshed.access_token),
         // The dead grant is cleared — unless a newer one replaced it.
         Err(RefreshFailure::Permanent(_)) => {
@@ -1097,11 +1120,19 @@ pub fn connect_bearer(path: Option<&Path>, server_url: &str) -> Option<String> {
 /// path as backstop.
 #[must_use]
 pub fn refresh_if_stale(path: Option<&Path>, server_url: &str) -> Option<String> {
+    refresh_if_stale_for(path, server_url, None)
+}
+
+pub(super) fn refresh_if_stale_for(
+    path: Option<&Path>,
+    server_url: &str,
+    lifetime: Option<&CancelToken>,
+) -> Option<String> {
     let tokens = load_tokens(path, server_url)?;
     if tokens_fresh(&tokens, unix_now()) || tokens.refresh_token.is_none() {
         return None;
     }
-    refresh_grant(path, server_url, Some(&tokens.access_token))
+    refresh_grant_for(path, server_url, Some(&tokens.access_token), lifetime)
         .ok()
         .map(|refreshed| refreshed.access_token)
 }
@@ -1795,6 +1826,7 @@ fn post_form_raw(
     url: &str,
     params: &[(String, String)],
     basic: Option<&str>,
+    lifetime: Option<&CancelToken>,
 ) -> Result<(u16, String), String> {
     let client = auth_client(HTTP_TIMEOUT)?;
     let mut request = client
@@ -1804,8 +1836,11 @@ fn post_form_raw(
     if let Some(basic) = basic {
         request = request.header("Authorization", basic);
     }
+    let request = request.body(form_encode(params));
+    if lifetime.is_some_and(CancelToken::is_cancelled) {
+        return Err("cancelled".into());
+    }
     let response = request
-        .body(form_encode(params))
         .send()
         .map_err(|e| format!("request failed: {}", crate::llm::transport_message(&e)))?;
     answer_of(response, HTTP_TIMEOUT)
@@ -2938,7 +2973,7 @@ fn exchange_code(
         ("resource".to_string(), meta.resource.clone()),
     ];
     params.extend(client_params);
-    let (status, body) = post_form_raw(&meta.token_endpoint, &params, basic.as_deref())
+    let (status, body) = post_form_raw(&meta.token_endpoint, &params, basic.as_deref(), None)
         .map_err(|e| format!("token exchange failed: {e}"))?;
     if !(200..300).contains(&status) {
         let detail = oauth_error_detail(status, &body);
@@ -5044,8 +5079,14 @@ mod tests {
             "case=refused" => (400, answer.clone()),
             _ => (200, answer.clone()),
         });
-        let post =
-            |case: &str| post_form_raw(&endpoint, &[("case".to_string(), case.to_string())], None);
+        let post = |case: &str| {
+            post_form_raw(
+                &endpoint,
+                &[("case".to_string(), case.to_string())],
+                None,
+                None,
+            )
+        };
         // Within the cap: as it always read, in the words it always failed in.
         assert_eq!(
             get_json_within(&format!("{base}/small"), timeout),
