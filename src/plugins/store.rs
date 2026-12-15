@@ -450,9 +450,66 @@ impl FileChanges {
     }
 }
 
-/// Shared by all stores in the process. A resident chat must not adopt a
-/// package tree while another worker has moved files aside for a commit.
-static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Open a separate handle per operation: both flock and LockFileEx keep
+/// these apart even within one process. The registry itself is replaced
+/// by rename, so its inode cannot be the lock.
+struct StoreLock(std::fs::File);
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        // A concurrent fork can still have the descriptor until exec.
+        let _ = self.0.unlock();
+    }
+}
+
+impl StoreLock {
+    fn open(layout: &PluginLayout) -> Result<std::fs::File, String> {
+        let registry = layout.registry_file();
+        let path = registry
+            .canonicalize()
+            .unwrap_or(registry)
+            .with_file_name(".plugins.lock");
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("{}: {err}", parent.display()))?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options
+            .open(&path)
+            .map_err(|err| format!("{}: {err}", path.display()))
+    }
+
+    /// Only workers and the synchronous CLI may wait. Never proceed
+    /// unlocked if another process is suspended or locking is unsupported.
+    fn acquire(layout: &PluginLayout, exclusive: bool) -> Result<Self, String> {
+        use std::time::{Duration, Instant};
+        let file = Self::open(layout)?;
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let result = if exclusive {
+                file.try_lock()
+            } else {
+                file.try_lock_shared()
+            };
+            match result {
+                Ok(()) => return Ok(Self(file)),
+                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err("Plugin store busy — try again".into());
+                }
+                Err(error) => return Err(format!("Could not lock plugin store: {error}")),
+            }
+        }
+    }
+}
 
 /// The plugins root, operated on.
 #[derive(Debug, Clone)]
@@ -499,7 +556,7 @@ impl PluginStore {
 
     /// Apply `change` to `plugins.json` as it is on disk at this moment and
     /// write it back — never over a file that will not parse. `change` runs
-    /// under the process-wide writer lock and must not start another write.
+    /// under the store lock and must not start another write.
     ///
     /// # Errors
     /// The file cannot be read, will not parse, or cannot be written.
@@ -518,26 +575,23 @@ impl PluginStore {
         self.commit_files(|registry, _| change(registry))
     }
 
-    /// Read the registry and its installed packages as one committed set.
-    /// Return `None` rather than waiting on a writer from the event loop.
+    /// Read a coherent registry and package tree without waiting on the
+    /// event loop. `None` means a worker must wait or report the lock error.
     /// The reader must not start another write.
     pub fn try_read_committed<T>(&self, read: impl FnOnce(&Self) -> T) -> Option<T> {
-        let _guard = match UPDATES.try_lock() {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
+        let file = StoreLock::open(&self.layout).ok()?;
+        file.try_lock_shared().ok()?;
+        let _guard = StoreLock(file);
         Some(read(self))
     }
 
     /// Wait on a worker, never on the event loop. Another commit could start
     /// before the loop wakes, so the reader must still use `try_read_committed`.
-    pub fn wait_for_commit(&self) {
-        drop(
-            UPDATES
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
+    ///
+    /// # Errors
+    /// The lock is unavailable or the writer stayed busy.
+    pub fn wait_for_commit(&self) -> Result<(), String> {
+        StoreLock::acquire(&self.layout, false).map(drop)
     }
 
     /// The only writer. Read and validate before touching live files; a
@@ -547,15 +601,9 @@ impl PluginStore {
         &self,
         change: impl FnOnce(&mut Registry, &mut FileChanges) -> Result<T, String>,
     ) -> Result<T, String> {
-        let _update = UPDATES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _update = StoreLock::acquire(&self.layout, true)?;
         let mut registry = self.registry()?;
         let path = self.layout.registry_file();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|err| format!("{}: {err}", parent.display()))?;
-        }
         let mut files = FileChanges::default();
         let result = change(&mut registry, &mut files).and_then(|result| {
             crate::llm::mcp::write_config_file(&path, &registry.serialize())

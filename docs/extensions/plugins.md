@@ -321,6 +321,7 @@ Everything is under the config home (`ALTER_ZERO_CONFIG_DIR`, else
 
 ```
 plugins.json                               the registry
+.plugins.lock                              shared store lock, not a busy marker
 plugins/marketplaces/{name}/               a git marketplace's checkout
 plugins/installed/{marketplace}/{plugin}/  a git marketplace's plugin, copied — PLUGIN_ROOT
 plugins/data/{marketplace}/{plugin}/       its data directory — PLUGIN_DATA
@@ -371,9 +372,12 @@ which plugins earn their context is a fact about a project. Turning one off
 everywhere is uninstalling it.
 
 Every write, including `PluginStore::record`, goes through the same commit.
-Workers in different chats can run at once, so a process-wide mutex covers
-the registry read, placement or removal of the files and atomic replacement
-of `plugins.json`. A rename alone would let one worker record a copy another
+Workers in different chats, terminals and the CLI can run at once. An
+exclusive file lock on `.plugins.lock` beside the registry covers its read,
+placement or removal of the files and atomic replacement of `plugins.json`
+or rollback. The lock file stays put across registry renames. A writer
+that can't take the lock refuses the change rather than writing an unlocked
+snapshot. A rename alone would let one worker record a copy another
 had just removed. After staging, installs and git marketplace updates recheck
 the marketplace's presence, source and revision before touching the
 destination. Adding the same source again only refreshes `updated_at` and
@@ -391,9 +395,7 @@ source, revision, addition and complete set of installed records as the
 confirmation, including plugins the marketplace no longer lists. Recheck
 those expectations inside the writer lock before moving any files. A
 sibling changing another plugin doesn't invalidate a single-plugin action.
-Git and staging a copy never take this mutex. The event loop never waits
-for it, even when refreshing open catalogs. It does not coordinate
-separate processes.
+The event loop only tries a shared lock. Never run Git under the store lock.
 
 **Keep the old files until the registry write succeeds.** A commit moves
 managed checkouts, package copies and data being removed aside under

@@ -635,6 +635,54 @@ fn a_queued_install_cannot_overwrite_an_unseen_copy_or_resurrect_an_uninstall() 
 }
 
 #[test]
+fn plugin_commit_excludes_other_processes_but_not_other_stores() {
+    // A second process cannot see a registry and package tree halfway
+    // through the first one's commit. Never wait for the parent here.
+    const CHILD: &str = "PLUGIN_COMMIT_TEST_CHILD";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let reader = PluginStore::new(PluginLayout::under(Path::new(&root)), None);
+        assert!(
+            reader.try_read_committed(|_| ()).is_none(),
+            "read during commit"
+        );
+        return;
+    }
+    let fixture = Fixture::new();
+    let independent = Fixture::new();
+    let test = std::thread::current().name().unwrap().to_string();
+    fixture
+        .store
+        .record(|_| {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &test])
+                .env(CHILD, fixture.base.join("config"))
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}"
+            );
+            assert!(independent.store.try_read_committed(|_| ()).is_some());
+        })
+        .unwrap();
+    assert!(fixture.store.try_read_committed(|_| ()).is_some());
+}
+
+#[test]
+fn plugin_commit_never_writes_without_a_store_lock() {
+    let fixture = Fixture::new();
+    let store = &fixture.store;
+    let registry = store.layout.registry_file();
+    std::fs::create_dir_all(registry.with_file_name(".plugins.lock")).unwrap();
+    let error = store
+        .record(|_| panic!("mutation ran without its lock"))
+        .unwrap_err();
+    assert!(error.contains(".plugins.lock"), "{error}");
+    assert!(!registry.exists());
+}
+
+#[test]
 fn concurrent_toggles_from_independent_stores_keep_every_disable() {
     let fixture = Fixture::new();
     let ids: Vec<_> = (0..8)

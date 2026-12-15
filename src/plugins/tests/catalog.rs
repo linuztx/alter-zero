@@ -318,13 +318,9 @@ fn a_resident_reload_skips_a_package_moved_aside_during_a_commit() {
         })
         .unwrap();
     assert!(during.is_none(), "read a partial package tree: {during:?}");
-    // Other tests can hold the process-wide lock between attempts too.
-    let loaded = loop {
-        if let Some(loaded) = reader.try_read_committed(|s| load_enabled(s, "/project")) {
-            break loaded;
-        }
-        reader.wait_for_commit();
-    };
+    let loaded = reader
+        .try_read_committed(|s| load_enabled(s, "/project"))
+        .unwrap();
     assert_eq!(loaded.servers().len(), 1);
 }
 

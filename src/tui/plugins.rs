@@ -48,6 +48,8 @@ pub(crate) struct PluginResult {
     round: Option<u64>,
     outcome: Result<PluginDone, String>,
     reload: bool,
+    // A failed wait must complete the job, not launch another waiter.
+    refresh_error: Option<String>,
 }
 
 /// What the page says with no config home to keep plugins in.
@@ -322,6 +324,7 @@ impl<'t> Session<'t> {
         let Some(store) = self.plugin_store.clone() else {
             let _ = tx.send(PluginResult {
                 round: Some(round),
+                refresh_error: None,
                 outcome: Err(no_store()),
                 reload: false,
             });
@@ -335,6 +338,7 @@ impl<'t> Session<'t> {
             let (outcome, reload) = run_op(&store, &op, &project, &key, &cancel);
             let _ = tx.send(PluginResult {
                 round: Some(round),
+                refresh_error: None,
                 outcome,
                 reload,
             });
@@ -400,16 +404,34 @@ impl<'t> Session<'t> {
             (catalog, loaded)
         };
         let (catalog, loaded) = if let Some(store) = &self.plugin_store {
-            let Some(snapshot) = store.try_read_committed(|_| read()) else {
+            if let Some(snapshot) = store.try_read_committed(|_| read()) {
+                snapshot
+            } else if let Some(error) = &result.refresh_error {
+                // A committed removal must not leave its tools live. Don't
+                // adopt an unprotected tree or mistake a failed write for
+                // a removal. An empty catalog also clears optimistic rows.
+                let message = format!("Couldn't reload plugins — {error}");
+                let catalog = need_catalog.then(|| PluginCatalog {
+                    error: Some(message.clone()),
+                    ..PluginCatalog::default()
+                });
+                let loaded = result.reload.then(|| LoadedPlugins {
+                    errors: vec![message],
+                    ..LoadedPlugins::default()
+                });
+                (catalog, loaded)
+            } else {
                 let store = store.clone();
                 let tx = self.plugin_tx.clone();
                 std::thread::spawn(move || {
-                    store.wait_for_commit();
-                    let _ = tx.send(result);
+                    let refresh_error = store.wait_for_commit().err();
+                    let _ = tx.send(PluginResult {
+                        refresh_error,
+                        ..result
+                    });
                 });
                 return;
-            };
-            snapshot
+            }
         } else {
             read()
         };
