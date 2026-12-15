@@ -160,6 +160,8 @@ pub(crate) struct Carried {
     /// The directory the run started in, which per-directory state stays
     /// keyed on (`Session::started_in`).
     pub(crate) started_in: PathBuf,
+    /// Preserve the live mode for this switch only, not as a launch flag.
+    pub(crate) permission_mode: Option<alter_zero::permission::PermissionMode>,
     /// What the next session opens with and says.
     pub(crate) landing: Landing,
 }
@@ -431,9 +433,7 @@ impl Session<'_> {
                 Opening::Carry | Opening::New => None,
             },
             prompt: None,
-            // The mode the user had, which the next directory's saved one
-            // does not outrank: it is the run's (docs/tools/permissions.md).
-            permission_mode: self.permissions.mode(),
+            permission_mode: self.permissions.cli_mode,
             print: None,
             system_prompt,
         };
@@ -444,6 +444,7 @@ impl Session<'_> {
             events: self.events.take(),
             herdr: self.herdr.take(),
             started_in: self.started_in.clone(),
+            permission_mode: self.permissions.mode(),
             landing: Landing {
                 conversation,
                 resumed,

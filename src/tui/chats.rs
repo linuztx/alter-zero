@@ -310,7 +310,9 @@ impl<'t> Session<'t> {
         let startup = Startup {
             session,
             prompt: None,
-            permission_mode: self.permissions.mode(),
+            // A sibling may have saved a stricter mode since this gate opened.
+            // Only the actual launch flag outranks the environment and file.
+            permission_mode: self.permissions.cli_mode,
             print: None,
             system_prompt: prompt.clone(),
         };

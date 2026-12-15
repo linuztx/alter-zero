@@ -107,6 +107,7 @@ impl<'t> Session<'t> {
             print,
             system_prompt,
         } = startup;
+        let carried_mode = carried.as_ref().and_then(|c| c.permission_mode);
         let (carried_events, carried_herdr, landing, carried_start) = match carried {
             Some(carried) => (
                 Some(carried.events),
@@ -319,7 +320,7 @@ impl<'t> Session<'t> {
         // project's saved rules BEFORE the backend is built below — every
         // `write`/`edit`/`bash` call, the main turn's and its subagents', raises
         // the inline prompt and blocks its own thread on the answer.
-        let permissions = PermissionStore::open(&started_in, permission_mode);
+        let permissions = PermissionStore::open(&started_in, permission_mode, carried_mode);
         // …and pointed at the scratchpad, so a `write`/`edit` inside the
         // session's own temp directory resolves without a prompt
         // (`docs/tools/scratchpad.md`). Nothing to point at = no exemption.

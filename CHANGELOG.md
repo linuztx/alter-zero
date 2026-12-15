@@ -22,7 +22,8 @@ release heading when a version is cut.
   show the path and branch in neutral colours. Switching here never restores
   files. A pending image paste or plugin operation stays with its original
   chat, and switching chats doesn't change how a running chat resizes
-  images for the model.
+  images for the model. A new chat uses the latest saved permission mode
+  for the directory unless you specified a mode for this run.
 - **Join a running chat from another terminal.** On Linux and macOS, press
   **Enter** on a **Live chat** in `/agents`. Terminals under the same account
   share the ordinary composer, **including unsent drafts and answers**.

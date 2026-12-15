@@ -360,7 +360,9 @@ Trust is not per-directory state. The startup review keys what the user
 decided by the absolute path of each file (`docs/config/config-review.md`), so
 the new checkout's `.alter-zero/` hooks and MCP servers, at paths of their
 own, go through the review again. The mode the user cycled to with Shift+Tab
-carries as the run's own, and a continued conversation keeps its model.
+carries into that checkout, and a continued conversation keeps its model.
+That handoff is not a new launch override: a later new chat in `/agents`
+uses the original flag, environment or latest saved project mode, in order.
 
 ### Path variables stay where the run started
 

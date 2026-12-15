@@ -144,6 +144,8 @@ can change the permission mode and remember approvals for the project.
 Detaching does not undo either. Bind a key to the permission mode its
 keyboard saw, including in `/settings` and over an outstanding request:
 two terminals cycling from edit must not accidentally advance to master.
+New chats use the run's explicit mode or the directory's latest saved mode,
+not the live gate of a sibling. Returning to an existing chat keeps its gate.
 
 - **Display.** Render from the writer's `App` at the joining screen's size
   using the normal conversation, Markdown stream, live region, cursor,
@@ -303,6 +305,8 @@ cursor movement, a cancelled history search, filtering and equal-length recall.
 `204-attachtrust` checks original-keyboard decisions on shared hook and
 plugin pages after a writer redraw. `205-chatconfig` verifies revocation on a still-parked turn,
 plugin disablement in both directions and review of a changed server.
+`206-chatmode` covers new chats after a sibling changes the saved mode,
+including a launch override and a worktree switch.
 `134-hooknotify` pauses the only viewer of a parked chat and checks for one
 notification after it draws.
 

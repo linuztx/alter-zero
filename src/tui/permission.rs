@@ -50,6 +50,9 @@ pub(crate) struct PermissionStore {
     /// are disabled. One gate for the whole session, so "allow all edits" and
     /// "don't ask again for X" stick across turns and across a `/model` rebuild.
     gate: Option<PermissionGate>,
+    /// The original `--permission-mode` for new chats, independent of the
+    /// current gate and any mode carried across a worktree switch.
+    pub(super) cli_mode: Option<PermissionMode>,
     /// `~/.alter-zero/permissions.json`; `None` disables persistence, and every
     /// session then starts afresh — no rules, and the default mode unless the
     /// run is seeded.
@@ -66,12 +69,17 @@ impl PermissionStore {
     /// Open the store for `cwd`: build the gate (unless
     /// `ALTER_ZERO_PERMISSIONS` is falsy) and seed it with this project's saved
     /// command rules, so "don't ask again" survives a restart in the same
-    /// directory, and with the mode the session starts in — the run's seed
-    /// (`--permission-mode`, else `ALTER_ZERO_PERMISSION_MODE`), else the
-    /// saved mode, else auto. The seed is never saved.
-    pub(crate) fn open(cwd: &Path, seed: Option<PermissionMode>) -> Self {
+    /// directory, and with the mode the session starts in — a worktree
+    /// handoff's live mode, else `--permission-mode`, the environment, the
+    /// saved mode or auto. The seed is never saved.
+    pub(crate) fn open(
+        cwd: &Path,
+        cli_mode: Option<PermissionMode>,
+        carried_mode: Option<PermissionMode>,
+    ) -> Self {
         let store = Self {
             gate: config::permissions_enabled().then(PermissionGate::new),
+            cli_mode,
             path: config::permissions_file_path(),
             project: cwd.display().to_string(),
             shown: None,
@@ -83,7 +91,9 @@ impl PermissionStore {
                 gate.seed_commands(prefixes, exact);
                 gate.seed_powershell_scripts(entry.allow_powershell_scripts.iter().cloned());
             }
-            let seed = seed.or_else(config::permission_mode_seed);
+            let seed = carried_mode
+                .or(cli_mode)
+                .or_else(config::permission_mode_seed);
             gate.set_mode(saved.starting_mode(&store.project, seed));
         }
         store

@@ -46,7 +46,10 @@ the chats this instance runs.
 **Chats run here share the current checkout**, even ones saved elsewhere.
 A [chat running in another terminal](#a-conversation-open-in-another-terminal)
 keeps that terminal's checkout. Switching through `/agents` never restores
-files. Avoid having two chats change the same files at once.
+files. Avoid having two chats change the same files at once. A new chat
+uses the [permission mode](permissions-and-safety.md) specified for this
+run or the latest one saved for this directory. Returning to a live chat
+keeps that chat's current mode.
 
 The center checks up to 200 recent unarchived chats across directories.
 **Inactive** shows saved chats with no live connection. Press **a** then

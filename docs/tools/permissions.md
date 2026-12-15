@@ -491,6 +491,13 @@ A new session takes its mode from the first of:
 file, and seeds the gate with the answer before the first frame, and the
 footer's segment reads the gate.
 
+The command center (`docs/agents/agent-center.md`) applies that same order
+whenever it builds a gate, including for a saved conversation or a fork.
+Forward only the run's `--permission-mode`, never the focused gate's live
+mode: another chat may have saved a different choice. Returning to a live
+chat reuses its gate. A `/worktree` switch still carries the current mode
+into that checkout (`docs/sessions/worktree.md`), separately from the flag.
+
 Auto is the default because manual stops the turn for every file change and
 every command, so a task of any size becomes a run of approvals. Auto lets
 file changes run — the footer names the mode, and Shift+Tab is one key away —

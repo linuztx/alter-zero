@@ -33,6 +33,11 @@ The mode is remembered for each directory, so a project you keep in `manual`
 stays there. To use a mode for one run without saving it, start with
 `--permission-mode manual`, or set `ALTER_ZERO_PERMISSION_MODE=manual`.
 
+A new chat in `/agents` uses the latest mode saved for this directory,
+not the mode of the chat you just left. The command-line flag or environment
+variable still takes precedence for that run. Returning to a live chat keeps
+that chat's current mode.
+
 Two things to know before you relax the mode:
 
 - **File changes aren't limited to the project.** In `edit`, `auto` and

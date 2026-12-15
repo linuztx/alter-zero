@@ -303,8 +303,9 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   or make an account-wide plugin change, checking notices after a writer
   redraw. Phase 205 checks actual hook and
   MCP behavior in resident chats with a loopback provider and a local stdio
-  fixture, including a server changed while disabled. Phase 134 checks that
-  a paused viewer of a parked chat doesn't trigger a notification until it
+  fixture, including a server changed while disabled. Phase 206 checks saved
+  permission modes, explicit run overrides and worktree handoff. Phase 134
+  checks that a paused viewer of a parked chat doesn't trigger a notification until it
   actually draws the prompt (`docs/agents/agent-center.md`).
 - A phase whose assertion is a **measurement** — a latency, a byte count over
   a window — tags itself `# smoke: tags=serial` so the runner holds it until

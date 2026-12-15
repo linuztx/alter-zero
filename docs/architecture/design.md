@@ -940,6 +940,8 @@ an installer.
   or queued result keeps its chat resident. Closing `/plugins` can cancel a
   fetch, not undo a change. Even if a locked `/resume` replaces the owner,
   drain its outstanding plugin results without handing another page its round.
+  A new gate takes the run's explicit override or the latest saved project
+  mode, not another chat's live mode. Returning to a chat keeps its gate.
   Serialize plugin registry writes across workers.
   Apply plugin changes and hook trust decisions to the other resident chats
   before processing new work, not just when focus changes. Keep approvals
