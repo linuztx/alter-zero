@@ -182,6 +182,10 @@ opening the viewport, running the loop — and everything else lives here:
 |--------|-------|
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
+| `agent_center/mod.rs` | The terminal's picker, discovery jobs, connection and way home (`docs/sessions/agent-center.md`). |
+| `agent_center/owner.rs` | The session's public description, shared dimensions and routing to the owning loop. |
+| `agent_center/wire.rs` | Local protocol, version and size checks, ordered input and replaceable screens. |
+| `agent_center/local.rs` | Discovery by config home and private same-user local connections. |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |

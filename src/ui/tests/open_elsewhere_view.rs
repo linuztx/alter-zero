@@ -1,5 +1,5 @@
-//! The open-elsewhere notice (`docs/sessions/session-lock.md`): the page in the
-//! composer's seat while the conversation on screen is another alter-zero's.
+//! The open-elsewhere notice (`docs/sessions/session-lock.md`) and the way
+//! to live session control (`docs/sessions/agent-center.md`).
 
 use super::*;
 use crate::app::{OPEN_ELSEWHERE_TITLE, STILL_OPEN_ELSEWHERE_NOTICE};
@@ -42,7 +42,7 @@ fn rule(width: usize) -> String {
 const MESSAGE: &str = "      Close it there and press R to continue here.";
 
 /// The hint row on a page wide enough for it.
-const HINT: &str = "  r retry · f fork · n new chat · esc other chats · q quit";
+const HINT: &str = "  r retry · f fork · n new chat · esc other chats · q quit · ← for agents";
 
 /// The title's own spans on its row: those after the `🔒` that spell it.
 fn title_spans(line: &Line<'static>) -> Vec<Span<'static>> {
@@ -86,6 +86,26 @@ fn the_page_reads_the_title_and_its_retry_the_message_and_the_hint() {
 }
 
 #[test]
+fn the_notice_offers_agents_after_quit_only_when_enabled() {
+    let mut app = open();
+    let private = "  r retry · f fork · n new chat · esc other chats · q quit";
+    assert_eq!(page_at(&app, 80, TALL)[4], HINT);
+    app.set_agent_center_enabled(false);
+    assert_eq!(page_at(&app, 80, TALL)[4], private);
+    assert_eq!(page_at(&app, 60, TALL)[4], private);
+}
+
+#[test]
+fn a_wrapped_agents_hint_gives_way_before_the_other_shortcuts() {
+    // At 60 columns the live shortcut needs a second hint row. Five rows
+    // leave room for one hint row after the message and before the rule.
+    let mut app = open();
+    let short = page_at(&app, 60, 5);
+    app.set_agent_center_enabled(false);
+    assert_eq!(short, page_at(&app, 60, 5));
+}
+
+#[test]
 fn the_retry_sits_flush_right_two_columns_in_wherever_it_fits_beside_the_title() {
     for width in 60u16..=120 {
         let texts = page_at(&open(), width, TALL);
@@ -117,6 +137,7 @@ fn a_narrow_page_hangs_its_text_under_the_title_and_breaks_the_hint_between_keys
             String::new(),
             "  r retry · f fork · n new chat".to_string(),
             "  esc other chats · q quit".to_string(),
+            "  ← for agents".to_string(),
             rule(40),
         ]
     );
@@ -150,7 +171,7 @@ fn the_title_wears_the_page_title_dress_and_the_keys_light_in_the_accent() {
         .iter()
         .filter(|s| !s.content.trim().is_empty())
     {
-        let key = ["r", "f", "n", "esc", "q"].contains(&span.content.as_ref());
+        let key = ["r", "f", "n", "esc", "q", "←"].contains(&span.content.as_ref());
         let ink = if key {
             model_selected_color()
         } else {

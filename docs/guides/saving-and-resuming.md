@@ -28,6 +28,49 @@ ones yourself if they hold anything sensitive. Images you paste are kept beside
 them in `~/.alter-zero/image-cache/`, which is capped at 512 MiB; the oldest
 sessions' images are removed first.
 
+## Control a running session
+
+Open two Alter Zero terminals, even in different projects. Press **←** on
+an empty composer in the first, select the second with **↑** or **↓** and
+press **Enter**. The **● Live** line names the session you are controlling.
+Type a few words and look at the other terminal. Both show the same draft
+and cursor. You can finish the message in either one. When there is room,
+**● Shared** in the footer tells you another terminal can type here.
+**● Shared (2)** means two other terminals are connected.
+
+**Ctrl+G** opens the agent command center from a draft, a running turn,
+a permission prompt or a full-screen page. You can also use `/agents`.
+The list includes new chats before their first message. By default it
+groups checkouts of the same Git project together. Outside Git, each
+working directory is its own project.
+
+- **●** marks a session working or waiting for you. **○** means ready.
+  Use **Tab** or **Shift+Tab** to filter, **Ctrl+G** inside the list to
+  change grouping and **/** to search. **Esc** clears a search.
+- **Home** marks this terminal's own session. **Current** marks the one
+  you were viewing. **Esc** goes back without switching. **Ctrl+G** then
+  **h** returns home directly from a shared chat.
+- The session you leave keeps running. You can come back to a finished
+  reply, a queued message or a tool waiting for permission. Open **Ctrl+O**
+  for earlier output. The chat fits the smallest attached terminal and
+  pictures use each terminal's own display capabilities.
+- Both keyboards act on the same session, including approvals, edits,
+  interrupts, settings and quitting. Files, tools and clipboard commands
+  use the original process's environment. To leave a session running,
+  switch home instead of quitting it.
+
+The list finds interactive sessions on this machine under the same OS
+account and configuration folder. On Windows, start both terminals at
+the same elevation level. A headless run and a read-only copy stay out of
+the list. To keep one terminal private, start it with
+`ALTER_ZERO_AGENT_CENTER=0`.
+
+If the original process exits or switches worktrees, you return to the
+picker. Press **Ctrl+C** to return home or **Ctrl+R** to refresh. If a
+refresh changes which conversation is highlighted, press **Esc** to
+dismiss the notice and check the selection before pressing **Enter**.
+Once a chat stops, you can [resume its saved conversation](#resume-a-conversation).
+
 ## Resume a conversation
 
 | Where you are | How |
@@ -111,7 +154,7 @@ conversation belongs to.
 
 ### A conversation open in another terminal
 
-A conversation is open in one Alter Zero at a time. If you resume one that is
+One process records each conversation. If you resume one that is
 still running in another terminal (`-c` picks the newest conversation, which
 is often that one), you see it read-only, with this notice where the composer
 was:
@@ -120,11 +163,12 @@ was:
   🔒  This conversation is open in another app                      r to retry
       Close it there and press R to continue here.
 
-  r retry · f fork · n new chat · esc other chats · q quit
+  r retry · f fork · n new chat · esc other chats · q quit · ← for agents
 ```
 
 | Key | What it does |
 | --- | --- |
+| **←**, **Ctrl+G** | [Control the live session](#control-a-running-session) from here. The list highlights its original terminal when available |
 | **r** | Try again. Once you've closed the conversation in the other terminal, it opens here, with any turns added there since. Until then the notice stays and says *Still open in another app* |
 | **f** | Fork it: continue here in a new conversation that starts as a copy. The other terminal keeps the original |
 | **n** | Leave it to the other terminal and start a new, empty conversation here, as `/clear` does |

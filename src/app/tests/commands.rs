@@ -1,7 +1,26 @@
 //! The slash-command palette and its effects (`/clear`, `/copy`, `/init` —
-//! `docs/slash-commands/init.md`).
+//! `docs/slash-commands/init.md`, `docs/sessions/agent-center.md`).
 
 use super::*;
+
+#[test]
+fn slash_agents_opens_the_center_even_mid_turn_without_steering() {
+    for (command, code) in [("/agents", KeyCode::Enter), ("/ag", KeyCode::Tab)] {
+        for working in [false, true] {
+            let mut app = App::new();
+            if working {
+                app.begin_stream();
+            }
+            type_chars(&mut app, command);
+            assert_eq!(app.on_key(key(code)), Action::OpenAgentCenter);
+            assert!(app.input.is_empty());
+            assert!(app.command_menu.is_none());
+            assert!(app.steered.is_empty());
+            assert!(app.queued.is_empty());
+            assert_eq!(app.is_streaming(), working);
+        }
+    }
+}
 
 #[test]
 fn diff_command_is_available_for_review() {

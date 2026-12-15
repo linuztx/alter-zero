@@ -1,5 +1,11 @@
 # Agent command center
 
+Open **Agent command center** with **←** on an empty composer, **/agents**
+or **Ctrl+G**. Ctrl+G also works with a draft, a prompt or a pager open.
+The center belongs to this terminal. Choosing another running session
+shares control with its original terminal. Both see the same draft and
+cursor, replies and tool output, decisions and pages. Home keeps running.
+
 ## Design
 
 List live interactive sessions on this computer for the same OS user
@@ -35,7 +41,78 @@ changes grouping, / searches, ↑ and ↓ select and Enter opens the selected
 session. The home session is always a key away with **h** in the list.
 Esc backs out. The highlighted session survives a status refresh by
 identity. Wider terminals show the selected task's details alongside
-the list.
+the list. The composer footer offers `← for agents` when the key is free.
+While another terminal can control the conversation, the footer shows
+`● Shared` and counts visitors when there is more than one.
+
+## Local connections
+
+`src/tui/agent_center/local.rs` binds one endpoint for each interactive
+session. Its name is a hash of the canonical config home followed by a
+fresh, random terminal ID. No title, prompt, path or chat transcript is
+written to the directory. `ALTER_ZERO_AGENT_CENTER=0` opts the whole run
+out. A headless run never enters this loop. The owner declines discovery
+and attachment while showing a conversation held by another writer.
+On that copy, the picker initially highlights the live owner when the
+locked rollout's conversation ID matches a running session.
+
+- Unix uses sockets under `/tmp/az-agents-<uid>`. The directory must be
+  owned by the effective user, mode 0700, and a real directory. Both
+  endpoints check the peer's OS credentials. A launcher with different
+  real and effective user IDs cannot participate.
+- Windows uses local-only named pipes and private registration files in
+  `%LOCALAPPDATA%\alter-zero-agents`. Both require the same user and
+  matching elevation. Peers prove possession of the registration secret
+  with direction-specific HMACs over fresh challenges.
+- A registration is only a candidate. Probes check the protocol and
+  terminal ID. A refused connection removes a stale registration only
+  when its identity still matches. A listener removes its own entry on
+  drop. The original process controls the session's lifetime, including
+  a `/worktree` handover. A central broker would add an extra process
+  without preserving a running model or its locks on owner exit. Use a
+  terminal multiplexer if the original process must outlive a terminal.
+
+The OS account is the trust boundary. Other processes running as this
+user can control a participating terminal with that terminal's permissions.
+A separate config home keeps the pickers apart. It is a discovery scope,
+not a security boundary between processes running as the same user.
+
+## Routing
+
+The `AgentHub` lives for one `event_loop::drive`. It handles local
+picker keys before forwarding anything to a visitor's target. At the
+owner, `owner.rs` injects ordinary key and paste events into
+`Session::on_terminal_event`. This is also how two terminals visiting
+one another still type into the right conversations. `Action::OpenAgentCenter`
+travels back to the keyboard that issued it. The owner pauses input from
+that visitor until the picker returns. Ctrl+G is always local.
+
+The discovery job runs only while the picker is open. It probes up to
+twelve terminals together and refreshes after a second. Closing or
+refreshing the picker cancels the previous job. Each card names the
+conversation seen at discovery, checked again when the owner receives
+an attach. The visitor waits for the first complete frame before giving
+up its previous session. If a refresh removes the highlighted row or
+replaces its conversation, the picker asks the user to review the
+selection. A timeout, rejected connection or dropped connection also
+leaves a notice. Typing, pasting and Enter cannot submit anything during
+connection or while a notice is visible. Esc cancels or dismisses,
+Ctrl+R refreshes after an error and Ctrl+C closes the picker. After a
+successful attachment the visitor follows the owner even through
+`/clear` and `/resume` of another writable chat.
+
+`wire.rs` uses a versioned greeting and length-prefixed JSON messages.
+A connection has one read loop and one write loop. Neither cancels a
+partly read packet to process output in the other direction. A visitor's
+input stays in order. On detach it sends a final JSON null after all
+queued keys and keeps reading until the owner closes or five seconds
+pass. A simultaneous screen write can then finish while the owner queues
+the last key. Each frame is complete and encoded once for all
+visitors. A slow display may skip intermediate frames. When a burst of
+individual keystrokes fills the bounded input queue, only the terminal
+reader waits for the writer to catch up. Frames and disconnects still
+reach the loop. A stalled write ends the visit visibly. No timer polls
+an idle chat.
 
 ## Two screens
 

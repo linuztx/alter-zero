@@ -270,6 +270,7 @@ The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents
 
 ### Pick up where you left off
 
+- **Live sessions.** Press **←** on an empty composer or **Ctrl+G** anywhere to [switch to a running session](docs/guides/saving-and-resuming.md#control-a-running-session). Both terminals share its draft, tools and approvals. **Ctrl+G** then **h** brings you home.
 - **Saved conversations.** `/resume` opens a searchable session picker. Use `--continue` for the latest session in this directory or `--resume <id>` for a specific one.
 - **Settings that stay with the project.** Model choices, permissions, skills, the mascot and the spinner are remembered per directory, and every saved conversation resumes on the model it was using. Input history carries across sessions and is searchable with **Ctrl+R**.
 - **Managed context.** `/context` shows what fills the context window and how much of it the prompt cache served, and `/usage` how much of each subscription's plan you've used. `/compact` summarises long conversations, with automatic compaction as the window fills. A session scratchpad holds temporary scripts and notes outside your project.
@@ -301,6 +302,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
+| `/agents` | Open the agent command center to control a running session |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |

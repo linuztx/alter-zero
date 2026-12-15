@@ -135,8 +135,8 @@ The first cell, a scroll that would carry the banner off the screen and the
 quit each put it back to the rows written here first, so what scrollback
 holds is always this banner.
 
-An **overlay return** (Ctrl+O / `/resume` / Ctrl+D) needs no re-emission at
-all: it never rewrites the screen — everything that committed while the
+An ordinary **overlay return** (Ctrl+O, Ctrl+D, `/resume`, `/diff` or `/agents`)
+keeps the banner. Everything that committed while the
 overlay was up flushes from the viewport's pending queue *beneath* whatever is
 already there — so the banner the launch committed simply survives, on screen
 or in the terminal's kept scrollback, and is never duplicated (`smoke.sh`

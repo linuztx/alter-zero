@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/agents` | Control a live session on this computer. **←** on an empty composer or **Ctrl+G** opens the picker. **Ctrl+G** then **h** returns home. Both terminals share a draft, a live turn and permissions. Requires the same account and config home. Set `ALTER_ZERO_AGENT_CENTER=0` to keep a run private |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |

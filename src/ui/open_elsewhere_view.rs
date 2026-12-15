@@ -1,4 +1,5 @@
-//! The open-elsewhere notice's page. See `docs/sessions/session-lock.md`.
+//! The open-elsewhere notice's page. See `docs/sessions/session-lock.md`
+//! and `docs/sessions/agent-center.md`.
 //!
 //! The framed page in the composer's seat while the conversation on screen
 //! is another alter-zero's — codex's read-only card
@@ -14,10 +15,10 @@
 //! flow: a flowed page purge-rebuilds the screen when it closes, which at
 //! startup would wipe the terminal's own scrollback (the startup review's
 //! rule, `docs/config/config-review.md`). On a terminal too short for it the
-//! page sheds rows instead (`docs/architecture/view-flow.md`) — the gap, the
-//! hint, the message, then the rules — and on fewer rows than the title
-//! takes, the title is cut to one, so every terminal at least a row tall
-//! gets a page that fits.
+//! page sheds rows instead (`docs/architecture/view-flow.md`) — the gap, a
+//! wrapped agents hint, the other hints, the message, then the rules. On
+//! fewer rows than the title takes, the title is cut to one, so every
+//! terminal at least a row tall gets a page that fits.
 
 use super::header::page_title_spans;
 use super::model_view::model_rule;
@@ -155,16 +156,17 @@ fn message_rows(width: u16) -> Vec<Line<'static>> {
 /// label, joined by the dim separator, and broken between entries rather
 /// than inside one where the row is too narrow for them all (a label too
 /// wide for any row is `…`-cut).
-fn hint_rows(width: u16) -> Vec<Line<'static>> {
+fn hint_rows(width: u16, agents: bool) -> Vec<Line<'static>> {
     let room = usize::from(width).saturating_sub(cols(MODEL_INDENT)).max(1);
     let accent = Style::new().fg(model_selected_color());
     let dim = Style::new().fg(model_meta_color());
     let separator = cols(OPEN_ELSEWHERE_HINT_SEPARATOR);
     let mut rows: Vec<(usize, Vec<Span<'static>>)> = Vec::new();
-    for (key, label) in OPEN_ELSEWHERE_HINTS {
+    let last = agents.then_some(FOOTER_AGENTS_HINT);
+    for (key, label) in OPEN_ELSEWHERE_HINTS.iter().copied().chain(last) {
         let label = ellipsize(label, room.saturating_sub(cols(key)));
         let entry = cols(key) + cols(&label);
-        let spans = [Span::styled(*key, accent), Span::styled(label, dim)];
+        let spans = [Span::styled(key, accent), Span::styled(label, dim)];
         match rows.last_mut() {
             Some((used, row)) if *used + separator + entry <= room => {
                 row.push(Span::styled(OPEN_ELSEWHERE_HINT_SEPARATOR, dim));
@@ -182,7 +184,7 @@ fn hint_rows(width: u16) -> Vec<Line<'static>> {
 }
 
 /// One rung's page.
-fn build(shape: Shape, width: u16) -> Vec<Line<'static>> {
+fn build(shape: Shape, width: u16, agents: bool) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if shape.rules {
         lines.push(model_rule(width));
@@ -195,7 +197,7 @@ fn build(shape: Shape, width: u16) -> Vec<Line<'static>> {
         if shape.gap {
             lines.push(Line::default());
         }
-        lines.extend(hint_rows(width));
+        lines.extend(hint_rows(width, agents));
     }
     if shape.rules {
         lines.push(model_rule(width));
@@ -222,11 +224,23 @@ pub fn open_elsewhere_lines(app: &App, width: u16, height: u16) -> Vec<Line<'sta
     if app.open_elsewhere.is_none() {
         return Vec::new();
     }
-    LADDER
-        .into_iter()
-        .map(|shape| build(shape, width))
-        .find(|page| page.len() <= usize::from(height))
-        .unwrap_or_else(|| cut_title(width))
+    let agents = app.agent_center_enabled();
+    let rows = usize::from(height);
+    for shape in LADDER {
+        let page = build(shape, width, agents);
+        if page.len() <= rows {
+            return page;
+        }
+        // Once the gap has gone, preserve the other shortcuts if the
+        // optional last entry alone pushed them onto an extra row.
+        if agents && shape.hint && !shape.gap && page.len() == rows + 1 {
+            let shorter = build(shape, width, false);
+            if shorter.len() <= rows {
+                return shorter;
+            }
+        }
+    }
+    cut_title(width)
 }
 
 /// The rows the notice's own frame occupies — the built page's line count.

@@ -634,6 +634,56 @@ impl Session<'_> {
         }
     }
 
+    /// The scrollback end common to a purge and the first attached screen.
+    /// In the latter case keep the owner's stream watermark and native
+    /// scrollback intact, and build at most one screen (docs/sessions/agent-center.md).
+    pub(super) fn shared_tail(&mut self) -> Vec<Line<'static>> {
+        let screen = self.term.screen();
+        let tail = self.rendered_tail(usize::from(screen.height));
+        let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
+        if let Some(flow) = self.current_view_flow() {
+            tail.extend(flow.lines);
+        }
+        tail
+    }
+
+    fn rendered_tail(&mut self, max_rows: usize) -> Vec<Line<'static>> {
+        let screen = self.term.screen();
+        if let Some(run) = self.app.viewed_agent() {
+            // An agent's session view keeps a cell per call: its commits are
+            // keyed on the records its own run makes (docs/tools/tool-groups.md).
+            ui::repaint_tail(
+                ui::committed_history(&run.history, &run.tool_queue, None, true),
+                run.streaming.as_deref(),
+                &mut self.agent_render,
+                screen.width,
+                max_rows,
+                self.app.path_display(),
+                true,
+            )
+        } else {
+            let held = self.app.tool_group_range().map(|range| range.start);
+            ui::repaint_tail(
+                // Only what has actually reached scrollback: the open
+                // collapsed group, or a parallel MCP run still in flight,
+                // has cells recorded but held, and the strip is showing them
+                // (`docs/tools/tool-groups.md`, `docs/extensions/mcp.md`).
+                ui::committed_history(
+                    &self.app.history,
+                    self.app.tool_queue(),
+                    held,
+                    self.app.settings().verbose,
+                ),
+                self.app.streaming_text(),
+                &mut self.render,
+                screen.width,
+                max_rows,
+                self.app.path_display(),
+                self.app.settings().verbose,
+            )
+        }
+    }
+
     /// Rebuild the inline conversation from `App`'s retained history,
     /// re-wrapped to the current width — scrollback purge, tail and live
     /// region in one synchronized frame (`InlineViewport::reflow`). Used
@@ -679,24 +729,7 @@ impl Session<'_> {
             // (docs/rendering/table-streaming.md).
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
-            let tail = ui::repaint_tail(
-                // Only what has actually reached scrollback: the open
-                // collapsed group, or a parallel MCP run still in flight,
-                // has cells recorded but held, and the strip is showing them
-                // (`docs/tools/tool-groups.md`, `docs/extensions/mcp.md`).
-                ui::committed_history(
-                    &self.app.history,
-                    self.app.tool_queue(),
-                    held,
-                    self.app.settings().verbose,
-                ),
-                self.app.streaming_text(),
-                &mut self.render,
-                screen.width,
-                RESIZE_REFLOW_MAX_ROWS,
-                self.app.path_display(),
-                self.app.settings().verbose,
-            );
+            let tail = self.rendered_tail(RESIZE_REFLOW_MAX_ROWS);
             // Re-emit the header banner atop the rebuilt tail — it lives
             // outside `history` and would otherwise be lost (docs/screen/header.md).
             // A rebuild of an empty conversation writes the banner and
@@ -777,24 +810,7 @@ impl Session<'_> {
             // that frame (`docs/agents/agent-view-streaming.md`).
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
-            // The agent's run is read where it is — borrowed beside
-            // `agent_render`, never copied — and its tail is the main view's:
-            // the newest `RESIZE_REFLOW_MAX_ROWS` rows, rendered from the end
-            // (`ui::repaint_tail`, `docs/performance/memory.md`).
-            let Some(run) = self.app.viewed_agent() else {
-                return Ok(());
-            };
-            // An agent's session view keeps a cell per call: its commits are
-            // keyed on the records its own run makes (docs/tools/tool-groups.md).
-            let tail = ui::repaint_tail(
-                ui::committed_history(&run.history, &run.tool_queue, None, true),
-                run.streaming.as_deref(),
-                &mut self.agent_render,
-                screen.width,
-                RESIZE_REFLOW_MAX_ROWS,
-                self.app.path_display(),
-                true,
-            );
+            let tail = self.rendered_tail(RESIZE_REFLOW_MAX_ROWS);
             let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
             // A framed view opened from the agent view's own palette renders
             // over it and flows the same way (`docs/architecture/view-flow.md`) — the
@@ -1040,7 +1056,7 @@ impl Session<'_> {
         // banner's mascot is the banner's alone: its cells, and none of the
         // work below (`docs/screen/mascot-animation.md` *A frame of its own*).
         let banner_alone = self.frames.banner_alone(self.frame.asked());
-        if banner_alone && self.app.view == View::Conversation {
+        if banner_alone && self.app.view == View::Conversation && !self.term.is_sharing() {
             return self.draw_banner_frame();
         }
         self.update_status_times();

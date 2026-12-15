@@ -244,6 +244,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_TOOL_SEARCH` | Tool search: `auto`, `on` or `off` |
 | `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` | The `AGENTS.md` budget; `0` turns Project docs off |
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
+| `ALTER_ZERO_AGENT_CENTER` | Allow local [live session control](saving-and-resuming.md#control-a-running-session) for this OS account and configuration folder. On by default. Set to `0` to disable discovery and sharing for this run |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |

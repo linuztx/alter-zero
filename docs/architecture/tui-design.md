@@ -365,6 +365,17 @@ it.
 - Ctrl+C closes a page rather than quit; the permission prompt takes it as
   Esc. Two quit: the startup review opened at startup, and the
   open-elsewhere notice.
+- Ctrl+G reaches this terminal's command center even over a prompt or
+  pager. Inside it, Ctrl+G cycles grouping, Tab and Shift+Tab filter by
+  status, `/` starts search, `h` returns home and `r` refreshes. Search
+  owns printable keys and paints its caret, with ←/→ to edit. Choosing
+  a session takes control of the live chat in both terminals. While
+  `Connecting…`, Esc cancels. A lost connection or a change of target
+  puts a red notice on the search line. Esc dismisses, Ctrl+R refreshes
+  and Ctrl+C closes the picker. Both states block typing, paste and Enter
+  so even the first letter of a word cannot activate a shortcut.
+  The open-elsewhere notice offers `← for agents` after `q quit` when
+  enabled and sheds that last entry before the older hints.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
   repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global
@@ -434,10 +445,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
   bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
-  red. The workspace row: `▸` in the link blue and the cwd's name bold in
-  it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
-  same), and pinned right the permission mode, warming with its autonomy,
-  behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
+  red. After the shell count, ` · ● Shared` in the accent marks shared
+  control, with a count in parentheses for multiple visitors. When the
+  composer is empty and free, ` · ← for agents` follows. The arrow wears
+  the shortcuts accent and the label stays dim. The hint goes first,
+  then the sharing indicator, before the gauge sheds a detail.
+  The workspace row shows `▸` and the bold cwd name in link blue. Its
+  folders, ` ⎇ ` and the branch are dim (the banner's cwd wears the same).
+  The permission mode after `⏵⏵` pins right, warming with its autonomy.
+  Marks and pinned items stay whole. The gauge sheds
   its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview

@@ -1,13 +1,14 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
+//! Sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, the background summary's worker, the telemetry ping's
-//! report, the update check's, the rows the transcript worker has
-//! rendered, and the `/worktree` page's git runs.
+//! report, the update check's, background compaction and title generation,
+//! the rows the transcript worker has rendered, the `/worktree` page's
+//! git runs and live session control (`docs/sessions/agent-center.md`).
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -19,8 +20,10 @@
 //! stream held each keystroke's paint behind a dozen more of its own events
 //! (`docs/performance/input-latency.md`).
 //!
-//! Every branch is one call on the [`Session`] that owns both ends of all the
-//! channels, then [`Session::after_iteration`] for the loop-bottom bookkeeping.
+//! The [`Session`] owns the conversation and its workers. [`AgentHub`] owns
+//! this terminal's picker, visitor and local connections. Every branch
+//! rejoins at [`Session::after_iteration`] for loop-bottom bookkeeping and
+//! publishes any new frame to the attached terminals.
 //! That works — receiver and handler on the same struct — because `select!`
 //! scopes its futures: each one it builds borrows a *distinct field*
 //! ([`Sources`] names the data channels' fields one by one for that reason),
@@ -63,6 +66,7 @@ use alter_zero::ui;
 
 use super::Session;
 use super::actions::Flow;
+use super::agent_center::{self, AgentHub};
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
@@ -108,29 +112,35 @@ pub(crate) async fn run(
 /// Run `session`'s loop until it ends: `None` for a quit, or the session a
 /// `/worktree` switch asked for.
 async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
+    let mut agents = AgentHub::new(session);
     // Keys typed while `InlineViewport::init`'s startup read waited on the
     // terminal: that read took them in, so they go first — through the same
     // handler, and ahead of anything the EventStream reads (`term::query`).
     for event in session.term.take_typeahead() {
-        if session.on_terminal_event(event)? == Flow::Quit {
+        if agents.local(session, event)? == Flow::Quit {
+            agents.finish(session)?;
             return Ok(session.take_next_session());
         }
         session.after_iteration();
     }
     loop {
+        let input_ready = agents.input_ready();
         tokio::select! {
             biased;
 
             // 1. Terminal input, ahead of everything: a key waits behind
             //    nothing. The branch always matches (it binds the Option), so
             //    `select!` can never run out of armed branches.
-            maybe_read = next_event(&mut session.events) => {
+            maybe_read = async {
+                input_ready.await;
+                next_event(&mut session.events).await
+            } => {
                 // Stdin closing (or `read?` bailing below) can leave the loop
                 // with an overlay still up — no exit_overlay runs on these
                 // paths, so main's term.restore() leaves the alternate screen
                 // itself (term::OVERLAY_ACTIVE, the panic hook's net).
                 let Some(read) = maybe_read else { break }; // stdin closed
-                if session.on_terminal_event(read?)? == Flow::Quit {
+                if agents.local(session, read?)? == Flow::Quit {
                     break;
                 }
             }
@@ -143,6 +153,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
 
             // 3. Every other source, fairly among themselves.
             wake = next_wake(Sources {
+                agents: &mut agents,
                 reply: &mut session.reply_rx,
                 file: &mut session.file_rx,
                 image: &mut session.img_rx,
@@ -166,19 +177,22 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 transcript_open: session.transcript_worker.is_some(),
                 worktree: &mut session.worktree_rx,
             }) => {
-                if session.on_wake(wake)? == Flow::Quit {
+                if session.on_wake(wake, &mut agents)? == Flow::Quit {
                     break;
                 }
             }
         }
         session.after_iteration();
+        agents.publish(session)?;
     }
+    agents.finish(session)?;
     Ok(session.take_next_session())
 }
 
 /// What woke the loop besides a key or a frame — one event off one of the
 /// data channels ([`next_wake`]).
 enum Wake {
+    Agents(agent_center::Wake),
     /// A streamed reply event. App state is always updated; lines are only
     /// committed to scrollback in the conversation view (in an overlay we
     /// hold off and repaint on return).
@@ -236,6 +250,7 @@ enum Wake {
 /// own field, so the loop's `select!` can hold them beside the terminal's
 /// events and the draw ticks (the module docs).
 struct Sources<'a> {
+    agents: &'a mut AgentHub,
     reply: &'a mut UnboundedReceiver<StreamEvent>,
     file: &'a mut UnboundedReceiver<FileSearchResult>,
     image: &'a mut UnboundedReceiver<Result<PathBuf, String>>,
@@ -271,6 +286,7 @@ struct Sources<'a> {
 /// arrive in a flood (a reply, a subagent's own stream, a shell's output).
 async fn next_wake(sources: Sources<'_>) -> Wake {
     tokio::select! {
+        event = sources.agents.next() => Wake::Agents(event),
         Some(event) = sources.reply.recv() => Wake::Reply(event),
         Some(result) = sources.file.recv() => Wake::File(result),
         Some(result) = sources.image.recv() => Wake::Image(result),
@@ -303,8 +319,9 @@ impl Session<'_> {
     /// Handle one data-channel event — the routing table from a [`Wake`] to
     /// the method of the area that owns it. [`Flow::Quit`] when the session
     /// ends: a `/worktree` creation's answer switches into the new checkout.
-    fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
+    fn on_wake(&mut self, wake: Wake, agents: &mut AgentHub) -> io::Result<Flow> {
         match wake {
+            Wake::Agents(event) => return agents.on_wake(self, event),
             Wake::Reply(event) => self.on_reply_event(event),
             Wake::File(result) => self.on_file_matches(result),
             Wake::Image(result) => self.on_image_paste(result),

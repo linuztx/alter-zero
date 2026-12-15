@@ -60,6 +60,15 @@ permissions. The MCP CLI disables console echo while reading a client secret.
 Checkpoints are unavailable in the first port; resume and backtrack still work
 on the transcript.
 
+## Live sessions
+
+The agent command center uses local Windows named pipes. A protected
+marker under `%LOCALAPPDATA%\alter-zero-agents` supplies a per-terminal
+challenge key. Both processes verify the file and pipe owner, access
+list and mandatory label. Ordinary and elevated shells have separate
+access. If the private registration cannot be created, the terminal can
+still run by itself. See `docs/sessions/agent-center.md`.
+
 ## Alternatives and verification
 
 Running the Unix binary in WSL keeps full PTY behavior but does not support

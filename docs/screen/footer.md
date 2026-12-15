@@ -158,6 +158,14 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
   opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes, and a cut carries the style through.
+- **● Shared** means another terminal can type into this conversation.
+  With multiple visitors, the number in parentheses counts them. This
+  fact stays while editing a draft. It gets room before the shortcut,
+  after the model and gauge.
+- **← for agents** follows the model facts when the composer is empty
+  and the key opens the agent command center (`docs/sessions/agent-center.md`).
+  The hint yields to the model and gauge and disappears as soon as the
+  composer has a draft. It takes no extra row.
 - **Inside a subagent's session view the row describes that agent**
   (`docs/agents/agent-context-gauge.md`): the gauge is the viewed agent's own
   context — `AgentRun::context_used`, the last usage frame's `input` plus the

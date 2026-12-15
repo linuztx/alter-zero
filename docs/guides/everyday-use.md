@@ -27,6 +27,10 @@ whole paste.
 searches them as you type. The history is shared by all your sessions and
 folders.
 
+Use **←** with the composer empty to [control a running session](saving-and-resuming.md#control-a-running-session).
+Use **Ctrl+G** with a draft in progress. It stays here while you work in
+the other session. **Ctrl+G** then **h** brings you back.
+
 ## Point at files with `@`
 
 Type `@` followed by part of a file name. A picker lists matching files and

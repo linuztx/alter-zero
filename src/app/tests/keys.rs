@@ -1,8 +1,100 @@
 //! Key dispatch over the conversation view: typing, Enter/Esc, Ctrl+C,
 //! the newline keys, and cursor movement (`docs/input/textarea.md`,
-//! `docs/input/shift-enter.md`).
+//! `docs/input/shift-enter.md`, `docs/sessions/agent-center.md`).
 
 use super::*;
+
+#[test]
+fn left_opens_the_agent_center_on_an_empty_composer_even_mid_turn() {
+    let mut app = App::new();
+    for working in [false, true] {
+        if working {
+            app.begin_stream();
+        }
+        assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenAgentCenter);
+        assert_eq!(app.is_streaming(), working);
+    }
+}
+
+#[test]
+fn a_private_terminal_keeps_the_command_but_releases_the_left_arrow() {
+    let mut app = App::new();
+    assert!(app.agent_center_enabled());
+    app.set_agent_center_enabled(false);
+    assert!(!app.agent_center_enabled());
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    type_chars(&mut app, "/agents");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::OpenAgentCenter);
+    app.show_open_elsewhere();
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    app.set_agent_center_enabled(true);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenAgentCenter);
+}
+
+#[test]
+fn left_keeps_editing_a_draft_and_never_opens_agents_on_a_chord_or_repeat() {
+    use ratatui::crossterm::event::KeyEventKind;
+    let mut app = App::new();
+    for modifiers in [
+        KeyModifiers::ALT,
+        KeyModifiers::CONTROL,
+        KeyModifiers::SHIFT,
+        KeyModifiers::SUPER,
+    ] {
+        assert_eq!(
+            app.on_key(KeyEvent::new(KeyCode::Left, modifiers)),
+            Action::None
+        );
+    }
+    for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+        let left = KeyEvent::new_with_kind(KeyCode::Left, KeyModifiers::NONE, kind);
+        assert_eq!(app.on_key(left), Action::None);
+    }
+    for draft in ["!", " ", "hello"] {
+        let mut app = App::new();
+        type_chars(&mut app, draft);
+        app.on_key(key(KeyCode::Home));
+        assert_eq!(app.on_key(key(KeyCode::Left)), Action::None, "{draft:?}");
+        assert_eq!(app.shell_mode, draft == "!");
+    }
+}
+
+#[test]
+fn left_releases_a_band_or_footer_selection_before_it_can_open_agents() {
+    let mut app = App::new();
+    exchange(&mut app, "hello", "hi");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.backtrack.primed);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(!app.backtrack.primed);
+    app.on_key(key(KeyCode::Char('?')));
+    assert!(app.shortcuts_open);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(!app.shortcuts_open);
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.agent_selection(), Some(0));
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert_eq!(app.agent_selection(), None);
+    app.bg_started("bash_1", "ping example.org", None, true, None);
+    app.on_key(key(KeyCode::Down));
+    assert!(app.background_focused());
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(!app.background_focused());
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenAgentCenter);
+}
+
+#[test]
+fn left_moves_within_an_image_draft_without_leaving_the_composer() {
+    let mut app = App::new();
+    app.attach_image(PathBuf::from("/tmp/a.png"));
+    let cursor = app.input.cursor();
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert!(app.input.cursor() < cursor);
+    assert_eq!(app.input.text(), "[Image #1]");
+    assert_eq!(app.images.len(), 1);
+}
 
 #[test]
 fn enter_with_text_submits_and_clears_input() {

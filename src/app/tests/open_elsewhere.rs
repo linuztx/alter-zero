@@ -1,6 +1,6 @@
 //! The open-elsewhere notice: a conversation another alter-zero holds,
 //! shown read-only with the notice in the composer's seat
-//! (`docs/sessions/session-lock.md`).
+//! (`docs/sessions/session-lock.md`, `docs/sessions/agent-center.md`).
 
 use super::*;
 
@@ -117,6 +117,16 @@ fn ctrl_c_quits_over_a_held_draft_and_never_clears_it() {
 }
 
 #[test]
+fn left_opens_the_center_over_a_notice_without_disturbing_a_held_draft() {
+    let mut app = read_only_app();
+    app.hold_in_composer("fix the bug");
+    assert_eq!(app.on_key(alt(KeyCode::Left)), Action::None);
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::OpenAgentCenter);
+    assert!(app.open_elsewhere.is_some());
+    assert_eq!(app.input.text(), "fix the bug");
+}
+
+#[test]
 fn the_notice_owns_every_other_key_and_nothing_reaches_the_draft() {
     let mut app = read_only_app();
     for code in [
@@ -132,7 +142,7 @@ fn the_notice_owns_every_other_key_and_nothing_reaches_the_draft() {
         KeyCode::Backspace,
         KeyCode::Up,
         KeyCode::Down,
-        KeyCode::Left,
+        KeyCode::Right,
     ] {
         assert_eq!(app.on_key(key(code)), Action::None, "{code:?}");
         assert!(app.open_elsewhere.is_some(), "{code:?} closed the notice");
@@ -201,8 +211,12 @@ fn the_transcript_over_the_notice_is_a_look_and_its_esc_edits_nothing() {
     assert!(!offers_an_edit, "the transcript's hint offers no edit");
     assert_eq!(
         actions,
-        [Action::ToggleToolView, Action::None, Action::None],
-        "Esc closed the look, and the notice took the rest"
+        [
+            Action::ToggleToolView,
+            Action::OpenAgentCenter,
+            Action::None
+        ],
+        "Esc closed the look, and the notice routed ← to the center"
     );
     assert_eq!(app.view, View::Conversation);
     assert!(app.open_elsewhere.is_some());

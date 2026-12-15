@@ -34,6 +34,8 @@ use super::{Session, workers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flow {
     Continue,
+    /// Open the picker on the terminal that sent this event.
+    AgentCenter,
     Quit,
 }
 
@@ -60,7 +62,7 @@ impl Session<'_> {
                     return Ok(Flow::Quit);
                 }
                 self.after_key(&key);
-                Ok(Flow::Continue)
+                Ok(flow)
             }
             Event::Resize(width, height) => {
                 self.on_resize(width, height)?;
@@ -83,6 +85,7 @@ impl Session<'_> {
     pub(super) fn on_action(&mut self, action: Action) -> std::io::Result<Flow> {
         match action {
             Action::None => {}
+            Action::OpenAgentCenter => return Ok(Flow::AgentCenter),
             Action::Quit => {
                 // Drop back to the main screen before the loop exits if an
                 // overlay (the Ctrl+O transcript or the /resume picker) is up,
@@ -681,7 +684,7 @@ impl Session<'_> {
     /// otherwise left the emulator's own reflowed copy of the old content on
     /// screen, duplicating the TUI text. Only the inline view reflows; the overlay
     /// just redraws at the new size (reflowing would write the alternate screen).
-    fn on_resize(&mut self, width: u16, height: u16) -> std::io::Result<()> {
+    pub(super) fn on_resize(&mut self, width: u16, height: u16) -> std::io::Result<()> {
         let size_changed = self.term.resized(width, height);
         if size_changed && self.app.view == View::Conversation {
             // A resize under an open permission prompt reseats it with this

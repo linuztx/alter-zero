@@ -30,6 +30,7 @@
 //! |--------|-------|
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
+//! | [`agent_center`] | Shared control of running terminals (docs/sessions/agent-center.md). |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
 //! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
 //! | [`stream`] | Folding one streamed reply event into `App` + scrollback. |
@@ -86,6 +87,7 @@ use self::workers::{DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, Trans
 
 pub(crate) mod actions;
 pub(crate) mod agent;
+mod agent_center;
 pub(crate) mod ask;
 pub(crate) mod background;
 pub(crate) mod bootstrap;

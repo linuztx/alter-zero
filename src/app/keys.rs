@@ -4,12 +4,47 @@
 //!
 //! The keys themselves are documented with their features: editing and cursor
 //! motion in `docs/input/textarea.md`, the newline keys in `docs/input/shift-enter.md`, Esc
-//! in `docs/input/interrupt.md` and `docs/input/backtrack.md`, and the `?` band in
-//! `docs/input/shortcuts.md`.
+//! in `docs/input/interrupt.md` and `docs/input/backtrack.md`, the `?` band in
+//! `docs/input/shortcuts.md` and the empty composer's ← in
+//! `docs/sessions/agent-center.md`.
 
 use super::*;
+use ratatui::crossterm::event::KeyEventKind;
 
 impl App {
+    /// Set whether this terminal participates in live session control.
+    /// The explicit `/agents` command stays available to explain an opt-out.
+    pub const fn set_agent_center_enabled(&mut self, enabled: bool) {
+        self.agent_center_disabled = !enabled;
+    }
+
+    /// Whether live session control is enabled for this terminal.
+    #[must_use]
+    pub const fn agent_center_enabled(&self) -> bool {
+        !self.agent_center_disabled
+    }
+
+    /// Both the open-elsewhere notice and the composer accept plain ←.
+    pub(super) fn is_agent_center_key(key: KeyEvent) -> bool {
+        key.code == KeyCode::Left && key.kind == KeyEventKind::Press && key.modifiers.is_empty()
+    }
+
+    /// Is the empty composer's ← shortcut free? The footer offers it
+    /// under the same conditions. Pages already own both input and paint.
+    pub(crate) fn agent_center_shortcut_available(&self) -> bool {
+        self.agent_center_enabled()
+            && self.view == View::Conversation
+            && self.input.is_empty()
+            && !self.shell_mode
+            && !self.shortcuts_open
+            && !self.backtrack.primed
+            && !self.background_focus
+            && self.agent_selection.is_none()
+            && self.command_menu.is_none()
+            && self.file_search.is_none()
+            && self.skill_picker.is_none()
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         // Someone is at the keyboard — all the banner mascot asks of a key
         // (docs/screen/mascot-animation.md *The nap*).
@@ -150,6 +185,11 @@ impl App {
         // way the pickers do. See `docs/tools/background.md`.
         if self.view == View::Conversation && self.background_view.is_some() {
             return self.on_key_background(key);
+        }
+        // Test before a lit indicator, roster selection or band resets on
+        // activity. A Left that dismisses one of them only does that.
+        if Self::is_agent_center_key(key) && self.agent_center_shortcut_available() {
+            return Action::OpenAgentCenter;
         }
         // A lit footer shell indicator (↓ pressed, the band not open yet)
         // claims a handful of keys first — Enter opens the band, Esc/↑/Ctrl+C

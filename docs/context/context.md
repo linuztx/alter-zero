@@ -270,6 +270,9 @@ pager or the `/resume` picker, Ctrl+O nothing under Ctrl+D, and in the picker
 Ctrl+O is the picker's own key, switching its rows' density). Scrolling is its own state
 (`App::debug_scroll`/`debug_follow`, settled per-draw like the pager's), so
 flipping between overlays never clobbers the transcript's place.
+The terminal's `/agents` picker can cover this view. Ctrl+G then **h**
+returns to the same context page after visiting another chat
+(`docs/sessions/agent-center.md`).
 
 The body (`ui::context_body`, its rows alone `ui::context_lines`) is the raw
 context window, one entry per message the request carries:

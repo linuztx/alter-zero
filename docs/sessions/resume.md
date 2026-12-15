@@ -15,6 +15,11 @@ recorder, the date-dir walk + head-scan listing), `tui/src/resume_picker.rs`
 `tui/src/app/session_lifecycle.rs` (the swap-the-live-session flow), and the
 `SlashCommand::Resume` entry in `tui/src/slash_command.rs`.
 
+For a session still running in another terminal, `/agents` shares its
+live screen and keyboard. The owning process keeps its recording lock.
+From the open-elsewhere notice, ← opens the same command center
+(`docs/sessions/agent-center.md`).
+
 ## What codex does (findings)
 
 Recording (the `rollout` crate):

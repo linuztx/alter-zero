@@ -2,7 +2,8 @@
 //! workspace row — and everything that takes the model row's place (the
 //! Ctrl+R search line, the `!` shell hint, the backtrack hint, the roster's
 //! hints), plus the toast above the box and the queued-message rows.
-//! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
+//! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`,
+//! `docs/sessions/agent-center.md`.
 
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, truncate_cols};
@@ -317,9 +318,10 @@ pub fn backtrack_hint_line() -> Line<'static> {
 /// (codex's status line with theme colours on), a reasoning-capable model's
 /// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
-/// then ` · {n} shell(s)` while background shells run — and the context
-/// gauge pinned at the right edge, over the permission mode. Too narrow, the
-/// gauge sheds its counts, then its bar, and only then is the chain behind
+/// then the shell count, the sharing indicator and ` · ← for agents`
+/// when the composer is free. The context gauge pins to the right edge,
+/// over the permission mode. A narrow row drops the hint first. The
+/// gauge then sheds its counts, then its bar, and only then is the chain behind
 /// the mark cut with a trailing `…`; the mark never is
 /// (`docs/screen/footer.md`). Empty when no session info has been injected.
 #[must_use]
@@ -365,7 +367,7 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         } else {
             dim
         };
-        chain.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
+        chain.push(Span::styled(FOOTER_SEPARATOR, dim));
         chain.push(Span::styled(format!("{shells} shell{plural}"), style));
     }
     // The context gauge of the conversation ON SCREEN — the main session's
@@ -383,7 +385,30 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     // gauge's form is chosen in, and the names behind it take any cut.
     let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
     let mark_cols = spans_cols(&left);
-    let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
+    let mut chain_cols = mark_cols + spans_cols(&chain);
+    let (form, budget) = pin(chain_cols, forms, width);
+    // Fit both additions whole, after the gauge picks its form. While
+    // editing, another terminal's access matters even without a shortcut.
+    if app.attached_terminals > 0 {
+        let mut shared = format!("{CENTER_BUSY_MARK}{CENTER_SHARED}");
+        if app.attached_terminals > 1 {
+            shared.push_str(&format!(" ({})", app.attached_terminals));
+        }
+        let extra = cols(FOOTER_SEPARATOR) + cols(&shared);
+        if chain_cols + extra <= budget {
+            chain.push(Span::styled(FOOTER_SEPARATOR, dim));
+            chain.push(Span::styled(shared, Style::new().fg(menu_selected_color())));
+            chain_cols += extra;
+        }
+    }
+    let (key, label) = FOOTER_AGENTS_HINT;
+    if app.agent_center_shortcut_available()
+        && chain_cols + cols(FOOTER_SEPARATOR) + cols(key) + cols(label) <= budget
+    {
+        chain.push(Span::styled(FOOTER_SEPARATOR, dim));
+        chain.push(Span::styled(key, Style::new().fg(shortcuts_key_color())));
+        chain.push(Span::styled(label, dim));
+    }
     left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
     seat(left, form, width)
 }

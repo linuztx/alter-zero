@@ -3,8 +3,9 @@
 //! [`App::on_key`](super::App::on_key) is pure: it mutates state and returns one
 //! of these for `main.rs` to carry out (spawn a turn, quit, copy, …). The
 //! boundary each variant crosses is documented with the feature that owns it —
-//! `docs/input/interrupt.md`, `docs/input/queue.md`, `docs/slash-commands/copy.md`, `docs/sessions/resume.md`; the
-//! seam itself is `docs/architecture/design.md`.
+//! `docs/input/interrupt.md`, `docs/input/queue.md`, `docs/slash-commands/copy.md`,
+//! `docs/sessions/resume.md`, `docs/sessions/agent-center.md`. The seam itself
+//! is `docs/architecture/design.md`.
 
 use super::*;
 
@@ -96,6 +97,10 @@ pub enum Action {
     /// [`App::finish_compact`] appends the marker at `StreamDone`. See
     /// `docs/context/compact.md`.
     Compact,
+    /// `/agents` or ← on an empty composer opens this terminal's live
+    /// session picker. The current turn keeps running in its owner.
+    /// See `docs/sessions/agent-center.md`.
+    OpenAgentCenter,
     /// `/resume` from an idle composer: open the session picker. The *loop*
     /// scans the sessions dir (the fs I/O stays at the boundary) and hands the
     /// result to [`App::open_resume_picker`]. See `docs/sessions/resume.md`.

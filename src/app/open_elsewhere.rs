@@ -1,13 +1,13 @@
 //! The open-elsewhere notice: the conversation on screen is held by another
 //! alter-zero, so it is shown read-only and this notice takes the composer's
-//! seat. See `docs/sessions/session-lock.md`.
+//! seat. See `docs/sessions/session-lock.md` and `docs/sessions/agent-center.md`.
 //!
 //! A port of codex's `ReadOnlyThread::ExternalWriter` view. The page has **no
 //! text entry** and owns every key once the startup review has had its say:
 //! `r` asks the boundary to try the lock again, `f` to fork the conversation
 //! into a copy of its own, `n` leaves it to its holder for a new
-//! conversation (`/clear`'s), Esc opens the `/resume` picker (codex's command
-//! center), `q` and Ctrl+C quit, and Ctrl+O / Ctrl+D still open the
+//! conversation (`/clear`'s), Esc opens the `/resume` picker, ← opens the
+//! agent command center, `q` and Ctrl+C quit, and Ctrl+O / Ctrl+D still open the
 //! transcript and the context — reading is what the view is for. Every other
 //! key is swallowed, so nothing typed reaches the draft behind it.
 //!
@@ -64,13 +64,16 @@ impl App {
     /// Keys while the notice is open — owns **every** key (routed in
     /// [`on_key`] right after the startup review): `r` retries, `f` forks,
     /// `n` clears to a new conversation as `/clear` does (the draft stays,
-    /// the composer's again), Esc opens the `/resume` picker over it, `q` and
+    /// the composer's again), Esc opens `/resume`, ← opens `/agents`, `q` and
     /// Ctrl+C quit (no draft to clear first: it is out of sight), Ctrl+O and
     /// Ctrl+D open the two read-only views, and the rest — a chord on a
     /// letter included — do nothing.
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_open_elsewhere(&mut self, key: KeyEvent) -> Action {
+        if Self::is_agent_center_key(key) && self.agent_center_enabled() {
+            return Action::OpenAgentCenter;
+        }
         if let Some(action) = self.on_key_overlay_toggle(key) {
             return action;
         }

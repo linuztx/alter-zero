@@ -23,6 +23,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
+| `/agents` | Switch to a running session and share control, even during a turn | [Sessions](saving-and-resuming.md#control-a-running-session) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
@@ -54,7 +55,8 @@ does nothing; add a space and more text to send it as a message instead.
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
 | **Ctrl+R** | Search earlier messages |
-| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
+| **←** on an empty composer | Open the [agent command center](saving-and-resuming.md#control-a-running-session) |
+| **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character in a draft. Ctrl+B moves left only when nothing can go to the background |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |
 | **Home** / **End**, **Ctrl+A** / **Ctrl+E** | Start or end of the line |
 | **Backspace** (**Ctrl+H**), **Delete** | Delete a character. A paste or image placeholder goes as a whole |
@@ -71,6 +73,9 @@ does nothing; add a space and more text to send it as a message instead.
 | `!` | As the first character, run the line as a shell command |
 
 ## Keys anywhere in the conversation
+
+**Ctrl+G** opens the agent command center even over a prompt or a pager.
+When controlling another session, **Ctrl+G** then **h** returns home.
 
 | Key | What it does |
 | --- | --- |
@@ -152,7 +157,7 @@ this**, let you answer in your own words.
 
 ## Pickers and menus
 
-`/model`, `/resume`, `/settings`, `/theme` and the other pages that take the
+`/model`, `/resume`, `/agents`, `/settings`, `/theme` and the other pages that take the
 composer's place share these keys:
 
 | Key | What it does |
@@ -169,6 +174,7 @@ Some pages add their own:
 | Page | Keys |
 | --- | --- |
 | `/model` | **Ctrl+R** fetches the model lists again |
+| `/agents` | **Enter** opens the selected session, **h** returns home, **/** searches, **Tab** and **Shift+Tab** filter status, **Ctrl+G** changes grouping, **r** refreshes. **Esc** dismisses a notice, cancels a connection, clears search or goes back. With a notice open, **Ctrl+R** refreshes and **Ctrl+C** closes the picker |
 | `/resume` | **Tab** then **←/→** switches between this directory, this repository (inside a git checkout) and all sessions, between active and archived conversations, and between sorting by update and creation time; **Ctrl+A** archives the highlighted conversation, or puts an archived one back; **Ctrl+O** shows two lines per conversation, or one; **Ctrl+E** expands the highlighted conversation with its details and last lines; **Ctrl+T** shows the whole conversation before you resume it; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
 | `/settings` | **Enter** or **Space** changes the highlighted setting |
 | `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
@@ -187,6 +193,7 @@ A conversation another Alter Zero has open is shown read-only, with the
 
 | Key | What it does |
 | --- | --- |
+| **←**, **Ctrl+G** | Open the agent command center and select the live session |
 | **r** | Try again: the conversation opens here once it's closed in the other terminal |
 | **f** | Fork it into a new conversation of your own |
 | **n** | Start a new, empty conversation instead, as `/clear` does |

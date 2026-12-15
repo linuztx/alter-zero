@@ -255,7 +255,14 @@ conversation from `~/app`. Use `az -r` and switch the filter to
 ### `This conversation is open in another app`
 
 Another Alter Zero is running this conversation: in another terminal tab, a
-tmux or screen window, or an SSH session. Quit it there, or move it to another
+tmux or screen window, or an SSH session. To share control while it runs,
+press **←** and choose the original terminal in the
+[agent command center](saving-and-resuming.md#control-a-running-session).
+If it is missing, check that both are running a version with `/agents`,
+use the same machine, OS account and configuration folder, and have
+`ALTER_ZERO_AGENT_CENTER` enabled. Check elevation on Windows too.
+
+To transfer the saved chat, quit it there, or move it to another
 conversation with `/clear` or `/resume`, then press **r**. Only a running
 Alter Zero holds a conversation, so if you can't find it,
 `pgrep -lx 'alter-zero|az'` lists the running ones

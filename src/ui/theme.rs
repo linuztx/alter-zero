@@ -1304,6 +1304,7 @@ pub(super) const CENTER_READY_MARK: &str = "○ ";
 pub(super) const CENTER_HOME: &str = "Home";
 pub(super) const CENTER_CURRENT: &str = "Current";
 pub(super) const CENTER_LIVE: &str = "Live";
+pub(super) const CENTER_SHARED: &str = "Shared";
 pub(super) const CENTER_NEW_CHAT: &str = "New chat";
 pub(super) const CENTER_ACTIVITY: &str = "Latest activity";
 pub(super) const CENTER_PROMPT: &str = "Prompt";
@@ -2156,9 +2157,9 @@ pub(super) const OPEN_ELSEWHERE_RETRY: (&str, &str) = ("r", " to retry");
 /// takes a row of its own under the title.
 pub(super) const OPEN_ELSEWHERE_RETRY_GAP: usize = 2;
 
-/// The key hint: each key in the accent beside its dim label, joined by
-/// [`OPEN_ELSEWHERE_HINT_SEPARATOR`] and broken between entries where the
-/// row is too narrow for them all.
+/// The notice's keys in the accent beside their dim labels, followed by
+/// [`FOOTER_AGENTS_HINT`] when enabled. Join with [`OPEN_ELSEWHERE_HINT_SEPARATOR`]
+/// and break between entries where the row is too narrow for them all.
 pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
     ("r", " retry"),
     ("f", " fork"),
@@ -2167,7 +2168,7 @@ pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
     ("q", " quit"),
 ];
 
-pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = " · ";
+pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = FOOTER_SEPARATOR;
 
 // --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
 // family's indent, its `❯` marker, the dim meta ink, the banner-gradient
@@ -3594,6 +3595,10 @@ pub(super) const FOOTER_INDENT: &str = "  ";
 
 /// Separator between the footer's segments (codex's dim ` · `).
 pub(super) const FOOTER_SEPARATOR: &str = " · ";
+
+/// The empty composer's live session shortcut (`docs/sessions/agent-center.md`).
+/// The key wears the shortcuts accent, the label the footer's dim.
+pub(super) const FOOTER_AGENTS_HINT: (&str, &str) = ("←", " for agents");
 
 /// Between the cwd and the branch checked out there — `~/repo ⎇ main`. The
 /// `⎇` (alternative key) is the prompts' and editors' branch mark, and on

@@ -16,8 +16,9 @@ archived from inside it.
 
 `/archive` is `CommandEffect::Archive`, described as `Archive the
 conversation and start a new one`. It lists **right before `/resume`**: the
-command that puts a conversation away beside the one that brings it back. No
-other command starts with `a`, so `/a` and Enter reach it, and Enter only
+command that puts a conversation away beside the one that brings it back. It
+stays ahead of `/agents` (`docs/sessions/agent-center.md`), so `/a` and Enter
+still reach it, and Enter only
 opens the confirmation below. Its arm in `App::run_selected_command` answers:
 
 - `Action::Toast(ARCHIVE_EMPTY_NOTICE)` (`Nothing to archive`) when the user

@@ -262,6 +262,13 @@ pub struct App {
     /// `?` from an empty composer; any other key closes it. See
     /// `docs/input/shortcuts.md`.
     pub shortcuts_open: bool,
+    /// Opt out of live session control for this terminal. The boundary
+    /// injects the choice once, so a default app offers the shortcut.
+    /// See `docs/sessions/agent-center.md`.
+    agent_center_disabled: bool,
+    /// Other terminals currently controlling this chat. Injected by the
+    /// owner as viewers join or leave (`docs/sessions/agent-center.md`).
+    pub attached_terminals: usize,
     /// `Some(buffer)` while the AI reply is streaming, accumulating chunks.
     /// Private: read through [`streaming_text`]/[`is_streaming`] — the turn
     /// invariants (an open buffer implies a live status, a running tool is

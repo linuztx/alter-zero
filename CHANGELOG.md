@@ -14,6 +14,13 @@ release heading when a version is cut.
 
 ### Added
 
+- **Switch between live sessions.** Press **←** in an empty composer,
+  **Ctrl+G** from a draft or prompt, or run `/agents`. The
+  [agent command center](docs/guides/saving-and-resuming.md#control-a-running-session)
+  groups running chats by project. Two terminals can edit the same draft,
+  follow a reply, see pictures and answer tool requests together. Press
+  **Ctrl+G** then **h** to return home. Set `ALTER_ZERO_AGENT_CENTER=0`
+  to keep a terminal private.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

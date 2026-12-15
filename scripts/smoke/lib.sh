@@ -146,6 +146,9 @@ smoke_sanitize_env() {
 	# long would find in the strip it asserts on. Off for the suite; the
 	# tips phase (125) turns them back on for its own launches.
 	export ALTER_ZERO_TIPS=0
+	# Only the live control and footer phases exercise the extra hint and
+	# the private local listener (docs/sessions/agent-center.md).
+	export ALTER_ZERO_AGENT_CENTER=0
 	# The project's AGENTS.md (docs/context/project-doc.md) leads every context the
 	# app builds, and the suite runs from a real checkout that has one: its
 	# text fills the top of every Ctrl+D view and pushes off the page the rows
@@ -692,7 +695,7 @@ FOOTER_RE='^  ◆ dummy_model_name( |$)'
 # before what it pins right, or nothing. A page that names the model on its
 # own row (`stub-model · ≈12k of 200k tokens`) has no `◆`, so it never
 # matches.
-footer_model_re() { printf '^  ◆ %s( {2,}|$)' "$1"; }
+footer_model_re() { printf '^  ◆ %s( · ← for agents)?( {2,}|$)' "$1"; }
 # footer_mode_re MODE — the workspace row, behind its `▸`, ending on MODE.
 # Every mode leads with `⏵⏵`, which `.*` takes in; pass `'⏵⏵ auto'` to
 # require it.

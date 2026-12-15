@@ -956,6 +956,8 @@ impl<'t> Session<'t> {
         // The `/settings` knobs (docs/config/settings.md), plus what this host can
         // actually run — so an unavailable row says so from the first frame.
         *self.app.settings_mut() = settings;
+        self.app
+            .set_agent_center_enabled(config::env_flag("ALTER_ZERO_AGENT_CENTER"));
         self.sync_setting_availability();
         // What the `/secrets` page may know of the secrets loaded above —
         // names and context — before the reminder below names them

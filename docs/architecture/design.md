@@ -221,6 +221,14 @@ an installer.
   to print it as plain rows, opening a truncated URL). Gated by
   `ALTER_ZERO_HYPERLINKS` (default on); `smoke.sh` Phases 87, 113, 149 and
   158.
+- **Agent command center.** ← on an empty composer, `/agents`, or Ctrl+G
+  opens this terminal's full-screen list of live sessions, grouped by project.
+  Enter shares the selected session's draft, live turn, prompts and pages
+  with its original terminal. Both keyboards feed that session's single
+  event loop. Ctrl+G then **h** returns to the local session, which kept
+  running under the shared view. A failed connection returns to the picker.
+  The separate `/resume` picker still opens saved conversations under their
+  normal file locks (`docs/sessions/agent-center.md`).
 - **The Ctrl+O tool-output view.** Ctrl+O (from either screen, even mid-stream)
   opens a **separate full-screen overlay** — on the terminal's *alternate screen*,
   so the inline conversation is preserved — styled as **codex's Ctrl+T
@@ -294,7 +302,8 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`,
+  `/agents`, `/model`, `/effort`, `/fork`, `/worktree`, `/diff`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -303,7 +312,8 @@ an installer.
   (`docs/architecture/view-flow.md` *A picker's page*), left out only on a terminal too narrow
   to hold it whole, since a count cut at the edge would misread. The registry
   has outgrown the window, so a bare `/` shows `/clear` through `/compact` over
-  `(1/26)`, and the window keeps the highlight **centered** the way the `/model` and
+  `(1/29)` for the built-ins alone. The window keeps the highlight
+  **centered** the way the `/model` and
   `/resume` lists do (`centered_window`): ↓ walks it down to the middle row, then
   the list scrolls under it, so the commands above *and* below it stay in view
   and each step scrolls the next one in, sliding to an edge only where the list
@@ -1516,6 +1526,13 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `history` so it repaints on resize); clears streaming state. Like `StreamDone`
   it reseats the viewport height first so the box doesn't rise as the strip
   clears.
+- The agent command center sits outside `App::view`. A terminal can cover
+  its own pager with the picker or another session. Each owner handles
+  incoming keys, pastes and resizes through its ordinary event handlers.
+  While anyone is attached the viewport captures the visible rows before
+  image encoding and publishes the latest complete frame. A terminal
+  paints its visitor view separately, so two sessions can visit one another.
+  Only an open picker periodically checks for other sessions.
 - On `ToggleToolView` (Ctrl+O / Esc): enter or leave the alternate-screen overlay;
   on leaving, `repaint_conversation` reflows the inline view to catch up.
 - On `Notice(text)` (a one-off notice — the empty `!` shell's hint): if a reply is mid-flight,
@@ -1555,17 +1572,18 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 
 - `Role { User, Assistant, Error, System }` — drives bullet/colour (errors red,
   system notices cyan).
-- `Action { None, Submit(String), PasteImage, ToggleToolView, Notice(String),
+- `Action { None, Submit(String), PasteImage, ToggleToolView, OpenAgentCenter, Notice(String),
   Clear, Copy(String), RunShell(String), Interrupt, Quit }` — returned
   by `App::on_key` (`PasteImage` sends the loop to the clipboard for a Ctrl+V
   image — `docs/input/image-paste.md`; `RunShell` carries an idle `!command` to run
   locally — `docs/input/shell-command.md`).
-- `View { Conversation, ToolOutput, ResumePicker }` — which screen is showing
-  (Ctrl+O toggles the transcript; `/resume` opens the picker —
-  `docs/sessions/resume.md`).
+- `View { Conversation, ToolOutput, ResumePicker, ContextDebug, DiffReview }`
+  is the session's screen. Each terminal can cover it with its own
+  `AgentCenter` or another session's screen. The session and its visitors
+  keep their view while this terminal switches (`docs/sessions/agent-center.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Init, Compact, Resume, Agents, Model, Login, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/agents`, `/model`, `/login`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,
@@ -2067,8 +2085,10 @@ a phase run on its own is as hermetic as one run by the suite):
   would report its turns to the developer's real multiplexer —
   `docs/cli/herdr.md`) before its first launch, then spells out per launch the ones
   it wants —
-  exporting five switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
-  `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's
+  exporting six switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
+  `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_AGENT_CENTER` to isolate the live
+  sessions and keep the extra footer hint out of other phases,
+  `ALTER_ZERO_TIPS`, whose row under a turn's
   status line would otherwise land in every strip a phase holds past three
   seconds, `ALTER_ZERO_MASCOT_ANIMATION`, whose blinks would put whatever
   pose the lot fell on in a capture of a fresh screen, and
