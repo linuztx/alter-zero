@@ -374,9 +374,12 @@ Every write, including `PluginStore::record`, goes through the same commit.
 Workers in different chats can run at once, so a process-wide mutex covers
 the registry read, placement or removal of the files and atomic replacement
 of `plugins.json`. A rename alone would let one worker record a copy another
-had just removed. An install rechecks its marketplace and previous install
-against the current registry after staging, before touching the destination.
-Removing a marketplace takes its list of plugins inside the same lock.
+had just removed. After staging, installs and git marketplace updates recheck
+the marketplace's presence, source and revision before touching the
+destination. Adding the same source again only refreshes `updated_at` and
+doesn't invalidate staged work. An install also rechecks the full previous
+plugin record. Removing a marketplace takes its list of plugins inside the
+same lock.
 Catalog browsing, git and staging a copy never take this mutex. It does not
 coordinate separate processes.
 

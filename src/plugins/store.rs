@@ -301,6 +301,12 @@ impl CatalogCache {
 /// lists — or why it could not be read.
 pub type CatalogRead = Result<(PathBuf, Marketplace), String>;
 
+/// What a staged copy depends on. Adding the same source again refreshes
+/// `updated_at` without changing the checkout or the work based on it.
+fn marketplace_input(record: &MarketplaceRecord) -> (&MarketplaceSource, Option<&str>) {
+    (&record.source, record.revision.as_deref())
+}
+
 /// The plugins root, operated on.
 #[derive(Debug, Clone)]
 pub struct PluginStore {
@@ -597,12 +603,20 @@ impl PluginStore {
         cancel: &CancelToken,
         now: i64,
     ) -> Result<UpdatedMarketplace, String> {
-        let registry = self.registry()?;
+        self.update_marketplace_from(&self.registry()?, name, cancel, now)
+    }
+
+    pub(super) fn update_marketplace_from(
+        &self,
+        registry: &Registry,
+        name: &str,
+        cancel: &CancelToken,
+        now: i64,
+    ) -> Result<UpdatedMarketplace, String> {
         let record = registry
             .marketplaces
             .get(name)
-            .ok_or_else(|| format!("no marketplace named `{name}` is added"))?
-            .clone();
+            .ok_or_else(|| format!("no marketplace named `{name}` is added"))?;
         let mut changed = false;
         if let MarketplaceSource::Git { url, ref_name } = &record.source {
             let stage = self.stage("marketplace-")?;
@@ -624,7 +638,7 @@ impl PluginStore {
                 let current = registry
                     .marketplaces
                     .get_mut(name)
-                    .filter(|current| **current == record)
+                    .filter(|current| marketplace_input(current) == marketplace_input(record))
                     .ok_or_else(|| {
                         format!("marketplace `{name}` changed during the update — try again")
                     })?;
@@ -635,7 +649,7 @@ impl PluginStore {
             })?;
         }
         let registry = self.registry()?;
-        let root = self.marketplace_root(name, &record);
+        let root = self.marketplace_root(name, record);
         let catalog = read_catalog(&root)?;
         let updates = registry
             .installed()
@@ -719,7 +733,17 @@ impl PluginStore {
         cancel: &CancelToken,
         now: i64,
     ) -> Result<(InstalledPlugin, Option<AddedMarketplace>), String> {
-        let registry = self.registry()?;
+        self.install_from(&self.registry()?, id, found, cancel, now)
+    }
+
+    pub(super) fn install_from(
+        &self,
+        registry: &Registry,
+        id: &PluginId,
+        found: &[FoundMarketplace],
+        cancel: &CancelToken,
+        now: i64,
+    ) -> Result<(InstalledPlugin, Option<AddedMarketplace>), String> {
         let existing = registry.marketplaces.get(&id.marketplace);
         let new;
         let record = if let Some(record) = existing {
@@ -838,7 +862,11 @@ impl PluginStore {
 
         self.commit(|current| {
             let key = id.key();
-            if current.marketplaces.get(&id.marketplace) != existing
+            if current
+                .marketplaces
+                .get(&id.marketplace)
+                .map(marketplace_input)
+                != existing.map(marketplace_input)
                 || current.plugins.get(&key) != registry.plugins.get(&key)
             {
                 return Err(format!(
