@@ -150,6 +150,7 @@ was not a safe transformation until each carried its own.
 | `keys SESSION KEY…` / `type_text SESSION TEXT` | `send-keys` with key names / literal text |
 | `pane SESSION [capture opts]` | `capture-pane -p`; `-S -N` reaches scrollback, `-e` keeps the SGR escapes |
 | `wait_for SECS SESSION [capture opts --] [grep opts] PATTERN` | poll until the pane matches; 1 on timeout |
+| `require_pane_text SESSION TEXT` | wait up to eight seconds for literal text, dumping the pane and ending the phase if it never appears |
 | `wait_pane SECS SESSION … PATTERN` | the same wait, **printing the last capture** so the phase can assert on — and log — the frame that satisfied it |
 | `wait_row SECS SESSION ROW TEXT` | until the pane's row ROW (1-based) reads exactly TEXT, trailing blanks trimmed, printing the last capture: the wait for a key that **moves** the screen (below) |
 | `wait_settled SECS SESSION … PATTERN` | matches AND two identical samples 0.2s apart: the settled layout after a reply, not a mid-stream frame |

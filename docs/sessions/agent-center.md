@@ -141,3 +141,14 @@ paints go to its viewers only. The ordinary return flushes queued
 commits. A resize or purge under that cover requests the usual history
 rebuild instead. A cursor move alone leaves the text untouched.
 The visible visitor screen never becomes a source for another visit.
+
+## Checks
+
+`scripts/smoke.sh 193 193b 193c 193d 193e 193f 193g` exercises live discovery, two-way
+draft editing, paste, resize, an interrupt and disconnect, images and
+links across directories, the real lock and a live tool decision, a
+pair of terminals visiting each other with an additional viewer, and
+selection across linked checkouts and a shared `/clear`. The last two
+phases run a command in the owner's directory, change a setting, quit
+the owner from another keyboard and switch directly between two peers
+while delivering a burst of individual keystrokes.

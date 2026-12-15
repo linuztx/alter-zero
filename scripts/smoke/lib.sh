@@ -540,6 +540,15 @@ wait_for() {
 	shift 2
 	poll "$secs" pane_has "$sess" "$@"
 }
+# require_pane_text SESSION TEXT — don't send another key until this
+# terminal is showing the expected page. Include the failed pane in the log.
+require_pane_text() {
+	if ! wait_for 8 "$1" -F "$2"; then
+		dump "$1" "$(pane "$1")"
+		fail "expected '$2' on $1"
+		exit 1
+	fi
+}
 # wait_pane SECONDS SESSION [capture opts --] [grep opts] PATTERN — the same
 # wait, printing the last capture taken (matched or not) so the phase can
 # assert on — and log — the frame that satisfied it.
