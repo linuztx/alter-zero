@@ -72,6 +72,7 @@ mod mcp_view;
 mod menu;
 mod message;
 mod meter;
+mod mirror;
 mod model_view;
 mod offline;
 mod open_elsewhere_view;
@@ -143,9 +144,9 @@ pub use self::hooks_view::{hooks_menu_height, hooks_view_lines, render_hooks_men
 pub use self::image::{image_block_lines, image_lines, item_image_paths, item_images};
 pub use self::layout::{
     Repin, background_view_height, cursor_position, cursor_visible, fitted_preview_rows, hang_rows,
-    key_onboarding_height, live_height, modal_needs_rebuild, model_picker_height,
-    overlay_cursor_seat, permission_height, preview_budget, preview_rows, region_is_modal, repin,
-    restore_cursor_row, stream_preview_max_rows, strip_has_status,
+    key_onboarding_height, live_height, live_region_height, modal_needs_rebuild,
+    model_picker_height, overlay_cursor_seat, permission_height, preview_budget, preview_rows,
+    region_is_modal, repin, restore_cursor_row, stream_preview_max_rows, strip_has_status,
 };
 pub use self::live::{render_live, render_live_with_preview};
 pub use self::login_view::render_key_onboarding;
@@ -156,6 +157,7 @@ pub use self::menu::{
     menu_window, shortcuts_lines, shortcuts_rows, skill_menu_lines, skill_menu_rows,
 };
 pub use self::message::{compaction_lines, message_lines};
+pub use self::mirror::MirrorView;
 pub use self::model_view::render_model_picker;
 pub use self::offline::{offline_lines, offline_rows};
 pub use self::open_elsewhere_view::{
@@ -194,7 +196,9 @@ pub use self::transcript::{
     transcript_page, transcript_selection,
 };
 pub use self::usage_view::{render_usage_page, usage_page_height, usage_view_lines};
-pub use self::view_flow::{ViewFlow, view_body_skip, view_flow, view_flow_signature};
+pub use self::view_flow::{
+    RESIZE_REFLOW_MAX_ROWS, ViewFlow, view_body_skip, view_flow, view_flow_signature,
+};
 pub use self::worktree_view::{render_worktree_page, worktree_page_height, worktree_view_lines};
 pub use self::wrap::wrap_text;
 

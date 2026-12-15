@@ -96,6 +96,7 @@ For a whole area:
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
 | `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
 | `src/env_paths.rs`, a path an `ALTER_ZERO_*` variable names | [sessions/worktree](sessions/worktree.md), [guides/configuration](guides/configuration.md) |
+| `src/command_center.rs`, `src/tui/live/`, `src/ui/command_center_view.rs`, `src/ui/mirror.rs`, `src/term/shared.rs` | [sessions/command-center](sessions/command-center.md) |
 | `src/tui/session_lock.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` | [sessions/session-lock](sessions/session-lock.md) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
@@ -197,6 +198,7 @@ message — is the page of that name below.
 | [claude](providers/claude.md) | providers |
 | [cli](cli/cli.md) | cli |
 | [cline](providers/cline.md) | providers |
+| [command-center](sessions/command-center.md) | sessions |
 | [command-name](distribution/command-name.md) | distribution |
 | [commands-and-keys](guides/commands-and-keys.md) | guides |
 | [compact](context/compact.md) | context |

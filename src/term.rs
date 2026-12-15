@@ -17,6 +17,9 @@
 //! math, `write_above`'s multi-screenful scroll plan, `resized`'s re-clamp) is
 //! this module's own, smoke-covered like the rest of the boundary.
 //!
+//! The command center can temporarily cover either screen. Only the local
+//! panel paints until the cover is removed (docs/sessions/command-center.md).
+//!
 //! Two operations:
 //! - [`InlineViewport::insert_before`] **queues** finished lines for scrollback
 //!   above the viewport (codex's `pending_history_lines`); the actual write — a
@@ -95,8 +98,10 @@ use crate::ui;
 mod anchor;
 mod output;
 pub mod query;
+mod shared;
 
 use self::output::Output;
+pub use self::shared::SharedFrame;
 
 /// A content-anchored inline viewport whose height can change between draws (its
 /// top stays put; it grows downward in place).
@@ -126,6 +131,13 @@ pub struct InlineViewport {
     ///
     /// [`draw_overlay`]: InlineViewport::draw_overlay
     overlay_prev: Option<Buffer>,
+    /// The visible caret on a shared screen. Moving between two characters
+    /// can leave every cell unchanged.
+    overlay_cursor: Option<(u16, u16)>,
+    /// A local command center or live view covers the home chat. The flag
+    /// says whether home needs a purge rebuild on return. Even the home's
+    /// overlays can open or close underneath us (another attached keyboard).
+    cover: Option<bool>,
     /// Lines queued by [`insert_before`] awaiting the next frame (codex's
     /// `pending_history_lines`): [`draw`] writes them above the viewport inside
     /// the same synchronized update as the live-region repaint, so scrollback
@@ -416,6 +428,8 @@ impl InlineViewport {
             view,
             prev: None,
             overlay_prev: None,
+            overlay_cursor: None,
+            cover: None,
             pending: Vec::new(),
             modal_scrolled: false,
             painted_bottom: top.saturating_add(height),
@@ -448,6 +462,8 @@ impl InlineViewport {
             view: Rect::new(0, 0, width, 1),
             prev: None,
             overlay_prev: None,
+            overlay_cursor: None,
+            cover: None,
             pending: Vec::new(),
             modal_scrolled: false,
             painted_bottom: 1,
@@ -678,7 +694,7 @@ impl InlineViewport {
         render: impl FnOnce(Rect, &mut Buffer),
         app: &App,
     ) -> io::Result<()> {
-        if self.headless {
+        if self.headless || self.cover.is_some() {
             return Ok(());
         }
         let height = height.clamp(1, self.screen.height.max(1));
@@ -875,7 +891,11 @@ impl InlineViewport {
     ///
     /// [`draw`]: InlineViewport::draw
     pub fn draw_anchor(&mut self, app: &App) -> io::Result<()> {
-        if self.headless || !self.pending.is_empty() || OVERLAY_ACTIVE.load(Ordering::SeqCst) {
+        if self.headless
+            || self.cover.is_some()
+            || !self.pending.is_empty()
+            || OVERLAY_ACTIVE.load(Ordering::SeqCst)
+        {
             return Ok(());
         }
         let paints = self
@@ -907,7 +927,7 @@ impl InlineViewport {
     /// [`reflow`]: InlineViewport::reflow
     /// [`restore`]: InlineViewport::restore
     pub fn insert_before(&mut self, lines: Vec<Line<'static>>) {
-        if self.headless {
+        if self.headless || self.cover == Some(true) {
             return;
         }
         self.pending.extend(lines);
@@ -1168,7 +1188,18 @@ impl InlineViewport {
         // leave the vacated rows stale until the overlay was closed. Dropping
         // it unconditionally, `changed` or not, costs one full repaint.
         self.overlay_prev = None;
+        if changed && self.cover.is_some() {
+            self.defer_reflow();
+        }
         changed
+    }
+
+    /// A resize or a history replacement makes every pending row stale.
+    /// The first uncovered inline frame will rebuild from retained history.
+    fn defer_reflow(&mut self) {
+        self.cover = Some(true);
+        self.pending = Vec::new();
+        self.anchor = None;
     }
 
     /// Rebuild the whole screen from the conversation `tail` re-wrapped to the
@@ -1199,6 +1230,10 @@ impl InlineViewport {
         app: &App,
     ) -> io::Result<()> {
         if self.headless {
+            return Ok(());
+        }
+        if self.cover.is_some() {
+            self.defer_reflow();
             return Ok(());
         }
         let height = height.clamp(1, self.screen.height.max(1));
@@ -1279,7 +1314,7 @@ impl InlineViewport {
     /// [`exit_overlay`]: InlineViewport::exit_overlay
     /// [`draw_overlay`]: InlineViewport::draw_overlay
     pub fn enter_overlay(&mut self) -> io::Result<()> {
-        if self.headless {
+        if self.headless || self.cover.is_some() {
             return Ok(());
         }
         // Record the switch BEFORE emitting it: if the write fails part-way,
@@ -1331,7 +1366,7 @@ impl InlineViewport {
     ///
     /// [`reflow`]: InlineViewport::reflow
     pub fn exit_overlay(&mut self) -> io::Result<()> {
-        if self.headless {
+        if self.headless || self.cover.is_some() {
             return Ok(());
         }
         execute!(self.backend, LeaveAlternateScreen)?;
@@ -1346,6 +1381,28 @@ impl InlineViewport {
         // upload at all (`docs/rendering/images.md`).
         self.images.enter_screen(false);
         Backend::flush(&mut self.backend)
+    }
+
+    /// Put the terminal-local command center over the current chat. An
+    /// existing alternate-screen pager already made the physical switch.
+    pub fn begin_cover(&mut self, already_overlay: bool) -> io::Result<()> {
+        if !already_overlay {
+            self.enter_overlay()?;
+        }
+        self.cover = Some(false);
+        Ok(())
+    }
+
+    /// Reveal the chat on whichever screen it now uses. Return whether
+    /// the next inline paint must rebuild the scrollback.
+    pub fn end_cover(&mut self, keep_overlay: bool) -> io::Result<bool> {
+        let Some(rebuild) = self.cover.take() else {
+            return Ok(false);
+        };
+        if !keep_overlay {
+            self.exit_overlay()?;
+        }
+        Ok(rebuild)
     }
 
     /// Paint a full-screen `render` onto the alternate screen (used for the
@@ -1368,6 +1425,19 @@ impl InlineViewport {
     ///
     /// [`enter_overlay`]: InlineViewport::enter_overlay
     pub fn draw_overlay(&mut self, render: impl FnOnce(Rect, &mut Buffer)) -> io::Result<()> {
+        if self.cover.is_some() {
+            return Ok(());
+        }
+        self.draw_panel(None, render)
+    }
+
+    /// Paint the visible alternate-screen panel. Only a live composer or
+    /// field shows a caret. A hidden cursor still has the usual pager seat.
+    pub fn draw_panel(
+        &mut self,
+        cursor: Option<(u16, u16)>,
+        render: impl FnOnce(Rect, &mut Buffer),
+    ) -> io::Result<()> {
         if self.headless {
             return Ok(());
         }
@@ -1385,12 +1455,12 @@ impl InlineViewport {
         // holding a selection over this page sees no write at all. (Skipping
         // the Hide here is safe: the alternate screen is always entered with a
         // Full frame right behind it, which asserts it.)
-        if matches!(paint, OverlayPaint::Unchanged) {
+        if matches!(paint, OverlayPaint::Unchanged) && cursor == self.overlay_cursor {
             return Ok(());
         }
         // The policy seat for the hidden cursor: just past the frame's last
         // glyph — the closing `q/esc/… to quit` hint (see below).
-        let (seat_x, seat_y) = ui::overlay_cursor_seat(&buf);
+        let (seat_x, seat_y) = cursor.unwrap_or_else(|| ui::overlay_cursor_seat(&buf));
         // Atomic frame (see `draw`): the overlay swaps in one shot, so scrolling it
         // never tears.
         queue!(self.backend, BeginSynchronizedUpdate)?;
@@ -1401,10 +1471,11 @@ impl InlineViewport {
         // returns to the inline view, whose reflow re-seats it on the prompt.
         queue!(self.backend, Hide)?;
         let drawn = match paint {
+            OverlayPaint::Unchanged => Ok(()),
             OverlayPaint::Diff(updates) => self.draw_cells(updates.into_iter()),
             // No comparable frame on screen: every visible cell goes out,
             // minus the wide-glyph shadows.
-            _ => {
+            OverlayPaint::Full => {
                 let width = self.screen.width as usize;
                 self.draw_cells(visible_cells(&buf.content, width, Position::new(0, 0)))
             }
@@ -1417,7 +1488,12 @@ impl InlineViewport {
         // opening Ctrl+O / Ctrl+D used to streak the animation to nowhere;
         // now it lands on the hint. The inline `paint_frame` seats its
         // cursor the same way, via [`ui::cursor_position`].
-        let seated = self.queue_cursor(seat_x, seat_y);
+        let seated = self.queue_cursor(seat_x, seat_y).and_then(|()| {
+            if cursor.is_some() {
+                queue!(self.backend, Show)?;
+            }
+            Ok(())
+        });
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         let painted = drawn
             .and(seated)
@@ -1427,6 +1503,7 @@ impl InlineViewport {
         // whole. A write that failed part-way leaves the alternate screen in a
         // state no buffer describes, so drop the baseline and let the next
         // frame repaint in full rather than diff against a fiction.
+        self.overlay_cursor = cursor;
         self.overlay_prev = painted.is_ok().then_some(buf);
         painted
     }
@@ -2114,6 +2191,67 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[test]
+    fn a_live_view_moves_its_caret_even_when_no_cells_change() {
+        let (mut term, bytes) = captured(24, 6);
+        let draw = |term: &mut InlineViewport, cursor| {
+            term.draw_panel(cursor, |_, buf| {
+                buf.set_string(0, 2, "❯ abc", Style::default());
+            })
+            .unwrap();
+        };
+        let mut screen = vt100::Parser::new(6, 24, 0);
+        draw(&mut term, Some((5, 2)));
+        screen.process(&written(&bytes));
+        draw(&mut term, Some((4, 2)));
+        screen.process(&written(&bytes));
+        assert_eq!(screen.screen().cursor_position(), (2, 4));
+        assert!(!screen.screen().hide_cursor());
+        draw(&mut term, Some((4, 2)));
+        assert!(written(&bytes).is_empty(), "idle remains silent");
+        draw(&mut term, None);
+        screen.process(&written(&bytes));
+        assert!(screen.screen().hide_cursor());
+    }
+
+    #[test]
+    fn a_live_view_keeps_home_commits_and_never_paints_over_the_guest() {
+        let (mut term, bytes) = captured(24, 6);
+        let app = crate::app::App::new();
+        term.begin_cover(false).unwrap();
+        term.draw_panel(None, |_, _| {}).unwrap();
+        let _ = written(&bytes);
+        term.insert_before(vec!["home".into()]);
+        term.draw(3, |_, _| {}, &app).unwrap();
+        term.enter_overlay().unwrap();
+        term.draw_overlay(|_, buf| {
+            buf.set_string(0, 0, "home transcript", Style::default());
+        })
+        .unwrap();
+        term.exit_overlay().unwrap();
+        assert!(written(&bytes).is_empty(), "the home chat is covered");
+        assert_eq!(term.pending_rows(), 1);
+        assert!(!term.end_cover(false).unwrap());
+        term.draw(3, |_, _| {}, &app).unwrap();
+        assert_eq!(term.pending_rows(), 0);
+        assert!(String::from_utf8_lossy(&written(&bytes)).contains("home"));
+    }
+
+    #[test]
+    fn a_live_view_defers_a_reflow_until_the_owner_is_visible() {
+        let (mut term, bytes) = captured(24, 6);
+        let app = crate::app::App::new();
+        term.begin_cover(false).unwrap();
+        term.draw_panel(None, |_, _| {}).unwrap();
+        let _ = written(&bytes);
+        term.insert_before(vec!["obsolete".into()]);
+        term.reflow(vec!["home".into()], 3, |_, _| {}, &app)
+            .unwrap();
+        assert!(written(&bytes).is_empty(), "an inline purge must wait");
+        assert_eq!(term.pending_rows(), 0);
+        assert!(term.end_cover(false).unwrap());
     }
 
     /// The cell a terminal shows for `cell`, in the emulator's terms: what

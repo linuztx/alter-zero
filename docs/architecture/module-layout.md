@@ -26,6 +26,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 
 | Module | Holds |
 | --- | --- |
+| `src/term/shared.rs` | `SharedFrame` transports styled rows, links, image placements and the caret to another terminal (`docs/sessions/command-center.md`). |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
@@ -104,7 +105,7 @@ widened for the split.
 | `mod.rs` | The crate imports and the facade (`mod` + `pub use`). |
 | `theme.rs` | **Every** styling and live-region-geometry constant. |
 | `wrap.rs` | `cols` and the wrapping/truncating primitives. |
-| `layout.rs` | `live_height`, `repin` (plus `region_is_modal` — the predicate `term.rs` reads to note a permission prompt's one-way scrolls for its close's purge rebuild, `docs/tools/permissions.md`), `cursor_position`/`cursor_visible` (where the hardware cursor rests, and whether the frame shows one at all), `input_box` — the geometry policy `term.rs` acts on. |
+| `layout.rs` | `live_region_height`, `live_height`, `repin` (plus `region_is_modal` — the predicate `term.rs` reads to note a permission prompt's one-way scrolls for its close's purge rebuild, `docs/tools/permissions.md`), `cursor_position`/`cursor_visible` (where the hardware cursor rests, and whether the frame shows one at all), `input_box` — the geometry policy `term.rs` acts on. |
 | `assistant.rs` | The markdown/code renderer (`AssistantRenderer`, `assistant_lines`). |
 | `inline.rs` | Inline-span rendering: `**bold**`, `` `code` ``, links, and the wrap that keeps spans intact across a row. |
 | `table.rs` | GFM table sizing, borders, and the narrow-terminal record fallback. |
@@ -148,6 +149,7 @@ widened for the split.
 | `config_review_view.rs` | The startup review's checkbox pages (`docs/config/config-review.md`). |
 | `open_elsewhere_view.rs` | The open-elsewhere notice's framed page (the `🔒` title with `r to retry` flush right, the message, the key hint) and its shed ladder, so it never flows (`docs/sessions/session-lock.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
+| `mirror.rs`, `tests/mirror.rs` | `MirrorView` renders the current conversation or pager at a viewer's size (`docs/sessions/command-center.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band; the box's top-rule label, an agent view's name or the conversation's title (`composer_rule_label`, `docs/screen/thread-title.md`). |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`); `SessionTranscript`, a saved session's transcript for the `/resume` preview (`docs/sessions/resume.md`). |

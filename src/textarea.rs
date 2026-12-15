@@ -65,7 +65,7 @@ impl PartialEq for TextArea {
 impl Eq for TextArea {}
 
 #[derive(Debug, Clone)]
-struct WrapCache {
+pub(crate) struct WrapCache {
     width: u16,
     rows: Vec<Range<usize>>,
 }
@@ -474,6 +474,14 @@ impl TextArea {
     }
 
     // ===== wrapping / rendering geometry (width-parameterised) =====
+
+    /// A shared view wraps the input at another width without changing
+    /// which visual row an Up/Down press on the owner will move to. Swap
+    /// the owner's layout out for that read-only render and back afterwards.
+    /// See docs/sessions/command-center.md.
+    pub(crate) fn swap_wrap_cache(&self, other: &mut Option<WrapCache>) {
+        std::mem::swap(&mut *self.wrap_cache.borrow_mut(), other);
+    }
 
     /// The wrapped row ranges at `width`, recomputing the cache only when the
     /// width changes. Each range is the displayed byte slice of one visual row.

@@ -186,6 +186,11 @@ Two session-level keys moved to make room:
   for `display_rows(width)` and `cursor_row_col(width)`, and the box now scrolls
   to keep the **cursor** visible (codex's `effective_scroll`), not just the tail.
   `live_height` sizes the box from `input.row_count(width)`.
+- A [live terminal](../sessions/command-center.md) edits this same textarea.
+  For vertical motion the owner lays out the visual rows at the width of
+  the keyboard that sent the key. Painting for a viewer temporarily swaps
+  out the owner's wrap cache. A narrow viewer can therefore move up a
+  wrapped line without changing where the owner's next Up lands.
 
 `main.rs` and `term.rs` are unchanged in shape: `live_height(&app.input, …)` and
 `cursor_position(area, app)` keep their signatures (now reading through the

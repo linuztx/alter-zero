@@ -39,7 +39,7 @@ fn step_target(jump: EntryJump, rows: &[usize], top: usize) -> usize {
 /// The move a pager key makes — ←/→ and the scroll set, shared by the
 /// Ctrl+O transcript, both Ctrl+D pages and the `/resume` picker's
 /// transcript preview — or `None` for any other key.
-pub(super) fn pager_move(code: KeyCode) -> Option<PagerMove> {
+pub(crate) fn pager_move(code: KeyCode) -> Option<PagerMove> {
     Some(match code {
         KeyCode::Left => PagerMove::Step(EntryJump::Previous),
         KeyCode::Right => PagerMove::Step(EntryJump::Next),
@@ -101,7 +101,7 @@ pub(super) fn move_window(
 /// Settle a pager window for a draw whose scroll ceiling is `max`: at (or
 /// past) the bottom it sticks there, tail-following; otherwise it is capped
 /// to `max`.
-pub(super) fn settle_window(scroll: &mut usize, follow: &mut bool, max: usize) {
+pub(crate) fn settle_window(scroll: &mut usize, follow: &mut bool, max: usize) {
     if *scroll >= max {
         *follow = true; // at (or past) the bottom — stick to it
     }
@@ -112,7 +112,7 @@ pub(super) fn settle_window(scroll: &mut usize, follow: &mut bool, max: usize) {
 /// whose entries start on `rows` (ascending) with scroll ceiling `max`: each
 /// lands where it would have had a draw come between them, since the window
 /// is settled after every one.
-pub(super) fn replay_moves(
+pub(crate) fn replay_moves(
     waiting: Vec<PagerMove>,
     scroll: &mut usize,
     follow: &mut bool,

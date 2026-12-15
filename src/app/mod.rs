@@ -173,6 +173,7 @@ pub(crate) use self::types::{IMAGE_INPUT_TOKENS, count_tokens};
 pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
 };
+pub(crate) use self::views::{pager_move, replay_moves, settle_window};
 pub use self::worktree::{
     SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
     WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,

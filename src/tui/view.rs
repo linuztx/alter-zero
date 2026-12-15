@@ -38,7 +38,7 @@ use std::time::Instant;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::Line;
 
-use alter_zero::app::{App, DebugPage, HistoryItem, View};
+use alter_zero::app::{DebugPage, HistoryItem, View};
 use alter_zero::images;
 use alter_zero::paste;
 use alter_zero::ui;
@@ -50,13 +50,7 @@ use super::resume::PreviewPage;
 /// `mm:ss` countdown that is its only moving part. See `docs/providers/copilot.md`.
 const DEVICE_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Upper bound on the rows a purge rebuild (`/clear`, resize, a history
-/// rewind) re-renders into scrollback. A purge drops the terminal's own
-/// scrollback, so the whole conversation is rebuilt from history — capped here
-/// so a pathologically long conversation can't turn one resize into an
-/// unbounded write. codex bounds its resize reflow the same way (per-terminal
-/// 1k–10k rows); 10k is effectively "everything" for any real conversation.
-pub(crate) const RESIZE_REFLOW_MAX_ROWS: usize = 10_000;
+pub(crate) use ui::RESIZE_REFLOW_MAX_ROWS;
 
 impl Session<'_> {
     /// The live region's height for the current state and screen size — exactly
@@ -64,7 +58,7 @@ impl Session<'_> {
     /// post-stream commit can reserve that same idle height before flushing the
     /// final lines (see `InlineViewport::set_view_height`).
     pub(crate) fn live_region_height(&self) -> u16 {
-        live_region_height(&self.app, self.term.screen())
+        ui::live_region_height(&self.app, self.term.screen())
     }
 
     /// Write the live status's times onto `App` before a draw: how long the turn
@@ -845,137 +839,6 @@ pub(crate) fn recheck_pictures(history: &[HistoryItem]) {
     images::recheck_pictures(history.iter().flat_map(ui::item_image_paths), |path| {
         super::workers::image_dimensions(std::path::Path::new(path))
     });
-}
-
-/// The live region's height for `app` at the current screen size — exactly what
-/// the next draw will use.
-///
-/// A free function (not a [`Session`] method) because the commit paths call it
-/// while `app` is already borrowed out of `self`.
-fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
-    // The `AskUserQuestion` modal replaces the whole region — checked first,
-    // like its render branch (the two modals queue, so at most one is open;
-    // docs/tools/ask.md).
-    if let Some(height) = ui::ask_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // A pending tool-permission request replaces the whole region — the
-    // streaming strip included, since the turn is blocked on the answer. It is
-    // modal, so it is checked first (docs/tools/permissions.md).
-    if let Some(height) = ui::permission_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The startup review replaces the composer next — only a modal outranks
-    // it, its render branch's order (docs/config/config-review.md).
-    if let Some(height) = ui::config_review_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The open-elsewhere notice next, its render branch's order too
-    // (docs/sessions/session-lock.md).
-    if let Some(height) = ui::open_elsewhere_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The inline `/model` picker, `/login` flow, `/settings` menu and ↓
-    // background manager each replace the **composer** with their own framed
-    // body — never the streaming strip, whose rows they reserve above
-    // themselves so opening one mid-turn can't hide the running turn (see
-    // docs/llm/llm.md / docs/config/settings.md / docs/tools/background.md); the open one's
-    // height stands in for the composer's.
-    if let Some(height) = ui::model_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    if let Some(height) = ui::key_onboarding_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The inline `/settings` menu, likewise (docs/config/settings.md).
-    if let Some(height) = ui::settings_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The inline `/mascot` picker, likewise (docs/screen/mascot.md).
-    if let Some(height) = ui::mascot_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The inline `/spinner` picker, likewise (docs/screen/spinner.md).
-    if let Some(height) = ui::spinner_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The inline `/theme` picker, likewise (docs/rendering/theme.md).
-    if let Some(height) = ui::theme_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The inline `/skills` menu, likewise (docs/extensions/skills.md).
-    if let Some(height) = ui::skills_menu_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/hooks` menu, likewise (docs/extensions/hooks-menu.md).
-    if let Some(height) = ui::hooks_menu_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The `/secrets` page, likewise (docs/slash-commands/secrets.md).
-    if let Some(height) = ui::secrets_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/donate` page, likewise (docs/slash-commands/donate.md).
-    if let Some(height) = ui::donate_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/sponsor` page, likewise (docs/slash-commands/sponsor.md).
-    if let Some(height) = ui::sponsor_page_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/discord` page, likewise (docs/slash-commands/discord.md).
-    if let Some(height) = ui::discord_page_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/export` page, likewise (docs/slash-commands/export.md).
-    if let Some(height) = ui::export_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The `/archive` confirmation, likewise (docs/sessions/archive.md).
-    if let Some(height) = ui::archive_confirm_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The `/worktree` page, likewise (docs/sessions/worktree.md).
-    if let Some(height) = ui::worktree_page_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The `/effort` slider, likewise (docs/slash-commands/effort.md).
-    if let Some(height) = ui::effort_picker_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/context` page, likewise (docs/context/context-usage.md).
-    if let Some(height) = ui::context_usage_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The read-only `/usage` page, likewise (docs/slash-commands/usage.md).
-    if let Some(height) = ui::usage_page_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The `/mcp` manager, likewise (docs/extensions/mcp.md).
-    if let Some(height) = ui::mcp_menu_height(app, screen.width, screen.height) {
-        return height;
-    }
-    // The `/plugins` page, likewise (docs/extensions/plugins.md).
-    if let Some(height) = ui::plugins_menu_height(app, screen.width, screen.height) {
-        return height;
-    }
-    if let Some(height) = ui::background_view_height(app, screen.width, screen.height) {
-        return height;
-    }
-    let band = ui::band_rows(app, screen.width);
-    ui::live_height(
-        &app.input,
-        screen.width,
-        screen.height,
-        ui::strip_has_status(app),
-        ui::fitted_preview_rows(app, screen.width, screen.height),
-        ui::hang_rows(app, screen.width),
-        ui::queued_rows(app, screen.width),
-        ui::toast_rows(app),
-        band,
-        ui::footer_rows(app, band),
-        ui::agent_list_rows(app),
-    )
 }
 
 impl Session<'_> {

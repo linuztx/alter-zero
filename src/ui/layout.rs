@@ -10,6 +10,136 @@ use super::theme::*;
 use super::wrap::cols;
 use super::*;
 
+/// The live region's height for the current page and screen. The inline
+/// viewport and each attached terminal use the same precedence and layout
+/// (docs/sessions/command-center.md).
+#[must_use]
+pub fn live_region_height(app: &App, screen: Rect) -> u16 {
+    // The `AskUserQuestion` modal replaces the whole region — checked first,
+    // like its render branch (the two modals queue, so at most one is open;
+    // docs/tools/ask.md).
+    if let Some(height) = ask_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // A pending tool-permission request replaces the whole region — the
+    // streaming strip included, since the turn is blocked on the answer. It is
+    // modal, so it is checked first (docs/tools/permissions.md).
+    if let Some(height) = permission_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The startup review replaces the composer next — only a modal outranks
+    // it, its render branch's order (docs/config/config-review.md).
+    if let Some(height) = config_review_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The open-elsewhere notice next, its render branch's order too
+    // (docs/sessions/session-lock.md).
+    if let Some(height) = open_elsewhere_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The inline `/model` picker, `/login` flow, `/settings` menu and ↓
+    // background manager each replace the **composer** with their own framed
+    // body — never the streaming strip, whose rows they reserve above
+    // themselves so opening one mid-turn can't hide the running turn (see
+    // docs/llm/llm.md / docs/config/settings.md / docs/tools/background.md); the open one's
+    // height stands in for the composer's.
+    if let Some(height) = model_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    if let Some(height) = key_onboarding_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The inline `/settings` menu, likewise (docs/config/settings.md).
+    if let Some(height) = settings_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The inline `/mascot` picker, likewise (docs/screen/mascot.md).
+    if let Some(height) = mascot_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The inline `/spinner` picker, likewise (docs/screen/spinner.md).
+    if let Some(height) = spinner_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The inline `/theme` picker, likewise (docs/rendering/theme.md).
+    if let Some(height) = theme_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The inline `/skills` menu, likewise (docs/extensions/skills.md).
+    if let Some(height) = skills_menu_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/hooks` menu, likewise (docs/extensions/hooks-menu.md).
+    if let Some(height) = hooks_menu_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/secrets` page, likewise (docs/slash-commands/secrets.md).
+    if let Some(height) = secrets_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/donate` page, likewise (docs/slash-commands/donate.md).
+    if let Some(height) = donate_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/sponsor` page, likewise (docs/slash-commands/sponsor.md).
+    if let Some(height) = sponsor_page_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/discord` page, likewise (docs/slash-commands/discord.md).
+    if let Some(height) = discord_page_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/export` page, likewise (docs/slash-commands/export.md).
+    if let Some(height) = export_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/archive` confirmation, likewise (docs/sessions/archive.md).
+    if let Some(height) = archive_confirm_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/worktree` page, likewise (docs/sessions/worktree.md).
+    if let Some(height) = worktree_page_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/effort` slider, likewise (docs/slash-commands/effort.md).
+    if let Some(height) = effort_picker_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/context` page, likewise (docs/context/context-usage.md).
+    if let Some(height) = context_usage_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The read-only `/usage` page, likewise (docs/slash-commands/usage.md).
+    if let Some(height) = usage_page_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/mcp` manager, likewise (docs/extensions/mcp.md).
+    if let Some(height) = mcp_menu_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/plugins` page, likewise (docs/extensions/plugins.md).
+    if let Some(height) = plugins_menu_height(app, screen.width, screen.height) {
+        return height;
+    }
+    if let Some(height) = background_view_height(app, screen.width, screen.height) {
+        return height;
+    }
+    let band = band_rows(app, screen.width);
+    live_height(
+        &app.input,
+        screen.width,
+        screen.height,
+        strip_has_status(app),
+        fitted_preview_rows(app, screen.width, screen.height),
+        hang_rows(app, screen.width),
+        queued_rows(app, screen.width),
+        toast_rows(app),
+        band,
+        footer_rows(app, band),
+        agent_list_rows(app),
+    )
+}
+
 /// Rows of the streaming strip above the box. The strip has two independent
 /// slots, each with a trailing gap:
 ///

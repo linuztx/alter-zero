@@ -148,6 +148,18 @@ preview's own scroll to its highlight, so a → that landed in the same frame
 as the Esc — a laggy link batching two keys into one read — used to move the
 page past the highlighted message and open the preview with it off screen.
 
+## Live windows
+
+A [live session](../sessions/command-center.md) shares the navigation keys.
+The same key can move to a different row number at another width.
+`ui::MirrorView` observes the move before the owner handles it and replays
+it at the viewer's own entry starts, scroll ceiling and follow position.
+The viewer can still reach the first line with Home when the entire
+transcript fits on the owner's screen. Each view follows the selected
+backtrack message at its own width. Entering a backtrack preview drops
+older jumps before positioning the highlight. Switching Ctrl+D tabs
+abandons the old tab's pending step and the keys waiting behind it.
+
 ## Considered and left out
 
 - **A one-row pin**, Ctrl+D's. Rejected for headers that wrap, for the reason

@@ -67,6 +67,24 @@ well as the path is what makes a resize correct: a narrower terminal produces a
 different placement id, so the boundary encodes a fresh picture instead of
 re-placing the old one at the wrong size.
 
+### Live terminals
+
+A [live terminal](../sessions/command-center.md) supplies its own cell
+size and whether it can paint pictures. For each frame and transcript
+preview, `images::registry::with_terminal` sets those two values for the
+rendering thread. The owner's Show images and Image width settings apply
+to every attached terminal. The display override never changes what other
+threads read or how the model receives the attachment.
+
+The command center sends the image path,
+footprint and row offsets in a shared frame before the owner's image stamp.
+The owner resolves relative paths against its own project. The viewer
+interns the reserved size with `images::registry::place_cells` and paints
+through its own image store. A block clipped at the top still starts at
+the right source row. Two terminals can display the same picture with
+different output protocols without copying terminal escapes or embedding
+the picture in every update.
+
 ### A file rewritten in place
 
 The key is the path and the size — which is also what it is **not**: the

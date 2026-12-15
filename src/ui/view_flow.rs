@@ -30,6 +30,14 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::*;
 
+/// Upper bound on the rows a purge rebuild (`/clear`, resize, a history
+/// rewind) re-renders into scrollback. A purge drops the terminal's own
+/// scrollback, so the whole conversation is rebuilt from history — capped here
+/// so a pathologically long conversation can't turn one resize into an
+/// unbounded write. codex bounds its resize reflow the same way (per-terminal
+/// 1k–10k rows); 10k is effectively "everything" for any real conversation.
+pub const RESIZE_REFLOW_MAX_ROWS: usize = 10_000;
+
 /// How many of a framed view body's `total` lines the paint must skip so the
 /// page's tail fits an `height`-row area — the bottom anchor. 0 while it fits.
 #[must_use]

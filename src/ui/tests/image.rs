@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use super::*;
 use crate::app::{HistoryItem, Message, Role, ToolCall, ToolStatus};
-use crate::images::{self, ImagePolicy};
+use crate::images::{self, ImagePolicy, registry::with_terminal};
 
 fn policy_lock() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -397,4 +397,72 @@ fn the_conversation_puts_the_picture_between_the_cell_and_the_spacer() {
     assert_eq!(last, lines.len() - 2, "then the item's own trailing spacer");
     assert!(lines[last + 1].spans.is_empty());
     restore();
+}
+
+#[test]
+fn an_attached_screen_tracks_the_owners_image_policy() {
+    let _guard = drawing(120);
+    let mut app = App::new();
+    app.history
+        .push(image_read("/tmp/live-view.png", (100, 60)));
+    let mut mirror = MirrorView::default();
+    let area = Rect::new(0, 0, 80, 30);
+    let rows = |buf: &Buffer| {
+        buf.content
+            .chunks(80)
+            .filter(|row| {
+                row.iter()
+                    .any(|c| images::carrier_parts(c.underline_color).is_some())
+            })
+            .count()
+    };
+    let (visible, _) = mirror.render(&mut app, area, None);
+    images::set_policy(ImagePolicy {
+        show: false,
+        ..images::policy()
+    });
+    let (hidden, _) = mirror.render(&mut app, area, None);
+    restore();
+    assert_eq!(rows(&visible), 3);
+    assert_eq!(rows(&hidden), 0);
+}
+
+#[test]
+fn an_attached_screen_uses_the_viewers_cell_size_without_changing_other_threads() {
+    let _guard = drawing(120);
+    let mut app = App::new();
+    app.history
+        .push(image_read("/tmp/peer-cells.png", (100, 60)));
+    let area = Rect::new(0, 0, 80, 30);
+    let mut mirror = MirrorView::default();
+    let mut render = || {
+        let (buf, _) = mirror.render(&mut app, area, None);
+        buf.content
+            .chunks(80)
+            .filter(|row| {
+                row.iter()
+                    .any(|c| images::carrier_parts(c.underline_color).is_some())
+            })
+            .count()
+    };
+    let owner = images::policy();
+    let native = render();
+    let (fine, other, restored) = with_terminal(Some((5, 10)), || {
+        let other = std::thread::spawn(images::policy).join().unwrap();
+        let rows = render();
+        let blank = with_terminal(None, &mut render);
+        ((rows, blank), other, render())
+    });
+    let after = images::policy();
+    images::set_policy(ImagePolicy {
+        show: false,
+        ..owner
+    });
+    let disabled = with_terminal(Some((5, 10)), render);
+    restore();
+    assert_eq!((other, after), (owner, owner));
+    assert_eq!(native, 3);
+    assert_eq!(fine, (6, 0));
+    assert_eq!(restored, 6);
+    assert_eq!(disabled, 0);
 }

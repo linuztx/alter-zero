@@ -92,6 +92,12 @@ anyway.
 table-tearing fix rather than reopening it (`docs/rendering/table-streaming.md` *Wide
 glyphs*).
 
+The [command center and live view](../sessions/command-center.md) also
+use the overlay diff. A local panel can cover an existing pager. Leaving
+it returns to the home session's current view, even if another keyboard
+changed that view while it was covered. A live composer has a visible
+caret. A cursor move with identical cells updates just the caret.
+
 ### 2. The clock chain stops under an overlay — a CPU saving, not part of the fix
 
 Be clear about what this is and is not. With §1 in place a re-armed frame over

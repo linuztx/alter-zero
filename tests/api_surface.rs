@@ -443,6 +443,7 @@ use alter_zero::tasks::{
 #[rustfmt::skip]
 #[allow(unused_imports)]
 use alter_zero::ui::{
+    MirrorView,
     RenderedTranscriptItem,
     Repin,
     SessionTranscript,
@@ -454,6 +455,7 @@ use alter_zero::ui::{
     TranscriptJob,
     TranscriptPage,
     ViewFlow,
+    RESIZE_REFLOW_MAX_ROWS,
     COMPACTED_NOTICE,
     LIVE_MIN_HEIGHT,
     STATUS_FRAME_INTERVAL,
@@ -531,6 +533,7 @@ use alter_zero::ui::{
     key_onboarding_height,
     live_agent_group_lines,
     live_height,
+    live_region_height,
     mascot_picker_height,
     menu_rows,
     menu_window,

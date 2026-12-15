@@ -83,6 +83,13 @@ The flow's tail contribution is capped like every rebuild write
 (`RESIZE_REFLOW_MAX_ROWS`, keeping the rows nearest the region) so a
 pathological page can't turn one navigation into an unbounded write.
 
+An [attached terminal](../sessions/command-center.md) shows the conversation
+on its alternate screen. There is no scrollback there. Its `ui::MirrorView`
+uses the same signed rows and cap. Page Up and Page Down move a window
+over these rows and the painted tail, independently for each terminal.
+Only the visible rows cross the connection. The owner keeps the normal
+terminal scrollback.
+
 ## The frame hugs its content
 
 Every framed inline view — the pickers, the menus, the pages, the ↓ manager

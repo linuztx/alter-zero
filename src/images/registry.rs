@@ -21,8 +21,9 @@
 //!   paste's pixel size, which no fact line carries, or no picture at all —
 //!   a file gone since the conversation showed it, which reserves no rows.
 //!
-//! See `docs/rendering/images.md`.
+//! See `docs/rendering/images.md` and `docs/sessions/command-center.md`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
@@ -75,10 +76,36 @@ pub fn set_policy(policy: ImagePolicy) {
     }
 }
 
-/// The session's image policy.
+thread_local! {
+    static DISPLAY: Cell<Option<ImagePolicy>> = const { Cell::new(None) };
+}
+
+/// Render a synchronous frame for a different terminal on this thread.
+/// Only its cell size and ability to draw vary. The host's settings still
+/// apply, and neither the host nor a concurrent worker sees a changed
+/// policy after this returns. See docs/sessions/command-center.md.
+pub fn with_terminal<R>(font: Option<FontSize>, draw: impl FnOnce() -> R) -> R {
+    struct Restore(Option<ImagePolicy>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DISPLAY.set(self.0);
+        }
+    }
+    let display = ImagePolicy {
+        available: font.is_some(),
+        font: font.unwrap_or(DEFAULT_FONT_SIZE),
+        ..policy()
+    };
+    let _restore = Restore(DISPLAY.replace(Some(display)));
+    draw()
+}
+
+/// The session's image policy, with any local display geometry applied.
 #[must_use]
 pub fn policy() -> ImagePolicy {
-    policy_cell().read().map(|guard| *guard).unwrap_or_default()
+    DISPLAY
+        .get()
+        .unwrap_or_else(|| policy_cell().read().map(|guard| *guard).unwrap_or_default())
 }
 
 /// Whether a picture would actually be drawn: the **Show images** row *and*
@@ -156,6 +183,14 @@ pub fn place(path: &str, px: (u32, u32), avail_cols: u16) -> Option<Placement> {
     }
     let policy = policy();
     let (cols, rows) = image_cells(px, policy.font, policy.max_cols, avail_cols)?;
+    place_cells(path, cols, rows)
+}
+
+/// Intern the footprint the renderer reserved. An attached terminal receives
+/// the block already laid out, including any rows above a scrolled window.
+/// Recomputing it with this terminal's home settings would move the rows
+/// below it (`docs/sessions/command-center.md`).
+pub(crate) fn place_cells(path: &str, cols: u16, rows: u16) -> Option<Placement> {
     let key = (path.to_string(), cols, rows);
     let mut guard = placements().lock().ok()?;
     if let Some(&id) = guard.ids.get(&key) {
