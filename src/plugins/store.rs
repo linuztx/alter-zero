@@ -450,6 +450,10 @@ impl FileChanges {
     }
 }
 
+/// Shared by all stores in the process. A resident chat must not adopt a
+/// package tree while another worker has moved files aside for a commit.
+static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The plugins root, operated on.
 #[derive(Debug, Clone)]
 pub struct PluginStore {
@@ -514,6 +518,28 @@ impl PluginStore {
         self.commit_files(|registry, _| change(registry))
     }
 
+    /// Read the registry and its installed packages as one committed set.
+    /// Return `None` rather than waiting on a writer from the event loop.
+    /// The reader must not start another write.
+    pub fn try_read_committed<T>(&self, read: impl FnOnce(&Self) -> T) -> Option<T> {
+        let _guard = match UPDATES.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(read(self))
+    }
+
+    /// Wait on a worker, never on the event loop. Another commit could start
+    /// before the loop wakes, so the reader must still use `try_read_committed`.
+    pub fn wait_for_commit(&self) {
+        drop(
+            UPDATES
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+    }
+
     /// The only writer. Read and validate before touching live files; a
     /// staged job may find its target has changed or gone in the meantime.
     /// Browsing and preparing the next copy never wait on this lock.
@@ -521,7 +547,6 @@ impl PluginStore {
         &self,
         change: impl FnOnce(&mut Registry, &mut FileChanges) -> Result<T, String>,
     ) -> Result<T, String> {
-        static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _update = UPDATES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

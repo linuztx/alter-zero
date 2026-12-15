@@ -300,8 +300,9 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   PNGs at different cell sizes in chat and Ctrl+O. Phase 202 checks local
   detach, a paste refusal through a confirmed redraw on both keyboards,
   cancelling history search, Ctrl+D, a smaller retry and equal-length recall.
-  Phase 203 holds a plugin worker across both an ordinary chat switch and a
-  locked `/resume`. Phase 204 checks which keyboard can change hook trust
+  Phase 203 holds a plugin worker across a chat switch and a locked
+  `/resume`. A new chat must keep the last committed skills while a package
+  is moved aside. Phase 204 checks which keyboard can change hook trust
   or make an account-wide plugin change, checking notices after a writer
   redraw. Phase 205 checks hook revocation, a project server disabled in a
   sibling chat, retrying Enable after either file fails to save, opening a

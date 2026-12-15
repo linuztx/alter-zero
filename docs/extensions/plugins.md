@@ -745,7 +745,11 @@ stopped or that nothing changed on disk.
 On success, refresh open catalogs without completing another page's job;
 discard any outdated removal confirmation. Preserve a detail action by
 name, not index, falling back to **Back** if that action disappeared.
-Read the enabled packages once for the shared project.
+Read the enabled packages once for the shared project, under the same
+lock as placement and rollback. Never wait for a writer on the event
+loop. If busy, return the original completion to its channel after the
+commit or rollback releases the lock and read the current state then.
+A chat opening during a write can use its sibling's last committed set.
 Each chat adopts the same packages into its own skill and agent registries,
 hook runner and MCP manager before the next event. Only the
 initiating chat requests a private review for new code. A changed server

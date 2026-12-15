@@ -383,20 +383,63 @@ impl<'t> Session<'t> {
     ) where
         't: 'a,
     {
-        let PluginResult {
-            round,
-            outcome,
-            reload,
-        } = result;
-        let taken = round.is_some_and(|round| {
-            let current = self.app.plugins_job_round();
-            if current.is_none_or(|job| job == round) {
+        // A sibling can be between a rename and the registry write. Read
+        // the catalog and runtime packages together, or defer this exact
+        // result (including its page round) without blocking the loop.
+        let mut peers: Vec<_> = others
+            .filter(|peer| peer.started_in == self.started_in)
+            .collect();
+        let refresh_peers =
+            result.outcome.is_ok() && peers.iter().any(|peer| peer.app.plugins_menu.is_some());
+        let need_catalog = self.app.plugins_menu.is_some() || refresh_peers;
+        let read = || {
+            let catalog = need_catalog.then(|| self.read_plugin_catalog());
+            let loaded = result
+                .reload
+                .then(|| load_plugins(self.plugin_store.as_ref(), &self.started_in));
+            (catalog, loaded)
+        };
+        let (catalog, loaded) = if let Some(store) = &self.plugin_store {
+            let Some(snapshot) = store.try_read_committed(|_| read()) else {
+                let store = store.clone();
+                let tx = self.plugin_tx.clone();
+                std::thread::spawn(move || {
+                    store.wait_for_commit();
+                    let _ = tx.send(result);
+                });
+                return;
+            };
+            snapshot
+        } else {
+            read()
+        };
+        let PluginResult { round, outcome, .. } = result;
+        // A peer's open page gets the catalog but never this job's round.
+        if refresh_peers && let Some(catalog) = &catalog {
+            for peer in peers.iter_mut().filter(|p| p.app.plugins_menu.is_some()) {
+                peer.app.refresh_plugin_catalog(catalog.clone());
+                peer.frame.schedule_frame();
+            }
+        }
+        let taken = if let Some(round) = round
+            && self.app.plugins_job_round() == Some(round)
+        {
+            self.plugin_cancel = None;
+            self.plugin_job_started = None;
+            self.app.finish_plugin_job(round, catalog, &outcome)
+        } else {
+            if round.is_some() && self.app.plugins_job_round().is_none() {
                 self.plugin_cancel = None;
                 self.plugin_job_started = None;
             }
-            let catalog = (current == Some(round)).then(|| self.read_plugin_catalog());
-            self.app.finish_plugin_job(round, catalog, &outcome)
-        });
+            if outcome.is_ok()
+                && self.app.plugins_menu.is_some()
+                && let Some(catalog) = catalog
+            {
+                self.app.refresh_plugin_catalog(catalog);
+            }
+            false
+        };
         if !taken {
             match &outcome {
                 Ok(done) if !done.message.is_empty() => {
@@ -406,36 +449,16 @@ impl<'t> Session<'t> {
                 _ => {}
             }
         }
-        if outcome.is_ok() {
-            if !taken {
-                self.refresh_open_catalog();
-            }
-            if reload {
-                self.plugins = load_plugins(self.plugin_store.as_ref(), &self.started_in);
-                self.reload_plugins(true);
-            }
-            // The same loop owns the project key, checkout and plugin store.
-            // Read the installed set once. Never share workers, page rounds,
-            // private reviews or MCP transports between the chats.
-            for peer in others {
-                if peer.started_in != self.started_in {
-                    continue;
-                }
-                peer.refresh_open_catalog();
-                if reload {
-                    peer.plugins.clone_from(&self.plugins);
-                    peer.reload_plugins(false);
-                }
+        if let Some(loaded) = loaded {
+            self.plugins = loaded;
+            self.reload_plugins(true);
+            // Share packages, never private reviews or MCP transports.
+            for peer in peers {
+                peer.plugins.clone_from(&self.plugins);
+                peer.reload_plugins(false);
             }
         }
         self.frame.schedule_frame();
-    }
-
-    fn refresh_open_catalog(&mut self) {
-        if self.app.plugins_menu.is_some() {
-            self.app.refresh_plugin_catalog(self.read_plugin_catalog());
-            self.frame.schedule_frame();
-        }
     }
 
     /// The page's clocks, every draw: how long its job has run, and the wall

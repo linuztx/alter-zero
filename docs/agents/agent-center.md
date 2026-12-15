@@ -108,8 +108,10 @@ change to their loaded plugins, registries, hook runners and MCP managers
 before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
 Serialize package changes with the registry commit, not the download.
-Keep the old package and data until the registry write succeeds.
-Check the displayed install identity at the joined key
+Keep the old package and data until the registry write succeeds. A reload
+reads only committed packages. If a writer is busy, defer its sibling's
+completion without blocking input, and use the last committed packages
+for a new chat. Check the displayed install identity at the joined key
 and the worker commit. A queued removal also checks the installation or
 the marketplace and its full membership, not just the names.
 Propagate saved project and plugin server decisions only to matching files

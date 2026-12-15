@@ -53,7 +53,16 @@ see "$chat" '^❯$'
 submit "$chat" '!echo orchard'
 see "$chat" '⎿  orchard'
 start_uninstall
+# Emulate the window after the writer has set a package aside but before
+# the registry commit. A new sibling must neither block nor read half a
+# change. Put the package back before releasing the real uninstall.
+mv "$plugin" "$gate_dir/peach" || { fail 'could not set the package aside'; exit 1; }
 keys "$chat" Left n
+see "$chat" '^❯$'
+type_text "$chat" '$peach:g'
+see "$chat" '→ peach:greet'
+mv "$gate_dir/peach" "$plugin" || { fail 'could not restore package'; exit 1; }
+keys "$chat" Escape C-u
 see "$chat" '^❯$'
 keys "$chat" Left
 see "$chat" 'echo orchard +(Inactive|Ready)'

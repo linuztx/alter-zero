@@ -945,7 +945,8 @@ an installer.
   Commit plugin files and registry changes together across workers. Keep
   package changes reversible until the registry is saved. Check queued
   operations against the installations and marketplace members the user
-  saw. Apply plugin changes and
+  saw. Read the committed packages under the same lock; if a worker has
+  it, defer the result, never the keyboard. Apply plugin changes and
   saved hook and MCP decisions to other resident chats
   before processing new work, not just when focus changes. Bind approvals,
   queued calls and sign-ins to the reviewed entry. Recheck the destination

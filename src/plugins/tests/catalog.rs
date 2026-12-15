@@ -300,6 +300,35 @@ fn a_registry_that_will_not_parse_is_the_catalogs_error() {
 }
 
 #[test]
+fn a_resident_reload_skips_a_package_moved_aside_during_a_commit() {
+    let fixture = fixture();
+    install(&fixture, "alpha@team");
+    let store = &fixture.store;
+    let package = fixture.market.join("plugins/alpha");
+    let aside = fixture.market.join("aside");
+    let reader = PluginStore::new(store.layout.clone(), None);
+    // While the writer has moved the package aside, the registry still
+    // names it. A failed commit puts it back before releasing the lock.
+    let mut during = None;
+    store
+        .record(|_| {
+            std::fs::rename(&package, &aside).unwrap();
+            during = reader.try_read_committed(|s| load_enabled(s, "/project"));
+            std::fs::rename(&aside, &package).unwrap();
+        })
+        .unwrap();
+    assert!(during.is_none(), "read a partial package tree: {during:?}");
+    // Other tests can hold the process-wide lock between attempts too.
+    let loaded = loop {
+        if let Some(loaded) = reader.try_read_committed(|s| load_enabled(s, "/project")) {
+            break loaded;
+        }
+        reader.wait_for_commit();
+    };
+    assert_eq!(loaded.servers().len(), 1);
+}
+
+#[test]
 fn a_session_loads_the_plugins_it_has_on() {
     let fixture = fixture();
     install(&fixture, "zeta@team");

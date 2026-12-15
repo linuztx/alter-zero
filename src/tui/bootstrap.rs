@@ -408,7 +408,14 @@ impl<'t> Session<'t> {
         // `{plugin}:{name}`, so never one a root already has) join the walk's,
         // and their agents, hooks and MCP servers follow below.
         let plugin_store = config::plugin_store();
-        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &started_in);
+        // A peer's worker may have moved a package aside for a commit.
+        // Keep the resident set in that case; its completion reaches us too.
+        let plugins = match (peer, &plugin_store) {
+            (Some(chat), Some(store)) => store
+                .try_read_committed(|store| super::plugins::load_plugins(Some(store), &started_in))
+                .unwrap_or_else(|| chat.plugins.clone()),
+            _ => super::plugins::load_plugins(plugin_store.as_ref(), &started_in),
+        };
         found_skills.extend(plugins.skills());
         let skill_registry = alter_zero::skills::SkillRegistry::new(found_skills);
         // …and this project's saved on/off choices from `skills.json`, applied
