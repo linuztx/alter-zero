@@ -16,6 +16,15 @@ release heading when a version is cut.
 
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
+- **Goals that outlast a turn.** `/goal <objective>` gives the agent an
+  objective it keeps working on, turn after turn, until it judges the goal
+  achieved, as Codex CLI's `/goal` does. Type `/goal ` and a band offers
+  `pause`, `resume`, `edit` and `clear`; `/goal` alone shows the goal and
+  how many tokens and how much time it has used. A row under the status
+  line follows it, and Esc pauses it; ask the agent to set the goal with a
+  token budget to cap what it spends. It is saved with the conversation, so
+  `/resume` and `--continue` bring it back, paused until you resume it
+  ([guide](docs/guides/everyday-use.md#keep-the-agent-working-toward-a-goal)).
 
 ## [0.23.0] - 2026-12-13
 

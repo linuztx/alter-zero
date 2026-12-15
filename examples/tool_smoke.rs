@@ -110,6 +110,9 @@ fn main() {
             | StreamEvent::CompactionSwap { .. }
             | StreamEvent::CompactionLanded { .. }
             | StreamEvent::CompactionUsage(_) => {}
+            // A goal tool's change (docs/slash-commands/goal.md): the harness
+            // attaches no goal, so the tools are not offered and none comes.
+            StreamEvent::GoalUpdated(_) => {}
             // A task tool call: cell-less in the TUI; the harness just logs it.
             StreamEvent::TaskCall {
                 name, args, output, ..

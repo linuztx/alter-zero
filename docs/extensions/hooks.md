@@ -292,7 +292,8 @@ never existed:
   the echo away, and commits a red one-line notice, `Prompt blocked by
   UserPromptSubmit hook: {reason}`. `additionalContext`
   injects even on a block — both references' rule. A loop-initiated turn (a
-  background completion's follow-up) is marked synthetic and skips the
+  background completion's follow-up, a `/goal` continuation:
+  `docs/slash-commands/goal.md`) is marked synthetic and skips the
   event: its prompt is not the user's. Only a sink running the turn's hooks
   consumes the mark, so every **user** turn clears it before it spawns — a
   mark set while hooks were off, or on the offline demo, used to outlive

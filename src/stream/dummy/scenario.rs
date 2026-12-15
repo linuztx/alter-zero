@@ -167,10 +167,22 @@ pub(in crate::stream) struct Scenario {
     pub(in crate::stream) play: Play,
 }
 
-/// Every demo, in match order: the gated approval round trips first (their
-/// cues are the narrowest), then the scripted turns, then the default turn —
-/// which matches anything, so selection never falls off the end.
+/// Every demo, in match order: a goal's continuation turn first (its cue is
+/// an exact leading marker), the gated approval round trips next (their
+/// cues are the narrowest words), then the scripted turns, then the default
+/// turn — which matches anything, so selection never falls off the end.
 pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
+    // A `/goal` continuation turn (docs/slash-commands/goal.md): the loop
+    // builds its prompt, which is known by its exact first line. First in
+    // the table, since the prompt's own words would select other demos
+    // ("task" the todo one, "stable" the table one), and the turn marks the
+    // goal complete, so the offline loop ends on its own.
+    Scenario {
+        #[cfg(test)]
+        name: "goal",
+        selects: |cue| cue.starts_with(crate::goal::CONTINUATION_LEAD),
+        play: Play::Script(turns::goal_turn),
+    },
     // A subagent that **asks**: its own parallel `bash` batch raises the
     // shared permission prompt from inside its session view, which is the
     // one place the view's context cells had no offline coverage — and so

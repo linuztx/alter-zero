@@ -244,6 +244,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
 - **Readable file changes.** Numbered, syntax-highlighted file views and diffs highlight the characters that changed, so edits are easy to review.
 - **Live commands and task progress.** Command output streams into the conversation, long results collapse into expandable previews, and a checklist tracks multi-step work.
+- **Goals that outlast a turn.** `/goal` gives the agent an objective it keeps working toward on its own, turn after turn, until it has checked the work and marks it achieved. Pause, resume, edit or clear it as it goes; it's saved with the conversation.
 - **Parallel and background work.** Tool batches are announced before execution. Move a running command to the background with **Ctrl+B**, then use **Down** from an empty composer to inspect or stop it.
 - **Decisions in context.** Inline questions support multiple-choice and free-text answers. Send a message with **Enter** to steer the running turn, or use **Tab** to queue a follow-up.
 
@@ -299,6 +300,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/compact` | Summarise the conversation to free up context |
 | `/context` | See what fills the context window: tokens per category, the free space and the cache hit rate |
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
+| `/goal` | Give the agent an objective it keeps working on, turn after turn, until it's achieved; `/goal pause`, `resume`, `edit` and `clear` control it |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
 | `/model` | Switch the active model |

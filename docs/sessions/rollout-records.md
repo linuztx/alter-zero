@@ -192,10 +192,11 @@ calls are guaranteed to sit between their own request and the next.
 
 ### Recording it
 
-A `usage` line is a **sidecar**, like `checkpoint`, `model` and `thread_title`
-(`docs/sessions/resume.md`). It is not a history item: the transcript, the context the
-model reads, `/resume`'s history and the Ctrl+O view are untouched, and a
-build from before it skips the unknown record type.
+A `usage` line is a **sidecar**, like `checkpoint`, `model`, `thread_title`
+and `goal` (`docs/sessions/resume.md`). It is not a history item: the
+transcript, the context the model reads, `/resume`'s history and the Ctrl+O
+view are untouched, and a build from before it skips the unknown record
+type.
 
 The recorder (`tui::recorder::SessionRecorder`) holds each request's usage
 the way it holds checkpoints. `record_usage` notes it against the history

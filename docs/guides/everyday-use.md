@@ -109,6 +109,39 @@ You can keep typing while a turn runs:
 Slash commands run at once, even mid-turn: `/model`, `/effort`, **Ctrl+T** and
 **Shift+Tab** take effect from the agent's next request.
 
+## Keep the agent working toward a goal
+
+For work that takes more than one turn, give the agent a goal:
+
+```
+/goal Port the upload client to the new API, with its tests passing
+```
+
+The agent starts at once and keeps going on its own, turn after turn, until
+it has checked its work against the objective and marks the goal achieved.
+While it works, the status line shows `Pursuing goal` and how long it has been
+at it.
+
+Type `/goal` and a space to see the controls; **Tab** completes the
+highlighted one:
+
+- `/goal pause` stops new turns; the one running finishes. `/goal resume`
+  picks the goal back up.
+- `/goal edit` changes the objective and keeps what the goal has used so far.
+- `/goal clear` removes the goal.
+- `/goal` on its own shows the goal, the time and tokens it has used, and the
+  controls that apply.
+
+**Esc** while the agent works stops the turn and pauses the goal. A new goal
+over one that isn't finished asks before it replaces it. If the agent gets
+stuck, because a turn fails or three turns in a row do nothing, the goal stops
+and reads `Goal stalled (/goal resume)`. To cap what a goal may spend, ask the
+agent to set the goal for you with a token budget instead of typing `/goal`.
+
+The goal is saved with the conversation. `/resume`, `--continue` and
+`--resume` bring it back paused, so nothing runs until you type
+`/goal resume`.
+
 ## Rewind to an earlier message
 
 To take back a message, and everything after it, press **Esc** twice on an

@@ -185,6 +185,9 @@ struct CarriedConversation {
     model: Option<ModelSelection>,
     /// Its title, which the copy goes by (`docs/screen/thread-title.md`).
     title: Option<String>,
+    /// Its goal, which carries on paused, as a resume brings it back
+    /// (`docs/slash-commands/goal.md`).
+    goal: Option<alter_zero::goal::Goal>,
     /// The id of the file it was recorded in, which the copy names
     /// (`SessionMeta::forked_from`).
     original: Option<String>,
@@ -422,6 +425,7 @@ impl Session<'_> {
             original: self.recorder.session_id().map(str::to_string),
             model: self.recorder.conversation_model(),
             title: self.app.recorded_thread_title().map(str::to_string),
+            goal: self.app.goal().cloned(),
             items: std::mem::take(&mut self.app.history),
         });
         let resumed = matches!(opening, Opening::Resume(_));
@@ -496,6 +500,7 @@ impl Session<'_> {
             mut items,
             model,
             title,
+            goal,
             original,
         } = conversation;
         let arrival = self
@@ -508,9 +513,14 @@ impl Session<'_> {
         // The copy goes by the conversation's title, which its file takes at
         // the sync below (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
+        // …and its goal, paused as a resume brings one back
+        // (docs/slash-commands/goal.md).
+        self.app.restore_goal(goal);
         self.sync_task_registry();
         let restored = self.restore_session_model(model.as_ref());
         self.recorder.start_fork(original);
+        self.record_goal();
+        self.sync_goal(true);
         self.record_session_model(false);
         if let Some(notice) = notice {
             self.app.record_system_message(notice);

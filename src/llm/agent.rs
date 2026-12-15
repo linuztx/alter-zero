@@ -1060,6 +1060,12 @@ pub fn run_agent(
                     if let Some(note) = outcome.note.take() {
                         let _ = tx.send(StreamEvent::ToolNote(note));
                     }
+                    // A goal tool's change (docs/slash-commands/goal.md) reaches
+                    // the app before the call's cell settles, so the cell and
+                    // the strip agree on where the goal stands.
+                    if let Some(change) = outcome.goal.take() {
+                        let _ = tx.send(StreamEvent::GoalUpdated(change));
+                    }
                     // `PostToolUse` (docs/extensions/hooks.md): the call ran, so there is
                     // nothing left to refuse — only things to say. Whatever a
                     // hook adds goes onto the **model-facing** text via the
@@ -2737,6 +2743,27 @@ mod tests {
         (drain(&mut rx), result)
     }
 
+    #[test]
+    fn a_goal_change_reaches_the_app_before_its_call_resolves() {
+        // docs/slash-commands/goal.md: the app applies the change to its own
+        // goal, so the cell that follows already reads the new state.
+        let change = crate::goal::GoalChange::Status(crate::goal::GoalStatus::Complete);
+        let outcome = ToolOutcome::ok("Goal complete")
+            .with_context("{}")
+            .with_goal(change.clone());
+        let (events, result) = round_with(&NoHooks, outcome, Approval::Allow);
+        let updated = events
+            .iter()
+            .position(|e| *e == StreamEvent::GoalUpdated(change.clone()))
+            .expect("the change is sent");
+        let answered = events
+            .iter()
+            .position(|e| matches!(e, StreamEvent::ToolAnswered { .. }))
+            .expect("the call resolves");
+        assert!(updated < answered, "{events:?}");
+        assert_eq!(result, "{}", "the model reads the JSON");
+    }
+
     /// [`round_with_hooks`] with the executor's outcome and the gate's answer
     /// chosen by the test — one `bash` round, the events plus the tool result
     /// the model was given.
@@ -3961,6 +3988,7 @@ mod tests {
                         exit_code: None,
                         error_kind: None,
                         note: None,
+                        goal: None,
                     };
                     outcome.with_context(r#"{"answers":{"Q":"A"}}"#)
                 },

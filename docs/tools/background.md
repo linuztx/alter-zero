@@ -160,6 +160,8 @@ executor (`llm::exec`), and the `!` shell runner:
     model-launched one (with nothing queued) starts the automatic follow-up
     turn; an agent that already read the note owes no follow-up, so a
     deliberate mid-turn kill no longer triggers a redundant extra turn.
+    With neither a queued message nor a note, an active `/goal` starts
+    its continuation turn (`docs/slash-commands/goal.md`).
   `/clear` drops the board alongside `kill_all()` (`clear_notices` — a wiped
   conversation owes no phantom follow-up).
 - **A report can take a note back** before any model reads it. A companion

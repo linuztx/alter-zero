@@ -94,7 +94,11 @@ pub enum InterruptedTurn {
 ```
 
 `interrupt_turn(elapsed_secs)` — the turn's wall clock comes from the
-boundary, like `end_turn`'s — takes the partial buffer first, then branches:
+boundary, like `end_turn`'s — first pauses an active `/goal`, as codex's TUI
+does: the loop commits its `● Goal paused` notice after the turn's own
+records, and a goal's continuation turn, with no message of the user's to
+pull back, always takes the keep path (`docs/slash-commands/goal.md`). Then
+it takes the partial buffer and branches:
 
 **Undo path** — `partial.is_none() && current_tool.is_none() && queued.is_empty()
 && steered.is_empty() && !steered_this_turn` (nothing was produced, nothing

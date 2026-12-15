@@ -1,10 +1,12 @@
 //! The bands below the input box: the slash-command palette, the `@` file
-//! picker, and the `?` shortcuts overlay.
-//! See `docs/input/file-search.md` and `docs/input/shortcuts.md`.
+//! picker, the `$` skill picker, the `/goal ` argument band, and the `?`
+//! shortcuts overlay. See `docs/input/file-search.md`,
+//! `docs/input/shortcuts.md` and `docs/slash-commands/goal.md`.
 
 use super::theme::*;
 use super::wrap::{cols, truncate_cols, wrap_text};
 use super::*;
+use crate::app::{GOAL_CONTROLS, GoalControl};
 
 /// How many rows the command palette occupies for `app` at `width`: 0 when
 /// closed, otherwise **the built line count** of [`command_menu_lines`] — the
@@ -511,6 +513,97 @@ pub fn skill_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
+/// How many rows the `/goal ` argument band occupies for `app` at `width`:
+/// **the built line count** of [`goal_band_lines`] — 0 when it is shut,
+/// else one row per offered word and the counter. [`band_rows`] adds it,
+/// so the reserved and painted rows agree ([`menu_rows`]' rule). See
+/// `docs/slash-commands/goal.md`.
+#[must_use]
+pub fn goal_band_rows(app: &App, width: u16) -> u16 {
+    u16::try_from(goal_band_lines(app, width).len()).unwrap_or(u16::MAX)
+}
+
+/// One `/goal ` band row — [`skill_menu_row`]'s shape: the marker (or its
+/// indent), the word with what the user typed of it bold, and its
+/// description from `name_col` on, `…`-cut to the width:
+///
+/// ```text
+/// → pause   Stop starting turns for the goal
+/// ```
+fn goal_menu_row(
+    control: &GoalControl,
+    selected: bool,
+    typed: usize,
+    name_col: usize,
+    width: u16,
+) -> Line<'static> {
+    let color = if selected {
+        menu_selected_color()
+    } else {
+        menu_dim_color()
+    };
+    let base = Style::new().fg(color);
+    let marker = if selected { MENU_MARKER } else { MENU_INDENT };
+    let mut spans = vec![Span::styled(marker, base)];
+    let avail = usize::from(width).saturating_sub(cols(marker));
+    let name = super::wrap::ellipsize(control.name, avail);
+    let split = name
+        .char_indices()
+        .nth(typed)
+        .map_or(name.len(), |(index, _)| index);
+    let (matched, rest) = name.split_at(split);
+    if !matched.is_empty() {
+        spans.push(Span::styled(
+            matched.to_string(),
+            base.add_modifier(Modifier::BOLD),
+        ));
+    }
+    if !rest.is_empty() {
+        spans.push(Span::styled(rest.to_string(), base));
+    }
+    let desc_room = avail.saturating_sub(name_col);
+    if desc_room == 0 {
+        return Line::from(spans);
+    }
+    spans.push(Span::styled(" ".repeat(name_col - cols(&name)), base));
+    spans.push(Span::styled(
+        super::wrap::ellipsize(control.description, desc_room),
+        base,
+    ));
+    Line::from(spans)
+}
+
+/// The styled lines of the `/goal ` argument band: the control words the
+/// typed prefix starts ([`App::goal_band_matches`]), each over its
+/// description in one column sized from **every** word the band can offer
+/// (so it holds still as the filter narrows), over the palette's dim
+/// `(n/total)` counter. Empty when the band is shut — including when
+/// nothing matches, codex's rule, so typing an objective is never covered
+/// by a `No matching…` row. Four words always fit the band's five rows,
+/// so there is no window. See `docs/slash-commands/goal.md`.
+#[must_use]
+pub fn goal_band_lines(app: &App, width: u16) -> Vec<Line<'static>> {
+    let matches = app.goal_band_matches();
+    if matches.is_empty() {
+        return Vec::new();
+    }
+    let selected = app.goal_band_selected();
+    let typed = app.goal_band_typed();
+    let name_col = GOAL_CONTROLS
+        .iter()
+        .map(|control| cols(control.name))
+        .max()
+        .unwrap_or(0)
+        + FILE_MENU_GAP;
+    let mut lines: Vec<Line<'static>> = matches
+        .iter()
+        .enumerate()
+        .map(|(index, control)| goal_menu_row(control, index == selected, typed, name_col, width))
+        .collect();
+    lines.extend(menu_counter_line(selected, matches.len(), width));
+    lines
+}
+
 /// How many rows the `?` shortcuts band asks for, for `app` at `width`: 0
 /// when closed, otherwise **the built line count** of the whole band
 /// ([`shortcuts_lines`] with no height to cut it to) — as many columns as
@@ -534,10 +627,11 @@ pub fn shortcuts_rows(app: &App, width: u16) -> u16 {
 }
 
 /// Total rows of the band below the input box: the slash-command palette, the
-/// `?` shortcuts overview, the `@` file picker, *or* the `$` skill picker
-/// (mutually exclusive — the palette needs a `/token`, the shortcuts an empty
-/// composer, and each picker its own sigil opening the token, so at most one
-/// term is non-zero). `width` sizes the palette's wrapped descriptions
+/// `?` shortcuts overview, the `@` file picker, the `$` skill picker, *or*
+/// the `/goal ` argument band (mutually exclusive — the palette needs a
+/// `/token`, the shortcuts an empty composer, each picker its own sigil
+/// opening the token, and the goal band `/goal` and a space, which ends the
+/// palette's token, so at most one term is non-zero). `width` sizes the palette's wrapped descriptions
 /// ([`menu_rows`]) and the shortcuts' columns ([`shortcuts_rows`]). The
 /// **one** band-height sum shared by [`render_live`], [`cursor_position`],
 /// and the boundary's `live_region_height`, so the three can never drift.
@@ -547,6 +641,7 @@ pub fn band_rows(app: &App, width: u16) -> u16 {
         + shortcuts_rows(app, width)
         + file_menu_rows(app, width)
         + skill_menu_rows(app, width)
+        + goal_band_rows(app, width)
 }
 
 /// The text a `SHORTCUTS` entry shows in a context state. Only the `esc`

@@ -18,6 +18,7 @@ context.
 | `/compact` | Summarize the conversation to free up context |
 | `/context` | Show what fills the context window, and the cache hit rate |
 | `/usage` | Show the subscriptions' usage limits and when they reset |
+| `/goal` | Give the agent an objective it keeps working toward, turn after turn; `/goal pause`, `resume`, `edit` and `clear` control it |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
 | `/model` | Switch the model |

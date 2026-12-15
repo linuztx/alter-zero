@@ -128,6 +128,9 @@ fn dummy_ai_emits_all_chunks_and_tool_calls_then_done() {
             // The default demo never touches the task list; the tasks demo
             // has its own suite coverage (docs/tools/task-tools.md).
             StreamEvent::TaskCall { .. } => {}
+            // Nor its goal; the goal demo has its own coverage
+            // (docs/slash-commands/goal.md).
+            StreamEvent::GoalUpdated(_) => {}
             StreamEvent::StreamDone => {
                 saw_done = true;
                 break;

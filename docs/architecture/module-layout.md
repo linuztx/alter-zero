@@ -26,6 +26,8 @@ model implements was about 250 and the offline demo backend was 1,100. See
 
 | Module | Holds |
 | --- | --- |
+| `src/goal.rs` | `/goal`'s pure core: the goal, its statuses and what each allows, the three goal tools' specs and their run against `GoalRegistry` (the model's copy of the goal, kept in step by the boundary), and the continuation prompt's rendering and reading back (`docs/slash-commands/goal.md`). |
+| `src/llm/goal.rs` | The goal tools' executor: a call run against the registry, answered with codex's JSON and a cell line, the change it made riding back on the outcome (`docs/slash-commands/goal.md`). |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
@@ -81,6 +83,7 @@ widened for the split.
 | `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/slash-commands/discord.md`). |
 | `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/slash-commands/export.md`). |
 | `archive.rs` | The `/archive` confirmation's state, its two answers and key grammar, the notices, and the wipe once the loop has moved the file (`docs/sessions/archive.md`). |
+| `goal.rs` | `/goal`: the argument band's state and keys, the command's forms and notices, the replace and edit pages, the usage the goal is charged, the guards that stop it, and the continuation the loop asks for (`docs/slash-commands/goal.md`). |
 | `worktree.rs` | The `/worktree` page's state: its screens, the menu's choices and a checkout's actions with what stops each, the key map, the git runs it asks the loop for and their answers, each matched to its round, and the switch it ends in (`docs/sessions/worktree.md`). |
 | `effort.rs` | The `/effort` slider's state — the mode its knob is on, the stops derived from the model's thinking ladder — its key grammar, and the toast a thinking mode change confirms with (`docs/slash-commands/effort.md`). |
 | `context_usage.rs` | The `/context` page's state — the counted breakdown, its signature, the highlight that follows the largest category until moved — the injected tool sets, the provider's last frame and the since-launch ledger (`docs/context/context-usage.md`). The counting itself is the top-level `crate::context_usage`. |
@@ -121,8 +124,9 @@ widened for the split.
 | `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/screen/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
+| `goal_row.rs` | The goal's row — `Pursuing goal (…)` hanging off the status line in a turn, its status above the composer at rest (`docs/slash-commands/goal.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
-| `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
+| `menu.rs` | The palette / `@` picker / `?` shortcuts bands, and `/goal `'s argument band (`docs/slash-commands/goal.md`). |
 | `footer.rs` | The footer's two rows — the model row with its context gauge over the workspace row with the branch and the mode (`docs/screen/footer.md`) — what takes the model row's place, the toast, and the queued rows. |
 | `meter.rs` | A share as the screen shows it — a whole percent and a bar's filled cells — one rule for `/usage`'s limits, `/context`'s cache line and the footer's gauge. |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |
@@ -135,6 +139,7 @@ widened for the split.
 | `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/slash-commands/discord.md`). |
 | `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/slash-commands/export.md`). |
 | `archive_view.rs` | The `/archive` confirmation — the question, the warning derived from the turn state, the two answers over the highlighted one's description (`docs/sessions/archive.md`). |
+| `goal_view.rs` | `/goal`'s pages — the replace confirmation, `/archive`'s shape, and the edit form, `/secrets`' (`docs/slash-commands/goal.md`). |
 | `worktree_view.rs` | The `/worktree` page — the menu, the checkout list over the highlighted one's details, a checkout's actions, the removal's question, the waits between — and its shedding ladder (`docs/sessions/worktree.md`). |
 | `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
@@ -180,6 +185,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `goal.rs` | The goal at the boundary: starting its continuation turns, keeping the model's copy of the goal in step with `App`'s, and handing it to the rollout when it settles (`docs/slash-commands/goal.md`). |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
@@ -202,7 +208,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution (the conversation's lock taken before its file is read, a held one refused under `-p`), `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
-| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the usage, the checkpoints and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
+| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the usage, the checkpoints, the goal (`docs/slash-commands/goal.md`) and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
 | `resume.rs` | Finding recorded sessions on disk, archiving and restoring them, the reads behind the `/resume` picker's row names (each file's thread title, from its tail: `docs/screen/thread-title.md`), expanded row and transcript preview, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), `/fork` (`docs/sessions/fork.md`), and `/archive`'s move under the lock the recorder holds (`docs/sessions/archive.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |

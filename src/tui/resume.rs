@@ -968,6 +968,7 @@ impl Session<'_> {
             usage,
             model: recorded_model,
             title,
+            goal,
             title_reach,
             torn,
         } = rollout;
@@ -985,6 +986,9 @@ impl Session<'_> {
         self.app.load_session(items);
         // …under the name its file records (docs/screen/thread-title.md).
         self.app.restore_thread_title(title.clone());
+        // …with its goal, an active one paused: a resume never spends what
+        // the user didn't ask for (docs/slash-commands/goal.md).
+        self.app.restore_goal(goal.clone());
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
@@ -1015,6 +1019,11 @@ impl Session<'_> {
             title_reach,
             lock,
         );
+        // The file's goal is on disk already; a pause is a change the next
+        // sync records, and the model's copy follows.
+        self.recorder.adopt_goal(goal);
+        self.record_goal();
+        self.sync_goal(true);
         self.record_session_model(false);
         // …and the resumed one begins: SessionStart(resume), in the background
         // now that the recorder names its id (docs/extensions/hooks.md).
@@ -1163,11 +1172,17 @@ impl Session<'_> {
     /// in the fork, which is the conversation they belong to.
     pub(crate) fn fork_conversation(&mut self) {
         self.end_shown_conversation("resume");
+        // The original keeps its goal as it stands, for a resume; the copy
+        // starts without one, as codex's fork does
+        // (docs/slash-commands/goal.md).
+        self.record_goal();
         self.recorder.fork(
             &self.app.history,
             self.app.history_generation(),
             |picture| alter_zero::clipboard::own_image(&self.paste_dir, picture).ok(),
         );
+        self.app.restore_goal(None);
+        self.sync_goal(true);
         self.models.begin_conversation("resume");
         self.toast(FORKED_NOTICE, ToastKind::Info);
     }

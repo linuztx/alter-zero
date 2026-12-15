@@ -111,6 +111,12 @@ pub enum CommandEffect {
     /// like `/context` — it only replaces the composer, and it is live. See
     /// `docs/slash-commands/usage.md`.
     Usage,
+    /// `/goal`: the conversation's long-running objective. Run from the
+    /// palette it is the bare command, the goal's summary; typed with an
+    /// argument it sets, clears, edits, pauses or resumes the goal (the
+    /// composer's Enter reads it, [`parse_goal_command`]). Works
+    /// **mid-turn**. See `docs/slash-commands/goal.md`.
+    Goal,
     /// Ask whether to put the conversation away (`/archive`): the
     /// confirmation page opens, and its Yes has the loop move the file to
     /// the archive and start a new conversation as `/clear` does. Works
@@ -325,6 +331,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         "usage",
         "Show your subscriptions' usage limits",
         CommandEffect::Usage,
+    ),
+    // …and the command that keeps the agent working across turns toward one
+    // objective (codex's wording).
+    SlashCommand::builtin(
+        "goal",
+        "Set or view the goal for a long-running task",
+        CommandEffect::Goal,
     ),
     // The command that puts a conversation away, beside the one that brings
     // it back (docs/sessions/archive.md). Nothing else starts with `a`.
@@ -582,6 +595,10 @@ impl App {
                 // (docs/slash-commands/usage.md).
                 Action::OpenUsagePage
             }
+            // Bare `/goal`, from the palette: the goal's summary, or a
+            // toast saying how to set one. Works mid-turn
+            // (docs/slash-commands/goal.md).
+            CommandEffect::Goal => self.run_goal_command(GoalCommand::Summary),
             CommandEffect::Init => {
                 // Codex's /init is submit_user_message(INIT_PROMPT): the canned
                 // prompt rides the normal Submit → start_turn path — echoed as

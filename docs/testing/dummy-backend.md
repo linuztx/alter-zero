@@ -91,8 +91,8 @@ Three types carry it:
   so a registry walk doesn't re-lowercase the prompt for every entry it tries.
   `cue.mentions("table")` is case-insensitive (the *user* types these cues);
   `cue.starts_with(marker)` is exact, and is used only for generated requests
-  like `/compact`'s, where a fuzzy match would hijack a real question about
-  compaction.
+  like `/compact`'s and a goal's continuation, where a fuzzy match would
+  hijack a real question about compaction.
 - **`Play`** — how a scenario produces events. `Script(fn(&Cue) ->
   Vec<StreamEvent>)` is a pure turn, played back by `DummyAi` with the delays
   that make streaming visible. `Gated(fn(&Stage))` streams on the channel
@@ -160,6 +160,7 @@ picked. Same trick `ui::TranscriptCache`'s counters use.
 
 | Name | Cue | What it demonstrates |
 |------|-----|----------------------|
+| `goal` | a `/goal` continuation's first line (`goal::CONTINUATION_LEAD`) | a goal's continuation turn as a model that finishes at once would play it: a reply, then `● UpdateGoal(complete)` through the real executor (`llm::goal::run_goal_tool`) over the goal the prompt names, so the cell, the JSON and the change the app applies are the live loop's, and the offline loop ends on its own (`docs/slash-commands/goal.md`, `smoke.sh` Phase 193). First in the table: a continuation prompt's own words ("task", "stable") would select other demos |
 | `agent-permission` | "subagent" + "permission" | one **foreground** subagent whose own parallel `bash` batch asks: the prompt raised inside its session view is about *its* calls, not the lead's `● Agent(…)` cell (`docs/agents/agent-view-streaming.md`) |
 | `permission-auto` | "permission" + "auto" | auto mode's classifier deciding a `bash` batch in the user's stead (`docs/tools/permissions.md`) |
 | `permission-parallel` | "permission" + "parallel" | two gated `bash` calls — back-to-back prompts with no pause between them |

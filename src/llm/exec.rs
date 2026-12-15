@@ -594,6 +594,7 @@ fn run_piped(
         exit_code,
         error_kind: None,
         note: None,
+        goal: None,
     }
 }
 

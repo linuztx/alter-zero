@@ -319,7 +319,7 @@ impl Session<'_> {
     /// Spawn the session backend on `prompt` and hold the turn's cancel token +
     /// thread handle, so a quit or an interrupt can stop it. The tail every
     /// model-facing turn start shares.
-    fn spawn_reply(
+    pub(crate) fn spawn_reply(
         &mut self,
         prompt: String,
         images: Vec<PathBuf>,
@@ -398,8 +398,19 @@ impl Session<'_> {
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
         self.inflight = None;
-        if !self.flush_next_queued() && unheard.iter().any(|note| note.from_model) {
+        // The goal settles before anything starts: an interrupt's `Goal
+        // paused` notice, the rollout, the model's copy
+        // (docs/slash-commands/goal.md).
+        self.settle_goal();
+        if self.flush_next_queued() {
+            return;
+        }
+        if unheard.iter().any(|note| note.from_model) {
             self.start_background_turn(&unheard);
+        } else {
+            // With nothing else to say, an active goal's next turn
+            // (docs/slash-commands/goal.md).
+            self.continue_goal();
         }
     }
 

@@ -495,6 +495,9 @@ pub(super) fn strip_lines(
     // (app, width) as `task_rows` — the checklist's half of `hang_rows` — so
     // the reserved rows and the painted ones agree by construction.
     let tasks = super::tasks::task_lines(app, width);
+    // The goal's row, in the same slot by the same rule: its half of
+    // `hang_rows` is built from these very lines.
+    let goal = super::goal_row::goal_lines(app, width);
     let has_status = strip_has_status(app);
     if has_status {
         // The live status line, just above the box while a turn is in flight
@@ -531,14 +534,20 @@ pub(super) fn strip_lines(
         // …then the background compaction's row, while a summary of the
         // conversation is written or held (docs/context/background-compaction.md).
         lines.extend(super::compaction_row::status_compaction_lines(app, width));
+        // …then the goal's row, what the turns are for, over the plan for
+        // it (docs/slash-commands/goal.md).
+        lines.extend(goal);
         lines.extend(tasks);
         lines.extend(super::tips::status_tip_lines(app, width));
         lines.push(Line::default()); // STATUS_GAP_ROWS
-    } else if !tasks.is_empty() {
+    } else if !tasks.is_empty() || !goal.is_empty() {
         // No status line to hang from (the turn is over, or a `!` shell run
-        // owns the strip): the standalone block — its count line over the
-        // rows — sits at the strip top instead, so a plan with work left
-        // stays visible while the user reads and types (docs/tools/task-tools.md).
+        // owns the strip): the goal's resting row and the standalone task
+        // block — its count line over the rows — sit at the strip top
+        // instead, so a goal still being pursued and a plan with work left
+        // stay visible while the user reads and types
+        // (docs/slash-commands/goal.md, docs/tools/task-tools.md).
+        lines.extend(goal);
         lines.extend(tasks);
         lines.push(Line::default());
     }
@@ -935,6 +944,14 @@ pub fn render_live_with_preview(
         super::archive_view::render_archive_confirm(body, buf, app);
         return;
     }
+    // …and the `/goal` pages, its siblings. See
+    // `docs/slash-commands/goal.md`.
+    if app.goal_page.is_some() {
+        let [strip, body] = view_split(area, super::goal_view::goal_menu_rows(app, area.width));
+        render_strip_above(strip, buf, app, stream_preview);
+        super::goal_view::render_goal_page(body, buf, app);
+        return;
+    }
     // …and the `/worktree` page, the `/export` page's sibling with screens
     // of its own. See `docs/sessions/worktree.md`.
     if app.worktree_page.is_some() {
@@ -1133,9 +1150,9 @@ pub fn render_live_with_preview(
         .collect();
     Paragraph::new(lines).render(bx.text, buf);
 
-    // The palette, the shortcuts overview, the file picker, or the skill
-    // picker, pinned in the band below the box (at most one is open —
-    // band_rows).
+    // The palette, the shortcuts overview, the file picker, the skill
+    // picker, or the `/goal ` argument band, pinned in the band below the
+    // box (at most one is open — band_rows).
     if menu_rows(app, area.width) > 0 {
         Paragraph::new(command_menu_lines(app, band_area.width)).render(band_area, buf);
     } else if shortcuts_rows(app, area.width) > 0 {
@@ -1150,6 +1167,8 @@ pub fn render_live_with_preview(
         Paragraph::new(file_menu_lines(app, band_area.width)).render(band_area, buf);
     } else if skill_menu_rows(app, area.width) > 0 {
         Paragraph::new(skill_menu_lines(app, band_area.width)).render(band_area, buf);
+    } else if goal_band_rows(app, area.width) > 0 {
+        Paragraph::new(goal_band_lines(app, band_area.width)).render(band_area, buf);
     }
 
     // The session-context footer on the region's last rows — only when no

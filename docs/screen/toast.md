@@ -38,6 +38,12 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| bare `/goal` with no goal set | `No goal is set — /goal <objective> starts one` | info |
+| `/goal clear` with no goal set | `No goal to clear` | info |
+| `/goal edit`, `pause` or `resume` with no goal set | `Can't {edit,pause,resume}: no goal is set` | info |
+| `/goal pause` on a goal not active, `/goal resume` on an active one | `Can't pause: the goal is already paused` (or `is {status}`), `Can't resume: the goal is already active` | info |
+| `/goal <objective>` over 4,000 characters | `Can't set goal: the objective is over 4000 characters` | info |
+| `/goal`'s edit page saved blank | `Can't save: the objective is empty` | info |
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the
@@ -47,7 +53,9 @@ transcript or a `/resume` rollout). Idle `/help` was the one exception: its
 multi-line command list committed as a `Role::System` message, since it was
 content to scroll. `/help` has since been removed — the palette lists every
 command and what it does, with a `(n/total)` count — so no slash command
-commits a message any more.
+commits a message any more but `/goal`, whose changes are part of the
+conversation, as codex's are: its `● Goal paused` notices and the bare
+command's summary commit, its refusals toast (`docs/slash-commands/goal.md`).
 
 ## `/model` and `/login` now work mid-turn
 

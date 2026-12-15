@@ -47,6 +47,12 @@ pub enum Action {
     /// loop records it as a [`Role::System`] message and commits it to
     /// scrollback, like a normal message.
     Notice(String),
+    /// The user changed the goal (`/goal`): the loop commits the carried
+    /// notice as a [`Role::System`] message, which is how the model hears
+    /// of it, brings the backend's goal and the rollout up to date with
+    /// [`App::goal`], and starts a continuation turn when the goal is
+    /// active and nothing else runs. See `docs/slash-commands/goal.md`.
+    GoalChanged(String),
     /// A slash command cleared the conversation (`/clear`). [`App::history`] is
     /// already empty; the loop repaints the now-blank inline view.
     Clear,

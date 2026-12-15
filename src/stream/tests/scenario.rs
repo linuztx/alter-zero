@@ -12,6 +12,7 @@ use super::*;
 /// check, and an example that lands on an *earlier* entry — the shadowing a
 /// hand-written `if`/`else` chain used to hide — fails it on the name.
 const EXAMPLES: &[&str] = &[
+    crate::goal::CONTINUATION_LEAD,
     "launch a subagent that needs permission",
     "ask me some questions",
     "auto permission demo",
@@ -829,6 +830,64 @@ fn the_finished_twin_ends_with_every_task_ticked() {
         None,
         "nothing is in progress, so the spinner keeps the turn's own verb"
     );
+}
+
+#[test]
+fn the_goal_demo_completes_the_goal_through_the_real_tool() {
+    // docs/slash-commands/goal.md: a continuation turn of the offline demo
+    // marks the goal complete through `run_goal_tool`, so `/goal` ends on
+    // its own offline and the cell is what the live executor writes
+    // (docs/testing/dummy-backend.md). The whole prompt selects it, whatever
+    // words it holds ("task" would pick the todo demo), from its first line.
+    let mut goal = crate::goal::Goal::new("Ship the <new> parser").expect("an objective");
+    goal.token_budget = Some(80_000);
+    goal.tokens_used = 1_500;
+    let prompt = crate::goal::continuation_prompt(&goal);
+    assert_eq!(gated(&prompt), "goal");
+    assert_eq!(ungated(&prompt), "goal");
+    let scenario = SCENARIOS
+        .iter()
+        .find(|s| s.name == "goal")
+        .expect("the goal demo is registered");
+    let Play::Script(script) = scenario.play else {
+        panic!("the goal demo is a script");
+    };
+    let events = script(&Cue::new(&prompt, 0));
+    let started: Vec<(&str, &str)> = events
+        .iter()
+        .filter_map(|e| match e {
+            StreamEvent::ToolStart { name, args, .. } => Some((name.as_str(), args.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, [("UpdateGoal", "complete")]);
+    let completed = StreamEvent::GoalUpdated(crate::goal::GoalChange::Status(
+        crate::goal::GoalStatus::Complete,
+    ));
+    let updated = events
+        .iter()
+        .position(|e| *e == completed)
+        .expect("the change reaches the app");
+    let answered = events
+        .iter()
+        .position(|e| matches!(e, StreamEvent::ToolAnswered { .. }))
+        .expect("the call resolves");
+    assert!(
+        updated < answered,
+        "the change lands before the cell settles"
+    );
+    let StreamEvent::ToolAnswered {
+        display, result, ..
+    } = &events[answered]
+    else {
+        unreachable!();
+    };
+    assert_eq!(
+        display,
+        "Goal complete · \"Ship the <new> parser\" · 1.5k/80k tokens"
+    );
+    assert!(result.contains("\"status\":\"complete\""), "{result}");
+    assert!(chunk_text(&events).trim_end().ends_with(HANDOFF));
 }
 
 #[test]

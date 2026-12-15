@@ -120,6 +120,12 @@ pub struct ToolOutcome {
     /// ([`crate::app::ToolCall::approval_note`]). `None` for every other
     /// outcome.
     pub note: Option<String>,
+    /// `Some(change)` when the call was a **goal tool** that changed the
+    /// goal (`docs/slash-commands/goal.md`): the new goal or its new status,
+    /// which `run_agent` sends as `StreamEvent::GoalUpdated` ahead of the
+    /// call's resolution so the app's own goal follows. `None` for every
+    /// other outcome, a goal call that changed nothing included.
+    pub goal: Option<crate::goal::GoalChange>,
 }
 
 impl ToolOutcome {
@@ -138,6 +144,7 @@ impl ToolOutcome {
             exit_code: None,
             error_kind: None,
             note: None,
+            goal: None,
         }
     }
 
@@ -157,6 +164,7 @@ impl ToolOutcome {
             exit_code: None,
             error_kind: None,
             note: None,
+            goal: None,
         }
     }
 
@@ -177,6 +185,7 @@ impl ToolOutcome {
             exit_code: None,
             error_kind: None,
             note: None,
+            goal: None,
         }
     }
 
@@ -214,6 +223,14 @@ impl ToolOutcome {
     #[must_use]
     pub fn with_context(mut self, context: impl Into<String>) -> Self {
         self.context = Some(context.into());
+        self
+    }
+
+    /// Attach what a goal tool call changed (the `goal` field doc —
+    /// `docs/slash-commands/goal.md`).
+    #[must_use]
+    pub fn with_goal(mut self, change: crate::goal::GoalChange) -> Self {
+        self.goal = Some(change);
         self
     }
 
@@ -657,6 +674,76 @@ pub fn skill_spec() -> Value {
             "additionalProperties": false
         }),
     )
+}
+
+/// The three goal tool definitions (`docs/slash-commands/goal.md`) —
+/// codex's `get_goal`, `create_goal` and `update_goal`, spelled as this
+/// app spells its tools, their parameters codex's own. Offered only when a
+/// [`crate::goal::GoalRegistry`] is attached (`LlmBackend::with_goals`):
+/// the goal is the main conversation's, so subagents never use them, and a
+/// fork offered them in the lead's set has its calls refused
+/// (`docs/agents/fork-agent.md`). Codex's descriptions, cut to what every
+/// request can afford: the audit rules ride in the continuation prompt,
+/// which only a goal turn carries.
+#[must_use]
+pub fn goal_specs() -> Vec<Value> {
+    vec![
+        function_spec(
+            crate::goal::GET_GOAL_TOOL,
+            "Get the current goal: its status, objective, token budget, and the \
+             tokens and time used so far.",
+            json!({
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+            }),
+        ),
+        function_spec(
+            crate::goal::CREATE_GOAL_TOOL,
+            "Create a goal only when the user or system instructions explicitly \
+             ask for one; never infer a goal from an ordinary task. Fails while \
+             an unfinished goal exists; use updategoal only for its status.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "objective": {
+                        "type": "string",
+                        "description": "The concrete objective to pursue."
+                    },
+                    "token_budget": {
+                        "type": "integer",
+                        "description": "A positive token budget, only when one \
+                            was explicitly requested."
+                    }
+                },
+                "required": ["objective"],
+                "additionalProperties": false
+            }),
+        ),
+        function_spec(
+            crate::goal::UPDATE_GOAL_TOOL,
+            "Update the goal's status. Set complete only when the objective is \
+             achieved and no required work remains — never because the budget \
+             is nearly spent or you are stopping. Set blocked only after the \
+             same blocking condition has repeated for three consecutive goal \
+             turns and you cannot progress without the user or an outside \
+             change. Set paused only at the user's explicit request. Resuming \
+             and budget limits are the user's and the system's.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "description": "The goal's new status.",
+                        "enum": ["complete", "blocked", "paused"]
+                    }
+                },
+                "required": ["status"],
+                "additionalProperties": false
+            }),
+        ),
+    ]
 }
 
 /// The four task-list tool definitions (`docs/tools/task-tools.md`) — offered only
@@ -1718,6 +1805,9 @@ pub fn display_name(name: &str) -> String {
     if let Some(display) = crate::tasks::task_display_name(name) {
         return display.to_string();
     }
+    if let Some(display) = crate::goal::goal_display_name(name) {
+        return display.to_string();
+    }
     // An `mcp__server__tool` call wears Claude Code's user-facing
     // `{server} - {tool} (MCP)` (`docs/extensions/mcp.md`).
     if let Some(display) = crate::mcp::display_from_wire(name) {
@@ -1864,6 +1954,11 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // docs/tools/task-tools.md): a create shows its subject, a get/update the
         // `#id` (an update's status change appended — `#1 → completed`), a
         // list nothing.
+        // The goal tools' headers (docs/slash-commands/goal.md): a create
+        // shows its objective, an update the status it sets, a get nothing.
+        crate::goal::CREATE_GOAL_TOOL => field("objective"),
+        crate::goal::UPDATE_GOAL_TOOL => field("status"),
+        crate::goal::GET_GOAL_TOOL => Some(String::new()),
         crate::tasks::TASK_CREATE_TOOL => field("subject"),
         crate::tasks::TASK_LIST_TOOL => Some(String::new()),
         crate::tasks::TASK_GET_TOOL => {

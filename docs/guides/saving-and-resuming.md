@@ -42,7 +42,10 @@ recently updated first, one line each: how long ago it was updated (or
 started, when you sort by **Created**), then its title, the name it had on the
 input box's top border ([Everyday use](everyday-use.md#the-conversations-title)).
 A conversation without a title, or any conversation while **Thread title** is
-off in `/settings`, shows its first message instead. When the list holds
+off in `/settings`, shows its first message instead, or the objective of the
+goal it began with if `/goal` came first
+([Everyday use](everyday-use.md#keep-the-agent-working-toward-a-goal)). A goal
+comes back paused with its conversation. When the list holds
 conversations from more than one directory, each line also names its
 directory before the title.
 

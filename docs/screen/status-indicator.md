@@ -282,11 +282,14 @@ strip = (preview_rows > 0 ? preview (N) + gap (1) : 0) + (has_status ? status (1
       = 0                                 idle
 ```
 
-`H` is the rows **hanging off the status line** (`ui::hang_rows`): the task
-checklist (`docs/tools/task-tools.md`), else — once the turn has run three seconds —
-the spinner tip (`docs/screen/tips.md`), else none. The two share the one slot and
-never show together, so `live_height`/`live_layout`/`input_box` take their
-sum as one `hang_rows` argument.
+`H` is the rows **hanging off the status line** (`ui::hang_rows`): the
+lost-connection row (`docs/llm/offline.md`), the background compaction row
+(`docs/context/background-compaction.md`), the goal's row while a `/goal` is
+set (`docs/slash-commands/goal.md`), the task checklist
+(`docs/tools/task-tools.md`), and — with no checklist and no lost connection,
+once the turn has run three seconds — the spinner tip (`docs/screen/tips.md`).
+They share the one slot, so `live_height`/`live_layout`/`input_box` take
+their sum as one `hang_rows` argument.
 
 `render_live` draws `status_line` below the preview slot (`preview_rows + gap`, 0
 when there is no preview, so the status is the strip's top row) *only when*

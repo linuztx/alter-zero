@@ -8,8 +8,10 @@ on an empty composer shows the most-used keys.
 
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it; **Enter** or **Tab** runs the highlighted command, so a unique
-start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments.
-Once you type a space, the line is an ordinary message to the agent. A word
+start is enough: `/co` and **Enter** runs `/copy`. Commands take no arguments,
+except `/goal`: after `/goal` and a space comes the goal's objective, or one of
+the controls a list then offers. After any other command, once you type a
+space, the line is an ordinary message to the agent. A word
 after `/` that matches no command shows `No matching commands`, and **Enter**
 does nothing; add a space and more text to send it as a message instead.
 
@@ -22,6 +24,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/compact` | Summarize the conversation to free up context. Not while a turn runs | [Sessions](saving-and-resuming.md#keep-a-long-conversation-going) |
 | `/context` | Show what fills the context window | [Sessions](saving-and-resuming.md#see-what-fills-the-context) |
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
+| `/goal` | Set or view the goal for a long-running task. `/goal <objective>` sets it; `/goal pause`, `resume`, `edit` and `clear` control it | [Everyday use](everyday-use.md#keep-the-agent-working-toward-a-goal) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
@@ -68,6 +71,7 @@ does nothing; add a space and more text to send it as a message instead.
 | `/` | At the start of an empty composer, open the command palette |
 | `@` | Pick a file path |
 | `$` | Pick a skill |
+| `/goal` and a space | Offer the goal's controls. **Tab** completes the highlighted one; **Enter** sends what you typed |
 | `!` | As the first character, run the line as a shell command |
 
 ## Keys anywhere in the conversation
@@ -177,6 +181,7 @@ Some pages add their own:
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
 | `/archive` | **1** keeps the conversation, **2** archives it |
+| `/goal` | On *Replace goal?*, **1** keeps the goal, **2** replaces it; in `/goal edit`, **Enter** saves and **Alt+Enter** breaks a line |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
 
 ## A conversation open in another app

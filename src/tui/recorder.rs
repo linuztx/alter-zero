@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 
 use alter_zero::app::HistoryItem;
 use alter_zero::checkpoint;
+use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
 use alter_zero::session::{self, RequestUsage, SessionMeta};
 
@@ -136,6 +137,16 @@ pub(crate) struct SessionRecorder {
     /// so the `/resume` listing finds the name in the file's tail
     /// (`docs/screen/thread-title.md`). 0 while the file has no title.
     title_reach: u64,
+    /// The conversation's goal (`docs/slash-commands/goal.md`) as the loop
+    /// last handed it over — what the file's `goal` sidecar line records, so
+    /// a resume brings it back.
+    goal: Option<Goal>,
+    /// What the active file's **newest** `goal` line says — the goal's
+    /// on-disk watermark, the title's pattern: a goal that differs is
+    /// written at the next [`sync`](Self::sync), after the items that
+    /// changed it, and a rewrite re-emits it. A file with no `goal` line
+    /// reads as none, so "none written" and "cleared" are one state.
+    goal_written: Option<Goal>,
     /// The id the next file is created with — the conversation's own, held
     /// from the moment the conversation begins rather than minted at the
     /// create, so a hook fired before the first item already names the id
@@ -197,6 +208,8 @@ impl SessionRecorder {
             title: None,
             title_written: None,
             title_reach: 0,
+            goal: None,
+            goal_written: None,
             next_id: id,
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
@@ -251,6 +264,32 @@ impl SessionRecorder {
         if self.title.as_deref() != title {
             self.title = title.map(str::to_string);
         }
+    }
+
+    /// The conversation's goal as it is now (`docs/slash-commands/goal.md`),
+    /// handed over when it settles — a change the user or the model made, a
+    /// turn's end: one that differs from the newest on disk is appended by
+    /// the next [`sync`](Self::sync), and a rewrite writes it whatever it
+    /// is. A goal alone never creates a file: the notice that set it, or the
+    /// turn that changed it, always has. A compare when nothing changed.
+    pub(crate) fn set_goal(&mut self, goal: Option<&Goal>) {
+        if self.goal.as_ref() != goal {
+            self.goal = goal.cloned();
+        }
+    }
+
+    /// Whether the file's newest `goal` line is out of date.
+    fn goal_pending(&self) -> bool {
+        self.goal != self.goal_written
+    }
+
+    /// The newest `goal` record of the file just adopted
+    /// (`session::Rollout::goal`): the goal it holds already, not written
+    /// again until it changes. Called right after [`adopt`](Self::adopt),
+    /// which drops the goal of the conversation left.
+    pub(crate) fn adopt_goal(&mut self, goal: Option<Goal>) {
+        self.goal.clone_from(&goal);
+        self.goal_written = goal;
     }
 
     /// Whether the file's newest `thread_title` line is out of date. A title
@@ -380,13 +419,15 @@ impl SessionRecorder {
         let usage_pending = self.usage.len() > self.usage_written;
         // Nothing new to write — neither items, checkpoints, a request's
         // usage (docs/sessions/rollout-records.md), a changed model selection
-        // (docs/sessions/session-model.md) nor a changed title
-        // (docs/screen/thread-title.md).
+        // (docs/sessions/session-model.md), a changed title
+        // (docs/screen/thread-title.md) nor a changed goal
+        // (docs/slash-commands/goal.md).
         if !items_grew
             && !checkpoints_pending
             && !usage_pending
             && !self.selection_pending()
             && !self.title_pending()
+            && !self.goal_pending()
         {
             return;
         }
@@ -432,6 +473,10 @@ impl SessionRecorder {
         self.title = None;
         self.title_written = None;
         self.title_reach = 0;
+        // …and no goal: `/clear` drops it, and a fork's copy starts without
+        // one, as codex's does (docs/slash-commands/goal.md).
+        self.goal = None;
+        self.goal_written = None;
         // It is no copy of anything, unless the fork starting it says so.
         self.forked_from = None;
         self.opened_through = None;
@@ -567,6 +612,10 @@ impl SessionRecorder {
         self.title.clone_from(&title);
         self.title_written = title;
         self.title_reach = title_reach;
+        // The goal of the conversation left is no part of this one; the
+        // file's own follows (`adopt_goal`).
+        self.goal = None;
+        self.goal_written = None;
         // The load that adopted this file bumped the generation; swallowing
         // it here keeps the next sync on the append path instead of
         // pointlessly rewriting the file that was just read.
@@ -626,6 +675,12 @@ impl SessionRecorder {
             push_line(&mut text, &session::checkpoint_line(checkpoint, &stamp));
         }
         self.checkpoints_written = self.checkpoints.len();
+        // A changed goal, after the items that changed it
+        // (docs/slash-commands/goal.md).
+        if self.goal_pending() {
+            push_line(&mut text, &session::goal_line(self.goal.as_ref(), &stamp));
+            self.goal_written.clone_from(&self.goal);
+        }
         // A changed title last, after the message that asked for it — or the
         // same one again, when this write would leave it out of the
         // listing's reach (docs/screen/thread-title.md).
@@ -845,6 +900,11 @@ impl SessionRecorder {
             for checkpoint in &self.checkpoints {
                 write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
             }
+            // The goal the conversation has now (docs/slash-commands/goal.md);
+            // with none, no line says so.
+            if let Some(goal) = &self.goal {
+                write_line(out, &session::goal_line(Some(goal), &stamp))?;
+            }
             if let Some(line) = &title_line {
                 write_line(out, line)?;
             }
@@ -853,6 +913,7 @@ impl SessionRecorder {
         self.written = selection;
         self.title_reach = title_line.map_or(0, |line| line.len() as u64 + 1);
         self.title_written.clone_from(&self.title);
+        self.goal_written.clone_from(&self.goal);
     }
 }
 
@@ -1683,6 +1744,140 @@ mod tests {
         assert_eq!(title_lines(&fork), 1);
         assert!(names(&last_line(&fork), "Say hello"), "after the history");
         assert_eq!(read_back(&original).title.as_deref(), Some("Say hello"));
+    }
+
+    // ----- the goal (docs/slash-commands/goal.md) -----
+
+    fn goal(objective: &str) -> alter_zero::goal::Goal {
+        alter_zero::goal::Goal::new(objective).expect("a valid objective")
+    }
+
+    fn paused(objective: &str) -> alter_zero::goal::Goal {
+        let mut goal = goal(objective);
+        goal.set_status(alter_zero::goal::GoalStatus::Paused);
+        goal
+    }
+
+    /// How many `goal` lines the file at `path` holds.
+    fn goal_lines(path: &Path) -> usize {
+        std::fs::read_to_string(path)
+            .expect("read")
+            .lines()
+            .filter(|line| line.contains(r#""type":"goal""#))
+            .count()
+    }
+
+    /// A goal is appended once it changes, never creates a file on its own,
+    /// and a cleared one is written as cleared: the newest line wins.
+    #[test]
+    fn a_goal_is_recorded_when_it_changes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.set_goal(Some(&goal("Ship it")));
+        recorder.sync(&[], 0);
+        assert!(
+            rollouts(dir.path()).is_empty(),
+            "a goal alone never creates a file"
+        );
+        let history = [message("/goal Ship it")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(read_back(&path).goal, Some(goal("Ship it")));
+        recorder.sync(&history, 0);
+        recorder.set_goal(Some(&goal("Ship it")));
+        recorder.sync(&history, 0);
+        assert_eq!(goal_lines(&path), 1, "an unchanged goal is written once");
+        recorder.set_goal(Some(&paused("Ship it")));
+        recorder.sync(&history, 0);
+        assert_eq!(read_back(&path).goal, Some(paused("Ship it")));
+        recorder.set_goal(None);
+        recorder.sync(&history, 0);
+        assert_eq!(read_back(&path).goal, None, "cleared");
+        assert_eq!(goal_lines(&path), 3);
+    }
+
+    /// A rewrite — a backtrack, a refused prompt — records the goal the
+    /// conversation has now, once.
+    #[test]
+    fn a_rewrite_records_the_goal_the_conversation_has_now() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one"), message("two")];
+        recorder.set_goal(Some(&goal("Ship it")));
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        recorder.set_goal(Some(&paused("Ship it")));
+        recorder.sync(&history[..1], 1);
+        assert_eq!(read_back(&path).goal, Some(paused("Ship it")));
+        assert_eq!(goal_lines(&path), 1);
+        recorder.sync(&history[..1], 1);
+        assert_eq!(goal_lines(&path), 1, "and not again");
+    }
+
+    /// `/clear`'s conversation and `/fork`'s copy start without one, as
+    /// codex's fork does; the file left keeps its goal for a resume.
+    #[test]
+    fn a_clear_and_a_fork_start_without_a_goal() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one")];
+        recorder.set_goal(Some(&goal("Ship it")));
+        recorder.sync(&history, 0);
+        let original = recorder.active_path().expect("created").to_path_buf();
+        recorder.fork(&history, 0, |_| None);
+        let fork = recorder.active_path().expect("the fork's").to_path_buf();
+        assert_ne!(fork, original);
+        assert_eq!(read_back(&fork).goal, None);
+        assert_eq!(read_back(&original).goal, Some(goal("Ship it")));
+        recorder.set_goal(Some(&goal("Port it")));
+        recorder.sync(&history, 0);
+        recorder.start_new();
+        recorder.sync(&[message("fresh")], 1);
+        let fresh = recorder.active_path().expect("a new file").to_path_buf();
+        assert_eq!(read_back(&fresh).goal, None);
+        assert_eq!(goal_lines(&fresh), 0);
+    }
+
+    /// A resumed file's goal is the conversation's already: not written
+    /// again until it changes — and a resume pausing it is a change. The
+    /// conversation adopted never inherits the goal of the one left.
+    #[test]
+    fn an_adopted_goal_is_not_written_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout-x.jsonl");
+        let text = [
+            session::meta_line(&meta("x"), "t"),
+            session::item_line(&message("one"), "t"),
+            session::goal_line(Some(&goal("Ship it")), "t"),
+        ]
+        .join("\n");
+        std::fs::write(&path, format!("{text}\n")).expect("write");
+        let rollout = read_back(&path);
+        let mut recorder = recorder(dir.path());
+        recorder.set_goal(Some(&goal("The last conversation's")));
+        recorder.adopt(
+            path.clone(),
+            rollout.meta,
+            rollout.items.len(),
+            false,
+            Vec::new(),
+            Vec::new(),
+            0,
+            None,
+            true,
+            rollout.title,
+            rollout.title_reach,
+            None,
+        );
+        recorder.adopt_goal(rollout.goal.clone());
+        recorder.set_goal(rollout.goal.as_ref());
+        let history = [message("one"), message("two")];
+        recorder.sync(&history, 0);
+        assert_eq!(goal_lines(&path), 1, "the file's own goal stands");
+        recorder.set_goal(Some(&paused("Ship it")));
+        recorder.sync(&history, 0);
+        assert_eq!(read_back(&path).goal, Some(paused("Ship it")));
+        assert_eq!(goal_lines(&path), 2);
     }
 
     /// Read the rollout at `path` back as a resume would.

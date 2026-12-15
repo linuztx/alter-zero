@@ -305,6 +305,9 @@ impl App {
         if let Some(status) = self.status.as_mut() {
             status.tokens = self.turn_usage_tokens;
         }
+        // A goal turn pays for its rounds as they report
+        // (docs/slash-commands/goal.md *Usage accounting*).
+        self.charge_goal_tokens(usage);
         // The round's `input` is the provider's own count of the request's
         // whole context: the base the gauge reads from, the estimate of what
         // joins after it added on top, and — against the last report — a
@@ -486,6 +489,7 @@ impl App {
             || self.secrets_page.is_some()
             || self.export_picker.is_some()
             || self.archive_confirm.is_some()
+            || self.goal_page.is_some()
             || self.worktree_page.is_some()
             || self.effort_picker.is_some()
             || self.context_usage.is_some()

@@ -1449,6 +1449,80 @@ const TOOL_SEARCH_CATALOG: [(&str, &str); 6] = [
     ),
 ];
 
+/// The narration of a `/goal` continuation turn (`docs/slash-commands/goal.md`):
+/// what a real model would do with the turn, then what the demo did instead.
+const GOAL_REPLY: &str = concat!(
+    "Continuing toward the goal. A real model would work on the objective \
+     here, then audit every requirement against the current state before \
+     calling it done.\n\n",
+    "The demo has nothing to build, so I've marked the goal complete, which \
+     ends the continuation turns. With a real model they keep coming until \
+     the goal is achieved, or until `/goal pause` or `/goal clear` stops \
+     them.\n\n",
+    handoff!()
+);
+
+/// The goal a continuation prompt is about, read back out of it: the
+/// objective between its tags (`goal::continuation_objective`), the tokens
+/// used and the budget. A prompt with no objective — the suite's bare first
+/// line — stands for a goal called `the goal`.
+fn continued_goal(prompt: &str) -> crate::goal::Goal {
+    let objective =
+        crate::goal::continuation_objective(prompt).unwrap_or_else(|| "the goal".to_string());
+    let number = |label: &str| {
+        prompt
+            .lines()
+            .find_map(|line| line.strip_prefix(label))
+            .and_then(|value| value.trim().parse::<u64>().ok())
+    };
+    let mut goal = crate::goal::Goal::new(&objective)
+        .or_else(|_| crate::goal::Goal::new("the goal"))
+        .expect("a plain objective is valid");
+    goal.tokens_used = number("- Tokens used: ").unwrap_or(0);
+    goal.token_budget = number("- Token budget: ");
+    goal
+}
+
+/// The **goal** demo (`docs/slash-commands/goal.md`): a continuation turn
+/// that marks the goal complete. The call runs through the real executor
+/// (`llm::goal::run_goal_tool`) over the goal the prompt names, so the
+/// cell's header and line, the JSON the model reads and the change the app
+/// applies are what the live loop produces — the change ahead of the
+/// call's resolution, as `run_agent` sends it.
+pub(in crate::stream) fn goal_turn(cue: &Cue) -> Vec<StreamEvent> {
+    use crate::goal::{GoalRegistry, UPDATE_GOAL_TOOL};
+    let registry = GoalRegistry::new();
+    registry.replace(Some(continued_goal(cue.text())));
+    let call = crate::llm::tools::ToolCallRequest {
+        id: "demo-goal".to_string(),
+        name: UPDATE_GOAL_TOOL.to_string(),
+        arguments: serde_json::json!({"status": "complete"}).to_string(),
+    };
+    let mut outcome = crate::llm::goal::run_goal_tool(&registry, &call);
+    let (first, second) = reply_parts(GOAL_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.push(generating(0, UPDATE_GOAL_TOOL, "(…)"));
+    events.push(StreamEvent::ToolStart {
+        name: crate::llm::tools::display_name(UPDATE_GOAL_TOOL),
+        args: crate::llm::tools::summarize_call(UPDATE_GOAL_TOOL, &call.arguments),
+        detail: None,
+        arguments: Some(call.arguments.clone()),
+    });
+    if let Some(change) = outcome.goal.take() {
+        events.push(StreamEvent::GoalUpdated(change));
+    }
+    events.push(StreamEvent::ToolAnswered {
+        display: outcome.output,
+        result: outcome.context.unwrap_or_default(),
+        truncated: false,
+        run: crate::stream::ToolRun::default(),
+    });
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
 /// The **tool search** demo (`docs/tools/tool-search.md`): the model loading
 /// two deferred MCP tools by keyword. The cell's line and the schemas the
 /// model reads are what `run_tool_search` writes over the demo's catalog,

@@ -2250,6 +2250,53 @@ pub(super) const ARCHIVE_DESC: &str =
 /// The dim key hint — the `/export` page's grammar.
 pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
 
+// --- the /goal pages (docs/slash-commands/goal.md). The replace
+// confirmation is the /archive page's shape — the question as its title,
+// the new objective as its dim line, the safe answer first — and the edit
+// page one field in the /secrets form's frame. Objectives are quoted
+// through `app::goal_objective_excerpt`.
+
+/// The replace page's title: the question its two rows answer.
+pub(super) const GOAL_REPLACE_TITLE: &str = "Replace goal?";
+
+/// What leads the quoted new objective under the replace page's title
+/// (codex's subtitle).
+pub(super) const GOAL_REPLACE_NEW_LEAD: &str = "New objective: ";
+
+/// The Keep row's description before the quoted current objective…
+pub(super) const GOAL_KEEP_DESC_LEAD: &str = "Keep the current goal, ";
+
+/// …and after it.
+pub(super) const GOAL_KEEP_DESC_TAIL: &str = ", and its usage so far.";
+
+/// The Keep row's description when no goal is left to quote.
+pub(super) const GOAL_KEEP_DESC: &str = "Keep the current goal.";
+
+/// The Replace row's description: codex's, and what becomes of the usage.
+pub(super) const GOAL_REPLACE_DESC: &str =
+    "Set the new objective and start it now, from zero usage.";
+
+/// The replace page's hint — `/archive`'s, the same keys.
+pub(super) const GOAL_REPLACE_HINT: &str = ARCHIVE_HINT;
+
+/// The edit page's title (codex's).
+pub(super) const GOAL_EDIT_TITLE: &str = "Edit goal";
+
+/// The dim blurb under the edit page's title: what saving keeps.
+pub(super) const GOAL_EDIT_BLURB: &str = "Saving keeps the goal's status and its usage so far.";
+
+/// The blurb over a goal that is complete or limited by its budget, which
+/// an edit makes active again (codex's `edited_goal_status`).
+pub(super) const GOAL_EDIT_BLURB_REOPENS: &str =
+    "Saving makes the goal active again, keeping its usage so far.";
+
+/// What the empty field shows, dim, where the objective will go (codex's
+/// placeholder, its key left to the hint).
+pub(super) const GOAL_EDIT_EMPTY: &str = "Type a goal objective";
+
+/// The edit page's terse hint.
+pub(super) const GOAL_EDIT_HINT: &str = "enter save  esc close";
+
 // --- the /worktree page (docs/sessions/worktree.md). The /export page's
 // frame — the family's indent, its `❯` marker, the dim meta ink — over each
 // of the page's screens: the read, the menu, the checkouts, a checkout's
@@ -3134,6 +3181,32 @@ pub(super) const STATUS_ROWS: u16 = 1;
 /// A blank row between the status line and the box's top rule, so the status
 /// never butts up against the box (mirrors the gap above, under the preview).
 pub(super) const STATUS_GAP_ROWS: u16 = 1;
+
+// --- The goal's row (docs/slash-commands/goal.md *What the user sees*): the
+// background compaction row's sibling while a turn runs, hanging off the
+// status line in the tool gutter; the idle task block's at rest, on the
+// composer's inset (`TASK_IDLE_INDENT`). Codex's footer words, in the
+// app's formatters.
+
+/// An active goal's row; its clock — or, with a budget, its tokens against
+/// it (`38.2k / 80k`) — follows in parentheses.
+pub(super) const GOAL_ROW_ACTIVE: &str = "Pursuing goal";
+
+/// A paused goal's row, naming the command that goes on.
+pub(super) const GOAL_ROW_PAUSED: &str = "Goal paused (/goal resume)";
+
+/// A blocked goal's row: codex's word for a goal a guard stopped.
+pub(super) const GOAL_ROW_STALLED: &str = "Goal stalled (/goal resume)";
+
+/// A goal its budget stopped; `({used} / {budget} tokens)` follows.
+pub(super) const GOAL_ROW_UNMET: &str = "Goal unmet";
+
+/// A budget-limited goal with no budget to name (only a rollout written by
+/// hand holds one) — codex's word for it.
+pub(super) const GOAL_ROW_ABANDONED: &str = "Goal abandoned";
+
+/// A complete goal's row; its tokens with a budget, else its clock, follow.
+pub(super) const GOAL_ROW_ACHIEVED: &str = "Goal achieved";
 
 // --- The verb's shimmer wave (ported from openai/codex `shimmer_spans`): each
 // char's colour blends from its resting colour toward the bright text colour

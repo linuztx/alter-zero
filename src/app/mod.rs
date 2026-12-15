@@ -42,6 +42,7 @@ mod drafts;
 mod effort;
 mod export;
 mod file_picker;
+mod goal;
 mod hooks_menu;
 mod input_history;
 mod keys;
@@ -101,6 +102,13 @@ pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_d
 pub use self::effort::{EffortPicker, EffortStop};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
+pub use self::goal::{
+    GOAL_CLEAR_NONE_NOTICE, GOAL_CLEARED_NOTICE, GOAL_CONTROLS, GOAL_EDIT_EMPTY_NOTICE,
+    GOAL_NONE_NOTICE, GOAL_NOTE_LABEL, GOAL_TOO_LONG_NOTICE, GoalBand, GoalCommand, GoalControl,
+    GoalPage, GoalReplaceChoice, goal_headline, goal_objective_excerpt, goal_summary,
+    parse_goal_command,
+};
+use self::goal::{GoalTurn, GoalTurnEnd};
 pub use self::hooks_menu::{HooksLevel, HooksMenu};
 pub use self::input_history::{HistorySearch, InputHistory, SearchState};
 pub use self::login::{
@@ -731,6 +739,30 @@ pub struct App {
     /// conversation, or put it away and start a new one. See
     /// `docs/sessions/archive.md`.
     pub archive_confirm: Option<ArchiveConfirm>,
+    /// The conversation's goal (`/goal`), `None` when none is set: the
+    /// objective the agent keeps working toward and what it has spent. See
+    /// `docs/slash-commands/goal.md`.
+    goal: Option<crate::goal::Goal>,
+    /// The `/goal ` argument band's highlight and dismissal; whether it
+    /// shows is derived from the draft ([`App::goal_band_active`]).
+    goal_band: GoalBand,
+    /// The open `/goal` page — the replace confirmation or the edit form;
+    /// `None` when closed. See `docs/slash-commands/goal.md`.
+    pub goal_page: Option<GoalPage>,
+    /// The running turn's bill to the goal: whether the app started it,
+    /// where its history began, and how much of its time is paid. `None`
+    /// while no turn is charged to a goal.
+    goal_turn: Option<GoalTurn>,
+    /// Continuation turns in a row that did nothing — no reply, thought or
+    /// tool call; the third leaves the goal blocked.
+    goal_empty_turns: u8,
+    /// The next turn is a continuation the app starts, not the user's.
+    goal_continuation_pending: bool,
+    /// The notice an interrupt that paused the goal leaves for the loop.
+    goal_notice: Option<String>,
+    /// Bumped by every change to the goal, its usage included: the loop
+    /// mirrors the goal for the backend's tools when it moves.
+    goal_revision: u64,
     /// The open `/worktree` page; `None` when closed. A composer-replacing
     /// page with no text entry that moves the session into another checkout
     /// of the repository — a new git worktree or one that exists — and
@@ -1548,6 +1580,9 @@ impl App {
         // queue go the same way (docs/tools/ask.md).
         self.discard_permissions();
         self.discard_asks();
+        // A new conversation starts without a goal (docs/slash-commands/goal.md).
+        self.restore_goal(None);
+        self.goal_page = None;
     }
 }
 

@@ -381,6 +381,14 @@ impl Session<'_> {
                 self.prompt_blocked(&reason);
                 true
             }
+            StreamEvent::GoalUpdated(change) => {
+                // A goal tool changed the goal (docs/slash-commands/goal.md):
+                // the app's copy follows and the rollout records it. No
+                // commit — the call's own cell says what changed.
+                self.app.apply_goal_change(change);
+                self.record_goal();
+                false
+            }
             StreamEvent::ToolNote(note) => {
                 // The auto mode classifier allowed the running call: keep the
                 // provenance note on it so the resolved cell appends the dim

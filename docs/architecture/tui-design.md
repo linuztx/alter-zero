@@ -64,10 +64,11 @@ never repainted; only the live region at the bottom is redrawn.
   it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
   nothing of the turn.
 - At most one band sits below the box — the `/` palette, `@` files, `$`
-  skills, `?` shortcuts — and displaces the footer; the Ctrl+R search line,
-  the Esc-Esc hint, the `!` shell hint and the roster's hints take the
-  footer's model row, its workspace row staying under them. What sits below
-  the box is reserved below it, so the box and caret never move.
+  skills, `/goal `'s arguments, `?` shortcuts — and displaces the footer;
+  the Ctrl+R search line, the Esc-Esc hint, the `!` shell hint and the
+  roster's hints take the footer's model row, its workspace row staying
+  under them. What sits below the box is reserved below it, so the box and
+  caret never move.
 - A modal (the permission prompt, the ask modal) replaces the whole region,
   never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
   `/diff` — take the alternate screen.
@@ -278,12 +279,14 @@ Reach for these before writing a builder.
   undone; copying keeps the page open, with a toast.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
-- **Confirmations** — `/archive`, `/worktree`'s removal: the question as the
-  title, what it does as the dim line under it, the safe answer first and
-  highlighted, so an Enter straight away changes nothing.
+- **Confirmations** — `/archive`, `/worktree`'s removal, `/goal`'s replace
+  page: the question as the title, what it does as the dim line under it,
+  the safe answer first and highlighted, so an Enter straight away changes
+  nothing.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
-  client form: a field per row, introduced by what it asks for; a secret is
-  masked in the builder, never at paint time; a failure stays on the page.
+  client form, `/goal`'s edit page: a field per row, introduced by what it
+  asks for; a secret is masked in the builder, never at paint time; a
+  failure stays on the page.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
@@ -322,7 +325,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | dialect | shape | where |
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
-| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/worktree`, `/context`, `/usage` |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, `/goal`, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
@@ -410,8 +413,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   the title gradient under a shimmer, then its metrics in parentheses joined
   by ` · `, ending `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while
   offline. Rows hang off it on `⎿` — the offline ripple, the compaction row,
-  the task checklist, a tip after `TIP_DELAY` — in one slot sized by
-  `ui::hang_rows` (`docs/screen/status-indicator.md`).
+  the goal's row, the task checklist, a tip after `TIP_DELAY` — in one slot
+  sized by `ui::hang_rows` (`docs/screen/status-indicator.md`); at rest the
+  goal's row and the task block keep that slot on the composer's inset.
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
@@ -504,6 +508,7 @@ says why. A new page adds its row in the same commit.
 | `donate_view` | `/donate` | boxed (the first), `hooks_view` | terse | `docs/slash-commands/donate.md` |
 | `effort_view` | `/effort` | slider in the picker frame | spoken | `docs/slash-commands/effort.md` |
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
+| `goal_view` | `/goal` | confirmation, `archive_view`; form, `secrets_view` | terse | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
 | `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
@@ -523,8 +528,9 @@ says why. A new page adds its row in the same commit.
 | `worktree_view` | `/worktree` | menu, confirmation, `export_view` | terse | `docs/sessions/worktree.md` |
 
 Outside the `*_view` modules: the bands (`ui::menu`), the footer and toast
-(`ui::footer`), the status line (`ui::status`), the checklist (`ui::tasks`)
-and the Ctrl+O transcript (`ui::transcript`).
+(`ui::footer`), the status line (`ui::status`), the checklist (`ui::tasks`),
+the goal's row (`ui::goal_row`) and the Ctrl+O transcript
+(`ui::transcript`).
 
 ## Known drift (do not copy)
 

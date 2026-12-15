@@ -814,8 +814,8 @@ pub fn tool_call_spec() -> Value {
 /// # Errors
 ///
 /// The message the model reads when the wrapper names no tool, names one
-/// only ever called directly (a tool-search tool, `agent`, a task tool), or
-/// carries arguments that are not an object.
+/// only ever called directly (a tool-search tool, `agent`, a task or goal
+/// tool), or carries arguments that are not an object.
 pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, String> {
     let wrapper: Value = serde_json::from_str(&call.arguments).unwrap_or_default();
     let name = wrapper
@@ -827,11 +827,13 @@ pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, Strin
             format!("{TOOL_CALL_TOOL_NAME} needs the deferred tool's full name in \"name\".")
         })?;
     // The two search tools, and the tools a round runs its own way (the
-    // `agent` launches, the task tools), are only ever called directly.
+    // `agent` launches, the task and goal tools), are only ever called
+    // directly.
     if name == TOOL_CALL_TOOL_NAME
         || name == TOOL_SEARCH_TOOL_NAME
         || name == super::tools::AGENT_TOOL_NAME
         || crate::tasks::is_task_tool(name)
+        || crate::goal::is_goal_tool(name)
     {
         return Err(format!(
             "{name} can't be called through {TOOL_CALL_TOOL_NAME}; call it directly."
@@ -1964,6 +1966,8 @@ mod tests {
         for name in [
             crate::llm::tools::AGENT_TOOL_NAME,
             crate::tasks::TASK_CREATE_TOOL,
+            crate::goal::CREATE_GOAL_TOOL,
+            crate::goal::UPDATE_GOAL_TOOL,
         ] {
             let wrapper = format!(r#"{{"name": "{name}", "arguments": {{}}}}"#);
             let error = unwrap_tool_call(&call(&wrapper)).expect_err(name);

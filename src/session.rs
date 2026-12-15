@@ -218,12 +218,25 @@ enum ItemRecord {
     /// wins), skipped by [`parse_session`], and skipped as an unknown record
     /// type by a build from before it.
     ThreadTitle(ThreadTitleRecord),
+    /// The conversation's goal (`docs/slash-commands/goal.md`), written
+    /// whenever it changes — the model record's pattern — `null` once
+    /// cleared. Not a [`HistoryItem`]: read back by [`parse_goal`] (the
+    /// newest wins), skipped by [`parse_session`], and skipped as an unknown
+    /// record type by a build from before it.
+    Goal(GoalRecord),
 }
 
 /// A thread title on disk (`docs/screen/thread-title.md`).
 #[derive(Serialize, Deserialize)]
 struct ThreadTitleRecord {
     title: String,
+}
+
+/// A goal on disk (`docs/slash-commands/goal.md`): the whole goal in its own
+/// camelCase, or `null` once cleared.
+#[derive(Serialize, Deserialize)]
+struct GoalRecord {
+    goal: Option<crate::goal::Goal>,
 }
 
 /// One model request's usage, as the rollout keeps it
@@ -873,6 +886,29 @@ pub fn thread_title_line(title: &str, stamp: &str) -> String {
     )
 }
 
+/// Serialize the conversation's goal as a rollout line
+/// (`docs/slash-commands/goal.md` *Persistence*) — the whole goal, or `null`
+/// once cleared, written whenever it changes: the model record's pattern.
+/// `stamp` is the write-time line stamp.
+#[must_use]
+pub fn goal_line(goal: Option<&crate::goal::Goal>, stamp: &str) -> String {
+    line(
+        stamp,
+        ItemRecord::Goal(GoalRecord {
+            goal: goal.cloned(),
+        }),
+    )
+}
+
+/// The conversation's goal as a rollout records it: its **newest** `goal`
+/// line's ([`Rollout::goal`], read here from a whole text). `None` when that
+/// line cleared it, or when the file records none — a file from before the
+/// record, or a conversation that never had a goal.
+#[must_use]
+pub fn parse_goal(text: &str) -> Option<crate::goal::Goal> {
+    Records::of(text).goal
+}
+
 /// The conversation's thread title as a rollout records it: its **newest**
 /// `thread_title` line ([`Rollout::title`], read here from a whole text).
 /// `None` when the file records none — a file from before the record, or a
@@ -1162,6 +1198,8 @@ pub struct Rollout {
     pub model: Option<ModelSelection>,
     /// The newest `thread_title` record — [`parse_thread_title`]'s.
     pub title: Option<String>,
+    /// The newest `goal` record's goal — [`parse_goal`]'s.
+    pub goal: Option<crate::goal::Goal>,
     /// How far from the file's end that newest `thread_title` line starts,
     /// in bytes: the line and everything after it; 0 with no title. The
     /// recorder keeps it within [`TITLE_REACH`], and takes this over from
@@ -1184,6 +1222,7 @@ struct Records {
     usage: Vec<RequestUsage>,
     model: Option<ModelSelection>,
     title: Option<String>,
+    goal: Option<crate::goal::Goal>,
     /// Where the newest `thread_title` line starts, in bytes from the
     /// start of the read.
     title_start: Option<u64>,
@@ -1238,6 +1277,9 @@ impl Records {
                     records.title = Some(record.title);
                     records.title_start = Some(start);
                 }
+                // The newest wins, a cleared goal's `null` too
+                // (docs/slash-commands/goal.md).
+                Some(ItemRecord::Goal(record)) => records.goal = record.goal,
                 Some(record) => push_history_item(&mut records.items, record),
                 None => {} // malformed or unknown-type line: skip, don't fail
             }
@@ -1274,6 +1316,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         usage,
         model,
         title,
+        goal,
         torn,
         ..
     } = records;
@@ -1284,6 +1327,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         usage,
         model,
         title,
+        goal,
         title_reach,
         torn,
     }))
@@ -1340,9 +1384,10 @@ fn parse_line(line: &str) -> Option<ItemRecord> {
 }
 
 /// The `/resume` listing's read of a rollout's head (`docs/sessions/resume.md`): the
-/// meta line and the first-user-message preview ([`preview_of`]'s) within
-/// `max_lines` lines and `cap` bytes of `reader` — `None` unless both are
-/// there, codex's eligibility. The head is read a line at a time as it always
+/// meta line and the preview within `max_lines` lines and `cap` bytes of
+/// `reader` — `None` unless both are there, codex's eligibility. The preview
+/// is [`preview_of`]'s: the first user input's, or the goal's when its first
+/// continuation came first. The head is read a line at a time as it always
 /// was: a line the ceiling cuts fails to parse and is skipped, and the scan
 /// stops at the first line that isn't UTF-8. But only a record that can
 /// still answer is parsed — a line whose type a cheap peek reads as any
@@ -1371,7 +1416,7 @@ pub fn scan_head(
         if let Some(kind) = record_kind(line.trim()) {
             let wanted = match kind.as_str() {
                 "session_meta" => meta.is_none(),
-                "message" => preview.is_none(),
+                "message" | "hook_note" => preview.is_none(),
                 _ => false,
             };
             if !wanted {
@@ -1385,6 +1430,9 @@ pub fn scan_head(
             Some(ItemRecord::Message(message)) if preview.is_none() => {
                 preview =
                     role_from(&message.role).and_then(|role| message_preview(role, &message.text));
+            }
+            Some(ItemRecord::HookNote(note)) if preview.is_none() => {
+                preview = note_preview(&note.label, &note.text);
             }
             _ => {}
         }
@@ -1732,29 +1780,34 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         // the loaded history matches what the user actually said. The
         // session's model record is the same kind of sidecar
         // (`parse_model`, docs/sessions/session-model.md), and so are a request's usage
-        // (`parse_usage`, docs/sessions/rollout-records.md) and the thread title
-        // (`parse_thread_title`, docs/screen/thread-title.md). The meta is the
+        // (`parse_usage`, docs/sessions/rollout-records.md), the thread title
+        // (`parse_thread_title`, docs/screen/thread-title.md) and the goal
+        // (`parse_goal`, docs/slash-commands/goal.md). The meta is the
         // caller's.
         ItemRecord::SessionMeta(_)
         | ItemRecord::Checkpoint(_)
         | ItemRecord::Model(_)
         | ItemRecord::Usage(_)
-        | ItemRecord::ThreadTitle(_) => {}
+        | ItemRecord::ThreadTitle(_)
+        | ItemRecord::Goal(_) => {}
     }
 }
 
 /// The picker preview: the first user input in `items` — a [`Role::User`]
 /// message, or a [`Role::Shell`] header shown as `! {command}` (our `!` cells
-/// are user input too; see `docs/sessions/resume.md`'s divergences) — with all
-/// whitespace runs flattened to single spaces so a multiline message stays one
-/// row. A whitespace-only message (a pasted blank can reach the record) is
-/// skipped rather than claiming the preview as an empty — and unsearchable —
-/// string. `None` when the session has no non-blank user input (such files
-/// never list).
+/// are user input too; see `docs/sessions/resume.md`'s divergences), or a
+/// `/goal` objective as its first continuation's note carried it (codex
+/// previews a conversation a goal began by the objective;
+/// `docs/slash-commands/goal.md`) — with all whitespace runs flattened to
+/// single spaces so a multiline message stays one row. A whitespace-only
+/// message (a pasted blank can reach the record) is skipped rather than
+/// claiming the preview as an empty — and unsearchable — string. `None` when
+/// the session has no non-blank user input (such files never list).
 #[must_use]
 pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
     items.iter().find_map(|item| match item {
         HistoryItem::Message(message) => message_preview(message.role, &message.text),
+        HistoryItem::HookNote(note) => note_preview(&note.label, &note.text),
         _ => None,
     })
 }
@@ -1762,15 +1815,34 @@ pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
 /// The preview one message gives the picker ([`preview_of`], [`scan_head`]):
 /// its text, every whitespace run flattened to one space, behind `! ` for a
 /// shell header — `None` for a blank message (keep hunting for a real one) or
-/// a role that isn't user input. Built at its exact size in one pass over the
-/// words, so a large pasted first message is not first split into a list of
-/// them.
+/// a role that isn't user input.
 fn message_preview(role: Role, text: &str) -> Option<String> {
     let prefix = match role {
         Role::User => "",
         Role::Shell => "! ",
         Role::Assistant | Role::Error | Role::System => return None,
     };
+    flattened(prefix, text)
+}
+
+/// The preview a hook note gives the picker ([`preview_of`], [`scan_head`]):
+/// a goal's continuation note's objective, flattened — `None` for any other
+/// note, and for a goal's note that names no objective. The note is history,
+/// so it keeps its place through a rewrite, a fork and a `/worktree` carry,
+/// where the goal's own line goes last or not at all.
+fn note_preview(label: &str, text: &str) -> Option<String> {
+    if label != crate::app::GOAL_NOTE_LABEL {
+        return None;
+    }
+    flattened("", &crate::goal::continuation_objective(text)?)
+}
+
+/// `text` behind `prefix`, every whitespace run flattened to one space, so
+/// that it stays one row — `None` for a text of no words: a preview's shape
+/// ([`message_preview`], [`note_preview`]). Built at its exact size in one
+/// pass over the words, so a large pasted first message is not first split
+/// into a list of them.
+fn flattened(prefix: &str, text: &str) -> Option<String> {
     let words = text.split_whitespace();
     // Each word and the space after it, less the last one's: nothing at all
     // for a text with no words.
@@ -3341,6 +3413,23 @@ mod tests {
     }
 
     #[test]
+    fn a_goals_continuation_previews_like_the_users_input() {
+        // `/goal` is the user's input too: the objective its first
+        // continuation carried previews a conversation no message began, the
+        // head scan's rule — so `/fork`, `/archive` and `/worktree` take it.
+        let items = vec![
+            message(Role::System, "Goal active · \"Ship\""),
+            goal_note("Ship the\n  parser"),
+            message(Role::User, "later"),
+        ];
+        assert_eq!(preview_of(&items).as_deref(), Some("Ship the parser"));
+        let items = vec![message(Role::User, "first"), goal_note("Ship")];
+        assert_eq!(preview_of(&items).as_deref(), Some("first"));
+        let other = hook_note("Stop hook", "<objective>\nnot a goal\n</objective>");
+        assert_eq!(preview_of(&[other]), None);
+    }
+
+    #[test]
     fn a_whitespace_only_user_message_is_skipped_for_the_preview() {
         // A pure-whitespace first message (a whitespace paste can reach the
         // record) must not claim the preview as an empty — and unsearchable —
@@ -4039,6 +4128,89 @@ mod tests {
         assert!(parse_checkpoints(&text).is_empty());
     }
 
+    // ===== the goal (docs/slash-commands/goal.md) =====
+
+    fn goal(objective: &str) -> crate::goal::Goal {
+        crate::goal::Goal::new(objective).expect("a valid objective")
+    }
+
+    fn hook_note(label: &str, text: &str) -> HistoryItem {
+        HistoryItem::HookNote(crate::app::HookNote {
+            label: label.to_string(),
+            text: text.to_string(),
+            report: None,
+            timestamp: String::new(),
+        })
+    }
+
+    /// A goal's continuation note, as `App::record_goal_continuation`
+    /// records it.
+    fn goal_note(objective: &str) -> HistoryItem {
+        hook_note(
+            crate::app::GOAL_NOTE_LABEL,
+            &crate::goal::continuation_prompt(&goal(objective)),
+        )
+    }
+
+    #[test]
+    fn a_goal_line_is_a_tagged_json_line_carrying_the_goal_or_null() {
+        let line = goal_line(Some(&goal("Ship it")), "t9");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["type"], "goal");
+        assert_eq!(value["timestamp"], "t9");
+        assert_eq!(value["payload"]["goal"]["objective"], "Ship it");
+        assert_eq!(value["payload"]["goal"]["status"], "active");
+        assert!(!line.contains('\n'));
+        let cleared: serde_json::Value =
+            serde_json::from_str(&goal_line(None, "t")).expect("valid JSON");
+        assert_eq!(cleared["type"], "goal");
+        assert!(cleared["payload"]["goal"].is_null(), "{cleared}");
+    }
+
+    #[test]
+    fn the_newest_goal_record_is_the_conversations_goal() {
+        // A change appends a record, the model's rule, so the last one is
+        // the goal — and a cleared goal's `null` outranks every line before.
+        let first = goal("Ship it");
+        let mut second = goal("Port the parser");
+        second.tokens_used = 500;
+        second.time_used_seconds = 61;
+        let mut text = file_of(&[message(Role::User, "hi")]);
+        for record in [&first, &second] {
+            text.push_str(&goal_line(Some(record), "t"));
+            text.push('\n');
+            text.push_str(&item_line(&message(Role::User, "more"), "t"));
+            text.push('\n');
+        }
+        assert_eq!(parse_goal(&text), Some(second.clone()));
+        let rollout = parse_rollout(text.as_bytes())
+            .expect("reads")
+            .expect("a meta line");
+        assert_eq!(rollout.goal, Some(second));
+        text.push_str(&goal_line(None, "t"));
+        text.push('\n');
+        assert_eq!(parse_goal(&text), None);
+        assert_eq!(
+            parse_goal(&file_of(&[message(Role::User, "hi")])),
+            None,
+            "a file from before the record has no goal"
+        );
+    }
+
+    #[test]
+    fn goal_lines_are_invisible_to_the_transcript_and_the_other_sidecars() {
+        let items = vec![message(Role::User, "hi"), message(Role::Assistant, "yo")];
+        let mut text = file_of(&items);
+        text.push_str(&goal_line(Some(&goal("Say hello")), "t"));
+        text.push('\n');
+        let (_, parsed) = parse_session(&text).expect("parses");
+        assert_eq!(parsed, items, "the goal doesn't leak into the transcript");
+        assert!(parse_checkpoints(&text).is_empty());
+        assert!(parse_usage(&text).is_empty());
+        assert_eq!(parse_model(&text), None);
+        assert_eq!(parse_thread_title(&text), None);
+    }
+
     // ===== the thread title (docs/screen/thread-title.md) =====
 
     #[test]
@@ -4497,6 +4669,16 @@ mod tests {
             r#"{"timestamp":"t","type":"thread_title","payload":{}}"#.to_string(),
             r#"{"timestamp":"t","type":"checkpoint","payload":{"commit":7,"after":1}}"#.to_string(),
             format!("  {}\t", item_line(&message(Role::User, "padded"), "t")),
+            // A goal's continuation notes — one of no words, one naming no
+            // objective — and its own lines, which preview nothing.
+            item_line(&goal_note("Ship the\n  parser"), "t"),
+            item_line(&goal_note("x"), "t").replace("\\nx\\n", "\\n \\t \\n"),
+            item_line(
+                &hook_note(crate::app::GOAL_NOTE_LABEL, crate::goal::CONTINUATION_LEAD),
+                "t",
+            ),
+            goal_line(Some(&goal("A goal line")), "t"),
+            goal_line(None, "t"),
         ];
         pool.extend(sample_items().iter().map(|item| item_line(item, "t")));
         pool
@@ -4702,11 +4884,18 @@ mod tests {
 
     // ===== the picker's head scan (docs/sessions/resume.md) =====
 
-    /// The picker preview as it was before [`message_preview`], verbatim.
+    /// The picker preview as it was before [`message_preview`], verbatim —
+    /// and a goal's continuation note, which came later, in its place.
     fn preview_before(items: &[HistoryItem]) -> Option<String> {
         items.iter().find_map(|item| {
             let HistoryItem::Message(message) = item else {
-                return None;
+                let HistoryItem::HookNote(note) = item else {
+                    return None;
+                };
+                let objective = crate::goal::continuation_objective(&note.text)
+                    .filter(|_| note.label == crate::app::GOAL_NOTE_LABEL)?;
+                let flat = objective.split_whitespace().collect::<Vec<_>>().join(" ");
+                return (!flat.is_empty()).then_some(flat);
             };
             let flat = message
                 .text
@@ -4864,6 +5053,56 @@ mod tests {
             scan_head(bytes.as_slice(), 210, exact).map(|(_, preview)| preview),
             Some("fix the wrap bug".to_string())
         );
+    }
+
+    #[test]
+    fn a_goal_previews_a_conversation_no_message_began() {
+        // A conversation `/goal` started has no message of the user's: the
+        // objective its first continuation carried is the preview, codex's,
+        // so it lists — and `--continue` finds it. Whichever of the two
+        // comes first previews. The note is history, so it keeps its place
+        // through a rewrite, a fork and a `/worktree` carry; the goal's own
+        // line, written last or not at all there, previews nothing.
+        let meta_text = meta_line(&meta(), "t0");
+        let model = model_line(&selection(), "t");
+        let notice = item_line(&message(Role::System, "Goal active · \"Ship\""), "t");
+        let note = item_line(&goal_note("Ship the\n  parser"), "t");
+        let reply = item_line(&message(Role::Assistant, "On it"), "t");
+        let user = item_line(&message(Role::User, "and the  docs"), "t");
+        let set = goal_line(Some(&goal("A goal line")), "t");
+        let stop = item_line(
+            &hook_note("Stop hook", "<objective>\nnot a goal\n</objective>"),
+            "t",
+        );
+        let bare = item_line(
+            &hook_note(crate::app::GOAL_NOTE_LABEL, crate::goal::CONTINUATION_LEAD),
+            "t",
+        );
+        let preview = |lines: &[&str]| {
+            let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+            scan_head(text.as_bytes(), 210, u64::MAX).map(|(_, preview)| preview)
+        };
+        assert_eq!(
+            preview(&[&meta_text, &model, &notice, &note, &reply, &set]).as_deref(),
+            Some("Ship the parser")
+        );
+        assert_eq!(
+            preview(&[&meta_text, &note, &user]).as_deref(),
+            Some("Ship the parser"),
+            "the goal came first"
+        );
+        assert_eq!(
+            preview(&[&meta_text, &user, &note]).as_deref(),
+            Some("and the docs"),
+            "the message came first"
+        );
+        assert_eq!(preview(&[&meta_text, &set, &reply]), None);
+        assert_eq!(
+            preview(&[&meta_text, &stop, &bare, &user]).as_deref(),
+            Some("and the docs"),
+            "another hook's note, and one with no objective, are stepped over"
+        );
+        assert_eq!(preview(&[&note, &reply]), None, "no meta, no listing");
     }
 
     #[test]

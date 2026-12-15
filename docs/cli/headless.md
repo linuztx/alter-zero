@@ -250,7 +250,9 @@ replaces the persona with `--system-prompt` or appends to it with
 `--append-system-prompt` still ends on `## Headless` (`docs/context/system-prompt.md`).
 
 `AskUserQuestion` is not offered at all (the ask gate is never attached), so
-the model cannot wait on an answer that will not come.
+the model cannot wait on an answer that will not come. Nor are the goal
+tools: a run ends with its one turn, so there is no goal to pursue across
+turns (`docs/slash-commands/goal.md`).
 
 ### Permissions: nothing is asked
 

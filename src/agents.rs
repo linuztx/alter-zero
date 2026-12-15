@@ -1018,6 +1018,10 @@ impl AgentRun {
             // as an ordinary resolved tool cell on the agent's own
             // transcript. The snapshot is ignored — the checklist is the main
             // session's.
+            // The goal is the main conversation's: no subagent carries its
+            // tools, and a fork's goal calls are refused before they run
+            // (docs/slash-commands/goal.md), so none ever changes it.
+            StreamEvent::GoalUpdated(_) => {}
             StreamEvent::TaskCall {
                 name,
                 args,

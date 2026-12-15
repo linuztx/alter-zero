@@ -58,6 +58,8 @@ mod export_view;
 mod file_cell;
 mod footer;
 mod frame_memo;
+mod goal_row;
+mod goal_view;
 mod header;
 mod hook_cell;
 mod hooks_view;
@@ -134,6 +136,7 @@ pub use self::footer::{
     toast_rows,
 };
 pub use self::frame_memo::frame;
+pub use self::goal_view::{goal_page_height, goal_view_lines, render_goal_page};
 pub use self::header::{
     banner_block_lines, banner_frame_lines, banner_shows_art, header_lines, notice_card_lines,
     startup_notice_lines, startup_paragraph_lines, telemetry_notice_lines, update_notice_lines,
@@ -152,8 +155,9 @@ pub use self::login_view::render_key_onboarding;
 pub use self::mascot_view::{mascot_picker_height, render_mascot_picker};
 pub use self::mcp_view::{mcp_menu_height, mcp_view_lines, render_mcp_menu};
 pub use self::menu::{
-    band_rows, centered_window, command_menu_lines, file_menu_lines, file_menu_rows, menu_rows,
-    menu_window, shortcuts_lines, shortcuts_rows, skill_menu_lines, skill_menu_rows,
+    band_rows, centered_window, command_menu_lines, file_menu_lines, file_menu_rows,
+    goal_band_lines, goal_band_rows, menu_rows, menu_window, shortcuts_lines, shortcuts_rows,
+    skill_menu_lines, skill_menu_rows,
 };
 pub use self::message::{compaction_lines, message_lines};
 pub use self::model_view::render_model_picker;

@@ -2191,3 +2191,121 @@ fn the_skill_entry_is_an_ordinary_grid_slot() {
         assert_eq!(listed, 1, "listed once at {width} columns");
     }
 }
+
+// ===== the `/goal ` argument band (docs/slash-commands/goal.md) =====
+
+/// An app whose composer holds `text`, the caret at its end.
+fn goal_app(text: &str) -> App {
+    let mut app = App::new();
+    app.input = TextArea::from_text(text);
+    app
+}
+
+#[test]
+fn goal_band_rows_counts_the_offered_words_and_the_counter() {
+    assert_eq!(goal_band_rows(&App::new(), 80), 0, "closed");
+    assert_eq!(
+        goal_band_rows(&goal_app("/goal "), 80),
+        5,
+        "four words, a counter"
+    );
+    assert_eq!(goal_band_rows(&goal_app("/goal r"), 80), 2);
+    assert_eq!(
+        goal_band_rows(&goal_app("/goal x"), 80),
+        0,
+        "no placeholder: with no match the band closes (codex's rule)"
+    );
+}
+
+#[test]
+fn goal_band_lines_column_word_and_description() {
+    // ```
+    // → clear   Remove the goal
+    //   edit    Change the objective
+    //   pause   Stop starting turns for the goal
+    //   resume  Start working on the goal again
+    //   (1/4)
+    // ```
+    let lines = goal_band_lines(&goal_app("/goal "), 80);
+    let texts: Vec<String> = lines.iter().map(plain).collect();
+    assert_eq!(
+        texts,
+        [
+            "→ clear   Remove the goal",
+            "  edit    Change the objective",
+            "  pause   Stop starting turns for the goal",
+            "  resume  Start working on the goal again",
+            band_counter_text(0, 4).as_str(),
+        ]
+    );
+    assert!(
+        lines[0]
+            .spans
+            .iter()
+            .filter(|s| !s.content.trim().is_empty())
+            .all(|s| s.style.fg == Some(menu_selected_color())),
+        "the highlighted row is the accent, whole"
+    );
+    assert!(
+        lines[1]
+            .spans
+            .iter()
+            .all(|s| s.style.fg != Some(menu_selected_color()))
+    );
+}
+
+#[test]
+fn the_goal_menu_description_column_holds_still_as_the_filter_narrows() {
+    // Sized from every word the band could show, never the ones it shows.
+    let texts: Vec<String> = goal_band_lines(&goal_app("/goal e"), 80)
+        .iter()
+        .map(plain)
+        .collect();
+    assert_eq!(texts[0], "→ edit    Change the objective");
+}
+
+#[test]
+fn the_goal_menu_bolds_what_was_typed() {
+    let line = &goal_band_lines(&goal_app("/goal PA"), 60)[0];
+    assert_eq!(bold_runs(line), ["pa"], "{line:?}");
+    let line = &goal_band_lines(&goal_app("/goal "), 60)[0];
+    assert!(bold_runs(line).is_empty(), "nothing typed, nothing bold");
+}
+
+#[test]
+fn the_goal_menu_counter_follows_the_highlight() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = goal_app("/goal ");
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    let texts: Vec<String> = goal_band_lines(&app, 80).iter().map(plain).collect();
+    assert!(texts[1].starts_with("→ edit"), "{texts:?}");
+    assert_eq!(texts[4], band_counter_text(1, 4));
+}
+
+#[test]
+fn goal_band_rows_equals_the_painted_lines_at_every_width() {
+    for width in 1..=80u16 {
+        for text in ["/goal ", "/goal p", "/goal x"] {
+            let app = goal_app(text);
+            let lines = goal_band_lines(&app, width);
+            assert_eq!(usize::from(goal_band_rows(&app, width)), lines.len());
+            // A row fits from the width that holds the marker; under it no
+            // band has room for anything (the paint clips).
+            for line in lines.iter().filter(|_| width >= 2) {
+                assert!(
+                    cols(&plain(line)) <= usize::from(width),
+                    "{width}: {line:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn band_rows_counts_the_goal_menu() {
+    assert_eq!(band_rows(&goal_app("/goal "), 80), 5);
+    assert_eq!(
+        band_rows(&goal_app("/goal"), 80),
+        menu_rows(&goal_app("/goal"), 80)
+    );
+}

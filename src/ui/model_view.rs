@@ -1049,7 +1049,7 @@ pub(super) fn model_rule(width: u16) -> Line<'static> {
 /// into, whose hidden cursor seats on its `❯` (`layout::menu_marker_seat`).
 /// What a form's builder hands both the paint and the cursor, since a form
 /// with fields makes "the row with the `❯`" a question the lines alone
-/// cannot answer (`/secrets`' form).
+/// cannot answer (`/secrets`' form, `/goal`'s edit page).
 pub(super) struct FramedPage {
     pub(super) lines: Vec<Line<'static>>,
     pub(super) cursor: Option<(u16, usize)>,

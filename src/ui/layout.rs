@@ -27,12 +27,13 @@ use super::*;
 /// So a normal streaming turn is preview + gap + status + gap; the pre-stream
 /// pause is status + gap only (no empty preview line, codex parity); a shell run
 /// is one preview row + gap only (no status); and idle it collapses to nothing.
-/// The **hanging rows** (`hang_rows` — [`hang_rows`]: the task checklist,
+/// The **hanging rows** (`hang_rows` — [`hang_rows`]: the goal's row,
+/// `docs/slash-commands/goal.md`, the task checklist,
 /// `docs/tools/task-tools.md`, else the spinner tip, `docs/screen/tips.md`) sit inside the
 /// status slot, directly under the status line and above its trailing gap, so
 /// their `⎿` rows visually hang off the spinner the way tool output hangs off
-/// its header (0 when no turn is active and no list is left — the checklist
-/// gates on the same `has_status`). The **queued messages** (`queued_rows`)
+/// its header (0 when no turn is active and neither a list nor an unfinished
+/// goal is left — both gate on the same `has_status`). The **queued messages** (`queued_rows`)
 /// stack below all of this, between the strip and the box's top rule — added
 /// separately by [`live_height`]/[`live_layout`] since their height depends on
 /// the queue.
@@ -43,10 +44,10 @@ pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u
         0
     };
     // The status slot carries the checklist — or the tip — under the
-    // spinner; with no status line the same slot holds the **idle** task
-    // block alone (its count line + rows), keeping its trailing gap so the
-    // box never sits flush against it. Both collapse to nothing when there
-    // is neither.
+    // spinner; with no status line the same slot holds the **resting**
+    // rows alone — the goal's row and the idle task block (its count line +
+    // rows) — keeping its trailing gap so the box never sits flush against
+    // them. Both collapse to nothing when there is neither.
     let status = if has_status {
         STATUS_ROWS + hang_rows + STATUS_GAP_ROWS
     } else if hang_rows > 0 {
@@ -233,8 +234,10 @@ pub fn strip_has_status(app: &App) -> bool {
 
 /// The rows **hanging off the status line**, inside its slot and above its
 /// trailing gap: the lost-connection row while the backend waits for the
-/// network (`docs/llm/offline.md`), the task checklist (`docs/tools/task-tools.md`),
-/// and — with neither to show — the spinner tip (`docs/screen/tips.md`). They share
+/// network (`docs/llm/offline.md`), the background compaction row
+/// (`docs/context/background-compaction.md`), the goal's row
+/// (`docs/slash-commands/goal.md`), the task checklist (`docs/tools/task-tools.md`),
+/// and — with neither a list nor a wait to show — the spinner tip (`docs/screen/tips.md`). They share
 /// one slot, so they share this one count, and every caller hands it to
 /// `strip_rows` / [`live_height`] / `live_layout` / `input_box` where the
 /// checklist's alone used to go — the sum spelled once, so the rows the
@@ -243,14 +246,16 @@ pub fn strip_has_status(app: &App) -> bool {
 /// A plain sum is exact: a tip hides while any task is listed or the
 /// connection is gone (`App::tip`), a wait and a checklist may hang
 /// together (a plan's rows and the network's state are both worth a row),
-/// and at rest — where the checklist becomes the standalone block — there is
-/// no turn to draw a tip or to wait on.
+/// and at rest — where the checklist becomes the standalone block and the
+/// goal's row moves to the composer's inset — there is no turn to draw a
+/// tip or to wait on.
 #[must_use]
 pub fn hang_rows(app: &App, width: u16) -> u16 {
     super::tasks::task_rows(app, width)
         .saturating_add(super::tips::tip_rows(app, width))
         .saturating_add(super::offline::offline_rows(app, width))
         .saturating_add(super::compaction_row::compaction_rows(app, width))
+        .saturating_add(super::goal_row::goal_rows(app, width))
 }
 
 /// Columns the input field's text occupies: the box spans the full width (no side
@@ -942,6 +947,11 @@ pub fn cursor_visible(app: &App) -> bool {
     if let Some(page) = &app.secrets_page {
         return page.form.is_some();
     }
+    // The `/goal` replace page is a confirmation; its edit page is a field
+    // (`docs/slash-commands/goal.md`).
+    if let Some(page) = &app.goal_page {
+        return page.field().is_some();
+    }
     true
 }
 
@@ -1018,6 +1028,21 @@ fn title_row(lines: &[ratatui::text::Line<'_>]) -> Option<u16> {
 /// too short to paint even the hint.
 fn menu_marker_seat(lines: &[ratatui::text::Line<'_>], area: Rect) -> (u16, u16) {
     glyph_seat(lines, area, HOOKS_MARKER)
+}
+
+/// The seat on a page built as a [`FramedPage`](super::model_view::FramedPage):
+/// the caret where its builder seats it, when it holds a field — under the
+/// strip and the bottom anchor the paint applies — else
+/// [`menu_marker_seat`]. The `/secrets` form's and `/goal`'s edit page's.
+fn framed_page_seat(build: &super::model_view::FramedPage, area: Rect) -> (u16, u16) {
+    let Some((col, row)) = build.cursor else {
+        return menu_marker_seat(&build.lines, area);
+    };
+    let rows = u16::try_from(build.lines.len()).unwrap_or(u16::MAX);
+    let [_, body] = view_split(area, rows);
+    let x = area.x + col.min(area.width.saturating_sub(1));
+    let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
+    (x, view_cursor_y(area, body, row))
 }
 
 /// [`menu_marker_seat`] for a page whose selection is some other span than
@@ -1272,14 +1297,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // question the lines alone cannot answer (docs/slash-commands/secrets.md).
     if app.secrets_page.is_some() {
         let build = super::secrets_view::secrets_build(app, area.width, area.height);
-        let Some((col, row)) = build.cursor else {
-            return menu_marker_seat(&build.lines, area);
-        };
-        let rows = u16::try_from(build.lines.len()).unwrap_or(u16::MAX);
-        let [_, body] = view_split(area, rows);
-        let x = area.x + col.min(area.width.saturating_sub(1));
-        let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
-        return (x, view_cursor_y(area, body, row));
+        return framed_page_seat(&build, area);
+    }
+    // The `/goal` pages: the replace confirmation on its `❯` like
+    // `/archive`, the edit form's caret where its builder seats it
+    // (docs/slash-commands/goal.md).
+    if app.goal_page.is_some() {
+        let build = super::goal_view::goal_build(app, area.width);
+        return framed_page_seat(&build, area);
     }
     // The `/mcp` manager seats on its `❯` too — except its auth page,
     // whose field — the `URL >` paste field, or the client form's focused

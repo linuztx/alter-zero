@@ -397,6 +397,16 @@ impl Session<'_> {
                 // in scrollback and history alike.
                 self.commit_system_notice(&text);
             }
+            Action::GoalChanged(notice) => {
+                // The user set, edited, paused, resumed or cleared the goal
+                // (docs/slash-commands/goal.md): the notice is what the model
+                // reads of it, the change outranks any call in flight, and an
+                // active goal with nothing running starts its next turn now.
+                self.commit_system_notice(&notice);
+                self.record_goal();
+                self.sync_goal(true);
+                self.continue_goal();
+            }
             Action::Toast(text) => {
                 // A slash command's transient info toast — a soft rejection
                 // (/resume, /compact run mid-turn) that self-clears above the box
@@ -749,6 +759,11 @@ impl Session<'_> {
             View::Conversation if self.app.export_picker.is_some() => {}
             // …nor the `/archive` confirmation, its sibling (docs/sessions/archive.md)…
             View::Conversation if self.app.archive_confirm.is_some() => {}
+            // The `/goal` pages (docs/slash-commands/goal.md): the edit form's
+            // field takes it; the replace confirmation swallows it.
+            View::Conversation if self.app.goal_page.is_some() => {
+                self.app.paste_into_goal_edit(pasted);
+            }
             // …nor the `/effort` slider (docs/slash-commands/effort.md)…
             View::Conversation if self.app.effort_picker.is_some() => {}
             // …nor the `/context` page (docs/context/context-usage.md).

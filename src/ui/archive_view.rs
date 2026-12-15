@@ -23,8 +23,8 @@ fn title_line(width: u16) -> Line<'static> {
 /// One answer's row: `{marker}{n}. {label}` — the `❯` marker, number and
 /// label in the accent on the highlighted row, the muted ink and a blank
 /// marker on the other. Nothing follows the label: what the answer does is
-/// the description under the list. A confirmation's row, shared with the
-/// pages that ask one.
+/// the description under the list. A confirmation's row: `/goal`'s replace
+/// page answers on it too.
 pub(super) fn answer_line(index: usize, label: &str, selected: bool, width: u16) -> Line<'static> {
     let accent = Style::new().fg(model_selected_color());
     let (marker, marker_style, number_style, label_style) = if selected {

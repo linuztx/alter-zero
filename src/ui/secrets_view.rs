@@ -10,8 +10,8 @@
 //! path puts a value into a `Line` (a flowed row is committed to real
 //! scrollback as text). [`secrets_build`] returns the form's caret seat with
 //! the lines, since three fields make "the row with the `❯`" a question the
-//! lines alone cannot answer — the kit's [`FramedPage`], which any form
-//! builds through.
+//! lines alone cannot answer — the kit's [`FramedPage`], which `/goal`'s
+//! edit page builds through too.
 
 use super::model_view::{
     FramedPage, PageBlock, first_page_that_fits, framed_page, list_window, model_compact_list,

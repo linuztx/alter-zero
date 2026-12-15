@@ -40,7 +40,7 @@ Read these four in order:
 
 | Guide | What it helps you do |
 | --- | --- |
-| [Everyday use](everyday-use.md) | Write and steer requests, point at files, run shell commands, paste images, manage background work, review changes |
+| [Everyday use](everyday-use.md) | Write and steer requests, give the agent a goal to work toward, point at files, run shell commands, paste images, manage background work, review changes |
 | [Permissions and safety](permissions-and-safety.md) | Choose what runs without asking, answer approval prompts, keep checkpoints, hand the agent credentials it never sees |
 | [Sessions: save, resume, rewind](saving-and-resuming.md) | Pick up a conversation later, rewind to an earlier message, keep a long conversation within the context window |
 | [Scripting and CI](scripting-and-ci.md) | Run one prompt with no screen from a script, a cron job or a CI step |

@@ -437,7 +437,10 @@ which teaches it and is listed whenever the tool is offered, or by
 
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
 `taskcreate`, `taskupdate` and `skill`, 1,673 tokens together, and
-`askuserquestion`'s 443 wherever someone can answer it. The model has to
+`askuserquestion`'s 443 wherever someone can answer it. So do the goal
+tools, `getgoal`, `creategoal` and `updategoal`, offered to the main
+conversation alone (`docs/slash-commands/goal.md`): a goal's continuation
+turn has to end on `updategoal` unprompted. The model has to
 reach for these unprompted, and a tool it can't see is one it forgets or
 pays a search for:
 

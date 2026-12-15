@@ -107,6 +107,12 @@ impl App {
         if self.view == View::Conversation && self.archive_confirm.is_some() {
             return self.on_key_archive_confirm(key);
         }
+        // …and the `/goal` pages — the replace confirmation, its sibling,
+        // and the edit form, whose field takes text of its own. See
+        // `docs/slash-commands/goal.md`.
+        if self.view == View::Conversation && self.goal_page.is_some() {
+            return self.on_key_goal_page(key);
+        }
         // …and the `/worktree` page, its sibling with screens of its own.
         // See `docs/sessions/worktree.md`.
         if self.view == View::Conversation && self.worktree_page.is_some() {
@@ -273,6 +279,13 @@ impl App {
         // both bands above by construction: a token starts with exactly one
         // sigil.
         let skill_open = self.skill_band_active();
+        // The `/goal ` argument band (docs/slash-commands/goal.md): derived
+        // from the draft and the caret like the `$` band's rows, so the same
+        // gate. Exclusive with the palette (the space that opens it closes
+        // the palette) and with the sigil bands (its token is `/goal`'s
+        // first word, which no sigil opens).
+        self.forget_stale_goal_dismissal();
+        let goal_open = self.goal_band_active();
         match key.code {
             // Esc dismisses the palette when it's open (codex's "popup wins"
             // rule — even mid-turn); else it interrupts an in-flight turn
@@ -291,6 +304,12 @@ impl App {
             // refresh_skill_picker), the same way.
             KeyCode::Esc if skill_open => {
                 self.skill_picker = None;
+                Action::None
+            }
+            // …and the `/goal ` band, which stays shut until the draft
+            // changes (codex's dismissed token).
+            KeyCode::Esc if goal_open => {
+                self.dismiss_goal_band();
                 Action::None
             }
             // Esc on an empty shell-mode composer exits the mode (codex's
@@ -338,6 +357,17 @@ impl App {
             KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 self.toggle_permission_mode()
             }
+            // Tab on the `/goal` row completes the draft to `/goal ` rather
+            // than running it, opening the argument band — codex completes a
+            // command that takes arguments (docs/slash-commands/goal.md).
+            KeyCode::Tab
+                if menu_open
+                    && self
+                        .highlighted_command()
+                        .is_some_and(|command| command.effect == CommandEffect::Goal) =>
+            {
+                self.complete_goal_command()
+            }
             KeyCode::Tab if menu_open => self.run_selected_command(),
             // Tab/Enter accept the highlighted file when the picker is open and
             // a match is selected (codex's accept) — replacing the `@token` with
@@ -351,6 +381,19 @@ impl App {
             // `$query` is still sendable text.
             KeyCode::Tab if skill_open && self.highlighted_skill_match().is_some() => {
                 self.accept_skill_selection()
+            }
+            // Tab completes the highlighted `/goal` control word in place
+            // (Enter never does — it submits the draft as typed).
+            KeyCode::Tab if goal_open => self.accept_goal_control(),
+            // A `/goal` draft is a command, never a message to queue: where
+            // Tab would queue it (below), it runs it, as the palette's Tab
+            // runs a command (docs/slash-commands/goal.md).
+            KeyCode::Tab
+                if self.draft_is_goal_command()
+                    && (self.is_streaming()
+                        || (self.agent_view.is_some() && self.viewed_agent_running())) =>
+            {
+                self.submit_goal_draft()
             }
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
@@ -413,6 +456,13 @@ impl App {
                     // A bare `!` runs nothing — post the help notice and stay
                     // in the mode (codex's empty-bang help).
                     return Action::Notice(SHELL_EMPTY_NOTICE.to_string());
+                }
+                // `/goal …` is a command whatever the turn is doing: run it
+                // rather than steer, queue or send it — and in an agent view
+                // too, the goal being the main conversation's
+                // (docs/slash-commands/goal.md).
+                if self.draft_is_goal_command() {
+                    return self.submit_goal_draft();
                 }
                 if self.input.text().trim().is_empty() {
                     Action::None
@@ -755,6 +805,10 @@ impl App {
             self.move_skill_selection(-1);
             return Action::None;
         }
+        if self.goal_band_active() {
+            self.move_goal_selection(-1);
+            return Action::None;
+        }
         if self.should_browse_history()
             && let Some(text) = self.input_history.up()
         {
@@ -783,6 +837,10 @@ impl App {
         }
         if self.skill_band_active() {
             self.move_skill_selection(1);
+            return Action::None;
+        }
+        if self.goal_band_active() {
+            self.move_goal_selection(1);
             return Action::None;
         }
         if self.should_browse_history()

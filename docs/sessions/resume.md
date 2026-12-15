@@ -133,7 +133,7 @@ overlay machinery.
   Streaming deltas, the status line, and token tallies are never recorded —
   codex's persistence policy. (A *settled* thinking phase is an ordinary
   history item and does get its line; the raw deltas do not.)
-  Four **sidecar** records ride the same file without being history items:
+  Five **sidecar** records ride the same file without being history items:
   `"checkpoint"` (`docs/sessions/checkpoint.md`), `"model"` — the session's own
   model selection (`docs/sessions/session-model.md`: `llm::settings::ModelSelection`,
   the `config.json` entry's shape, written right after the meta line and
@@ -144,14 +144,18 @@ overlay machinery.
   one per model request with the provider's own counts, written where the
   request finished (`docs/sessions/rollout-records.md`: `session::usage_line`,
   placed among the items by `session::history_lines`, read back where it
-  sat so a rewrite keeps it there) — and `"thread_title"`, the
+  sat so a rewrite keeps it there) — `"thread_title"`, the
   conversation's title on the composer's rule
   (`docs/screen/thread-title.md`: `session::thread_title_line`, written when
   the title changes, as the last line of whatever write carries it, and
   again before more than `session::TITLE_REACH` (32 KiB) would lie past it,
   so the listing finds it in the file's tail; the newest wins,
   `Rollout::title`, and `Rollout::title_reach` says how far from the end it
-  starts).
+  starts) — and `"goal"`, the conversation's `/goal`
+  (`docs/slash-commands/goal.md`: `session::goal_line`, the whole goal, or
+  `null` once it is cleared, written after the items that changed it and
+  last in a rewrite; the newest wins, `Rollout::goal`), which a resume
+  restores, an active goal as paused.
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the
@@ -171,17 +175,19 @@ overlay machinery.
   on-disk format is decoupled from `app/` and the app types stay
   serde-free. Parsing skips malformed/unknown lines (forward compatibility).
   A load reads the file **once, a line at a time** (`session::parse_rollout`,
-  over any `BufRead`): the meta, the items, the four sidecars and whether
+  over any `BufRead`): the meta, the items, the five sidecars and whether
   the last line lost its newline, from one pass that holds the history it
   builds and one line of the file — never the whole file, and never a second
   copy of the history (`docs/performance/memory.md`); `None` for a file with no valid
   meta line, and an error where reading the file into a string failed (a
   line that isn't UTF-8 among them). `parse_session`, `parse_checkpoints`,
-  `parse_model` and `parse_usage` are views of the same pass over a whole
-  text.
+  `parse_model`, `parse_usage` and `parse_goal` are views of the same pass
+  over a whole text.
 - Listing helpers: `scan_head` (the listing's head scan, below),
   `preview_of` (the first non-blank `user` — or `shell`, see divergences —
-  message's text, whitespace flattened, `! ` prefix for shell) and
+  message's text, whitespace flattened, `! ` prefix for shell, or the
+  objective a `/goal` continuation's note carries when that came first, as
+  codex previews a thread a goal began: `docs/slash-commands/goal.md`) and
   `relative_age(secs)` (codex's `now`/`Ns ago`/`Nm ago`/`Nh ago`/`Nd ago`
   buckets). `SessionSummary { path, updated_secs, created_secs, cwd,
   preview, title, id, branch, repo, archived }` is what the picker holds:
@@ -253,6 +259,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   same way, and the adopted file's newest one comes with how far from the
   end it starts (`Rollout::title_reach`), so the recorder writes it again
   before it leaves the listing's reach (`docs/screen/thread-title.md`).
+  The goal rides it too (`set_goal`, `adopt_goal`, a `goal_written`
+  watermark): the adopted file's newest `goal` record is what it holds
+  already, so only a change is written — an active goal the resume
+  restores as paused goes down at the next `sync` as one more line
+  (`docs/slash-commands/goal.md`).
 - The scan for the picker also lives here: walk `{root}` year/month/day dirs
   descending collecting candidates (bounded by `RESUME_WALK_CAP`), sort by
   mtime descending (codex's Updated sort) **before** capping the expensive
@@ -263,10 +274,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   `Vec<SessionSummary>` (ages computed here, frozen at open) to the pure core.
   The head is **scanned**, not parsed (`session::scan_head`): a line at a time
   under those two bounds, as before — a line the ceiling cuts is skipped and
-  the first line that isn't UTF-8 ends the head — but only the `session_meta`
-  and `message` records that can still answer are built (a cheap peek at each
-  line's `type` steps over a tool's output, a thought or a sidecar unbuilt),
-  and the scan stops once it has the meta and a preview, usually at line 3.
+  the first line that isn't UTF-8 ends the head — but only the `session_meta`,
+  `message` and `hook_note` records that can still answer are built (a cheap
+  peek at each line's `type` steps over a tool's output, a thought or a
+  sidecar unbuilt; a note answers only as a goal's continuation), and the
+  scan stops once it has the meta and a preview, usually at line 3.
   It used to read the whole window — up to 210 lines or 2 MiB — and parse every
   record in it into history, tool outputs included, for each of up to 200
   files, to find one message.
@@ -817,7 +829,8 @@ Ctrl+O's two-line rows, in place of those:
   malformed and unknown lines are skipped; a file without a meta line (or
   empty) parses to `None`; `preview_of` finds the first non-blank user/shell
   message (flattening whitespace, `! ` for shell, whitespace-only messages
-  skipped) and `None` without one;
+  skipped), or a goal continuation's objective that came first, and `None`
+  without one — `scan_head` agreeing with it line for line;
   `relative_age` buckets (`now`, `59s ago`, `1m`, `59m`, `1h`, `23h`, `1d`)
   and `relative_age_long`'s spelled-out ones;
   `recent_lines` keeps the newest message lines oldest first (blank lines,

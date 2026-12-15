@@ -127,8 +127,10 @@ A fork runs like any agent, with these differences:
   an agent (the `run_agents` closure, as for every agent), the agent
   companions (as for every agent), and, through `fork_refusal`,
   `askuserquestion` (a fork can't stop to ask the user; it decides, or says
-  in its report what needs deciding) and the task tools (the checklist is
-  the lead's). Whatever its type's `tools:` leaves out is refused too, by
+  in its report what needs deciding), the task tools (the checklist is
+  the lead's) and the goal tools (so is the `/goal`, offered to the main
+  conversation alone: `docs/slash-commands/goal.md`). Whatever its type's
+  `tools:` leaves out is refused too, by
   the allowlist check every agent's calls go through.
 - **The lead's model and prompt.** The definition inherits (a forking type's
   `model:` is read as `inherit`), so the client is the lead's, with its

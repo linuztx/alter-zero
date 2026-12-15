@@ -311,6 +311,10 @@ impl<'t> Session<'t> {
         // The shared task list (docs/tools/task-tools.md): the executor mutates it
         // on the tool thread, the loop reads and — on a rewind — replaces it.
         let task_registry = alter_zero::tasks::TaskRegistry::new();
+        // The conversation's goal as the model's tools see it
+        // (docs/slash-commands/goal.md): a mirror of `App`'s, which the loop
+        // keeps in step (`Session::sync_goal`).
+        let goal_registry = alter_zero::goal::GoalRegistry::new();
 
         // The skills on disk (docs/extensions/skills.md): a `<root>/<name>/SKILL.md` walk
         // over the project's and the user's roots, done once here so the
@@ -582,6 +586,8 @@ impl<'t> Session<'t> {
             // (docs/cli/headless.md).
             (!headless).then_some(&ask),
             &task_registry,
+            // …and the goal tools only there too (docs/slash-commands/goal.md).
+            (!headless).then_some(&goal_registry),
             &skill_registry,
             &subagents,
             Some(&mcp_manager),
@@ -807,6 +813,8 @@ impl<'t> Session<'t> {
             permissions,
             ask,
             task_registry,
+            goal_registry,
+            goal_synced: 0,
             skill_registry,
             subagents,
             secrets,
@@ -1231,6 +1239,7 @@ impl<'t> Session<'t> {
                     usage,
                     model: recorded_model,
                     title,
+                    goal,
                     title_reach,
                     torn,
                 } = rollout;
@@ -1245,6 +1254,9 @@ impl<'t> Session<'t> {
                 // …under the name its file records, on the first frame
                 // already (docs/screen/thread-title.md).
                 self.app.restore_thread_title(title.clone());
+                // …with its goal, an active one paused: a resume never spends
+                // what the user didn't ask for (docs/slash-commands/goal.md).
+                self.app.restore_goal(goal.clone());
                 // `paint_first_frame` commits the loaded transcript with no
                 // rebuild to look for its pictures, so look now: a paste gets
                 // its size back, and a picture whose file is gone — a `/tmp`
@@ -1276,6 +1288,11 @@ impl<'t> Session<'t> {
                     title_reach,
                     lock,
                 );
+                // The file's goal is on disk already; a pause is a change the
+                // next sync records, and the model's copy follows.
+                self.recorder.adopt_goal(goal);
+                self.record_goal();
+                self.sync_goal(true);
                 self.record_session_model(false);
                 // A --continue/--resume boot is a *resume* boundary, not a
                 // startup one: swap the seeded source so the SessionStart
@@ -1513,6 +1530,9 @@ impl<'t> Session<'t> {
             self.ask
                 .resolve(&id, alter_zero::ask::AskDecision::Declined);
         }
+        // The model's copy of the goal follows `App`'s whenever it moved — a
+        // compare when it didn't (docs/slash-commands/goal.md).
+        self.sync_goal(false);
         // Mirror the finished history to the session file (docs/sessions/resume.md):
         // append what this iteration added, rewrite on a backtrack truncation,
         // nothing when unchanged — so streaming chunks (which never touch history)

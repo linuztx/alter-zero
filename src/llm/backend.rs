@@ -158,6 +158,13 @@ pub struct LlmBackend {
     /// offered the tools in the lead's set, and its calls are refused
     /// (`docs/agents/fork-agent.md`).
     tasks: Option<crate::tasks::TaskRegistry>,
+    /// The session's goal, when the boundary attached it — **enables the
+    /// three goal tools** (`docs/slash-commands/goal.md`): the model can
+    /// read the goal, start one the user asked for, and mark it complete,
+    /// blocked or paused. Without it the tools aren't offered. Subagents
+    /// never carry it — the goal is the main conversation's: a fork is
+    /// offered the tools in the lead's set, and its calls are refused.
+    goals: Option<crate::goal::GoalRegistry>,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
     /// `SKILL.md` body into the conversation on demand. Attached only when
@@ -335,6 +342,7 @@ impl LlmBackend {
             permissions: None,
             ask: None,
             tasks: None,
+            goals: None,
             skills: None,
             mcp: None,
             imagegen: None,
@@ -451,6 +459,19 @@ impl LlmBackend {
     pub fn with_tasks(mut self, registry: crate::tasks::TaskRegistry) -> Self {
         if self.tools_enabled {
             self.tasks = Some(registry);
+            self.tools_changed();
+        }
+        self
+    }
+
+    /// Attach the session's goal, **enabling the goal tools**
+    /// (`docs/slash-commands/goal.md`): the client's tool set gains the three
+    /// goal specs (tools must already be enabled). The boundary calls this
+    /// on every main backend it builds, beside [`with_tasks`](Self::with_tasks).
+    #[must_use]
+    pub fn with_goals(mut self, registry: crate::goal::GoalRegistry) -> Self {
+        if self.tools_enabled {
+            self.goals = Some(registry);
             self.tools_changed();
         }
         self
@@ -573,10 +594,11 @@ impl LlmBackend {
 
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
-    /// when a task registry is, the MCP specs when a manager is — in one
-    /// fixed order, so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
-    /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
-    /// in any order. The schemas carry the whole capability story — no prose
+    /// when a task registry is, the goal specs when the goal is, the MCP
+    /// specs when a manager is — in one fixed order, so
+    /// [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
+    /// [`with_tasks`](Self::with_tasks)/[`with_goals`](Self::with_goals)/
+    /// [`with_mcp`](Self::with_mcp) compose in any order. The schemas carry the whole capability story — no prose
     /// note rides the system prompt, so enabling tools costs no prompt tokens.
     ///
     /// The MCP specs are the manager's as it stands at that first read. One
@@ -598,6 +620,9 @@ impl LlmBackend {
         }
         if self.tasks.is_some() {
             specs.extend(tools::task_specs());
+        }
+        if self.goals.is_some() {
+            specs.extend(tools::goal_specs());
         }
         if self.skills.is_some() {
             specs.push(tools::skill_spec());
@@ -1077,6 +1102,7 @@ impl ReplySource for LlmBackend {
         let permissions = self.permissions.clone();
         let ask = self.ask.clone();
         let task_list = self.tasks.clone();
+        let goal = self.goals.clone();
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
@@ -1322,6 +1348,15 @@ impl ReplySource for LlmBackend {
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
                             {
                                 return super::task::run_task_tool(registry, call);
+                            }
+                            // A goal tool call (docs/slash-commands/goal.md)
+                            // runs against the session's goal, the task
+                            // list's rule: nothing runs, so no gate.
+                            if let Some(registry) = goal
+                                .as_ref()
+                                .filter(|_| crate::goal::is_goal_tool(&call.name))
+                            {
+                                return super::goal::run_goal_tool(registry, call);
                             }
                             // A `skill` call (docs/extensions/skills.md): read the named
                             // `SKILL.md` and hand its body back as the
@@ -2172,6 +2207,11 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
              forked you. Say in your report what is left to do.",
+        )
+    } else if crate::goal::is_goal_tool(name) {
+        Some(
+            "A fork cannot read or change the goal: it belongs to the agent \
+             that forked you. Say in your report how far the goal got.",
         )
     } else {
         None
@@ -3805,6 +3845,7 @@ mod tests {
         LlmBackend::configure(cfg, Some("lead prompt".into()), true)
             .with_agents(AgentRegistry::new(events))
             .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_goals(crate::goal::GoalRegistry::new())
             .with_ask(AskGate::new())
     }
 
@@ -3876,14 +3917,17 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_is_refused_the_user_and_the_task_list_which_are_the_leads() {
+    fn a_fork_is_refused_the_user_the_task_list_and_the_goal_which_are_the_leads() {
         // Offered the lead's whole tool set for its cached prefix, a fork may
-        // still not stop to ask the user or change the lead's checklist.
+        // still not stop to ask the user or change the lead's checklist or
+        // goal (docs/slash-commands/goal.md).
         let calls = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
             {"index": 0, "id": "q1", "type": "function",
              "function": {"name": tools::ASK_TOOL_NAME, "arguments": "{}"}},
             {"index": 1, "id": "t1", "type": "function",
-             "function": {"name": "taskcreate", "arguments": "{\"subject\":\"s\"}"}}
+             "function": {"name": "taskcreate", "arguments": "{\"subject\":\"s\"}"}},
+            {"index": 2, "id": "g1", "type": "function",
+             "function": {"name": "updategoal", "arguments": "{\"status\":\"complete\"}"}}
         ]}}]})
         .to_string();
         let finished = serde_json::json!({
@@ -3935,6 +3979,11 @@ mod tests {
             answer("q1")
         );
         assert!(answer("t1").contains("task list"), "{}", answer("t1"));
+        assert!(
+            answer("g1").contains("cannot read or change the goal"),
+            "{}",
+            answer("g1")
+        );
     }
 
     #[test]
@@ -4344,6 +4393,43 @@ mod tests {
         let backend = LlmBackend::configure(ModelConfig::fallback(), None, true)
             .with_skills(crate::skills::SkillRegistry::new(Vec::new()));
         assert!(backend.skills.is_none());
+    }
+
+    #[test]
+    fn the_goal_attaches_only_when_tools_are_enabled() {
+        // The `with_tasks` rule: a tools-off backend offers no tools, so
+        // attaching the goal to one is a no-op (docs/slash-commands/goal.md).
+        let registry = crate::goal::GoalRegistry::new();
+        assert!(
+            LlmBackend::configure(ModelConfig::fallback(), None, true)
+                .with_goals(registry.clone())
+                .goals
+                .is_some()
+        );
+        assert!(
+            LlmBackend::configure(ModelConfig::fallback(), None, false)
+                .with_goals(registry)
+                .goals
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_goal_tools_are_offered_only_with_the_goal_attached() {
+        let goal_tools = |backend: &LlmBackend| -> Vec<String> {
+            tool_names(backend)
+                .into_iter()
+                .filter(|name| crate::goal::is_goal_tool(name))
+                .collect()
+        };
+        let plain = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert_eq!(goal_tools(&plain), Vec::<String>::new());
+        let attached = LlmBackend::configure(ModelConfig::fallback(), None, true)
+            .with_goals(crate::goal::GoalRegistry::new());
+        assert_eq!(
+            goal_tools(&attached),
+            ["getgoal", "creategoal", "updategoal"]
+        );
     }
 
     #[test]
@@ -5331,6 +5417,57 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY.to_string(),
                 tools::display_name("mcp__fix__echo")
             ]
+        );
+    }
+
+    #[test]
+    fn a_goal_call_runs_against_the_sessions_goal_and_tells_the_app() {
+        let (port, bodies) = sse_server_recording(vec![
+            calling("g1", "creategoal", r#"{"objective":"Ship it"}"#),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Goal set.")],
+                cut: false,
+            },
+        ]);
+        let registry = crate::goal::GoalRegistry::new();
+        let backend = windowed_backend(port, None).with_goals(registry.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "make shipping it the goal".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        assert_eq!(
+            registry.snapshot().map(|goal| goal.objective),
+            Some("Ship it".to_string()),
+            "the call changed the session's goal"
+        );
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert!(
+            answered(&requests[1], "g1").contains(r#""objective":"Ship it""#),
+            "the model reads the goal's JSON: {}",
+            answered(&requests[1], "g1")
+        );
+        let mut changes = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let StreamEvent::GoalUpdated(change) = event {
+                changes.push(change);
+            }
+        }
+        assert!(
+            matches!(
+                changes.as_slice(),
+                [crate::goal::GoalChange::Created(goal)] if goal.objective == "Ship it"
+            ),
+            "{changes:?}"
         );
     }
 

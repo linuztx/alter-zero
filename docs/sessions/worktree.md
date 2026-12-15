@@ -231,9 +231,10 @@ Four things differ from `/fork`:
   own (`own_pictures`, as `f` on the open-elsewhere notice does), and the
   original's file is left as it was (`docs/input/image-paste.md`).
 
-The conversation keeps the model it was on, as a resumed one does, and its
+The conversation keeps the model it was on, as a resumed one does, its
 title (`docs/screen/thread-title.md`), which the copy's file records as it
-lands.
+lands, and its `/goal`, paused as a resume brings one back, so nothing runs
+in the new directory until `/goal resume` (`docs/slash-commands/goal.md`).
 
 **Resume** in the browser loads the newest conversation recorded in that
 checkout, as `--resume` would, and the session lands in the directory it was

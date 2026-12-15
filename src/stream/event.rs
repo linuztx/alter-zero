@@ -426,6 +426,13 @@ pub enum StreamEvent {
     /// beside its typed keys (`docs/tools/interactive-shell.md`). Replaces the
     /// call's `args` summary.
     ToolTitle(String),
+    /// A **goal tool** call changed the goal (`creategoal`, `updategoal` —
+    /// `docs/slash-commands/goal.md`): the goal it created, or the status it
+    /// set. Sent ahead of the call's own resolution (its cell is an ordinary
+    /// tool cell), so the app's goal — the one the user's `/goal` commands
+    /// change too — has followed by the time the cell settles
+    /// ([`crate::app::App::apply_goal_change`]).
+    GoalUpdated(crate::goal::GoalChange),
     /// One **task tool** call resolved (`taskcreate`/`taskget`/`tasklist`/
     /// `taskupdate` — `docs/tools/task-tools.md`), carried whole in a single event
     /// **instead of** the `ToolBatch`/`ToolStart`/`ToolEnd` trio: a task call
@@ -675,6 +682,7 @@ impl StreamEvent {
             | Self::ToolScreen { .. }
             | Self::ToolTitle(_)
             | Self::TaskCall { .. }
+            | Self::GoalUpdated(_)
             | Self::HookNote { .. }
             | Self::Steered { .. }
             | Self::NoticeDelivered { .. }

@@ -205,8 +205,8 @@ pub fn format_elapsed(secs: u64) -> String {
 /// Real provider usage counts the whole re-sent context per round, so an
 /// agentic turn's tally runs to six digits — unreadable raw in a one-line
 /// status (`docs/llm/prompt-caching.md`). Lives beside [`format_elapsed`]
-/// for the same reason — the app's own notices count tokens too — and
-/// `ui` re-exports it.
+/// for the same reason — the app's own notices (`/goal`'s) count tokens
+/// too — and `ui` re-exports it.
 #[must_use]
 pub fn format_token_count(tokens: usize) -> String {
     /// One-decimal `value/scale` with a trailing `.0` dropped (`8.1`, `15`).
@@ -374,6 +374,9 @@ impl App {
         let start = self.verb_cursor;
         let verb = StatusVerb::at(start);
         self.verb_cursor = start.wrapping_add(1);
+        // The turn is the goal's while the goal charges
+        // (docs/slash-commands/goal.md *Usage accounting*).
+        self.open_goal_turn();
         self.status = Some(TurnStatus {
             verb: verb.working,
             done_verb: verb.done,
@@ -515,6 +518,9 @@ impl App {
     /// committed cell is its own record (`docs/input/shell-command.md`).
     pub fn take_turn_summary(&mut self, elapsed_secs: u64) -> Option<TurnSummary> {
         let status = self.status.take()?;
+        // The goal's bill for the turn, and the guards a finished turn
+        // answers to (docs/slash-commands/goal.md).
+        self.settle_goal_turn(Duration::from_secs(elapsed_secs), GoalTurnEnd::Finished);
         // The gauge folds in what joined after the turn's last usage frame —
         // the reply above all — or, when none arrived (the dummy, a provider
         // that omits them), stands on the estimate, so it and the
@@ -582,6 +588,10 @@ impl App {
     pub fn fail_stream(&mut self, error: &str) -> Option<StreamError> {
         self.tool_drafts.clear();
         let streamed = self.streaming.take()?;
+        // A failed turn leaves an active goal blocked, its time paid
+        // (docs/slash-commands/goal.md).
+        let elapsed = self.turn_elapsed();
+        self.settle_goal_turn(elapsed, GoalTurnEnd::Failed);
         // A /compact turn's half summary dies with the request — the marker
         // lands only at StreamDone, so the old context stands (docs/context/compact.md).
         self.compact_buffer = None;
@@ -740,6 +750,9 @@ impl App {
         if !self.is_streaming() && !self.turn_active() {
             return None;
         }
+        // An interrupt pauses an active goal, as codex's TUI does
+        // (docs/slash-commands/goal.md).
+        self.settle_goal_turn(Duration::from_secs(elapsed_secs), GoalTurnEnd::Interrupted);
         // A /compact turn: drop the half-streamed summary — the swap happens
         // only at StreamDone (codex replaces history at the very end), so an
         // interrupt leaves the old context standing. Taking the buffer also
