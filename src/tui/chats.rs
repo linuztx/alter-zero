@@ -242,12 +242,15 @@ impl<'t> Session<'t> {
         let attached = next.attachments.has_viewers();
         #[cfg(not(unix))]
         let attached = false;
-        // Each Ctrl+V worker sends before dropping its sender. Check the
-        // senders first so a result queued mid-check stays with this chat.
+        // Workers send before dropping their sender. Check senders first
+        // so a result queued mid-check stays with this chat. Closing the
+        // plugin page can cancel a job, but cannot undo a registry change.
         let paste_pending = next.img_tx.strong_count() > 1 || !next.img_rx.is_empty();
+        let plugin_pending = next.plugin_tx.strong_count() > 1 || !next.plugin_rx.is_empty();
         if next.recorder.read_only_path().is_some()
             || (!attached
                 && !paste_pending
+                && !plugin_pending
                 && next.app.chat_is_idle()
                 && next.app.input.is_empty()
                 && next.inflight.is_none()

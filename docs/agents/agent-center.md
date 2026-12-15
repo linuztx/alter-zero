@@ -92,9 +92,11 @@ stdin reader and pane reporter. Returning rebuilds the screen from that
 chat, including any partial answer. A background row summarizes the whole
 chat (including subagents), not a second copy of its history. It stays live
 through completion until visited. Leaving an idle, recorded conversation
-can release it to the saved list instead, unless a viewer is attached,
-there's a draft or a Ctrl+V worker or its result is still pending. Finish
-that paste in the chat where it started.
+can release it to the saved list instead. Keep it live for an attached viewer,
+an unsent draft, or a pending Ctrl+V or plugin operation, including a queued result.
+Check worker senders before queued results: each worker sends before dropping
+its sender. Closing `/plugins` requests cancellation, not rollback. The chat
+that started the operation must still receive the result and reload changes.
 Quitting stops the chats this process runs; viewers elsewhere lose the live
 connection, not the saved conversation.
 
@@ -270,7 +272,9 @@ parked. The new chat stays writable and discoverable; the old one stays saved.
 and checks inline and Ctrl+O pictures across different directories and cell
 sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
-cursor movement, Enter and a smaller retry. `134-hooknotify` pauses the
+cursor movement, Enter and a smaller retry.
+`203-pluginjob` holds an uninstall across a switch and checks both the
+result and eventual idle retirement. `134-hooknotify` pauses the
 only viewer of a parked chat and checks for one notification after it draws.
 
 ## Following a chat open in another terminal (fallback)

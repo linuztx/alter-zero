@@ -936,8 +936,10 @@ an installer.
   Local chats share one checkout. The center never restores files. While
   another chat in this process is busy, `/resume` and backtrack skip checkout
   restores and `/worktree` cannot move the process. Independent processes
-  sharing a directory aren't checked. A pending clipboard read keeps its chat
-  resident. Initialize each peer's checkpoint store before use; take a new
+  sharing a directory aren't checked. A pending clipboard read, plugin job
+  or queued result keeps its chat resident. Closing `/plugins` can cancel a
+  fetch, not undo a change; the original chat handles the result and reloads.
+  Initialize each peer's checkpoint store before use; take a new
   baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux
   and macOS, Enter on a chat held elsewhere joins the interactive writer

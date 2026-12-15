@@ -684,7 +684,9 @@ whatever the job left on disk. One job at a time: they all write one
 registry. Each answer carries its round (`/usage`'s rule), so one that
 comes back after the page closed — or after a newer job began — is not
 taken; a change it made is still loaded into the session, and a failure
-nobody saw is a toast.
+nobody saw is a toast. Switching chats in `/agents` keeps that session alive
+while a worker holds a sender or a result waits in its queue. A cancellation
+request alone doesn't mean the job stopped or that nothing changed on disk.
 
 On a short terminal the list page is a picker like any other and sheds rows
 down the picker ladder (`ui::plugins_view::list_page`, `docs/architecture/view-flow.md`

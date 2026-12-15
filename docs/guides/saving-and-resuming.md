@@ -38,8 +38,10 @@ list, press **Enter** or **→** to open a saved chat or return to a
 Busy chats keep running. If a chat finishes while you're away, its live row
 stays until you visit it. Look for **○ Ready** after a successful turn,
 **! Error** after a failure, or **● Needs input** if it's waiting for you.
-Leaving an idle, recorded chat can return it to the saved list unless
-another terminal has joined it. Quitting stops the chats this instance runs.
+Leaving an idle, recorded chat can return it to the saved list. It stays
+live if another terminal has joined it, there's an unsent draft or it's
+waiting for an image paste or plugin operation to finish. Quitting stops
+the chats this instance runs.
 
 **Chats run here share the current checkout**, even ones saved elsewhere.
 A [chat running in another terminal](#a-conversation-open-in-another-terminal)
