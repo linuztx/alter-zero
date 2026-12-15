@@ -50,6 +50,14 @@ expect_eq() {
 	if [ "$2" = "$3" ]; then pass "$1"; else flunk "$1 — want '$2', got '$3'"; fi
 }
 
+section "phases cannot inherit a caller's Git repository"
+expect_eq "repository and index overrides are cleared before git -C" "" "$(
+	export GIT_DIR="$T/other.git" GIT_WORK_TREE="$T/other" GIT_INDEX_FILE="$T/index"
+	export GIT_COMMON_DIR="$T/common" GIT_OBJECT_DIRECTORY="$T/objects"
+	smoke_sanitize_env
+	printf '%s' "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_INDEX_FILE+x}${GIT_COMMON_DIR+x}${GIT_OBJECT_DIRECTORY+x}"
+)"
+
 # ---------------------------------------------------------------------------
 # A fixture phase, written the way a real one is: the id in the file name, the
 # title and the tags in the first lines. The em dash is the shape the reader's

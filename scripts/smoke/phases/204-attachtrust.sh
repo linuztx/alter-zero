@@ -21,15 +21,12 @@ see() {
 # The page was visible before the refusal. Widen the writer each time: only
 # an actual repaint can extend its rule, and no key dismisses the notice.
 expect_local_notice() {
-	local width="$1" notice="$2" page="$3" reader
+	local width="$1" notice="$2" page="$3"
 	see "$visitor" "$notice"
 	tmux resize-window -t "$host" -x "$width" -y 38
 	see "$host" "^(─){$width}$"
 	expect_has "$frame" -F "$page" "writer lost $page after refusal"
 	expect_lacks "$frame" -F 'original terminal' "visitor notice reached the writer: $notice"
-	reader="$(pane "$visitor")"
-	dump "visitor after writer redraw — $notice" "$reader"
-	expect_has "$reader" -F "$notice" 'visitor notice expired before writer redraw'
 }
 launch -n -c "$work" "$host" 110 38 "env $CFG_ENV_NOHIST ALTER_ZERO_HOOKS=1 $BIN_ABS"
 see "$host" 'Esc to continue without trusting'

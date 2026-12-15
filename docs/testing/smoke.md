@@ -117,8 +117,10 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   the app paints;
 - **`$TMPDIR` pointed into the tree**, so a bare `mktemp -d` — and the app's
   own scratchpad — land inside it;
-- the sanitized environment (`smoke_sanitize_env`: every `*_API_KEY`, every
-  `ALTER_ZERO_*`, `OLLAMA_HOST`, `NO_COLOR`, the display variables unset;
+- the sanitized environment (`smoke_sanitize_env`: every `*_API_KEY`,
+  `ALTER_ZERO_*` and `GIT_*`, `OLLAMA_HOST`, `NO_COLOR`, the display
+  variables unset; Git must use the phase's checkout and index even when
+  launched from a Git hook;
   telemetry, the update check, the spinner tips, the banner mascot's
   animation (whose moves, dealt afresh every session, would put a different
   pose in every capture of a fresh screen and a frame in every byte count of

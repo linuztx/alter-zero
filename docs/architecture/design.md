@@ -2161,8 +2161,9 @@ fixture. It therefore **states the environment rather than borrowing it**, in
 two places that have to agree (both now applied by every phase for itself, so
 a phase run on its own is as hermetic as one run by the suite):
 
-- **The variables.** The script unsets every `*_API_KEY`, every `ALTER_ZERO_*`
-  knob, `OLLAMA_HOST`, `LMSTUDIO_HOST` and `LM_API_TOKEN`, `NO_COLOR`, `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`, and
+- **The variables.** The script unsets every `*_API_KEY`, `ALTER_ZERO_*`
+  and `GIT_*` variable (so even `git -C` can't use a caller's index or worktree),
+  `OLLAMA_HOST`, `LMSTUDIO_HOST` and `LM_API_TOKEN`, `NO_COLOR`, `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`, and
   herdr's four `HERDR_*` pane variables (run from a herdr pane, every phase
   would report its turns to the developer's real multiplexer —
   `docs/cli/herdr.md`) before its first launch, then spells out per launch the ones

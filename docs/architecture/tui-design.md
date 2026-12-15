@@ -384,8 +384,9 @@ it.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
-- Ctrl+C closes pages, declines permissions and quits only on startup review
-  or the open-elsewhere notice. Joined keyboards never quit the writer.
+- Ctrl+C closes pickers and declines permissions. It quits in local Ctrl+O
+  and Ctrl+D, the startup review and open-elsewhere notice. Joined keyboards
+  never quit the writer.
 - Changed servers need fresh review. `/mcp` drops stale forms and details
   and returns to the list.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the

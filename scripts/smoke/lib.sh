@@ -93,6 +93,11 @@ SMOKE_TYPE_SETTLE="${SMOKE_TYPE_SETTLE:-0.2}"
 # ---------------------------------------------------------------------------
 smoke_sanitize_env() {
 	local v
+	# A fixture's git -C must not inherit another checkout, index, object
+	# store or config (e.g. when the suite runs from a Git hook).
+	for v in "${!GIT_@}"; do
+		unset "$v"
+	done
 	for v in $(env | sed -n 's/^\([A-Za-z0-9_]*API_KEY\)=.*/\1/p'); do
 		unset "$v"
 	done
