@@ -940,6 +940,7 @@ an installer.
   or queued result keeps its chat resident. Closing `/plugins` can cancel a
   fetch, not undo a change. Even if a locked `/resume` replaces the owner,
   drain its outstanding plugin results without handing another page its round.
+  Serialize plugin registry writes across workers.
   Apply plugin changes and hook trust decisions to the other resident chats
   before processing new work, not just when focus changes. Keep approvals
   scoped to the exact reviewed entries. Don't broadcast page answers.

@@ -424,6 +424,38 @@ fn a_plugin_is_turned_off_for_one_directory() {
 }
 
 #[test]
+fn concurrent_toggles_from_independent_stores_keep_every_disable() {
+    let fixture = Fixture::new();
+    let ids: Vec<_> = (0..8)
+        .map(|i| PluginId::new(&format!("plugin-{i}"), "team").unwrap())
+        .collect();
+    fixture
+        .store
+        .record(|registry| {
+            for id in &ids {
+                registry.plugins.insert(id.key(), Default::default());
+            }
+        })
+        .unwrap();
+
+    // Each resident chat has its own store and worker for the same file.
+    let start = std::sync::Barrier::new(ids.len());
+    std::thread::scope(|scope| {
+        for id in &ids {
+            scope.spawn(|| {
+                let store = PluginStore::new(fixture.store.layout.clone(), None);
+                start.wait();
+                store.set_enabled("/p", id, false).unwrap();
+            });
+        }
+    });
+    let registry = fixture.store.registry().unwrap();
+    for id in ids {
+        assert!(!registry.is_enabled("/p", &id.key()), "lost {id}'s disable");
+    }
+}
+
+#[test]
 fn uninstalling_removes_the_copy_and_its_data() {
     let fixture = Fixture::new();
     fixture.add_git(&team_marketplace(&fixture));

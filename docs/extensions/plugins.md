@@ -370,11 +370,16 @@ turns it off** — `skills.json`'s shape and reason (`docs/config/per-directory-
 which plugins earn their context is a fact about a project. Turning one off
 everywhere is uninstalling it.
 
-Every write is a read-modify-write over the file as it is on disk at that
-moment, through a temp file and a rename, and a `plugins.json` that will not
-parse is **never written over** — the session runs with no plugins and says
-so, and the installs it records wait for the typo to be fixed (`trust.json`'s
-posture: a registry silently reset is a set of plugins silently gone).
+Every write goes through `PluginStore::record`. Workers in different chats
+can run at once, so a process-wide mutex covers the read, change and atomic
+replacement of `plugins.json`. A rename alone would let two workers read
+the same registry and the last write undo the first. Catalog reads and git
+work never take the mutex. It does not coordinate separate processes.
+
+A `plugins.json` that will not parse is **never written over** — the session
+runs with no plugins and says so, and the installs it records wait for the
+typo to be fixed (`trust.json`'s posture: a registry silently reset is a set
+of plugins silently gone).
 
 ## Installing
 

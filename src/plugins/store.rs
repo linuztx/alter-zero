@@ -348,11 +348,18 @@ impl PluginStore {
     }
 
     /// Apply `change` to `plugins.json` as it is on disk at this moment and
-    /// write it back — never over a file that will not parse.
+    /// write it back — never over a file that will not parse. `change` runs
+    /// under the process-wide writer lock and must not start another write.
     ///
     /// # Errors
     /// The file cannot be read, will not parse, or cannot be written.
     pub fn record(&self, change: impl FnOnce(&mut Registry)) -> Result<Registry, String> {
+        // Each chat has its own store. Serialize workers from the read through
+        // the rename, not just the write; catalog readers need no lock.
+        static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _update = UPDATES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let text = update_registry(&self.registry_text()?, change)?;
         let path = self.layout.registry_file();
         if let Some(parent) = path.parent() {
