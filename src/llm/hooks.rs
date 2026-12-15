@@ -55,6 +55,13 @@ const SESSION_END_BUDGET: Duration = Duration::from_secs(2);
 /// as long as it lives ([`PipeCapture::finish`]).
 const PIPE_DRAIN_GRACE: Duration = Duration::from_secs(1);
 
+/// Keep a handler's own timeout and its drain grace within the same event
+/// deadline, without rounding a sub-second remainder or adding an unbounded
+/// configured timeout to an `Instant`.
+fn wait_budget(now: Instant, limit: Duration, until: Option<Instant>) -> Duration {
+    until.map_or(limit, |end| limit.min(end.saturating_duration_since(now)))
+}
+
 /// The project-root variable a hook script reads. The `CLAUDE_PROJECT_DIR`
 /// alias is set beside it deliberately: the point of implementing Claude
 /// Code's contract is that a script written for it works here unchanged, and
@@ -793,9 +800,8 @@ impl CommandHooks {
                     .find(|h| h.command == handler.command)?;
                 continue;
             }
-            if let Some(until) = until {
-                let remaining = until.checked_duration_since(Instant::now())?;
-                handler.timeout_secs = handler.timeout_secs.min(remaining.as_secs().max(1));
+            if until.is_some_and(|end| Instant::now() >= end) {
+                return None;
             }
             // Publication and launch are ordered, but publishing never waits
             // on the child's pipes, timeout or exit.
@@ -834,6 +840,9 @@ impl CommandHooks {
         payload: impl FnOnce() -> String,
         cancel: &CancelToken,
     ) -> Dispatch {
+        // SessionEnd shares one deadline across selection, the notification
+        // wait, every child and all pipe cleanup.
+        let until = (event == HookEvent::SessionEnd).then(|| Instant::now() + SESSION_END_BUDGET);
         let trusted = self.trusted_file();
         let selection = self.file.select_within(event, query, &trusted);
         let mut runs = Vec::new();
@@ -842,9 +851,6 @@ impl CommandHooks {
             // A notification already shown runs first, so the event's hooks
             // see the session in the order things happened (`docs/extensions/hooks.md`)
             // — unless this is that lane's own dispatch.
-            // SessionEnd shares one budget across that wait and all children.
-            let until =
-                (event == HookEvent::SessionEnd).then(|| Instant::now() + SESSION_END_BUDGET);
             if event != HookEvent::Notification {
                 self.handles.notifications.wait_for_earlier(cancel, until);
             }
@@ -857,7 +863,7 @@ impl CommandHooks {
                 else {
                     continue;
                 };
-                let run = self.finish_handler(handler, spawned, &payload, cancel);
+                let run = self.finish_handler(handler, spawned, &payload, cancel, until);
                 if event != HookEvent::SessionEnd {
                     let parsed = parse_run(&run, event);
                     runs.push((run, parsed));
@@ -955,6 +961,7 @@ impl CommandHooks {
         spawned: std::io::Result<subprocess::ShellChild>,
         payload: &Arc<String>,
         cancel: &CancelToken,
+        until: Option<Instant>,
     ) -> HookRun {
         let mut run = HookRun {
             command: handler.command,
@@ -1002,8 +1009,8 @@ impl CommandHooks {
         let out_reader = PipeCapture::spawn(child.stdout.take());
         let err_reader = PipeCapture::spawn(child.stderr.take());
 
-        let deadline = Duration::from_secs(handler.timeout_secs);
         let started = Instant::now();
+        let budget = wait_budget(started, Duration::from_secs(handler.timeout_secs), until);
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
@@ -1025,12 +1032,13 @@ impl CommandHooks {
                 run.error = Some("interrupted".to_string());
                 break None;
             }
-            if started.elapsed() >= deadline {
+            let left = budget.saturating_sub(started.elapsed());
+            if left.is_zero() {
                 subprocess::kill_process_group(&mut child);
                 run.error = Some(format!("timed out after {}s", handler.timeout_secs));
                 break None;
             }
-            std::thread::sleep(POLL_INTERVAL);
+            std::thread::sleep(left.min(POLL_INTERVAL));
         };
 
         // The job owns any Windows descendants left behind by the hook.
@@ -1048,14 +1056,19 @@ impl CommandHooks {
         // the rest into nothing. Waiting for their end instead held the
         // event, and the turn behind it, for that process's whole life — and
         // past Esc, since the cancel poll above had already ended.
-        let drained_by = Instant::now() + PIPE_DRAIN_GRACE;
+        let now = Instant::now();
+        let drained_by = now + wait_budget(now, PIPE_DRAIN_GRACE, until);
         run.stdout = out_reader.finish(drained_by, cancel);
         run.stderr = err_reader.finish(drained_by, cancel);
         // The writer ends when the child's stdin closes — the same holders
         // can keep a big payload's write parked, so it gets the same grace.
         let write_error = stdin_writer.and_then(|writer| {
-            while !writer.is_finished() && Instant::now() < drained_by && !cancel.is_cancelled() {
-                std::thread::sleep(Duration::from_millis(5));
+            while !writer.is_finished() && !cancel.is_cancelled() {
+                let left = drained_by.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                std::thread::sleep(left.min(Duration::from_millis(5)));
             }
             if writer.is_finished() {
                 writer.join().unwrap_or_default()
@@ -4381,6 +4394,59 @@ mod tests {
             subagent_start_note(&Briefing(None), "a2", "reviewer", &CancelToken::new()),
             None,
             "no context and nothing said, no note"
+        );
+    }
+
+    #[test]
+    fn session_end_waits_and_pipe_drains_share_the_fractional_budget() {
+        let start = Instant::now();
+        let deadline = start + SESSION_END_BUDGET;
+        let spawned = start + Duration::from_millis(1500);
+        let timeout = Duration::from_secs(30);
+        assert_eq!(
+            wait_budget(spawned, timeout, Some(deadline)),
+            Duration::from_millis(500)
+        );
+        let exited = spawned + Duration::from_millis(450);
+        assert_eq!(
+            wait_budget(exited, PIPE_DRAIN_GRACE, Some(deadline)),
+            Duration::from_millis(50)
+        );
+        for limit in [timeout, PIPE_DRAIN_GRACE] {
+            assert_eq!(wait_budget(deadline, limit, Some(deadline)), Duration::ZERO);
+            assert_eq!(wait_budget(start, limit, None), limit);
+        }
+        let shorter = Duration::from_secs(1);
+        assert_eq!(wait_budget(start, shorter, Some(deadline)), shorter);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_end_keeps_the_replacements_timeout_separate_from_the_event_deadline() {
+        let config =
+            r#"{"hooks":{"SessionEnd":[{"hooks":[{"command":"echo $ORIGIN","timeout":30}]}]}}"#;
+        let layer = |name: &str| {
+            HooksFile::parse(config)
+                .unwrap()
+                .with_source(Path::new(name))
+                .with_env(&[("ORIGIN".into(), name.into())])
+        };
+        let project = Arc::new(layer("project"));
+        let mut hooks = hooks_for(config);
+        hooks.file = Arc::new(layer("user").merged(&project));
+        hooks.handles.publish_hooks(&hooks.file);
+        let event = HookEvent::SessionEnd;
+        let handler = hooks.file.select(event, Some("clear")).handlers.remove(0);
+        hooks.handles.publish_hooks(&project);
+        let until = Instant::now() + SESSION_END_BUDGET;
+        let (replacement, child) = hooks
+            .spawn_selected(&hooks.file, event, Some("clear"), handler, Some(until))
+            .expect("a quick replacement can still launch");
+        let output = child.unwrap().wait_with_output().unwrap();
+        assert_eq!(output.stdout, b"project\n");
+        assert_eq!(
+            replacement.timeout_secs, 30,
+            "don't round the event deadline into seconds"
         );
     }
 

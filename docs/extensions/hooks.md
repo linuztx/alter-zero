@@ -339,7 +339,11 @@ never existed:
   **before** the recorder moves on, so it names the
   conversation that ended, and under a **2 s whole-event budget**: Claude
   Code caps this event at 1.5 s and codex clamps it to 3 s, because
-  quitting must never hang on a hook. A quit fires it **after** the turn
+  quitting must never hang on a hook. One absolute deadline covers the
+  notification wait, every handler and the final drain of all three pipes.
+  Even a replacement definition can use the last fraction of a second,
+  but it gets neither a fresh second to run nor extra time to drain.
+  A quit fires it **after** the turn
   and every agent were cancelled, so no hook of theirs can land after the
   session's end. Output is ignored, as in both references. Any
   `SessionStart` context no turn read is discarded first (its hooks killed

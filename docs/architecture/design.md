@@ -947,6 +947,7 @@ an installer.
   before processing new work, not just when focus changes. Bind approval
   to the entry reviewed. A replacement needs its own review. Don't broadcast
   page answers. Order hook revocation with spawn, never the child's wait.
+  All SessionEnd hooks and their pipe drains share one deadline.
   Initialize each peer's checkpoint store before use; take a new
   baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux
