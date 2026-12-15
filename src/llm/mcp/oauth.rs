@@ -229,8 +229,8 @@ pub fn load_tokens(path: Option<&Path>, server_url: &str) -> Option<StoredTokens
 }
 
 /// Persist (or delete) one server's tokens — a read-modify-write under the
-/// store's lock, in-process and across processes. An error when there is
-/// nowhere to keep a grant, or the store can't be read or written: a sign-in
+/// process mutex and a best-effort cross-process lock. An error when there
+/// is nowhere to keep a grant, or the store can't be read or written: a sign-in
 /// that "succeeded" into nothing leaves the next connect without a token.
 pub fn save_tokens(
     path: Option<&Path>,
@@ -819,16 +819,26 @@ fn entry_client(
 /// an error, never "empty" — rewriting it would drop every other server's
 /// grant.
 fn rewrite_store(path: &Path, rewrite: impl FnOnce(&str) -> Option<String>) -> Result<(), String> {
-    rewrite_store_guarded(path, rewrite, || Some(()))
+    rewrite_store_guarded(path, None, rewrite, || Some(()))
 }
 
 /// Take the sign-in guard only for the commit, after the potentially slow
 /// process and file lock waits, the read and preparation of the new store.
 fn rewrite_store_guarded<G>(
     path: &Path,
+    cancel: Option<&CancelToken>,
     rewrite: impl FnOnce(&str) -> Option<String>,
     commit_guard: impl FnOnce() -> Option<G>,
 ) -> Result<(), String> {
+    let still_wanted = || {
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            Err("cancelled".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    // Esc during the token exchange: don't even queue for the store.
+    still_wanted()?;
     let _guard = STORE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -844,6 +854,8 @@ fn rewrite_store_guarded<G>(
         return Ok(());
     };
     let write_error = |e| format!("couldn't write {}: {e}", path.display());
+    // Esc while waiting for the store: skip the private file and its sync.
+    still_wanted()?;
     let mut prepared = prepare_private(path, &updated).map_err(write_error)?;
     let published = {
         let _commit = commit_guard().ok_or_else(|| "cancelled".to_string())?;
@@ -2733,6 +2745,7 @@ pub(super) fn run_auth_flow_guarded<G>(
     let tokens = exchange_code(target, paste_rx, progress, cancel)?;
     rewrite_store_guarded(
         path,
+        Some(cancel),
         |contents| Some(record_tokens(contents, target.server_url, Some(&tokens))),
         commit_guard,
     )
@@ -4111,6 +4124,31 @@ mod tests {
         assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 
+    /// Cancel at the last point under the store locks before the file is
+    /// prepared, without racing a waiter against the lock holder.
+    #[test]
+    fn a_sign_in_cancelled_under_the_store_lock_skips_preparation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp-auth.json");
+        let cancel = CancelToken::new();
+        let mut reached_commit = false;
+        let result = rewrite_store_guarded(
+            &path,
+            Some(&cancel),
+            |_| {
+                cancel.cancel();
+                Some("{}".into())
+            },
+            || {
+                reached_commit = true;
+                (!cancel.is_cancelled()).then_some(())
+            },
+        );
+        assert_eq!(result, Err("cancelled".into()));
+        assert!(!reached_commit, "retired flow prepared a file for commit");
+        assert!(!path.exists());
+    }
+
     /// The manager is acquired only once a complete private replacement is
     /// ready to rename. A retired flow must discard that file, not publish it.
     #[test]
@@ -4130,6 +4168,7 @@ mod tests {
         for current in [false, true] {
             let result = rewrite_store_guarded(
                 &path,
+                Some(&CancelToken::new()),
                 |contents| {
                     assert_eq!(contents, old);
                     Some(new.to_string())
@@ -5492,7 +5531,7 @@ mod tests {
         registration: bool,
         register_reply: Option<(u16, &'static str)>,
     ) -> AuthServerFixture {
-        spawn_auth_server_behind(false, registration, register_reply)
+        spawn_auth_server_behind(false, registration, register_reply, || {})
     }
 
     /// [`spawn_auth_server_with`], behind a gateway when `gated`: one that
@@ -5502,6 +5541,7 @@ mod tests {
         gated: bool,
         registration: bool,
         register_reply: Option<(u16, &'static str)>,
+        before_token_reply: impl Fn() + Send + 'static,
     ) -> AuthServerFixture {
         use std::io::{BufRead, BufReader};
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -5599,6 +5639,7 @@ mod tests {
                             .lock()
                             .unwrap()
                             .push((head.clone(), body.clone()));
+                        before_token_reply();
                         match *token_reply.lock().unwrap() {
                             Some((status, reply)) => (status, reply.to_string()),
                             None => (
@@ -6696,7 +6737,7 @@ mod tests {
     /// with that gateway's 403.
     #[test]
     fn a_sign_in_gets_through_a_gateway_that_refuses_unnamed_clients() {
-        let fixture = spawn_auth_server_behind(true, true, None);
+        let fixture = spawn_auth_server_behind(true, true, None, || {});
         let dir = tempfile::tempdir().unwrap();
         let store = dir.path().join("mcp-auth.json");
         let server = format!("{}/mcp", fixture.base);
@@ -6911,6 +6952,23 @@ mod tests {
             "retired flow redeemed its code"
         );
         assert!(result.unwrap_err().to_string().contains("cancelled"));
+        assert!(!store.exists());
+    }
+
+    #[test]
+    fn a_sign_in_cancelled_during_the_exchange_skips_the_store() {
+        let cancel = CancelToken::new();
+        let retire = cancel.clone();
+        let fixture = spawn_auth_server_behind(false, true, None, move || retire.cancel());
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("mcp-auth.json");
+        let (result, _) = sign_in(&fixture, &store, "c", &cancel);
+        assert_eq!(fixture.token_requests.lock().unwrap().len(), 1);
+        assert!(result.unwrap_err().contains("cancelled"));
+        assert!(
+            !store_lock_path(&store).exists(),
+            "retired flow took the store lock"
+        );
         assert!(!store.exists());
     }
 

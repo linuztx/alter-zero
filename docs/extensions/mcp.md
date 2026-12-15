@@ -1149,19 +1149,17 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     strands it). A second session waits for it — up to `REFRESH_LOCK_WAIT`,
     past the first one's token request — then re-reads and takes the grant
     that session minted.
-  - **The store is one file for every server**, so its read-modify-write is
-    serialized behind a process-wide lock **and** a `flock` on
-    `mcp-auth.lock` (another session's write is waited for, never past a
-    stuck one — a dropped rotation costs more than a raced one) and
-    committed **write-then-rename**, through a temp name unique to the
-    write so two processes saving at once never write into each other's
-    file.
-    Without the lock, two servers renewing at once (two subagents, or a tool
-    call while the loop reconnects another) interleave read/read/write/write
-    and drop one of the two rotated refresh tokens; the loser then presents
-    an already-used token, which a compliant AS treats as a replay and
-    answers by **revoking the whole family** — the browser flow again, for
-    the exact reason the refresh exists. Without the rename, a crash
+  - **The store is one file for every server.** A process-wide mutex covers
+    the whole read-modify-write. The cross-process lock on `mcp-auth.lock`
+    is **best-effort**: if it is unavailable or the five-second wait
+    (`STORE_LOCK_WAIT`) expires, the write proceeds with only the mutex
+    rather than discarding a rotation. Each write still uses a unique temp
+    file and an atomic rename, but two processes can read the same old
+    store and overwrite each other's grant updates. Losing a rotated
+    refresh token can cause the next renewal to present an already-used
+    token, which a compliant AS treats as a replay and answers by
+    **revoking the whole family** — the browser flow again, for the exact
+    reason the refresh exists. Without the rename, a crash
     mid-write leaves a truncated file that parses as *no* servers, silently
     unauthenticating every one of them at once.
   - Every refresh runs **off the tool thread, polling the turn's
@@ -1807,12 +1805,13 @@ Refresh an open `/mcp` before the next key. Details and sign-in forms follow
 the same definition across reordering, but return to the list if it goes
 away or changes. A changed source or review hold also retires the connection
 and cancels its sign-in. Disabling the server from another chat clears the
-sign-in form too. Check the flow's cancellation again just before posting
-the authorization code, even after accepting a valid redirect. If that
-request is already in flight, commit the grant only while the originating
-flow is current. Keep the store locks across the full read-modify-write.
-Prepare and sync the private temporary file before taking the manager lock;
-under it recheck the flow ID and only rename the file. A retired flow drops
+sign-in form too. Check the flow's cancellation just before posting the
+authorization code, even after accepting a valid redirect. Check again
+after the exchange, before waiting for the store, and just before preparing
+and syncing the private temporary file. Hold the process mutex and, when
+acquired, the best-effort `mcp-auth.lock` across the full read-modify-write.
+Take the manager lock only to recheck the flow ID and rename the file if
+the flow is still current. A flow retired during preparation drops
 its temporary file without changing the store. The manager, not the server,
 assigns connection generations, so removing and re-adding a name never
 admits an old reply.
