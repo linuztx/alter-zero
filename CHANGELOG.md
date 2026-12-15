@@ -29,8 +29,9 @@ release heading when a version is cut.
   Either can steer a turn, approve a tool or use slash commands and menus
   like `/model` and `/settings`. Both can change the project's permission
   mode or remember approvals. Detaching doesn't undo those changes.
-  Use the original terminal to change hook trust, confirm a plugin
-  uninstall or remove a marketplace. Either keyboard can browse both menus.
+  Use the original terminal for hook trust and account-wide plugin and
+  marketplace changes. Either keyboard can turn installed plugins on or
+  off for this project.
   **`/clear`** starts a fresh conversation for everyone without disconnecting
   the other terminals. Only the original runs the agent and saves the chat.
   **Esc** interrupts and **Ctrl+T** cycles

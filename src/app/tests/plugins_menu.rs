@@ -506,6 +506,89 @@ fn uninstalling_asks_first_with_uninstall_highlighted() {
     assert_eq!(menu(&app).page, PluginsPage::Plugin(hookify));
 }
 
+fn assert_account_change_is_local(app: &mut App, press: KeyEvent, expected: PluginOp) {
+    let before = menu(app).clone();
+    assert_eq!(
+        app.on_shared_key(press),
+        Action::Toast("Make account-wide changes in the original terminal".into())
+    );
+    assert_eq!(menu(app).page, before.page);
+    assert_eq!(menu(app).tab, before.tab);
+    assert_eq!(menu(app).selected, before.selected);
+    assert_eq!(menu(app).query, before.query);
+    assert_eq!(menu(app).input, before.input);
+    assert!(app.plugins_job_round().is_none());
+    assert_eq!(
+        app.on_key(press),
+        Action::PluginOp {
+            op: expected,
+            round: 1
+        }
+    );
+    assert_eq!(
+        app.on_shared_key(key(KeyCode::Esc)),
+        Action::CancelPluginJob
+    );
+}
+
+#[test]
+fn a_joined_keyboard_can_browse_but_not_install_a_plugin() {
+    let mut app = plugins_app();
+    for code in [KeyCode::Right, KeyCode::Down, KeyCode::Enter] {
+        app.on_shared_key(key(code));
+    }
+    assert_account_change_is_local(
+        &mut app,
+        key(KeyCode::Enter),
+        PluginOp::Install(PluginId::parse("deploy@team").unwrap()),
+    );
+}
+
+#[test]
+fn a_joined_digit_cannot_replace_a_shared_plugin_or_move_the_highlight() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Enter));
+    assert_account_change_is_local(
+        &mut app,
+        key(KeyCode::Char('2')),
+        PluginOp::Install(PluginId::parse("hookify@team").unwrap()),
+    );
+}
+
+#[test]
+fn only_the_original_keyboard_can_update_a_marketplace() {
+    let mut app = plugins_app();
+    app.on_shared_key(key(KeyCode::Right));
+    assert_account_change_is_local(
+        &mut app,
+        ctrl('u'),
+        PluginOp::UpdateMarketplace("team".into()),
+    );
+}
+
+#[test]
+fn only_the_original_keyboard_can_add_a_suggested_or_typed_marketplace() {
+    assert_account_change_is_local(
+        &mut add_tab(),
+        key(KeyCode::Enter),
+        PluginOp::AddMarketplace("anthropics/claude-plugins-official".into()),
+    );
+    for use_field in [false, true] {
+        let mut app = add_tab();
+        if use_field {
+            app.on_shared_key(key(KeyCode::End));
+            app.on_shared_key(key(KeyCode::Enter));
+            assert_eq!(menu(&app).page, PluginsPage::Add);
+        }
+        app.on_paste("acme/tools");
+        assert_account_change_is_local(
+            &mut app,
+            key(KeyCode::Enter),
+            PluginOp::AddMarketplace("acme/tools".into()),
+        );
+    }
+}
+
 #[test]
 fn a_joined_keyboard_cannot_confirm_a_plugin_uninstall() {
     let mut app = plugins_app();

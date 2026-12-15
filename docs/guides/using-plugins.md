@@ -109,10 +109,10 @@ to confirm first, but `plugin marketplace remove` doesn't. A marketplace that is
 a folder on your machine is always current, so it never needs updating.
 
 In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
-terminal can browse plugins, install or update them, or turn them on or off
-for the project. Only the original terminal can confirm an uninstall or
-marketplace removal. Switching chats doesn't undo a change already in
-progress. The result goes back to the chat that started it.
+terminal can browse plugins and turn installed plugins on or off for the
+project. Use the original terminal to install, update or uninstall a plugin,
+or to add, update or remove a marketplace. These changes affect other projects.
+Switching chats doesn't undo an operation in progress.
 
 ## Manage plugins from the command line
 

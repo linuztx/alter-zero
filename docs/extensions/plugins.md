@@ -646,10 +646,12 @@ just chose: the question is the safeguard, so Enter confirms it, and Esc or
 do what the user had already picked.
 
 In a chat shared through `/agents`, either keyboard can browse, change
-per-directory enablement, open a confirmation or cancel it. Both removals
-can erase data for other projects. Only the original terminal can confirm,
-by Enter or by digit, even when the joined keyboard opened the question.
-A refused digit doesn't move the original keyboard off *Cancel*.
+per-directory enablement, open a confirmation or cancel it. Check the
+actual operation before reserving a worker round or changing a selection.
+Only `SetEnabled` is local to a project. Installing, updating or removing a
+plugin or marketplace requires the original keyboard, whether by shortcut,
+digit, suggestion, typed source or Enter. A refused digit doesn't move the
+original keyboard off *Cancel*.
 
 ### No flicker
 

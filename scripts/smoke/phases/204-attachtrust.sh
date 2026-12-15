@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 204 — only the original keyboard can change hook trust or confirm removal
+# Phase 204 — only the original keyboard can change hook trust or account-wide plugins
 # Use a harmless hook and a private plugin with data, without fetching a catalog.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -15,8 +15,8 @@ touch "$data/keep"
 printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}' >"$SMOKE_CFG/hooks.json"
 
 see() {
-	local frame
 	frame="$(wait_pane 8 "$1" -E "$2")" || { dump "$1" "$frame"; fail "missing $2"; exit 1; }
+	dump "$1 — $2" "$frame"
 }
 launch -n -c "$work" "$host" 110 38 "env $CFG_ENV_NOHIST ALTER_ZERO_HOOKS=1 $BIN_ABS"
 see "$host" 'Esc to continue without trusting'
@@ -24,7 +24,8 @@ keys "$host" Escape
 see "$host" '^❯'
 submit "$host" '!echo orchard'
 see "$host" '⎿  orchard'
-launch -c "$work" "$visitor" 110 38 "env $CFG_ENV_NOHIST ALTER_ZERO_HOOKS=0 $BIN_ABS"
+launch -n -c "$work" "$visitor" 110 38 "env $CFG_ENV_NOHIST ALTER_ZERO_HOOKS=0 $BIN_ABS"
+see "$visitor" '^❯'
 keys "$visitor" Left
 see "$visitor" 'echo orchard +Ready'
 keys "$visitor" Down Enter
@@ -41,14 +42,29 @@ see "$visitor" 'Enter to trust'
 keys "$visitor" Enter
 see "$visitor" 'Change hook trust in the original terminal'
 see "$host" 'Enter to trust'
-expect_lacks "$(pane "$host")" -F 'original terminal' 'the viewer notice reached the writer'
+expect_lacks "$frame" -F 'original terminal' 'the viewer notice reached the writer'
 keys "$host" Enter
 see "$visitor" 'Enter to stop trusting'
 keys "$visitor" C-c
 see "$host" "$FOOTER_RE"
 
-# The original can start a removal. A joined digit must not confirm it.
+# A joined keyboard can browse and type a local source but cannot add it.
+mkdir -p "$work/fruit/.claude-plugin"
+printf '%s\n' '{"name":"fruit","plugins":[]}' >"$work/fruit/.claude-plugin/marketplace.json"
 submit "$host" /plugins
+see "$visitor" '→ pear +✔ enabled'
+keys "$visitor" Right
+see "$visitor" 'Add a marketplace…'
+type_text "$visitor" './fruit'
+see "$visitor" '→ \./fruit'
+keys "$visitor" Enter
+see "$visitor" 'Make account-wide changes in the original terminal'
+see "$host" '→ \./fruit'
+expect_lacks "$frame" -F 'original terminal' 'the plugin notice reached the writer'
+expect_file_lacks "$SMOKE_CFG/plugins.json" -F 'fruit' 'the visitor added a marketplace'
+
+# The original can start a removal. A joined digit must not confirm it.
+keys "$host" Left
 see "$host" '→ pear +✔ enabled'
 keys "$host" Enter 2
 see "$visitor" 'Uninstall pear\?'

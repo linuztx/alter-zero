@@ -27,6 +27,7 @@ there" and fades it after a few seconds.
 | A private configuration review is open (joined keyboards only, while the review lasts) | `Finish the review in the original terminal` | info |
 | Joined keyboard tries to change trust on a hook's detail page | `Change hook trust in the original terminal` | info |
 | Joined keyboard tries to confirm a plugin uninstall or marketplace removal | `Confirm removal in the original terminal` | info |
+| Joined keyboard tries to install or update a plugin, or add or update a marketplace | `Make account-wide changes in the original terminal` | info |
 | Joined keyboard only: paste over 1 MiB | `Paste too large — paste up to 1 MiB at a time` | info |
 | Joined keyboard only: queue limit | `Input queue full — wait for the chat and retry` | info |
 | Joined keyboard only: rejected text available | `Text not sent — Ctrl+Y to restore it to the draft` | info |

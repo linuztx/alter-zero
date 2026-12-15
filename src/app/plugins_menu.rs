@@ -463,7 +463,19 @@ impl App {
 
     /// Ask for `op`: marked running here and handed to the boundary — or,
     /// while another job runs, refused with a toast saying which.
-    fn start_plugin_op(&mut self, op: PluginOp) -> Action {
+    fn start_plugin_op(&mut self, keyboard: Keyboard, op: PluginOp) -> Action {
+        // Only project enablement is scoped to this chat's directory.
+        // Authorize the operation, not a particular shortcut or page,
+        // before reserving a round or changing the displayed state.
+        if keyboard == Keyboard::Joined && !matches!(op, PluginOp::SetEnabled { .. }) {
+            let notice = match op {
+                PluginOp::Uninstall(_) | PluginOp::RemoveMarketplace(_) => {
+                    "Confirm removal in the original terminal"
+                }
+                _ => "Make account-wide changes in the original terminal",
+            };
+            return Action::Toast(notice.into());
+        }
         let installed = match &op {
             PluginOp::Install(id) => self
                 .plugins_menu
@@ -569,14 +581,14 @@ impl App {
         // A failure is said until the next key.
         menu.error = None;
         match menu.page.clone() {
-            PluginsPage::List => self.on_key_plugins_list(key),
-            PluginsPage::Plugin(id) => self.on_key_plugin_page(key, &id),
-            PluginsPage::Add => self.on_key_plugins_add(key),
+            PluginsPage::List => self.on_key_plugins_list(key, keyboard),
+            PluginsPage::Plugin(id) => self.on_key_plugin_page(key, &id, keyboard),
+            PluginsPage::Add => self.on_key_plugins_add(key, keyboard),
             PluginsPage::Confirm(confirm) => self.on_key_plugins_confirm(key, &confirm, keyboard),
         }
     }
 
-    fn on_key_plugins_list(&mut self, key: KeyEvent) -> Action {
+    fn on_key_plugins_list(&mut self, key: KeyEvent, keyboard: Keyboard) -> Action {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let plain = !key
             .modifiers
@@ -614,9 +626,9 @@ impl App {
                 menu.query.clear();
                 menu.selected = 0;
             }
-            KeyCode::Char('u') if ctrl => return self.update_current_marketplace(),
+            KeyCode::Char('u') if ctrl => return self.update_current_marketplace(keyboard),
             KeyCode::Char('r') if ctrl => return self.ask_to_remove_current_marketplace(),
-            KeyCode::Enter if adding => return self.add_highlighted_marketplace(),
+            KeyCode::Enter if adding => return self.add_highlighted_marketplace(keyboard),
             KeyCode::Enter => {
                 menu.list_selected = menu.selected;
                 if let Some(id) = menu.highlighted_plugin().map(|plugin| plugin.id.clone()) {
@@ -632,7 +644,7 @@ impl App {
                     })
                 });
                 if let Some(op) = toggle {
-                    return self.start_plugin_op(op);
+                    return self.start_plugin_op(keyboard, op);
                 }
             }
             KeyCode::Backspace => {
@@ -650,7 +662,7 @@ impl App {
 
     /// Ctrl+U on a marketplace's tab: fetch it again — a directory is read
     /// in place and is always current.
-    fn update_current_marketplace(&mut self) -> Action {
+    fn update_current_marketplace(&mut self, keyboard: Keyboard) -> Action {
         let Some(market) = self
             .plugins_menu
             .as_ref()
@@ -665,7 +677,7 @@ impl App {
             ));
         }
         let name = market.name.clone();
-        self.start_plugin_op(PluginOp::UpdateMarketplace(name))
+        self.start_plugin_op(keyboard, PluginOp::UpdateMarketplace(name))
     }
 
     /// Ctrl+R on a marketplace's tab: ask before removing it, naming what
@@ -703,19 +715,22 @@ impl App {
     /// Enter on the add tab: add the highlighted source — or, for an
     /// official catalog already added, show its tab; on the row for any
     /// other source, the field that takes one.
-    fn add_highlighted_marketplace(&mut self) -> Action {
+    fn add_highlighted_marketplace(&mut self, keyboard: Keyboard) -> Action {
         let Some(menu) = self.plugins_menu.as_mut() else {
             return Action::None;
         };
         match menu.add_rows().get(menu.selected).cloned() {
-            Some(AddRow::Typed(source)) => self.start_plugin_op(PluginOp::AddMarketplace(source)),
+            Some(AddRow::Typed(source)) => {
+                self.start_plugin_op(keyboard, PluginOp::AddMarketplace(source))
+            }
             Some(AddRow::Suggestion(suggestion)) if menu.is_added(suggestion) => {
                 menu.show_tab(PluginsTab::Marketplace(suggestion.name.to_string()));
                 Action::None
             }
-            Some(AddRow::Suggestion(suggestion)) => {
-                self.start_plugin_op(PluginOp::AddMarketplace(suggestion.source.to_string()))
-            }
+            Some(AddRow::Suggestion(suggestion)) => self.start_plugin_op(
+                keyboard,
+                PluginOp::AddMarketplace(suggestion.source.to_string()),
+            ),
             Some(AddRow::Other) => {
                 menu.list_selected = menu.selected;
                 menu.input.clear();
@@ -760,11 +775,6 @@ impl App {
             KeyCode::Char(c @ '1'..='9') => {
                 let index = (c as usize) - ('1' as usize);
                 if index < count {
-                    // A digit activates a confirmation, but must never move
-                    // the writer's selection if that action is refused.
-                    if !matches!(menu.page, PluginsPage::Confirm(_)) {
-                        menu.selected = index;
-                    }
                     return Some(index);
                 }
             }
@@ -773,7 +783,7 @@ impl App {
         None
     }
 
-    fn on_key_plugin_page(&mut self, key: KeyEvent, id: &PluginId) -> Action {
+    fn on_key_plugin_page(&mut self, key: KeyEvent, id: &PluginId, keyboard: Keyboard) -> Action {
         if matches!(key.code, KeyCode::Esc | KeyCode::Backspace) {
             self.plugins_back_to_list();
             return Action::None;
@@ -791,18 +801,12 @@ impl App {
         let Some(index) = self.chosen_action(key, actions.len()) else {
             return Action::None;
         };
-        match actions[index] {
-            PluginAction::Install | PluginAction::Update => {
-                self.start_plugin_op(PluginOp::Install(id.clone()))
-            }
-            PluginAction::Enable => self.start_plugin_op(PluginOp::SetEnabled {
+        let op = match actions[index] {
+            PluginAction::Install | PluginAction::Update => PluginOp::Install(id.clone()),
+            PluginAction::Enable | PluginAction::Disable => PluginOp::SetEnabled {
                 id: id.clone(),
-                enabled: true,
-            }),
-            PluginAction::Disable => self.start_plugin_op(PluginOp::SetEnabled {
-                id: id.clone(),
-                enabled: false,
-            }),
+                enabled: actions[index] == PluginAction::Enable,
+            },
             // The question highlights the answer the user just chose: Enter
             // confirms it.
             PluginAction::Uninstall => {
@@ -810,13 +814,22 @@ impl App {
                     menu.page = PluginsPage::Confirm(PluginsConfirm::Uninstall(id.clone()));
                     menu.selected = 0;
                 }
-                Action::None
+                return Action::None;
             }
             PluginAction::Back => {
                 self.plugins_back_to_list();
-                Action::None
+                return Action::None;
             }
+        };
+        let action = self.start_plugin_op(keyboard, op);
+        // An accepted digit picks its row. A refused digit must not move
+        // the selection waiting under the original keyboard's Enter.
+        if matches!(action, Action::PluginOp { .. })
+            && let Some(menu) = self.plugins_menu.as_mut()
+        {
+            menu.selected = index;
         }
+        action
     }
 
     fn on_key_plugins_confirm(
@@ -845,11 +858,6 @@ impl App {
             return Action::None;
         }
         match self.chosen_action(key, 2) {
-            // Both removals can delete data outside this project. Check
-            // before leaving the question or reserving a worker round.
-            Some(0) if keyboard == Keyboard::Joined => {
-                Action::Toast("Confirm removal in the original terminal".into())
-            }
             Some(0) => {
                 let op = match confirm {
                     PluginsConfirm::Uninstall(id) => PluginOp::Uninstall(id.clone()),
@@ -857,8 +865,11 @@ impl App {
                         PluginOp::RemoveMarketplace(name.clone())
                     }
                 };
-                back(self);
-                self.start_plugin_op(op)
+                let action = self.start_plugin_op(keyboard, op);
+                if matches!(action, Action::PluginOp { .. }) {
+                    back(self);
+                }
+                action
             }
             Some(_) => {
                 back(self);
@@ -870,7 +881,7 @@ impl App {
 
     /// Keys on the add page: its field edits like the composer's line, Enter
     /// adds what it holds, Esc goes back to the row it was opened from.
-    fn on_key_plugins_add(&mut self, key: KeyEvent) -> Action {
+    fn on_key_plugins_add(&mut self, key: KeyEvent, keyboard: Keyboard) -> Action {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let plain = !key
             .modifiers
@@ -883,7 +894,7 @@ impl App {
             KeyCode::Enter => {
                 let source = menu.input.text().trim().to_string();
                 if !source.is_empty() {
-                    return self.start_plugin_op(PluginOp::AddMarketplace(source));
+                    return self.start_plugin_op(keyboard, PluginOp::AddMarketplace(source));
                 }
             }
             KeyCode::Char('u') if ctrl => menu.input.clear(),

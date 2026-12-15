@@ -955,8 +955,9 @@ an installer.
   recording without dropping the connected keyboards. Credential forms,
   switching sessions or checkouts and `/diff` stay on the original terminal.
   Share `/hooks` and `/plugins`, but check which keyboard is acting before
-  toggling trust or confirming a plugin uninstall or marketplace removal.
+  changing hook trust or writing account-wide plugin or marketplace state.
   Only the original can do those; a refusal doesn't change the shared page.
+  Either keyboard can still turn an installed plugin on or off here.
   After a paste refusal, require an edit in the active field before that
   keyboard submits. A picker query and a same-length recall count, not a
   cursor move or an ignored paste. Cancelling Ctrl+R restores the draft's

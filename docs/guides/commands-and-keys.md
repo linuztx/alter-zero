@@ -271,8 +271,9 @@ Run `/login`, `/secrets`, `/mcp`, `/worktree`, `/diff`, `/resume`, `/fork`
 and `/archive` in the original terminal. A joined terminal tells you where
 to run them. If turning on Hooks or MCP in `/settings` opens a review,
 finish it in the original terminal. Either keyboard can browse `/hooks`
-and `/plugins`. Use the original terminal to change hook trust, confirm
-an uninstall or remove a marketplace. `/quit` in a joined terminal leaves
+and `/plugins`, and turn an installed plugin on or off for this project.
+Change hook trust, install, update or uninstall plugins, and manage
+marketplaces in the original terminal. `/quit` in a joined terminal leaves
 the chat, not the writer.
 
 **←** on an empty composer or `/agents` returns to your own selection,
