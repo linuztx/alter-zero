@@ -287,7 +287,8 @@ back into the composer. This never submits it. Leaving or clearing the chat
 discards the held text. Paste up to 1 MiB at a time.
 After a refusal, change the active field before **Enter** or **Tab**.
 A smaller paste, typing in a search field or recalling a different draft
-counts. Moving the cursor or highlight doesn't.
+counts. Moving the cursor or highlight doesn't. Cancelling **Ctrl+R**
+restores the draft, so you still need to edit it before sending.
 
 ### In the read-only saved transcript
 

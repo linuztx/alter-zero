@@ -179,7 +179,8 @@ saves the conversation. You can type in either terminal right away.
 - **Text pastes** can be up to 1 MiB each. If a paste is too large, try
   smaller pieces. Before pressing **Enter** or **Tab**, change the draft
   or search field from that keyboard. Recalling different text counts;
-  moving the cursor or selection doesn't.
+  moving the cursor or selection doesn't. If you cancel **Ctrl+R**, the
+  original draft still needs an edit before you send it.
 - To leave without interrupting, press **←** on an **empty** composer or run
   `/agents`. You return to your own selection, search, grouping and filter.
   With text in the box, **←** moves the cursor. **Ctrl+G** leaves from

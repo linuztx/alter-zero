@@ -194,8 +194,10 @@ two terminals cycling from edit must not accidentally advance to master.
   same-length draft counts. Moving a highlight, stepping through Ctrl+R
   previews, moving a cursor, a no-op deletion and receipts for earlier keys
   don't. The writer reports the last press that edited the field, not its
-  length or contents.
-  A new question or permission prompt still takes its own answers.
+  length or contents. Temporarily covering the composer with a search,
+  menu or prompt doesn't release it. Cancelling Ctrl+R restores the guard;
+  accepting a match replaces the draft. A new question or permission prompt
+  still takes its own answers. The guard never owns Ctrl+D's Tab.
 - **Commands.** Use the normal palette and inline pages, including their
   Enter, Tab, search, paste and Esc handling. A keyboard can open `/model`,
   `/settings`, `/context` or `/theme` and another can finish the choice.
@@ -281,7 +283,7 @@ parked. The new chat stays writable and discoverable; the old one stays saved.
 and checks inline and Ctrl+O pictures across different directories and cell
 sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
-cursor movement, an ignored paste, filtering and equal-length recall.
+cursor movement, a cancelled history search, filtering and equal-length recall.
 `203-pluginjob` holds an uninstall across a switch and checks both the
 result and eventual idle retirement. `204-attachtrust` exercises both
 keyboards on the same hook and uninstall pages. `134-hooknotify` pauses

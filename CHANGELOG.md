@@ -45,6 +45,7 @@ release heading when a version is cut.
   permission mode. **Ctrl+Y** restores unsent text after a conflict. Pastes
   over 1 MiB are refused without disconnecting. Edit the draft or filter,
   recall different text or paste a smaller piece to use **Enter** again.
+  Cancelling **Ctrl+R** won't let an incomplete draft slip through.
   An approval notifies once when shown, even when the original
   terminal is in another chat.
   If the original exits, you're back at the list. Older versions still let

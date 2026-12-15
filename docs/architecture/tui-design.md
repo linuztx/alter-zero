@@ -369,7 +369,9 @@ it.
   Ctrl+G (always local). In text ← moves. Only the affected keyboard sees a
   paste refusal or a Ctrl+Y recovery hint. After a refusal, change the field
   before Enter or Tab. Filtering and recalling different text count; moving
-  the cursor or highlight doesn't. Both keyboards share permission changes.
+  the cursor or highlight doesn't. Cancelling Ctrl+R restores a refused
+  draft with its guard. Ctrl+D still takes Tab. Both keyboards share
+  permission changes.
   Mask stored values before wrapping or clipping questions and live thinking
   on joined screens (`docs/agents/agent-center.md`).
 - **Only on join failure**, follow the file in `/resume`'s transcript frame.

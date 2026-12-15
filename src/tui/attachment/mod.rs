@@ -103,6 +103,8 @@ fn sign(value: impl Hash) -> u64 {
 }
 
 impl Menu {
+    const HISTORY: &str = "history";
+
     fn current(app: &App) -> Option<Self> {
         use alter_zero::app::{
             BackgroundView, HooksLevel, PluginsConfirm, PluginsPage, PluginsTab,
@@ -118,7 +120,7 @@ impl Menu {
         Some(if original_terminal_page(app) {
             menu("private", ())
         } else if app.history_search.is_some() {
-            menu("history", ())
+            menu(Self::HISTORY, ())
         } else if let Some(p) = &app.model_picker {
             // A provider fetch can replace the row at the same index.
             let model = p.highlighted().map(|m| (&m.provider, &m.id));
@@ -229,6 +231,14 @@ impl Stamp {
             gate: Gate::current(app),
             agent: app.agent_view.clone(),
         }
+    }
+
+    fn draft_visible(&self) -> bool {
+        self.gate.is_none() && self.menu.is_none()
+    }
+
+    fn is_history_search(&self) -> bool {
+        self.gate.is_none() && self.menu.is_some_and(|m| m.page == sign(Menu::HISTORY))
     }
 
     fn same_page(&self, other: &Self) -> bool {

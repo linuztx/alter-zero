@@ -60,9 +60,27 @@ dump 'writer after Home' "$writer"
 dump 'visitor after Home' "$reader"
 expect_has "$reader" -F '1 MiB' 'paste limit expired before redraw'
 expect_lacks "$writer" -F '1 MiB' 'local paste limit reached the writer'
-# The second Enter follows a viewer cursor move, not a replacement edit.
-# Wait for the following paste to land before checking the recording.
-keys "$visitor" End Enter
+# Opening a search, even editing its query and previewing a match, does
+# not edit the draft that Esc or Ctrl+C restores. The next Enter and Tab
+# must still be held back until the replacement paste reaches that draft.
+keys "$visitor" End Enter C-r
+check_frame "$visitor" 'history search opened' -F 'reverse-i-search:'
+keys "$visitor" Escape
+check_frame "$visitor" 'escaped history search' -E "$FOOTER_RE"
+keys "$visitor" Enter C-r
+check_frame "$visitor" 'history search reopened' -F 'reverse-i-search:'
+type_text "$visitor" orchard
+check_frame "$visitor" 'history match previewed' -F 'reverse-i-search: orchard'
+keys "$visitor" C-c
+check_frame "$visitor" 'cancel restored the unfinished draft' -xF '❯ Review the patch'
+# The draft guard must not consume the context pager's own Tab.
+keys "$visitor" C-d
+check_frame "$visitor" 'context over guarded draft' -F 'C O N T E X T'
+keys "$visitor" Tab
+check_frame "$visitor" 'classifier over guarded draft' -F 'C L A S S I F I E R'
+keys "$visitor" q
+check_frame "$visitor" 'guarded draft after pager' -xF '❯ Review the patch'
+keys "$visitor" Tab Enter
 tmux set-buffer -- ' again'
 tmux paste-buffer -p -t "$visitor"
 check_frame "$host" 'smaller paste appended to the unfinished draft' -xF '❯ Review the patch again'

@@ -46,7 +46,10 @@ confirming that keyboard changed the active field **after** the refusal.
 Typing into a picker filter, recalling different text of the same length or
 pasting a smaller piece counts. Moving a cursor or highlight, stepping
 through Ctrl+R previews and a paste the page ignores don't count. A new
-prompt takes its own keys. On concurrent edits, Ctrl+Y restores unsent
+prompt takes its own keys. While a different field covers a refused draft,
+keep the draft's guard separately. Cancelling Ctrl+R restores it, even after
+typing a query. Accepting a match replaces the draft. Ctrl+D still takes
+Tab for its own pages. On concurrent edits, Ctrl+Y restores unsent
 ordinary text through the same paste handler, never as
 keystrokes (`docs/agents/agent-center.md`).
 

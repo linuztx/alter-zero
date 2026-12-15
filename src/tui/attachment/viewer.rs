@@ -41,6 +41,9 @@ struct Keyboard {
     // While guarded, count presses queued *before* the last refusal,
     // including the flight. None of their receipts can release the guard.
     refused: Option<usize>,
+    // A search, menu or tool prompt has its own input while it covers a
+    // refused draft. Editing that field cannot authorize the draft below.
+    covered_refusal: bool,
 }
 
 const PASTE_BUDGET: usize = 2 * wire::MAX_PASTE;
@@ -51,7 +54,7 @@ const MAX_HELD: usize = PASTE_BUDGET + 4 * (MAX_EVENTS + BATCH);
 
 impl Keyboard {
     fn composer(stamp: &Stamp, overlay: bool) -> bool {
-        !overlay && stamp.gate.is_none() && stamp.menu.is_none() && !stamp.shell
+        !overlay && stamp.draft_visible() && !stamp.shell
     }
 
     fn flight_len(&self) -> usize {
@@ -86,9 +89,36 @@ impl Keyboard {
             self.held = String::new();
             self.recover_at = None;
         }
+        // Pending keys belong to `before`: a receipt for an older screen
+        // must neither discard the new keys nor retarget their selection.
+        let own_burst = match self.flight.as_deref() {
+            Some(Input::Act(seen, presses)) if seen == &before => Some(presses),
+            _ => None,
+        };
         let same_page = before.same_page(now);
-        if !same_page || before.shell != now.shell {
+        if changed_chat || before.turn != now.turn {
             self.refused = None;
+            self.covered_refusal = false;
+        } else if !same_page {
+            // A new prompt must take Enter immediately. Keep the refusal,
+            // not keys or answers, on the draft (including a shell draft).
+            if before.draft_visible() {
+                self.covered_refusal = self.refused.is_some();
+            }
+            self.refused = None;
+            if now.draft_visible() && std::mem::take(&mut self.covered_refusal) {
+                // Only Enter accepting a match replaces the draft. Esc,
+                // Ctrl+C and Ctrl+O restore it, even after a query edit.
+                let last = own_burst.and_then(|keys| keys.get(..applied)?.last());
+                let recalled = replied
+                    && accepted
+                    && before.is_history_search()
+                    && matches!(last, Some(Press::Key(key)) if key.code == KeyCode::Enter);
+                if !recalled {
+                    // An outstanding receipt still belongs to the old field.
+                    self.refused = Some(if replied { 0 } else { retired });
+                }
+            }
         } else if replied && let Some(earlier) = self.refused {
             self.refused = if accepted && last_edit > earlier {
                 None
@@ -96,11 +126,7 @@ impl Keyboard {
                 Some(earlier.saturating_sub(retired))
             };
         }
-        // Pending keys belong to `before`: every unsolicited stamp change
-        // retires the old queue below. A receipt for an even older frame
-        // must neither discard these new keys nor retarget their selection.
-        let own_burst =
-            matches!(self.flight.as_deref(), Some(Input::Act(seen, _)) if seen == &before);
+        let own_burst = own_burst.is_some();
         let prior = self.held.len();
         // The writer may have applied some (or all) of this batch before
         // someone else edited. Only a receipt can retire its prefix.
@@ -202,9 +228,10 @@ impl Keyboard {
                     self.queue_paste(text);
                     return Ok(());
                 }
-                if self
-                    .refused
-                    .is_some_and(|n| n == self.pending.len() + self.flight_len())
+                if !overlay
+                    && self
+                        .refused
+                        .is_some_and(|n| n == self.pending.len() + self.flight_len())
                     && matches!(k.code, KeyCode::Enter | KeyCode::Tab)
                 {
                     return Ok(());
@@ -246,7 +273,11 @@ impl Keyboard {
         }
         // A quick edit + Enter must work, but a quick Left + Enter must
         // not. Split before the submission and wait for the edit receipt.
-        let submits = |press: &Press| matches!(press, Press::Key(k) if matches!(k.code, KeyCode::Enter | KeyCode::Tab));
+        // Tab navigates Ctrl+D; the writer stops a pager batch on close.
+        let submits = |press: &Press| {
+            !overlay
+                && matches!(press, Press::Key(k) if matches!(k.code, KeyCode::Enter | KeyCode::Tab))
+        };
         if let Some(earlier) = &mut self.refused {
             while self.pending.front().is_some_and(submits) {
                 self.pending.pop_front();
@@ -793,6 +824,102 @@ mod tests {
             matches!(rx.try_recv().unwrap().as_ref(), Input::Act(_, presses)
             if matches!(presses.as_slice(), [Press::Key(k)] if k.code == KeyCode::Enter))
         );
+    }
+
+    #[test]
+    fn a_covered_draft_keeps_its_refusal_when_a_different_field_is_edited() {
+        let mut app = alter_zero::app::App::new();
+        app.on_paste("!echo partial");
+        let draft = Stamp::current(&app, 1);
+        assert!(draft.shell);
+        let enter = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        app.on_shared_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        let search = Stamp::current(&app, 1);
+        assert!(!search.shell);
+        let mut page = alter_zero::app::App::new();
+        page.open_settings();
+        // The search, a prompt and a menu can all cover the composer. Their
+        // own inputs and even a second paste refusal have independent lives.
+        for covered in [search, permission(0), Stamp::current(&page, 1)] {
+            let mut keyboard = Keyboard::default();
+            keyboard.acknowledge(draft.clone(), 0, false, 0, 0, false);
+            keyboard.refuse();
+            keyboard.acknowledge(covered.clone(), 0, false, 0, 0, false);
+            assert!(keyboard.enqueue(&enter, false).is_ok());
+            assert_eq!(keyboard.pending.len(), 1);
+            keyboard.clear_pending();
+            keyboard.refuse();
+            keyboard.acknowledge(covered, 1, true, 1, 1, false);
+            assert!(keyboard.refused.is_none());
+            keyboard.acknowledge(draft.clone(), 2, true, 1, 0, false);
+            assert_eq!(keyboard.refused, Some(0));
+            keyboard.acknowledge(Stamp::current(&app, 2), 2, false, 0, 0, false);
+            assert!(keyboard.refused.is_none());
+        }
+    }
+
+    #[test]
+    fn accepting_a_history_match_replaces_a_refused_draft_but_cancelling_does_not() {
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        for finish in [
+            enter,
+            ctrl('c'),
+            ctrl('o'),
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        ] {
+            let mut keyboard = Keyboard::default();
+            let (tx, mut rx) = mpsc::channel(1);
+            let mut app = alter_zero::app::App::new();
+            app.input_history.record("apple");
+            app.on_paste("peach");
+            keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
+            keyboard.refuse();
+            for (i, press) in [
+                ctrl('r'),
+                KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+                finish,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert!(keyboard.enqueue(&Event::Key(press), false).is_ok());
+                keyboard.flush(&tx, false);
+                rx.try_recv().expect("the search must own its keys");
+                app.on_shared_key(press);
+                keyboard.acknowledge(Stamp::current(&app, 1), i as u64 + 1, true, 1, 1, false);
+            }
+            assert_eq!(
+                app.input.text(),
+                if finish == enter { "apple" } else { "peach" }
+            );
+            assert!(keyboard.enqueue(&Event::Key(enter), false).is_ok());
+            assert_eq!(
+                keyboard.pending.len(),
+                usize::from(finish == enter),
+                "{finish:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn neither_an_unsolicited_shell_change_nor_a_late_menu_edit_can_release_a_draft() {
+        let mut app = alter_zero::app::App::new();
+        let mut keyboard = Keyboard::default();
+        keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
+        keyboard.refuse();
+        app.on_paste("!echo other keyboard");
+        let draft = Stamp::current(&app, 1);
+        keyboard.acknowledge(draft.clone(), 0, false, 0, 0, false);
+        assert!(keyboard.refused.is_some());
+        app.open_settings();
+        keyboard.acknowledge(Stamp::current(&app, 1), 0, false, 0, 0, false);
+        let (tx, _rx) = mpsc::channel(1);
+        keyboard.pending.push_back(key(KeyCode::Char('t')));
+        keyboard.flush(&tx, false);
+        keyboard.acknowledge(draft.clone(), 0, false, 0, 0, false);
+        keyboard.acknowledge(draft, 1, true, 1, 1, false);
+        assert_eq!(keyboard.refused, Some(0));
     }
 
     #[test]
