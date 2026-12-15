@@ -671,6 +671,78 @@ fn plugin_commit_excludes_other_processes_but_not_other_stores() {
 }
 
 #[test]
+fn plugin_commit_allows_readers_before_deleting_retired_data() {
+    let fixture = Fixture::new();
+    fixture.add_local(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    fixture.install(&id.key()).unwrap();
+    let reader = fixture.store.clone();
+    let data = reader.layout.data_dir(&id);
+    BEFORE_RETIRED_DELETE.set(Some(Box::new(move || {
+        let current = reader
+            .try_read_committed(|store| store.registry().unwrap())
+            .expect("the writer still holds the store lock during cleanup");
+        assert!(current.plugins.is_empty());
+        assert!(!data.parent().unwrap().exists());
+    })));
+    fixture.store.uninstall(&id).unwrap();
+    assert!(BEFORE_RETIRED_DELETE.take().is_none());
+}
+
+fn cancel_at_write_lock<T>(fixture: &Fixture, job: impl FnOnce() -> Result<T, String>) {
+    let before = fixture.store.registry().unwrap();
+    ON_WRITE_LOCK_ATTEMPT.set(Some(fixture.cancel.clone()));
+    let result = job();
+    assert!(fixture.cancel.is_cancelled());
+    assert_eq!(result.err().as_deref(), Some("cancelled"));
+    assert_eq!(fixture.store.registry().unwrap(), before);
+}
+
+#[test]
+fn plugin_commit_cancels_a_staged_install_while_the_lock_is_still_busy() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let layout = &fixture.store.layout;
+    // Allow staging from the shared checkout, but never release this lock
+    // for the commit. Esc must stop the wait, not just prevent publication.
+    let reader =
+        std::fs::File::open(layout.registry_file().with_file_name(".plugins.lock")).unwrap();
+    reader.try_lock_shared().unwrap();
+    let id = PluginId::parse("formatter@team").unwrap();
+    cancel_at_write_lock(&fixture, || fixture.install(&id.key()));
+    assert!(!layout.installed_dir(&id).exists());
+    assert!(!layout.data_dir(&id).exists());
+    assert!(layout.staging_dir().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn plugin_commit_rechecks_cancellation_after_locking_for_an_add() {
+    let fixture = Fixture::new();
+    let source = MarketplaceSource::Local {
+        path: team_marketplace(&fixture).display().to_string(),
+    };
+    cancel_at_write_lock(&fixture, || {
+        fixture.store.add_marketplace(&source, &fixture.cancel, 100)
+    });
+    assert!(!fixture.store.layout.registry_file().exists());
+}
+
+#[test]
+fn plugin_commit_rechecks_cancellation_after_locking_for_a_git_update() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let store = &fixture.store;
+    let checkout = store.layout.marketplace_dir("team");
+    write(&checkout, "original", "still here");
+    cancel_at_write_lock(&fixture, || {
+        store.update_marketplace("team", &fixture.cancel, 300)
+    });
+    assert!(checkout.join("original").exists());
+    let staging = store.layout.staging_dir();
+    assert!(staging.read_dir().unwrap().next().is_none());
+}
+
+#[test]
 fn plugin_commit_never_writes_without_a_store_lock() {
     let fixture = Fixture::new();
     let store = &fixture.store;
@@ -914,6 +986,37 @@ fn incomplete_cleanup_also_reports_the_retired_package_and_checkout() {
         assert!(!target.join("locked").exists());
         assert!(store.installed_package(&id).is_ok());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_commit_reports_its_git_update_even_if_the_marketplace_is_removed_during_cleanup() {
+    let fixture = Fixture::new();
+    let repo = team_marketplace(&fixture);
+    fixture.add_git(&repo);
+    let store = &fixture.store;
+    let snapshot = store.registry().unwrap();
+    // Another chat installs this plugin after the update was requested.
+    fixture.install("formatter@team").unwrap();
+    write(&repo, "plugins/formatter/new", "changed");
+    commit(&repo, "next");
+    let checkout = store.layout.marketplace_dir("team");
+    let removed = checkout.clone();
+    let registry = store.layout.registry_file();
+    BEFORE_RETIRED_DELETE.set(Some(Box::new(move || {
+        // The next commit removes the new checkout and its registry records.
+        std::fs::remove_dir_all(removed).unwrap();
+        std::fs::write(registry, "{}").unwrap();
+    })));
+    check_cleanup(store, &checkout, || {
+        let result = store
+            .update_marketplace_from(&snapshot, "team", &fixture.cancel, 300)
+            .unwrap();
+        assert!(result.changed);
+        assert_eq!(result.updates, ["formatter@team"]);
+        result.cleanup_warning
+    });
+    assert!(!checkout.exists());
 }
 
 #[cfg(unix)]

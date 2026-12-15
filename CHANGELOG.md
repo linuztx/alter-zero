@@ -35,7 +35,8 @@ release heading when a version is cut.
   off for this project. Queued changes won't affect a replacement plugin.
   If the catalog changes, `/plugins` keeps the selected action or selects
   **Back**. Removing a marketplace only deletes the plugins you confirmed.
-  Plugin writes also coordinate with the CLI. A failed registry write
+  Plugin writes also coordinate with the CLI. **Esc** can cancel a staged
+  change while it waits for another writer. A failed registry write
   restores the old files. If a successful change leaves files behind,
   **Cleanup incomplete** tells you where to look.
   Other open chats in the same instance pick up plugin changes, hook

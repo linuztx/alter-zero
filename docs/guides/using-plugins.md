@@ -114,6 +114,10 @@ can't be saved, the previous installation and its data are restored. A
 marketplace that's a folder on your machine is always current, so it never
 needs updating.
 
+**Esc** can cancel an install, marketplace addition or Git update while it
+waits for another writer. Once it starts changing the live files, it finishes
+or rolls back.
+
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. Check the staging path in the warning. The CLI prints
 that warning on stderr and still exits with `0`.

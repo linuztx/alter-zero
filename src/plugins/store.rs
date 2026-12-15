@@ -356,6 +356,15 @@ fn fresh_id() -> Result<String, String> {
     Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 
+// One-shot interleavings on the test's thread, without racing a worker.
+#[cfg(test)]
+thread_local! {
+    pub(super) static ON_WRITE_LOCK_ATTEMPT: std::cell::Cell<Option<CancelToken>> =
+        const { std::cell::Cell::new(None) };
+    pub(super) static BEFORE_RETIRED_DELETE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// File changes made under the registry writer lock. A replacement is two
 /// moves: take the old copy aside, then move the staged copy into its place.
 /// Undo them in reverse order while the caller still owns the staging area.
@@ -454,13 +463,29 @@ impl FileChanges {
         error
     }
 
-    /// The registry already changed. Report every retained path without
+    /// These directories are still in the live tree. Only prune them while
+    /// holding the writer lock, before another placement can start.
+    fn prune_parents(&self) {
+        for change in &self.0 {
+            if let FileChange::Removed { path, .. } = change
+                && let Some(parent) = path.parent()
+            {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+
+    /// Only isolated staging paths remain. Report every retained path without
     /// turning a successful commit into an error or skipping later cleanup.
     fn finish(self) -> Option<String> {
         let mut retained = Vec::new();
         for change in self.0 {
-            if let FileChange::Removed { path, aside } = change {
+            if let FileChange::Removed { aside, .. } = change {
                 let dir = aside.keep();
+                #[cfg(test)]
+                if let Some(before) = BEFORE_RETIRED_DELETE.take() {
+                    before();
+                }
                 if let Err(error) = std::fs::remove_dir_all(&dir) {
                     let old = dir.join("old");
                     let left = if matches!(old.try_exists(), Ok(false)) {
@@ -470,14 +495,18 @@ impl FileChanges {
                     };
                     retained.push(format!("{} ({error})", left.display()));
                 }
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::remove_dir(parent);
-                }
             }
         }
         (!retained.is_empty())
             .then(|| format!("Cleanup incomplete — check {}", retained.join(", ")))
     }
+}
+
+fn check_cancel(cancel: Option<&CancelToken>) -> Result<(), String> {
+    if cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err("cancelled".into());
+    }
+    Ok(())
 }
 
 /// Open a separate handle per operation: both flock and LockFileEx keep
@@ -517,18 +546,31 @@ impl StoreLock {
 
     /// Only workers and the synchronous CLI may wait. Never proceed
     /// unlocked if another process is suspended or locking is unsupported.
-    fn acquire(layout: &PluginLayout, exclusive: bool) -> Result<Self, String> {
+    fn acquire(
+        layout: &PluginLayout,
+        exclusive: bool,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self, String> {
         use std::time::{Duration, Instant};
         let file = Self::open(layout)?;
         let until = Instant::now() + Duration::from_secs(10);
         loop {
+            check_cancel(cancel)?;
             let result = if exclusive {
                 file.try_lock()
             } else {
                 file.try_lock_shared()
             };
+            #[cfg(test)]
+            if exclusive && let Some(cancel) = ON_WRITE_LOCK_ATTEMPT.take() {
+                cancel.cancel();
+            }
             match result {
-                Ok(()) => return Ok(Self(file)),
+                Ok(()) => {
+                    let guard = Self(file);
+                    check_cancel(cancel)?;
+                    return Ok(guard);
+                }
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -602,7 +644,7 @@ impl PluginStore {
         &self,
         change: impl FnOnce(&mut Registry) -> Result<T, String>,
     ) -> Result<T, String> {
-        self.commit_files(|registry, _| change(registry))
+        self.commit_files(None, |registry, _| change(registry))
             .map(|(result, _)| result)
     }
 
@@ -622,27 +664,33 @@ impl PluginStore {
     /// # Errors
     /// The lock is unavailable or the writer stayed busy.
     pub fn wait_for_commit(&self) -> Result<(), String> {
-        StoreLock::acquire(&self.layout, false).map(drop)
+        StoreLock::acquire(&self.layout, false, None).map(drop)
     }
 
     /// The only writer. Read and validate before touching live files; a
     /// staged job may find its target has changed or gone in the meantime.
-    /// Browsing and preparing the next copy never wait on this lock.
+    /// Once `change` starts, always finish the commit or rollback, even on Esc.
     fn commit_files<T>(
         &self,
+        cancel: Option<&CancelToken>,
         change: impl FnOnce(&mut Registry, &mut FileChanges) -> Result<T, String>,
     ) -> Result<(T, Option<String>), String> {
-        let _update = StoreLock::acquire(&self.layout, true)?;
+        let update = StoreLock::acquire(&self.layout, true, cancel)?;
         let mut registry = self.registry()?;
         let path = self.layout.registry_file();
         let mut files = FileChanges::default();
+        check_cancel(cancel)?;
         let result = change(&mut registry, &mut files).and_then(|result| {
             crate::llm::mcp::write_config_file(&path, &registry.serialize())
                 .map_err(|err| format!("could not save plugins.json: {err}"))?;
             Ok(result)
         });
         match result {
-            Ok(result) => Ok((result, files.finish())),
+            Ok(result) => {
+                files.prune_parents();
+                drop(update);
+                Ok((result, files.finish()))
+            }
             Err(error) => Err(files.rollback(error)),
         }
     }
@@ -789,7 +837,7 @@ impl PluginStore {
         validate_name(&name)
             .map_err(|reason| format!("invalid marketplace name `{name}`: {reason}"))?;
         check_reserved(&name, source)?;
-        let (already, cleanup_warning) = self.commit_files(|registry, files| {
+        let (already, cleanup_warning) = self.commit_files(Some(cancel), |registry, files| {
             if let Some(existing) = registry.marketplaces.get_mut(&name) {
                 if existing.source != *source {
                     return Err(format!(
@@ -873,8 +921,10 @@ impl PluginStore {
             .marketplaces
             .get(name)
             .ok_or_else(|| format!("no marketplace named `{name}` is added"))?;
+        let root = self.marketplace_root(name, record);
         let mut changed = false;
         let mut cleanup_warning = None;
+        let updates;
         if let MarketplaceSource::Git { url, ref_name } = &record.source {
             let stage = self.stage("marketplace-")?;
             // Under its own name, so a repository that names nothing reads
@@ -891,7 +941,7 @@ impl PluginStore {
                 ));
             }
             changed = record.revision.as_deref() != Some(revision.as_str());
-            ((), cleanup_warning) = self.commit_files(|registry, files| {
+            (updates, cleanup_warning) = self.commit_files(Some(cancel), |registry, files| {
                 let current = registry
                     .marketplaces
                     .get_mut(name)
@@ -899,29 +949,15 @@ impl PluginStore {
                     .ok_or_else(|| {
                         format!("marketplace `{name}` changed during the update — try again")
                     })?;
-                files.place(self, &checkout, &self.layout.marketplace_dir(name))?;
+                files.place(self, &checkout, &root)?;
                 current.revision = Some(revision);
                 current.updated_at = Some(now);
-                Ok(())
+                // The checkout can be replaced again as soon as we unlock.
+                Ok(marketplace_updates(registry, name, &catalog, &root))
             })?;
+        } else {
+            updates = marketplace_updates(registry, name, &read_catalog(&root)?, &root);
         }
-        let registry = self.registry()?;
-        let root = self.marketplace_root(name, record);
-        let catalog = read_catalog(&root)?;
-        let updates = registry
-            .installed()
-            .into_iter()
-            .filter(|id| id.marketplace == name)
-            .filter(|id| {
-                let installed = registry.plugins.get(&id.key());
-                let entry = catalog.plugins.iter().find(|entry| entry.name == id.name);
-                match (installed, entry) {
-                    (Some(installed), Some(entry)) => update_available(installed, entry, &root),
-                    _ => false,
-                }
-            })
-            .map(|id| id.key())
-            .collect();
         Ok(UpdatedMarketplace {
             name: name.to_string(),
             changed,
@@ -965,7 +1001,7 @@ impl PluginStore {
         name: &str,
         matches: impl FnOnce(&MarketplaceRecord, &[String], &Registry) -> bool,
     ) -> Result<RemovedPlugins, String> {
-        let (plugins, cleanup_warning) = self.commit_files(|registry, files| {
+        let (plugins, cleanup_warning) = self.commit_files(None, |registry, files| {
             let record = registry
                 .marketplaces
                 .remove(name)
@@ -1092,7 +1128,7 @@ impl PluginStore {
         // recheck through staging its relative files, not just at commit.
         let mut checkout_guard = None;
         if record.source.is_git() {
-            checkout_guard = Some(StoreLock::acquire(&self.layout, false)?);
+            checkout_guard = Some(StoreLock::acquire(&self.layout, false, Some(cancel))?);
             let current = self.registry()?;
             if current
                 .marketplaces
@@ -1202,7 +1238,7 @@ impl PluginStore {
         // checks whether the staged copy still belongs here.
         drop(checkout_guard);
         let ((package, replaced, added), cleanup_warning) =
-            self.commit_files(|current, files| {
+            self.commit_files(Some(cancel), |current, files| {
                 let key = id.key();
                 if current
                     .marketplaces
@@ -1288,7 +1324,7 @@ impl PluginStore {
         id: &PluginId,
         expected: Option<&InstalledRecord>,
     ) -> Result<RemovedPlugins, String> {
-        let (key, cleanup_warning) = self.commit_files(|registry, files| {
+        let (key, cleanup_warning) = self.commit_files(None, |registry, files| {
             let key = id.key();
             if expected.is_some() && registry.plugins.get(&key) != expected {
                 return Err(format!("`{id}` changed — check the plugin and try again"));
@@ -1415,6 +1451,25 @@ fn write_entry_manifest(dir: &Path, entry: &MarketplaceEntry) -> Result<(), Stri
         std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
     std::fs::write(&path, text).map_err(|err| format!("{}: {err}", path.display()))
+}
+
+fn marketplace_updates(
+    registry: &Registry,
+    name: &str,
+    catalog: &Marketplace,
+    root: &Path,
+) -> Vec<String> {
+    registry
+        .installed()
+        .into_iter()
+        .filter(|id| id.marketplace == name)
+        .filter_map(|id| {
+            let key = id.key();
+            let installed = registry.plugins.get(&key)?;
+            let entry = catalog.plugins.iter().find(|entry| entry.name == id.name)?;
+            update_available(installed, entry, root).then_some(key)
+        })
+        .collect()
 }
 
 /// Does the catalog `entry` (of the marketplace at `root`) offer a newer copy

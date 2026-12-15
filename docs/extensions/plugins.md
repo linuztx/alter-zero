@@ -402,6 +402,12 @@ relative files. This also excludes a temporary revision that later rolls
 back. Release it before fetching a separate repository and before taking
 the exclusive commit lock. Never run Git under the store lock.
 
+Staged installs, marketplace additions and Git updates check for Esc
+while waiting for a lock, on acquisition and again before touching the
+live tree. Once placement starts, finish the commit or roll back. Compute
+the Git update list from the staged catalog and the installations at
+commit, not an unlocked re-read after a sibling could replace the checkout.
+
 **Keep the old files until the registry write succeeds.** A commit moves
 managed checkouts, package copies and data being removed aside under
 `plugins/staging/`. It records the renames, including placement of a new
@@ -409,10 +415,11 @@ copy. On a failed placement, package read, data directory creation or
 registry write, undo the renames in reverse order before releasing the
 lock. Remove a newly created data directory only if still empty. If a
 restore itself fails, keep the backup and report its path. Only a successful
-write discards the old files. If deleting a retired copy fails **after**
-that write, the change remains committed. Report incomplete cleanup and
-which staging paths to check: on the page until the next key, as a toast
-if the page closed, or as a warning on stderr with a successful CLI exit.
+write discards the old files. Prune empty live directories under the lock,
+then release it before deleting the isolated staging trees. If cleanup
+fails, keep the successful result and report the staging paths to check.
+The page shows the warning until the next key, a closed page gets a toast,
+and the CLI prints a warning on stderr with a successful exit.
 The affected chats still reload. This handles errors returned to the
 worker, not a process crash in the middle of a commit.
 
