@@ -175,13 +175,19 @@ impl Menu {
                     sign(("remove", name))
                 }
             };
-            // Another chat can change enablement while the same row or
-            // action stays highlighted. A late Space must not undo it.
+            // A sibling can replace the package or toggle it without moving
+            // the highlight. Only the choice hash goes to the other terminal.
             let plugin = match &p.page {
                 PluginsPage::Plugin(id) => p.plugin(id),
                 _ => p.highlighted_plugin(),
             }
-            .map(|row| (&row.id, row.installed.as_ref().map(|state| state.enabled)));
+            .map(|row| {
+                let install = row
+                    .installed
+                    .as_ref()
+                    .map(|state| (&state.record, state.enabled));
+                (&row.id, install)
+            });
             menu(
                 ("plugins", target, app.plugins_job_round()),
                 (plugin, p.selected, &p.query, p.input.text()),
@@ -1143,6 +1149,37 @@ mod tests {
             catalog.plugins[0].installed.as_mut().unwrap().enabled = false;
             app.refresh_plugin_catalog(catalog);
             assert_ne!(enabled, Stamp::current(&app, 1), "detail: {detail}");
+        }
+    }
+
+    #[test]
+    fn a_joined_toggle_cannot_follow_a_replacement_with_the_same_name_and_state() {
+        use alter_zero::plugins::{PluginLayout, PluginStore, build_catalog};
+        let dir = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(PluginLayout::under(dir.path()), None);
+        let catalog = |digest: &str| {
+            store
+                .record(|registry| {
+                    registry
+                        .plugins
+                        .entry("pear@demo".into())
+                        .or_default()
+                        .digest = Some(digest.into());
+                })
+                .unwrap();
+            build_catalog(&store, "test", &[])
+        };
+        for detail in [false, true] {
+            let mut app = App::new();
+            app.open_plugins_menu(true, catalog("old"));
+            if detail {
+                app.on_key(key(KeyCode::Enter));
+            }
+            let before = Stamp::current(&app, 1);
+            app.refresh_plugin_catalog(catalog("old"));
+            assert_eq!(before, Stamp::current(&app, 1));
+            app.refresh_plugin_catalog(catalog("replacement"));
+            assert_ne!(before, Stamp::current(&app, 1), "detail: {detail}");
         }
     }
 

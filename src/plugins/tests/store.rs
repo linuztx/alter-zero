@@ -437,6 +437,38 @@ fn a_plugin_is_turned_off_for_one_directory() {
 }
 
 #[test]
+fn a_queued_project_toggle_cannot_change_another_install_of_the_same_id() {
+    let fixture = Fixture::new();
+    fixture.add_local(&team_marketplace(&fixture));
+    fixture.install("formatter@team").unwrap();
+    let id = PluginId::parse("formatter@team").unwrap();
+    let store = &fixture.store;
+    for enabled in [false, true] {
+        let before = store.registry().unwrap();
+        let displayed = &before.plugins[&id.key()];
+        assert_ne!(before.is_enabled("/p", &id.key()), enabled);
+        // A sibling commits the replacement after the key, before this worker.
+        let current = store
+            .record(|registry| {
+                registry.plugins.get_mut(&id.key()).unwrap().installed_at =
+                    Some(displayed.installed_at.unwrap() + 1);
+            })
+            .unwrap();
+        let stale = store.set_enabled_for_install("/p", &id, enabled, displayed);
+        assert!(stale.unwrap_err().contains("changed"));
+        assert_eq!(store.registry().unwrap(), current);
+        // A fresh choice for that same id is still accepted.
+        store
+            .set_enabled_for_install("/p", &id, enabled, &current.plugins[&id.key()])
+            .unwrap();
+        assert_eq!(
+            store.registry().unwrap().is_enabled("/p", &id.key()),
+            enabled
+        );
+    }
+}
+
+#[test]
 fn concurrent_toggles_from_independent_stores_keep_every_disable() {
     let fixture = Fixture::new();
     let ids: Vec<_> = (0..8)

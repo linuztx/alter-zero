@@ -38,6 +38,7 @@ fn plugin(key: &str, installed: Option<bool>) -> CatalogPlugin {
             ..ComponentSummary::default()
         }),
         installed: installed.map(|enabled| InstalledState {
+            record: Default::default(),
             version: Some("1.0.0".to_string()),
             enabled,
             update: false,

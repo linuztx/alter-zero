@@ -76,7 +76,7 @@ pub struct MarketplaceRecord {
 }
 
 /// One installed plugin: facts about the copy under `plugins/installed/`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct InstalledRecord {
     /// The manifest's version, else the marketplace entry's.
     #[serde(default, skip_serializing_if = "Option::is_none")]

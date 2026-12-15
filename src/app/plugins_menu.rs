@@ -21,13 +21,14 @@
 //! until the next key. A reopened page shows the catalog it kept while the
 //! read runs behind it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::plugins::{
-    CatalogMarketplace, CatalogPlugin, MarketplaceSuggestion, PluginCatalog, PluginId,
-    SUGGESTED_MARKETPLACES,
+    CatalogMarketplace, CatalogPlugin, InstalledRecord, MarketplaceSuggestion, PluginCatalog,
+    PluginId, SUGGESTED_MARKETPLACES,
 };
 use crate::textarea::TextArea;
 
@@ -130,6 +131,7 @@ pub enum PluginOp {
     SetEnabled {
         id: PluginId,
         enabled: bool,
+        expected: Arc<InstalledRecord>,
     },
     /// Add the marketplace this text names.
     AddMarketplace(String),
@@ -138,6 +140,16 @@ pub enum PluginOp {
 }
 
 impl PluginOp {
+    /// The row and the detail page change the same displayed installation.
+    fn toggle(plugin: &CatalogPlugin) -> Option<Self> {
+        let state = plugin.installed.as_ref()?;
+        Some(Self::SetEnabled {
+            id: plugin.id.clone(),
+            enabled: !state.enabled,
+            expected: Arc::clone(&state.record),
+        })
+    }
+
     /// What the page says while it runs.
     #[must_use]
     pub fn label(&self, installed: bool) -> String {
@@ -145,8 +157,12 @@ impl PluginOp {
             Self::Install(id) if installed => format!("Updating {}…", id.name),
             Self::Install(id) => format!("Installing {}…", id.name),
             Self::Uninstall(id) => format!("Uninstalling {}…", id.name),
-            Self::SetEnabled { id, enabled: true } => format!("Enabling {}…", id.name),
-            Self::SetEnabled { id, enabled: false } => format!("Disabling {}…", id.name),
+            Self::SetEnabled {
+                id, enabled: true, ..
+            } => format!("Enabling {}…", id.name),
+            Self::SetEnabled {
+                id, enabled: false, ..
+            } => format!("Disabling {}…", id.name),
             Self::AddMarketplace(source) => format!("Adding {source}…"),
             Self::UpdateMarketplace(name) => format!("Updating {name}…"),
             Self::RemoveMarketplace(name) => format!("Removing {name}…"),
@@ -511,7 +527,7 @@ impl App {
         menu.error = None;
         // Turning a plugin off answers on its row at once; the registry
         // write follows.
-        if let PluginOp::SetEnabled { id, enabled } = &op
+        if let PluginOp::SetEnabled { id, enabled, .. } = &op
             && let Some(plugin) = menu
                 .catalog
                 .plugins
@@ -661,13 +677,7 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if !adding => {
-                let toggle = menu.highlighted_plugin().and_then(|plugin| {
-                    plugin.installed.as_ref().map(|state| PluginOp::SetEnabled {
-                        id: plugin.id.clone(),
-                        enabled: !state.enabled,
-                    })
-                });
-                if let Some(op) = toggle {
+                if let Some(op) = menu.highlighted_plugin().and_then(PluginOp::toggle) {
                     return self.start_plugin_op(keyboard, op);
                 }
             }
@@ -827,10 +837,12 @@ impl App {
         };
         let op = match actions[index] {
             PluginAction::Install | PluginAction::Update => PluginOp::Install(id.clone()),
-            PluginAction::Enable | PluginAction::Disable => PluginOp::SetEnabled {
-                id: id.clone(),
-                enabled: actions[index] == PluginAction::Enable,
-            },
+            PluginAction::Enable | PluginAction::Disable => {
+                let Some(toggle) = PluginOp::toggle(&plugin) else {
+                    return Action::None;
+                };
+                toggle
+            }
             // The question highlights the answer the user just chose: Enter
             // confirms it.
             PluginAction::Uninstall => {

@@ -1038,11 +1038,39 @@ impl PluginStore {
     /// # Errors
     /// A plugin that is not installed, or a registry that cannot be written.
     pub fn set_enabled(&self, project: &str, id: &PluginId, enabled: bool) -> Result<(), String> {
+        self.commit_enabled(project, id, enabled, None)
+    }
+
+    /// Apply a queued `/plugins` toggle only to the copy the user saw.
+    ///
+    /// # Errors
+    /// The installation changed or disappeared, or the registry cannot be written.
+    pub fn set_enabled_for_install(
+        &self,
+        project: &str,
+        id: &PluginId,
+        enabled: bool,
+        expected: &InstalledRecord,
+    ) -> Result<(), String> {
+        self.commit_enabled(project, id, enabled, Some(expected))
+    }
+
+    fn commit_enabled(
+        &self,
+        project: &str,
+        id: &PluginId,
+        enabled: bool,
+        expected: Option<&InstalledRecord>,
+    ) -> Result<(), String> {
         self.commit(|registry| {
-            if !registry.is_installed(&id.key()) {
+            let key = id.key();
+            let Some(current) = registry.plugins.get(&key) else {
                 return Err(format!("`{id}` is not installed"));
+            };
+            if expected.is_some_and(|record| record != current) {
+                return Err(format!("`{id}` changed — check the plugin and try again"));
             }
-            registry.set_enabled(project, &id.key(), enabled);
+            registry.set_enabled(project, &key, enabled);
             Ok(())
         })
     }

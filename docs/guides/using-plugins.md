@@ -93,7 +93,9 @@ computer, so install only plugins you trust.
 An installed plugin is on in every directory until you turn it off there. In
 `/plugins`, press **Space** on an installed plugin, or use **Disable in this
 directory** on its page. From the shell, `az plugin disable <plugin>`
-acts on the directory you run it in.
+acts on the directory you run it in. If another chat replaces the plugin
+before your change is saved, check the new copy in `/plugins` and choose
+again. Your earlier choice won't apply to the replacement.
 
 ## Update and remove
 

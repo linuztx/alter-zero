@@ -5,6 +5,7 @@
 //! them; the loaded plugins at startup and after every change.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::hooks::HooksFile;
 use crate::skills::SkillMetadata;
@@ -16,12 +17,15 @@ use super::id::{PluginId, validate_name};
 use super::manifest::{PluginFormat, PluginManifest};
 use super::marketplace::{Marketplace, MarketplaceEntry, PluginSource, check_reserved};
 use super::mcp::{AGENT_PLUGIN_MCP_FILE, LEGACY_MCP_FILE, PluginServer};
-use super::registry::{MarketplaceSource, Registry};
+use super::registry::{InstalledRecord, MarketplaceSource, Registry};
 use super::store::{CatalogCache, PluginStore, update_available};
 
 /// An installed plugin's state, as the page shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledState {
+    /// The exact installation a project toggle would change, shared with
+    /// the queued job instead of looking up a possibly replaced copy by id.
+    pub record: Arc<InstalledRecord>,
     /// The version installed.
     pub version: Option<String>,
     /// On in the directory the page was opened in.
@@ -402,16 +406,17 @@ fn fill_installed(
     update: bool,
 ) -> Option<String> {
     let key = plugin.id.key();
-    let record = registry.plugins.get(&key).cloned().unwrap_or_default();
+    let record = registry.plugins.get(&key)?;
     let in_place = record.root.is_some();
     let mut state = InstalledState {
+        record: Arc::new(record.clone()),
         version: record.version.clone(),
         enabled: registry.is_enabled(project, &key),
         update,
         error: None,
         in_place,
     };
-    let root = store.plugin_root(&plugin.id, &record);
+    let root = store.plugin_root(&plugin.id, record);
     let data = store.layout.data_dir(&plugin.id);
     let mut namespace = None;
     // One loaded in place reads as a session reads it: its entry is the

@@ -32,7 +32,7 @@ release heading when a version is cut.
   mode or remember approvals. Detaching doesn't undo those changes.
   Use the original terminal for hook trust and account-wide plugin and
   marketplace changes. Either keyboard can turn installed plugins on or
-  off for this project.
+  off for this project. A queued toggle won't change a replacement plugin.
   If an uninstall can't save the registry, it restores the plugin and its
   data. Other open chats in the same instance pick up plugin changes, hook
   revocations and saved project MCP decisions without a restart. Choose

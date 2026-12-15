@@ -24,6 +24,7 @@ fn plugin(key: &str, installed: Option<bool>) -> CatalogPlugin {
         format: None,
         components: Some(ComponentSummary::default()),
         installed: installed.map(|enabled| InstalledState {
+            record: Default::default(),
             version: Some("1.0.0".to_string()),
             enabled,
             update: false,
@@ -309,6 +310,42 @@ fn the_search_matches_names_marketplaces_descriptions_and_keywords() {
 }
 
 #[test]
+fn queued_toggles_are_bound_to_the_exact_install_on_the_displayed_row() {
+    use crate::plugins::{PluginLayout, PluginStore, build_catalog};
+    let dir = tempfile::tempdir().unwrap();
+    let store = PluginStore::new(PluginLayout::under(dir.path()), None);
+    let toggle = |digest: &str, detail: bool| {
+        let mut app = App::new();
+        store
+            .record(|registry| {
+                registry
+                    .plugins
+                    .entry("pear@demo".into())
+                    .or_default()
+                    .digest = Some(digest.into());
+            })
+            .unwrap();
+        app.open_plugins_menu(true, build_catalog(&store, "/p", &[]));
+        if detail {
+            app.on_key(key(KeyCode::Enter));
+        }
+        let press = if detail {
+            KeyCode::Enter
+        } else {
+            KeyCode::Char(' ')
+        };
+        let Action::PluginOp { op, .. } = app.on_shared_key(key(press)) else {
+            panic!("expected a toggle");
+        };
+        assert_eq!(&menu(&app).job.as_ref().unwrap().op, &op);
+        op
+    };
+    for detail in [false, true] {
+        assert_ne!(toggle("old", detail), toggle("replacement", detail));
+    }
+}
+
+#[test]
 fn space_turns_an_installed_plugin_on_or_off_at_once() {
     let mut app = plugins_app();
     let action = app.on_key(key(KeyCode::Char(' ')));
@@ -317,6 +354,7 @@ fn space_turns_an_installed_plugin_on_or_off_at_once() {
         Action::PluginOp {
             op: PluginOp::SetEnabled {
                 id: PluginId::parse("hookify@team").unwrap(),
+                expected: Default::default(),
                 enabled: false
             },
             round: app.plugins_job_round().unwrap()
@@ -413,6 +451,7 @@ fn installing_from_a_plugins_page_stays_on_it() {
     assert_eq!(menu(&app).job.as_ref().unwrap().label, "Installing deploy…");
     let mut after = catalog();
     after.plugins[2].installed = Some(InstalledState {
+        record: Default::default(),
         version: Some("1.0.0".to_string()),
         enabled: true,
         update: false,
@@ -451,6 +490,7 @@ fn back_from_a_plugins_page_lands_on_its_row_wherever_the_list_moved_it() {
     let mut after = catalog();
     let mut deploy = after.plugins.remove(2);
     deploy.installed = Some(InstalledState {
+        record: Default::default(),
         version: Some("1.0.0".to_string()),
         enabled: true,
         update: false,

@@ -108,7 +108,10 @@ change to their loaded plugins, registries, hook runners and MCP managers
 before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
 Serialize package changes with the registry commit, not the download.
-Keep the old package and data until the registry write succeeds.
+Keep the old package and data until the registry write succeeds. Bind a
+project toggle to the displayed install record, both at the joined key
+check and when the worker commits. A replacement with the same name and
+version isn't necessarily the same install.
 Propagate saved project and plugin server decisions only to matching files
 and entries. Drop queued calls and pending sign-ins for retired connections.
 A review or tool prompt awaiting input must not approve a replacement under

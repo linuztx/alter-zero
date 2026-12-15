@@ -192,11 +192,17 @@ fn run_op(
             let ok = result.is_ok();
             (result, ok)
         }
-        PluginOp::SetEnabled { id, enabled } => {
-            let result = store.set_enabled(key, id, *enabled).map(|()| {
-                let state = if *enabled { "Enabled" } else { "Disabled" };
-                done(format!("{state} {} in this directory", id.name))
-            });
+        PluginOp::SetEnabled {
+            id,
+            enabled,
+            expected,
+        } => {
+            let result = store
+                .set_enabled_for_install(key, id, *enabled, expected)
+                .map(|()| {
+                    let state = if *enabled { "Enabled" } else { "Disabled" };
+                    done(format!("{state} {} in this directory", id.name))
+                });
             let ok = result.is_ok();
             (result, ok)
         }

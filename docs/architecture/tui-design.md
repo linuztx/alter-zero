@@ -365,8 +365,8 @@ it.
   open on a refused action. Show only the acting keyboard
   `Change hook trust in the original terminal`,
   `Confirm removal in the original terminal` or, for other plugin writes,
-  `Make account-wide changes in the original terminal`. Either keyboard
-  can enable or disable an installed plugin for this project.
+  `Make account-wide changes in the original terminal`. Both keyboards
+  can toggle the displayed install, never a replacement.
   Return to the same list on disconnect, `/agents`, ← on empty input or
   Ctrl+G (always local). In text ← moves. Only the affected keyboard sees a
   paste refusal or a Ctrl+Y recovery hint. After a refusal, change the field
