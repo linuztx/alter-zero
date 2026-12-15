@@ -945,8 +945,9 @@ an installer.
   Commit plugin files and registry changes together across workers. Apply
   plugin changes and saved hook and MCP decisions to other resident chats
   before processing new work, not just when focus changes. Bind approvals,
-  queued calls and sign-ins to the reviewed entry. Only new or replaced
-  entries need a fresh review. Don't broadcast page answers. Order hook
+  queued calls and sign-ins to the reviewed entry. Recheck the destination
+  after a tool approval and retire transport retries with the connection.
+  Only new or replaced entries need a fresh review. Don't broadcast page answers. Order hook
   revocation with spawn, never the child's wait. All SessionEnd hooks and
   their pipe drains share one deadline.
   Initialize each peer's checkpoint store before use; take a new

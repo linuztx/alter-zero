@@ -207,6 +207,9 @@ fn sleep_unless_cancelled(pause: Duration, cancel: &CancelToken) -> bool {
 
 struct ServerState {
     entry: McpServerEntry,
+    /// When this definition entered the manager. Reconnecting keeps it;
+    /// replacement, even with an identical tool schema, does not.
+    declared: u64,
     /// The config a launch uses — the declared one with its `${VAR}`
     /// references expanded from the session's environment
     /// ([`crate::mcp::resolve_config`]) — or why there is none: a variable
@@ -311,7 +314,8 @@ impl ServerState {
 
 struct Inner {
     servers: Vec<ServerState>,
-    /// Count connects here, not on a server discarded by a plugin reload.
+    /// A single clock for new connections and replacement declarations.
+    /// Neither may reuse the id of a server discarded by a plugin reload.
     next_generation: u64,
     /// Whether MCP runs at all this session — the `/settings` **MCP** row
     /// (`docs/extensions/mcp.md`). Off, nothing connects whoever asks, and every
@@ -406,6 +410,7 @@ fn server_state(
         has_tokens,
         kept_client,
         challenge: None,
+        declared: 0,
         generation: 0,
         relisting: false,
         relist_again: false,
@@ -628,6 +633,10 @@ impl McpManager {
                     inner.auth_path.as_deref(),
                     &inner.protected_env,
                 );
+                // Reserve a declaration id even while the review holds it.
+                // Any catalog already handed to a turn predates this entry.
+                state.declared = inner.next_generation;
+                inner.next_generation += 1;
                 if state.status == McpServerStatus::Pending {
                     if inner.active {
                         connect.push(state.entry.name.clone());
@@ -1500,6 +1509,13 @@ impl McpManager {
     /// what [`crate::llm::LlmBackend::with_mcp`] folds into the offered set.
     #[must_use]
     pub fn tool_specs(&self) -> Vec<Value> {
+        self.bound_specs().0
+    }
+
+    /// Read the specs and their upper bound on server declarations together.
+    /// At most one definition per wire name survives at a time. A replacement
+    /// must be newer than this bound, even across removal and re-addition.
+    pub(in crate::llm) fn bound_specs(&self) -> (Vec<Value>, u64) {
         let inner = self.lock();
         let mut out = Vec::new();
         for server in &inner.servers {
@@ -1527,7 +1543,7 @@ impl McpManager {
                 .as_str()
                 .cmp(&right["function"]["name"].as_str())
         });
-        out
+        (out, inner.next_generation)
     }
 
     /// Each server's own instructions the model is given
@@ -1594,7 +1610,9 @@ impl McpManager {
                     let shape = serde_json::json!([tool.description, tool.input_schema]);
                     let digest = Sha256::digest(shape.to_string().as_bytes());
                     let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
-                    format!("{wire} {hex}")
+                    // A new destination with identical schemas also needs
+                    // a new binding for subsequent turns.
+                    format!("{wire} {hex} {}", s.declared)
                 })
             })
             .collect();
@@ -1607,6 +1625,17 @@ impl McpManager {
     /// 401 additionally flips the server to needs-auth.
     #[must_use]
     pub fn call_tool(&self, call: &ToolCallRequest, cancel: &CancelToken) -> ToolOutcome {
+        self.call_bound_tool(call, cancel, u64::MAX)
+    }
+
+    /// A turn may reconnect to its original definition, but not send its
+    /// arguments to a replacement that inherited the same wire name.
+    pub(in crate::llm) fn call_bound_tool(
+        &self,
+        call: &ToolCallRequest,
+        cancel: &CancelToken,
+        declared_before: u64,
+    ) -> ToolOutcome {
         let lookup = {
             let inner = self.lock();
             // A turn that began with the tools offered can still call one
@@ -1630,17 +1659,31 @@ impl McpManager {
                     inner.auth_path.clone(),
                     inner.tool_timeout,
                     server.generation,
+                    server.declared,
                 ))
             })
         };
-        let Some((server_name, raw_tool, transport, server_url, auth_path, timeout, generation)) =
-            lookup
+        let Some((
+            server_name,
+            raw_tool,
+            transport,
+            server_url,
+            auth_path,
+            timeout,
+            generation,
+            declared,
+        )) = lookup
         else {
             return ToolOutcome::error(format!(
                 "unknown MCP tool: {} (run /mcp to see the connected servers)",
                 call.name
             ));
         };
+        if declared >= declared_before {
+            return ToolOutcome::error(
+                "MCP server changed — check /mcp and ask again in a new turn",
+            );
+        }
         let arguments: Value = match serde_json::from_str(call.arguments.trim()) {
             Ok(value) => value,
             Err(_) if call.arguments.trim().is_empty() => Value::Object(Default::default()),

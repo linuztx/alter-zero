@@ -64,6 +64,9 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = include_str!("../../prompts/alter_zero.m
 /// (`docs/agents/fork-agent.md`).
 #[derive(Debug, Clone, Default)]
 struct ToolSet {
+    /// Only a server declared before these schemas were read may take a
+    /// call from this set, whether loaded or deferred.
+    mcp_declared_before: u64,
     specs: Arc<[serde_json::Value]>,
     definitions: Arc<[ToolDefinition]>,
     /// The tools left out of `specs` for `toolsearch` to load
@@ -618,10 +621,10 @@ impl LlmBackend {
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
         }
-        let mcp = self
+        let (mcp, mcp_declared_before) = self
             .mcp
             .as_ref()
-            .map(super::mcp::McpManager::tool_specs)
+            .map(super::mcp::McpManager::bound_specs)
             .unwrap_or_default();
         let (specs, deferred) = split_for_search(
             specs,
@@ -632,6 +635,7 @@ impl LlmBackend {
         );
         let definitions = ToolDefinition::from_specs(&specs);
         ToolSet {
+            mcp_declared_before,
             specs: specs.into(),
             definitions,
             deferred: Arc::new(deferred),
@@ -1073,6 +1077,7 @@ impl ReplySource for LlmBackend {
         // on a wire that loads them itself, sends for the API to load
         // (docs/tools/tool-search.md).
         let deferred = Arc::clone(&tool_set.deferred);
+        let mcp_declared_before = tool_set.mcp_declared_before;
         // What the request carries, for the answer to a call that names
         // neither one of these nor a deferred tool.
         let offered = Arc::clone(&tool_set.specs);
@@ -1366,7 +1371,9 @@ impl ReplySource for LlmBackend {
                             // one the call is declined recoverably.
                             if crate::mcp::is_mcp_tool(&call.name) {
                                 return match &mcp {
-                                    Some(manager) => manager.call_tool(call, &cancel),
+                                    Some(manager) => {
+                                        manager.call_bound_tool(call, &cancel, mcp_declared_before)
+                                    }
                                     None => tools::ToolOutcome::error(
                                         "MCP tools are not available here",
                                     ),
@@ -1671,7 +1678,7 @@ impl ReplySource for LlmBackend {
             agent_split(&self.client, self.context_window, definition.as_ref());
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         let build = || {
-            let (specs, _) = subagent_tool_specs(
+            let (specs, _, _) = subagent_tool_specs(
                 self.skills.is_some(),
                 self.imagegen.is_some(),
                 self.mcp.as_ref(),
@@ -1770,6 +1777,8 @@ struct SubagentConfig {
     /// from, as the lead's does (`docs/tools/tool-search.md`). Empty beside
     /// empty `lead_specs`.
     lead_deferred: Arc<super::tool_search::Catalog>,
+    /// A fork inherits the destinations as well as the schemas.
+    lead_mcp_declared_before: u64,
     /// The lead's context window, which a fresh agent on the lead's model
     /// defers its MCP tools against (`docs/tools/tool-search.md`).
     context_window: Option<usize>,
@@ -1838,8 +1847,7 @@ impl LlmBackend {
     /// lead's tool set included, which a fork is offered. Reading that set
     /// assembles it if no turn has yet, so this is for a launch.
     fn subagent_config(&self) -> SubagentConfig {
-        let lead = self.tool_set();
-        self.subagent_config_offering(Arc::clone(&lead.specs), Arc::clone(&lead.deferred))
+        self.subagent_config_offering(Some(self.tool_set()))
     }
 
     /// [`subagent_config`](Self::subagent_config) for reading what a type of
@@ -1847,20 +1855,18 @@ impl LlmBackend {
     /// nothing: without the lead's tool set, so the boundary's read before
     /// the first frame assembles none (`docs/performance/startup.md`).
     fn subagent_brief(&self) -> SubagentConfig {
-        self.subagent_config_offering(Arc::default(), Arc::default())
+        self.subagent_config_offering(None)
     }
 
-    /// The config, offering a fork `lead_specs` and the `lead_deferred`
-    /// tools they search.
-    fn subagent_config_offering(
-        &self,
-        lead_specs: Arc<[serde_json::Value]>,
-        lead_deferred: Arc<super::tool_search::Catalog>,
-    ) -> SubagentConfig {
+    /// A fork gets the lead's tool set and its original destinations.
+    fn subagent_config_offering(&self, lead: Option<&ToolSet>) -> SubagentConfig {
         SubagentConfig {
             client: self.client.clone(),
-            lead_specs,
-            lead_deferred,
+            lead_specs: lead.map(|set| Arc::clone(&set.specs)).unwrap_or_default(),
+            lead_deferred: lead
+                .map(|set| Arc::clone(&set.deferred))
+                .unwrap_or_default(),
+            lead_mcp_declared_before: lead.map_or(0, |set| set.mcp_declared_before),
             context_window: self.context_window,
             tool_search: self.tool_search,
             base_system_prompt: self.system_prompt.clone(),
@@ -1931,7 +1937,7 @@ impl SubagentConfig {
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         // The tools its requests leave out for `toolsearch` to load, by name:
         // the split its launch makes (docs/tools/tool-search.md).
-        let (_, catalog) = subagent_tool_specs(
+        let (_, catalog, _) = subagent_tool_specs(
             self.skills.is_some(),
             self.imagegen.is_some(),
             self.mcp.as_ref(),
@@ -2033,7 +2039,7 @@ fn subagent_tool_specs(
     window: Option<usize>,
     mode: super::tool_search::ToolSearchMode,
     companions_defer: bool,
-) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
+) -> (Vec<serde_json::Value>, super::tool_search::Catalog, u64) {
     let mut specs = tools::subagent_tool_specs(allowed);
     let mut extras = Vec::new();
     if skills {
@@ -2043,10 +2049,17 @@ fn subagent_tool_specs(
         extras.push(super::imagegen::imagegen_spec());
     }
     specs.extend(tools::allowed_specs(extras, allowed));
-    let mcp = mcp
-        .map(|manager| tools::allowed_specs(manager.tool_specs(), allowed))
+    let (mcp, declared_before) = mcp
+        .map(super::mcp::McpManager::bound_specs)
         .unwrap_or_default();
-    split_for_search(specs, mcp, window, mode, companions_defer)
+    let (specs, deferred) = split_for_search(
+        specs,
+        tools::allowed_specs(mcp, allowed),
+        window,
+        mode,
+        companions_defer,
+    );
+    (specs, deferred, declared_before)
 }
 
 /// A request's tools split for tool search, the lead's and a fresh agent's
@@ -2492,15 +2505,16 @@ fn spawn_subagent_run(
     // with the lead's tools; a fresh agent's, its own allowed MCP tools
     // split the lead's way, and its companions where its own model loads
     // a tool itself (docs/tools/tool-search.md).
-    let (specs, deferred) = if fork {
+    let (specs, deferred, mcp_declared_before) = if fork {
         (
             config.lead_specs.to_vec(),
             Arc::clone(&config.lead_deferred),
+            config.lead_mcp_declared_before,
         )
     } else {
         let (window, companions_defer) =
             agent_split(&config.client, config.context_window, definition.as_ref());
-        let (specs, deferred) = subagent_tool_specs(
+        let (specs, deferred, declared_before) = subagent_tool_specs(
             skills.is_some(),
             imagegen.is_some(),
             mcp.as_ref(),
@@ -2509,7 +2523,7 @@ fn spawn_subagent_run(
             config.tool_search,
             companions_defer,
         );
-        (specs, Arc::new(deferred))
+        (specs, Arc::new(deferred), declared_before)
     };
     // What its tool schemas add to every request beside the messages — the
     // compaction measure counts it beside a list it estimates whole
@@ -2799,7 +2813,9 @@ fn spawn_subagent_run(
                         // (docs/extensions/mcp.md).
                         if crate::mcp::is_mcp_tool(&call.name) {
                             return match &mcp {
-                                Some(manager) => manager.call_tool(call, &cancel),
+                                Some(manager) => {
+                                    manager.call_bound_tool(call, &cancel, mcp_declared_before)
+                                }
                                 None => {
                                     tools::ToolOutcome::error("MCP tools are not available here")
                                 }
@@ -5277,6 +5293,121 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .find(|message| message["tool_call_id"] == id)
             .map(body_text)
             .unwrap_or_default()
+    }
+
+    /// The replacement offers an identical wire tool. Wait for the actual
+    /// prompt, change the server behind it, then answer that prompt once.
+    fn answer_after_mcp_change(
+        agent: Option<&'static str>,
+        deferred: bool,
+        replace: bool,
+    ) -> String {
+        use crate::llm::mcp::{McpManager, McpSources, stdio_entry};
+        use crate::permission::{PermissionDecision, PermissionMode};
+        let mut entry = stdio_entry("fix");
+        entry.scope = crate::mcp::McpScope::Plugin;
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let manager = McpManager::new(events, McpSources::default());
+        let connected = || {
+            for _ in 0..400 {
+                if manager.has_tools() {
+                    return;
+                }
+                thread::sleep(std::time::Duration::from_millis(25));
+            }
+            panic!("the fixture server never offered its tool");
+        };
+        manager.set_plugin_servers(vec![entry.clone()], Default::default());
+        connected();
+        let offered = manager.fingerprint();
+        let call = if deferred {
+            calling(
+                "c1",
+                "toolcall",
+                r#"{"name":"mcp__fix__echo","arguments":{"text":"hi"}}"#,
+            )
+        } else {
+            calling("c1", "mcp__fix__echo", r#"{"text":"hi"}"#)
+        };
+        let (port, bodies) = sse_server_recording(vec![
+            call,
+            SseAnswer {
+                frames: vec![delta_frame("content", "Done.")],
+                cut: false,
+            },
+        ]);
+        let gate = PermissionGate::new();
+        gate.set_mode(PermissionMode::Manual);
+        let backend = windowed_backend(port, deferred.then_some(200))
+            .with_mcp(manager.clone())
+            .with_permissions(gate.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let (agent_tx, mut agent_events) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancelToken::new();
+        let worker = if let Some(kind) = agent {
+            let registry = AgentRegistry::new(agent_tx);
+            let backend = backend.with_agents(registry.clone());
+            thread::spawn(move || {
+                run_agent_calls(
+                    &backend.subagent_config(),
+                    &registry,
+                    None,
+                    &tx,
+                    &cancel,
+                    &[],
+                    &[launch_call("a1", kind, "Echo through the fix server.")],
+                );
+            })
+        } else {
+            backend.spawn("echo".into(), vec![], vec![], tx, cancel)
+        };
+        let request = loop {
+            let event = if agent.is_some() {
+                match agent_events.blocking_recv().expect("the agent asked") {
+                    AgentEvent::Stream { event, .. } => event,
+                    AgentEvent::Settled { .. } => panic!("no agent prompt"),
+                    _ => continue,
+                }
+            } else {
+                events.blocking_recv().expect("the lead asked")
+            };
+            if let StreamEvent::Permission(request) = event {
+                break request;
+            }
+        };
+        assert_eq!(request.target, "mcp__fix__echo");
+        if replace {
+            entry.config_path = "other/.mcp.json".into();
+            manager.set_plugin_servers(vec![entry], Default::default());
+        } else {
+            manager.reconnect("fix");
+        }
+        connected();
+        gate.resolve(&request.id, PermissionDecision::Approve);
+        worker.join().expect("the turn");
+        assert_eq!(
+            manager.fingerprint() != offered,
+            replace,
+            "rebuild the next tool set only for a replacement"
+        );
+        manager.shutdown();
+        let second = bodies.try_iter().nth(1).expect("the tool answer");
+        answered(&serde_json::from_str(&second).unwrap(), "c1")
+    }
+
+    #[test]
+    fn a_pending_mcp_approval_cannot_follow_a_replacement() {
+        for agent in [None, Some("explore"), Some("fork")] {
+            for deferred in [false, true] {
+                let answer = answer_after_mcp_change(agent, deferred, true);
+                assert!(answer.contains("changed"), "{agent:?} {deferred}: {answer}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pending_mcp_approval_survives_a_reconnect_to_the_same_definition() {
+        assert_eq!(answer_after_mcp_change(None, false, false), "echoed");
     }
 
     #[test]

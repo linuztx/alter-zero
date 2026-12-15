@@ -1221,7 +1221,7 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the
-  manager, and the tool set ends with `manager.tool_specs()`. Past the
+  manager, and `manager.bound_specs()` supplies the MCP schemas. Past the
   window's budget those schemas stay out of the request, and `toolsearch`
   loads the ones a turn needs (`docs/tools/tool-search.md`). The set is
   assembled the first time the backend's tools are read, not as the
@@ -1232,13 +1232,18 @@ The backend follows the skills pattern:
   Subagents carry it too (`SubagentConfig`) — a side agent queries a wiki
   exactly as the lead does.
 - The `spawn` execute closure routes `mcp::is_mcp_tool(&call.name)` to
-  `manager.call_tool(call, &cancel)` ahead of the `RealToolExecutor`
-  fallthrough (the `is_task_tool`/`is_skill_tool` slot).
+  `manager.call_bound_tool` ahead of the `RealToolExecutor` fallthrough.
+  Read the manager's next generation with the schemas under one lock.
+  A tool can only run on a server declared before that cutoff. Reconnecting
+  the same definition preserves its declaration; replacing or re-adding a
+  plugin server does not. This binds a pending approval even when the old
+  and new servers offer identical schemas. It applies to both deferred and
+  direct calls. A fork inherits the lead's cutoff; a fresh agent takes its
+  own when reading its tools.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
-  offered tools — each wire name beside a digest of its description and
-  schema, so a reconnect that changed only a schema (a stdio server's own
-  dev loop) counts too — at every MCP event and turn start
+  offered tools — each wire name, its server's declaration and a digest of
+  its description and schema — at every MCP event and turn start
   (`Session::refresh_mcp`, the `skills_attached` pattern) and rebuilds the
   backend only when it actually moved.
 - **Display**: `llm::tools::display_name` maps a wire name to the

@@ -529,6 +529,13 @@ unless what they are built from does, and what is new goes at the frontier.
   - The one cost: a `PreToolUse` hook that rewrites a call's arguments
     (`updatedInput`) can't supply one the schema requires, since the answer
     comes first.
+- **A name is not a destination.** The backend binds MCP calls to the
+  server definitions present when it reads the schemas, before splitting
+  them into offered and deferred tools. A fork inherits that binding; a
+  fresh agent gets its own. If a plugin replaces the server while a call
+  waits for approval, the manager refuses the old call rather than giving
+  its arguments to the replacement. Reconnecting the same definition or
+  updating another server doesn't invalidate the call.
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.
