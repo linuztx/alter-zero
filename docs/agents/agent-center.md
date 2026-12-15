@@ -97,6 +97,10 @@ an unsent draft, or a pending Ctrl+V or plugin operation, including a queued res
 Check worker senders before queued results: each worker sends before dropping
 its sender. Closing `/plugins` requests cancellation, not rollback. The chat
 that started the operation must still receive the result and reload changes.
+If an explicit `/resume` replaced that chat with a read-only notice, don't
+keep a phantom writer. When leaving the notice, drain the pending results
+into the surviving session without a page round: a completion must not finish
+an unrelated job just because both pages used the same round number.
 Quitting stops the chats this process runs; viewers elsewhere lose the live
 connection, not the saved conversation.
 
@@ -284,8 +288,8 @@ and checks inline and Ctrl+O pictures across different directories and cell
 sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
 cursor movement, a cancelled history search, filtering and equal-length recall.
-`203-pluginjob` holds an uninstall across a switch and checks both the
-result and eventual idle retirement. `204-attachtrust` checks original-keyboard
+`203-pluginjob` holds an uninstall across a switch and a locked `/resume`.
+`204-attachtrust` checks original-keyboard
 decisions on shared hook and plugin pages. `134-hooknotify` pauses
 the only viewer of a parked chat and checks for one notification after it draws.
 

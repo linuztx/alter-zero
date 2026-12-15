@@ -938,7 +938,8 @@ an installer.
   restores and `/worktree` cannot move the process. Independent processes
   sharing a directory aren't checked. A pending clipboard read, plugin job
   or queued result keeps its chat resident. Closing `/plugins` can cancel a
-  fetch, not undo a change; the original chat handles the result and reloads.
+  fetch, not undo a change. Even if a locked `/resume` replaces the owner,
+  drain its outstanding plugin results without handing another page its round.
   Initialize each peer's checkpoint store before use; take a new
   baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux

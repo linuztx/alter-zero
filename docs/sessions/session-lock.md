@@ -210,6 +210,11 @@ transcript is painted the same way, and then:
   conversation can finish while the notice is up. It starts no follow-up turn
   (`Session::dispatch_after_turn` returns at once), and what it brought stays
   held until a turn ends in a conversation this process owns.
+- **An outstanding plugin operation still answers.** If the notice replaces
+  a chat whose plugin worker hasn't finished, switching back to another live
+  chat retires the notice, not the result. The surviving chat handles that
+  result without adopting the old page's job number. Nothing writes to the
+  locked conversation.
 - **The hooks wait.** Opening a conversation read-only ends the one it
   replaces for the hooks (`SessionEnd(resume)`, as a `/resume` does). The
   read-only one has not begun in this process, so nothing that leaves it

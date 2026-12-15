@@ -693,8 +693,10 @@ registry. Each answer carries its round (`/usage`'s rule), so one that
 comes back after the page closed — or after a newer job began — is not
 taken; a change it made is still loaded into the session, and a failure
 nobody saw is a toast. Switching chats in `/agents` keeps that session alive
-while a worker holds a sender or a result waits in its queue. A cancellation
-request alone doesn't mean the job stopped or that nothing changed on disk.
+while a worker holds a sender or a result waits in its queue. If a locked
+`/resume` replaced the owner, the next live chat drains its results without
+their local job rounds. A cancellation request alone doesn't mean the job
+stopped or that nothing changed on disk.
 
 On a short terminal the list page is a picker like any other and sheds rows
 down the picker ladder (`ui::plugins_view::list_page`, `docs/architecture/view-flow.md`

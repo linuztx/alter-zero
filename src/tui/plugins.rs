@@ -43,7 +43,9 @@ use super::trust::TrustState;
 /// thread's heap would keep what the read once held (`docs/performance/memory.md`).
 #[derive(Debug)]
 pub(crate) struct PluginResult {
-    round: u64,
+    // None after the originating page's session has been retired. Its
+    // round cannot satisfy or cancel an unrelated page in the new owner.
+    round: Option<u64>,
     outcome: Result<PluginDone, String>,
     reload: bool,
 }
@@ -302,7 +304,7 @@ impl Session<'_> {
         let tx = self.plugin_tx.clone();
         let Some(store) = self.plugin_store.clone() else {
             let _ = tx.send(PluginResult {
-                round,
+                round: Some(round),
                 outcome: Err(no_store()),
                 reload: false,
             });
@@ -315,7 +317,7 @@ impl Session<'_> {
         std::thread::spawn(move || {
             let (outcome, reload) = run_op(&store, &op, &project, &key, &cancel);
             let _ = tx.send(PluginResult {
-                round,
+                round: Some(round),
                 outcome,
                 reload,
             });
@@ -332,6 +334,24 @@ impl Session<'_> {
         }
     }
 
+    /// Only a locked `/resume` followed by a switch can retire a session
+    /// with outstanding plugin results. Forward them until its last worker
+    /// drops the sender. The forwarding sender itself keeps this chat live.
+    pub(super) fn inherit_plugin_results(
+        &self,
+        mut results: tokio::sync::mpsc::UnboundedReceiver<PluginResult>,
+    ) {
+        let tx = self.plugin_tx.clone();
+        tokio::spawn(async move {
+            while let Some(mut result) = results.recv().await {
+                result.round = None;
+                if tx.send(result).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
     /// A job answered: hand it to the page — which takes it only while it is
     /// still the job the page waits on, with the catalog read again here,
     /// whatever the job left on disk, cancelled or not; shows what changed in
@@ -345,17 +365,15 @@ impl Session<'_> {
             outcome,
             reload,
         } = result;
-        let waited = self.app.plugins_job_round() == Some(round);
-        if self
-            .app
-            .plugins_job_round()
-            .is_none_or(|current| current == round)
-        {
-            self.plugin_cancel = None;
-            self.plugin_job_started = None;
-        }
-        let catalog = waited.then(|| self.read_plugin_catalog());
-        let taken = self.app.finish_plugin_job(round, catalog, &outcome);
+        let taken = round.is_some_and(|round| {
+            let current = self.app.plugins_job_round();
+            if current.is_none_or(|job| job == round) {
+                self.plugin_cancel = None;
+                self.plugin_job_started = None;
+            }
+            let catalog = (current == Some(round)).then(|| self.read_plugin_catalog());
+            self.app.finish_plugin_job(round, catalog, &outcome)
+        });
         if !taken {
             match &outcome {
                 Ok(done) if !done.message.is_empty() => {

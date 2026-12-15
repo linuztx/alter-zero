@@ -1,59 +1,111 @@
 #!/usr/bin/env bash
-# Phase 203 — a chat switch keeps a plugin job alive after its page closes
-#
-# Block a real uninstall at its first registry read. Ctrl+C closes the page
-# and requests cancellation, but the uninstall can still take effect. Its
-# original chat must stay live to receive the result (docs/agents/agent-center.md).
-
+# Phase 203 — plugin completions survive ordinary switches and a locked /resume
+# Hold an uninstall at its first registry read. Ctrl+C closes the page and
+# requests cancellation, but the worker can still change what all chats load.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
 chat="${S}_pluginjob"
+other="${S}_other"
+work="$(work_dir)"
 registry="$SMOKE_CFG/plugins.json"
 plugin="$SMOKE_CFG/plugins/installed/demo/peach"
-mkdir -p "$plugin/.claude-plugin"
-printf '%s\n' '{"name":"peach"}' >"$plugin/.claude-plugin/plugin.json"
-printf '%s\n' '{"plugins":{"peach@demo":{}}}' >"$registry"
-launch -c "$(work_dir)" "$chat" 120 36 "$APP_ABS"
+see() {
+	frame="$(wait_pane 8 "$1" -E "$2")" || { dump "$1" "$frame"; fail "missing $2"; exit 1; }
+	dump "$1 — $2" "$frame"
+}
+seed_plugin() {
+	mkdir -p "$plugin/.claude-plugin" "$plugin/skills/greet"
+	printf '%s\n' '{"name":"peach"}' >"$plugin/.claude-plugin/plugin.json"
+	printf '%s\n' '---' 'name: greet' 'description: Greet the user' '---' 'Say hello.' >"$plugin/skills/greet/SKILL.md"
+	printf '%s\n' '{"plugins":{"peach@demo":{}}}' >"$registry"
+}
+start_uninstall() {
+	submit "$chat" /plugins
+	see "$chat" '→ peach +✔ enabled'
+	keys "$chat" Enter 2
+	see "$chat" 'Uninstall peach\?'
+	# Opening this FIFO for writing waits for the worker. Once paired, restore
+	# the file for the next chat's startup and the worker's subsequent write.
+	gate_dir="$(mktemp -d)"
+	mv "$registry" "$gate_dir/installed" && mkfifo "$registry" || { fail 'no registry gate'; exit 1; }
+	(
+		touch "$gate_dir/reading"
+		poll 45 test -f "$gate_dir/release" && cat "$registry"
+	) >"$registry" &
+	gate=$!
+	smoke_on_exit "[ -f '$gate_dir/release' ] || kill $gate"
+	keys "$chat" Enter
+	poll 5 test -f "$gate_dir/reading" || { fail 'worker did not reach the registry'; exit 1; }
+	mv -f "$gate_dir/installed" "$registry" || { fail 'could not restore registry'; exit 1; }
+	keys "$chat" C-c
+	see "$chat" "$FOOTER_RE"
+}
+finish_uninstall() {
+	touch "$gate_dir/release"
+	wait "$gate" || fail 'could not supply the registry'
+	wait_file 5 "$registry" -xF '{}' || fail 'the uninstall did not finish'
+}
+
+seed_plugin
+launch -n -c "$work" "$chat" 120 36 "$APP_ABS"
+see "$chat" '^❯$'
 submit "$chat" '!echo orchard'
-wait_for 5 "$chat" -F '⎿  orchard' || { fail 'no recorded chat'; exit 1; }
-submit "$chat" /plugins
-wait_for 5 "$chat" -E '→ peach +✔ enabled' || { fail 'fixture plugin not loaded'; exit 1; }
-keys "$chat" Enter 2
-wait_for 5 "$chat" -F 'Uninstall peach?' || { fail 'no uninstall confirmation'; exit 1; }
-
-# Opening this FIFO for writing waits for the worker. Once paired, restore
-# the file for the next chat's startup and the worker's subsequent write.
-mv "$registry" "$SMOKE_TMP/installed" && mkfifo "$registry" || { fail 'no registry gate'; exit 1; }
-(
-	touch "$SMOKE_TMP/reading"
-	poll 30 test -f "$SMOKE_TMP/release" && cat "$registry"
-) >"$registry" &
-gate=$!
-smoke_on_exit '[ -f "$SMOKE_TMP/release" ] || kill "$gate"'
-keys "$chat" Enter
-poll 5 test -f "$SMOKE_TMP/reading" || { fail 'worker did not reach the registry'; exit 1; }
-mv -f "$SMOKE_TMP/installed" "$registry" || { fail 'could not restore registry'; exit 1; }
-keys "$chat" C-c
-wait_for 5 "$chat" -E "$FOOTER_RE" || { fail 'plugin page did not close'; exit 1; }
+see "$chat" '⎿  orchard'
+start_uninstall
 keys "$chat" Left n
-wait_for 5 "$chat" -xF '❯' || { fail 'no new chat'; exit 1; }
+see "$chat" '^❯$'
 keys "$chat" Left
-parked="$(wait_pane 5 "$chat" -E 'echo orchard +(Inactive|Ready)')" || fail 'original chat not listed'
-dump 'while uninstall waits' "$parked"
-expect_has "$parked" -E 'echo orchard +Ready' 'the switch retired a chat with a pending plugin job'
-
-touch "$SMOKE_TMP/release"
-wait "$gate" || fail 'could not supply the registry'
-wait_file 5 "$registry" -xF '{}' || fail 'the uninstall did not finish'
+see "$chat" 'echo orchard +(Inactive|Ready)'
+expect_has "$frame" -E 'echo orchard +Ready' 'the switch retired a chat with a pending plugin job'
+finish_uninstall
 keys "$chat" Down Enter
-result="$(wait_pane 5 "$chat" -F 'Uninstalled peach')" || fail 'the owning chat lost the plugin result'
-dump 'back on the original chat' "$result"
-expect_has "$result" -F '⎿  orchard' 'the completion reached a different chat'
+see "$chat" 'Uninstalled peach'
+expect_has "$frame" -F '⎿  orchard' 'the completion reached a different chat'
 
 # Once the answer lands, another switch can release the idle owner as usual.
 keys "$chat" Left n
-wait_for 5 "$chat" -xF '❯' || { fail 'could not leave the idle chat'; exit 1; }
+see "$chat" '^❯$'
 keys "$chat" Left
-idle="$(wait_pane 5 "$chat" -E 'echo orchard +Inactive')" || fail 'chat retained after consuming the plugin result'
-dump 'after a completed uninstall' "$idle"
+see "$chat" 'echo orchard +Inactive'
+tmux kill-session -t "$chat"
+
+# This time the job's owner becomes read-only through /resume, then switches
+# back to an existing chat. That chat must stop offering the removed skill.
+seed_plugin
+launch -n -c "$work" "$chat" 134 40 "$APP_ABS"
+see "$chat" '^❯$'
+submit "$chat" '!echo parkme'
+see "$chat" '⎿  parkme'
+launch -n -c "$work" "$other" 134 40 "$APP_ABS"
+see "$other" '^❯$'
+keys "$other" Left
+see "$other" 'echo parkme +Ready'
+keys "$other" / p a r k m e
+see "$other" '› ○ .*parkme +Ready'
+keys "$other" Enter
+see "$other" '⎿  parkme'
+keys "$chat" Left n
+see "$chat" '^❯$'
+keys "$other" C-g
+see "$other" 'Agent command center'
+keys "$other" C-c
+see "$other" '^❯$'
+submit "$other" '!echo held_elsewhere'
+see "$other" '⎿  held_elsewhere'
+start_uninstall
+submit "$chat" /resume
+see "$chat" 'held_elsewhere'
+type_text "$chat" held_elsewhere
+see "$chat" '› .*held_elsewhere'
+keys "$chat" Enter
+see "$chat" 'This conversation is open in another app'
+keys "$chat" Left
+see "$chat" 'echo parkme +Ready'
+keys "$chat" Down Enter
+see "$chat" '⎿  parkme'
+type_text "$chat" '$peach:g'
+see "$chat" '→ peach:greet'
+finish_uninstall
+see "$chat" 'Uninstalled peach'
+expect_lacks "$frame" -F '→ peach:greet' 'retained the removed plugin after a locked resume'
