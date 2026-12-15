@@ -1007,9 +1007,27 @@ impl McpManager {
     /// read-modify-write, written atomically). An error says the change could
     /// not be saved: the file doesn't parse (it is left alone rather than
     /// replaced) or couldn't be written, so it lasts this session only.
+    /// Exception: a legacy project or plugin disable stays in force until
+    /// its removal is saved, so the same Enable action can be retried.
     pub fn set_disabled(&self, name: &str, disabled: bool) -> Result<(), String> {
         let (user_file, project) = {
             let mut inner = self.lock();
+            if !disabled
+                && inner.disabled.contains(name)
+                && inner
+                    .servers
+                    .iter()
+                    .any(|s| s.entry.name == name && s.entry.scope != McpScope::User)
+            {
+                let path = inner.user_file.clone();
+                let project = inner.project.clone();
+                drop(inner);
+                if let Some(path) = path {
+                    persist_disabled(&path, &project, name, false)?;
+                }
+                self.adopt_legacy_enable(name);
+                return Ok(());
+            }
             if disabled {
                 inner.cancel_sign_in(name);
                 inner.disabled.insert(name.to_string());
@@ -3872,6 +3890,42 @@ done
         std::thread::sleep(Duration::from_millis(150));
         assert_eq!(manager.snapshot()[0].status, McpServerStatus::Disabled);
         assert!(!manager.has_tools());
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_failed_legacy_clear_stays_disabled_until_the_user_file_is_repaired() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        std::fs::write(&path, "{").unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let manager = McpManager::new(
+            tx,
+            McpSources {
+                entries: vec![plugin_entry("fix")],
+                disabled: ["fix".to_string()].into(),
+                user_file: Some(path.clone()),
+                project: "/proj".into(),
+                ..Default::default()
+            },
+        );
+        assert!(manager.set_disabled("fix", false).is_err());
+        assert!(manager.is_user_disabled("fix"));
+        assert_eq!(status_of(&manager, "fix"), McpServerStatus::Disabled);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+        std::fs::write(
+            &path,
+            r#"{"projects":{"/proj":{"disabled":["fix","other"]}}}"#,
+        )
+        .unwrap();
+        manager.set_disabled("fix", false).unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        assert_eq!(
+            crate::mcp::parse_disabled(&text, "/proj"),
+            ["other".into()].into()
+        );
+        assert!(!manager.is_user_disabled("fix"));
+        wait_connected(&manager, "fix");
         manager.shutdown();
     }
 

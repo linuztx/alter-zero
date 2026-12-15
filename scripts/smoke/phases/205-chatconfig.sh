@@ -106,6 +106,19 @@ keys "$writer" Escape
 see "$writer" 'legacy · ◯ disabled'
 keys "$writer" 2
 see "$writer" 'Legacy MCP Server'
+# A failed save must leave the legacy switch in place and Enable available
+# for retry. Exercise both writes, repairing each fixture before retrying.
+for file in trust.json mcp.json; do
+	mv "$SMOKE_CFG/$file" "$SMOKE_TMP/saved-$file"
+	printf '{\n' >"$SMOKE_CFG/$file"
+	keys "$writer" Enter
+	see "$writer" "Couldn't enable legacy — check $file"
+	expect_has "$frame" -E 'Status: +◯ disabled' "failure saving $file turned the server on"
+	expect_has "$frame" -F '1. Enable' "failure saving $file lost the retry"
+	expect_file_has "$SMOKE_CFG/$file" -xF '{' 'malformed file was overwritten'
+	mv "$SMOKE_TMP/saved-$file" "$SMOKE_CFG/$file"
+	expect_file_has "$SMOKE_CFG/mcp.json" -F 'legacy' "failure saving $file cleared the old switch"
+done
 keys "$writer" Enter
 see "$writer" 'Status: +✔ connected'
 expect_file_lacks "$SMOKE_CFG/mcp.json" -F 'legacy' 'Enable left the legacy disable on disk'

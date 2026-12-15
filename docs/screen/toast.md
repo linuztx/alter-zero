@@ -38,6 +38,7 @@ there" and fades it after a few seconds.
 | `/archive` with nothing said yet | `Nothing to archive` | info |
 | `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
 | `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
+| `/mcp` can't save an explicit Enable over an older disable | `Couldn't enable {name} — check {file}` | error |
 | `/model` switch succeeds | `Switched model to {id}` | info |
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |

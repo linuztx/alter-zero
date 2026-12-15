@@ -133,6 +133,12 @@ an empty file), the file's own permissions kept (owner-only for a new one,
 since its headers and `env` can hold tokens), and a symlink followed to the
 file it names, so a dotfiles manager's link stays a link.
 
+An older entry in this set can still hold a project or plugin server off.
+In that case **Enable** saves `trust.json` first. Removing the older switch
+is the last write, before clearing the cached disable here and in matching
+chats. Failure leaves the switch in place for retry; merely answering a
+review never removes it (`docs/config/config-review.md`).
+
 The **user** file can be edited from the command line — `alter-zero mcp add
 {name} --url {url}` (and `add-json`/`remove`/`get`/`list`), resolved before
 the TUI boots like `--continue`/`--resume`; see `docs/cli/mcp-cli.md`.

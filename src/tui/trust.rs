@@ -431,12 +431,12 @@ impl TrustState {
         Ok(())
     }
 
-    /// Record server decisions — `(file, name, enabled)`. Only an explicit
-    /// single-server Enable can also clear a saved user-file disable.
+    /// Save server decisions before removing an older user-file disable.
+    /// Publish only after all required writes have succeeded.
     fn record_servers(
         &mut self,
         decisions: &[(String, String, bool)],
-        cleared_legacy: bool,
+        legacy: Option<(&alter_zero::llm::mcp::McpManager, &str)>,
     ) -> Result<(), String> {
         let sources: BTreeSet<&String> = decisions.iter().map(|(source, _, _)| source).collect();
         let mut files: Vec<FileDecisions> = Vec::new();
@@ -456,12 +456,32 @@ impl TrustState {
                 .collect();
             files.push((source.clone(), file, named));
         }
-        self.record(|store| {
+        let apply = |store: &mut TrustFile| {
             for (source, file, named) in &files {
                 store.record_servers(source, file, named);
             }
-        })?;
+        };
+        if let Some((manager, name)) = legacy {
+            // Unlike an ordinary review, neither failure enables even this
+            // session. Keep the old disable in place until the last write.
+            if self.store_path.is_none() || self.persist(apply).is_err() {
+                return Err(format!("Couldn't enable {name} — check trust.json"));
+            }
+            manager.set_disabled(name, false).map_err(|_| {
+                let path = config::mcp_user_file_path();
+                let file = path
+                    .as_deref()
+                    .and_then(Path::file_name)
+                    .and_then(|file| file.to_str())
+                    .unwrap_or("mcp.json");
+                format!("Couldn't enable {name} — check {file}")
+            })?;
+            apply(&mut self.store);
+        } else {
+            self.record(apply)?;
+        }
         if self.store_path.is_some() {
+            let cleared_legacy = legacy.is_some();
             for change in files {
                 let scope = if self.plugins.owners.contains_key(Path::new(&change.0)) {
                     mcp::McpScope::Plugin
@@ -764,7 +784,7 @@ impl Session<'_> {
         if decisions.is_empty() {
             return Ok(());
         }
-        let result = self.trust.record_servers(&decisions, false);
+        let result = self.trust.record_servers(&decisions, None);
         for (_, name, enabled) in &decisions {
             self.mcp.set_approved(name, *enabled);
         }
@@ -911,36 +931,28 @@ impl Session<'_> {
         self.frame.schedule_frame();
     }
 
-    /// `/mcp` Enable or Disable on a **project** or **plugin** server: the
-    /// decision is the review's, recorded in `trust.json`, never in the
-    /// user's MCP file. `false` when `name` is not such a server the session
-    /// knows, so the caller applies the user file's toggle instead.
-    pub(crate) fn set_project_server(&mut self, name: &str, enabled: bool) -> bool {
-        let manager = self.mcp.clone();
+    /// `/mcp` Enable or Disable for a project or plugin server. `None` lets
+    /// the caller apply an ordinary user-file toggle instead.
+    pub(crate) fn set_project_server(
+        &mut self,
+        name: &str,
+        enabled: bool,
+    ) -> Option<Result<(), String>> {
+        let manager = &self.mcp;
         let project = manager.snapshot().iter().any(|server| {
             server.name == name
                 && matches!(server.scope, mcp::McpScope::Project | mcp::McpScope::Plugin)
         });
-        let Some(review) = self.server_reviews_named(name).filter(|_| project) else {
-            return false;
-        };
-        manager.set_approved(name, enabled);
-        // Only forward the legacy change if the user-file write succeeded.
-        // A review, unlike this explicit Enable, respects the old switch.
+        let review = self.server_reviews_named(name).filter(|_| project)?;
         let legacy = enabled && manager.is_user_disabled(name);
-        let cleared = if legacy {
-            manager.set_disabled(name, false)
-        } else {
-            Ok(())
-        };
         let result = self.trust.record_servers(
             &[(review.source, name.to_string(), enabled)],
-            legacy && cleared.is_ok(),
+            legacy.then_some((manager, name)),
         );
-        if let Err(error) = result.and(cleared) {
-            self.toast(error, ToastKind::Error);
+        if !legacy || result.is_ok() {
+            manager.set_approved(name, enabled);
         }
-        true
+        Some(result)
     }
 
     fn server_reviews_named(&self, name: &str) -> Option<ServerReview> {

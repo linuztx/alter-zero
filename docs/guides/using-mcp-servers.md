@@ -121,7 +121,9 @@ tool call, the approval doesn't send the call to its replacement.
 
 For a server still disabled by an older per-directory setting, choose
 **Enable** in `/mcp` to clear that setting. Approving the review alone
-leaves it off.
+leaves it off. If either `trust.json` or `mcp.json` fails to save, fix the
+file and choose **Enable** again. The server stays off until both saves
+succeed.
 
 `/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.

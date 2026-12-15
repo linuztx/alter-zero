@@ -195,16 +195,17 @@ impl Session<'_> {
                 // A project server's on/off is the review's decision, kept in
                 // trust.json (`docs/config/config-review.md`); a user server's is the
                 // user file's per-directory set.
-                if !self.set_project_server(&server, !disabled)
-                    && let Err(error) = manager.set_disabled(&server, disabled)
-                {
-                    self.toast(
-                        format!("{server} {state} for this session only — {error}"),
-                        ToastKind::Error,
-                    );
-                    return;
+                let result = self
+                    .set_project_server(&server, !disabled)
+                    .unwrap_or_else(|| {
+                        manager.set_disabled(&server, disabled).map_err(|error| {
+                            format!("{server} {state} for this session only — {error}")
+                        })
+                    });
+                match result {
+                    Ok(()) => self.toast(format!("{server} {state}"), ToastKind::Info),
+                    Err(error) => self.toast(error, ToastKind::Error),
                 }
-                self.toast(format!("{server} {state}"), ToastKind::Info);
             }
             McpOp::Authenticate { server } => manager.authenticate(&server),
             McpOp::ClearAuth { server } => match manager.clear_auth(&server) {
