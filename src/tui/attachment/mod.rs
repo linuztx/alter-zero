@@ -165,7 +165,13 @@ impl Menu {
                     sign(("remove", name))
                 }
             };
-            let plugin = p.highlighted_plugin().map(|row| &row.id);
+            // Another chat can change enablement while the same row or
+            // action stays highlighted. A late Space must not undo it.
+            let plugin = match &p.page {
+                PluginsPage::Plugin(id) => p.plugin(id),
+                _ => p.highlighted_plugin(),
+            }
+            .map(|row| (&row.id, row.installed.as_ref().map(|state| state.enabled)));
             menu(
                 ("plugins", target, app.plugins_job_round()),
                 (plugin, p.selected, &p.query, p.input.text()),
@@ -1048,6 +1054,30 @@ mod tests {
             hook: 0,
         };
         assert!(!list.same_page(&Stamp::current(&app, 0)));
+    }
+
+    #[test]
+    fn a_plugin_toggle_cannot_reverse_a_change_from_another_chat() {
+        use alter_zero::plugins::{PluginLayout, PluginStore, build_catalog};
+        let dir = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(PluginLayout::under(dir.path()), None);
+        std::fs::write(
+            store.layout.registry_file(),
+            r#"{"plugins":{"pear@demo":{}}}"#,
+        )
+        .unwrap();
+        for detail in [false, true] {
+            let mut app = App::new();
+            let mut catalog = build_catalog(&store, "test", &[]);
+            app.open_plugins_menu(true, catalog.clone());
+            if detail {
+                app.on_key(key(KeyCode::Enter));
+            }
+            let enabled = Stamp::current(&app, 1);
+            catalog.plugins[0].installed.as_mut().unwrap().enabled = false;
+            app.refresh_plugin_catalog(catalog);
+            assert_ne!(enabled, Stamp::current(&app, 1), "detail: {detail}");
+        }
     }
 
     #[test]

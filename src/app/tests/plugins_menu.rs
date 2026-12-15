@@ -643,6 +643,34 @@ fn a_joined_keyboard_can_cancel_removal_and_toggle_the_plugin_here() {
 }
 
 #[test]
+fn a_sibling_catalog_refresh_preserves_the_query_but_not_a_stale_removal() {
+    let mut app = plugins_app();
+    type_str(&mut app, "hook");
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('3')));
+    assert!(matches!(menu(&app).page, PluginsPage::Confirm(_)));
+    let mut next = catalog();
+    next.plugins.remove(0);
+    app.refresh_plugin_catalog(next);
+    assert_eq!(menu(&app).query, "hook");
+    assert_eq!(menu(&app).page, PluginsPage::List);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.plugins_job_round(), None);
+}
+
+#[test]
+fn a_sibling_catalog_refresh_cannot_complete_an_unrelated_job() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Char(' ')));
+    let job = menu(&app).job.clone().unwrap();
+    let mut next = catalog();
+    next.plugins[1].installed.as_mut().unwrap().enabled = true;
+    app.refresh_plugin_catalog(next);
+    assert_eq!(menu(&app).job.as_ref(), Some(&job));
+    assert!(menu(&app).plugin_rows()[1].is_enabled());
+}
+
+#[test]
 fn a_page_whose_plugin_is_gone_comes_back_to_the_list() {
     let mut app = plugins_app();
     app.on_key(key(KeyCode::Enter));

@@ -305,7 +305,7 @@ impl ModelSession {
         subagents: &alter_zero::subagents::SubagentRegistry,
         mcp: Option<&alter_zero::llm::mcp::McpManager>,
         settings: &SessionSettings,
-        hooks: Option<HookSetup>,
+        mut hooks: Option<HookSetup>,
         round_budget: Option<&alter_zero::llm::agent::RoundBudget>,
         system_prompt_flags: &super::startup::SystemPromptFlags,
         imagegen: Option<alter_zero::llm::imagegen::ImagegenSetup>,
@@ -535,6 +535,9 @@ impl ModelSession {
             && imagegen
                 .as_ref()
                 .is_some_and(|setup| setup.signin.get().is_some());
+        if let Some(setup) = &mut hooks {
+            setup.handles.publish_hooks(&setup.file);
+        }
         let native_levels = alter_zero::llm::tool_search::NativeLevels::default();
         let backend: Box<dyn ReplySource> = match (stall_ms, real_config) {
             (Some(ms), _) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
@@ -1079,6 +1082,7 @@ impl ModelSession {
     pub(crate) fn set_hooks_file(&mut self, file: alter_zero::hooks::HooksFile) {
         if let Some(setup) = self.hooks.as_mut() {
             setup.file = std::sync::Arc::new(file);
+            setup.handles.publish_hooks(&setup.file);
         }
         self.rebuild_current();
     }

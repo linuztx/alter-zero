@@ -346,6 +346,22 @@ impl PluginsMenu {
         }
     }
 
+    fn reconcile_page(&mut self) {
+        // A tab or a page whose subject is gone comes back to the list.
+        if !self.tabs().contains(&self.tab) {
+            self.tab = PluginsTab::All;
+            self.page = PluginsPage::List;
+            self.selected = 0;
+        }
+        if let PluginsPage::Plugin(id) = &self.page
+            && self.plugin(id).is_none()
+        {
+            self.page = PluginsPage::List;
+            self.selected = self.list_selected;
+        }
+        self.clamp_selection();
+    }
+
     /// Seat the highlight inside the current page's rows.
     fn clamp_selection(&mut self) {
         let len = match self.page {
@@ -514,6 +530,26 @@ impl App {
         Action::PluginOp { op, round }
     }
 
+    /// Another chat changed the store. This isn't the answer to a local job.
+    pub fn refresh_plugin_catalog(&mut self, catalog: PluginCatalog) {
+        let Some(menu) = &mut self.plugins_menu else {
+            return;
+        };
+        let selected = menu.highlighted_plugin().map(|row| row.id.clone());
+        menu.catalog = catalog;
+        // Never leave Enter on a removal whose contents may have changed.
+        if matches!(menu.page, PluginsPage::Confirm(_)) {
+            menu.page = PluginsPage::List;
+            menu.selected = menu.list_selected;
+        }
+        if let Some(id) = selected
+            && let Some(index) = menu.plugin_rows().iter().position(|row| row.id == id)
+        {
+            menu.selected = index;
+        }
+        menu.reconcile_page();
+    }
+
     /// The answer to the job of `round`: the catalog the boundary read
     /// again as it landed (when it could) and what happened. Taken only
     /// while that job is still the page's; `false` for an answer that came
@@ -547,19 +583,7 @@ impl App {
                 }
             }
         }
-        // A tab or a page whose subject is gone comes back to the list.
-        if !menu.tabs().contains(&menu.tab) {
-            menu.tab = PluginsTab::All;
-            menu.page = PluginsPage::List;
-            menu.selected = 0;
-        }
-        if let PluginsPage::Plugin(id) = &menu.page
-            && menu.plugin(id).is_none()
-        {
-            menu.page = PluginsPage::List;
-            menu.selected = menu.list_selected;
-        }
-        menu.clamp_selection();
+        menu.reconcile_page();
         true
     }
 

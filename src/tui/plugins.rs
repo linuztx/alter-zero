@@ -250,7 +250,7 @@ fn run_op(
     }
 }
 
-impl Session<'_> {
+impl<'t> Session<'t> {
     /// `/plugins`: read the catalog on the loop and open the page on it, so
     /// its first frame has its rows. A few milliseconds even over the two
     /// official catalogs: the read takes what the rows need and leaves what
@@ -359,7 +359,13 @@ impl Session<'_> {
     /// session. What a page that has closed did not take is a toast instead,
     /// the one place left to say what it did: never one over the page, which
     /// would move it (docs/extensions/plugins.md *No flicker*).
-    pub(crate) fn on_plugin_result(&mut self, result: PluginResult) {
+    pub(super) fn on_plugin_result<'a>(
+        &mut self,
+        result: PluginResult,
+        others: impl Iterator<Item = &'a mut Self>,
+    ) where
+        't: 'a,
+    {
         let PluginResult {
             round,
             outcome,
@@ -383,10 +389,36 @@ impl Session<'_> {
                 _ => {}
             }
         }
-        if reload {
-            self.reload_plugins();
+        if outcome.is_ok() {
+            if !taken {
+                self.refresh_open_catalog();
+            }
+            if reload {
+                self.plugins = load_plugins(self.plugin_store.as_ref(), &self.started_in);
+                self.reload_plugins(true);
+            }
+            // The same loop owns the project key, checkout and plugin store.
+            // Read the installed set once. Never share workers, page rounds,
+            // private reviews or MCP transports between the chats.
+            for peer in others {
+                if peer.started_in != self.started_in {
+                    continue;
+                }
+                peer.refresh_open_catalog();
+                if reload {
+                    peer.plugins.clone_from(&self.plugins);
+                    peer.reload_plugins(false);
+                }
+            }
         }
         self.frame.schedule_frame();
+    }
+
+    fn refresh_open_catalog(&mut self) {
+        if self.app.plugins_menu.is_some() {
+            self.app.refresh_plugin_catalog(self.read_plugin_catalog());
+            self.frame.schedule_frame();
+        }
     }
 
     /// The page's clocks, every draw: how long its job has run, and the wall
@@ -437,20 +469,23 @@ impl Session<'_> {
     /// manager — a server gone is stopped, one new is held for the review —
     /// their skills and agents re-listed; and, when something that runs
     /// waits for a decision, the review asked at once.
-    pub(crate) fn reload_plugins(&mut self) {
+    fn reload_plugins(&mut self, initiating: bool) {
         // What already waited for a decision: a hook or server the user has
         // just declined is asked about again at the next launch, not every
         // time another plugin changes.
         let hooks_before = self.trust.untrusted_plugin_hooks();
         let servers_before: std::collections::BTreeSet<String> =
             self.mcp.awaiting_review().into_iter().collect();
-        self.plugins = load_plugins(self.plugin_store.as_ref(), &self.started_in);
         // An open page says it on the plugin's own row (`✘ not loaded`): a
         // toast over the page would move it.
-        if self.app.plugins_menu.is_none() {
+        if initiating && self.app.plugins_menu.is_none() {
             self.report_plugin_errors();
         }
         self.trust.set_plugins(&self.plugins);
+        if self.app.hooks_menu.is_some() {
+            // A removed plugin can change the meaning of a detail index.
+            self.open_hooks_menu();
+        }
         self.models.set_hooks_file(self.trust.runner_hooks());
         let (entries, held) = plugin_mcp_entries(&self.trust, &self.plugins, &self.cwd);
         let refused = self.mcp.set_plugin_servers(entries, held);
@@ -463,6 +498,10 @@ impl Session<'_> {
             );
         }
         self.rescan_skills();
+        if let Some(menu) = &mut self.app.skills_menu {
+            menu.skills = self.skill_registry.snapshot();
+            menu.selected = 0;
+        }
         self.rescan_agents();
         self.models.refresh_mcp();
         self.sync_listings();
@@ -473,8 +512,9 @@ impl Session<'_> {
             .awaiting_review()
             .iter()
             .any(|name| !servers_before.contains(name));
-        if new_hooks || new_servers {
-            let pages = self.review_pages(true, true);
+        self.frame.schedule_frame();
+        if initiating && (new_hooks || new_servers) {
+            let pages = self.review_pages(new_hooks, new_servers);
             self.app.open_requested_review(pages);
         }
     }

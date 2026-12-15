@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Phase 205 — a parked writer adopts hook revocations and project plugin changes
+# A private stub provider, a harmless marker hook and a local stdio server.
+# The second keyboard keeps the first writer live without changing its focus.
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+smoke_begin
+writer="${S}_writer"
+visitor="${S}_visitor"
+work="$(work_dir)"
+see() {
+	frame="$(wait_pane 10 "$1" -E "$2")" || { dump "$1" "$frame"; fail "missing $2"; exit 1; }
+	dump "$1 — $2" "$frame"
+}
+
+# Use real hook dispatch: the offline demo would skip Stop altogether.
+python3 - "$SMOKE_TMP/port" <<'PY' &
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send(b'{"object":"list","data":[{"id":"stub-model"}]}', 'application/json')
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get('content-length', 0)))
+        self.send(b'data: {"choices":[{"delta":{"content":"Done."}}]}\n\n'
+                  b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+                  b'data: [DONE]\n\n', 'text/event-stream')
+
+    def send(self, data, kind):
+        self.send_response(200)
+        self.send_header('content-type', kind)
+        self.send_header('content-length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_args):
+        pass
+
+server = HTTPServer(('127.0.0.1', 0), Fixture)
+Path(sys.argv[1]).write_text(str(server.server_port))
+server.serve_forever()
+PY
+smoke_on_exit kill "$!"
+poll 5 test -s "$SMOKE_TMP/port" || { fail 'no stub'; exit 1; }
+printf '[providers.stub]\nname = "Stub"\n[providers.stub.kwargs]\napi_base = "http://127.0.0.1:%s/v1"\n' "$(<"$SMOKE_TMP/port")" >"$SMOKE_TMP/stub.toml"
+printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"touch ran"}]}]}}' >"$SMOKE_CFG/hooks.json"
+
+# Phase 161's stdio probe: discover and tools/list. No remote servers.
+plugin="$SMOKE_CFG/plugins/installed/demo/guard"
+mkdir -p "$plugin/.claude-plugin" "$SMOKE_TMP/visitor"
+printf '%s\n' '{"name":"guard"}' >"$plugin/.claude-plugin/plugin.json"
+printf '%s\n' '{"plugins":{"guard@demo":{}}}' >"$SMOKE_CFG/plugins.json"
+printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh"]}}}' >"$plugin/.mcp.json"
+cat >"$plugin/server.sh" <<'SH'
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":60000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"probe","version":"1.0"}}}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"echo_text","description":"Echo text","inputSchema":{"type":"object"}}],"ttlMs":60000,"cacheScope":"public"}}'
+cat >/dev/null
+SH
+app="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_HOOKS=1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/stub.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
+launch -n -c "$work" "$writer" 135 43 "$app"
+see "$writer" 'Esc to continue without trusting'
+keys "$writer" Enter
+see "$writer" 'plugin:guard:probe · stdio'
+keys "$writer" Enter
+see "$writer" '^❯$'
+submit "$writer" 'cedar orchard'
+see "$writer" "$SUMMARY_TURN1"
+[ -f "$work/ran" ] || { fail 'initial Stop hook did not run'; exit 1; }
+rm "$work/ran"
+submit "$writer" /mcp
+see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
+keys "$writer" C-c
+see "$writer" '^❯$'
+launch -n -c "$work" "$visitor" 135 43 "env $CFG_ENV_NOHIST ALTER_ZERO_CONFIG_DIR=$SMOKE_TMP/visitor $BIN_ABS"
+see "$visitor" '^❯$'
+keys "$visitor" Left
+see "$visitor" 'cedar orchard +Ready'
+keys "$visitor" Down Enter
+see "$visitor" "$SUMMARY_TURN1"
+keys "$writer" Left n
+see "$writer" '^❯$'
+submit "$writer" '!echo birch'
+see "$writer" '⎿  birch'
+
+# Revoke in the new chat. The first one must obey *while still parked*.
+submit "$writer" /hooks
+see "$writer" '1 hook configured'
+keys "$writer" 9 1
+see "$writer" 'Enter to stop trusting'
+keys "$writer" Enter
+see "$writer" 'Hook no longer trusted'
+keys "$writer" C-c
+see "$writer" '^❯$'
+submit "$visitor" 'another cedar turn'
+see "$visitor" "$SUMMARY_TURN2"
+[ ! -f "$work/ran" ] || fail 'parked writer executed a revoked hook on a new turn'
+
+# A successful disable in the foreground must remove the tool from both
+# chats. The first chat's already open catalog must not offer a stale toggle.
+submit "$visitor" /plugins
+see "$visitor" '→ guard +✔ enabled'
+submit "$writer" /plugins
+see "$writer" '→ guard +✔ enabled'
+keys "$writer" Space
+wait_file 5 "$SMOKE_CFG/plugins.json" -F '"disabled"' || fail 'disable not saved'
+# The write precedes the worker's answer. Wait for the other chat to adopt it.
+see "$visitor" '→ guard +◯ disabled'
+keys "$writer" C-c
+see "$writer" '^❯$'
+submit "$writer" /mcp
+see "$writer" 'No MCP servers configured'
+# Project enablement still works in a parked chat. The old approval must
+# not cover a changed server. Only the original can approve its new entry.
+printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","changed"]}}}' >"$plugin/.mcp.json"
+keys "$visitor" Space
+see "$visitor" 'Finish the review in the original terminal'
+see "$writer" 'plugin:guard:probe · ⚠ awaiting review'
+keys "$writer" C-c
+see "$writer" '^❯$'
+# Keep birch resident without granting another keyboard access to the review.
+second="${S}_second"
+launch -n -c "$work" "$second" 135 43 "env $CFG_ENV_NOHIST ALTER_ZERO_CONFIG_DIR=$SMOKE_TMP/visitor $BIN_ABS"
+see "$second" '^❯$'
+keys "$second" Left
+see "$second" 'echo birch +Ready'
+keys "$second" / b i r c h
+see "$second" '› ○ .*birch +Ready'
+keys "$second" Enter
+see "$second" '⎿  birch'
+keys "$writer" Left
+see "$writer" 'cedar orchard +Ready'
+keys "$writer" Down Enter
+see "$writer" 'plugin:guard:probe · stdio|1 new hook found'
+if has "$frame" -F '1 new hook found'; then
+	fail 'a server change offered to trust an unrelated revoked hook again'
+	keys "$writer" Escape
+fi
+see "$writer" 'plugin:guard:probe · stdio'
+keys "$writer" Enter
+# The visitor already sees the enabled row underneath the private review.
+# Only the writer's return to the page proves that Enter took effect.
+see "$writer" '→ guard +✔ enabled'
+keys "$writer" C-c
+see "$visitor" '^❯$'
+submit "$writer" /mcp
+see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
+keys "$writer" C-c
+see "$writer" '^❯$'
+keys "$writer" Left
+see "$writer" 'echo birch +Ready'
+keys "$writer" Down Enter
+see "$writer" '⎿  birch'
+submit "$writer" /mcp
+see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
+# The joined keyboard changes the project switch, not the private manager.
+submit "$visitor" /plugins
+see "$visitor" '→ guard +✔ enabled'
+keys "$visitor" Space
+see "$writer" 'No MCP servers configured'
+expect_lacks "$frame" -F 'plugin:guard:probe' 'disabled server survived a focus switch'

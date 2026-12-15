@@ -940,6 +940,9 @@ an installer.
   or queued result keeps its chat resident. Closing `/plugins` can cancel a
   fetch, not undo a change. Even if a locked `/resume` replaces the owner,
   drain its outstanding plugin results without handing another page its round.
+  Apply plugin changes and hook trust decisions to the other resident chats
+  before processing new work, not just when focus changes. Keep approvals
+  scoped to the exact reviewed entries. Don't broadcast page answers.
   Initialize each peer's checkpoint store before use; take a new
   baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux

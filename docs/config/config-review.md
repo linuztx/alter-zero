@@ -257,8 +257,10 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
 - **`/hooks`** shows every configured hook, trusted or not. An untrusted hook
   is marked `⚠ not trusted` in its list and its detail page says it does not
   run; Enter there trusts it, and on a trusted hook stops trusting it. Either
-  is recorded and takes effect at once (the backend rebuild carries the new
-  set; a running turn finishes on the old one). Like the review itself,
+  is recorded. Saved decisions reach other resident chats in this process
+  for the same source and hook identity. A running turn never picks up a
+  newly trusted handler; a revocation takes effect before another launch,
+  without terminating a handler already running. Like the review itself,
   both trust decisions require the original terminal. Joining the chat
   through `/agents` still lets another keyboard browse the details.
 - **`/settings` Hooks** turned on with hooks waiting for trust opens the hooks

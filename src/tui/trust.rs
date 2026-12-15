@@ -94,6 +94,17 @@ pub(crate) struct PluginLayer {
     owners: std::collections::BTreeMap<PathBuf, String>,
 }
 
+/// Only decisions made by this key, never a copy of another chat's store.
+#[derive(Debug)]
+enum Decision {
+    Hooks {
+        source: String,
+        trusted: Vec<HookIdentity>,
+        distrusted: Vec<HookIdentity>,
+    },
+    PluginServers(FileDecisions),
+}
+
 /// What the review decides over: `trust.json` and the files it is about.
 #[derive(Debug, Default)]
 pub(crate) struct TrustState {
@@ -101,6 +112,9 @@ pub(crate) struct TrustState {
     /// (nothing trusted) when the file would not parse, the guard failing
     /// closed — plus every decision made since.
     store: TrustFile,
+    /// Decisions from this terminal event, drained before the next key or
+    /// worker wake. Never propagate a grant that failed to persist.
+    decisions: Vec<Decision>,
     /// Where the store lives; `None` without a config home, when decisions
     /// hold for the session only.
     store_path: Option<PathBuf>,
@@ -127,6 +141,7 @@ impl TrustState {
         let (store, error) = config::load_trust_file(store_path.as_deref());
         let mut state = Self {
             store,
+            decisions: Vec::new(),
             store_path,
             user_hooks,
             project,
@@ -418,7 +433,15 @@ impl TrustState {
         else {
             return Ok(());
         };
-        self.record(|store| store.record_hooks(source, &file, trusted, distrusted))
+        self.record(|store| store.record_hooks(source, &file, trusted, distrusted))?;
+        if self.store_path.is_some() {
+            self.decisions.push(Decision::Hooks {
+                source: source.to_string(),
+                trusted: trusted.to_vec(),
+                distrusted: distrusted.to_vec(),
+            });
+        }
+        Ok(())
     }
 
     /// Record server decisions — `(file, name, enabled)`.
@@ -445,7 +468,15 @@ impl TrustState {
             for (source, file, named) in &files {
                 store.record_servers(source, file, named);
             }
-        })
+        })?;
+        if self.store_path.is_some() {
+            for change in files {
+                if self.plugins.owners.contains_key(Path::new(&change.0)) {
+                    self.decisions.push(Decision::PluginServers(change));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Apply `change` to the session's copy, then record it in `trust.json`.
@@ -718,6 +749,93 @@ impl Session<'_> {
         self.models.release_session_start();
         if let Some(prompt) = self.held_prompt.take() {
             self.submit_startup_prompt(prompt);
+        }
+    }
+
+    /// Apply only this event's decisions to each sibling's own parsed files.
+    /// Do not persist again, copy unrelated trust, or wait for a focus switch:
+    /// a parked chat can receive a turn through a joined keyboard.
+    pub(super) fn sync_trust_decisions(&mut self, peers: &mut [Self]) {
+        if self.trust.decisions.is_empty() {
+            return;
+        }
+        let changes = std::mem::take(&mut self.trust.decisions);
+        for peer in peers {
+            if peer.trust.store_path != self.trust.store_path {
+                continue;
+            }
+            let mut hooks_changed = false;
+            for decision in &changes {
+                match decision {
+                    Decision::Hooks {
+                        source,
+                        trusted,
+                        distrusted,
+                    } => {
+                        if let Some((_, file, _)) = peer
+                            .trust
+                            .hook_layers()
+                            .into_iter()
+                            .find(|(path, _, _)| path == source)
+                        {
+                            let file = file.clone();
+                            peer.trust
+                                .store
+                                .record_hooks(source, &file, trusted, distrusted);
+                            hooks_changed = true;
+                        }
+                    }
+                    Decision::PluginServers(change) => peer.adopt_plugin_servers(change),
+                }
+            }
+            if hooks_changed {
+                peer.models.set_hooks_file(peer.trust.runner_hooks());
+                if let Some(menu) = &mut peer.app.hooks_menu {
+                    menu.overview = hooks::HooksOverview::from_file(&peer.trust.configured_hooks())
+                        .with_trust(&|source, id| peer.trust.is_hook_trusted(source, id));
+                }
+                peer.frame.schedule_frame();
+            }
+        }
+    }
+
+    /// A name alone is not an approval. Compare the original, unexpanded
+    /// entry under the same plugin file and never release a shadowing server.
+    fn adopt_plugin_servers(&mut self, (source, file, named): &FileDecisions) {
+        let Some((path, local)) = self
+            .trust
+            .plugins
+            .mcp
+            .iter()
+            .find(|(path, _)| path == Path::new(source))
+        else {
+            return;
+        };
+        let snapshot = self.mcp.snapshot();
+        let display = alter_zero::ui::display_cwd(path, super::host::home_dir().as_deref());
+        let matching: Vec<_> = named
+            .iter()
+            .filter(|(name, _)| {
+                local
+                    .servers
+                    .iter()
+                    .any(|entry| &entry.0 == name && file.servers.contains(entry))
+                    && snapshot.iter().any(|server| {
+                        server.name == *name
+                            && server.scope == mcp::McpScope::Plugin
+                            && server.config_path == display
+                    })
+            })
+            .cloned()
+            .collect();
+        if !matching.is_empty() {
+            self.trust.store.record_servers(source, local, &matching);
+            for (name, enabled) in matching {
+                self.mcp.set_approved(&name, enabled);
+            }
+            self.models.refresh_mcp();
+            self.sync_listings();
+            self.frame.schedule_frame();
         }
     }
 

@@ -112,7 +112,11 @@ In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
 terminal can browse plugins and turn installed plugins on or off for the
 project. Use the original terminal to install, update or uninstall a plugin,
 or to add, update or remove a marketplace. These changes affect other projects.
-Switching chats doesn't undo an operation in progress.
+
+Changes apply to the other chats running in the same instance, even while
+you're away from them. Turning off a plugin also disconnects its MCP servers.
+Switching chats doesn't undo an operation in progress. A new or changed
+server still needs your approval in the original terminal.
 
 ## Manage plugins from the command line
 

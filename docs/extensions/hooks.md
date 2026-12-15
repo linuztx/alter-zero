@@ -15,6 +15,13 @@ that feature, ported to this codebase.
 The **`/hooks`** command shows which events have hooks, under which
 matchers, running what. In a shared chat either terminal can inspect them,
 but only the original can change trust (`docs/extensions/hooks-menu.md`).
+Saved decisions reach each resident chat's own runner, even when parked.
+For an older turn, intersect its handlers with the current trusted file
+before deduplication, matching source, event, matcher, command and plugin
+environment. Recheck before launching after a wait or an earlier handler.
+This also covers queued notifications and session end. Never hold the lock
+while a command runs. Revocation doesn't kill an already launched process;
+a new grant doesn't add a handler to a turn already under way.
 
 ## The contract
 

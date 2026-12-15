@@ -300,9 +300,11 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   cancelling history search, Ctrl+D, a smaller retry and equal-length recall.
   Phase 203 holds a plugin worker across both an ordinary chat switch and a
   locked `/resume`. Phase 204 checks which keyboard can change hook trust
-  or make an account-wide plugin change. Phase 134 checks that a paused
-  viewer of a parked chat doesn't trigger a notification until it actually
-  draws the prompt (`docs/agents/agent-center.md`).
+  or make an account-wide plugin change. Phase 205 checks actual hook and
+  MCP behavior in resident chats with a loopback provider and a local stdio
+  fixture, including a server changed while disabled. Phase 134 checks that
+  a paused viewer of a parked chat doesn't trigger a notification until it
+  actually draws the prompt (`docs/agents/agent-center.md`).
 - A phase whose assertion is a **measurement** — a latency, a byte count over
   a window — tags itself `# smoke: tags=serial` so the runner holds it until
   the parallel pool has drained and runs it alone.

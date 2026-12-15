@@ -42,9 +42,10 @@ instead, the full-screen overlays' rule (`overlay_cursor_seat`): never on
 the bottom rule, whose far corner is where such a page used to park the
 seat (`docs/architecture/view-flow.md`).
 
-Because browsing touches nothing running — a trust change rebinds the
-*next* backend build — `/hooks` works mid-turn (the `/model` rule), and
-closing is pure collapse — the loop has nothing to reap.
+`/hooks` works mid-turn. A new grant applies to the next backend build.
+Revoking trust also prevents future launches by existing runners, including
+in the other parked chats. It doesn't kill a command already running.
+Closing the browser leaves the loop nothing to reap.
 
 ## The four levels
 

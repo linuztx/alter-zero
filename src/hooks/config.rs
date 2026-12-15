@@ -295,6 +295,18 @@ impl HooksFile {
     /// broadening a matcher doesn't silently double their linter.
     #[must_use]
     pub fn select(&self, event: HookEvent, query: Option<&str>) -> Selection {
+        self.select_within(event, query, self)
+    }
+
+    /// An older turn keeps its own handlers, minus any whose exact trust
+    /// identity is no longer present. Filter before deduplication: the same
+    /// command can still be trusted under another source or matcher.
+    pub(crate) fn select_within(
+        &self,
+        event: HookEvent,
+        query: Option<&str>,
+        current: &Self,
+    ) -> Selection {
         let mut selection = Selection::default();
         let Some(groups) = self.hooks.get(event.name()) else {
             return selection;
@@ -324,6 +336,21 @@ impl HooksFile {
             for handler in &group.hooks {
                 match handler.resolve() {
                     Ok(mut hook) => {
+                        if !std::ptr::eq(self, current)
+                            && !current.hooks.get(event.name()).is_some_and(|groups| {
+                                groups.iter().any(|g| {
+                                    g.source == group.source
+                                        && g.env == group.env
+                                        && matcher::constraint(g.matcher.as_deref())
+                                            == matcher::constraint(pattern)
+                                        && g.hooks.iter().any(|h| {
+                                            h.runnable_command().as_deref() == Some(&hook.command)
+                                        })
+                                })
+                            })
+                        {
+                            continue;
+                        }
                         hook.source.clone_from(&group.source);
                         hook.env.clone_from(&group.env);
                         // `"async": true` parses so a config shared with

@@ -1769,7 +1769,11 @@ the review like a project's (`docs/config/config-review.md`), and because a plug
 can be installed, turned off or removed mid-session, the manager takes a new
 set live: `McpManager::set_plugin_servers` stops the ones no longer declared,
 keeps an unchanged one's connection, and adds the new ones, held or
-connecting. A stdio entry may name its own `cwd` (a plugin's server runs
+connecting. A plugin change reconciles the managers in every resident chat,
+including when a joined keyboard switches off a plugin in a parked chat.
+After the private review, share a saved decision only with the same entry
+in the same plugin file, never a different server that shares its name.
+A stdio entry may name its own `cwd` (a plugin's server runs
 from its plugin's directory). An Agent Plugins entry is `literal`: its
 `${PLUGIN_ROOT}`/`${PLUGIN_DATA}` were expanded once when the file was read,
 and nothing else in it is expanded at connect time — the spec's rule — while

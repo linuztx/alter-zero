@@ -31,7 +31,8 @@ release heading when a version is cut.
   mode or remember approvals. Detaching doesn't undo those changes.
   Use the original terminal for hook trust and account-wide plugin and
   marketplace changes. Either keyboard can turn installed plugins on or
-  off for this project.
+  off for this project. Other open chats in the same instance pick up
+  plugin changes and hook revocations without a restart.
   **`/clear`** starts a fresh conversation for everyone without disconnecting
   the other terminals. Only the original runs the agent and saves the chat.
   **Esc** interrupts and **Ctrl+T** cycles

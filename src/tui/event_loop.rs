@@ -134,6 +134,7 @@ async fn drive<'t>(
         if session.on_terminal_event(event)? == Flow::Quit {
             return Ok(session.take_next_session());
         }
+        session.sync_trust_decisions(peers);
         session.after_iteration();
         if let Some(target) = session.switch_chat.take() {
             session.focus_chat(target, peers, prompt)?;
@@ -158,6 +159,8 @@ async fn drive<'t>(
                 if session.on_terminal_event(read?)? == Flow::Quit {
                     break;
                 }
+                // Only the original terminal can answer a configuration review.
+                session.sync_trust_decisions(peers);
             }
 
             // 2. A coalesced draw tick, ahead of whatever it would show:
@@ -174,9 +177,11 @@ async fn drive<'t>(
             //    the workers within each chat. Only the owner folds a wake.
             (owner, wake) = next_chat(sources, peers, &mut cursor) => {
                 if let Some(index) = owner {
-                    let chat = &mut peers[index];
+                    let (before, tail) = peers.split_at_mut(index);
+                    let (chat, after) = tail.split_first_mut().expect("the peer that woke us");
                     let epoch = chat.app.history_epoch();
-                    chat.on_wake(wake)?;
+                    let others = std::iter::once(&mut *session).chain(before).chain(after);
+                    chat.on_wake(wake, others)?;
                     chat.after_iteration();
                     if epoch != chat.app.history_epoch() {
                         // A joined keyboard cleared a parked chat. Its
@@ -194,7 +199,7 @@ async fn drive<'t>(
                     }
                     continue;
                 }
-                if session.on_wake(wake)? == Flow::Quit {
+                if session.on_wake(wake, peers.iter_mut())? == Flow::Quit {
                     break;
                 }
             }
@@ -408,11 +413,18 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
     }
 }
 
-impl Session<'_> {
+impl<'t> Session<'t> {
     /// Handle one data-channel event — the routing table from a [`Wake`] to
     /// the method of the area that owns it. [`Flow::Quit`] when the session
     /// ends: a `/worktree` creation's answer switches into the new checkout.
-    fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
+    fn on_wake<'a>(
+        &mut self,
+        wake: Wake,
+        others: impl Iterator<Item = &'a mut Self>,
+    ) -> io::Result<Flow>
+    where
+        't: 'a,
+    {
         match wake {
             Wake::BackgroundTick => {
                 self.tick_agent_roster();
@@ -429,7 +441,7 @@ impl Session<'_> {
             Wake::Preview(result) => self.on_resume_preview(result),
             Wake::Device(event) => self.on_device_event(event),
             Wake::Usage(result) => self.on_usage_result(result),
-            Wake::Plugin(result) => self.on_plugin_result(result),
+            Wake::Plugin(result) => self.on_plugin_result(result, others),
             Wake::Model(fetch) => self.on_model_fetch(fetch),
             Wake::Probe((provider, result)) => self.apply_capability_probe(&provider, result),
             Wake::Background(event) => self.on_bg_event(event),

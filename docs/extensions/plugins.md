@@ -651,7 +651,8 @@ actual operation before reserving a worker round or changing a selection.
 Only `SetEnabled` is local to a project. Installing, updating or removing a
 plugin or marketplace requires the original keyboard, whether by shortcut,
 digit, suggestion, typed source or Enter. A refused digit doesn't move the
-original keyboard off *Cancel*.
+original keyboard off *Cancel*. A joined toggle names the plugin and its
+current enabled state, so it cannot reverse a change it hasn't seen.
 
 ### No flicker
 
@@ -697,6 +698,15 @@ while a worker holds a sender or a result waits in its queue. If a locked
 `/resume` replaced the owner, the next live chat drains its results without
 their local job rounds. A cancellation request alone doesn't mean the job
 stopped or that nothing changed on disk.
+
+**One project, several resident chats** (`docs/agents/agent-center.md`).
+On success, refresh open catalogs without completing another page's job;
+discard any outdated removal confirmation. Read the enabled packages once
+for the shared project. Each chat adopts them into its own skill and agent
+registries, hook runner and MCP manager before the next event. Only the
+initiating chat requests a private review for new code. A changed server
+waits for approval even if the same name was trusted before; the saved
+decision reaches matching entries in the other chats.
 
 On a short terminal the list page is a picker like any other and sheds rows
 down the picker ladder (`ui::plugins_view::list_page`, `docs/architecture/view-flow.md`

@@ -629,6 +629,10 @@ pub struct HookHandles {
     pub started: SessionStartRun,
     /// The session's `Notification` hooks, in the order their prompts showed.
     pub notifications: NotificationLane,
+    /// The current trusted file, shared only once a session has hooks. A
+    /// running turn never takes on newly trusted commands, but must drop
+    /// revoked ones. Embedders with fixed files can leave this unset.
+    pub trusted: Option<Arc<std::sync::RwLock<Arc<HooksFile>>>>,
     /// Set by the boundary just before it dispatches a **loop-initiated**
     /// turn (a background completion's follow-up): the next
     /// `user_prompt_submit` is skipped — that prompt is synthesized, not the
@@ -637,6 +641,18 @@ pub struct HookHandles {
 }
 
 impl HookHandles {
+    /// Publish the trusted set before handing the first sink its handles,
+    /// then again on each trust or plugin change, including the last removal.
+    pub fn publish_hooks(&mut self, file: &Arc<HooksFile>) {
+        if let Some(trusted) = &self.trusted {
+            *trusted
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::clone(file);
+        } else if !file.is_empty() {
+            self.trusted = Some(Arc::new(std::sync::RwLock::new(Arc::clone(file))));
+        }
+    }
+
     /// Forget the background `SessionStart` no turn has read — the
     /// conversation it was for is ending (`/clear`, `/resume`, a quit) —
     /// killing its hooks if they still run. Claude Code's rule: what they
@@ -734,6 +750,37 @@ impl CommandHooks {
         context
     }
 
+    /// Hold the read lock only for a pointer copy, never across a matcher,
+    /// a payload build, a notification wait or a child process.
+    fn trusted_file(&self) -> Arc<HooksFile> {
+        match &self.handles.trusted {
+            Some(file) => Arc::clone(
+                &file
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            ),
+            None => Arc::clone(&self.file),
+        }
+    }
+
+    /// The selection can predate a long wait or an earlier handler. Recheck
+    /// before each launch, without killing a command that already started.
+    fn still_trusted(
+        &self,
+        selected: &Arc<HooksFile>,
+        event: HookEvent,
+        query: Option<&str>,
+        handler: &CommandHook,
+    ) -> bool {
+        let now = self.trusted_file();
+        Arc::ptr_eq(selected, &now)
+            || self
+                .file
+                .select_within(event, query, &now)
+                .handlers
+                .contains(handler)
+    }
+
     /// Run every handler `event` selects for `query`, in order, and merge
     /// their answers. Handlers run **sequentially**: they can block each
     /// other's tool call anyway, and a bounded pool is a phase-two concern.
@@ -763,7 +810,8 @@ impl CommandHooks {
         payload: impl FnOnce() -> String,
         cancel: &CancelToken,
     ) -> Dispatch {
-        let selection = self.file.select(event, query);
+        let trusted = self.trusted_file();
+        let selection = self.file.select_within(event, query, &trusted);
         let mut runs = Vec::new();
         if !selection.handlers.is_empty() {
             let payload = Arc::new(payload());
@@ -776,6 +824,9 @@ impl CommandHooks {
             for handler in &selection.handlers {
                 if cancel.is_cancelled() {
                     break;
+                }
+                if !self.still_trusted(&trusted, event, query, handler) {
+                    continue;
                 }
                 let run = self.run_handler(handler, &payload, cancel);
                 let parsed = parse_run(&run, event);
@@ -1719,7 +1770,11 @@ impl HookSink for CommandHooks {
         // session with no notifier to hand it to.
         if self
             .file
-            .select(HookEvent::Notification, Some("permission_prompt"))
+            .select_within(
+                HookEvent::Notification,
+                Some("permission_prompt"),
+                &self.trusted_file(),
+            )
             .handlers
             .is_empty()
         {
@@ -1913,7 +1968,10 @@ impl HookSink for CommandHooks {
     }
 
     fn session_end(&self, reason: &str) {
-        let selection = self.file.select(HookEvent::SessionEnd, Some(reason));
+        let trusted = self.trusted_file();
+        let selection = self
+            .file
+            .select_within(HookEvent::SessionEnd, Some(reason), &trusted);
         // Nothing to run, nothing to build (`dispatch_runs`' rule).
         if selection.handlers.is_empty() {
             return;
@@ -1930,6 +1988,9 @@ impl HookSink for CommandHooks {
             .notifications
             .wait_for_earlier(&cancel, Some(started + SESSION_END_BUDGET));
         for handler in &selection.handlers {
+            if !self.still_trusted(&trusted, HookEvent::SessionEnd, Some(reason), handler) {
+                continue;
+            }
             let remaining = SESSION_END_BUDGET.saturating_sub(started.elapsed());
             if remaining.is_zero() {
                 break;
@@ -2662,6 +2723,111 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rebuild_can_only_narrow_an_older_turns_hooks() {
+        let layer = |source: &str, matcher: &str, commands: &[&str]| {
+            let handlers: Vec<_> = commands
+                .iter()
+                .map(|command| serde_json::json!({"command": command}))
+                .collect();
+            let config =
+                serde_json::json!({"hooks":{"PreToolUse":[{"matcher":matcher,"hooks":handlers}]}});
+            HooksFile::parse(&config.to_string())
+                .unwrap()
+                .with_source(Path::new(source))
+        };
+        let original = Arc::new(layer(
+            "user",
+            "bash",
+            &["echo keep", "echo removed", "echo moved", "echo changed"],
+        ));
+        let updated = Arc::new(
+            layer("user", "bash", &["echo keep", "echo added"])
+                .merged(&layer("plugin", "bash", &["echo moved"]))
+                .merged(&layer("user", "*", &["echo changed"])),
+        );
+        let build = |file, handles| {
+            CommandHooks::new(
+                file,
+                HookContext::default(),
+                None,
+                std::env::temp_dir(),
+                handles,
+            )
+            .unwrap()
+        };
+        let mut handles = HookHandles::default();
+        handles.publish_hooks(&original);
+        let old = build(original, handles.clone()).tagged("agent", "test");
+        handles.publish_hooks(&updated);
+        let new = build(updated, handles.clone());
+        let ran = |hooks: &CommandHooks| {
+            hooks
+                .dispatch_runs(
+                    HookEvent::PreToolUse,
+                    Some("bash"),
+                    || "{}".into(),
+                    &CancelToken::new(),
+                )
+                .runs
+                .into_iter()
+                .map(|(run, _)| run.command)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ran(&old), ["echo keep"]);
+        assert_eq!(
+            ran(&new),
+            ["echo keep", "echo added", "echo moved", "echo changed"]
+        );
+        handles.publish_hooks(&Arc::new(HooksFile::default()));
+        assert!(ran(&old).is_empty());
+        assert!(ran(&new).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rebuild_during_a_dispatch_rechecks_the_handler_before_launch() {
+        let hooks = hooks_for(&pre_hook("echo stale"));
+        let mut handles = hooks.handles.clone();
+        handles.publish_hooks(&hooks.file);
+        let hooks = CommandHooks {
+            handles: handles.clone(),
+            ..hooks
+        };
+        let dispatch = hooks.dispatch_runs(
+            HookEvent::PreToolUse,
+            Some("bash"),
+            || {
+                handles.publish_hooks(&Arc::new(HooksFile::default()));
+                "{}".into()
+            },
+            &CancelToken::new(),
+        );
+        assert!(dispatch.runs.is_empty(), "revoked before launch");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rebuild_revokes_a_registered_notification_and_session_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("ran");
+        let mut hooks = recording_hooks(&log, "", &["Notification", "SessionEnd"]);
+        hooks.handles.publish_hooks(&hooks.file);
+        let cancel = CancelToken::new();
+        let tool = call("bash", "{}");
+        let shown = hooks.permission_prompt(&tool, &cancel).unwrap();
+        hooks.handles.publish_hooks(&Arc::new(HooksFile::default()));
+        shown();
+        hooks.handles.notifications.wait_for_earlier(&cancel, None);
+        hooks.session_end("clear");
+        assert!(
+            !log.exists(),
+            "a queued notification or later session end ran"
+        );
+        assert!(hooks.permission_prompt(&tool, &cancel).is_none());
     }
 
     #[test]

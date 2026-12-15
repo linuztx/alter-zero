@@ -70,7 +70,9 @@ Trust doesn't cover a script the command runs, though, so a trusted
 `/hooks` lists every event and its hooks. Open a hook and press **Enter** to
 trust it or stop trusting it. In a [shared chat](commands-and-keys.md#in-a-shared-live-chat),
 either terminal can inspect the hook, but only the original can change its
-trust. To add or change hooks, edit the file.
+trust. Revoking trust stops future launches in all chats in that instance,
+even during a turn. It doesn't kill a command that has already started.
+Newly trusted hooks apply to new turns. To add or change hooks, edit the file.
 
 ## Events
 
