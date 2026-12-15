@@ -175,7 +175,8 @@ fn a_directory_is_added_in_place_under_its_catalogs_name() {
         AddedMarketplace {
             name: "team".to_string(),
             already: false,
-            plugins: 3
+            plugins: 3,
+            cleanup_warning: None,
         }
     );
     let registry = fixture.store.registry().unwrap();
@@ -863,6 +864,91 @@ fn an_in_place_install_cannot_outlive_its_removed_marketplace() {
     assert!(market.join("plugins/formatter").is_dir());
 }
 
+/// A rename out of the managed tree succeeds but deleting a file inside a
+/// read-only directory does not. The registry commit is still successful.
+#[cfg(unix)]
+#[test]
+fn incomplete_cleanup_reports_the_retained_data_after_either_removal() {
+    for marketplace in [false, true] {
+        let fixture = Fixture::new();
+        fixture.add_local(&team_marketplace(&fixture));
+        let id = PluginId::parse("formatter@team").unwrap();
+        fixture.install(&id.key()).unwrap();
+        let store = &fixture.store;
+        let data = store.layout.data_dir(&id);
+        check_cleanup(store, &data, || {
+            if marketplace {
+                store.remove_marketplace("team").unwrap().cleanup_warning
+            } else {
+                store.uninstall(&id).unwrap().cleanup_warning
+            }
+        });
+        let registry = store.registry().unwrap();
+        assert!(!registry.is_installed(&id.key()));
+        assert_eq!(registry.marketplaces.is_empty(), marketplace);
+        assert!(!data.exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn incomplete_cleanup_also_reports_the_retired_package_and_checkout() {
+    for marketplace in [false, true] {
+        let fixture = Fixture::new();
+        fixture.add_git(&team_marketplace(&fixture));
+        let store = &fixture.store;
+        let id = PluginId::parse("formatter@team").unwrap();
+        let copy = fixture.install(&id.key()).unwrap().package.root;
+        let checkout = store.layout.marketplace_dir("team");
+        let target = if marketplace { &checkout } else { &copy };
+        check_cleanup(store, target, || {
+            if marketplace {
+                store
+                    .update_marketplace("team", &fixture.cancel, 300)
+                    .unwrap()
+                    .cleanup_warning
+            } else {
+                fixture.install(&id.key()).unwrap().cleanup_warning
+            }
+        });
+        assert!(!target.join("locked").exists());
+        assert!(store.installed_package(&id).is_ok());
+    }
+}
+
+#[cfg(unix)]
+fn check_cleanup(store: &PluginStore, target: &Path, operation: impl FnOnce() -> Option<String>) {
+    use std::os::unix::fs::PermissionsExt;
+    write(target, "locked/file", "remaining data");
+    let locked = target.join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // A privileged process can still delete the file.
+    let privileged = std::fs::write(locked.join("probe"), "").is_ok();
+    let warning = operation();
+    let mut staged = std::fs::read_dir(store.layout.staging_dir()).unwrap();
+    if privileged {
+        assert!(warning.is_none());
+        assert!(staged.next().is_none());
+        return;
+    }
+    let retained = staged.next().unwrap().unwrap().path().join("old");
+    std::fs::set_permissions(
+        retained.join("locked"),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(retained.join("locked/file")).unwrap(),
+        "remaining data"
+    );
+    let warning = warning.expect("unreported retained path");
+    assert!(warning.starts_with("Cleanup incomplete"), "{warning}");
+    assert!(
+        warning.contains(&retained.display().to_string()),
+        "{warning}"
+    );
+}
+
 #[test]
 fn uninstalling_removes_the_copy_and_its_data() {
     let fixture = Fixture::new();
@@ -896,7 +982,8 @@ fn removing_a_git_marketplace_uninstalls_its_plugins_and_its_checkout() {
     fixture.install("formatter@team").unwrap();
     fixture.install("bare@team").unwrap();
     let removed = fixture.store.remove_marketplace("team").unwrap();
-    assert_eq!(removed, ["bare@team", "formatter@team"]);
+    assert_eq!(removed.plugins, ["bare@team", "formatter@team"]);
+    assert!(removed.cleanup_warning.is_none());
     let registry = fixture.store.registry().unwrap();
     assert!(registry.marketplaces.is_empty() && registry.plugins.is_empty());
     assert!(!fixture.store.layout.installed_root().join("team").exists());
@@ -1316,7 +1403,8 @@ fn removing_a_directory_marketplace_forgets_its_plugins_and_leaves_their_files()
     fixture.install("formatter@team").unwrap();
     fixture.install("bare@team").unwrap();
     let removed = fixture.store.remove_marketplace("team").unwrap();
-    assert_eq!(removed, ["bare@team", "formatter@team"]);
+    assert_eq!(removed.plugins, ["bare@team", "formatter@team"]);
+    assert!(removed.cleanup_warning.is_none());
     let registry = fixture.store.registry().unwrap();
     assert!(registry.marketplaces.is_empty() && registry.plugins.is_empty());
     assert!(

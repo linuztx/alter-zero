@@ -82,5 +82,5 @@ pub use self::source::{
 };
 pub use self::store::{
     AddedMarketplace, COPY_MAX_BYTES, COPY_MAX_ENTRIES, CatalogRead, InstalledPlugin, PluginStore,
-    UpdatedMarketplace, read_catalog, tree_digest, update_available,
+    RemovedPlugins, UpdatedMarketplace, read_catalog, tree_digest, update_available,
 };

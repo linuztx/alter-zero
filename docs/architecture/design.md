@@ -944,8 +944,8 @@ an installer.
   mode, not another chat's live mode. Returning to a chat keeps its gate.
   Commit plugin files and registry changes under one store lock across
   chats and CLI processes. Pin the checkout while staging relative files.
-  Keep
-  package changes reversible until the registry is saved. Check queued
+  Keep changes reversible until the registry is saved; report any files
+  left in staging after a successful commit. Check queued
   operations against the installations and marketplace members the user
   saw. Read the committed packages under the same lock; if a worker has
   it, defer the result, never the keyboard. Apply plugin changes and

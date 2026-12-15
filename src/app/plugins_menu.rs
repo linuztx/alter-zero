@@ -204,6 +204,8 @@ pub struct PluginDone {
     pub message: String,
     /// The marketplace an add added — what the page shows next.
     pub marketplace: Option<String>,
+    /// A committed change left retired files to remove by hand.
+    pub cleanup_warning: Option<String>,
 }
 
 /// One row of the add tab.
@@ -626,6 +628,7 @@ impl App {
             // state line, the new marketplace's tab — never in a line of its
             // own in the hint's seat.
             Ok(done) => {
+                menu.error.clone_from(&done.cleanup_warning);
                 if let (PluginOp::AddMarketplace(_), Some(name)) = (&job.op, &done.marketplace) {
                     // The plugins it brought, straight away.
                     menu.page = PluginsPage::List;

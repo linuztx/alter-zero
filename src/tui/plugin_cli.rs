@@ -120,6 +120,14 @@ fn installed(catalog: &PluginCatalog) -> Vec<PluginId> {
         .collect()
 }
 
+/// The registry is committed. Report retained files without telling a
+/// script to retry an operation that already succeeded.
+fn report_cleanup(warning: Option<String>) {
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+}
+
 /// A version as printed: `v1.2.0`.
 fn version_label(version: Option<&str>) -> String {
     match version {
@@ -137,6 +145,7 @@ fn install(store: &PluginStore, id: &PluginId, cwd: &Path) -> Result<(), String>
     let found = found_marketplaces(cwd);
     let (installed, added) =
         store.install_found(id, &found, &CancelToken::new(), host::unix_secs_signed())?;
+    report_cleanup(installed.cleanup_warning);
     if let Some(added) = added {
         let from = found
             .iter()
@@ -230,7 +239,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path, bin: &str) -> Resul
         }
         PluginCli::Uninstall { plugin } => {
             let id = resolve(plugin, &installed(&catalog(store, cwd)?), "installed")?;
-            store.uninstall(&id)?;
+            report_cleanup(store.uninstall(&id)?.cleanup_warning);
             println!("Uninstalled {id}");
             Ok(())
         }
@@ -261,7 +270,8 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path, bin: &str) -> Resul
                     .iter()
                     .any(|m| m.name == market && m.git)
                 {
-                    store.update_marketplace(market, &CancelToken::new(), now)?;
+                    let updated = store.update_marketplace(market, &CancelToken::new(), now)?;
+                    report_cleanup(updated.cleanup_warning);
                 }
             }
             let after = catalog(store, cwd)?;
@@ -314,6 +324,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path, bin: &str) -> Resul
             let home = host::home_dir();
             let source = parse_marketplace_source(source, cwd, home.as_deref())?;
             let added = store.add_marketplace(&source, &CancelToken::new(), now)?;
+            report_cleanup(added.cleanup_warning);
             if added.already {
                 println!(
                     "Marketplace {} is already added ({}) — read again",
@@ -381,6 +392,7 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path, bin: &str) -> Resul
             }
             for name in names {
                 let updated = store.update_marketplace(&name, &CancelToken::new(), now)?;
+                report_cleanup(updated.cleanup_warning);
                 match updated.updates.len() {
                     0 if updated.changed => println!("Updated {}", updated.name),
                     0 => println!("{} is up to date", updated.name),
@@ -395,7 +407,9 @@ fn execute(store: &PluginStore, cmd: &PluginCli, cwd: &Path, bin: &str) -> Resul
             Ok(())
         }
         PluginCli::MarketplaceRemove { name } => {
-            let removed = store.remove_marketplace(name)?;
+            let removal = store.remove_marketplace(name)?;
+            report_cleanup(removal.cleanup_warning);
+            let removed = removal.plugins;
             if removed.is_empty() {
                 println!("Removed marketplace {name}");
             } else {

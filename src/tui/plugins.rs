@@ -153,9 +153,10 @@ fn run_op(
     cancel: &CancelToken,
 ) -> (Result<PluginDone, String>, bool) {
     let now = host::unix_secs_signed();
-    let done = |message: String| PluginDone {
+    let done = |message: String, cleanup_warning| PluginDone {
         message,
         marketplace: None,
+        cleanup_warning,
     };
     match op {
         PluginOp::Install {
@@ -184,10 +185,11 @@ fn run_op(
                     } else {
                         "Installed"
                     };
-                    match added {
-                        Some(added) => done(format!("{verb} {} — added {}", id.name, added.name)),
-                        None => done(format!("{verb} {}", id.name)),
-                    }
+                    let message = match added {
+                        Some(added) => format!("{verb} {} — added {}", id.name, added.name),
+                        None => format!("{verb} {}", id.name),
+                    };
+                    done(message, installed.cleanup_warning)
                 });
             let ok = result.is_ok();
             (result, ok)
@@ -195,7 +197,7 @@ fn run_op(
         PluginOp::Uninstall { id, expected } => {
             let result = store
                 .uninstall_for_install(id, expected)
-                .map(|()| done(format!("Uninstalled {}", id.name)));
+                .map(|removed| done(format!("Uninstalled {}", id.name), removed.cleanup_warning));
             let ok = result.is_ok();
             (result, ok)
         }
@@ -208,7 +210,7 @@ fn run_op(
                 .set_enabled_for_install(key, id, *enabled, expected)
                 .map(|()| {
                     let state = if *enabled { "Enabled" } else { "Disabled" };
-                    done(format!("{state} {} in this directory", id.name))
+                    done(format!("{state} {} in this directory", id.name), None)
                 });
             let ok = result.is_ok();
             (result, ok)
@@ -228,21 +230,25 @@ fn run_op(
                         )
                     },
                     marketplace: Some(added.name),
+                    cleanup_warning: added.cleanup_warning,
                 });
             (result, false)
         }
         PluginOp::UpdateMarketplace { name, expected } => {
             let result = store
                 .update_marketplace_for_record(name, expected, cancel, now)
-                .map(|updated| match updated.updates.len() {
-                    0 if updated.changed => done(format!("Updated {}", updated.name)),
-                    0 => done(format!("{} is up to date", updated.name)),
-                    n => done(format!(
-                        "Updated {} — {} to update: {}",
-                        updated.name,
-                        counted(n, "plugin"),
-                        updated.updates.join(", ")
-                    )),
+                .map(|updated| {
+                    let message = match updated.updates.len() {
+                        0 if updated.changed => format!("Updated {}", updated.name),
+                        0 => format!("{} is up to date", updated.name),
+                        n => format!(
+                            "Updated {} — {} to update: {}",
+                            updated.name,
+                            counted(n, "plugin"),
+                            updated.updates.join(", ")
+                        ),
+                    };
+                    done(message, updated.cleanup_warning)
                 });
             (result, false)
         }
@@ -254,14 +260,15 @@ fn run_op(
             let result = store
                 .remove_marketplace_for_records(name, expected, members)
                 .map(|removed| {
-                    if removed.is_empty() {
-                        done(format!("Removed {name}"))
+                    let message = if removed.plugins.is_empty() {
+                        format!("Removed {name}")
                     } else {
-                        done(format!(
+                        format!(
                             "Removed {name} and uninstalled {}",
-                            counted(removed.len(), "plugin")
-                        ))
-                    }
+                            counted(removed.plugins.len(), "plugin")
+                        )
+                    };
+                    done(message, removed.cleanup_warning)
                 });
             let ok = result.is_ok();
             (result, ok)
@@ -464,7 +471,7 @@ impl<'t> Session<'t> {
         };
         if !taken {
             match &outcome {
-                Ok(done) if !done.message.is_empty() => {
+                Ok(done) if done.cleanup_warning.is_none() && !done.message.is_empty() => {
                     self.toast(done.message.clone(), ToastKind::Info);
                 }
                 Err(error) => self.toast(error.clone(), ToastKind::Error),
@@ -479,6 +486,14 @@ impl<'t> Session<'t> {
                 peer.plugins.clone_from(&self.plugins);
                 peer.reload_plugins(false);
             }
+        }
+        // Cleanup failed after commit. Keep the actionable path visible
+        // even when the page closed and the reload raised another toast.
+        if !taken
+            && let Ok(done) = outcome
+            && let Some(warning) = done.cleanup_warning
+        {
+            self.toast(warning, ToastKind::Error);
         }
         self.frame.schedule_frame();
     }

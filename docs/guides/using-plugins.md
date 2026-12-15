@@ -114,6 +114,10 @@ can't be saved, the previous installation and its data are restored. A
 marketplace that's a folder on your machine is always current, so it never
 needs updating.
 
+If you see **Cleanup incomplete**, the change succeeded but some old files
+couldn't be deleted. Check the staging path in the warning. The CLI prints
+that warning on stderr and still exits with `0`.
+
 In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
 terminal can browse plugins and turn installed plugins on or off for the
 project. Use the original terminal to install, update or uninstall a plugin,

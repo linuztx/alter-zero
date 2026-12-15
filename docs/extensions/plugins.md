@@ -409,8 +409,12 @@ copy. On a failed placement, package read, data directory creation or
 registry write, undo the renames in reverse order before releasing the
 lock. Remove a newly created data directory only if still empty. If a
 restore itself fails, keep the backup and report its path. Only a successful
-write discards the old files. This handles errors returned to the worker,
-not a process crash in the middle of a commit.
+write discards the old files. If deleting a retired copy fails **after**
+that write, the change remains committed. Report incomplete cleanup and
+which staging paths to check: on the page until the next key, as a toast
+if the page closed, or as a warning on stderr with a successful CLI exit.
+The affected chats still reload. This handles errors returned to the
+worker, not a process crash in the middle of a commit.
 
 A `plugins.json` that will not parse is **never written over** — the session
 runs with no plugins and says so, and the installs it records wait for the

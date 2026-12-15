@@ -35,9 +35,10 @@ release heading when a version is cut.
   off for this project. Queued changes won't affect a replacement plugin.
   If the catalog changes, `/plugins` keeps the selected action or selects
   **Back**. Removing a marketplace only deletes the plugins you confirmed.
-  Plugin writes also coordinate with the CLI.
-  If an uninstall can't save the registry, it restores the plugin and its
-  data. Other open chats in the same instance pick up plugin changes, hook
+  Plugin writes also coordinate with the CLI. A failed registry write
+  restores the old files. If a successful change leaves files behind,
+  **Cleanup incomplete** tells you where to look.
+  Other open chats in the same instance pick up plugin changes, hook
   revocations and saved project MCP decisions without a restart. Choose
   **Review** in `/mcp` for a pending server. An approval can't redirect a
   call to a replacement server. Disabling a server cancels pending sign-ins,

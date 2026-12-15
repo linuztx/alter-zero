@@ -308,9 +308,9 @@ Reach for these before writing a builder.
   alone — or, on a page with no search line, its title in that seat.
   `/hooks`, `/mcp`, `/export`, `/archive` and the ↓ manager don't shed; they
   flow.
-- A page that opens on the first frame (the startup review, the
-  open-elsewhere notice) never flows — a purge rebuild then would wipe the
-  terminal's own scrollback — so it sheds.
+- Startup reviews and open-elsewhere notices shed rows, never flow:
+  a purge rebuild would wipe the terminal's scrollback.
+- `/plugins` shows incomplete cleanup on the page or, once closed, as a toast.
 
 ### Hints
 

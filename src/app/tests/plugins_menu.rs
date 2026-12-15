@@ -387,6 +387,32 @@ fn space_turns_an_installed_plugin_on_or_off_at_once() {
 }
 
 #[test]
+fn incomplete_cleanup_is_reported_without_undoing_a_successful_job() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('3')));
+    let action = app.on_key(key(KeyCode::Enter));
+    let mut after = catalog();
+    after.plugins.remove(0);
+    let warning = "Cleanup incomplete — check /plugins/staging/replaced-abc/old";
+    finish(
+        &mut app,
+        action,
+        after,
+        Ok(PluginDone {
+            message: "Uninstalled hookify".into(),
+            cleanup_warning: Some(warning.into()),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(menu(&app).page, PluginsPage::List);
+    assert!(!rows(&app).contains(&"hookify@team".to_string()));
+    assert_eq!(menu(&app).error.as_deref(), Some(warning));
+    app.on_key(key(KeyCode::Down));
+    assert!(menu(&app).error.is_none());
+}
+
+#[test]
 fn a_failure_is_said_on_the_page_until_the_next_key() {
     // What went right shows on the page itself — the row, the page's state
     // line, the new marketplace's tab — so only a failure is said, and never
@@ -544,7 +570,7 @@ fn installing_from_a_plugins_page_stays_on_it() {
         after,
         Ok(PluginDone {
             message: "Installed".into(),
-            marketplace: None,
+            ..Default::default()
         }),
     );
     assert!(matches!(op, PluginOp::Install {id, expected:None, ..} if id == deploy));
@@ -1017,6 +1043,7 @@ fn a_typed_source_is_added_and_lands_on_its_tab() {
         Ok(PluginDone {
             message: "Added team — 3 plugins".into(),
             marketplace: Some("team".to_string()),
+            ..Default::default()
         }),
     );
     assert_eq!(menu(&app).page, PluginsPage::List);
@@ -1072,6 +1099,7 @@ fn the_other_row_opens_a_field_for_any_source() {
         Ok(PluginDone {
             message: String::new(),
             marketplace: Some("team".to_string()),
+            ..Default::default()
         }),
     );
     assert_eq!(menu(&app).page, PluginsPage::List);

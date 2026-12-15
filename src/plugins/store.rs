@@ -256,6 +256,8 @@ pub struct AddedMarketplace {
     pub already: bool,
     /// How many plugins it lists.
     pub plugins: usize,
+    /// Incomplete cleanup of a previous copy after a successful commit.
+    pub cleanup_warning: Option<String>,
 }
 
 /// What updating a marketplace did.
@@ -266,6 +268,18 @@ pub struct UpdatedMarketplace {
     pub changed: bool,
     /// The installed plugins of it that its catalog now has a newer copy of.
     pub updates: Vec<String>,
+    /// Incomplete cleanup of a previous copy after a successful commit.
+    pub cleanup_warning: Option<String>,
+}
+
+/// A committed uninstall or marketplace removal, even when some of the
+/// retired files could not be deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedPlugins {
+    /// The plugin ids removed from the registry.
+    pub plugins: Vec<String>,
+    /// Which paths still need cleaning up, if any.
+    pub cleanup_warning: Option<String>,
 }
 
 /// What installing (or updating) a plugin did.
@@ -276,6 +290,8 @@ pub struct InstalledPlugin {
     pub replaced: bool,
     /// What the copy left out.
     pub notes: Vec<String>,
+    /// Incomplete cleanup of a previous copy after a successful commit.
+    pub cleanup_warning: Option<String>,
 }
 
 /// The catalogs a load has read so far, by marketplace name — `None` for
@@ -438,15 +454,29 @@ impl FileChanges {
         error
     }
 
-    fn finish(self) {
+    /// The registry already changed. Report every retained path without
+    /// turning a successful commit into an error or skipping later cleanup.
+    fn finish(self) -> Option<String> {
+        let mut retained = Vec::new();
         for change in self.0 {
             if let FileChange::Removed { path, aside } = change {
-                let _ = aside.close();
+                let dir = aside.keep();
+                if let Err(error) = std::fs::remove_dir_all(&dir) {
+                    let old = dir.join("old");
+                    let left = if matches!(old.try_exists(), Ok(false)) {
+                        dir
+                    } else {
+                        old
+                    };
+                    retained.push(format!("{} ({error})", left.display()));
+                }
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::remove_dir(parent);
                 }
             }
         }
+        (!retained.is_empty())
+            .then(|| format!("Cleanup incomplete — check {}", retained.join(", ")))
     }
 }
 
@@ -573,6 +603,7 @@ impl PluginStore {
         change: impl FnOnce(&mut Registry) -> Result<T, String>,
     ) -> Result<T, String> {
         self.commit_files(|registry, _| change(registry))
+            .map(|(result, _)| result)
     }
 
     /// Read a coherent registry and package tree without waiting on the
@@ -600,7 +631,7 @@ impl PluginStore {
     fn commit_files<T>(
         &self,
         change: impl FnOnce(&mut Registry, &mut FileChanges) -> Result<T, String>,
-    ) -> Result<T, String> {
+    ) -> Result<(T, Option<String>), String> {
         let _update = StoreLock::acquire(&self.layout, true)?;
         let mut registry = self.registry()?;
         let path = self.layout.registry_file();
@@ -611,10 +642,7 @@ impl PluginStore {
             Ok(result)
         });
         match result {
-            Ok(result) => {
-                files.finish();
-                Ok(result)
-            }
+            Ok(result) => Ok((result, files.finish())),
             Err(error) => Err(files.rollback(error)),
         }
     }
@@ -761,7 +789,7 @@ impl PluginStore {
         validate_name(&name)
             .map_err(|reason| format!("invalid marketplace name `{name}`: {reason}"))?;
         check_reserved(&name, source)?;
-        let already = self.commit_files(|registry, files| {
+        let (already, cleanup_warning) = self.commit_files(|registry, files| {
             if let Some(existing) = registry.marketplaces.get_mut(&name) {
                 if existing.source != *source {
                     return Err(format!(
@@ -790,6 +818,7 @@ impl PluginStore {
             plugins: catalog.plugins.len(),
             name,
             already,
+            cleanup_warning,
         })
     }
 
@@ -845,6 +874,7 @@ impl PluginStore {
             .get(name)
             .ok_or_else(|| format!("no marketplace named `{name}` is added"))?;
         let mut changed = false;
+        let mut cleanup_warning = None;
         if let MarketplaceSource::Git { url, ref_name } = &record.source {
             let stage = self.stage("marketplace-")?;
             // Under its own name, so a repository that names nothing reads
@@ -861,7 +891,7 @@ impl PluginStore {
                 ));
             }
             changed = record.revision.as_deref() != Some(revision.as_str());
-            self.commit_files(|registry, files| {
+            ((), cleanup_warning) = self.commit_files(|registry, files| {
                 let current = registry
                     .marketplaces
                     .get_mut(name)
@@ -896,6 +926,7 @@ impl PluginStore {
             name: name.to_string(),
             changed,
             updates,
+            cleanup_warning,
         })
     }
 
@@ -905,7 +936,7 @@ impl PluginStore {
     ///
     /// # Errors
     /// An unknown marketplace, or a registry that cannot be written.
-    pub fn remove_marketplace(&self, name: &str) -> Result<Vec<String>, String> {
+    pub fn remove_marketplace(&self, name: &str) -> Result<RemovedPlugins, String> {
         self.remove_marketplace_if(name, |_, _, _| true)
     }
 
@@ -919,7 +950,7 @@ impl PluginStore {
         name: &str,
         expected: &MarketplaceRecord,
         members: &BTreeMap<String, Arc<InstalledRecord>>,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<RemovedPlugins, String> {
         self.remove_marketplace_if(name, |record, plugins, registry| {
             marketplace_input(record) == marketplace_input(expected)
                 && plugins.len() == members.len()
@@ -933,8 +964,8 @@ impl PluginStore {
         &self,
         name: &str,
         matches: impl FnOnce(&MarketplaceRecord, &[String], &Registry) -> bool,
-    ) -> Result<Vec<String>, String> {
-        self.commit_files(|registry, files| {
+    ) -> Result<RemovedPlugins, String> {
+        let (plugins, cleanup_warning) = self.commit_files(|registry, files| {
             let record = registry
                 .marketplaces
                 .remove(name)
@@ -955,6 +986,10 @@ impl PluginStore {
                 files.remove(self, &self.layout.marketplace_dir(name))?;
             }
             Ok(plugins)
+        })?;
+        Ok(RemovedPlugins {
+            plugins,
+            cleanup_warning,
         })
     }
 
@@ -1166,61 +1201,65 @@ impl PluginStore {
         // Never try to upgrade a shared lock. The commit independently
         // checks whether the staged copy still belongs here.
         drop(checkout_guard);
-        self.commit_files(|current, files| {
-            let key = id.key();
-            if current
-                .marketplaces
-                .get(&id.marketplace)
-                .map(marketplace_input)
-                != existing.map(marketplace_input)
-                || current.plugins.get(&key) != registry.plugins.get(&key)
-            {
-                return Err(format!(
-                    "`{id}` or its marketplace changed during installation — try again"
-                ));
-            }
-            let package = if in_place {
-                read_plugin(id, &prepared, &data, Some(entry))?
-            } else {
-                let dest = self.layout.installed_dir(id);
-                files.place(self, &prepared, &dest)?;
-                read_plugin(id, &dest, &data, None)?
-            };
-            files.create_data(&data)?;
-            let version = package
-                .manifest
-                .version
-                .clone()
-                .or_else(|| entry.version.clone());
-            let added = existing.is_none().then(|| {
-                current
+        let ((package, replaced, added), cleanup_warning) =
+            self.commit_files(|current, files| {
+                let key = id.key();
+                if current
                     .marketplaces
-                    .insert(id.marketplace.clone(), record.clone());
-                AddedMarketplace {
-                    name: id.marketplace.clone(),
-                    already: false,
-                    plugins: catalog.plugins.len(),
+                    .get(&id.marketplace)
+                    .map(marketplace_input)
+                    != existing.map(marketplace_input)
+                    || current.plugins.get(&key) != registry.plugins.get(&key)
+                {
+                    return Err(format!(
+                        "`{id}` or its marketplace changed during installation — try again"
+                    ));
                 }
-            });
-            let installed = InstalledRecord {
-                install_id: Some(fresh_id()?),
-                version,
-                revision,
-                installed_at: Some(now),
-                digest,
-                root: in_place.then(|| prepared.display().to_string()),
-                offered: entry.version.clone(),
-            };
-            let replaced = current.plugins.insert(key, installed).is_some();
-            Ok((
-                InstalledPlugin {
-                    package,
-                    replaced,
-                    notes,
-                },
-                added,
-            ))
-        })
+                let package = if in_place {
+                    read_plugin(id, &prepared, &data, Some(entry))?
+                } else {
+                    let dest = self.layout.installed_dir(id);
+                    files.place(self, &prepared, &dest)?;
+                    read_plugin(id, &dest, &data, None)?
+                };
+                files.create_data(&data)?;
+                let version = package
+                    .manifest
+                    .version
+                    .clone()
+                    .or_else(|| entry.version.clone());
+                let added = existing.is_none().then(|| {
+                    current
+                        .marketplaces
+                        .insert(id.marketplace.clone(), record.clone());
+                    AddedMarketplace {
+                        name: id.marketplace.clone(),
+                        already: false,
+                        plugins: catalog.plugins.len(),
+                        cleanup_warning: None,
+                    }
+                });
+                let installed = InstalledRecord {
+                    install_id: Some(fresh_id()?),
+                    version,
+                    revision,
+                    installed_at: Some(now),
+                    digest,
+                    root: in_place.then(|| prepared.display().to_string()),
+                    offered: entry.version.clone(),
+                };
+                let replaced = current.plugins.insert(key, installed).is_some();
+                Ok((package, replaced, added))
+            })?;
+        Ok((
+            InstalledPlugin {
+                package,
+                replaced,
+                notes,
+                cleanup_warning,
+            },
+            added,
+        ))
     }
 
     /// Uninstall `id`: its copy and its data directory go, and the registry
@@ -1228,7 +1267,7 @@ impl PluginStore {
     ///
     /// # Errors
     /// A plugin that is not installed, or a registry that cannot be written.
-    pub fn uninstall(&self, id: &PluginId) -> Result<(), String> {
+    pub fn uninstall(&self, id: &PluginId) -> Result<RemovedPlugins, String> {
         self.commit_uninstall(id, None)
     }
 
@@ -1240,7 +1279,7 @@ impl PluginStore {
         &self,
         id: &PluginId,
         expected: &InstalledRecord,
-    ) -> Result<(), String> {
+    ) -> Result<RemovedPlugins, String> {
         self.commit_uninstall(id, Some(expected))
     }
 
@@ -1248,8 +1287,8 @@ impl PluginStore {
         &self,
         id: &PluginId,
         expected: Option<&InstalledRecord>,
-    ) -> Result<(), String> {
-        self.commit_files(|registry, files| {
+    ) -> Result<RemovedPlugins, String> {
+        let (key, cleanup_warning) = self.commit_files(|registry, files| {
             let key = id.key();
             if expected.is_some() && registry.plugins.get(&key) != expected {
                 return Err(format!("`{id}` changed — check the plugin and try again"));
@@ -1257,7 +1296,12 @@ impl PluginStore {
             if !registry.remove_plugin(&key) {
                 return Err(format!("`{id}` is not installed"));
             }
-            self.remove_files(files, id)
+            self.remove_files(files, id)?;
+            Ok(key)
+        })?;
+        Ok(RemovedPlugins {
+            plugins: vec![key],
+            cleanup_warning,
         })
     }
 

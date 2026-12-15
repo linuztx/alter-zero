@@ -547,7 +547,7 @@ fn toggling_a_plugin_never_moves_the_page() {
         Some(catalog()),
         &Ok(PluginDone {
             message: "Disabled hookify in this directory".to_string(),
-            marketplace: None,
+            ..Default::default()
         }),
     );
     let done = page(&app);
@@ -567,7 +567,7 @@ fn toggling_a_plugin_never_moves_the_page() {
         Some(catalog()),
         &Ok(PluginDone {
             message: "Disabled hookify in this directory".to_string(),
-            marketplace: None,
+            ..Default::default()
         }),
     );
     let done = page(&app);
