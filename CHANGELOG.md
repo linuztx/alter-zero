@@ -32,9 +32,10 @@ release heading when a version is cut.
   thinking. **Ctrl+O** opens the transcript. **Ctrl+D** shows the same model
   context and **Tab** switches to the classifier. Each terminal scrolls
   independently and draws pictures in chat and **Ctrl+O**. Joined terminals
-  mask stored secrets even in older messages and keep menus together on
-  short screens while replies stream. Return to your list with **←** on an
-  empty composer, `/agents` or **Ctrl+G** from anywhere.
+  mask stored secrets before wrapping older messages, live thinking and
+  questions, and keep menus together on short screens while replies stream.
+  Return to your list with **←** on an empty composer, `/agents` or
+  **Ctrl+G** from anywhere.
   If another keyboard changes the draft first, a delayed Enter won't send
   the new text. **Ctrl+Y** restores unsent text after a conflict. Pastes
   over 1 MiB are refused without disconnecting. A visible approval triggers

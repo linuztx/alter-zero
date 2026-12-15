@@ -226,9 +226,10 @@ cached prefix of every request after it. The **display** is separate. Ctrl+D
 and its classifier page mask currently stored values before wrapping, even in
 old messages, prompts, tool arguments and results. The registry revision
 invalidates an open context page on replacement. Joined terminals also
-mask history and Ctrl+O before wrapping, so narrowing the screen can't
-split a value across rows before the scan. Changing the registry rebuilds
-those rows. Preserve known placeholders during Markdown layout and the
+mask history, Ctrl+O, live thinking and question pages before wrapping or
+clipping, so narrowing the screen can't split a value across rows before the
+scan. Changing the registry rebuilds those rows. Preserve known placeholders
+during Markdown layout and the
 final row scan. Never advertise a picture whose path contains a stored
 value (`docs/agents/agent-center.md`).
 

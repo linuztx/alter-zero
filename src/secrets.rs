@@ -646,6 +646,38 @@ impl SecretStore {
         }
     }
 
+    /// Stable, masked prefix of an append-only display and the number of
+    /// source bytes it consumed. As in `StreamRedactor`, don't show a prefix
+    /// of a value before the next delta decides it. A placeholder can also
+    /// arrive in pieces; don't redact a word inside its name or opener.
+    pub(crate) fn display_prefix<'a>(&self, text: &'a str) -> (usize, Cow<'a, str>) {
+        let mut end = text.len();
+        if let Some(at) = text.rfind('<') {
+            let last = &text[at..];
+            if PLACEHOLDER_OPEN.starts_with(last)
+                || last.strip_prefix(PLACEHOLDER_OPEN).is_some_and(|name| {
+                    name.len() <= MAX_SECRET_NAME_LEN
+                        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                })
+            {
+                end = at;
+            }
+        }
+        let text = &text[..end];
+        // A complete, known placeholder is a hard boundary for matches.
+        let start = placeholders(text)
+            .filter(|found| self.lookup(found.name).is_some())
+            .last()
+            .map_or(0, |found| found.end);
+        let suffix = self.scan(&text[start..], true);
+        if start == 0 {
+            return (suffix.decided, suffix.text);
+        }
+        let mut out = self.redact_display(&text[..start]).into_owned();
+        out.push_str(&suffix.text);
+        (start + suffix.decided, Cow::Owned(out))
+    }
+
     /// [`redact`](Self::redact) for what the **user** typed — a message, a
     /// `!` command, an answer — before the conversation keeps it
     /// (`docs/slash-commands/secrets.md` *What the user types*). The one difference: a
@@ -1168,6 +1200,12 @@ impl SecretRegistry {
 
 thread_local! {
     static DISPLAY_STORE: RefCell<Option<Arc<SecretStore>>> = const { RefCell::new(None) };
+}
+
+/// A live preview can key its incremental mask on this immutable snapshot.
+/// `None` keeps the local writer on the ordinary, unmasked render path.
+pub(crate) fn display_store() -> Option<Arc<SecretStore>> {
+    DISPLAY_STORE.with_borrow(Clone::clone)
 }
 
 /// Mask only the text an attached screen is about to lay out. In particular

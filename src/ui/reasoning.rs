@@ -205,9 +205,11 @@ pub(super) fn live_reasoning_lines(
         shimmer_spans_from(REASONING_RUNNING, pulse, reasoning_shimmer_base()),
     )];
     let inner = body_width(width);
-    let window = thought.tail_rows(REASONING_PEEK_LINES, inner, |line| {
-        super::wrap::output_tail(line, inner)
-    });
+    let wrap = |line: &str| super::wrap::output_tail(line, inner);
+    let window = match crate::secrets::display_store() {
+        Some(store) => thought.masked_tail_rows(&store, REASONING_PEEK_LINES, inner, wrap),
+        None => thought.tail_rows(REASONING_PEEK_LINES, inner, wrap),
+    };
     lines.extend(
         window
             .into_iter()

@@ -117,6 +117,11 @@ park until the user decides.
   the other terminal before Enter. Leaving one terminal neither declines
   nor submits it. Ctrl+O and Ctrl+D both open over the question in just that
   terminal. Tab in Ctrl+D changes the page, not the pending answer.
+  The attached screen masks stored values **before** measuring, wrapping or
+  clipping each field. That includes tab names, the question, option labels
+  and descriptions, previews, saved notes and the Submit review. The current
+  registry applies even to answers kept before a value was stored. This is
+  display only: neither the writer's prompt nor its choices change.
 
 - **`ui::ask_view`** — the renderer, `permission_view`'s sibling: one builder
   (`ask_lines`) produces every row (rule → chip strip → question → options →

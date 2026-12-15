@@ -130,6 +130,15 @@ build, the loop at 16% of a core instead of all of one. A word wider than
 every row, still arriving, is the one case that re-wraps more — from where
 that word starts — and costs what it cost before.
 
+On a joined screen the writer masks the thought before wrapping it: a
+stored value can otherwise span several of the preview's rows without
+matching on any one of them. A masked preview keeps its own tail, never
+reusing the writer's unmasked rows. Leave a possible value or placeholder
+at the end of a delta pending until the next delta decides it. Keep the
+source offset, unfinished rows and the same short window of final rows,
+not another full thought. A change of width or stored values restarts the
+masked preview (`docs/slash-commands/secrets.md`).
+
 `the_live_block_wraps_only_what_arrived_since_the_last_frame` pins the cost
 by counting the bytes the wrapper walks per frame (`ui::wrap::scanned_bytes`),
 `the_live_block_stays_inside_the_frame_budget_on_a_long_paragraph` is its

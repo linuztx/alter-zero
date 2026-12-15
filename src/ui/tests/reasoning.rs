@@ -306,6 +306,67 @@ fn the_live_block_wraps_only_what_arrived_since_the_last_frame() {
 }
 
 #[test]
+fn a_shared_live_block_keeps_its_masked_tail_separate_from_the_writers() {
+    use crate::secrets::{SecretRegistry, parse_secrets_file, placeholder};
+
+    let value = "synthetic-credential-".repeat(5);
+    let store = parse_secrets_file(&format!(
+        r#"{{"secrets":[{{"name":"EXAMPLE","value":"{value}"}}]}}"#
+    ))
+    .unwrap();
+    let secrets = SecretRegistry::new(store);
+    let mut app = App::new();
+    app.begin_stream();
+    app.begin_reasoning();
+    app.push_thinking(&format!("{} {value}", paragraph(4000)));
+    let local = block_and_scan(&app, 68).0;
+    assert!(local.join("").contains("synthetic-credential-"));
+    let shared = |app: &App| secrets.with_shared_display(|_, _| block_and_scan(app, 56));
+    let (masked, _) = shared(&app);
+    assert!(!masked.join("").contains("synthetic-credential-"));
+    assert!(masked.join("").contains(&placeholder("EXAMPLE")));
+    let (writer, cost) = block_and_scan(&app, 68);
+    assert_eq!(writer, local);
+    assert!(cost < 2000, "viewer evicted the writer's tail: {cost}");
+    app.push_thinking(" then one more step");
+    let (next, cost) = shared(&app);
+    assert!(cost < 2000, "rewrapped the whole thought: {cost}");
+    assert!(next.join("").contains(&placeholder("EXAMPLE")));
+    secrets.replace(Default::default());
+    assert_eq!(shared(&app).0, block_and_scan(&app, 56).0);
+}
+
+#[test]
+fn a_shared_thought_holds_partial_values_and_rechecks_them_on_registry_change() {
+    use crate::secrets::{SecretRegistry, parse_secrets_file, placeholder};
+
+    let store = |value: &str| {
+        parse_secrets_file(&format!(
+            r#"{{"secrets":[{{"name":"EXAMPLE","value":"{value}"}},{{"name":"WORD","value":"secret"}}]}}"#
+        ))
+        .unwrap()
+    };
+    let registry = SecretRegistry::new(store("synthetic-credential"));
+    let draw = |thought: &LiveThought, width| {
+        registry.with_shared_display(|_, _| {
+            block_rows(&live_reasoning_lines(thought, Duration::ZERO, width)).join("")
+        })
+    };
+    let name = placeholder("EXAMPLE");
+    let mut thought = LiveThought::from("First synthetic-cre");
+    assert!(!draw(&thought, 30).contains("synthetic"));
+    thought.push("dential and <sec");
+    assert!(draw(&thought, 30).contains(&name));
+    thought.push("ret:EXAMPLE> done");
+    assert_eq!(draw(&thought, 80), format!("First {name} and {name} done"));
+    registry.replace(store("First"));
+    assert_eq!(
+        draw(&thought, 80),
+        format!("{name} synthetic-credential and {name} done")
+    );
+}
+
+#[test]
 fn the_live_block_wraps_long_lines_instead_of_clipping() {
     // Three rows at this width, the whole window, so every word stays in view
     // and what this checks is the wrap, not the tail.

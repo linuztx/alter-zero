@@ -112,6 +112,38 @@ fn the_modal_frames_the_page_with_rules_chips_question_options_and_hints() {
 }
 
 #[test]
+fn a_value_saved_after_an_answer_is_masked_before_flattening_or_cutting_it() {
+    use crate::secrets::{SecretRegistry, parse_secrets_file, placeholder};
+
+    let value = "synthetic-credential-".repeat(4);
+    let secrets = SecretRegistry::default();
+    let mut app = App::new();
+    app.set_secret_redactor(secrets.redactor());
+    open(&mut app, vec![preview_question(), coffee_question()]);
+    for code in [KeyCode::Char('n'), KeyCode::Char('3')] {
+        app.on_key(key(code));
+        app.on_paste(&value);
+        app.on_key(key(KeyCode::Enter));
+    }
+    app.on_key(key(KeyCode::Left));
+    let unmasked = all_text(&ask_lines(&app, 80, TALL));
+    assert!(unmasked.contains("synthetic-credential-"));
+    let store = parse_secrets_file(&format!(
+        r#"{{"secrets":[{{"name":"EXAMPLE","value":"{value}"}}]}}"#
+    ))
+    .unwrap();
+    secrets.replace(store);
+    let masked = secrets.with_shared_display(|_, _| all_text(&ask_lines(&app, 80, TALL)));
+    assert!(!masked.contains("synthetic-credential-"), "{masked}");
+    assert_eq!(
+        masked.matches(&placeholder("EXAMPLE")).count(),
+        2,
+        "{masked}"
+    );
+    assert_eq!(all_text(&ask_lines(&app, 80, TALL)), unmasked);
+}
+
+#[test]
 fn every_page_hugs_its_frame() {
     // The chip strip straight under the opening rule, the hint row straight
     // over the closing one — a lone question, a set of them, the preview

@@ -104,8 +104,56 @@ impl LiveThought {
         width: u16,
         wrap: impl Fn(&str) -> (Vec<std::ops::Range<usize>>, usize),
     ) -> Vec<String> {
-        let text = self.text.as_str();
-        let mut tail = self.tail.0.borrow_mut();
+        Self::wrap_tail(
+            &mut self.tail.local.borrow_mut(),
+            &self.text,
+            keep,
+            width,
+            wrap,
+        )
+    }
+
+    /// Keep only the unfinished masked row range, not a second thought.
+    /// Redaction may span several rows or deltas. Advance the source cursor
+    /// only past decided matches; a registry replacement invalidates them.
+    pub(crate) fn masked_tail_rows(
+        &self,
+        store: &std::sync::Arc<crate::secrets::SecretStore>,
+        keep: usize,
+        width: u16,
+        wrap: impl Fn(&str) -> (Vec<Range<usize>>, usize),
+    ) -> Vec<String> {
+        let mut shared = self.tail.shared.borrow_mut();
+        let cache = shared.get_or_insert_with(Box::default);
+        let key = std::sync::Arc::downgrade(store);
+        if !cache.store.ptr_eq(&key) || cache.tail.width != width || cache.tail.keep != keep {
+            **cache = MaskedTail {
+                store: key,
+                ..MaskedTail::default()
+            };
+        }
+        if cache.consumed < self.text.len() {
+            let (used, masked) = store.display_prefix(&self.text[cache.consumed..]);
+            cache.text.push_str(&masked);
+            cache.consumed += used;
+        }
+        let rows = Self::wrap_tail(&mut cache.tail, &cache.text, keep, width, wrap);
+        // Everything before anchor is already in the bounded row cache.
+        let discard = cache.tail.anchor;
+        cache.text.drain(..discard);
+        cache.tail.searched -= discard;
+        cache.tail.line = 0;
+        cache.tail.anchor = 0;
+        rows
+    }
+
+    fn wrap_tail(
+        tail: &mut TailState,
+        text: &str,
+        keep: usize,
+        width: u16,
+        wrap: impl Fn(&str) -> (Vec<Range<usize>>, usize),
+    ) -> Vec<String> {
         if tail.width != width || tail.keep != keep || tail.searched > text.len() {
             *tail = TailState {
                 width,
@@ -159,7 +207,18 @@ impl LiveThought {
 /// identity: thoughts with the same text are equal whatever has been
 /// wrapped, and a clone starts cold.
 #[derive(Default)]
-struct ThoughtTail(std::cell::RefCell<TailState>);
+struct ThoughtTail {
+    local: std::cell::RefCell<TailState>,
+    shared: std::cell::RefCell<Option<Box<MaskedTail>>>,
+}
+
+#[derive(Default)]
+struct MaskedTail {
+    store: std::sync::Weak<crate::secrets::SecretStore>,
+    consumed: usize,
+    text: String,
+    tail: TailState,
+}
 
 /// The state inside [`ThoughtTail`].
 #[derive(Default)]

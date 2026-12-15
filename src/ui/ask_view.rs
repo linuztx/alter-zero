@@ -14,6 +14,7 @@
 
 use crate::app::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 use crate::ask::{AskOption, AskQuestion};
+use crate::secrets::display_text;
 
 use super::model_view::list_window;
 use super::theme::*;
@@ -126,7 +127,7 @@ fn chip_strip(prompt: &AskPrompt, width: u16) -> Line<'static> {
             ASK_CHIP_UNANSWERED
         };
         // The header names the tab; an empty one falls back to `Question N`.
-        let header = Some(question.header.trim())
+        let header = Some(display_text(&question.header).trim())
             .filter(|h| !h.is_empty())
             .map_or_else(|| format!("Question {}", i + 1), str::to_string);
         let text = format!(" {mark} {header} ");
@@ -217,7 +218,10 @@ fn option_label_spans(
         };
         spans.push(Span::styled(mark.to_string(), mark_style));
     }
-    spans.push(Span::styled(option.label.clone(), style));
+    spans.push(Span::styled(
+        display_text(&option.label).into_owned(),
+        style,
+    ));
     if !question.multi_select && picked {
         spans.push(Span::styled(
             ASK_PICKED_MARK.to_string(),
@@ -376,7 +380,11 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
         build_review_page(prompt, width, &mut lines, &mut marker);
         lines.push(Line::default());
     } else if let Some(question) = prompt.current_question() {
-        lines.extend(text_rows(&question.question, Color::Reset, width));
+        lines.extend(text_rows(
+            &display_text(&question.question),
+            Color::Reset,
+            width,
+        ));
         if question.has_previews() {
             lines.push(Line::default());
             build_preview_page(
@@ -548,7 +556,8 @@ fn list_row_blocks(
                     selected,
                 ));
                 block.lines.push(Line::from(spans));
-                let description = question.options[i].description.trim();
+                let description = display_text(&question.options[i].description);
+                let description = description.trim();
                 if !description.is_empty() {
                     let desc_room = (width as usize).saturating_sub(cols(&desc_indent)).max(1);
                     let rows = match descriptions {
@@ -613,7 +622,7 @@ fn list_row_blocks(
 /// answer, the saved notes): the entry fields take Shift+Enter newlines, and
 /// a raw `\n` inside a span paints as nothing, gluing the lines together.
 fn flat(text: &str) -> String {
-    text.trim().replace('\n', " ")
+    display_text(text).trim().replace('\n', " ")
 }
 
 /// The free-text "Other" row in whatever state it is in: the **entry field**
@@ -716,8 +725,10 @@ fn build_preview_page(
         .map(|row| {
             content_col()
                 + match *row {
-                    AskRow::Option(i) => cols(&question.options[i].label),
-                    AskRow::Other => cols(ASK_OTHER_LABEL).max(cols(state.other.trim())),
+                    AskRow::Option(i) => cols(&display_text(&question.options[i].label)),
+                    AskRow::Other => {
+                        cols(ASK_OTHER_LABEL).max(cols(display_text(&state.other).trim()))
+                    }
                     AskRow::Confirm => cols(ASK_CONFIRM_LABEL),
                     AskRow::Chat => 0,
                 }
@@ -813,7 +824,7 @@ fn build_preview_page(
     };
     let panel = shown
         .and_then(|i| question.options[i].preview.as_deref())
-        .map(|preview| panel_lines(preview, panel_width, max_rows))
+        .map(|preview| panel_lines(&display_text(preview), panel_width, max_rows))
         .unwrap_or_default();
     let zip_start = lines.len();
     if let Some((vrow, col)) = pending_cursor {
@@ -1004,7 +1015,7 @@ fn build_review_page(
             continue;
         }
         listed = true;
-        for (i, row) in wrap_output(&question.question, q_room as u16)
+        for (i, row) in wrap_output(&display_text(&question.question), q_room as u16)
             .into_iter()
             .enumerate()
         {
@@ -1029,7 +1040,12 @@ fn build_review_page(
         let mut labels: Vec<String> = state
             .selected
             .iter()
-            .filter_map(|&i| question.options.get(i).map(|o| o.label.clone()))
+            .filter_map(|&i| {
+                question
+                    .options
+                    .get(i)
+                    .map(|o| display_text(&o.label).into_owned())
+            })
             .collect();
         if state.other_chosen {
             labels.push(flat(&state.other));

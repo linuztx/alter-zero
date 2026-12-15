@@ -364,7 +364,9 @@ it.
   `Finish the review in the original terminal`. Return to the same list on
   disconnect, `/agents`, ← on empty input or Ctrl+G (always local). In text
   ← moves. Only the affected keyboard sees a paste refusal or a Ctrl+Y
-  recovery hint (`docs/agents/agent-center.md`).
+  recovery hint.
+  Mask stored values before wrapping or clipping questions and live thinking
+  on joined screens (`docs/agents/agent-center.md`).
 - **Only on join failure**, follow the file in `/resume`'s transcript frame.
   Above the name: `Read-only · Following saved updates`, or `Updates unavailable`
   on a snapshot. Keep `←/esc agents` even when narrow. Offer `r retry`, `f fork`,

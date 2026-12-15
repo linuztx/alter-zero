@@ -1504,8 +1504,9 @@ slots. Retry failed binds while locked and transient accept failures with
 backoff, without disturbing established screens.
 Render from the writer's `App` at the joining terminal's size with the usual
 conversation, Markdown, live region, cursor and pager builders. Mask stored
-values before wrapping history and pager text. Defer inline commits while a
-page flows into scrollback. Send only visible pager rows.
+values before laying out history, pagers, live reasoning and question fields.
+Defer inline commits while a page flows into scrollback. Send only visible
+pager rows.
 For pictures, send the file path, placement geometry and visible row offsets;
 the receiver renders from disk. Never send terminal escapes, a serialized
 model request, login fields or pixels. Keep commits ahead of the live region;

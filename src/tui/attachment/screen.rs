@@ -788,6 +788,77 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_live_thought_masks_before_the_preview_wraps() {
+        let value = "synthetic-credential-".repeat(5);
+        let mut app = App::new();
+        app.begin_stream();
+        app.begin_reasoning();
+        app.push_thinking(&value);
+        let secrets = SecretRegistry::new(example_store(&value));
+        let page = text(screen().paint(&mut app, &secrets).0.region);
+        assert!(page.contains("Thinking…"), "{page}");
+        assert!(!page.contains("synthetic-credential-"), "{page}");
+        assert!(page.contains(&placeholder("EXAMPLE")), "{page}");
+        assert_eq!(app.reasoning(), Some(value.as_str()));
+    }
+
+    #[test]
+    fn shared_questions_mask_before_wrapping_clipping_and_flowing() {
+        use alter_zero::ask::{AskOption, AskQuestion, AskRequest};
+
+        let value = "synthetic-credential-".repeat(5);
+        let secrets = SecretRegistry::new(example_store(&value));
+        let plain = AskQuestion {
+            header: value.clone(),
+            question: format!("Inspect {value}?"),
+            options: vec![
+                AskOption {
+                    label: value.clone(),
+                    description: value.clone(),
+                    preview: None,
+                },
+                AskOption {
+                    label: "Skip".into(),
+                    description: "Not now".into(),
+                    preview: None,
+                },
+            ],
+            multi_select: false,
+        };
+        let mut preview = plain.clone();
+        preview.header = "Preview".into();
+        preview.options[0].preview = Some(value.clone());
+        let request = AskRequest {
+            id: "q".into(),
+            questions: vec![plain, preview],
+        };
+        let mut app = App::new();
+        app.open_ask(request.clone());
+        let mut visitor = screen();
+        for (visible, copies) in [("Inspect", 4), ("Notes:", 4), ("Submit answers", 5)] {
+            let page = text(visitor.paint(&mut app, &secrets).0.region);
+            assert!(page.contains(visible), "{page}");
+            assert!(!page.contains("synthetic-credential-"), "{page}");
+            assert_eq!(
+                page.matches(&placeholder("EXAMPLE")).count(),
+                copies,
+                "{page}"
+            );
+            assert_eq!(app.ask().unwrap().request, request);
+            let mut short = screen();
+            short.resize(Size {
+                height: 4,
+                ..short.size
+            });
+            let paint = short.paint(&mut app, &secrets).0;
+            let flowed = text(paint.rows);
+            assert!(flowed.contains(&placeholder("EXAMPLE")), "{flowed}");
+            assert!(!flowed.contains("synthetic-credential-"), "{flowed}");
+            app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        }
+    }
+
+    #[test]
     fn replacing_secrets_rebuilds_a_warm_pager_and_the_inline_frontier() {
         let secrets = SecretRegistry::default();
         let mut visitor = screen();
