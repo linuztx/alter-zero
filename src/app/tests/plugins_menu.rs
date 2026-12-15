@@ -981,3 +981,66 @@ fn the_ctrl_b_hint_hides_while_the_page_is_up() {
         Some(std::time::Duration::from_secs(9))
     );
 }
+
+#[test]
+fn a_local_marketplace_update_cannot_move_back_to_uninstall() {
+    let mut app = App::new();
+    let mut missing = catalog();
+    missing.plugins[0].unavailable = Some("its marketplace no longer lists it".into());
+    app.open_plugins_menu(true, missing);
+    app.on_key(key(KeyCode::Right));
+    let update = app.on_key(ctrl('u'));
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::End));
+    assert!(matches!(menu(&app).page, PluginsPage::Plugin(_)));
+    finish(&mut app, update, catalog(), Ok(PluginDone::default()));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(menu(&app).page, PluginsPage::List);
+}
+
+#[test]
+fn a_sibling_catalog_refresh_keeps_back_when_update_reappears() {
+    let mut app = App::new();
+    let mut missing = catalog();
+    missing.plugins[0].unavailable = Some("its marketplace no longer lists it".into());
+    app.open_plugins_menu(true, missing);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::End)); // Back, immediately after Uninstall.
+    let mut restored = catalog();
+    restored.plugins.swap(0, 1);
+    app.refresh_plugin_catalog(restored);
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(menu(&app).page, PluginsPage::List);
+    assert_eq!(
+        menu(&app).highlighted_plugin().unwrap().id.key(),
+        "hookify@team"
+    );
+    app.refresh_plugin_catalog(catalog());
+    assert_eq!(menu(&app).selected, 0, "the list still follows the plugin");
+}
+
+#[test]
+fn a_sibling_catalog_refresh_falls_back_to_back_when_update_disappears() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Down)); // Update, not the Uninstall moving into its seat.
+    let mut missing = catalog();
+    missing.plugins[0].unavailable = Some("its marketplace no longer lists it".into());
+    app.refresh_plugin_catalog(missing);
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(menu(&app).page, PluginsPage::List);
+    assert!(app.plugins_job_round().is_none());
+}
+
+#[test]
+fn a_sibling_catalog_refresh_follows_uninstall_when_update_disappears() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::End));
+    app.on_key(key(KeyCode::Up)); // Uninstall.
+    let mut missing = catalog();
+    missing.plugins[0].unavailable = Some("its marketplace no longer lists it".into());
+    app.refresh_plugin_catalog(missing);
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(menu(&app).page, PluginsPage::Confirm(_)));
+}

@@ -362,6 +362,37 @@ impl PluginsMenu {
         }
     }
 
+    /// A sibling refresh and our own delayed job answer can both arrive
+    /// while the user is navigating a different page or action.
+    fn replace_catalog(&mut self, catalog: PluginCatalog) {
+        let selected = self.highlighted_plugin().map(|row| row.id.clone());
+        // As on `/mcp`, follow the action, not its index: Update can appear
+        // or disappear just before Uninstall. Back is always the last row.
+        if let PluginsPage::Plugin(id) = &self.page
+            && let Some(next) = catalog.plugins.iter().find(|row| row.id == *id)
+        {
+            let chosen = self
+                .plugin(id)
+                .and_then(|row| plugin_actions(row).get(self.selected).copied());
+            let actions = plugin_actions(next);
+            self.selected = actions
+                .iter()
+                .position(|action| Some(*action) == chosen)
+                .unwrap_or(actions.len() - 1);
+        }
+        self.catalog = catalog;
+        // Never leave Enter on a removal whose contents may have changed.
+        if matches!(self.page, PluginsPage::Confirm(_)) {
+            self.page = PluginsPage::List;
+            self.selected = self.list_selected;
+        }
+        if let Some(id) = selected
+            && let Some(index) = self.plugin_rows().iter().position(|row| row.id == id)
+        {
+            self.selected = index;
+        }
+    }
+
     fn reconcile_page(&mut self) {
         // A tab or a page whose subject is gone comes back to the list.
         if !self.tabs().contains(&self.tab) {
@@ -551,18 +582,7 @@ impl App {
         let Some(menu) = &mut self.plugins_menu else {
             return;
         };
-        let selected = menu.highlighted_plugin().map(|row| row.id.clone());
-        menu.catalog = catalog;
-        // Never leave Enter on a removal whose contents may have changed.
-        if matches!(menu.page, PluginsPage::Confirm(_)) {
-            menu.page = PluginsPage::List;
-            menu.selected = menu.list_selected;
-        }
-        if let Some(id) = selected
-            && let Some(index) = menu.plugin_rows().iter().position(|row| row.id == id)
-        {
-            menu.selected = index;
-        }
+        menu.replace_catalog(catalog);
         menu.reconcile_page();
     }
 
@@ -583,7 +603,7 @@ impl App {
             return false;
         };
         if let Some(catalog) = catalog {
-            menu.catalog = catalog;
+            menu.replace_catalog(catalog);
         }
         match outcome {
             Err(error) => menu.error = Some(error.clone()),

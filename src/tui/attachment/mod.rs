@@ -175,8 +175,9 @@ impl Menu {
                     sign(("remove", name))
                 }
             };
-            // A sibling can replace the package or toggle it without moving
-            // the highlight. Only the choice hash goes to the other terminal.
+            // A sibling can replace the package, toggle it or change which
+            // actions a digit picks without moving the highlight. Sign the
+            // inputs to plugin_actions without building the rows on each key.
             let plugin = match &p.page {
                 PluginsPage::Plugin(id) => p.plugin(id),
                 _ => p.highlighted_plugin(),
@@ -185,8 +186,8 @@ impl Menu {
                 let install = row
                     .installed
                     .as_ref()
-                    .map(|state| (&state.record, state.enabled));
-                (&row.id, install)
+                    .map(|state| (&state.record, state.enabled, state.in_place));
+                (&row.id, install, row.unavailable.is_some())
             });
             menu(
                 ("plugins", target, app.plugins_job_round()),
@@ -1181,6 +1182,29 @@ mod tests {
             app.refresh_plugin_catalog(catalog("replacement"));
             assert_ne!(before, Stamp::current(&app, 1), "detail: {detail}");
         }
+    }
+
+    #[test]
+    fn a_joined_digit_cannot_pick_a_different_plugin_action_after_refresh() {
+        use alter_zero::plugins::{PluginLayout, PluginStore, build_catalog};
+        let dir = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(PluginLayout::under(dir.path()), None);
+        std::fs::write(
+            store.layout.registry_file(),
+            r#"{"plugins":{"pear@demo":{}}}"#,
+        )
+        .unwrap();
+        let mut app = App::new();
+        let mut catalog = build_catalog(&store, "test", &[]);
+        app.open_plugins_menu(true, catalog.clone());
+        app.on_key(key(KeyCode::Enter));
+        let before = Stamp::current(&app, 1);
+        // The highlight stays on Disable, but 2 now means Update, not Uninstall.
+        catalog.plugins[0].unavailable = None;
+        app.refresh_plugin_catalog(catalog);
+        let after = Stamp::current(&app, 1);
+        assert!(before.same_page(&after));
+        assert_ne!(before, after);
     }
 
     #[test]

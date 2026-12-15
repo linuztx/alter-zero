@@ -365,10 +365,10 @@ it.
   open on a refused action. Show only the acting keyboard
   `Change hook trust in the original terminal`,
   `Confirm removal in the original terminal` or, for other plugin writes,
-  `Make account-wide changes in the original terminal`. Both keyboards
-  can toggle the displayed install, never a replacement.
-  Return to the same list on disconnect, `/agents`, ← on empty input or
-  Ctrl+G (always local). In text ← moves. Only the affected keyboard sees a
+  `Make account-wide changes in the original terminal`. Both can toggle
+  the displayed install. On refresh keep the action or select Back.
+  Disconnect, `/agents`, ← on empty input or Ctrl+G (local) return to the
+  same list. In text ← moves. Only the affected keyboard sees a
   paste refusal or a Ctrl+Y recovery hint. After a refusal, change the field
   before Enter or Tab. Filtering and recalling different text count; moving
   the cursor or highlight doesn't. Cancelling Ctrl+R restores a refused

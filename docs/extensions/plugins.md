@@ -728,7 +728,9 @@ stopped or that nothing changed on disk.
 
 **One project, several resident chats** (`docs/agents/agent-center.md`).
 On success, refresh open catalogs without completing another page's job;
-discard any outdated removal confirmation. Read the enabled packages once
+discard any outdated removal confirmation. Preserve a detail action by
+name, not index, falling back to **Back** if that action disappeared.
+Read the enabled packages once
 for the shared project. Each chat adopts them into its own skill and agent
 registries, hook runner and MCP manager before the next event. Only the
 initiating chat requests a private review for new code. A changed server
