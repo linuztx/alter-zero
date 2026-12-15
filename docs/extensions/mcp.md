@@ -1810,9 +1810,12 @@ and cancels its sign-in. Disabling the server from another chat clears the
 sign-in form too. Check the flow's cancellation again just before posting
 the authorization code, even after accepting a valid redirect. If that
 request is already in flight, commit the grant only while the originating
-flow is current. Never hold the manager lock over an exchange or a store
-lock wait. Connection generations come from the manager, not the server, so
-removing and re-adding a name never admits an old reply.
+flow is current. Keep the store locks across the full read-modify-write.
+Prepare and sync the private temporary file before taking the manager lock;
+under it recheck the flow ID and only rename the file. A retired flow drops
+its temporary file without changing the store. The manager, not the server,
+assigns connection generations, so removing and re-adding a name never
+admits an old reply.
 A stdio entry may name its own `cwd` (a plugin's server runs
 from its plugin's directory). An Agent Plugins entry is `literal`: its
 `${PLUGIN_ROOT}`/`${PLUGIN_DATA}` were expanded once when the file was read,

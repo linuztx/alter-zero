@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::files::{FileLock, LockMiss, write_private};
+use super::files::{FileLock, LockMiss, prepare_private};
 use crate::llm::loopback::{self, CallbackServer, Expected, Pages};
 use crate::stream::CancelToken;
 
@@ -843,8 +843,13 @@ fn rewrite_store_guarded<G>(
     let Some(updated) = rewrite(&existing) else {
         return Ok(());
     };
-    let _commit = commit_guard().ok_or_else(|| "cancelled".to_string())?;
-    write_private(path, &updated).map_err(|e| format!("couldn't write {}: {e}", path.display()))
+    let write_error = |e| format!("couldn't write {}: {e}", path.display());
+    let mut prepared = prepare_private(path, &updated).map_err(write_error)?;
+    let published = {
+        let _commit = commit_guard().ok_or_else(|| "cancelled".to_string())?;
+        prepared.publish()
+    };
+    published.map_err(write_error)
 }
 
 /// Is this grant still fresh (with the refresh skew)? `now` is Unix seconds.
@@ -4104,6 +4109,59 @@ mod tests {
             .filter(|name| name.ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    /// The manager is acquired only once a complete private replacement is
+    /// ready to rename. A retired flow must discard that file, not publish it.
+    #[test]
+    fn a_sign_in_prepares_the_private_store_before_checking_the_flow() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp-auth.json");
+        let old = r#"{"before":1}"#;
+        let new = r#"{"before":1,"after":2}"#;
+        std::fs::write(&path, old).unwrap();
+        let pending = || {
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "tmp"))
+                .collect::<Vec<_>>()
+        };
+        for current in [false, true] {
+            let result = rewrite_store_guarded(
+                &path,
+                |contents| {
+                    assert_eq!(contents, old);
+                    Some(new.to_string())
+                },
+                || {
+                    let staged = pending();
+                    assert_eq!(staged.len(), 1, "manager lock taken before preparation");
+                    assert_eq!(std::fs::read_to_string(&staged[0]).unwrap(), new);
+                    assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let permissions = std::fs::metadata(&staged[0]).unwrap().permissions();
+                        assert_eq!(permissions.mode() & 0o077, 0);
+                    }
+                    current.then_some(())
+                },
+            );
+            assert_eq!(
+                result,
+                if current {
+                    Ok(())
+                } else {
+                    Err("cancelled".into())
+                }
+            );
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                if current { new } else { old }
+            );
+            assert!(pending().is_empty());
+        }
     }
 
     /// A grant that can't be kept is an error the sign-in reports — never a

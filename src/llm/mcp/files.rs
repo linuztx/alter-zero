@@ -66,15 +66,40 @@ impl FileLock {
     }
 }
 
-/// Write the token store: [`write_atomically`], owner-only whatever the file
-/// was before — it holds refresh tokens, which the spec requires be kept
-/// confidential.
-pub(super) fn write_private(path: &Path, contents: &str) -> std::io::Result<()> {
-    write_atomically(path, contents, Some(0o600))
+/// A replacement written and synced beside its target. A cancelled
+/// sign-in drops this without publishing it.
+pub(super) struct PreparedWrite {
+    temp: PathBuf,
+    target: PathBuf,
+    published: bool,
+}
+
+impl PreparedWrite {
+    /// Only this rename needs the manager's sign-in guard. Cleanup on
+    /// failure runs when the caller drops the preparation after the guard.
+    pub(super) fn publish(&mut self) -> std::io::Result<()> {
+        std::fs::rename(&self.temp, &self.target)?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for PreparedWrite {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = std::fs::remove_file(&self.temp);
+        }
+    }
+}
+
+/// Prepare the token store owner-only whatever the file was before — it
+/// holds refresh tokens, which the spec requires be kept confidential.
+pub(super) fn prepare_private(path: &Path, contents: &str) -> std::io::Result<PreparedWrite> {
+    prepare_write(path, contents, Some(0o600))
 }
 
 /// Write a user's MCP config file — the `/mcp` toggle's and the `mcp` CLI's
-/// writes alike: `write_atomically`, the file keeping the permissions it
+/// writes alike: an atomic replacement, the file keeping the permissions it
 /// had, and a new one owner-only (its headers and `env` can hold tokens). A
 /// plain write truncates first, so a crash or a full disk mid-write left an
 /// empty file — every declared server gone.
@@ -82,18 +107,18 @@ pub(super) fn write_private(path: &Path, contents: &str) -> std::io::Result<()> 
 /// # Errors
 /// The I/O error of the step that failed; the file is then as it was.
 pub fn write_config_file(path: &Path, contents: &str) -> std::io::Result<()> {
-    write_atomically(path, contents, None)
+    prepare_write(path, contents, None)?.publish()
 }
 
-/// Write `contents` to `path` through a fresh temp file beside it — created
+/// Write `contents` to a fresh temp file beside `path` — created
 /// owner-only rather than written first and narrowed after (the window
 /// between would leave the file readable), given `mode` (or the mode the
-/// file already has), synced, and renamed into place, so a crash mid-write
+/// file already has) and synced before publication, so a crash mid-write
 /// can't leave a truncated file. The temp name is unique per write, so two
 /// processes saving at once never write into each other's file. A symlink
 /// is followed to the file it names, which is what is replaced — a
 /// dotfiles manager's link stays a link.
-fn write_atomically(path: &Path, contents: &str, mode: Option<u32>) -> std::io::Result<()> {
+fn prepare_write(path: &Path, contents: &str, mode: Option<u32>) -> std::io::Result<PreparedWrite> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if let Some(parent) = target.parent() {
         create_private_dir(parent)?;
@@ -105,23 +130,24 @@ fn write_atomically(path: &Path, contents: &str, mode: Option<u32>) -> std::io::
             .ok()
             .map(|meta| meta.permissions().mode() & 0o7777)
     });
-    let (temp, mut file) = create_temp_beside(&target)?;
-    let written = (|| {
-        file.write_all(contents.as_bytes())?;
-        #[cfg(unix)]
-        if let Some(mode) = mode.filter(|mode| *mode != 0o600) {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-        }
-        #[cfg(not(unix))]
-        let _ = mode;
-        file.sync_all()?;
-        std::fs::rename(&temp, &target)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temp);
+    let (temp, file) = create_temp_beside(&target)?;
+    let prepared = PreparedWrite {
+        temp,
+        target,
+        published: false,
+    };
+    // Close the handle before cleanup on every error path, too.
+    let mut file = file;
+    file.write_all(contents.as_bytes())?;
+    #[cfg(unix)]
+    if let Some(mode) = mode.filter(|mode| *mode != 0o600) {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
     }
-    written
+    #[cfg(not(unix))]
+    let _ = mode;
+    file.sync_all()?;
+    Ok(prepared)
 }
 
 /// A new owner-only temp file beside `path`: `.{name}.{pid}.{n}.tmp`.
