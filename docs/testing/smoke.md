@@ -304,9 +304,11 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   `/resume`. A new chat must keep the last committed skills while a package
   is moved aside. With a second writer holding the reload lock, a removed
   skill disappears but another remains. Releasing the lock brings in a
-  third skill without another key. Phase 204 checks which keyboard can
-  change hook trust or make an account-wide plugin change after a writer
-  redraw. Phase 205 checks hook revocation, a project server disabled in a
+  third skill without another key. A fresh peer rejects a skill disabled
+  by the CLI and recovers on unlock without any in-process job to wake it.
+  Phase 204 checks which keyboard can change hook trust or make an
+  account-wide plugin change, checking notices after a writer redraw.
+  Phase 205 checks hook revocation, a project server disabled in a
   sibling chat, retrying Enable after either file fails to save, opening a
   single pending server and replacing it during review. A failed registry
   save must preserve the installed plugin, its data and both chats' MCP

@@ -36,8 +36,9 @@ release heading when a version is cut.
   If the catalog changes, `/plugins` keeps the selected action or selects
   **Back**. Removing a marketplace only deletes the plugins you confirmed.
   Plugin writes also coordinate with the CLI. **Esc** can cancel a staged
-  change while it waits for another writer. A busy reload keeps unrelated
-  plugins running. A failed registry write restores the old files. If a
+  change while it waits for another writer. During a busy reload, new
+  chats respect plugins disabled from the CLI, and late results won't
+  switch off a replacement. A failed registry write restores the old files. If a
   successful change leaves files behind, **Cleanup incomplete** shows
   the full paths in `/plugins`, even on short terminals.
   Other open chats in the same instance pick up plugin changes, hook

@@ -408,12 +408,19 @@ impl<'t> Session<'t> {
         // `{plugin}:{name}`, so never one a root already has) join the walk's,
         // and their agents, hooks and MCP servers follow below.
         let plugin_store = config::plugin_store();
-        // A peer's worker may have moved a package aside for a commit.
-        // Keep the resident set in that case; its completion reaches us too.
+        let mut deferred_plugins = None;
         let plugins = match (peer, &plugin_store) {
             (Some(chat), Some(store)) => store
                 .try_read_committed(|store| super::plugins::load_plugins(Some(store), &started_in))
-                .unwrap_or_else(|| chat.plugins.clone()),
+                .unwrap_or_else(|| {
+                    // A CLI writer may have revoked even a previously
+                    // trusted plugin. Check the published records before
+                    // building this chat's registries or firing any hook.
+                    deferred_plugins = Some(store.clone());
+                    let mut resident = chat.plugins.clone();
+                    resident.retain_enabled(&store.registry().unwrap_or_default(), &project);
+                    resident
+                }),
             _ => super::plugins::load_plugins(plugin_store.as_ref(), &started_in),
         };
         found_skills.extend(plugins.skills());
@@ -934,6 +941,9 @@ impl<'t> Session<'t> {
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
         if peer.is_some() {
+            if let Some(store) = deferred_plugins {
+                session.defer_plugin_refresh(store, true);
+            }
             // Focus will do the sole purge rebuild on the real viewport.
             session.models.fire_session_start();
             return Ok(session);

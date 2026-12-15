@@ -325,6 +325,59 @@ fn a_resident_reload_skips_a_package_moved_aside_during_a_commit() {
 }
 
 #[test]
+fn resident_packages_distinguish_a_same_second_reinstall_of_identical_files() {
+    let fixture = fixture();
+    install(&fixture, "alpha@team");
+    let before = load_enabled(&fixture.store, "/project");
+    install(&fixture, "alpha@team");
+    let after = load_enabled(&fixture.store, "/project");
+    assert_eq!(before.servers(), after.servers());
+    assert_eq!(after.packages.len(), 1);
+    assert_ne!(before.packages, after.packages, "lost the install identity");
+}
+
+#[test]
+fn a_busy_reload_checks_the_latest_install_and_project_instead_of_the_job_key() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    let id = PluginId::parse("alpha@team").unwrap();
+    install(&fixture, "alpha@team");
+    install(&fixture, "zeta@team");
+    let mut old = load_enabled(store, "/project");
+    let mut disabled = old.clone();
+    store.set_enabled("/project", &id, false).unwrap();
+    let registry = store.registry().unwrap();
+    assert!(!old.retain_enabled(&registry, "/elsewhere"));
+    assert!(disabled.retain_enabled(&registry, "/project"));
+    assert!(disabled.agents().is_empty() && disabled.servers().is_empty());
+    assert_eq!(disabled.hooks().len(), 1);
+
+    // A delayed Disable arriving after an Enable may not remove the
+    // re-enabled copy. Nor may the fallback itself add capabilities.
+    store.set_enabled("/project", &id, true).unwrap();
+    let registry = store.registry().unwrap();
+    assert!(!old.retain_enabled(&registry, "/project"));
+    assert_eq!(old.servers().len(), 1);
+    assert!(!disabled.retain_enabled(&registry, "/project"));
+    assert!(disabled.servers().is_empty());
+
+    // The same late answer sees a new installation under the old key in
+    // one chat, while another still has its predecessor.
+    store.uninstall(&id).unwrap();
+    install(&fixture, "alpha@team");
+    let mut current = load_enabled(store, "/project");
+    let registry = store.registry().unwrap();
+    assert!(!current.retain_enabled(&registry, "/project"));
+    assert_eq!(current.servers().len(), 1);
+    assert!(old.retain_enabled(&registry, "/project"));
+    assert!(old.servers().is_empty());
+    assert_eq!(old.hooks().len(), 1);
+    store.remove_marketplace("team").unwrap();
+    assert!(current.retain_enabled(&store.registry().unwrap(), "/project"));
+    assert!(current.packages.is_empty());
+}
+
+#[test]
 fn a_session_loads_the_plugins_it_has_on() {
     let fixture = fixture();
     install(&fixture, "zeta@team");

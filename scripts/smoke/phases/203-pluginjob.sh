@@ -48,6 +48,27 @@ finish_uninstall() {
 	wait_file 5 "$registry" -xF "${1:-$empty}" || fail 'the uninstall did not finish'
 }
 
+hold_store() {
+	mkfifo "$gate_dir/unlock"
+	python3 - "$SMOKE_CFG/.plugins.lock" "$gate_dir" <<'PY' &
+import fcntl, os, pathlib, sys
+lock, gate = sys.argv[1], pathlib.Path(sys.argv[2])
+with (gate / 'next').open('w') as handle:
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    os.replace(handle.name, lock)
+    (gate / 'busy').touch()
+    (gate / 'unlock').read_bytes()
+PY
+	holder=$!
+	smoke_on_exit "[ -f '$gate_dir/freed' ] || kill $holder"
+	poll 5 test -f "$gate_dir/busy" || { fail 'could not hold the store'; exit 1; }
+}
+release_store() {
+	echo release >"$gate_dir/unlock"
+	wait "$holder" || fail 'could not release the store'
+	touch "$gate_dir/freed"
+}
+
 seed_plugin
 launch -n -c "$work" "$chat" 120 36 "$APP_ABS"
 see "$chat" '^❯$'
@@ -137,26 +158,32 @@ start_uninstall
 type_text "$chat" '$p'
 see "$chat" '→ peach:greet'
 expect_has "$frame" -F 'plum:greet' 'unrelated plugin not loaded at startup'
-mkfifo "$gate_dir/unlock"
-python3 - "$SMOKE_CFG/.plugins.lock" "$gate_dir" <<'PY' &
-import fcntl, os, pathlib, sys
-lock, gate = sys.argv[1], pathlib.Path(sys.argv[2])
-with (gate / 'next').open('w') as handle:
-    fcntl.flock(handle, fcntl.LOCK_EX)
-    os.replace(handle.name, lock)
-    (gate / 'busy').touch()
-    (gate / 'unlock').read_bytes()
-PY
-holder=$!
-smoke_on_exit "[ -f '$gate_dir/freed' ] || kill $holder"
-poll 5 test -f "$gate_dir/busy" || { fail 'could not hold the store'; exit 1; }
+hold_store
 finish_uninstall '    "plum@demo": {}'
 see "$chat" '→ plum:greet'
 expect_lacks "$frame" -F 'peach:greet' 'the removed plugin stayed live during a busy reload'
 # Publish a sibling change. No keypress or page reopen should be needed.
 printf '%s\n' '{"plugins":{"pear@demo":{},"plum@demo":{}}}' >"$registry"
-echo release >"$gate_dir/unlock"
-wait "$holder" || fail 'could not release the store'
-touch "$gate_dir/freed"
+release_store
 see "$chat" 'pear:greet'
 expect_has "$frame" -F 'plum:greet' 'lost the unrelated plugin after the deferred reload'
+
+# A different process commits a disable. It has no channel into this loop.
+# The new chat may reuse plum but must not inherit the now disabled pear.
+keys "$chat" Escape C-u
+see "$chat" '^❯$'
+(cd "$work" && ALTER_ZERO_CONFIG_DIR="$SMOKE_CFG" "$BIN_ABS" plugin disable pear@demo) || {
+	fail 'external disable failed'; exit 1;
+}
+gate_dir="$(mktemp -d)"
+hold_store
+keys "$chat" Left n
+see "$chat" '^❯$'
+type_text "$chat" '$p'
+see "$chat" 'plum:greet'
+expect_lacks "$frame" -F 'pear:greet' 'new chat inherited a plugin disabled by the CLI'
+# No in-process job is pending: the new chat must arrange its own refresh.
+printf '%s\n' '{"plugins":{"pear@demo":{},"plum@demo":{}}}' >"$registry"
+release_store
+see "$chat" 'pear:greet'
+expect_has "$frame" -F 'plum:greet' 'the new chat lost an unaffected plugin'

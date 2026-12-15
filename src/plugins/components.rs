@@ -16,6 +16,7 @@
 //! specification names (§4.1): one skill, one component type, never more.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::frontmatter;
 use crate::hooks::{HookEvent, HooksFile};
@@ -36,6 +37,7 @@ use super::mcp::{
     AGENT_PLUGIN_MCP_FILE, LEGACY_MCP_FILE, PluginServer, PluginVars, merge_servers,
     parse_agent_mcp, parse_legacy_mcp, plugin_server_name,
 };
+use super::registry::InstalledRecord;
 
 /// The most of a skill, command or agent file read to list it. The body a
 /// model loads is read again, by the tool, under its own cap.
@@ -176,6 +178,9 @@ impl PluginComponents {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PluginPackage {
     pub id: PluginId,
+    /// The record a resident session loaded, not just the name or files.
+    /// A bare directory read has no authority to stand in for an install.
+    pub(super) installation: Option<Arc<InstalledRecord>>,
     /// The plugin's directory, resolved — its `PLUGIN_ROOT`.
     pub root: PathBuf,
     /// Its data directory — its `PLUGIN_DATA`. Not created here.
@@ -386,6 +391,7 @@ pub fn read_plugin(
     });
     Ok(PluginPackage {
         id: id.clone(),
+        installation: None,
         root,
         data: data.to_path_buf(),
         manifest,

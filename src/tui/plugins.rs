@@ -47,9 +47,8 @@ pub(crate) struct PluginResult {
     // round cannot satisfy or cancel an unrelated page in the new owner.
     round: Option<u64>,
     outcome: Result<PluginDone, String>,
-    // None for catalog-only results. A refresh after contention carries
-    // no retirements: never replay a removal against a newer installation.
-    reload: Option<Vec<String>>,
+    // The operation can change which installed packages are live.
+    reload: bool,
     // A lock error, as distinct from contention, ends a deferred read.
     refresh_error: Option<String>,
 }
@@ -143,9 +142,8 @@ fn counted(n: usize, noun: &str) -> String {
 }
 
 /// Run `op` against `store` — on the worker — and say what it did.
-/// `project` is the
-/// session's directory, where found marketplaces and relative sources are
-/// read; `key` is the per-directory key a plugin is turned on or off under
+/// `project` is where found marketplaces and relative sources are read;
+/// `key` is the per-directory key a plugin is turned on or off under
 /// (`Session::started_in`).
 fn run_op(
     store: &PluginStore,
@@ -317,7 +315,7 @@ impl<'t> Session<'t> {
                 round: Some(round),
                 refresh_error: None,
                 outcome: Err(no_store()),
-                reload: None,
+                reload: false,
             });
             return;
         };
@@ -327,20 +325,11 @@ impl<'t> Session<'t> {
         let key = self.started_in.display().to_string();
         std::thread::spawn(move || {
             let outcome = run_op(&store, &op, &project, &key, &cancel);
-            // Only a successful change can retire installed code. Keep
-            // just its affected keys, not a catalog or a staged package.
-            let reload = match op {
-                _ if outcome.is_err() => None,
-                PluginOp::Install { id, expected, .. } => {
-                    Some(expected.map(|_| id.key()).into_iter().collect())
-                }
-                PluginOp::SetEnabled { enabled: true, .. } => Some(Vec::new()),
-                PluginOp::SetEnabled { id, .. } | PluginOp::Uninstall { id, .. } => {
-                    Some(vec![id.key()])
-                }
-                PluginOp::RemoveMarketplace { members, .. } => Some(members.into_keys().collect()),
-                PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. } => None,
-            };
+            let reload = outcome.is_ok()
+                && !matches!(
+                    op,
+                    PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. }
+                );
             let _ = tx.send(PluginResult {
                 round: Some(round),
                 refresh_error: None,
@@ -378,6 +367,22 @@ impl<'t> Session<'t> {
         });
     }
 
+    /// A writer may belong to a different process. Wait for it ourselves
+    /// and request a fresh read, not another job completion or a snapshot
+    /// that could already be stale by the time the event loop wakes.
+    pub(super) fn defer_plugin_refresh(&self, store: PluginStore, reload: bool) {
+        let tx = self.plugin_tx.clone();
+        std::thread::spawn(move || {
+            let refresh_error = store.wait_for_commit().err();
+            let _ = tx.send(PluginResult {
+                round: None,
+                outcome: Ok(PluginDone::default()),
+                reload,
+                refresh_error,
+            });
+        });
+    }
+
     /// A job answered: hand it to the page — which takes it only while it is
     /// still the job the page waits on, with the catalog read again here,
     /// whatever the job left on disk, cancelled or not; shows what changed in
@@ -398,7 +403,7 @@ impl<'t> Session<'t> {
         let refresh_peers =
             result.outcome.is_ok() && peers.iter().any(|peer| peer.app.plugins_menu.is_some());
         let need_catalog = self.app.plugins_menu.is_some() || refresh_peers;
-        let reload = result.reload.is_some();
+        let reload = result.reload;
         let read = || {
             let catalog = need_catalog.then(|| self.read_plugin_catalog());
             let loaded = reload.then(|| load_plugins(self.plugin_store.as_ref(), &self.started_in));
@@ -420,37 +425,21 @@ impl<'t> Session<'t> {
                 });
                 (catalog, None)
             } else {
-                // A sibling may be halfway through placement. Enforce
-                // committed revocations now without reading that tree or
-                // publishing one chat's older packages over another's.
-                let store = store.clone();
-                if let Some(retired) = &result.reload
-                    && !retired.is_empty()
-                {
+                // Jobs finish out of order, even across processes. Only
+                // the atomic registry can say which resident copies to
+                // retire; never load new code from a tree in transition.
+                self.defer_plugin_refresh(store.clone(), reload);
+                if reload {
+                    let registry = store.registry().unwrap_or_default();
+                    let project = self.started_in.display().to_string();
                     for chat in
                         std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
                     {
-                        let packages = &mut chat.plugins.packages;
-                        let before = packages.len();
-                        packages.retain(|p| !retired.contains(&p.id.key()));
-                        if packages.len() != before {
+                        if chat.plugins.retain_enabled(&registry, &project) {
                             chat.reload_plugins(false);
                         }
                     }
                 }
-                // Complete this job exactly once, including any cleanup
-                // warning. The worker only signals a new shared read, not
-                // another completion or a snapshot that could go stale.
-                let tx = self.plugin_tx.clone();
-                std::thread::spawn(move || {
-                    let refresh_error = store.wait_for_commit().err();
-                    let _ = tx.send(PluginResult {
-                        round: None,
-                        outcome: Ok(PluginDone::default()),
-                        reload: reload.then(Vec::new),
-                        refresh_error,
-                    });
-                });
                 (None, None)
             }
         } else {

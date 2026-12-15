@@ -109,11 +109,12 @@ before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
 Serialize package changes with the registry commit, not the download.
 Keep the old package and data until the registry write succeeds. A reload
-reads only committed packages. If a writer is busy, retire removed,
-disabled and replaced code without unloading unrelated plugins. A new
-chat inherits that set. Defer the full read, not the keyboard or the
-job's notice. Check the displayed install identity at the joined key
-and the worker commit. A queued removal also checks the installation or
+reads only committed packages. While a writer is busy, check each resident
+copy against the latest published install record and project setting. Never
+retire by name alone. Apply the same check before a new chat can run inherited
+hooks or start servers. The new chat also queues its own refresh, since a CLI
+writer sends no completion here. Check the displayed install identity on
+joined input and at commit. A queued removal also checks the installation or
 the marketplace and its full membership, not just the names.
 Propagate saved project and plugin server decisions only to matching files
 and entries. Drop queued calls and pending sign-ins for retired connections.

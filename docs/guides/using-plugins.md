@@ -116,7 +116,9 @@ needs updating.
 
 **Esc** can cancel an install, marketplace addition or Git update while it
 waits for another writer. Once it starts changing the live files, it finishes
-or rolls back. Other plugins keep working while a reload waits for the writer.
+or rolls back. While a reload waits for the writer, a new chat keeps only
+plugins still installed and enabled in this directory. It picks up changes
+when the writer finishes, without another keypress.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. Check the staging paths in the warning. On a short

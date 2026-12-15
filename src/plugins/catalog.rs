@@ -555,6 +555,21 @@ pub struct LoadedPlugins {
 }
 
 impl LoadedPlugins {
+    /// While a writer owns the package tree, the atomic registry can still
+    /// revoke an installation, never authorize loading a new one. Return
+    /// whether the caller needs to withdraw anything from its registries.
+    pub fn retain_enabled(&mut self, registry: &Registry, project: &str) -> bool {
+        let before = self.packages.len();
+        self.packages.retain(|package| {
+            let key = package.id.key();
+            registry.plugins.get(&key).is_some_and(|current| {
+                package.installation.as_deref() == Some(current)
+                    && registry.is_enabled(project, &key)
+            })
+        });
+        self.packages.len() != before
+    }
+
     /// Every skill the plugins add — commands included — in plugin order.
     #[must_use]
     pub fn skills(&self) -> Vec<SkillMetadata> {
@@ -624,7 +639,7 @@ impl LoadedPlugins {
 #[must_use]
 pub fn load_enabled(store: &PluginStore, project: &str) -> LoadedPlugins {
     let mut loaded = LoadedPlugins::default();
-    let registry = match store.registry() {
+    let mut registry = match store.registry() {
         Ok(registry) => registry,
         Err(error) => {
             loaded.errors.push(error);
@@ -633,12 +648,13 @@ pub fn load_enabled(store: &PluginStore, project: &str) -> LoadedPlugins {
     };
     let mut cache = CatalogCache::default();
     for id in registry.installed() {
-        if !registry.is_enabled(project, &id.key()) {
+        let key = id.key();
+        if !registry.is_enabled(project, &key) {
             continue;
         }
         let data = store.layout.data_dir(&id);
         match store.read_installed(&registry, &id, &mut cache) {
-            Ok(package) => {
+            Ok(mut package) => {
                 // Everything a plugin adds is named after it, so a second of
                 // one name would share every name with the first.
                 if let Some(first) = loaded
@@ -655,6 +671,9 @@ pub fn load_enabled(store: &PluginStore, project: &str) -> LoadedPlugins {
                 if !package.components.servers.is_empty() {
                     let _ = std::fs::create_dir_all(&data);
                 }
+                // The registry is local to this load; share the record
+                // across chats without copying its strings on every clone.
+                package.installation = registry.plugins.remove(&key).map(Arc::new);
                 loaded.packages.push(package);
             }
             Err(error) => loaded.errors.push(format!("{id}: {error}")),
