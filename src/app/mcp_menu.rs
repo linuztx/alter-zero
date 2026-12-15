@@ -587,9 +587,8 @@ impl App {
         self.mcp_menu = None;
     }
 
-    /// Re-inject a fresh snapshot (an MCP event landed while the menu is
-    /// open) — selections clamp, the page holds, so a reconnect resolving
-    /// under the user never yanks them elsewhere.
+    /// Refresh the open menu, keeping the page while its server definition
+    /// survives a reload. A reconnect alone never moves the user elsewhere.
     pub fn update_mcp_snapshot(&mut self, servers: Vec<McpServerSnapshot>) {
         let Some(menu) = &mut self.mcp_menu else {
             return;
@@ -605,15 +604,28 @@ impl App {
                     .and_then(|s| server_actions(s).get(menu.selected).copied())
             })
             .flatten();
+        // A sibling can remove or replace a plugin under an open OAuth
+        // form. Neither a row index nor a server name owns its credentials.
+        if menu.page != McpPage::List {
+            let target = menu.current_server().and_then(|old| {
+                servers.iter().position(|new| {
+                    new.name == old.name
+                        && new.scope == old.scope
+                        && new.config_path == old.config_path
+                        && new.config == old.config
+                })
+            });
+            if let Some(index) = target {
+                menu.server = index;
+            } else {
+                menu.page = McpPage::List;
+                menu.selected = menu.server;
+                menu.auth = McpAuthView::default();
+            }
+        }
         menu.servers = servers;
         let server_count = menu.servers.len();
-        if server_count == 0 {
-            menu.page = McpPage::List;
-            menu.server = 0;
-            menu.selected = 0;
-            return;
-        }
-        menu.server = menu.server.min(server_count - 1);
+        menu.server = menu.server.min(server_count.saturating_sub(1));
         let clamp = |selected: usize, len: usize| {
             if len == 0 { 0 } else { selected.min(len - 1) }
         };

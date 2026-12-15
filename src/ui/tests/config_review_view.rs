@@ -34,6 +34,7 @@ fn server(name: &str, transport: &str, detail: &[&str]) -> ReviewItem {
         key: ReviewKey::Server {
             source: "/home/u/repo/.mcp.json".to_string(),
             name: name.to_string(),
+            fingerprint: "fixture".into(),
         },
         title: format!("{name} · {transport}"),
         detail: detail.iter().map(|d| (*d).to_string()).collect(),

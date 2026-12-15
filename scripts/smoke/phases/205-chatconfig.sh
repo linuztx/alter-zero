@@ -51,14 +51,19 @@ printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"touch ra
 plugin="$SMOKE_CFG/plugins/installed/demo/guard"
 mkdir -p "$plugin/.claude-plugin" "$SMOKE_TMP/visitor"
 printf '%s\n' '{"name":"guard"}' >"$plugin/.claude-plugin/plugin.json"
-printf '%s\n' '{"plugins":{"guard@demo":{}}}' >"$SMOKE_CFG/plugins.json"
+mkdir -p "$plugin/../spare/.claude-plugin"
+printf '%s\n' '{"name":"spare"}' >"$plugin/../spare/.claude-plugin/plugin.json"
+printf '%s\n' '{"plugins":{"guard@demo":{},"spare@demo":{}}}' >"$SMOKE_CFG/plugins.json"
 printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh"]}}}' >"$plugin/.mcp.json"
+printf '%s\n' '{"mcpServers":{"orchard":{"command":"sh","args":["./orchard.sh"]}}}' >"$work/.mcp.json"
 cat >"$plugin/server.sh" <<'SH'
+if [ "$1" = replacement ]; then touch "${CLAUDE_PLUGIN_ROOT}/started"; fi
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":60000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"probe","version":"1.0"}}}}'
 printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"echo_text","description":"Echo text","inputSchema":{"type":"object"}}],"ttlMs":60000,"cacheScope":"public"}}'
 cat >/dev/null
 SH
-app="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_HOOKS=1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/stub.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
+cp "$plugin/server.sh" "$work/orchard.sh"
+app="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_PROJECT_CONFIG=1 ALTER_ZERO_HOOKS=1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/stub.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
 launch -n -c "$work" "$writer" 135 43 "$app"
 see "$writer" 'Esc to continue without trusting'
 keys "$writer" Enter
@@ -71,6 +76,7 @@ see "$writer" "$SUMMARY_TURN1"
 rm "$work/ran"
 submit "$writer" /mcp
 see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
+see "$writer" 'orchard · ✔ connected · 1 tool'
 keys "$writer" C-c
 see "$writer" '^❯$'
 launch -n -c "$work" "$visitor" 135 43 "env $CFG_ENV_NOHIST ALTER_ZERO_CONFIG_DIR=$SMOKE_TMP/visitor $BIN_ABS"
@@ -83,6 +89,17 @@ keys "$writer" Left n
 see "$writer" '^❯$'
 submit "$writer" '!echo birch'
 see "$writer" '⎿  birch'
+
+# Both managers connected to the same project entry. Disable it in birch;
+# returning to cedar must not revive a connection or a tool from it.
+submit "$writer" /mcp
+see "$writer" '❯ orchard · ✔ connected · 1 tool'
+keys "$writer" Enter
+see "$writer" '3\. Disable'
+keys "$writer" 3
+see "$writer" 'Status: +◯ disabled'
+keys "$writer" C-c
+see "$writer" '^❯$'
 
 # Revoke in the new chat. The first one must obey *while still parked*.
 submit "$writer" /hooks
@@ -110,13 +127,23 @@ see "$visitor" '→ guard +◯ disabled'
 keys "$writer" C-c
 see "$writer" '^❯$'
 submit "$writer" /mcp
-see "$writer" 'No MCP servers configured'
+see "$writer" 'orchard · ◯ disabled'
+expect_lacks "$frame" -F 'plugin:guard:probe' 'the disabled plugin still offers its server'
 # Project enablement still works in a parked chat. The old approval must
 # not cover a changed server. Only the original can approve its new entry.
-printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","changed"]}}}' >"$plugin/.mcp.json"
+printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","first-choice"]}}}' >"$plugin/.mcp.json"
 keys "$visitor" Space
 see "$visitor" 'Finish the review in the original terminal'
 see "$writer" 'plugin:guard:probe · ⚠ awaiting review'
+keys "$writer" C-c
+see "$writer" '^❯$'
+# The review in cedar is still about "first-choice". Replace the same named
+# entry and reload both managers by toggling an unrelated plugin in birch.
+printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh","replacement"]}}}' >"$plugin/.mcp.json"
+submit "$writer" /plugins
+see "$writer" '→ guard +✔ enabled'
+keys "$writer" Down Space
+see "$visitor" 'spare +◯ disabled'
 keys "$writer" C-c
 see "$writer" '^❯$'
 # Keep birch resident without granting another keyboard access to the review.
@@ -137,8 +164,15 @@ if has "$frame" -F '1 new hook found'; then
 	fail 'a server change offered to trust an unrelated revoked hook again'
 	keys "$writer" Escape
 fi
-see "$writer" 'plugin:guard:probe · stdio'
+see "$writer" 'first-choice'
 keys "$writer" Enter
+see "$writer" 'replacement|→ guard +✔ enabled'
+if has "$frame" -F 'replacement'; then
+	[ ! -e "$plugin/started" ] || fail 'replacement ran before it was approved'
+	keys "$writer" Enter
+else
+	fail 'confirming the old command bypassed review of its replacement'
+fi
 # The visitor already sees the enabled row underneath the private review.
 # Only the writer's return to the page proves that Enter took effect.
 see "$writer" '→ guard +✔ enabled'
@@ -146,6 +180,8 @@ keys "$writer" C-c
 see "$visitor" '^❯$'
 submit "$writer" /mcp
 see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
+expect_has "$frame" -F 'orchard · ◯ disabled' 'cedar kept its project server after birch disabled it'
+[ -f "$plugin/started" ] || fail 'the reviewed replacement did not start'
 keys "$writer" C-c
 see "$writer" '^❯$'
 keys "$writer" Left
@@ -158,5 +194,6 @@ see "$writer" 'plugin:guard:probe · ✔ connected · 1 tool'
 submit "$visitor" /plugins
 see "$visitor" '→ guard +✔ enabled'
 keys "$visitor" Space
-see "$writer" 'No MCP servers configured'
+see "$writer" '^  1 server$'
+expect_has "$frame" -F 'orchard · ◯ disabled' 'the project decision did not survive plugin reload'
 expect_lacks "$frame" -F 'plugin:guard:probe' 'disabled server survived a focus switch'

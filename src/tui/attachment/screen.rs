@@ -1282,6 +1282,7 @@ mod tests {
                     key: ReviewKey::Server {
                         source: "project".into(),
                         name: "example".into(),
+                        fingerprint: "fixture".into(),
                     },
                     title: "example".into(),
                     detail: vec!["KEY=review-only".into()],

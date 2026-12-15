@@ -107,7 +107,9 @@ sessions in this loop share one project key and checkout. Apply a plugin
 change to their loaded plugins, registries, hook runners and MCP managers
 before taking more input, including when a parked chat initiated it. Keep
 page results, notices and new private reviews with the initiating chat.
-Serialize the registry read through replacement, not the whole job.
+Serialize the registry read through replacement, not the whole job. Propagate
+saved project and plugin server decisions only to matching files and entries.
+A review awaiting input must not approve a replacement under the same name.
 Apply saved hook decisions by source file and exact hook identity, without
 re-reading configuration or copying unrelated trust records. Grants apply to
 new turns. Revocations also stop future launches in a turn already underway
@@ -303,8 +305,9 @@ Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
 cursor movement, a cancelled history search, filtering and equal-length recall.
 `203-pluginjob` holds an uninstall across a switch and a locked `/resume`.
 `204-attachtrust` checks original-keyboard decisions on shared hook and
-plugin pages after a writer redraw. `205-chatconfig` verifies revocation on a still-parked turn,
-plugin disablement in both directions and review of a changed server.
+plugin pages after a writer redraw. `205-chatconfig` verifies revocation on
+a still-parked turn, plugin disablement in both directions, a project server
+disabled from another chat and a plugin server replaced during review.
 `206-chatmode` covers new chats after a sibling changes the saved mode,
 including a launch override and a worktree switch.
 `134-hooknotify` pauses the only viewer of a parked chat and checks for one

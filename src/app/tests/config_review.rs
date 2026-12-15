@@ -26,6 +26,7 @@ fn server_item(name: &str) -> ReviewItem {
         key: ReviewKey::Server {
             source: "/repo/.mcp.json".to_string(),
             name: name.to_string(),
+            fingerprint: "fixture".into(),
         },
         title: format!("{name} · stdio"),
         detail: vec![format!("npx -y {name}")],
@@ -264,6 +265,27 @@ fn the_review_owns_every_other_key() {
     assert!(app.input.is_empty(), "nothing reached the composer");
     assert!(app.command_menu.is_none());
     assert!(app.config_review.is_some());
+}
+
+#[test]
+fn a_server_answer_keeps_the_reviews_origin_if_a_replacement_needs_another_page() {
+    let answer = |requested| {
+        let mut app = App::new();
+        let pages = vec![servers_page(&["probe"])];
+        if requested {
+            app.open_requested_review(pages);
+        } else {
+            app.open_config_review(pages);
+        }
+        app.on_key(key(KeyCode::Enter))
+    };
+    for requested in [false, true] {
+        let Action::ReviewAnswered(answer) = answer(requested) else {
+            panic!("Enter must answer the server page");
+        };
+        assert_eq!(answer.requested, requested);
+        assert_eq!(answer.choices[0].0, server_item("probe").key);
+    }
 }
 
 #[test]

@@ -33,7 +33,8 @@ release heading when a version is cut.
   Use the original terminal for hook trust and account-wide plugin and
   marketplace changes. Either keyboard can turn installed plugins on or
   off for this project. Other open chats in the same instance pick up
-  plugin changes and hook revocations without a restart.
+  plugin changes, hook revocations and saved project MCP decisions without
+  a restart. A server changed during review needs a separate approval.
   **`/clear`** starts a fresh conversation for everyone without disconnecting
   the other terminals. Only the original runs the agent and saves the chat.
   **Esc** interrupts and **Ctrl+T** cycles

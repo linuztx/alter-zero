@@ -384,9 +384,10 @@ it.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
-- Ctrl+C closes a page rather than quit; the permission prompt takes it as
-  Esc. Two quit: the startup review opened at startup, and the open-elsewhere
-  notice. A joining terminal never quits the writer.
+- Ctrl+C closes pages, declines permissions and quits only on startup review
+  or the open-elsewhere notice. Joined keyboards never quit the writer.
+- Changed servers need fresh review. `/mcp` drops stale forms and details
+  and returns to the list.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
   repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global

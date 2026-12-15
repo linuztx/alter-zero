@@ -109,10 +109,12 @@ configured, its tools) and the actions that fit its state: **View tools**,
 and **Disable** or **Enable**. Disabling a server is remembered for the current
 directory. **Esc** goes back a page; **Ctrl+C** closes the menu.
 
-Turning off a plugin in `/plugins` disconnects its servers in all chats
-running in this instance. A changed plugin server waits for review in the
-original terminal. An approval applies only to the same entry from the
-same plugin file.
+Disabling a project or plugin server also disconnects it in other chats
+running in this instance. Turning off a plugin in `/plugins` disconnects
+all its servers. If a plugin changes a server while you're reviewing it,
+you'll see the new entry for a separate decision in the original terminal.
+If the server you're signing in to changes or disappears, `/mcp` clears
+the form and returns to the list.
 
 `/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.

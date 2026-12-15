@@ -32,9 +32,13 @@ pub enum ReviewKey {
         source: String,
         identity: HookIdentity,
     },
-    /// A project server: the absolute path of the file declaring it, and
-    /// its name.
-    Server { source: String, name: String },
+    /// The exact project or plugin entry shown, not whatever happens to
+    /// have the same name when the user returns to the review.
+    Server {
+        source: String,
+        name: String,
+        fingerprint: String,
+    },
 }
 
 /// One thing to decide on.
@@ -152,9 +156,10 @@ impl ReviewPage {
     }
 
     /// The answer this page gives, `confirmed` or not.
-    fn answer(&self, confirmed: bool) -> ReviewAnswer {
+    fn answer(&self, confirmed: bool, requested: bool) -> ReviewAnswer {
         ReviewAnswer {
             kind: self.kind,
+            requested,
             confirmed,
             choices: self
                 .items()
@@ -190,6 +195,8 @@ impl ConfigReview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewAnswer {
     pub kind: ReviewKind,
+    /// Preserve the review's Ctrl+C behavior if a replacement needs a new page.
+    pub requested: bool,
     /// `true` — the selection stands (Enter on an item or the first action
     /// row). `false` — declined (the second action row, Esc, Ctrl+C).
     pub confirmed: bool,
@@ -250,10 +257,11 @@ impl App {
             return Action::None;
         }
         let page = review.pages.remove(0);
+        let answer = page.answer(confirmed, review.requested);
         if review.pages.is_empty() {
             self.config_review = None;
         }
-        Action::ReviewAnswered(page.answer(confirmed))
+        Action::ReviewAnswered(answer)
     }
 
     /// Keys while the review is open. Owns **every** key (routed near the

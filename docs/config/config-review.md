@@ -267,7 +267,13 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
   page of the review; **`/settings` MCP** turned on with project servers
   waiting for an answer opens the servers page (`docs/extensions/mcp.md`).
 - **`/mcp`** Enable on a declined project server records it enabled and
-  connects it; Disable on a project server records it disabled. A project
+  connects it; Disable on a project server records it disabled. Share saved
+  project and plugin decisions with resident managers for the same scope,
+  source, name and entry. Never target a user's same-named server. An open
+  review identifies each server by file, name and the fingerprint of the
+  entry shown. On answer apply only choices still awaiting that decision.
+  Show a replacement entry for its own decision, without re-asking about
+  unchanged entries or undoing decisions made in another chat. A project
   server disabled through `/mcp` before this design (the user file's
   per-directory `disabled` list) stays disabled until enabled here, which
   clears it.

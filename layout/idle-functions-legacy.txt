@@ -239,7 +239,6 @@ _ZN10alter_zero3app13mascot_motion49_$LT$impl$u20$alter_zero..app..mascot..Masco
 _ZN10alter_zero3app13mascot_motion49_$LT$impl$u20$alter_zero..app..mascot..Mascot$GT$3cue17h*
 _ZN10alter_zero3app13mascot_motion49_$LT$impl$u20$alter_zero..app..mascot..Mascot$GT$3nap17h*
 _ZN10alter_zero3app13mascot_motion49_$LT$impl$u20$alter_zero..app..mascot..Mascot$GT$8sleeping17h*
-_ZN10alter_zero3app13mascot_motion4Deck5dealt17h*
 _ZN10alter_zero3app13mascot_motion4Deck6closer17h*
 _ZN10alter_zero3app13mascot_motion6packed4Reel7pose_at17h*
 _ZN10alter_zero3app13mascot_motion6packed4Rows3art17h*
@@ -493,6 +492,7 @@ _ZN10alter_zero3tui5trust10TrustState14server_reviews17h*
 _ZN10alter_zero3tui5trust10TrustState16configured_hooks17h*
 _ZN10alter_zero3tui5trust10TrustState4load17h*
 _ZN10alter_zero3tui5trust10TrustState8mcp_page17h*
+_ZN10alter_zero3tui5trust12ProjectLayer9mcp_files17h*
 _ZN10alter_zero3tui5trust18load_project_layer17h*
 _ZN10alter_zero3tui5trust18load_project_layer28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero3tui5trust42_$LT$impl$u20$alter_zero..tui..Session$GT$12review_pages17h*
@@ -1165,6 +1165,7 @@ _ZN4toml2de8from_str17h*
 _ZN4toml3map53Map$LT$alloc..string..String$C$toml..value..Value$GT$5entry17h*
 _ZN51_$LT$i16$u20$as$u20$alloc..string..SpecToString$GT$14spec_to_string17h*
 _ZN52_$LT$$RF$std..fs..File$u20$as$u20$std..io..Write$GT$5write17h*
+_ZN52_$LT$Q$u20$as$u20$hashbrown..Equivalent$LT$K$GT$$GT$10equivalent17h*
 _ZN52_$LT$char$u20$as$u20$core..str..pattern..Pattern$GT$15is_contained_in17h*
 _ZN55_$LT$$RF$str$u20$as$u20$core..str..pattern..Pattern$GT$15is_contained_in17h*
 _ZN55_$LT$str$u20$as$u20$serde_json..value..index..Index$GT$10index_into17h*

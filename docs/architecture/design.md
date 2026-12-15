@@ -942,11 +942,11 @@ an installer.
   drain its outstanding plugin results without handing another page its round.
   A new gate takes the run's explicit override or the latest saved project
   mode, not another chat's live mode. Returning to a chat keeps its gate.
-  Serialize plugin registry writes across workers.
-  Apply plugin changes and hook trust decisions to the other resident chats
-  before processing new work, not just when focus changes. Keep approvals
-  scoped to the exact reviewed entries. Don't broadcast page answers.
-  Order hook revocation with spawn, never the child's wait.
+  Serialize plugin registry writes across workers. Apply plugin changes and
+  saved hook and project or plugin MCP decisions to other resident chats
+  before processing new work, not just when focus changes. Bind approval
+  to the entry reviewed. A replacement needs its own review. Don't broadcast
+  page answers. Order hook revocation with spawn, never the child's wait.
   Initialize each peer's checkpoint store before use; take a new
   baseline only for a fresh peer. Quitting ends the chats hosted here.
 - **A live chat across terminals** (`docs/agents/agent-center.md`). On Linux

@@ -73,7 +73,8 @@ folder. Open `/agents` and press **Enter** on another terminal's **Live chat**.
 The ordinary chat opens in place. Both terminals share one composer,
 **including unsent drafts and answers**. Either can send, steer or approve.
 Both can change the project's permission mode or remember rules. Detaching
-doesn't undo those changes.
+doesn't undo those changes. New chats use the run's explicit mode or the
+latest saved mode for the directory. Existing chats keep their live mode.
 **Esc** interrupts a running turn and **Ctrl+T** cycles thinking. **Ctrl+O**
 opens the transcript; **Ctrl+D** shows the same chat's context and **Tab**
 switches to the classifier. Each terminal scrolls independently and draws
@@ -95,8 +96,10 @@ without disconnecting the terminals. The previous chat stays saved. Run
 `/archive` in the original terminal. Either keyboard can browse `/hooks`
 and `/plugins`, and switch installed plugins on or off for this project.
 Only the original can change hook trust, install, update or uninstall
-plugins, or add, update or remove marketplaces. Plugin changes and hook
-revocations reach the other chats in that instance, even while parked.
+plugins, or add, update or remove marketplaces. Plugin changes, saved
+project MCP decisions and hook revocations reach the other chats in that
+instance, even while parked. If a server changes during review, approve
+its new definition separately.
 `/quit` from a joined terminal leaves the chat without quitting the original.
 
 If the writer is too old or incompatible, `/agents` follows saved updates

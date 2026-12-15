@@ -524,6 +524,59 @@ fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
+#[test]
+fn a_reload_cannot_submit_a_client_to_the_server_that_took_its_row() {
+    let mut app = form_app(&client_request());
+    type_text(&mut app, "linear-client");
+    app.on_key(key(KeyCode::Enter));
+    type_text(&mut app, "private");
+    let menu = app.mcp_menu.as_mut().unwrap();
+    menu.servers[1].scope = McpScope::Plugin;
+    let mut remaining = menu.servers.clone();
+    remaining.remove(1);
+    app.update_mcp_snapshot(remaining);
+    let menu = app.mcp_menu.as_ref().unwrap();
+    assert_eq!(menu.page, McpPage::List);
+    assert_eq!(menu.auth, Default::default());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+}
+
+#[test]
+fn a_replacement_definition_closes_the_old_server_page() {
+    let original = snapshot("github", McpServerStatus::Disabled, 0);
+    let mut renamed = original.clone();
+    renamed.name = "other".into();
+    let mut moved = original.clone();
+    moved.config_path = "/other/mcp.json".into();
+    let mut scoped = original.clone();
+    scoped.scope = McpScope::Plugin;
+    let mut changed = original;
+    changed.config = snapshot("other", McpServerStatus::Disabled, 0).config;
+    for replacement in [renamed, moved, scoped, changed] {
+        let mut app = mcp_app();
+        app.on_key(key(KeyCode::Char('3'))); // github's Enable action
+        app.update_mcp_snapshot(vec![replacement]);
+        assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::List);
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    }
+}
+
+#[test]
+fn a_client_form_follows_its_definition_through_a_reorder_and_status_change() {
+    let mut app = form_app(&client_request());
+    type_text(&mut app, "linear-client");
+    app.on_key(key(KeyCode::Enter));
+    app.update_mcp_snapshot(vec![
+        snapshot("linear", McpServerStatus::Pending, 0),
+        snapshot("deepwiki", McpServerStatus::Connected, 3),
+    ]);
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::McpOp(McpOp::SaveAuthClient { server, client_id, .. })
+            if server == "linear" && client_id == "linear-client"
+    ));
+}
+
 /// A sign-in that has no client to present turns its auth page into the
 /// client form: who issues the client, the port its redirect URI names, the
 /// id and then the secret — and submitting hands the boundary the client to

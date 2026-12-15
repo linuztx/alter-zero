@@ -241,8 +241,8 @@ struct ServerState {
     /// publishes off the well-known path, and the `scope` the resource
     /// actually wants (`docs/extensions/mcp.md`).
     challenge: Option<String>,
-    /// Bumped on disable/reconnect so a stale connect thread's result is
-    /// dropped instead of resurrecting an old state.
+    /// A manager-issued connection id, or zero when invalidated. A worker
+    /// must never match a replacement that happens to have the same name.
     generation: u64,
     /// A listing prompted by the server's change notification is running —
     /// a burst of them is one listing, plus one more if any arrived while it
@@ -293,7 +293,7 @@ impl ServerState {
     /// needs-auth refusal and a fresh connect all start from: the `/mcp`
     /// page shows the *live* connection's facts, so none may outlive it.
     fn drop_connection(&mut self) {
-        self.generation += 1;
+        self.generation = 0;
         self.transport = None;
         self.identity = None;
         self.tools.clear();
@@ -303,6 +303,8 @@ impl ServerState {
 
 struct Inner {
     servers: Vec<ServerState>,
+    /// Count connects here, not on a server discarded by a plugin reload.
+    next_generation: u64,
     /// Whether MCP runs at all this session — the `/settings` **MCP** row
     /// (`docs/extensions/mcp.md`). Off, nothing connects whoever asks, and every
     /// server the user hasn't switched off reads [`McpServerStatus::Off`].
@@ -407,6 +409,7 @@ enum SignInPurpose {
 /// can tell it is no longer the one), its paste channel and its cancel.
 struct AuthFlow {
     id: u64,
+    server: String,
     paste: mpsc::Sender<String>,
     cancel: CancelToken,
 }
@@ -450,6 +453,7 @@ impl McpManager {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 servers,
+                next_generation: 1,
                 active: true,
                 errors: sources.errors,
                 disabled: sources.disabled,
@@ -528,20 +532,21 @@ impl McpManager {
     ) -> Vec<String> {
         let (connect, refused) = {
             let mut inner = self.lock();
-            let wanted: Vec<&McpServerEntry> = entries.iter().collect();
             let stale: Vec<String> = inner
                 .servers
                 .iter()
                 .filter(|server| server.entry.scope == McpScope::Plugin)
                 .filter(|server| {
-                    !wanted.iter().any(|entry| {
-                        entry.name == server.entry.name
-                            && entry.config == server.entry.config
-                            && entry.literal == server.entry.literal
-                    })
+                    // A different file or review hold can change what may run
+                    // even when the resolved command is identical.
+                    !entries.contains(&server.entry)
+                        || held.get(&server.entry.name) != inner.held.get(&server.entry.name)
                 })
                 .map(|server| server.entry.name.clone())
                 .collect();
+            if let Some(flow) = inner.auth_flow.take_if(|flow| stale.contains(&flow.server)) {
+                flow.cancel.cancel();
+            }
             inner.servers.retain_mut(|server| {
                 let gone =
                     server.entry.scope == McpScope::Plugin && stale.contains(&server.entry.name);
@@ -697,6 +702,8 @@ impl McpManager {
                 self.notify(McpEvent::Changed);
                 return;
             }
+            let generation = inner.next_generation;
+            inner.next_generation += 1;
             let (auth_path, cwd, timeout) = (
                 inner.auth_path.clone(),
                 (inner.cwd.clone(), inner.detach_helper.clone()),
@@ -716,7 +723,7 @@ impl McpManager {
             // never initializes must not leave the last one's behind.
             server.drop_connection();
             server.status = McpServerStatus::Pending;
-            let generation = server.generation;
+            server.generation = generation;
             server.has_tokens = server
                 .url()
                 .is_some_and(|url| oauth::load_tokens(auth_path.as_deref(), url).is_some());
@@ -973,12 +980,11 @@ impl McpManager {
             } else {
                 inner.disabled.remove(name);
             }
-            if let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) {
-                server.generation += 1;
-                if disabled {
-                    server.drop_connection();
-                    server.status = McpServerStatus::Disabled;
-                }
+            if disabled
+                && let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name)
+            {
+                server.drop_connection();
+                server.status = McpServerStatus::Disabled;
             }
             (inner.user_file.clone(), inner.project.clone())
         };
@@ -1122,8 +1128,8 @@ impl McpManager {
 
     /// One sign-in worker, for `purpose`: the whole flow, or the lookup.
     fn sign_in(&self, name: &str, purpose: SignInPurpose) {
-        let (url, challenge, auth_path, configured) = {
-            let inner = self.lock();
+        let (url, challenge, auth_path, client, id, paste_rx, cancel) = {
+            let mut inner = self.lock();
             if !inner.active {
                 self.notify(McpEvent::AuthDone {
                     server: name.to_string(),
@@ -1151,26 +1157,17 @@ impl McpManager {
                 });
                 return;
             };
-            (
-                url,
-                server.challenge.clone(),
-                inner.auth_path.clone(),
-                server
-                    .resolved
-                    .as_ref()
-                    .ok()
-                    .and_then(McpServerConfig::oauth)
-                    .cloned(),
-            )
-        };
-        // The entry's pre-registered client as the entry spells it; what is
-        // kept with the tokens — its secret, or a whole client entered on
-        // the auth page — the flow finds itself.
-        let client = configured;
-        let (paste_tx, paste_rx) = mpsc::channel();
-        let cancel = CancelToken::new();
-        let id = {
-            let mut inner = self.lock();
+            let challenge = server.challenge.clone();
+            let client = server
+                .resolved
+                .as_ref()
+                .ok()
+                .and_then(McpServerConfig::oauth)
+                .cloned();
+            // Install under the same lock as the lookup, so a plugin reload
+            // can never retire the target without cancelling its sign-in.
+            let (paste_tx, paste_rx) = mpsc::channel();
+            let cancel = CancelToken::new();
             if let Some(old) = inner.auth_flow.take() {
                 old.cancel.cancel();
             }
@@ -1178,10 +1175,19 @@ impl McpManager {
             inner.next_auth_flow += 1;
             inner.auth_flow = Some(AuthFlow {
                 id,
+                server: name.to_string(),
                 paste: paste_tx,
                 cancel: cancel.clone(),
             });
-            id
+            (
+                url,
+                challenge,
+                inner.auth_path.clone(),
+                client,
+                id,
+                paste_rx,
+                cancel,
+            )
         };
         let manager = self.clone();
         let name = name.to_string();
@@ -1241,6 +1247,8 @@ impl McpManager {
             };
             let current = manager.end_flow(id, &name, result.is_ok());
             match result {
+                // Even a successful exchange may have crossed a cancellation.
+                _ if !current || cancel.is_cancelled() => manager.notify(McpEvent::Changed),
                 Ok(()) => {
                     manager.notify(McpEvent::AuthDone {
                         server: name.clone(),
@@ -1249,8 +1257,6 @@ impl McpManager {
                     });
                     manager.spawn_connect(&name);
                 }
-                // The user's own Esc, or a newer flow's page: nothing to say.
-                Err(_) if !current || cancel.is_cancelled() => manager.notify(McpEvent::Changed),
                 // The flow ended asking for a client: the page's form, not a
                 // failure.
                 Err(oauth::AuthError::NeedsClient(request)) => {
@@ -1268,20 +1274,17 @@ impl McpManager {
         });
     }
 
-    /// The sign-in `id` has ended: forget it if it is still the one running
-    /// — a superseded flow touches nothing of the new one's — and, when it
-    /// ended in a grant, mark `name` as holding one, whoever was waiting for
-    /// it. Whether it was still the one running.
+    /// Only a current sign-in may publish a grant or trigger a reconnect.
+    /// A plugin might have been replaced under the same name meanwhile.
     fn end_flow(&self, id: u64, name: &str, granted: bool) -> bool {
         let mut inner = self.lock();
-        let current = inner.auth_flow.as_ref().is_some_and(|flow| flow.id == id);
-        if current {
-            inner.auth_flow = None;
+        if inner.auth_flow.take_if(|flow| flow.id == id).is_none() {
+            return false;
         }
         if granted && let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) {
             server.has_tokens = true;
         }
-        current
+        true
     }
 
     /// A remote server's sign-in facts: the address its login and client
@@ -1826,7 +1829,7 @@ impl McpManager {
                 .servers
                 .iter_mut()
                 .filter_map(|server| {
-                    server.generation += 1;
+                    server.generation = 0;
                     server.transport.take()
                 })
                 .collect()
@@ -5410,6 +5413,76 @@ done
         // …and one no plugin declares any more is gone.
         manager.set_plugin_servers(Vec::new(), BTreeMap::new());
         assert_eq!(names(&manager), [("mine".to_string(), McpScope::User)]);
+    }
+
+    #[test]
+    fn a_plugin_server_cannot_inherit_a_connection_across_files_or_holds() {
+        let (manager, _rx) = manager_with(Vec::new());
+        let mut entry = plugin_entry("shared");
+        manager.set_plugin_servers(vec![entry.clone()], BTreeMap::new());
+        wait_connected(&manager, "shared");
+        // The same effective command can now be waiting for review.
+        manager.set_plugin_servers(
+            vec![entry.clone()],
+            [("shared".to_string(), McpHold::Review)].into(),
+        );
+        assert_eq!(manager.awaiting_review(), ["shared"]);
+        assert!(!manager.has_tools());
+        // Even if the hold stays the same, the source of the decision changed.
+        entry.config_path = "/other/.mcp.json".into();
+        manager.set_plugin_servers(
+            vec![entry],
+            [("shared".to_string(), McpHold::Review)].into(),
+        );
+        assert_eq!(manager.snapshot()[0].config_path, "/other/.mcp.json");
+    }
+
+    #[test]
+    fn a_plugin_workers_generation_cannot_match_a_declined_replacement() {
+        for remove_first in [false, true] {
+            let (manager, _rx) = manager_with(Vec::new());
+            let mut entry = plugin_entry("shared");
+            manager.set_plugin_servers(vec![entry.clone()], BTreeMap::new());
+            wait_connected(&manager, "shared");
+            let generation = manager.lock().servers[0].generation;
+            if remove_first {
+                manager.set_plugin_servers(Vec::new(), BTreeMap::new());
+            }
+            entry.literal = true;
+            manager.set_plugin_servers(
+                vec![entry],
+                [("shared".to_string(), McpHold::Review)].into(),
+            );
+            manager.set_approved("shared", false);
+            // A worker that started before replacement reports a dead pipe.
+            // Its generation, also checked by connect and relist, is obsolete.
+            let _ = manager.restart_dead("shared", generation, "old pipe");
+            assert_eq!(status_of(&manager, "shared"), McpServerStatus::Disabled);
+            assert_ne!(manager.lock().servers[0].generation, generation);
+        }
+    }
+
+    #[test]
+    fn a_plugin_sign_in_is_cancelled_when_its_entry_is_replaced() {
+        let base = spawn_signin_server();
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, mut rx) = signin_manager(&base, &dir.path().join("mcp-auth.json"));
+        manager.lock().servers[0].entry.scope = McpScope::Plugin;
+        manager.authenticate("srv");
+        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let (id, cancel) = {
+            let inner = manager.lock();
+            let flow = inner.auth_flow.as_ref().unwrap();
+            (flow.id, flow.cancel.clone())
+        };
+        manager.set_plugin_servers(
+            vec![plugin_entry("srv")],
+            [("srv".to_string(), McpHold::Review)].into(),
+        );
+        assert!(cancel.is_cancelled());
+        // Even a grant that crossed cancellation belongs to the old entry.
+        assert!(!manager.end_flow(id, "srv", true));
+        assert!(!manager.lock().servers[0].has_tokens);
     }
 
     #[test]

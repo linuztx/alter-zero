@@ -102,7 +102,7 @@ enum Decision {
         trusted: Vec<HookIdentity>,
         distrusted: Vec<HookIdentity>,
     },
-    PluginServers(FileDecisions),
+    Servers(mcp::McpScope, FileDecisions),
 }
 
 /// What the review decides over: `trust.json` and the files it is about.
@@ -394,6 +394,7 @@ impl TrustState {
                 key: ReviewKey::Server {
                     source: review.source.clone(),
                     name: review.name.clone(),
+                    fingerprint: trust::server_fingerprint(&review.config),
                 },
             };
             let path = alter_zero::ui::display_cwd(Path::new(&review.source), home);
@@ -471,9 +472,12 @@ impl TrustState {
         })?;
         if self.store_path.is_some() {
             for change in files {
-                if self.plugins.owners.contains_key(Path::new(&change.0)) {
-                    self.decisions.push(Decision::PluginServers(change));
-                }
+                let scope = if self.plugins.owners.contains_key(Path::new(&change.0)) {
+                    mcp::McpScope::Plugin
+                } else {
+                    mcp::McpScope::Project
+                };
+                self.decisions.push(Decision::Servers(scope, change));
             }
         }
         Ok(())
@@ -721,20 +725,50 @@ impl Session<'_> {
         result
     }
 
-    /// Servers: a confirmed page records each server enabled or disabled as
-    /// it was selected; a declined one records every server disabled. The
-    /// enabled ones connect at once.
+    /// A sibling may have reloaded a plugin or answered another review while
+    /// this page was parked. Apply only the exact entries still waiting. A
+    /// replacement needs its own answer, even when only a header changed.
     fn apply_servers_answer(&mut self, answer: &ReviewAnswer) -> Result<(), String> {
-        let decisions: Vec<(String, String, bool)> = answer
-            .choices
-            .iter()
-            .filter_map(|(key, checked)| match key {
-                ReviewKey::Server { source, name } => {
-                    Some((source.clone(), name.clone(), answer.confirmed && *checked))
-                }
-                ReviewKey::Hook { .. } => None,
-            })
-            .collect();
+        let awaiting = self.mcp.awaiting_review();
+        let reviews = self.trust.server_reviews();
+        let mut decisions = Vec::new();
+        let mut replaced = Vec::new();
+        for (key, checked) in &answer.choices {
+            let ReviewKey::Server {
+                source,
+                name,
+                fingerprint,
+            } = key
+            else {
+                continue;
+            };
+            if !awaiting.contains(name) {
+                continue;
+            }
+            if reviews.iter().any(|entry| {
+                entry.name == *name
+                    && entry.source == *source
+                    && trust::server_fingerprint(&entry.config) == *fingerprint
+            }) {
+                decisions.push((source.clone(), name.clone(), answer.confirmed && *checked));
+            } else {
+                replaced.push(name.clone());
+            }
+        }
+        if !replaced.is_empty()
+            && let Some(page) = self
+                .trust
+                .mcp_page(&replaced, super::host::home_dir().as_deref())
+        {
+            if answer.requested {
+                self.app.open_requested_review(vec![page]);
+            } else {
+                self.app.open_config_review(vec![page]);
+            }
+        }
+        if decisions.is_empty() {
+            return Ok(());
+        }
         let result = self.trust.record_servers(&decisions);
         for (_, name, enabled) in &decisions {
             self.mcp.set_approved(name, *enabled);
@@ -785,7 +819,7 @@ impl Session<'_> {
                             hooks_changed = true;
                         }
                     }
-                    Decision::PluginServers(change) => peer.adopt_plugin_servers(change),
+                    Decision::Servers(scope, change) => peer.adopt_servers(*scope, change),
                 }
             }
             if hooks_changed {
@@ -799,18 +833,26 @@ impl Session<'_> {
         }
     }
 
-    /// A name alone is not an approval. Compare the original, unexpanded
-    /// entry under the same plugin file and never release a shadowing server.
-    fn adopt_plugin_servers(&mut self, (source, file, named): &FileDecisions) {
-        let Some((path, local)) = self
-            .trust
-            .plugins
-            .mcp
-            .iter()
-            .find(|(path, _)| path == Path::new(source))
-        else {
-            return;
+    /// Compare the unexpanded entry in the same project or plugin file, then
+    /// check the manager's winning scope. Never release a shadowing server.
+    fn adopt_servers(&mut self, scope: mcp::McpScope, (source, file, named): &FileDecisions) {
+        let path = Path::new(source);
+        let local = match scope {
+            mcp::McpScope::Project => self.trust.project.as_ref().and_then(|project| {
+                project
+                    .mcp_files()
+                    .into_iter()
+                    .find_map(|(p, file)| (p == path).then_some(file))
+            }),
+            mcp::McpScope::Plugin => self
+                .trust
+                .plugins
+                .mcp
+                .iter()
+                .find_map(|(p, file)| (p == path).then_some(file)),
+            mcp::McpScope::User => None,
         };
+        let Some(local) = local else { return };
         let snapshot = self.mcp.snapshot();
         let display = alter_zero::ui::display_cwd(path, super::host::home_dir().as_deref());
         let matching: Vec<_> = named
@@ -822,7 +864,7 @@ impl Session<'_> {
                     .any(|entry| &entry.0 == name && file.servers.contains(entry))
                     && snapshot.iter().any(|server| {
                         server.name == *name
-                            && server.scope == mcp::McpScope::Plugin
+                            && server.scope == scope
                             && server.config_path == display
                     })
             })
@@ -832,6 +874,9 @@ impl Session<'_> {
             self.trust.store.record_servers(source, local, &matching);
             for (name, enabled) in matching {
                 self.mcp.set_approved(&name, enabled);
+            }
+            if self.app.mcp_menu.is_some() {
+                self.app.update_mcp_snapshot(self.mcp.snapshot());
             }
             self.models.refresh_mcp();
             self.sync_listings();
@@ -893,5 +938,28 @@ impl Session<'_> {
             .server_reviews()
             .into_iter()
             .find(|review| review.name == name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_answer_is_bound_even_to_values_the_review_does_not_print() {
+        let item = |header: &str| {
+            let mut trust = TrustState::default();
+            let file = mcp::parse_mcp_file(&format!(
+                r#"{{"mcpServers":{{"probe":{{"url":"https://example.test/mcp","headers":{{"X-Test":"{header}"}}}}}}}}"#
+            ));
+            trust.plugins.mcp.push(("plugin/.mcp.json".into(), file));
+            let page = trust.mcp_page(&["probe".into()], None).unwrap();
+            page.items().next().unwrap().clone()
+        };
+        let original = item("first");
+        let replacement = item("second");
+        assert_eq!(original.detail, replacement.detail);
+        assert_eq!(original.key, item("first").key);
+        assert_ne!(original.key, replacement.key);
     }
 }

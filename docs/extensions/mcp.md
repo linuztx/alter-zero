@@ -1771,8 +1771,14 @@ set live: `McpManager::set_plugin_servers` stops the ones no longer declared,
 keeps an unchanged one's connection, and adds the new ones, held or
 connecting. A plugin change reconciles the managers in every resident chat,
 including when a joined keyboard switches off a plugin in a parked chat.
-After the private review, share a saved decision only with the same entry
-in the same plugin file, never a different server that shares its name.
+Share a saved project or plugin decision only with the same entry in the
+same file and scope. A review answer carries the fingerprint of what was
+shown. If a reload changed that entry, leave it held and show it again.
+Refresh an open `/mcp` before the next key. Details and sign-in forms follow
+the same definition across reordering, but return to the list if it goes
+away or changes. A changed source or review hold also retires the connection
+and cancels its sign-in. Connection generations come from the manager,
+not the server, so removing and re-adding a name never admits an old reply.
 A stdio entry may name its own `cwd` (a plugin's server runs
 from its plugin's directory). An Agent Plugins entry is `literal`: its
 `${PLUGIN_ROOT}`/`${PLUGIN_DATA}` were expanded once when the file was read,

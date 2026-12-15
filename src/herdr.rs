@@ -1262,6 +1262,7 @@ mod tests {
             key: ReviewKey::Server {
                 source: "/r/.mcp.json".to_string(),
                 name: name.to_string(),
+                fingerprint: "fixture".into(),
             },
         };
         let section = |items| ReviewSection {

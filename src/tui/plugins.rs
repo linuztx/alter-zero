@@ -489,6 +489,11 @@ impl<'t> Session<'t> {
         self.models.set_hooks_file(self.trust.runner_hooks());
         let (entries, held) = plugin_mcp_entries(&self.trust, &self.plugins, &self.cwd);
         let refused = self.mcp.set_plugin_servers(entries, held);
+        // Terminal input has priority over the manager's Changed event.
+        // Don't leave an Enable action or a form on a retired definition.
+        if self.app.mcp_menu.is_some() {
+            self.app.update_mcp_snapshot(self.mcp.snapshot());
+        }
         for name in refused {
             self.toast(
                 format!(
