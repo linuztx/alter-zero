@@ -673,8 +673,8 @@ impl InlineViewport {
     /// Paint an attached chat in the ordinary inline viewport
     /// (`docs/agents/agent-center.md`). `rows` is the whole history on `reset`,
     /// otherwise just the newly committed rows. The caller decides when a
-    /// modal shrink or close needs a reset and strips process-local link and
-    /// image carriers from both the rows and the live region.
+    /// modal shrink or close needs a reset and supplies only locally interned
+    /// picture markers, never the other process's image or link IDs.
     ///
     /// `region` starts at (0, 0), at most as wide as this screen. `cursor`
     /// is its relative (column, row, visible), even when only the cursor moved.
@@ -687,7 +687,7 @@ impl InlineViewport {
         modal: bool,
     ) -> io::Result<()> {
         let height = region.area.height;
-        let render = move |view: Rect, _: &mut ImageStore| {
+        let render = move |view: Rect, images: &mut ImageStore| {
             let (x, y, visible) = cursor;
             let x = x.min(region.area.width.saturating_sub(1));
             let y = view.y + y.min(view.height.saturating_sub(1));
@@ -708,6 +708,7 @@ impl InlineViewport {
                 }
                 region = padded;
             }
+            images.stamp(&mut region);
             (region, (x, y, visible))
         };
         if reset {
@@ -2207,6 +2208,37 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[test]
+    fn shared_live_region_stamps_local_picture_markers_before_the_diff() {
+        use crate::images::{ImageStore, Placement, carrier};
+        use ratatui_image::picker::ProtocolType;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("picture.png");
+        image::RgbImage::from_pixel(5, 10, image::Rgb([255, 0, 0]))
+            .save(&path)
+            .unwrap();
+        let id = Placement::shared(path.to_str().unwrap(), 1, 1, 24, (5, 10))
+            .unwrap()
+            .id;
+        let (mut term, capture) = captured(32, 8);
+        term.images = ImageStore::with_protocol(ProtocolType::Halfblocks, (5, 10));
+        for reset in [true, false] {
+            let mut region = Buffer::empty(Rect::new(0, 0, 24, 2));
+            region[(0, 0)].set_style(Style::default().underline_color(carrier(id, 0)));
+            term.draw_shared(reset, vec!["header".into()], region, (0, 1, true), false)
+                .expect("paint a shared picture");
+            let _ = written(&capture);
+            let first = &term.prev.as_ref().unwrap().content[0];
+            assert_eq!(first.underline_color, ratatui::style::Color::Reset);
+            assert_ne!(
+                first.fg,
+                ratatui::style::Color::Reset,
+                "picture did not draw"
+            );
+        }
     }
 
     #[test]

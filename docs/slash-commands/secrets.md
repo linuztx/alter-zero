@@ -219,9 +219,13 @@ model on purpose: a value the model may read is one the user does not store.
 Redaction happens as the text is sent, with the secrets stored at that
 moment. A message sent before its value was stored — earlier in the session,
 or in a rollout `/resume` loads — keeps the value in the record and in the
-context it rides: the conversation is never rewritten after the fact, which
-would leave Ctrl+D showing something other than what was sent and move the
-cached prefix of every request after it.
+context it rides: rewriting the conversation after the fact would move the
+cached prefix of every request after it. The **display** is separate. Ctrl+D
+and its classifier page mask currently stored values before wrapping, even in
+old messages, prompts, tool arguments and results. The registry revision
+invalidates an open context page on replacement. The same rules apply in
+joined terminals (`docs/agents/agent-center.md`); a picture whose path
+contains a stored value isn't advertised.
 
 ## The permission prompt
 

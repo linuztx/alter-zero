@@ -23,12 +23,13 @@
 //!
 //! See `docs/rendering/images.md`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 
 use super::geometry::{
-    DEFAULT_FONT_SIZE, DEFAULT_IMAGE_WIDTH, FontSize, IMAGE_ID_MAX, image_cells,
+    DEFAULT_FONT_SIZE, DEFAULT_IMAGE_WIDTH, FontSize, IMAGE_ID_MAX, image_budget, image_cells,
 };
 
 /// What the session is doing about images: the two `/settings` display rows,
@@ -63,6 +64,27 @@ impl Default for ImagePolicy {
     }
 }
 
+thread_local! {
+    // A joined terminal can have a different cell size (or no graphics).
+    // Never change the policy seen by transcript and upload workers.
+    static LAYOUT: Cell<Option<ImagePolicy>> = const { Cell::new(None) };
+}
+
+impl ImagePolicy {
+    /// Reserve rows for one terminal during this synchronous render only.
+    /// Other threads continue to see the foreground terminal's policy.
+    pub fn with_layout<T>(self, render: impl FnOnce() -> T) -> T {
+        struct Restore(Option<ImagePolicy>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                LAYOUT.set(self.0);
+            }
+        }
+        let _restore = Restore(LAYOUT.replace(Some(self)));
+        render()
+    }
+}
+
 fn policy_cell() -> &'static RwLock<ImagePolicy> {
     static POLICY: OnceLock<RwLock<ImagePolicy>> = OnceLock::new();
     POLICY.get_or_init(|| RwLock::new(ImagePolicy::default()))
@@ -78,7 +100,9 @@ pub fn set_policy(policy: ImagePolicy) {
 /// The session's image policy.
 #[must_use]
 pub fn policy() -> ImagePolicy {
-    policy_cell().read().map(|guard| *guard).unwrap_or_default()
+    LAYOUT
+        .get()
+        .unwrap_or_else(|| policy_cell().read().map(|guard| *guard).unwrap_or_default())
 }
 
 /// Whether a picture would actually be drawn: the **Show images** row *and*
@@ -156,6 +180,24 @@ pub fn place(path: &str, px: (u32, u32), avail_cols: u16) -> Option<Placement> {
     }
     let policy = policy();
     let (cols, rows) = image_cells(px, policy.font, policy.max_cols, avail_cols)?;
+    intern(path, cols, rows)
+}
+
+impl Placement {
+    /// Give a shared picture a **local** handle. A peer can describe only
+    /// blocks that fit this terminal's normal maximum image budget. The
+    /// caller checks the source file at the I/O boundary.
+    #[must_use]
+    pub fn shared(path: &str, cols: u16, rows: u16, width: u16, font: FontSize) -> Option<Self> {
+        let (max_cols, max_rows) = image_budget(DEFAULT_IMAGE_WIDTH, width, font)?;
+        if !(1..=max_cols).contains(&cols) || !(1..=max_rows).contains(&rows) {
+            return None;
+        }
+        intern(path, cols, rows)
+    }
+}
+
+fn intern(path: &str, cols: u16, rows: u16) -> Option<Placement> {
     let key = (path.to_string(), cols, rows);
     let mut guard = placements().lock().ok()?;
     if let Some(&id) = guard.ids.get(&key) {

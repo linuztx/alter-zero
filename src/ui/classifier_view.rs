@@ -152,7 +152,8 @@ pub fn classifier_body(app: &App, width: u16) -> DebugBody {
     {
         index += 1;
         let mut rows = Vec::new();
-        for row in abridge_prompt(prompt, CLASSIFIER_PROMPT_PEEK_COLS) {
+        let prompt = app.secret_redactor.redact_message(prompt).text;
+        for row in abridge_prompt(&prompt, CLASSIFIER_PROMPT_PEEK_COLS) {
             match row {
                 PromptRow::Blank => rows.push(Vec::new()),
                 PromptRow::Text(text) => rows.extend(text_rows(&text, text_width)),
@@ -177,7 +178,8 @@ pub fn classifier_body(app: &App, width: u16) -> DebugBody {
         return body;
     }
     index += 1;
-    let mut rows = text_rows(block, text_width);
+    let block = app.secret_redactor.redact_message(block).text;
+    let mut rows = text_rows(&block, text_width);
     rows.push(Vec::new());
     rows.extend(text_rows(ACTION_TO_REVIEW_HEADER, text_width));
     rows.extend(dim_rows(CLASSIFIER_ACTION_PLACEHOLDER, text_width));

@@ -160,7 +160,7 @@ For a whole area:
 | Ctrl+V | [input/image-paste](input/image-paste.md) |
 | `@`, `$`, `?`, `!` | [input/file-search](input/file-search.md), [input/skill-mentions](input/skill-mentions.md), [input/shortcuts](input/shortcuts.md), [input/shell-command](input/shell-command.md) |
 | Ctrl+O | [rendering/transcript-navigation](rendering/transcript-navigation.md), [rendering/tool-view-performance](rendering/tool-view-performance.md), [agents/agent-center](agents/agent-center.md) (local to each terminal) |
-| Ctrl+D | [context/context](context/context.md) |
+| Ctrl+D | [context/context](context/context.md), [agents/agent-center](agents/agent-center.md) (local to each terminal) |
 | Ctrl+T in a conversation | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |

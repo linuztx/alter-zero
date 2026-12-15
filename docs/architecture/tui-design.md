@@ -371,10 +371,11 @@ it.
   While a private configuration review covers `/settings`, show joined
   terminals `Finish the review in the original terminal` in the toast row.
   Keep the usual hints: Esc interrupts a turn, Ctrl+T cycles thinking.
-  Ctrl+O opens and scrolls the transcript here alone. Plain ← on an empty
-  composer or `/agents` returns to this terminal's selection, search, filter
-  and grouping; in a draft ← moves the cursor. A disconnect or writer exit
-  returns to the list too (`docs/agents/agent-center.md`).
+  Ctrl+O opens the transcript, Ctrl+D the context and Tab its classifier
+  page. Each scrolls here alone. Draw pictures in chat and Ctrl+O at this
+  terminal's cell size. Plain ← on an empty composer or `/agents` returns to
+  this terminal's selection, search, filter and grouping; in a draft ← moves
+  the cursor. A disconnect or writer exit returns to the list too (`docs/agents/agent-center.md`).
 - **Only if the writer can't be joined** does the center follow the saved
   file in the `/resume` transcript frame. Show `Read-only · Following saved
   updates` above the name, or `Updates unavailable` for a snapshot. Keep
@@ -391,8 +392,7 @@ it.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
   repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global
-  meaning: pass them on or leave them inert. Raw context stays on the
-  writer's terminal.
+  meaning: pass them on or leave them inert.
 - A paste follows the keys: a page's field takes it, and a page without one
   swallows it in its arm of `Session::on_paste`, so it never reaches the
   hidden draft.

@@ -77,7 +77,7 @@ does nothing; add a space and more text to send it as a message instead.
 | Key | What it does |
 | --- | --- |
 | **Ctrl+O** | Open the full transcript in this terminal |
-| **Ctrl+D** | Show the context sent to the model in the terminal running the chat |
+| **Ctrl+D** | Show the context sent to the model; Tab switches to the classifier |
 | **Ctrl+T** | Cycle the model's thinking level |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
@@ -257,7 +257,9 @@ On Linux and macOS, [joining another terminal's chat](saving-and-resuming.md#a-c
 opens the ordinary chat here. You share the [composer](#keys-in-the-composer),
 unsent drafts, questions and approvals. Use **Enter** to send or steer,
 **Tab** to queue a follow-up and **Esc** to interrupt a turn. **Ctrl+T**
-cycles thinking. **Ctrl+O** opens the transcript just in this terminal.
+cycles thinking. **Ctrl+O** opens the transcript and **Ctrl+D** shows the
+chat's context. Press **Tab** there to see the classifier page. Scrolling
+and switching pages affect only your terminal.
 
 Use `/` as usual. Either keyboard can open and use `/model`, `/settings`,
 `/theme` or `/context`. **`/clear` starts a fresh conversation for everyone**

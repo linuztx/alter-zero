@@ -468,7 +468,7 @@ mod tests {
             "{:x}",
             Sha256::digest(rollout.canonicalize().unwrap().as_os_str().as_bytes())
         );
-        assert_eq!(name, format!("v3-{}.sock", &hash[..32]));
+        assert_eq!(name, format!("v4-{}.sock", &hash[..32]));
         assert_eq!(socket_name(&link).unwrap(), name);
         assert_ne!(socket_name(&other).unwrap(), name);
         fs::rename(&other, &rollout).unwrap();

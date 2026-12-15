@@ -1115,6 +1115,8 @@ follows these rules:
   lands where you left off (`App::debug_page_scroll` hands the pager arms
   whichever page is up), and the page itself persists across opens — Ctrl+D
   returns to whichever you were last reading, the title saying which.
+  Each terminal in a shared chat keeps these positions separately. A joined
+  terminal reads the same writer's log (`docs/agents/agent-center.md`).
 - **The classifier page reads live.** Its block is pulled from the backend
   on every draw (`ReplySource::classifier_context` →
   `App::set_classifier_context`, the system-prompt injection pattern) rather

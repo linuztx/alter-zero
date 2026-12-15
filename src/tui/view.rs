@@ -438,57 +438,17 @@ impl Session<'_> {
     /// "Ctrl+D freezes" bug) — so the clamp, the step and the render share
     /// one build. See `docs/context/context.md`.
     pub(crate) fn draw_context_view(&mut self) -> io::Result<()> {
-        // Tab's other page is a different body under the same chrome, and it
-        // is built fresh from the backend rather than served from the cache
-        // (`docs/tools/permissions.md`).
-        if self.app.debug_page == DebugPage::Classifier {
-            return self.draw_classifier_page();
+        let classifier = self.app.debug_page == DebugPage::Classifier;
+        if classifier {
+            inject_classifier_context(&mut self.app, &self.agent_registry, self.models.backend());
         }
-        let screen = self.term.screen();
-        let body = self.context.body(&self.app, screen.width);
-        let max = ui::tool_view_max_scroll_for(body.len(), screen.height);
-        // A ←/→ press lands against the page as built — its width, its
-        // wrapping — before the settle clamps it.
-        self.app.resolve_debug_moves(&body.headers, max);
-        self.app.settle_debug_scroll(max);
-        let app = &self.app;
-        self.term
-            .draw_overlay(|area, buf| ui::render_context_view(area, buf, app, body))
-    }
-
-    /// Render the Ctrl+D view's **classifier page** (Tab) onto the alternate
-    /// screen — the same chrome, a different body (`docs/tools/permissions.md`).
-    ///
-    /// The block is pulled from the **backend** per draw rather than cached:
-    /// it grows as the turn runs (every tool call appends a line) and rolls
-    /// its windows as the conversation goes on, so a page left open must show
-    /// the log as it lands. Cheap by construction — the context is bounded to
-    /// `CONTEXT_MAX_REQUESTS` + `CONTEXT_MAX_ACTIONS` short lines, which is
-    /// why this needs no `ContextCache` sibling.
-    fn draw_classifier_page(&mut self) -> io::Result<()> {
-        // Whose review log? An open agent session view debugs the **viewed
-        // agent's** run, so its classifier page must show that agent's own
-        // context — its launch prompt and its own calls, the block its own
-        // verdicts were actually reviewed against. The lead's log describes
-        // decisions nobody on that screen made. (The other Ctrl+D page has
-        // always swapped this way — `ui::context_lines`' first branch keys on
-        // `viewed_agent` — this one simply never did.) An agent the registry
-        // no longer holds yields `None`, which renders as the page's empty
-        // placeholder rather than silently falling back to the lead.
-        // See `docs/tools/permissions.md` / `docs/agents/agent-tool.md`.
-        let context = match self.app.agent_view.as_deref() {
-            Some(id) => self.agent_registry.classifier_context(id),
-            None => self.models.backend().classifier_context(),
-        };
-        self.app.set_classifier_context(context);
-        let screen = self.term.screen();
-        let body = ui::classifier_body(&self.app, screen.width);
-        let max = ui::tool_view_max_scroll_for(body.len(), screen.height);
-        self.app.resolve_debug_moves(&body.headers, max);
-        self.app.settle_classifier_scroll(max);
-        let app = &self.app;
-        self.term
-            .draw_overlay(|area, buf| ui::render_context_view(area, buf, app, &body))
+        let result = self.term.draw_overlay(|area, buf| {
+            paint_context(&mut self.app, &mut self.context, area, buf);
+        });
+        if classifier {
+            self.app.set_classifier_context(None);
+        }
+        result
     }
 
     /// Paint the live inventory and learn the page stride from the actual
@@ -829,8 +789,53 @@ impl Session<'_> {
 /// the decision is [`images::recheck_pictures`]'s.
 pub(crate) fn recheck_pictures(history: &[HistoryItem]) {
     images::recheck_pictures(history.iter().flat_map(ui::item_image_paths), |path| {
-        super::workers::image_dimensions(std::path::Path::new(path))
+        let path = std::path::Path::new(path);
+        // A file may have been replaced with a pipe since the original read.
+        if !path.is_file() {
+            return None;
+        }
+        super::workers::image_dimensions(path)
     });
+}
+
+/// Tab's bounded task log changes as tools run. Inject it only for the
+/// duration of a draw, for the lead or the viewed agent. Never fall back to
+/// the lead for an agent the registry no longer holds (`docs/tools/permissions.md`).
+pub(super) fn inject_classifier_context(
+    app: &mut App,
+    registry: &alter_zero::agents::AgentRegistry,
+    backend: &dyn alter_zero::stream::ReplySource,
+) {
+    let context = match app.agent_view.as_deref() {
+        Some(id) => registry.classifier_context(id),
+        None => backend.classifier_context(),
+    };
+    app.set_classifier_context(context);
+}
+
+/// Ctrl+D in any terminal. Resolve moves against the very page being
+/// rendered, at this screen's width, before settling its own scroll.
+pub(super) fn paint_context(
+    app: &mut App,
+    cache: &mut ui::ContextCache,
+    area: ratatui::layout::Rect,
+    buf: &mut ratatui::buffer::Buffer,
+) {
+    let classifier;
+    let body = match app.debug_page {
+        DebugPage::Context => cache.body(app, area.width),
+        DebugPage::Classifier => {
+            classifier = ui::classifier_body(app, area.width);
+            &classifier
+        }
+    };
+    let max = ui::tool_view_max_scroll_for(body.len(), area.height);
+    app.resolve_debug_moves(&body.headers, max);
+    match app.debug_page {
+        DebugPage::Context => app.settle_debug_scroll(max),
+        DebugPage::Classifier => app.settle_classifier_scroll(max),
+    }
+    ui::render_context_view(area, buf, app, body);
 }
 
 /// Local and attached Ctrl+O use the same pager, including its live tail.
@@ -1050,9 +1055,6 @@ impl Session<'_> {
             // is a second full rendered copy of the conversation resident
             // for the rest of the session. The next Ctrl+D rebuilds once.
             self.context.release();
-            // …and the classifier page's injected block, which the next open
-            // refreshes from the backend anyway.
-            self.app.set_classifier_context(None);
             self.term.exit_overlay()?;
             self.overlay_return_repaint()
         }

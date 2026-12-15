@@ -135,8 +135,9 @@ What option **2** remembers depends on the call:
 
 If several calls need approval at once, the prompts queue and come one after
 another. Whatever you had typed in the composer is kept and comes back when
-the prompts close. **Ctrl+O** opens the transcript; in the original terminal
-**Ctrl+D** also shows the context sent to the model.
+the prompts close. In either terminal, **Ctrl+O** opens the transcript and
+**Ctrl+D** shows the context sent to the model. Press **Tab** there to see
+the classifier page without changing the approval prompt.
 
 In a [live chat shared through `/agents`](saving-and-resuming.md#a-conversation-open-in-another-terminal),
 any terminal that joins under your OS account can see and edit unsent text

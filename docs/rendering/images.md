@@ -67,6 +67,25 @@ well as the path is what makes a resize correct: a narrower terminal produces a
 different placement id, so the boundary encodes a fresh picture instead of
 re-placing the old one at the wrong size.
 
+### A terminal joined through `/agents`
+
+The writer reserves pictures under the chat's **Show images** and **Image
+width** settings, but at the viewer's pixel cell size. With no graphics
+capability the viewer reserves nothing. `ImagePolicy::with_layout` scopes
+this to one synchronous render, leaving the foreground terminal and workers
+alone. A join or resize rechecks files like a local rebuild.
+
+The placement id is process-local. For each paint, `tui::attachment` maps
+reserved blank rows to a table of paths resolved against the writer's
+working directory, column and row counts, and each row's offset within its
+block. This also works when Ctrl+O shows only the bottom of a picture. The
+receiver checks the file, geometry and row indices, interns a local placement
+and recreates the marked spaces. The ordinary `ImageStore::stamp` then draws
+in scrollback, the live region and Ctrl+O, in the viewer's own protocol.
+No pixels, terminal escapes or foreign handles cross the socket
+(`docs/agents/agent-center.md`). Phase 201 exercises a read and a paste from
+different working directories at two cell sizes.
+
 ### A file rewritten in place
 
 The key is the path and the size — which is also what it is **not**: the

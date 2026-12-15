@@ -168,6 +168,32 @@ fn only_a_flagged_rgb_underline_decodes() {
 // ===== the placement interner =====
 
 #[test]
+fn a_viewer_can_reserve_at_its_own_cell_size_without_changing_the_writer() {
+    let host = ImagePolicy {
+        available: true,
+        ..ImagePolicy::default()
+    };
+    let visitor = ImagePolicy {
+        font: (5, 10),
+        ..host
+    };
+    let size = || place("/sample.png", (100, 60), 80).map(|p| (p.cols, p.rows));
+    host.with_layout(|| {
+        assert_eq!(size(), Some((10, 3)));
+        visitor.with_layout(|| {
+            assert_eq!(size(), Some((20, 6)));
+            assert_ne!(
+                std::thread::spawn(policy).join().unwrap().font,
+                visitor.font
+            );
+            assert!(ImagePolicy::default().with_layout(size).is_none());
+            assert_eq!(size(), Some((20, 6)));
+        });
+        assert_eq!(size(), Some((10, 3)));
+    });
+}
+
+#[test]
 fn a_placement_interns_on_its_size_so_a_resize_gets_a_fresh_one() {
     let _guard = policy_lock();
     set_policy(ImagePolicy {

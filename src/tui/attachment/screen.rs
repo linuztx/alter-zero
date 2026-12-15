@@ -1,12 +1,17 @@
 //! The writer's per-terminal viewport, sibling of `tui::view`.
-//! Only the renderer and Ctrl+O navigation are per screen. The composer,
+//! Only the renderer and pager navigation are per screen. The composer,
 //! gates and transcript belong to the one App (`docs/agents/agent-center.md`).
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::mem::swap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use alter_zero::app::{Action, App, Backtrack, HistoryItem, Mascot, PagerMove, Role, Theme, View};
+use alter_zero::app::{
+    Action, App, Backtrack, DebugPage, HistoryItem, Mascot, PagerMove, Role, Theme, View,
+};
+use alter_zero::images::{self, ImagePolicy, Placement};
 use alter_zero::secrets::{SecretRegistry, SecretStore};
 use alter_zero::ui;
 use ratatui::buffer::{Buffer, CellWidth};
@@ -16,33 +21,120 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use serde::{Deserialize, Serialize};
 
-use super::super::view::{RESIZE_REFLOW_MAX_ROWS, live_region_height, paint_transcript};
+use super::super::view::{
+    RESIZE_REFLOW_MAX_ROWS, live_region_height, paint_context, paint_transcript, recheck_pictures,
+};
 use super::{Size, conversation_key, original_terminal_page};
 
-/// Only printable text and styling cross the socket. In particular, never
-/// resolve another process's link or image handle in this process's tables.
+/// A picture owns whole, flush-left rows (`docs/rendering/images.md`). A
+/// slice can start in the middle of a picture, e.g. when scrolling Ctrl+O.
+/// A received text style can never name a local link or picture.
 #[derive(Serialize, Deserialize)]
-pub(super) struct Row(Vec<(Style, String)>);
+pub(super) enum Row {
+    Text(Vec<(Style, String)>),
+    Picture { index: u16, offset: u16 },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Picture {
+    path: String,
+    cols: u16,
+    rows: u16,
+}
+
+impl Picture {
+    fn valid_path(path: &str) -> bool {
+        path.len() <= 4096 && Path::new(path).is_absolute() && !path.chars().any(char::is_control)
+    }
+
+    fn local(&self, size: Size) -> Option<Placement> {
+        let font = size.font?;
+        if !Self::valid_path(&self.path) || !Path::new(&self.path).is_file() {
+            return None;
+        }
+        Placement::shared(&self.path, self.cols, self.rows, size.screen().width, font)
+    }
+}
+
+/// The table belongs to one paint, not the connection. Even if the top of
+/// a picture is off screen, its first visible row supplies the file once.
+struct Encoder<'a> {
+    cwd: &'a Path,
+    store: &'a SecretStore,
+    indices: HashMap<u32, u16>,
+    pictures: Vec<Picture>,
+}
 
 fn portable(mut style: Style) -> Style {
     style.underline_color = None;
     style
 }
 
-impl Row {
-    fn masked(mut self, secrets: &SecretStore) -> Self {
-        if !secrets.is_empty() {
-            // Match across colour changes, not just within each span.
-            let text: String = self.0.iter().map(|(_, s)| s.as_str()).collect();
-            if let Cow::Owned(masked) = secrets.redact(&text) {
-                self.0 = vec![(Style::default(), masked)];
-            }
+impl<'a> Encoder<'a> {
+    fn new(cwd: &'a Path, store: &'a SecretStore) -> Self {
+        Self {
+            cwd,
+            store,
+            indices: HashMap::new(),
+            pictures: Vec::new(),
         }
-        self
     }
 
-    fn history(line: Line<'static>, secrets: &SecretStore) -> Self {
-        Self(
+    fn picture(&mut self, marker: ratatui::style::Color, cols: usize) -> Option<Row> {
+        let (id, offset) = images::carrier_parts(marker)?;
+        let valid = |width, height| cols == usize::from(width) && offset < height;
+        let index = if let Some(&index) = self.indices.get(&id) {
+            let picture = &self.pictures[usize::from(index)];
+            if !valid(picture.cols, picture.rows) {
+                return None;
+            }
+            index
+        } else {
+            let place = images::placement(id)?;
+            if !valid(place.cols, place.rows) {
+                return None;
+            }
+            let path = self
+                .cwd
+                .join(place.path)
+                .into_os_string()
+                .into_string()
+                .ok()?;
+            if !Picture::valid_path(&path) || matches!(self.store.redact(&path), Cow::Owned(_)) {
+                return None;
+            }
+            let index = u16::try_from(self.pictures.len()).ok()?;
+            self.pictures.push(Picture {
+                path,
+                cols: place.cols,
+                rows: place.rows,
+            });
+            self.indices.insert(id, index);
+            index
+        };
+        Some(Row::Picture { index, offset })
+    }
+
+    fn text(&self, mut runs: Vec<(Style, String)>) -> Row {
+        if !self.store.is_empty() {
+            // Match across colour changes, not just within each span.
+            let text: String = runs.iter().map(|(_, s)| s.as_str()).collect();
+            if let Cow::Owned(masked) = self.store.redact(&text) {
+                runs = vec![(Style::default(), masked)];
+            }
+        }
+        Row::Text(runs)
+    }
+
+    fn history(&mut self, line: Line<'static>) -> Row {
+        if let [span] = line.spans.as_slice()
+            && let Some(marker) = span.style.underline_color
+            && span.content.bytes().all(|b| b == b' ')
+            && let Some(row) = self.picture(marker, span.content.len())
+        {
+            return row;
+        }
+        self.text(
             line.spans
                 .into_iter()
                 .map(|span| {
@@ -53,12 +145,24 @@ impl Row {
                 })
                 .collect(),
         )
-        .masked(secrets)
     }
 
-    fn region(buffer: &Buffer, secrets: &SecretStore) -> Vec<Self> {
+    fn region(&mut self, buffer: &Buffer) -> Vec<Row> {
         let mut rows = Vec::new();
         for cells in buffer.content.chunks(usize::from(buffer.area.width)) {
+            // Read the reservation before folding the trailing padding into
+            // the run of spaces and stripping all process-local carriers.
+            let marker = cells[0].underline_color;
+            if images::carrier_parts(marker).is_some() && cells.iter().all(|c| c.symbol() == " ") {
+                let cols = cells
+                    .iter()
+                    .take_while(|c| c.underline_color == marker)
+                    .count();
+                if let Some(row) = self.picture(marker, cols) {
+                    rows.push(row);
+                    continue;
+                }
+            }
             let mut runs: Vec<(Style, String)> = Vec::new();
             let mut x = 0;
             while let Some(cell) = cells.get(x) {
@@ -72,21 +176,36 @@ impl Row {
                 }
                 x += usize::from(cell.cell_width()).max(1);
             }
-            rows.push(Self(runs).masked(secrets));
+            rows.push(self.text(runs));
         }
         rows
     }
+}
 
-    pub(super) fn line(self) -> Line<'static> {
-        Line::from(
-            self.0
-                .into_iter()
-                .map(|(style, mut text)| {
-                    text.retain(|c| !c.is_control());
-                    Span::styled(text, portable(style))
-                })
-                .collect::<Vec<_>>(),
-        )
+impl Row {
+    pub(super) fn line(self, pictures: &[Option<Placement>]) -> Line<'static> {
+        match self {
+            Self::Picture { index, offset } => {
+                let Some(Some(place)) = pictures.get(usize::from(index)) else {
+                    return Line::default();
+                };
+                if offset >= place.rows {
+                    return Line::default();
+                }
+                Line::from(Span::styled(
+                    " ".repeat(usize::from(place.cols)),
+                    Style::default().underline_color(images::carrier(place.id, offset)),
+                ))
+            }
+            Self::Text(runs) => Line::from(
+                runs.into_iter()
+                    .map(|(style, mut text)| {
+                        text.retain(|c| !c.is_control());
+                        Span::styled(text, portable(style))
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        }
     }
 }
 
@@ -96,9 +215,21 @@ pub(super) struct Paint {
     pub reset: bool,
     pub rows: Vec<Row>,
     pub region: Vec<Row>,
+    pictures: Vec<Picture>,
     pub cursor: (u16, u16, bool),
     pub modal: bool,
-    pub transcript: bool,
+    pub overlay: bool,
+}
+
+impl Paint {
+    /// Called only after the size (including graphics capability) matches
+    /// the receiving terminal. Never treat a foreign ID as a local handle.
+    pub(super) fn local_pictures(&self) -> Vec<Option<Placement>> {
+        if self.pictures.len() > RESIZE_REFLOW_MAX_ROWS + usize::from(self.size.screen().height) {
+            return Vec::new();
+        }
+        self.pictures.iter().map(|p| p.local(self.size)).collect()
+    }
 }
 
 #[derive(Default)]
@@ -109,6 +240,12 @@ struct Navigation {
     scroll: usize,
     follow: bool,
     moves: Vec<PagerMove>,
+    debug_page: DebugPage,
+    debug_scroll: usize,
+    debug_follow: bool,
+    classifier_scroll: usize,
+    classifier_follow: bool,
+    debug_moves: Vec<PagerMove>,
 }
 
 impl Navigation {
@@ -124,6 +261,12 @@ impl Navigation {
         swap(&mut app.tool_scroll, &mut self.scroll);
         swap(&mut app.tool_follow, &mut self.follow);
         swap(&mut app.tool_moves, &mut self.moves);
+        swap(&mut app.debug_page, &mut self.debug_page);
+        swap(&mut app.debug_scroll, &mut self.debug_scroll);
+        swap(&mut app.debug_follow, &mut self.debug_follow);
+        swap(&mut app.classifier_scroll, &mut self.classifier_scroll);
+        swap(&mut app.classifier_follow, &mut self.classifier_follow);
+        swap(&mut app.debug_moves, &mut self.debug_moves);
     }
 }
 
@@ -149,7 +292,8 @@ struct Inline {
 }
 
 impl Inline {
-    fn advance(&mut self, app: &mut App, area: Rect, store: &SecretStore) -> Paint {
+    fn advance(&mut self, app: &mut App, size: Size, mut encoder: Encoder<'_>) -> Paint {
+        let area = size.screen();
         let (w, h) = (area.width, area.height);
         let verbose = app.viewed_agent().is_some() || app.settings().verbose;
         let (history, streaming) = match app.viewed_agent() {
@@ -167,7 +311,7 @@ impl Inline {
                 app.streaming_text(),
             ),
         };
-        let text = store.redact(streaming.unwrap_or_default());
+        let text = encoder.store.redact(streaming.unwrap_or_default());
         let flow = ui::view_flow(app, w, h, RESIZE_REFLOW_MAX_ROWS);
         let layout = Layout {
             generation: app.history_generation(),
@@ -248,68 +392,89 @@ impl Inline {
         // replacement or close must restore those rows in the same paint.
         if !reset && self.modal_height.is_some_and(|old| height < old) {
             self.layout = None;
-            return self.advance(app, area, store);
+            return self.advance(app, size, encoder);
         }
         self.modal_height = modal.then_some(height);
         Paint {
-            size: Size::from(area),
+            size,
             reset,
-            rows: rows
-                .into_iter()
-                .map(|line| Row::history(line, store))
-                .collect(),
-            region: Row::region(&buf, store),
+            rows: rows.into_iter().map(|line| encoder.history(line)).collect(),
+            region: encoder.region(&buf),
+            pictures: encoder.pictures,
             cursor,
             modal,
-            transcript: false,
+            overlay: false,
         }
     }
 }
 
 pub(super) struct Screen {
-    area: Rect,
+    size: Size,
+    cwd: PathBuf,
     nav: Navigation,
     inline: Inline,
     transcript: ui::TranscriptCache,
+    recheck: bool,
+    context: ui::ContextCache,
 }
 
 impl Screen {
-    pub(super) fn new(size: Size) -> Self {
+    pub(super) fn new(size: Size, cwd: &Path) -> Self {
         Self {
-            area: size.screen(),
+            size,
+            cwd: cwd.to_owned(),
             nav: Navigation::default(),
             inline: Inline::default(),
             transcript: ui::TranscriptCache::new(),
+            recheck: true,
+            context: ui::ContextCache::new(),
         }
     }
 
     pub(super) fn resize(&mut self, size: Size) {
-        self.area = size.screen();
+        self.recheck = true;
+        self.size = size;
         self.inline = Inline::default();
     }
 
-    pub(super) fn transcript_open(&self) -> bool {
-        self.nav.view == View::ToolOutput
+    pub(super) fn pager_open(&self) -> bool {
+        self.nav.view.is_overlay()
+    }
+
+    pub(super) fn classifier_open(&self) -> bool {
+        self.nav.view == View::ContextDebug && self.nav.debug_page == DebugPage::Classifier
     }
 
     pub(super) fn key(&mut self, app: &mut App, key: KeyEvent) -> Action {
         // Even if a host-only form owns its keys, a second terminal can
-        // still open the transcript without sending Ctrl+O to that form.
-        if !self.transcript_open()
+        // still read either pager without sending a key to that form.
+        if !self.pager_open()
             && original_terminal_page(app)
             && !app.modal_open()
             && key.modifiers.contains(KeyModifiers::CONTROL)
-            && key.code == KeyCode::Char('o')
+            && matches!(key.code, KeyCode::Char('o' | 'd'))
         {
+            let debug = key.code == KeyCode::Char('d');
             self.nav = Navigation {
-                view: View::ToolOutput,
-                follow: true,
+                view: if debug {
+                    View::ContextDebug
+                } else {
+                    View::ToolOutput
+                },
+                follow: !debug,
+                debug_page: self.nav.debug_page,
+                debug_follow: debug,
+                classifier_follow: debug,
                 ..Navigation::default()
             };
-            return Action::ToggleToolView;
+            return if debug {
+                Action::ToggleContextDebug
+            } else {
+                Action::ToggleToolView
+            };
         }
         self.nav.swap(app);
-        let action = if app.view == View::ToolOutput {
+        let action = if app.view.is_overlay() {
             // Reading history is local. A remote pager never restores a
             // checkout, even if a stale preview still highlights a message.
             if key.code == KeyCode::Enter {
@@ -319,11 +484,17 @@ impl Screen {
             }
         } else {
             let action = conversation_key(app, key);
-            if action == Action::ToggleToolView {
-                app.view = View::ToolOutput;
+            // on_shared_key restores the writer's view, even on an open.
+            match action {
+                Action::ToggleToolView => app.view = View::ToolOutput,
+                Action::ToggleContextDebug => app.view = View::ContextDebug,
+                _ => {}
             }
             action
         };
+        if action == Action::ToggleContextDebug && app.view == View::Conversation {
+            self.context.release();
+        }
         self.nav.swap(app);
         action
     }
@@ -333,18 +504,52 @@ impl Screen {
         app: &mut App,
         secrets: &SecretRegistry,
     ) -> (Paint, Option<Duration>) {
+        let settings = app.settings();
+        let policy = ImagePolicy {
+            show: settings.show_images,
+            max_cols: settings.image_width,
+            auto_resize: settings.auto_resize_images,
+            available: self.size.font.is_some(),
+            font: self.size.font.unwrap_or(images::DEFAULT_FONT_SIZE),
+        };
+        // A join and a resize rebuild from files, just like a local reflow.
+        // Probe only then, before holding the redaction lock, never on a
+        // normal frame or on each scroll through the transcript.
+        policy.with_layout(|| {
+            if std::mem::take(&mut self.recheck) {
+                self.transcript.clear();
+                if images::showing() {
+                    let history = app.viewed_agent().map_or(&app.history, |run| &run.history);
+                    recheck_pictures(history);
+                }
+            }
+            self.render(app, secrets)
+        })
+    }
+
+    fn render(&mut self, app: &mut App, secrets: &SecretRegistry) -> (Paint, Option<Duration>) {
+        let area = self.size.screen();
         self.nav.swap(app);
-        let paint = if app.view == View::ToolOutput {
-            let mut buf = Buffer::empty(self.area);
-            paint_transcript(app, &mut self.transcript, self.area, &mut buf);
+        let paint = if app.view.is_overlay() {
+            let mut buf = Buffer::empty(area);
+            if app.view == View::ContextDebug {
+                paint_context(app, &mut self.context, area, &mut buf);
+            } else {
+                paint_transcript(app, &mut self.transcript, area, &mut buf);
+            }
+            let (region, pictures) = secrets.with(|store| {
+                let mut encoder = Encoder::new(&self.cwd, store);
+                (encoder.region(&buf), encoder.pictures)
+            });
             Paint {
-                size: Size::from(self.area),
+                size: self.size,
                 reset: false,
                 rows: Vec::new(),
-                region: secrets.with(|store| Row::region(&buf, store)),
+                region,
+                pictures,
                 cursor: (0, 0, false),
                 modal: false,
-                transcript: true,
+                overlay: true,
             }
         } else {
             // Credential fields are terminal-local, not part of the draft.
@@ -380,7 +585,9 @@ impl Screen {
                             Some(original)
                         }
                     };
-                    let paint = self.inline.advance(app, self.area, store);
+                    let paint = self
+                        .inline
+                        .advance(app, self.size, Encoder::new(&self.cwd, store));
                     if let Some(original) = original {
                         app.input = original;
                     }
@@ -417,15 +624,19 @@ mod tests {
     use alter_zero::secrets::{SecretDraft, SecretValue, placeholder};
 
     fn screen() -> Screen {
-        Screen::new(Size {
-            width: 68,
-            height: 24,
-        })
+        Screen::new(
+            Size {
+                width: 68,
+                height: 24,
+                font: Some(images::DEFAULT_FONT_SIZE),
+            },
+            Path::new("/"),
+        )
     }
 
     fn text(rows: Vec<Row>) -> String {
         rows.into_iter()
-            .map(|r| r.line().to_string())
+            .map(|r| r.line(&[]).to_string())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -487,12 +698,191 @@ mod tests {
         let area = Rect::new(0, 0, 12, 1);
         let mut buf = Buffer::empty(area);
         buf.set_string(0, 0, "a界x", Style::default().bold());
-        let row = Row::region(&buf, &SecretStore::new()).pop().unwrap();
+        let row = Encoder::new(Path::new("/"), &SecretStore::new())
+            .region(&buf)
+            .pop()
+            .unwrap();
         let mut out = Buffer::empty(area);
-        out.set_line(0, 0, &row.line(), area.width);
+        out.set_line(0, 0, &row.line(&[]), area.width);
         assert_eq!(buf, out);
-        let untrusted = Row(vec![(Style::default(), "\x1b]52;\x07\n".into())]);
-        assert_eq!(untrusted.line().to_string(), "]52;");
+        let untrusted = Row::Text(vec![(Style::default(), "\x1b]52;\x07\n".into())]);
+        assert_eq!(untrusted.line(&[]).to_string(), "]52;");
+    }
+
+    #[test]
+    fn an_attached_picture_survives_clipping_with_one_path_and_local_markers() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("portrait.png");
+        image::RgbImage::new(100, 600).save(&file).unwrap();
+        let path = file.to_str().unwrap();
+        images::remember_size(path, (100, 600));
+        let mut app = App::new();
+        app.record_user_message_with_images("[Image #1]", vec![file.clone()]);
+        let secrets = SecretRegistry::default();
+        let mut visitor = screen();
+        visitor.key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+        );
+        let paint = visitor.paint(&mut app, &secrets).0;
+        let wire = serde_json::to_string(&paint).unwrap();
+        assert_eq!(
+            wire.matches(path).count(),
+            1,
+            "the clipped picture needs one file reference"
+        );
+        let received: Paint = serde_json::from_str(&wire).unwrap();
+        let pictures = received.local_pictures();
+        let markers: Vec<_> = received
+            .region
+            .into_iter()
+            .filter_map(|row| {
+                images::carrier_parts(row.line(&pictures).spans.first()?.style.underline_color?)
+            })
+            .collect();
+        assert!(markers.len() > 1);
+        let (id, start) = markers[0];
+        assert!(start > 0, "the first visible row is mid-picture");
+        assert_eq!(images::placement(id).unwrap().path, path);
+        assert_eq!(markers.last(), Some(&(id, 29)));
+
+        // The character grid hasn't changed, only the terminal's font.
+        for (font, rows) in [(Some((20, 40)), Some(15)), (None, None)] {
+            visitor.resize(Size {
+                font,
+                ..visitor.size
+            });
+            let paint = visitor.paint(&mut app, &secrets).0;
+            assert_eq!(paint.pictures.first().map(|p| p.rows), rows);
+        }
+    }
+
+    #[test]
+    fn picture_metadata_only_travels_for_valid_reservations_without_secrets() {
+        let size = screen().size;
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("synthetic-private.png");
+        image::RgbImage::new(30, 40).save(&file).unwrap();
+        let path = file.to_str().unwrap();
+        let picture = Picture {
+            path: path.into(),
+            cols: 3,
+            rows: 2,
+        };
+        let place = picture.local(size).unwrap();
+        let mut store = SecretStore::new();
+        store
+            .apply(&SecretDraft {
+                original: None,
+                name: "TOKEN".into(),
+                value: Some(SecretValue::new("synthetic-private")),
+                context: String::new(),
+            })
+            .unwrap();
+        let style = Style::default().underline_color(images::carrier(place.id, 0));
+        let mut encoder = Encoder::new(temp.path(), &store);
+        encoder.history(Line::from(Span::styled("   ", style)));
+        assert!(encoder.pictures.is_empty(), "secret in a filename");
+        let empty = SecretStore::new();
+        let mut encoder = Encoder::new(temp.path(), &empty);
+        encoder.history(Line::from(Span::styled("   text", style)));
+        encoder.history(Line::from(Span::styled(" ", style)));
+        assert!(
+            encoder.pictures.is_empty(),
+            "non-picture rows advertised a file"
+        );
+        let places = [Some(place)];
+        for row in [
+            Row::Picture {
+                index: 1,
+                offset: 0,
+            },
+            Row::Picture {
+                index: 0,
+                offset: 2,
+            },
+            Row::Text(vec![(style, "   ".into())]),
+        ] {
+            assert!(
+                row.line(&places)
+                    .spans
+                    .iter()
+                    .all(|s| s.style.underline_color.is_none())
+            );
+        }
+        assert!(picture.local(Size { font: None, ..size }).is_none());
+        for (cols, rows) in [(0, 2), (3, 0), (size.width, 2), (3, 256)] {
+            assert!(
+                Picture {
+                    path: path.into(),
+                    cols,
+                    rows
+                }
+                .local(size)
+                .is_none()
+            );
+        }
+        for path in [
+            "relative.png",
+            "/a\nfile",
+            temp.path().to_str().unwrap(),
+            "/dev/null",
+        ] {
+            assert!(
+                Picture {
+                    path: path.into(),
+                    ..picture
+                }
+                .local(size)
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn a_reflow_rechecks_pictures_instead_of_reserving_rows_for_a_vanished_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("image.png");
+        image::RgbImage::new(40, 40).save(&file).unwrap();
+        images::remember_size(file.to_str().unwrap(), (40, 40));
+        let mut app = App::new();
+        app.record_user_message_with_images("[Image #1]", vec![file.clone()]);
+        let secrets = SecretRegistry::default();
+        let mut visitor = screen();
+        let first = visitor.paint(&mut app, &secrets).0;
+        assert_eq!(first.pictures.len(), 1);
+        std::fs::remove_file(&file).unwrap();
+        visitor.resize(Size {
+            width: 69,
+            ..visitor.size
+        });
+        let second = visitor.paint(&mut app, &secrets).0;
+        assert!(second.pictures.is_empty(), "reflow kept a stale image");
+        assert_eq!(
+            second.rows.len() + 3,
+            first.rows.len(),
+            "drop the spacer too"
+        );
+        image::RgbImage::new(40, 40).save(&file).unwrap();
+        visitor.resize(Size {
+            width: 70,
+            ..visitor.size
+        });
+        assert_eq!(visitor.paint(&mut app, &secrets).0.pictures.len(), 1);
+        visitor.key(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+        );
+        assert_eq!(visitor.paint(&mut app, &secrets).0.pictures.len(), 1);
+        std::fs::remove_file(&file).unwrap();
+        visitor.resize(Size {
+            height: 26,
+            ..visitor.size
+        });
+        assert!(
+            visitor.paint(&mut app, &secrets).0.pictures.is_empty(),
+            "Ctrl+O kept a stale reservation across resize"
+        );
     }
 
     #[test]
@@ -526,10 +916,62 @@ mod tests {
         let first = other.paint(&mut app, &SecretRegistry::default()).0;
         assert!(text(first.region).contains("prompt number 0"));
         other.key(&mut app, ctrl_o);
-        assert!(!other.transcript_open());
+        assert!(!other.pager_open());
         assert_eq!(app.view, View::ToolOutput);
         assert_eq!(app.tool_scroll, 14);
         assert!(!app.tool_follow);
+    }
+
+    #[test]
+    fn ctrl_d_and_tab_read_the_writer_with_independent_pages_and_moves() {
+        let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let mut app = App::new();
+        app.set_system_prompt(Some("the writer's instructions".into()));
+        for i in 0..50 {
+            app.record_user_message(&format!("prompt number {i}\n"));
+        }
+        app.on_key(ctrl('d'));
+        app.on_key(key(KeyCode::Tab));
+        app.classifier_follow = false;
+        app.classifier_scroll = 7;
+        app.on_key(key(KeyCode::Right));
+        let queued = app.debug_moves.clone();
+        let mut visitor = screen();
+        let secrets = SecretRegistry::default();
+        assert_eq!(visitor.key(&mut app, ctrl('d')), Action::ToggleContextDebug);
+        visitor.key(&mut app, key(KeyCode::Home));
+        let first = text(visitor.paint(&mut app, &secrets).0.region);
+        assert!(first.contains("C O N T E X T"), "{first}");
+        assert!(first.contains("the writer's instructions"));
+        assert!(first.contains("prompt number 0"));
+        assert!(!first.contains("prompt number 49"));
+        visitor.key(&mut app, ctrl('o'));
+        visitor.key(&mut app, key(KeyCode::Tab));
+        assert!(visitor.classifier_open());
+        app.set_classifier_context(Some("Reviewed action: read file".into()));
+        let other = text(visitor.paint(&mut app, &secrets).0.region);
+        assert!(other.contains("C L A S S I F I E R"), "{other}");
+        assert!(other.contains("Reviewed action: read file"));
+        app.set_classifier_context(Some("Reviewed action: run tests".into()));
+        assert!(
+            text(visitor.paint(&mut app, &secrets).0.region).contains("Reviewed action: run tests")
+        );
+        visitor.key(&mut app, key(KeyCode::Tab));
+        assert_eq!(text(visitor.paint(&mut app, &secrets).0.region), first);
+        visitor.key(&mut app, key(KeyCode::End));
+        app.record_user_message("newest");
+        assert!(text(visitor.paint(&mut app, &secrets).0.region).contains("newest"));
+        assert_eq!(
+            visitor.key(&mut app, key(KeyCode::Char('q'))),
+            Action::ToggleContextDebug
+        );
+        assert!(text(visitor.paint(&mut app, &secrets).0.region).contains('❯'));
+        assert_eq!(app.view, View::ContextDebug);
+        assert_eq!(app.debug_page, DebugPage::Classifier);
+        assert_eq!(app.classifier_scroll, 7);
+        assert!(!app.classifier_follow);
+        assert_eq!(app.debug_moves, queued);
     }
 
     #[test]
@@ -555,7 +997,14 @@ mod tests {
             }],
         )]);
         for height in [24, 5] {
-            let mut visitor = Screen::new(Size { width: 68, height });
+            let mut visitor = Screen::new(
+                Size {
+                    width: 68,
+                    height,
+                    font: None,
+                },
+                Path::new("/"),
+            );
             let paint = visitor.paint(&mut app, &SecretRegistry::default()).0;
             let visible = text(paint.region);
             assert!(!visible.contains("review-only"));
@@ -584,7 +1033,7 @@ mod tests {
         }
         assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Clear);
         visitor.paint(&mut app, &SecretRegistry::default());
-        assert!(visitor.transcript_open());
+        assert!(visitor.pager_open());
         assert_eq!(visitor.nav.backtrack, Backtrack::default());
     }
 
@@ -613,27 +1062,29 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_picker_owns_ctrl_o_like_it_does_on_the_writer() {
+    fn a_shared_picker_owns_pager_keys_like_it_does_on_the_writer() {
         let mut app = App::new();
         app.open_theme_picker();
         let mut visitor = screen();
-        let ctrl_o = KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL);
-        assert_eq!(visitor.key(&mut app, ctrl_o), app.on_key(ctrl_o));
-        assert!(!visitor.transcript_open());
+        for ch in ['o', 'd'] {
+            let toggle = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+            assert_eq!(visitor.key(&mut app, toggle), app.on_key(toggle));
+            assert!(!visitor.pager_open());
+        }
     }
 
     #[test]
-    fn a_host_setup_form_does_not_block_reading_the_shared_transcript() {
+    fn a_host_setup_form_does_not_block_reading_either_pager() {
         let mut app = App::new();
         app.record_user_message("hello");
         app.open_secrets_page();
-        let mut visitor = screen();
-        visitor.key(
-            &mut app,
-            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
-        );
-        assert!(visitor.transcript_open());
-        assert!(app.secrets_page.is_some());
-        assert_eq!(app.view, View::Conversation);
+        for ch in ['o', 'd'] {
+            let mut visitor = screen();
+            let toggle = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+            visitor.key(&mut app, toggle);
+            assert!(visitor.pager_open());
+            assert!(app.secrets_page.is_some());
+            assert_eq!(app.view, View::Conversation);
+        }
     }
 }

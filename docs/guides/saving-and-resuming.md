@@ -158,11 +158,15 @@ saves the conversation. You can type in either terminal right away.
   connected to the same blank composer. The old conversation stays saved;
   the next message starts a new recording.
 - **Esc** interrupts a running turn as usual. **Ctrl+T** cycles the model's
-  thinking level. **Ctrl+O** opens the full transcript just in this terminal;
-  scrolling or resizing here doesn't move the other screen. Use the original
-  terminal for [commands that require it](commands-and-keys.md#in-a-shared-live-chat),
-  raw context (**Ctrl+D**) or a rewind. Live sharing carries styled text,
-  not image data. Keep each paste under 1 MiB.
+  thinking level. Use the original terminal for a rewind or
+  [commands that require it](commands-and-keys.md#in-a-shared-live-chat).
+- **Ctrl+O** opens the full transcript. **Ctrl+D** shows the same model
+  context, including instructions and tool results, with stored secrets
+  masked. **Tab** switches to the classifier page. Scrolling or changing
+  pages here doesn't move the other screen.
+- **Pictures** appear in chat and **Ctrl+O** when **Show images** is on.
+  Each terminal draws them from the original files at its own cell size.
+  Keep each text paste under 1 MiB.
 - To leave without interrupting, press **←** on an **empty** composer or run
   `/agents`. You return to your own selection, search, grouping and filter.
   With text in the box, **←** moves the cursor. If the original Alter Zero

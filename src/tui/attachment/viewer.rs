@@ -14,11 +14,12 @@ use tokio::sync::mpsc;
 
 use super::{Input, Job, Press, Session, Size, Snapshot, Stamp, socket, wire};
 
-impl From<Rect> for Size {
-    fn from(area: Rect) -> Self {
+impl Size {
+    fn new(area: Rect, font: Option<alter_zero::images::FontSize>) -> Self {
         Self {
             width: area.width.clamp(1, 320),
             height: area.height.clamp(1, 160),
+            font,
         }
     }
 }
@@ -89,7 +90,7 @@ impl Session<'_> {
         let Some(row) = self.app.center_session() else {
             return;
         };
-        let size = self.term.screen().into();
+        let size = Size::new(self.term.screen(), self.term.image_capability().1);
         let (input, rx) = mpsc::channel(8);
         let job = wire::attach(
             row.path.clone(),
@@ -166,8 +167,8 @@ impl Session<'_> {
         if height == 0 {
             return self.leave_viewer();
         }
-        if viewer.overlay != paint.transcript {
-            if paint.transcript {
+        if viewer.overlay != paint.overlay {
+            if paint.overlay {
                 self.term.enter_overlay()?;
             } else {
                 // q followed by Enter must not act on a menu or prompt
@@ -178,19 +179,24 @@ impl Session<'_> {
                 // primary screen. Rebuild them when it regains focus.
                 self.overlay_resized = true;
             }
-            viewer.overlay = paint.transcript;
+            viewer.overlay = paint.overlay;
         }
+        let pictures = paint.local_pictures();
         let render = |buf: &mut Buffer| {
             for (y, row) in (0..height).zip(paint.region) {
-                buf.set_line(0, y, &row.line(), screen.width);
+                buf.set_line(0, y, &row.line(&pictures), screen.width);
             }
         };
-        if paint.transcript {
+        if paint.overlay {
             self.term.draw_overlay(|_, buf| render(buf))
         } else {
             let mut region = Buffer::empty(Rect::new(0, 0, screen.width, height));
             render(&mut region);
-            let rows = paint.rows.into_iter().map(|row| row.line()).collect();
+            let rows = paint
+                .rows
+                .into_iter()
+                .map(|row| row.line(&pictures))
+                .collect();
             self.term
                 .draw_shared(paint.reset, rows, region, paint.cursor, paint.modal)
         }?;
@@ -206,7 +212,7 @@ impl Session<'_> {
         };
         let press = match event {
             Event::Resize(w, h) => {
-                let size = Size::from(Rect::new(0, 0, *w, *h));
+                let size = Size::new(Rect::new(0, 0, *w, *h), self.term.image_capability().1);
                 if viewer.size != size {
                     if viewer.input.try_send(Input::Resize(size)).is_err() {
                         self.leave_viewer()?;

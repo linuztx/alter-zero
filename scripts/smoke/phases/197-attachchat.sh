@@ -37,6 +37,14 @@ expect_has "$(pane "$reader")" -F 'Waiting…' 'the pending call was absent from
 expect_has "$(pane "$owner")" -F "$question" 'transcript navigation displaced the host'
 keys "$reader" Escape
 wait_for 5 "$reader" -F "$question" || fail 'transcript did not return to the live gate'
+keys "$reader" C-d
+wait_for 5 "$reader" -F 'C O N T E X T' || { fail 'no Ctrl+D over the live permission'; exit 1; }
+expect_has "$(pane "$reader")" -F "$name" 'permission context did not show the writer’s request'
+keys "$reader" Tab
+wait_for 5 "$reader" -F 'C L A S S I F I E R' || fail 'Tab reached the permission instead of the classifier'
+expect_has "$(pane "$owner")" -F "$question" 'context navigation displaced the host'
+keys "$reader" C-d Enter
+wait_for 5 "$reader" -F "$question" || fail 'closing context confirmed the unseen approval'
 keys "$owner" Down
 wait_for 5 "$reader" -F '❯ 2.' || fail 'host navigation did not reach the other terminal'
 tmux resize-window -t "$reader" -x 86 -y 32

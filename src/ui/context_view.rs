@@ -316,9 +316,9 @@ fn dim_rows_into(text: &str, width: u16, out: &mut impl BodyRows) {
 /// An attachment's dim row(s): `image: {path}`, wrapped **verbatim** like
 /// the text above it rather than by word — a path has no spaces worth
 /// breaking at, and a long temp path must never clip off-screen.
-fn image_rows_into(path: &std::path::Path, width: u16, out: &mut impl BodyRows) {
+fn image_rows_into(path: &str, width: u16, out: &mut impl BodyRows) {
     let dim = Style::new().fg(tool_dim_color());
-    for row in wrap_verbatim(&format!("{CONTEXT_IMAGE_LABEL}{}", path.display()), width) {
+    for row in wrap_verbatim(&format!("{CONTEXT_IMAGE_LABEL}{path}"), width) {
         out.push_row(vec![Span::styled(row, dim)]);
     }
 }
@@ -466,7 +466,7 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
     // launch wrapped it, where the main window composes its block from the
     // two sections `App` holds (`context::context_messages_full`). No agent
     // types in it — subagents cannot launch agents.
-    let (messages, system_prompt) = match app.viewed_agent() {
+    let (mut messages, system_prompt) = match app.viewed_agent() {
         Some(run) => (
             crate::context::context_messages_behind(
                 app.agent_system_reminder.as_deref(),
@@ -501,15 +501,32 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
             facts.push(token_estimate(tokens));
         }
         let mut entry = EntryRows::open(&mut body, ContextRole::System, &facts, width);
-        text_rows_into(prompt, text_width, &mut entry);
+        let prompt = app.secret_redactor.redact_message(prompt).text;
+        text_rows_into(&prompt, text_width, &mut entry);
         entry.close();
     }
-    for message in &messages {
+    for message in &mut messages {
         index += 1;
         // The footer gauge's own rule for one message — its text, a flat
         // charge per picture, each call's name and arguments — so the
         // entries add up to what the gauge reads.
         let tokens = crate::app::message_tokens(message, &mut tokens_of);
+        // Mask only the derived display copy, after counting the actual
+        // request but before a wrap can split a value across screen rows.
+        let mask = |field: &mut String| {
+            if let std::borrow::Cow::Owned(text) = app.secret_redactor.redact_message(field).text {
+                *field = text;
+            }
+        };
+        mask(&mut message.text);
+        if let Some(id) = &mut message.tool_call_id {
+            mask(id);
+        }
+        for call in &mut message.tool_calls {
+            mask(&mut call.name);
+            mask(&mut call.id);
+            mask(&mut call.arguments);
+        }
         for call in &message.tool_calls {
             call_names.insert(call.id.as_str(), call.name.as_str());
         }
@@ -538,7 +555,9 @@ fn build_context_body(app: &App, width: u16, count: &mut dyn FnMut(&str) -> usiz
             call_rows_into(call, text_width, &mut entry);
         }
         for path in &message.images {
-            image_rows_into(path, text_width, &mut entry);
+            let path = path.to_string_lossy();
+            let path = app.secret_redactor.redact_message(&path).text;
+            image_rows_into(&path, text_width, &mut entry);
         }
         entry.close();
     }
@@ -601,6 +620,7 @@ pub struct ContextCache {
 #[derive(PartialEq, Eq)]
 struct ContextSig {
     generation: u64,
+    secrets_revision: u64,
     /// The active theme — the role chips' colours depend on it
     /// (`docs/rendering/theme.md`).
     theme: crate::app::Theme,
@@ -621,6 +641,7 @@ impl ContextSig {
     fn of(app: &App, width: u16) -> Self {
         Self {
             generation: app.history_generation(),
+            secrets_revision: app.secret_redactor.revision(),
             theme: super::palette::active_theme(),
             history_len: app.history.len(),
             width,

@@ -58,7 +58,7 @@ that starts with `!` runs a shell command.
 | Esc | Interrupt the running turn |
 | Esc Esc | Step back to an earlier message; restore files if checkpointed and no other chat is working |
 | Ctrl+O | Open the full transcript |
-| Ctrl+D | Show the context sent to the model in the terminal running the chat |
+| Ctrl+D | Show the context sent to the model; Tab switches to the classifier |
 | Ctrl+T | Cycle the thinking level |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
@@ -72,8 +72,10 @@ On the same Linux or macOS machine, use the same OS account and sessions
 folder. Open `/agents` and press **Enter** on another terminal's **Live chat**.
 The ordinary chat opens in place. Both terminals share one composer,
 **including unsent drafts and answers**. Either can send, steer or approve.
-**Esc** interrupts a running turn, **Ctrl+T** cycles thinking and **Ctrl+O**
-opens the transcript only in this terminal. Only the original runs the agent
+**Esc** interrupts a running turn and **Ctrl+T** cycles thinking. **Ctrl+O**
+opens the transcript; **Ctrl+D** shows the same chat's context and **Tab**
+switches to the classifier. Each terminal scrolls independently and draws
+pictures from the original files. Only the original runs the agent
 in its checkout and saves the chat. **←** on an empty composer or `/agents`
 returns to your own selection. In a draft, ← moves the cursor. If the
 original exits or the connection drops, you're back at the list too.

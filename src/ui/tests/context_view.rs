@@ -860,6 +860,64 @@ fn the_main_view_keeps_the_main_prompt_beside_a_stored_agent_prompt() {
 // TranscriptCache's test shape (`builds` is test-only).
 
 #[test]
+fn both_debug_pages_mask_values_before_wrapping_even_after_a_secret_changes() {
+    use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue, placeholder};
+
+    let secrets = SecretRegistry::default();
+    let value = "synthetic-credential-".repeat(5);
+    let mut app = App::new();
+    app.set_secret_redactor(secrets.redactor());
+    app.set_system_prompt(Some(format!("instructions {value}")));
+    app.set_classifier_context(Some(format!("user request: {value}")));
+    app.set_classifier_system_prompt(Some(format!("# {value}")));
+    app.record_user_message_with_images(&value, vec![format!("/{value}.png").into()]);
+    let mut call = tool("read", "file", ToolStatus::Ok, &value);
+    call.arguments = Some(format!(r#"{{"file_path":"{value}"}}"#));
+    app.history.push(HistoryItem::Tool(call));
+    let mut cache = ContextCache::new();
+    let visible = |body: &DebugBody| {
+        body.lines()
+            .iter()
+            .map(plain)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let original = cache.body(&app, 44).summary.clone();
+    assert!(visible(cache.body(&app, 44)).contains("synthetic-credential-"));
+
+    let mut store = SecretStore::new();
+    store
+        .apply(&SecretDraft {
+            original: None,
+            name: "TOKEN".into(),
+            value: Some(SecretValue::new(&value)),
+            context: String::new(),
+        })
+        .unwrap();
+    secrets.replace(store);
+    for text in [
+        visible(cache.body(&app, 44)),
+        visible(&classifier_body(&app, 44)),
+    ] {
+        assert!(
+            !text.contains("synthetic-credential-"),
+            "leaked through a wrap: {text}"
+        );
+        assert!(text.contains(&placeholder("TOKEN")), "{text}");
+    }
+    assert_eq!(
+        cache.body(&app, 44).summary,
+        original,
+        "estimate the real request"
+    );
+    assert_eq!(
+        cache.builds, 2,
+        "scrolling must still reuse the masked page"
+    );
+    assert!(app.system_prompt.as_ref().unwrap().contains(&value));
+}
+
+#[test]
 fn context_cache_matches_a_fresh_build_and_reuses_it_unchanged() {
     let app = context_fixture();
     let mut cache = ContextCache::new();

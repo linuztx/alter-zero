@@ -1013,7 +1013,9 @@ pub fn format_secrets_file(store: &SecretStore) -> String {
 /// handle. Its `Debug` counts the secrets and names none.
 #[derive(Clone, Default)]
 pub struct SecretRegistry {
-    state: Arc<Mutex<SecretStore>>,
+    // The revision invalidates already wrapped Ctrl+D pages on replacement,
+    // even if the same names now refer to different values.
+    state: Arc<Mutex<(u64, SecretStore)>>,
 }
 
 impl fmt::Debug for SecretRegistry {
@@ -1030,7 +1032,7 @@ impl SecretRegistry {
     #[must_use]
     pub fn new(store: SecretStore) -> Self {
         Self {
-            state: Arc::new(Mutex::new(store)),
+            state: Arc::new(Mutex::new((0, store))),
         }
     }
 
@@ -1040,7 +1042,7 @@ impl SecretRegistry {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        read(&store)
+        read(&store.1)
     }
 
     /// Swap the whole store — a load, or a save's result.
@@ -1049,7 +1051,8 @@ impl SecretRegistry {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *current = store;
+        current.0 = current.0.wrapping_add(1);
+        current.1 = store;
     }
 
     /// A copy of the store, values included — for the boundary's save.
@@ -1150,6 +1153,15 @@ impl fmt::Debug for SecretRedactor {
 }
 
 impl SecretRedactor {
+    /// Cache key for text masked before wrapping, shared by parked chats.
+    pub(crate) fn revision(&self) -> u64 {
+        self.registry
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+    }
+
     /// [`SecretStore::redact_message`] over the shared store.
     #[must_use]
     pub fn redact_message<'a>(&self, text: &'a str) -> RedactedMessage<'a> {

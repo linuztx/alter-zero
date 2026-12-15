@@ -116,16 +116,29 @@ same OS account can see and edit the draft, press Enter, steer, interrupt
 with Esc, or answer a prompt from either terminal without a handoff.
 
 - **Display.** Render from the writer's `App` at the joining screen's size
-  using the normal conversation, Markdown stream, live region, cursor and
-  Ctrl+O builders. Send styled text, never executable terminal output, raw
-  model context, login fields or image data. Keep committed rows and the
-  still-changing region ordered. Do not stitch a file reader's independent
-  view of history to an excerpt of the current turn. Normal frames must not
-  re-render history or wait on a slow socket.
-- **Navigation.** Each terminal keeps its own geometry, transcript scroll,
+  using the normal conversation, Markdown stream, live region, cursor,
+  Ctrl+O and Ctrl+D builders. Send styled rows, never executable terminal
+  output, a serialized model request, login fields or image bytes. Keep
+  committed rows and the still-changing region ordered. Do not stitch a
+  file reader's independent view of history to an excerpt of the current
+  turn. Normal frames must not re-render history or wait on a slow socket.
+- **Context.** Ctrl+D opens the writer's ordinary context pager in just
+  this terminal. Tab reads the live classifier for the same lead or viewed
+  agent. Use the same builders as a local open, including over prompts.
+  Keep the page, moves, scroll positions, follow flags and context cache per
+  screen. Release the cached body on close. Mask stored values before text
+  wraps and send only the visible rows, not a second history or request.
+- **Pictures.** Negotiate the joining terminal's cell size and graphics
+  availability. Lay out the writer's pictures for that screen only, under
+  the chat's Show images and Image width settings. Replace each reserved
+  block's process-local markers with a frame-local reference to its absolute
+  path, cell dimensions and slice offset. The receiver validates the file
+  and geometry, interns its own placement and stamps it with its own graphics
+  protocol, including in Ctrl+O. Never relay terminal escapes or pixels.
+- **Navigation.** Each terminal keeps its own geometry, pager scroll,
   command center, query, grouping and selection. Left on an empty composer
   or `/agents` returns to that terminal's list; in an editor Left moves the
-  cursor. Leaving, resizing, or looking through Ctrl+O must not take the
+  cursor. Opening either pager, resizing or leaving must not take the
   other terminal out of the chat. On disconnect return to the list, never
   replay keys into the local chat or take over an abandoned writer. Start a
   saved-file follower only if no compatible writer could be joined.
@@ -140,8 +153,8 @@ with Esc, or answer a prompt from either terminal without a handoff.
   a rejected key. Echo the command name and compact page and choice signatures,
   not the full query. Include the highlighted provider/model identity: a
   refresh can change the choice without changing the row number. Only a
-  frame painted at the current size can release queued input. Leaving Ctrl+O
-  ends the burst on both sides, so `q` then Enter cannot confirm a hidden
+  frame painted at the current size can release queued input. Closing either
+  pager ends the burst on both sides, so `q` then Enter cannot confirm a hidden
   command or approval.
 - **Commands.** Use the normal palette and inline pages, including their
   Enter, Tab, search, paste and Esc handling. A keyboard can open `/model`,
@@ -150,7 +163,7 @@ with Esc, or answer a prompt from either terminal without a handoff.
   changes (`/resume`, `/fork`, `/archive`, `/worktree`) and the full-screen
   `/diff` on the original terminal. Consume the command and say where to run
   it instead of silently ignoring the key. Never send input into a private
-  form, expose raw context, rewind or quit the writer from another terminal.
+  form, rewind or quit the writer from another terminal.
   When a settings change opens a private hook or server review, show the
   other screens where to finish it, not the settings picker behind it.
 - **`/clear` resets the conversation, not the keyboards.** Run the writer's
@@ -164,7 +177,7 @@ with Esc, or answer a prompt from either terminal without a handoff.
   closes. Replace a parked chat's row, not its place in the list. Refresh
   the saved inventory and status subscriptions on return from a visit.
 - **Discovery.** `src/tui/attachment/socket.rs` names the socket
-  `/tmp/alter-zero-mirror-<uid>/v3-<digest>.sock`, using the first 32 hex
+  `/tmp/alter-zero-mirror-<uid>/v4-<digest>.sock`, using the first 32 hex
   digits of SHA-256 over the canonical rollout path bytes. A rewrite may
   replace the file's inode. Open the private directory without following a
   symlink, check owner and mode (0700), require an owned socket and check
@@ -174,7 +187,8 @@ with Esc, or answer a prompt from either terminal without a handoff.
   Access is scoped to the OS account, **not** proof of a particular binary.
 - **Join.** The scan worker checks for candidates; the open picker subscribes
   to statuses only. Opening a contended path connects separately with the
-  viewer size. Both sides check the protocol version and recorded session ID.
+  viewer size and optional pixel cell size. Both sides check the protocol
+  version and recorded session ID.
   Inventory connections cannot send commands or keep a host resident.
   `src/tui/attachment/wire.rs` uses a big-endian u32 length and JSON: 4 KiB
   hello, 128 KiB input parts and 512 KiB output parts. Only live connections
@@ -191,8 +205,9 @@ with Esc, or answer a prompt from either terminal without a handoff.
   each terminal's width and only emits new stable rows. On join, resize or
   withdrawal, rebuild from the same committed history as local reflow. The
   screen is bounded at 320 columns by 160 rows. Mask stored credentials
-  before wrapping editor text, remove process-local link and image handles
-  from the styled rows, and strip control characters on receipt.
+  before wrapping editor or context text. Omit picture paths containing
+  stored values. Strip process-local link and image handles from the styled
+  rows, and strip control characters on receipt.
   `src/tui/attachment/viewer.rs` paints the ordinary inline viewport and
   hardware cursor. Returning to the source chat rebuilds its own history,
   never flushing the source's pending rows into the joined conversation.
@@ -201,13 +216,17 @@ with Esc, or answer a prompt from either terminal without a handoff.
 
 `196-followchat` withdraws just the test socket to exercise older writers.
 `197-attachchat` checks a real permission, resize, shared drafts, the full
-transcript, a multipart bracketed paste and one recording. `198-attachhandoff` exercises three terminals,
-a parked host, a multipart question, abrupt disconnect and host exit.
+transcript, Ctrl+D over the prompt, a multipart bracketed paste and one
+recording. `198-attachhandoff` exercises three terminals, a parked host, a
+multipart question, abrupt disconnect and host exit.
 `199-attachstream` checks a parked command clock, a Markdown reply visible
 before its first save and interrupts of both turns on the original writer.
 `200-attachcommands` checks shared menus, pastes and the original-terminal
 hint, then clears from both sides, during a reply under Ctrl+O and while
 parked. The new chat stays writable and discoverable; the old one stays saved.
+`201-attachviews` compares both Ctrl+D screens, switches pages with Tab
+and checks inline and Ctrl+O pictures across different directories and cell
+sizes, including a change of Show images.
 
 ## Following a chat open in another terminal (fallback)
 

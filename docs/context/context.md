@@ -271,6 +271,14 @@ Ctrl+O is the picker's own key, switching its rows' density). Scrolling is its o
 (`App::debug_scroll`/`debug_follow`, settled per-draw like the pager's), so
 flipping between overlays never clobbers the transcript's place.
 
+The writer builds this same view for terminals joined through `/agents`
+(`docs/agents/agent-center.md`). Each has its own cache, active page and
+scroll positions. Tab reads the live classifier for the same lead or agent.
+Only the visible rows go to the viewer. Both pages mask stored values before
+wrapping, not after a value may have split across rows. A change to the
+secret registry invalidates the cached body; estimates still count the
+original messages (`docs/slash-commands/secrets.md`).
+
 The body (`ui::context_body`, its rows alone `ui::context_lines`) is the raw
 context window, one entry per message the request carries:
 

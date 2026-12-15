@@ -948,7 +948,9 @@ an installer.
   keyboards. Credential forms, switching sessions or checkouts and `/diff`
   stay on the original terminal. Recheck for a running turn when confirming
   `/resume`: a shared keyboard can start one with the picker already open.
-  Each terminal owns its size, Ctrl+O transcript scroll and command center.
+  Each terminal owns its size, command center, Ctrl+O transcript and Ctrl+D
+  context scroll. Tab shows the writer's live classifier page. Pictures use
+  the chat's display settings and each terminal's own graphics support.
   ← on an empty composer or `/agents` returns to the local
   selection, search, grouping and filter. In a draft ← moves the cursor.
   If the writer exits or the connection drops, return to that list without
@@ -1486,10 +1488,12 @@ delivers keys and bracketed pastes in order to the writer's event loop and
 ordinary chat handlers, not to its command center. Reject stale input across
 connections, history resets, turns, gates and menu choices: an Enter already
 on its way must not answer an unseen approval or confirm a different row.
-Render from the writer's `App` at the joining terminal's
-size with the usual conversation, Markdown, live region, cursor and Ctrl+O
-builders. Send styled text, not terminal escapes, raw model context, login
-fields or image data. Keep committed rows in order ahead of the live region;
+Render from the writer's `App` at the joining terminal's size with the usual
+conversation, Markdown, live region, cursor and pager builders. For Ctrl+D,
+mask stored values before wrapping and send only the visible styled rows.
+For pictures, send the file path, placement geometry and visible row offsets;
+the receiver renders from disk. Never send terminal escapes, a serialized
+model request, login fields or pixels. Keep commits ahead of the live region;
 normal frames neither rebuild history nor wait for a slow socket. The saved
 file reader is not part of a live chat (`docs/agents/agent-center.md`).
 

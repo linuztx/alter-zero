@@ -185,8 +185,8 @@ opening the viewport, running the loop — and everything else lives here:
 | `attachment/mod.rs` | Shared live chat hosting, keyboard dispatch and stale input checks across turns, prompts, menus and `/clear` (`docs/agents/agent-center.md`). |
 | `attachment/socket.rs` | Same-user Unix socket discovery, lifecycle and bounded JSON frames. |
 | `attachment/wire.rs` | Handshake, status and live session subscriptions, cancellable jobs and backpressure. |
-| `attachment/viewer.rs` | Forward typed keys and pastes, receive inline and transcript paints and return to the local command center. |
-| `attachment/screen.rs` | Per-terminal render frontier, Ctrl+O scroll and portable styled rows (`docs/agents/agent-center.md`). |
+| `attachment/viewer.rs` | Forward typed keys and pastes, receive inline and pager paints, stamp pictures locally and return to the local command center. |
+| `attachment/screen.rs` | Per-terminal render frontier, Ctrl+O and Ctrl+D navigation, portable rows and picture references (`docs/agents/agent-center.md`). |
 | `chats.rs` | Hand the sole terminal and process services between live sessions. Keep each chat's own workers, recorder and interactive gates (`docs/agents/agent-center.md`). |
 | `event_loop.rs` | `run`: one set of live chats per checkout, torn down for a `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event from any live chat (`next_chat`, `next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |

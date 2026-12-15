@@ -115,8 +115,8 @@ park until the user decides.
   and one gate on its writer. Both keyboards work the same tabs, choices,
   notes and text fields. A partly typed answer is visible and editable from
   the other terminal before Enter. Leaving one terminal neither declines
-  nor submits it. Ctrl+O and its scroll position are local to each terminal;
-  the raw context for Ctrl+D never crosses the socket.
+  nor submits it. Ctrl+O and Ctrl+D both open over the question in just that
+  terminal. Tab in Ctrl+D changes the page, not the pending answer.
 
 - **`ui::ask_view`** — the renderer, `permission_view`'s sibling: one builder
   (`ask_lines`) produces every row (rule → chip strip → question → options →

@@ -25,6 +25,8 @@ use wire::{Event, Job};
 struct Size {
     width: u16,
     height: u16,
+    /// No cell size means this terminal cannot paint pictures.
+    font: Option<alter_zero::images::FontSize>,
 }
 
 impl Size {
@@ -347,6 +349,7 @@ impl Session<'_> {
         if host.peers.is_empty() {
             return;
         }
+        let mut classifier = false;
         let status = self.app.chat_status();
         for peer in host.peers.values_mut() {
             let Ok(slot) = peer.output.try_reserve() else {
@@ -356,6 +359,16 @@ impl Session<'_> {
                 continue;
             };
             if let Some(screen) = &mut peer.screen {
+                // Read the live log only once for all viewers that can
+                // actually receive a classifier frame on this tick.
+                if !classifier && screen.classifier_open() {
+                    super::view::inject_classifier_context(
+                        &mut self.app,
+                        &self.agent_registry,
+                        self.models.backend(),
+                    );
+                    classifier = true;
+                }
                 let stamp = Stamp::current(&self.app, self.clocks.turn_epoch);
                 let (paint, next) = screen.paint(&mut self.app, &self.secrets);
                 if let Some(delay) = next {
@@ -371,6 +384,9 @@ impl Session<'_> {
                 slot.send(Update::Status(status));
                 peer.last_status = Some(status);
             }
+        }
+        if classifier {
+            self.app.set_classifier_context(None);
         }
     }
 
@@ -406,7 +422,7 @@ impl Session<'_> {
                         host.peers.insert(
                             id,
                             Peer {
-                                screen: size.map(|s| Box::new(screen::Screen::new(s))),
+                                screen: size.map(|s| Box::new(screen::Screen::new(s, &self.cwd))),
                                 output,
                                 receipt: 0,
                                 accepted_at: None,
@@ -468,7 +484,7 @@ impl Session<'_> {
                 Press::Key(key) if key.kind == KeyEventKind::Press => key,
                 Press::Key(_) => continue,
                 Press::Paste(text) => {
-                    if !screen.transcript_open()
+                    if !screen.pager_open()
                         && (self.app.modal_open() || !original_terminal_page(&self.app))
                     {
                         let local = std::mem::replace(&mut self.app.view, View::Conversation);
@@ -481,10 +497,12 @@ impl Session<'_> {
             let action = screen.key(&mut self.app, key);
             match action {
                 Action::OpenAgentCenter | Action::Quit => return Ok(false),
-                // Ctrl+O then Home may navigate the read-only transcript,
+                // Ctrl+O or Ctrl+D then Home may navigate the pager,
                 // but q then Enter must never confirm a hidden selection.
-                Action::ToggleToolView if screen.transcript_open() => continue,
-                Action::ToggleToolView => break,
+                Action::ToggleToolView | Action::ToggleContextDebug if screen.pager_open() => {
+                    continue;
+                }
+                Action::ToggleToolView | Action::ToggleContextDebug => break,
                 // Agent navigation changes the chat being displayed. Never
                 // make a hidden viewport paint over the host's local overlay.
                 Action::LeaveAgentView | Action::ViewAgent(_) if self.app.view.is_overlay() => {
@@ -521,9 +539,6 @@ fn conversation_key(app: &mut App, key: KeyEvent) -> Action {
         } else {
             Action::None
         };
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('d') {
-        return Action::None;
     }
     if app.modal_open()
         && key

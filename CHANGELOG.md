@@ -27,8 +27,10 @@ release heading when a version is cut.
   Either can steer a turn, approve a tool or use slash commands and menus
   like `/model` and `/settings`. **`/clear`** starts a fresh conversation
   for everyone without disconnecting the other terminals. Only the original
-  runs the agent and saves the chat. **Esc** interrupts, **Ctrl+T** cycles thinking and
-  **Ctrl+O** opens the transcript just in this terminal. Return to your list
+  runs the agent and saves the chat. **Esc** interrupts and **Ctrl+T** cycles
+  thinking. **Ctrl+O** opens the transcript. **Ctrl+D** shows the same model
+  context and **Tab** switches to the classifier. Each terminal scrolls
+  independently and draws pictures in chat and **Ctrl+O**. Return to your list
   with **←** on an empty composer or `/agents`. If the original exits, you're
   back at the list too. Older versions that can't be joined still let you
   follow saved updates read-only.

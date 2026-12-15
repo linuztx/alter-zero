@@ -18,7 +18,7 @@ use super::super::resume::SessionRead;
 use super::{Input, Size, Snapshot, Update, socket};
 
 pub(super) type Sender = mpsc::UnboundedSender<SessionRead>;
-pub(super) const VERSION: u8 = 3;
+pub(super) const VERSION: u8 = 4;
 const HELLO: usize = 4096;
 const INPUT: usize = 128 * 1024;
 const OUTPUT: usize = 512 * 1024;
@@ -310,6 +310,7 @@ mod tests {
         let size = Size {
             width: 80,
             height: 24,
+            font: None,
         };
         let mut viewer = join(old.path(), "old".into(), Some(size)).await.unwrap();
         let Some(SessionRead::Attachment(first)) = inbox.recv().await else {
@@ -351,6 +352,7 @@ mod tests {
         let size = Size {
             width: 100,
             height: 35,
+            font: None,
         };
         let _host = serve(rollout.path(), "test-id", tx.clone());
         let (_keys, rx) = mpsc::channel(2);
@@ -359,7 +361,7 @@ mod tests {
         for i in 0..3600 {
             app.record_user_message(&format!("{i}: {}", "long conversation ".repeat(4)));
         }
-        let mut renderer = Screen::new(size);
+        let mut renderer = Screen::new(size, Path::new("/"));
         let paint = renderer.paint(&mut app, &SecretRegistry::default()).0;
         let count = paint.rows.len();
         assert!(count >= 7200);
@@ -392,7 +394,7 @@ mod tests {
                 .rev()
                 .nth(1)
                 .unwrap()
-                .line()
+                .line(&[])
                 .to_string()
                 .contains("3599:")
         );

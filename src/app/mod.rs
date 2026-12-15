@@ -800,7 +800,7 @@ pub struct App {
     /// text ([`App::redact_typed`]). It can take a value out and do nothing
     /// else, so the pure core still holds none. The default redacts nothing.
     /// See `docs/slash-commands/secrets.md` *What the user types*.
-    secret_redactor: crate::secrets::SecretRedactor,
+    pub(crate) secret_redactor: crate::secrets::SecretRedactor,
     /// The secrets whose values the user's sends masked since the boundary
     /// last looked — what its toast names ([`App::take_masked_secrets`]).
     masked_secrets: Vec<String>,
