@@ -19,7 +19,7 @@ use super::super::resume::SessionRead;
 use super::{Input, Size, Snapshot, Update, socket};
 
 pub(super) type Sender = mpsc::UnboundedSender<SessionRead>;
-pub(super) const VERSION: u8 = 4;
+pub(super) const VERSION: u8 = 5;
 const HELLO: usize = 4096;
 const INPUT: usize = 128 * 1024;
 const OUTPUT: usize = 512 * 1024;
@@ -349,7 +349,7 @@ pub(super) fn attach(
     path: PathBuf,
     id: String,
     size: Size,
-    mut input: mpsc::Receiver<Input>,
+    mut input: mpsc::Receiver<Arc<Input>>,
     tx: Sender,
 ) -> Job {
     Job::start(move |token| async move {
@@ -371,7 +371,7 @@ pub(super) fn attach(
                 while let Some(request) = input.recv().await {
                     timeout(
                         DEADLINE,
-                        socket::write_message(&mut sink, &request, INPUT, MAX_INPUT),
+                        socket::write_message(&mut sink, request.as_ref(), INPUT, MAX_INPUT),
                     )
                     .await??;
                 }
@@ -512,6 +512,7 @@ mod tests {
         let update = Update::Screen(Box::new(Snapshot {
             stamp: Stamp::current(&app, 0),
             receipt: 0,
+            applied: 0,
             accepted: false,
             paint,
         }));

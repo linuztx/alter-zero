@@ -349,40 +349,27 @@ it.
 - Typing filters a search-line picker, so its own actions take Ctrl (Ctrl+R
   refreshes `/model`, Ctrl+U updates a plugin); a page without one binds
   letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
-- In `/agents`, Enter opens the selected row even mid-turn. In the list
-  (not search or help), → also opens it and `n` starts a fresh chat. A
-  `Live chat` row summarizes another chat and its agents. Reachable external
-  writers also show `Live chat`, `Live` instead of an age and `enter open`.
-  Only inactive saved rows offer archive; only a local running subagent's
-  row offers `x stop`. After `›`, reserve a status mark even without space
-  for its words: `●` warning for **Needs input**, accent for **Working**;
+- `/agents`: Enter opens even mid-turn. In the list, → also opens, `n` starts
+  fresh. A reachable writer shows `Live chat`, `Live` and `enter open`. Only
+  inactive saved rows offer archive; only running local agents offer `x stop`.
+  Keep the mark after `›` even when its label won't fit. Selection never
+  recolours it: `●` warning for **Needs input**, accent for **Working**;
   `!` error for **Error**; `○` success for **Ready** or **Done**, dim for
-  **Inactive** or **Interrupted**. Selection never recolours the mark.
-  In the details, the path and `⎇` are dim, the branch `text_muted`.
-  While a saved chat reads, `Opening chat…` replaces the search and the
-  only hint is `esc cancel`.
-- **A live chat opens in place, not in a pager.** Draw the writer's ordinary
-  conversation, Markdown stream, strip, composer, cursor and modals at this
-  terminal's size. All keyboards share the draft, unfinished answers, slash
-  palette and inline menus, including their search, highlight and usual
-  keys. `/clear` clears every transcript but leaves the keyboards connected.
-  For an original-terminal-only command, consume the token and toast
-  `Run /{name} in the original terminal` instead of opening a second page.
-  While a private configuration review covers `/settings`, show joined
-  terminals `Finish the review in the original terminal` in the toast row.
-  Keep the usual hints: Esc interrupts a turn, Ctrl+T cycles thinking.
-  Ctrl+O opens the transcript, Ctrl+D the context and Tab its classifier
-  page. Each scrolls here alone. Draw pictures in chat and Ctrl+O at this
-  terminal's cell size. Plain ← on an empty composer or `/agents` returns to
-  this terminal's selection, search, filter and grouping; in a draft ← moves
-  the cursor. A disconnect or writer exit returns to the list too (`docs/agents/agent-center.md`).
-- **Only if the writer can't be joined** does the center follow the saved
-  file in the `/resume` transcript frame. Show `Read-only · Following saved
-  updates` above the name, or `Updates unavailable` for a snapshot. Keep
-  `←/esc agents` even on narrow screens. The other hints are `r retry`,
-  `f fork`, `n new chat` and scroll keys including `end follow` (`end bottom`
-  on a snapshot). ← or Esc goes back; neither arrow steps by entry. A retry
-  that finds the file held keeps the reader in place without a lock notice.
+  **Inactive** or **Interrupted**. Dim the path and `⎇`, use `text_muted` for
+  the branch. `Opening chat…` replaces search with just `esc cancel` below.
+- **A live chat opens in place**, the ordinary chat at this terminal's size.
+  Share drafts, answers, menus and `/clear`, not pager scrolls. Keep Ctrl+O,
+  Ctrl+D and Tab, and draw pictures locally. For private commands toast
+  `Run /{name} in the original terminal`; over a private settings review,
+  `Finish the review in the original terminal`. Return to the same list on
+  disconnect, `/agents`, ← on empty input or Ctrl+G (always local). In text
+  ← moves. Only the affected keyboard sees a paste refusal or a Ctrl+Y
+  recovery hint (`docs/agents/agent-center.md`).
+- **Only on join failure**, follow the file in `/resume`'s transcript frame.
+  Above the name: `Read-only · Following saved updates`, or `Updates unavailable`
+  on a snapshot. Keep `←/esc agents` even when narrow. Offer `r retry`, `f fork`,
+  `n new chat`, scroll and `end follow` (`end bottom` on a snapshot). Neither
+  arrow steps by entry. A still-held retry stays put without a lock notice.
 - Esc clears a search first, then goes back one screen, then closes; a modal
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).

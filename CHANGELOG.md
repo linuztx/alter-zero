@@ -31,10 +31,16 @@ release heading when a version is cut.
   runs the agent and saves the chat. **Esc** interrupts and **Ctrl+T** cycles
   thinking. **Ctrl+O** opens the transcript. **Ctrl+D** shows the same model
   context and **Tab** switches to the classifier. Each terminal scrolls
-  independently and draws pictures in chat and **Ctrl+O**. Return to your list
-  with **←** on an empty composer or `/agents`. If the original exits, you're
-  back at the list too. Older versions that can't be joined still let you
-  follow saved updates read-only.
+  independently and draws pictures in chat and **Ctrl+O**. Joined terminals
+  mask stored secrets even in older messages and keep menus together on
+  short screens while replies stream. Return to your list with **←** on an
+  empty composer, `/agents` or **Ctrl+G** from anywhere.
+  If another keyboard changes the draft first, a delayed Enter won't send
+  the new text. **Ctrl+Y** restores unsent text after a conflict. Pastes
+  over 1 MiB are refused without disconnecting. A visible approval triggers
+  its notification even when the original terminal is in another chat.
+  If the original exits, you're back at the list. Older versions still let
+  you follow saved updates read-only.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 

@@ -35,7 +35,7 @@ things:
 - `/agents` tries to join the writer on Linux and macOS. Enter opens the
   ordinary chat in place, with its shared composer, unsent drafts, questions
   and approvals. The original process runs and records the turn in its own
-  checkout. ← on an empty composer or `/agents` returns to this terminal's
+  checkout. ← on empty input, `/agents` or Ctrl+G returns to this terminal's
   selection; so does a disconnect or writer exit.
 - Only if the live join fails before the first frame does the center follow
   completed records read-only. It borrows the `/resume` preview layout, not

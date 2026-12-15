@@ -291,11 +291,13 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   follows an externally held chat from `/agents`: it waits for output that
   isn't in the command text, then tests both return keys and a lock handoff.
   It removes only the test rollout's own socket to exercise an older writer.
-  Phases 197–201 use live connections: one host with two or three real
+  Phases 197–202 use live connections: one host with two or three real
   terminals tests identical screens, shared editing, slash commands and prompt
   answers, Ctrl+O, Ctrl+D and Tab, parked work, unsaved replies, interrupts,
   disconnects and `/clear` across recording changes. Phase 201 draws real
-  PNGs at different cell sizes in chat and Ctrl+O (`docs/agents/agent-center.md`).
+  PNGs at different cell sizes in chat and Ctrl+O. Phase 202 checks local
+  detach and an oversized paste followed by Enter and a smaller retry
+  (`docs/agents/agent-center.md`).
 - A phase whose assertion is a **measurement** — a latency, a byte count over
   a window — tags itself `# smoke: tags=serial` so the runner holds it until
   the parallel pool has drained and runs it alone.

@@ -149,15 +149,18 @@ with Esc, or answer a prompt from either terminal without a handoff.
 - **Navigation.** Each terminal keeps its own geometry, pager scroll,
   command center, query, grouping and selection. Left on an empty composer
   or `/agents` returns to that terminal's list; in an editor Left moves the
-  cursor. Opening either pager, resizing or leaving must not take the
-  other terminal out of the chat. On disconnect return to the list, never
+  cursor. Ctrl+G detaches locally, even inside a prompt or pager, or when
+  the writer can't answer. Opening a pager, resizing or leaving must not
+  take other terminals out of the chat. On disconnect return to the list, never
   replay keys into the local chat or take over an abandoned writer. Start a
   saved-file follower only if no compatible writer could be joined.
 - **Input.** Deliver typed keys and bracketed pastes in order through the
   owning event loop and normal chat handlers, not a second submission path.
-  Fence stale input at a change of gate, turn or connection. A queued Enter
-  must never answer an unseen approval. Do not dispatch keys to the host's
-  command center or quit the host on behalf of a joining terminal. A keyboard
+  Bind each batch to the draft revision (edits and cursor), shell mode and
+  the visible target, never the raw draft or a hash of a stored value. A
+  delayed Enter cannot submit someone else's edit or become shell input.
+  A queued Enter must never answer an unseen approval. Don't dispatch keys
+  to the host's command center or quit it on a visitor's behalf. A keyboard
   queues bursts behind one unacknowledged batch. Only a change of highlight
   caused by that batch can retarget a queued Enter. Changing turn, history,
   request, question tab, input field or menu page clears the burst, as does
@@ -167,6 +170,13 @@ with Esc, or answer a prompt from either terminal without a handoff.
   frame painted at the current size can release queued input. Closing either
   pager ends the burst on both sides, so `q` then Enter cannot confirm a hidden
   command or approval.
+  Count consumed presses separately from whether the result still matches
+  this frame. Keep unsent plain composer text locally on a conflict, never
+  retry a submission or an approval. Ctrl+Y restores held text as a paste
+  into the same chat only. Drop it on clear or detach. Allow up to 2 MiB of
+  paste data across the outstanding batch, queued and held text, plus room
+  for 2,048 queued keys and one batch of 128. A refused paste isn't a
+  disconnect. Only its sender sees the toast (`docs/screen/toast.md`).
 - **Commands.** Use the normal palette and inline pages, including their
   Enter, Tab, search, paste and Esc handling. A keyboard can open `/model`,
   `/settings`, `/context` or `/theme` and another can finish the choice.
@@ -188,7 +198,7 @@ with Esc, or answer a prompt from either terminal without a handoff.
   closes. Replace a parked chat's row, not its place in the list. Refresh
   the saved inventory and status subscriptions on return from a visit.
 - **Discovery.** `src/tui/attachment/socket.rs` names the socket
-  `/tmp/alter-zero-mirror-<uid>/v4-<digest>.sock`, using the first 32 hex
+  `/tmp/alter-zero-mirror-<uid>/v5-<digest>.sock`, using the first 32 hex
   digits of SHA-256 over the canonical rollout path bytes. A rewrite may
   replace the file's inode. Open the private directory without following a
   symlink, check owner and mode (0700), require an owned socket and check
@@ -244,7 +254,9 @@ hint, then clears from both sides, during a reply under Ctrl+O and while
 parked. The new chat stays writable and discoverable; the old one stays saved.
 `201-attachviews` compares both Ctrl+D screens, switches pages with Tab
 and checks inline and Ctrl+O pictures across different directories and cell
-sizes, including a change of Show images.
+sizes, including a change of Show images. `202-attachinput` exercises
+Ctrl+G over a pager and a draft, a refused paste with Enter behind it and a
+smaller retry. `134-hooknotify` checks a prompt on a parked writer.
 
 ## Following a chat open in another terminal (fallback)
 

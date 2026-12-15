@@ -272,8 +272,15 @@ finish it in the original terminal. `/quit` in a joined terminal leaves
 the chat, not the writer.
 
 **←** on an empty composer or `/agents` returns to your own selection,
-search, grouping and filter. In a draft, **←** moves the cursor. If the
-original chat closes or the connection drops, you return to the list.
+search, grouping and filter. In a draft, **←** moves the cursor. **Ctrl+G**
+returns you to the list even from a draft, prompt or pager, or if the
+original stops responding. A disconnect also returns you to the list.
+
+If the draft changes before your **Enter** arrives, check the new draft
+and press **Enter** again to send it. If you see **Text not sent**, press
+**Ctrl+Y** to paste your unsent text back into the composer. This never
+submits it. Leaving or clearing the chat discards the held text. Paste up
+to 1 MiB at a time; a larger paste is refused without disconnecting you.
 
 ### In the read-only saved transcript
 

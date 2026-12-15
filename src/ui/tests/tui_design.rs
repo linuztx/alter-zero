@@ -300,7 +300,9 @@ fn every_name_the_guide_cites_still_exists() {
 
 #[test]
 fn the_guide_stays_small_enough_to_read_whole() {
-    let size = read(GUIDE).len();
+    // Budget for a Windows checkout even on a machine using LF.
+    let guide = read(GUIDE);
+    let size = guide.len() + guide.matches('\n').count() - guide.matches("\r\n").count();
     assert!(
         size <= GUIDE_MAX_BYTES,
         "{GUIDE} is {size} bytes, over {GUIDE_MAX_BYTES}. It is read whole at the start of \

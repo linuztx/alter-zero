@@ -56,7 +56,7 @@ that starts with `!` runs a shell command.
 | ↑ / ↓ | Recall earlier input |
 | Ctrl+R | Search earlier input |
 | Esc | Interrupt the running turn |
-| Esc Esc | Step back to an earlier message; restore files if checkpointed and no other chat is working |
+| Esc Esc | Step back to an earlier message; restore files if checkpointed and no other chat in this process is working |
 | Ctrl+O | Open the full transcript |
 | Ctrl+D | Show the context sent to the model; Tab switches to the classifier |
 | Ctrl+T | Cycle the thinking level |
@@ -77,8 +77,11 @@ opens the transcript; **Ctrl+D** shows the same chat's context and **Tab**
 switches to the classifier. Each terminal scrolls independently and draws
 pictures from the original files. Only the original runs the agent
 in its checkout and saves the chat. **←** on an empty composer or `/agents`
-returns to your own selection. In a draft, ← moves the cursor. If the
-original exits or the connection drops, you're back at the list too.
+returns to your own selection. In a draft, ← moves the cursor. **Ctrl+G**
+detaches locally even in a prompt or if the writer stops responding. If
+the original exits or disconnects, you're back at the list too. A delayed
+Enter won't submit a changed draft. After **Text not sent**, **Ctrl+Y**
+restores unsent text without sending it. Paste up to 1 MiB at a time.
 
 Use slash commands and menus like `/model`, `/settings`, `/theme` and
 `/context` from either keyboard. `/clear` starts a fresh chat for everyone

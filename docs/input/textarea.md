@@ -19,6 +19,7 @@ search highlights and configurable keymap system stay **out of scope**
 ```rust
 pub struct TextArea {
     text: String,                              // the raw UTF-8 draft
+    revision: u64,                             // local edit and cursor generation
     cursor: usize,                             // byte offset; always a grapheme boundary
     wrap_cache: RefCell<Option<WrapCache>>,    // cached wrapped rows, keyed on width
     preferred_col: Option<usize>,              // remembered column for vertical motion
@@ -26,8 +27,11 @@ pub struct TextArea {
 struct WrapCache { width: u16, rows: Vec<Range<usize>> }
 ```
 
-This mirrors codex's `TextArea` exactly (same four load-bearing fields), minus
-the vim/element/kill-buffer/keymap state.
+The four editor fields mirror codex's `TextArea`. A local revision lets a
+shared keyboard refer to an edit without sending the raw draft or its byte
+length (`docs/agents/agent-center.md`). Editing, moving the cursor or restoring
+a search snapshot advances it; wrapping and painting do not. It does not
+participate in editor equality.
 
 - **`text` + `cursor`** — the cursor is a byte offset into `text`, kept on a
   grapheme-cluster boundary (so CJK, emoji-ZWJ sequences and combining marks
@@ -202,4 +206,6 @@ Vim mode, atomic `@mention` text elements, the emacs **kill-ring + `Ctrl+Y`
 yank** (the kill keys delete; nothing is stashed for re-insertion), password
 masking, render-only search highlights, and the runtime keymap-config system.
 Each is a codex feature with no analogue in this app; adding any later is
-additive and does not change the model above.
+additive and does not change the model above. Ctrl+Y in a joined chat
+recovers only text rejected in transit, not text the user deleted
+(`docs/agents/agent-center.md`).

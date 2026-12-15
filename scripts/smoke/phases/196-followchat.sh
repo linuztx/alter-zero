@@ -34,7 +34,7 @@ if sessions not in rollout.parents or not rollout.is_file() or not rollout.match
 uid = os.geteuid()
 name = hashlib.sha256(os.fsencode(rollout)).hexdigest()[:32]
 root = pathlib.Path(f"/tmp/alter-zero-mirror-{uid}")
-entry = root / f"v4-{name}.sock"
+entry = root / f"v5-{name}.sock"
 if entry.exists():
     directory = root.lstat()
     if directory.st_uid != uid or not stat.S_ISDIR(directory.st_mode) or stat.S_IMODE(directory.st_mode) != 0o700:

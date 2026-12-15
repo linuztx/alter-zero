@@ -25,6 +25,9 @@ there" and fades it after a few seconds.
 | --- | --- | --- |
 | A joined keyboard picks an original-terminal-only command (`docs/agents/agent-center.md`) | `Run /{name} in the original terminal` | info |
 | A private configuration review is open (joined keyboards only, while the review lasts) | `Finish the review in the original terminal` | info |
+| Joined keyboard only: paste over 1 MiB | `Paste too large — paste up to 1 MiB at a time` | info |
+| Joined keyboard only: queue limit | `Input queue full — wait for the chat and retry` | info |
+| Joined keyboard only: rejected text available | `Text not sent — Ctrl+Y to restore it to the draft` | info |
 | `/copy` succeeds | `Copied last message to clipboard` | info |
 | `/copy` with no reply yet | `No agent response to copy` | info |
 | `/copy` clipboard write fails | `Copy failed: {reason}` | error |
@@ -40,6 +43,10 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+
+A keyboard-specific toast temporarily replaces the writer's toast only
+while painting that screen. It has its own deadline and carries no draft
+text. Other terminals keep their usual message and expiry.
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the

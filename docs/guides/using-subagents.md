@@ -86,8 +86,9 @@ On Linux and macOS, **Live chat** can also mean a
 **Enter** opens the chat right here. Both terminals share the composer,
 including unsent drafts and answers. Either can answer a question, approve a
 tool or interrupt a turn with **Esc**. To return to your selection without
-interrupting, press **←** on an empty composer or run `/agents`. The original
-terminal keeps running the chat in its own checkout.
+interrupting, press **←** on an empty composer or run `/agents`. In a joined
+chat, **Ctrl+G** also returns to the list, even from a prompt or pager. The
+original terminal keeps running the chat in its own checkout.
 [Switching chats](saving-and-resuming.md#switch-chats-while-work-continues)
 never restores files.
 

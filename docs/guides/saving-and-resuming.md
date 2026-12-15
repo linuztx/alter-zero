@@ -152,7 +152,10 @@ saves the conversation. You can type in either terminal right away.
 - **You share one composer.** Everyone who joins under your account can see
   and edit unsent drafts and answers. Start a message in one terminal and
   finish it in another. Either can send, steer, answer a question or approve
-  a tool.
+  a tool. If someone edits the draft before your Enter arrives, check the
+  new text before sending again. If **Text not sent** appears, **Ctrl+Y**
+  restores your unsent text to the draft without submitting it. Restore it
+  before leaving or clearing the chat.
 - **Slash commands act on the shared chat.** You can open `/model` or
   `/settings` in one terminal and finish the choice in another. **`/clear`
   stops the current turn and clears the transcript for everyone.** You stay
@@ -167,16 +170,20 @@ saves the conversation. You can type in either terminal right away.
   pages here doesn't move the other screen.
 - **Pictures** appear in chat and **Ctrl+O** when **Show images** is on.
   Each terminal draws them from the original files at its own cell size.
-  Keep each text paste under 1 MiB.
+- **Text pastes** can be up to 1 MiB each. If a paste is too large, try
+  smaller pieces. You stay in the chat.
 - To leave without interrupting, press **←** on an **empty** composer or run
   `/agents`. You return to your own selection, search, grouping and filter.
-  With text in the box, **←** moves the cursor. If the original Alter Zero
-  exits or the connection drops, you're back at the list too. The chat
-  doesn't start running here automatically.
+  With text in the box, **←** moves the cursor. **Ctrl+G** leaves from
+  anywhere, even if the original has stopped responding. If the original
+  exits, switches recordings with `/fork` or `/resume`, or the connection
+  drops, you're back at the list too. The chat doesn't start running here.
 
-**If the other terminal runs an older or incompatible version**, `/agents`
-opens a separate **Read-only** transcript. **Following saved updates**
-shows only what's been recorded, not partial replies or prompts. **Updates
+**If the live chat can't be joined**, for example because the other terminal
+runs an older version, `/agents` opens a **Read-only** transcript. For a
+temporary failure, go back to the list and open the chat again.
+**Following saved updates** shows only what's been recorded, not partial
+replies or prompts. **Updates
 unavailable** means you're seeing a snapshot. Scroll with **↑/↓**,
 **PgUp/PgDn** or **Home**; **End** follows new records again. **←** or
 **Esc** returns to your list.

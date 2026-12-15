@@ -955,8 +955,12 @@ an installer.
   Each terminal owns its size, command center, Ctrl+O transcript and Ctrl+D
   context scroll. Tab shows the writer's live classifier page. Pictures use
   the chat's display settings and each terminal's own graphics support.
-  ← on an empty composer or `/agents` returns to the local
-  selection, search, grouping and filter. In a draft ← moves the cursor.
+  Uploads take the owning chat's resize setting, not the foreground chat's.
+  Showing a permission prompt on any screen triggers its Notification hook
+  once, including while the writer is parked. ← on an empty composer or
+  `/agents` returns to the local selection, search, grouping and filter.
+  In a draft ← moves the cursor. Ctrl+G always detaches a joined keyboard
+  locally, even if the writer isn't answering.
   If the writer exits or the connection drops, return to that list without
   taking over the chat or replaying keys into the conversation underneath.
 - **Saved updates only** (`docs/sessions/session-lock.md`). Only if no
@@ -1490,11 +1494,17 @@ itself and never queries the cursor.)
 A terminal joining through `/agents` reads **its own** stdin. `tui::attachment`
 delivers keys and bracketed pastes in order to the writer's event loop and
 ordinary chat handlers, not to its command center. Reject stale input across
-connections, history resets, turns, gates and menu choices: an Enter already
-on its way must not answer an unseen approval or confirm a different row.
+connections, history resets, turns, gates, menu choices, draft revisions and
+shell mode. A delayed Enter cannot submit another edit or approve an unseen
+request. Receipts count consumed presses. Keep rejected plain text for
+explicit Ctrl+Y recovery in the same chat; never replay actions. Bound both
+queued bytes and events. Passive subscriptions can't consume interactive
+slots. Retry failed binds while locked and transient accept failures with
+backoff, without disturbing established screens.
 Render from the writer's `App` at the joining terminal's size with the usual
-conversation, Markdown, live region, cursor and pager builders. For Ctrl+D,
-mask stored values before wrapping and send only the visible styled rows.
+conversation, Markdown, live region, cursor and pager builders. Mask stored
+values before wrapping history and pager text. Defer inline commits while a
+page flows into scrollback. Send only visible pager rows.
 For pictures, send the file path, placement geometry and visible row offsets;
 the receiver renders from disk. Never send terminal escapes, a serialized
 model request, login fields or pixels. Keep commits ahead of the live region;
@@ -1987,7 +1997,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - `/agents`: `app::tests::agent_center` covers keys, selection and action
   guards; `ui::tests::agent_center_view` covers layout. Smoke Phase 193
   covers the alternate-screen picker, 196 the saved-file fallback and
-  197–200 shared chats, commands and `/clear` across terminals
+  197–202 shared chats, commands, `/clear`, context, images and input limits
   (`docs/agents/agent-center.md`).
 - The session lock (`docs/sessions/session-lock.md`):
   - `tui::session_lock`: a second hold is refused until the first lets go;

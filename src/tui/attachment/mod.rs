@@ -8,7 +8,7 @@ mod wire;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alter_zero::app::{Action, App, AskInput, ChatStatus, CommandEffect, View};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -114,6 +114,8 @@ impl Menu {
 
         Some(if original_terminal_page(app) {
             menu("private", ())
+        } else if app.history_search.is_some() {
+            menu("history", ())
         } else if let Some(p) = &app.model_picker {
             // A provider fetch can replace the row at the same index.
             let model = p.highlighted().map(|m| (&m.provider, &m.id));
@@ -194,6 +196,8 @@ impl Menu {
 struct Stamp {
     turn: u64,
     history: u64,
+    draft: u64,
+    shell: bool,
     menu: Option<Menu>,
     command: Option<String>,
     gate: Option<Gate>,
@@ -205,6 +209,8 @@ impl Stamp {
         Self {
             turn,
             history: app.history_epoch(),
+            draft: app.input.revision(),
+            shell: app.shell_mode,
             menu: Menu::current(app),
             command: app.highlighted_command().map(|cmd| cmd.name.into_owned()),
             gate: Gate::current(app),
@@ -213,8 +219,9 @@ impl Stamp {
     }
 
     fn same_page(&self, other: &Self) -> bool {
-        // A keyboard can filter or move the command highlight within a
-        // burst. Opening a page or clearing the conversation ends it.
+        // One keyboard can still edit a draft (including a leading `!`),
+        // filter or move a highlight inside a burst. Another keyboard's
+        // edits must pass full equality before a batch can start.
         self.turn == other.turn
             && self.history == other.history
             && self.menu.map(|m| m.page) == other.menu.map(|m| m.page)
@@ -227,6 +234,9 @@ impl Stamp {
 struct Snapshot {
     stamp: Stamp,
     receipt: u64,
+    // A batch may have been applied before another keyboard moved. Its
+    // text is not recoverable a second time even if `accepted` is false.
+    applied: usize,
     accepted: bool,
     paint: screen::Paint,
 }
@@ -240,7 +250,26 @@ enum Update {
 #[derive(Serialize, Deserialize)]
 enum Input {
     Resize(Size),
+    Notice(Notice),
     Act(Stamp, Vec<Press>),
+}
+
+/// Only a fixed vocabulary can be requested for this peer's toast row.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum Notice {
+    PasteLimit,
+    Full,
+    Held,
+}
+
+impl Notice {
+    fn text(self) -> &'static str {
+        match self {
+            Self::PasteLimit => "Paste too large — paste up to 1 MiB at a time",
+            Self::Full => "Input queue full — wait for the chat and retry",
+            Self::Held => "Text not sent — Ctrl+Y to restore it to the draft",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -253,6 +282,8 @@ struct Peer {
     screen: Option<Box<screen::Screen>>,
     output: mpsc::Sender<Update>,
     receipt: u64,
+    applied: usize,
+    notice: Option<(Notice, Instant)>,
     // The exact highlight after this keyboard's most recent action, not
     // the state after any intervening key from a different terminal.
     accepted_at: Option<Stamp>,
@@ -373,7 +404,26 @@ impl Session<'_> {
                     classifier = true;
                 }
                 let stamp = Stamp::current(&self.app, self.clocks.turn_epoch);
+                // Use the normal toast layout for just this screen. Do not
+                // put a visitor's queue errors into the writer's history,
+                // toast deadline or another screen's frame.
+                let saved = peer.notice.and_then(|(notice, until)| {
+                    let wait = until.checked_duration_since(Instant::now())?;
+                    self.frame.schedule_frame_in(wait);
+                    let saved = self.app.toast().cloned();
+                    self.app
+                        .show_toast(notice.text(), alter_zero::app::ToastKind::Info);
+                    Some(saved)
+                });
                 let (paint, next) = screen.paint(&mut self.app, &self.secrets);
+                if let Some(toast) = saved {
+                    match toast {
+                        Some(t) => self.app.show_toast(t.text, t.kind),
+                        None => self.app.clear_toast(),
+                    }
+                } else {
+                    peer.notice = None;
+                }
                 // A parked writer may have no other screen. Only count a
                 // frame that actually publishes the prompt, not a status
                 // subscription or a viewer reading a pager over it.
@@ -387,6 +437,7 @@ impl Session<'_> {
                     accepted: peer.accepted_at.as_ref() == Some(&stamp),
                     stamp,
                     receipt: peer.receipt,
+                    applied: peer.applied,
                     paint,
                 })));
             } else if peer.last_status != Some(status) {
@@ -434,6 +485,8 @@ impl Session<'_> {
                                 screen: size.map(|s| Box::new(screen::Screen::new(s, &self.cwd))),
                                 output,
                                 receipt: 0,
+                                applied: 0,
+                                notice: None,
                                 accepted_at: None,
                                 last_status: None,
                             },
@@ -471,6 +524,10 @@ impl Session<'_> {
             return Ok(false);
         }
         let (seen, presses) = match input {
+            Input::Notice(notice) => {
+                peer.notice = Some((notice, Instant::now() + super::commit::TOAST_TTL));
+                return Ok(true);
+            }
             Input::Resize(size) => {
                 screen.resize(size);
                 return Ok(true);
@@ -478,16 +535,19 @@ impl Session<'_> {
             Input::Act(seen, presses) => (seen, presses),
         };
         peer.receipt = peer.receipt.wrapping_add(1);
+        peer.applied = 0;
         peer.accepted_at = None;
         self.tick_ask_clock();
         if seen != Stamp::current(&self.app, self.clocks.turn_epoch) {
             return Ok(true);
         }
+        peer.notice = None;
         self.settle_input_history();
         for press in presses {
             if !seen.same_page(&Stamp::current(&self.app, self.clocks.turn_epoch)) {
                 break;
             }
+            peer.applied += 1;
             self.note_user_activity();
             let key = match press {
                 Press::Key(key) if key.kind == KeyEventKind::Press => key,
@@ -615,6 +675,46 @@ mod tests {
         let first = Gate::current(&app);
         app.on_shared_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         assert!(first != Gate::current(&app));
+    }
+
+    #[test]
+    fn a_submit_targets_the_draft_and_mode_the_keyboard_saw() {
+        let mut app = App::new();
+        app.on_paste("Review the patch");
+        let seen = Stamp::current(&app, 1);
+        app.on_paste(" and summarize it");
+        let edited = Stamp::current(&app, 1);
+        assert_ne!(seen, edited, "late Enter submitted a different draft");
+        assert!(seen.same_page(&edited), "one keyboard can type then submit");
+        app.input.set_text("Review the match");
+        assert_ne!(seen, Stamp::current(&app, 1), "same length, new draft");
+        app.input.move_left();
+        let moved = Stamp::current(&app, 1);
+        app.input.move_right();
+        assert_ne!(moved, Stamp::current(&app, 1), "paste destination moved");
+        let message = Stamp::current(&app, 1);
+        app.shell_mode = true;
+        let shell = Stamp::current(&app, 1);
+        assert_ne!(message, shell, "chat Enter became shell Enter");
+        assert!(message.same_page(&shell));
+        assert!(!serde_json::to_string(&shell).unwrap().contains("Review"));
+    }
+
+    #[test]
+    fn exiting_search_then_editing_cannot_reuse_a_preview_stamp() {
+        let mut app = App::new();
+        app.input_history.record("apple");
+        let before = Stamp::current(&app, 1);
+        app.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        assert!(!before.same_page(&Stamp::current(&app, 1)));
+        app.on_key(key(KeyCode::Char('a')));
+        app.on_key(key(KeyCode::Enter));
+        let first = Stamp::current(&app, 1);
+        app.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        app.on_key(key(KeyCode::Char('a')));
+        app.on_key(key(KeyCode::Esc));
+        app.input.set_text("berry");
+        assert_ne!(first, Stamp::current(&app, 1));
     }
 
     #[test]

@@ -39,6 +39,8 @@ fn cols(s: &str) -> usize {
 pub struct TextArea {
     /// The raw UTF-8 draft.
     text: String,
+    /// Local to the editor, not part of text equality or sent draft content.
+    revision: u64,
     /// Cursor byte offset into [`text`]; always kept on a grapheme boundary.
     ///
     /// [`text`]: TextArea::text
@@ -82,10 +84,24 @@ impl TextArea {
     pub fn from_text(text: &str) -> Self {
         Self {
             text: text.to_string(),
+            revision: 0,
             cursor: text.len(),
             wrap_cache: RefCell::new(None),
             preferred_col: None,
         }
+    }
+
+    /// Changes with each edit or cursor move, not a wrap-cache refresh.
+    /// Compare only within one editor (see `docs/agents/agent-center.md`).
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Restore the entire snapshot, but don't roll the edit clock back.
+    pub(crate) fn restore(&mut self, mut snapshot: Self) {
+        snapshot.revision = self.revision.wrapping_add(1);
+        *self = snapshot;
     }
 
     /// The current draft text.
@@ -154,6 +170,7 @@ impl TextArea {
     /// Mark derived state stale after a mutation: drop the wrap cache and the
     /// remembered vertical column.
     fn dirty(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.wrap_cache.replace(None);
         self.preferred_col = None;
     }
@@ -218,12 +235,14 @@ impl TextArea {
 
     /// Move left one grapheme.
     pub fn move_left(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = prev_grapheme(&self.text, self.cursor);
         self.preferred_col = None;
     }
 
     /// Move right one grapheme.
     pub fn move_right(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = next_grapheme(&self.text, self.cursor);
         self.preferred_col = None;
     }
@@ -231,6 +250,7 @@ impl TextArea {
     /// Move to the start of the current **logical** line (after the previous
     /// `'\n'`, or the very start). Matches codex's Home.
     pub fn move_home(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = self.line_start(self.cursor);
         self.preferred_col = None;
     }
@@ -238,6 +258,7 @@ impl TextArea {
     /// Move to the end of the current **logical** line (before the next `'\n'`,
     /// or the very end). Matches codex's End.
     pub fn move_end(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = self.line_end(self.cursor);
         self.preferred_col = None;
     }
@@ -247,6 +268,7 @@ impl TextArea {
     ///
     /// [`prev_word_boundary`]: TextArea::prev_word_boundary
     pub fn move_word_left(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = self.prev_word_boundary();
         self.preferred_col = None;
     }
@@ -256,6 +278,7 @@ impl TextArea {
     ///
     /// [`next_word_boundary`]: TextArea::next_word_boundary
     pub fn move_word_right(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         self.cursor = self.next_word_boundary();
         self.preferred_col = None;
     }
@@ -372,6 +395,7 @@ impl TextArea {
     /// preserving the preferred column. Falls back to logical-line motion when the
     /// cache is cold; from the first row, snaps to the very start.
     pub fn move_up(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         if let Some(rows) = self.cached_rows() {
             let row = row_of(&rows, self.cursor);
             let target = self.target_col(rows[row].start);
@@ -412,6 +436,7 @@ impl TextArea {
     ///
     /// [`move_up`]: TextArea::move_up
     pub fn move_down(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
         if let Some(rows) = self.cached_rows() {
             let row = row_of(&rows, self.cursor);
             let target = self.target_col(rows[row].start);

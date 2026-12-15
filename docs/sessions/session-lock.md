@@ -18,9 +18,10 @@ can join the interactive process holding the lock over a private same-user
 Unix socket. The ordinary chat opens in place. Both terminals edit the same
 composer and unfinished answers; the original process alone runs the agent,
 resolves prompts and records the chat. A join neither loads a second copy
-nor takes the lock. ← on an empty composer or `/agents` returns to the
-joining terminal's selection. Losing the connection, including when the
-writer exits, returns there too, without trying to become the writer.
+nor takes the lock. ← on an empty composer, `/agents` or Ctrl+G returns to
+the joining terminal's selection. Ctrl+G needs no answer from the writer.
+Losing the connection, including when the writer exits, returns there too,
+without trying to become the writer.
 `/clear` on either keyboard withdraws the socket name before releasing the
 old lock. Established screens stay connected; new joins use the next file
 once it exists and the writer holds its lock. A fork or in-place resume

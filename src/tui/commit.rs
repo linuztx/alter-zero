@@ -41,7 +41,7 @@ use super::Session;
 
 /// How long a transient toast stays above the box before it self-clears. See
 /// `docs/screen/toast.md`.
-const TOAST_TTL: Duration = Duration::from_secs(4);
+pub(super) const TOAST_TTL: Duration = Duration::from_secs(4);
 
 impl Session<'_> {
     /// Whether finished lines may be committed (queued for the terminal's

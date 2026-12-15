@@ -499,7 +499,7 @@ impl App {
     /// before it opened (codex's `cancel_history_search` → `restore_draft`).
     fn cancel_history_search(&mut self) {
         if let Some(search) = self.history_search.take() {
-            self.input = search.snapshot;
+            self.input.restore(search.snapshot);
             self.shell_mode = search.snapshot_shell;
             self.reconcile_images_with_input();
         }
@@ -544,7 +544,7 @@ impl App {
     /// no-match query (and a query cleared back to empty) displays.
     fn restore_search_snapshot(&mut self) {
         if let Some(search) = self.history_search.as_ref() {
-            self.input = search.snapshot.clone();
+            self.input.restore(search.snapshot.clone());
             self.reconcile_images_with_input();
         }
     }
