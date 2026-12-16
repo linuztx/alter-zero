@@ -404,7 +404,8 @@ impl Session<'_> {
             // The page closed (Esc on its list, Ctrl+C anywhere): its job, if
             // one runs, is stopped; the answer still lands and a change it
             // made is still taken in (docs/extensions/plugins.md).
-            Action::ClosePluginsMenu | Action::CancelPluginJob => self.cancel_plugin_job(),
+            Action::ClosePluginsMenu => self.close_plugins_menu(),
+            Action::CancelPluginJob => self.cancel_plugin_job(),
             Action::PluginOp { op, round } => self.run_plugin_op(op, round),
             Action::OpenMcpMenu => self.open_mcp_menu(),
             Action::CloseMcpMenu => {

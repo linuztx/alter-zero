@@ -181,3 +181,30 @@ type_text "$chat" '$p'
 see "$chat" 'plum:fresh'
 expect_has "$frame" -F 'plum:greet' 'the new chat lost an unaffected plugin'
 expect_lacks "$frame" -F 'pear:greet' 'new chat inherited a plugin disabled by the CLI'
+
+# A real open error, not just contention. Point the lock at a directory
+# while the uninstall holds the old handle. A symlink lets hold_store
+# atomically replace the broken path with an already locked file.
+chat="${S}_repair"
+seed_plugin
+# Keep the picker open when the last plugin skill disappears.
+cp -R "$plugin/skills/greet" "$SMOKE_SKILLS/"
+cp -R "$plugin" "${plugin%/*}/pine"
+printf '%s\n' '{"name":"pine"}' >"${plugin%/*}/pine/.claude-plugin/plugin.json"
+launch -n -c "$work" "$chat" 134 40 "$APP_ABS"
+see "$chat" '^❯$'
+start_uninstall
+type_text "$chat" '$p'
+see "$chat" '→ peach:greet'
+lock="$SMOKE_CFG/.plugins.lock"
+mv "$lock" "$gate_dir/original" && ln -s "$gate_dir" "$lock" || { fail 'could not break the lock path'; exit 1; }
+finish_uninstall
+see "$chat" "Couldn't reload plugins .*\.plugins\.lock"
+expect_lacks "$frame" -F 'peach:greet' 'the removed plugin stayed live after a lock error'
+# Publish a new skill under the repaired lock. No key or second job should
+# be needed, and the delayed read must not repeat the uninstall notice.
+hold_store
+printf '%s\n' '{"plugins":{"pine@demo":{}}}' >"$registry"
+release_store
+see "$chat" '→ pine:greet'
+expect_lacks "$frame" -F 'Uninstalled peach' 'the retry repeated a completed job'

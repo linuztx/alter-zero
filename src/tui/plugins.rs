@@ -20,6 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use alter_zero::app::{PLUGINS_JOB_DELAY, PluginDone, PluginOp, ToastKind};
@@ -30,6 +31,10 @@ use alter_zero::plugins::{
     load_enabled, parse_marketplace_source, read_contents, with_project_dir,
 };
 use alter_zero::stream::CancelToken;
+use alter_zero::wake::Bell;
+use notify::event::{MetadataKind, ModifyKind};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, WatcherKind};
+use tokio::sync::mpsc::{UnboundedSender, WeakUnboundedSender};
 
 use super::Session;
 use super::config;
@@ -42,15 +47,109 @@ use super::trust::TrustState;
 /// shows next is read on the loop as this lands, never on the worker, whose
 /// thread's heap would keep what the read once held (`docs/performance/memory.md`).
 #[derive(Debug)]
-pub(crate) struct PluginResult {
-    // None after the originating page's session has been retired. Its
-    // round cannot satisfy or cancel an unrelated page in the new owner.
-    round: Option<u64>,
-    outcome: Result<PluginDone, String>,
-    // The operation can change which installed packages are live.
+pub(crate) enum PluginResult {
+    Job {
+        // None after the originating page's session has been retired.
+        round: Option<u64>,
+        outcome: Result<PluginDone, String>,
+        reload: bool,
+    },
+    // Only a request for a fresh shared read, never another job answer.
+    Refresh(CancelToken, Result<(), String>),
+    PageChanged,
+}
+
+/// At most one outstanding read per project. A broken lock may never be
+/// repaired: don't keep a chat (or a retiring chat's forwarder) alive for it.
+pub(super) struct PendingRefresh {
     reload: bool,
-    // A lock error, as distinct from contention, ends a deferred read.
-    refresh_error: Option<String>,
+    reported: bool,
+    token: CancelToken,
+    bell: Bell,
+    target: Arc<Mutex<WeakUnboundedSender<PluginResult>>>,
+}
+
+impl Drop for PendingRefresh {
+    fn drop(&mut self) {
+        self.token.cancel();
+    }
+}
+
+impl PendingRefresh {
+    fn start(store: PluginStore, reload: bool, tx: &UnboundedSender<PluginResult>) -> Self {
+        let token = CancelToken::new();
+        let bell = Bell::new();
+        let target = Arc::new(Mutex::new(tx.downgrade()));
+        let pending = Self {
+            reload,
+            reported: false,
+            token: token.clone(),
+            bell: bell.clone(),
+            target: Arc::clone(&target),
+        };
+        std::thread::spawn(move || {
+            let _stop = token.wake_on_cancel(&bell.waker());
+            let mut watch = None;
+            while !token.is_cancelled() {
+                // A writer may be in another process. Wait in the OS, not
+                // on the event loop, even after a repair into a busy file.
+                let mut result = store.wait_for_commit();
+                if result.is_err() && watch.is_none() {
+                    // Subscribe before checking again: a repair between the
+                    // failed open and the watch must not need a second edit.
+                    watch = Some(watch_lock(&store, bell.clone()));
+                    result = store.wait_for_commit();
+                }
+                // Retargeting and publication must agree on the receiver.
+                // Don't exit on a send to a chat that's just retired.
+                {
+                    let destination = target.lock().unwrap_or_else(PoisonError::into_inner);
+                    let Some(tx) = destination.upgrade() else {
+                        break;
+                    };
+                    if token.is_cancelled()
+                        || tx
+                            .send(PluginResult::Refresh(token.clone(), result))
+                            .is_err()
+                    {
+                        break;
+                    }
+                }
+                // One pending wake, including a change during the read.
+                // Without a native watch, reopening /plugins still rings.
+                bell.wait(None);
+            }
+        });
+        pending
+    }
+}
+
+/// Watch the directory for atomic replacement and permission repairs, not
+/// our own opens or closes. Match StoreLock's canonical *registry* location,
+/// never canonicalize the broken lock itself (it may even be a symlink).
+fn watch_lock(store: &PluginStore, bell: Bell) -> Option<RecommendedWatcher> {
+    if matches!(RecommendedWatcher::kind(), WatcherKind::PollWatcher) {
+        return None;
+    }
+    let registry = store.layout.registry_file();
+    let registry = registry.canonicalize().unwrap_or(registry);
+    let dir = registry.parent()?.canonicalize().ok()?;
+    let lock = dir.join(".plugins.lock");
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+        if let Ok(event) = result {
+            let access = matches!(
+                event.kind,
+                EventKind::Access(_)
+                    | EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime))
+            );
+            if event.need_rescan() || (!access && event.paths.iter().any(|p| p == &lock)) {
+                bell.ring();
+            }
+        }
+    })
+    .ok()?;
+    watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
+    Some(watcher)
 }
 
 /// What the page says with no config home to keep plugins in.
@@ -269,6 +368,15 @@ impl<'t> Session<'t> {
         let catalog = self.read_plugin_catalog();
         self.app
             .open_plugins_menu(config::plugins_enabled(), catalog);
+        // The missed read may belong to a parked chat. Only the event
+        // handler sees all peers; an explicit visit works without notify.
+        let _ = self.plugin_tx.send(PluginResult::PageChanged);
+    }
+
+    pub(crate) fn close_plugins_menu(&mut self) {
+        self.cancel_plugin_job();
+        // A catalog-only wait is useful only while some page needs it.
+        let _ = self.plugin_tx.send(PluginResult::PageChanged);
     }
 
     /// The catalog as it is on disk now — or, with no config home, one that
@@ -311,9 +419,8 @@ impl<'t> Session<'t> {
         self.plugin_job_started = Some(Instant::now());
         let tx = self.plugin_tx.clone();
         let Some(store) = self.plugin_store.clone() else {
-            let _ = tx.send(PluginResult {
+            let _ = tx.send(PluginResult::Job {
                 round: Some(round),
-                refresh_error: None,
                 outcome: Err(no_store()),
                 reload: false,
             });
@@ -330,9 +437,8 @@ impl<'t> Session<'t> {
                     op,
                     PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. }
                 );
-            let _ = tx.send(PluginResult {
+            let _ = tx.send(PluginResult::Job {
                 round: Some(round),
-                refresh_error: None,
                 outcome,
                 reload,
             });
@@ -359,7 +465,9 @@ impl<'t> Session<'t> {
         let tx = self.plugin_tx.clone();
         tokio::spawn(async move {
             while let Some(mut result) = results.recv().await {
-                result.round = None;
+                if let PluginResult::Job { round, .. } = &mut result {
+                    *round = None;
+                }
                 if tx.send(result).is_err() {
                     break;
                 }
@@ -367,20 +475,17 @@ impl<'t> Session<'t> {
         });
     }
 
-    /// A writer may belong to a different process. Wait for it ourselves
-    /// and request a fresh read, not another job completion or a snapshot
-    /// that could already be stale by the time the event loop wakes.
-    pub(super) fn defer_plugin_refresh(&self, store: PluginStore, reload: bool) {
-        let tx = self.plugin_tx.clone();
-        std::thread::spawn(move || {
-            let refresh_error = store.wait_for_commit().err();
-            let _ = tx.send(PluginResult {
-                round: None,
-                outcome: Ok(PluginDone::default()),
-                reload,
-                refresh_error,
-            });
-        });
+    /// Retarget the wait itself, not just results already en route. Ring
+    /// again in case the last wake went to the old queue during retirement.
+    pub(super) fn inherit_plugin_refresh(&mut self, pending: Option<PendingRefresh>) {
+        if let Some(pending) = pending {
+            *pending
+                .target
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = self.plugin_tx.downgrade();
+            pending.bell.ring();
+            self.plugin_refresh = Some(pending);
+        }
     }
 
     /// A job answered: hand it to the page — which takes it only while it is
@@ -400,10 +505,40 @@ impl<'t> Session<'t> {
         let mut peers: Vec<_> = others
             .filter(|peer| peer.started_in == self.started_in)
             .collect();
+        let (round, outcome, reload, refresh_error) = match result {
+            PluginResult::PageChanged => {
+                let open = self.app.plugins_menu.is_some();
+                let any_open = open || peers.iter().any(|peer| peer.app.plugins_menu.is_some());
+                for chat in std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p)) {
+                    if !any_open {
+                        chat.plugin_refresh.take_if(|p| !p.reload);
+                    } else if open && let Some(pending) = &chat.plugin_refresh {
+                        pending.bell.ring();
+                    }
+                }
+                return;
+            }
+            PluginResult::Job {
+                round,
+                outcome,
+                reload,
+            } => (round, outcome, reload, None),
+            PluginResult::Refresh(token, result) => {
+                let Some(pending) = self.plugin_refresh.as_ref().filter(|p| p.token == token)
+                else {
+                    return;
+                };
+                (
+                    None,
+                    Ok(PluginDone::default()),
+                    pending.reload,
+                    result.err(),
+                )
+            }
+        };
         let refresh_peers =
-            result.outcome.is_ok() && peers.iter().any(|peer| peer.app.plugins_menu.is_some());
+            outcome.is_ok() && peers.iter().any(|peer| peer.app.plugins_menu.is_some());
         let need_catalog = self.app.plugins_menu.is_some() || refresh_peers;
-        let reload = result.reload;
         let read = || {
             let catalog = need_catalog.then(|| self.read_plugin_catalog());
             let loaded = reload.then(|| load_plugins(self.plugin_store.as_ref(), &self.started_in));
@@ -413,8 +548,22 @@ impl<'t> Session<'t> {
             && (need_catalog || reload)
         {
             if let Some(snapshot) = store.try_read_committed(|_| read()) {
+                // A later commit can satisfy the same request first. Its
+                // shared read supersedes even an already queued wake.
+                if outcome.is_ok() {
+                    for chat in
+                        std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
+                    {
+                        chat.plugin_refresh.take_if(|p| reload || !p.reload);
+                    }
+                }
                 snapshot
-            } else if let Some(error) = &result.refresh_error {
+            } else if let Some(error) = refresh_error {
+                let pending = self.plugin_refresh.as_mut().expect("matched refresh");
+                if pending.reported {
+                    return;
+                }
+                pending.reported = true;
                 let message = format!("Couldn't reload plugins — {error}");
                 if self.app.plugins_menu.is_none() {
                     self.toast(message.clone(), ToastKind::Error);
@@ -428,7 +577,21 @@ impl<'t> Session<'t> {
                 // Jobs finish out of order, even across processes. Only
                 // the atomic registry can say which resident copies to
                 // retire; never load new code from a tree in transition.
-                self.defer_plugin_refresh(store.clone(), reload);
+                if let Some(pending) = self.plugin_refresh.as_mut().or_else(|| {
+                    peers
+                        .iter_mut()
+                        .find_map(|peer| peer.plugin_refresh.as_mut())
+                }) {
+                    pending.reload |= reload;
+                    // The writer may have won again after waking the worker.
+                    pending.bell.ring();
+                } else {
+                    self.plugin_refresh = Some(PendingRefresh::start(
+                        store.clone(),
+                        reload,
+                        &self.plugin_tx,
+                    ));
+                }
                 if reload {
                     let registry = store.registry().unwrap_or_default();
                     let project = self.started_in.display().to_string();
@@ -445,7 +608,6 @@ impl<'t> Session<'t> {
         } else {
             read()
         };
-        let PluginResult { round, outcome, .. } = result;
         // A peer's open page gets the catalog but never this job's round.
         if refresh_peers && let Some(catalog) = &catalog {
             for peer in peers.iter_mut().filter(|p| p.app.plugins_menu.is_some()) {

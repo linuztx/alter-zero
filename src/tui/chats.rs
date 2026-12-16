@@ -311,6 +311,7 @@ impl<'t> Session<'t> {
                 && (next.app.history.is_empty() || next.recorder.active_path().is_some()))
         {
             next.wind_down("resume");
+            self.inherit_plugin_refresh(next.plugin_refresh.take());
             // Only a read-only resume can retire with a job in flight. Keep
             // the completion, not the borrowed transcript or another writer.
             if plugin_pending {

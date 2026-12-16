@@ -123,6 +123,10 @@ or rolls back. A new chat in `/agents` waits for the change to finish
 before starting plugins. **Esc** cancels opening the chat, not the other
 writer's change. Already running chats remain accessible.
 
+If **Couldn't reload plugins** names a lock file, check access to it.
+After repairing access, reopen `/plugins` if the change hasn't appeared.
+You don't need to repeat an operation that succeeded.
+
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. Check the staging paths in the warning. On a short
 terminal, scroll up before pressing another key. The CLI tries to print

@@ -117,6 +117,8 @@ startup with inherited definitions: the files at a plugin root can already
 be a replacement that will later roll back. Build the chat once under a
 shared store lock, with the full set of committed hooks and servers. Existing
 live chats and joins don't need a new backend and skip that wait.
+A pending reload follows a retiring chat to a surviving one. Repairing a
+broken lock or reopening `/plugins` retries the read, not the operation.
 Check the install identity on joined input and at commit. A queued removal
 also checks the installation or
 the marketplace and its full membership, not just the names.

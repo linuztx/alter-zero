@@ -812,6 +812,7 @@ impl<'t> Session<'t> {
             plugin_rx,
             plugin_cancel: None,
             plugin_job_started: None,
+            plugin_refresh: None,
             worktree_tx,
             worktree_rx,
             worktree_cancel: None,

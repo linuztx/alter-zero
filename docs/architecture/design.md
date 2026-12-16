@@ -954,7 +954,9 @@ an installer.
   in the cancellable center, never on the event loop. Assemble the full
   set of plugins before the startup review and the single SessionStart
   dispatch. Joins and switches to live chats skip this startup entirely.
-  A delayed marketplace tab opens only if the user hasn't moved on.
+  Share a pending reload across chats and retry on a lock repair or an
+  explicit `/plugins` visit. Never replay a completed job. A delayed
+  marketplace tab opens only if the user hasn't moved on.
   Apply plugin changes and saved hook and MCP decisions to other resident
   chats before processing new work, not just on focus. Bind approvals,
   queued calls and sign-ins to the reviewed entry. Recheck the destination

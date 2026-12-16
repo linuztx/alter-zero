@@ -305,6 +305,8 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   When a new chat waits for the store, it starts with the latest committed
   skills and rejects one disabled by the CLI. Under contention an existing
   chat drops a removed skill but keeps the others and refreshes on unlock.
+  A broken lock path is repaired under another writer; a committed reload
+  must recover without a keypress or a duplicate job notice.
   Phase 204 checks which keyboard can change hook trust or make an
   account-wide plugin change, checking notices after a writer redraw.
   Phase 205 checks hook revocation, a project server disabled in a

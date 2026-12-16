@@ -329,6 +329,8 @@ pub(crate) struct Session<'t> {
     plugin_rx: tokio::sync::mpsc::UnboundedReceiver<plugins::PluginResult>,
     plugin_cancel: Option<CancelToken>,
     plugin_job_started: Option<Instant>,
+    /// A missed committed read follows the project on chat retirement.
+    plugin_refresh: Option<plugins::PendingRefresh>,
     /// `/worktree`'s git runs (`docs/sessions/worktree.md`): each worker
     /// answers here with the round it was asked under; the token Esc or the
     /// page's close stops a creation with; and the workers that make or

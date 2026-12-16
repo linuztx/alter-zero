@@ -39,7 +39,8 @@ release heading when a version is cut.
   change while it waits for another writer. New local chats wait for
   plugin changes before starting hooks. **Esc** cancels the switch;
   live joins don't wait. Late results won't switch off a replacement.
-  Adding a marketplace opens its tab when ready
+  After repairing a plugin lock, reopen `/plugins` if the change doesn't
+  appear automatically. Adding a marketplace opens its tab when ready
   unless you've moved on. A failed registry write restores the old files. If a
   successful change leaves files behind, **Cleanup incomplete** shows
   the full paths in `/plugins`, even on short terminals.

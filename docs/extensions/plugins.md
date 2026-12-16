@@ -785,9 +785,15 @@ dispatch. A worker waits for the lock, not the terminal thread. Esc drops
 the destination and its rollout lock; the worker holds neither. A live
 join or switch doesn't assemble a new session and never needs this lock.
 
-Deliver the job's result once. A worker waits for the writer without polling;
-when it wakes, take a fresh shared read. The refresh has no page round or
-success notice. An unavailable lock reports an error.
+Deliver a completed job's result once. Coalesce deferred reads per project;
+a worker waits for the writer without polling. On an actual lock error,
+subscribe to native file changes beside the registry and recheck after
+subscribing. Report the error once if it persists. Repairing the lock or
+reopening `/plugins` wakes the worker; the latter also works without a
+native watcher. The worker requests a fresh shared read, never a second
+job answer. Its weak sender follows the surviving chat on retirement.
+A successful read supersedes queued wakeups. Closing the last plugin page
+drops a catalog-only request, not a pending runtime update.
 
 Each chat adopts the same packages into its own skill and agent registries,
 hook runner and MCP manager before the next event. Only the
