@@ -283,7 +283,9 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
   opens only that entry, including when a different chat installed it.
 - **Plugin reloads** compare the pending review keys before and after the
   change. Show only new definitions, even when the user dismissed an earlier
-  review and the replacement has the same name.
+  review and the replacement has the same name. A managed update gets a
+  fresh installation path, so even identical command text has a different
+  source. The previous approval does not cover that copy.
 
 ## What is off
 

@@ -947,6 +947,8 @@ an installer.
   Let Esc stop a staged job waiting for the lock, not interrupt placement
   or rollback. Keep changes reversible until the registry is saved; unlock
   before deleting retired copies and report any paths left in staging.
+  Never place a managed update at an old executable path: each copy has
+  its own installation root and review source, but keeps the plugin data.
   Check queued operations against the installations and marketplace members
   the user saw. Read committed packages under the same lock. If busy, keep
   only resident copies that match the published installation and are still

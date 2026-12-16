@@ -113,8 +113,9 @@ reads only committed packages. While a writer is busy, check each resident
 copy against the latest published install record and project setting. Never
 retire by name alone. A new local chat (fresh, saved or forked) instead waits
 in the cancellable **Opening chat…** state for a coherent read. Never run
-startup with inherited definitions: the files at a plugin root can already
-be a replacement that will later roll back. Build the chat once under a
+startup with inherited definitions: a previous copy may be gone or a new
+hook missing. Each managed installation gets its own executable paths, so
+a stale hook or server cannot launch its successor. Build the chat under a
 shared store lock, with the full set of committed hooks and servers. Existing
 live chats and joins don't need a new backend and skip that wait.
 A pending reload follows a retiring chat to a surviving one. Repairing a

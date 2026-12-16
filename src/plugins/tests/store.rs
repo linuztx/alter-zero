@@ -8,7 +8,7 @@ use crate::stream::CancelToken;
 
 use super::super::id::PluginId;
 use super::super::layout::PluginLayout;
-use super::super::registry::{MarketplaceSource, Registry};
+use super::super::registry::{InstalledRecord, MarketplaceSource, Registry};
 use super::super::store::*;
 
 fn write(root: &Path, relative: &str, contents: &str) {
@@ -110,6 +110,15 @@ impl Fixture {
                 100,
             )
             .unwrap()
+    }
+
+    fn installed_folders(&self) -> usize {
+        self.store
+            .layout
+            .installed_root()
+            .read_dir()
+            .unwrap()
+            .count()
     }
 
     fn install(&self, key: &str) -> Result<InstalledPlugin, String> {
@@ -245,8 +254,10 @@ fn installing_copies_the_plugin_and_records_it() {
     let installed = fixture.install("formatter@team").unwrap();
     assert!(!installed.replaced);
     let id = PluginId::parse("formatter@team").unwrap();
-    let dest = fixture.store.layout.installed_dir(&id);
+    let registry = fixture.store.registry().unwrap();
+    let dest = fixture.store.plugin_root(&id, &registry.plugins[&id.key()]);
     assert_eq!(installed.package.root, dest.canonicalize().unwrap());
+    assert_eq!(fixture.store.layout.plugin_of(&dest), Some(id.clone()));
     assert!(dest.join("skills/format/SKILL.md").is_file());
     assert!(
         fixture.store.layout.data_dir(&id).is_dir(),
@@ -262,7 +273,6 @@ fn installing_copies_the_plugin_and_records_it() {
     assert_eq!(names, ["formatter:format"]);
     assert_eq!(installed.package.components.hooks.len(), 1);
 
-    let registry = fixture.store.registry().unwrap();
     let record = &registry.plugins["formatter@team"];
     assert_eq!(record.version.as_deref(), Some("1.0.0"));
     assert_eq!(record.installed_at, Some(200));
@@ -280,10 +290,7 @@ fn a_plugin_with_no_manifest_keeps_its_entry_as_one() {
     assert_eq!(manifest.version.as_deref(), Some("0.9.0"));
     assert_eq!(manifest.description.as_deref(), Some("No manifest."));
     assert_eq!(manifest.author.as_deref(), Some("Team"));
-    let dest = fixture
-        .store
-        .layout
-        .installed_dir(&PluginId::parse("bare@team").unwrap());
+    let dest = &installed.package.root;
     assert!(
         dest.join(".claude-plugin/plugin.json").is_file(),
         "written into the copy"
@@ -346,7 +353,7 @@ fn a_plugin_that_cannot_be_installed_says_why_and_leaves_nothing() {
             .contains("no marketplace")
     );
     assert!(fixture.store.registry().unwrap().plugins.is_empty());
-    assert!(!fixture.store.layout.installed_root().join("team").exists());
+    assert!(!fixture.store.layout.installed_root().exists());
 }
 
 #[cfg(unix)]
@@ -366,6 +373,97 @@ fn a_link_out_of_the_plugin_is_not_copied() {
     assert_eq!(installed.notes.len(), 1, "{:?}", installed.notes);
     // A link inside the plugin is copied as what it points at.
     assert!(dest.join("skills-alias/format/SKILL.md").is_file());
+}
+
+#[test]
+fn managed_copy_never_redirects_a_resident_hook_server_or_skill() {
+    let fixture = Fixture::new();
+    let market = team_marketplace(&fixture);
+    write(&market, "plugins/formatter/run", "first");
+    write(
+        &market,
+        "plugins/formatter/.mcp.json",
+        r#"{"mcpServers":{"probe":{"command":"${PLUGIN_ROOT}/run"}}}"#,
+    );
+    fixture.add_git(&market);
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    fixture.install(&id.key()).unwrap();
+    let old = crate::plugins::load_enabled(store, "/project");
+    let first = &old.packages[0];
+    let selected = old.hooks()[0]
+        .file
+        .select(crate::hooks::HookEvent::PostToolUse, Some("Write"));
+    let (_, hook_root) = selected.handlers[0]
+        .env
+        .iter()
+        .find(|(key, _)| key == "PLUGIN_ROOT")
+        .unwrap();
+    let old_path = Path::new(hook_root).join("run");
+    assert_eq!(std::fs::read_to_string(&old_path).unwrap(), "first");
+    write(
+        &store.layout.marketplace_dir("team"),
+        "plugins/formatter/run",
+        "second",
+    );
+    let second = fixture.install(&id.key()).unwrap().package;
+    assert!(
+        !old_path.exists(),
+        "old PLUGIN_ROOT now runs the new script"
+    );
+    assert_eq!(
+        std::fs::read_to_string(second.root.join("run")).unwrap(),
+        "second"
+    );
+    let next = crate::plugins::load_enabled(store, "/project");
+    assert_ne!(old.hooks()[0].source, next.hooks()[0].source);
+    assert_ne!(old.servers()[0].source, next.servers()[0].source);
+    assert_ne!(
+        old.servers()[0].server.config,
+        next.servers()[0].server.config
+    );
+    assert_ne!(old.skills()[0].path, next.skills()[0].path);
+    assert_eq!(first.data, second.data);
+    assert_eq!(store.layout.plugin_of(&second.root), Some(id.clone()));
+    store.uninstall(&id).unwrap();
+    let third = fixture.install(&id.key()).unwrap().package;
+    assert!(!second.root.exists());
+    assert_ne!(third.root, first.root);
+    store.remove_marketplace("team").unwrap();
+    assert!(!third.root.exists());
+}
+
+#[test]
+fn managed_copy_updates_a_legacy_record_without_reusing_its_root() {
+    for install_id in [None, Some("a".repeat(32))] {
+        let fixture = Fixture::new();
+        fixture.add_git(&team_marketplace(&fixture));
+        let store = &fixture.store;
+        let id = PluginId::parse("formatter@team").unwrap();
+        let legacy = store.layout.installed_dir(&id);
+        write(
+            &legacy,
+            ".claude-plugin/plugin.json",
+            r#"{"name":"formatter"}"#,
+        );
+        store
+            .record(|r| {
+                r.plugins.insert(
+                    id.key(),
+                    InstalledRecord {
+                        install_id,
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+        assert_eq!(store.installed_package(&id).unwrap().root, legacy);
+        let current = fixture.install(&id.key()).unwrap().package;
+        assert!(!legacy.exists(), "reused the old approval path");
+        assert_eq!(store.installed_package(&id).unwrap(), current);
+        store.uninstall(&id).unwrap();
+        assert!(!current.root.exists());
+    }
 }
 
 #[test]
@@ -710,7 +808,7 @@ fn plugin_commit_cancels_a_staged_install_while_the_lock_is_still_busy() {
     reader.try_lock_shared().unwrap();
     let id = PluginId::parse("formatter@team").unwrap();
     cancel_at_write_lock(&fixture, || fixture.install(&id.key()));
-    assert!(!layout.installed_dir(&id).exists());
+    assert!(!layout.installed_root().exists());
     assert!(!layout.data_dir(&id).exists());
     assert!(layout.staging_dir().read_dir().unwrap().next().is_none());
 }
@@ -918,7 +1016,7 @@ fn a_staged_update_cannot_restore_a_plugin_uninstalled_by_another_chat() {
     let updated = fixture.install_from(&snapshot, "formatter@team");
     assert!(updated.is_err(), "a stale update undid the uninstall");
     assert!(!fixture.store.registry().unwrap().is_installed(&id.key()));
-    assert!(!fixture.store.layout.installed_dir(&id).exists());
+    assert_eq!(fixture.installed_folders(), 0);
     assert!(!fixture.store.layout.data_dir(&id).exists());
 }
 
@@ -1059,7 +1157,7 @@ fn uninstalling_removes_the_copy_and_its_data() {
     fixture.install("formatter@team").unwrap();
     let id = PluginId::parse("formatter@team").unwrap();
     fixture.store.uninstall(&id).unwrap();
-    assert!(!fixture.store.layout.installed_dir(&id).exists());
+    assert_eq!(fixture.installed_folders(), 0);
     assert!(!fixture.store.layout.data_dir(&id).exists());
     assert!(
         !fixture
@@ -1089,7 +1187,7 @@ fn removing_a_git_marketplace_uninstalls_its_plugins_and_its_checkout() {
     assert!(removed.cleanup_warning.is_none());
     let registry = fixture.store.registry().unwrap();
     assert!(registry.marketplaces.is_empty() && registry.plugins.is_empty());
-    assert!(!fixture.store.layout.installed_root().join("team").exists());
+    assert_eq!(fixture.installed_folders(), 0);
     assert!(!fixture.store.layout.marketplace_dir("team").exists());
     assert!(
         market.join(".claude-plugin/marketplace.json").is_file(),
@@ -1430,7 +1528,7 @@ fn a_plugin_of_a_directory_marketplace_loads_in_place() {
     assert_eq!(installed.package.root, source);
     let id = PluginId::parse("formatter@team").unwrap();
     assert!(
-        !fixture.store.layout.installed_dir(&id).exists(),
+        !fixture.store.layout.installed_root().exists(),
         "nothing is copied"
     );
     assert!(fixture.store.layout.data_dir(&id).is_dir());
@@ -1850,6 +1948,11 @@ fn registry_failure_restores_the_previous_plugin_copy() {
     );
     fail_registry_write(&fixture, || fixture.install(&id.key()));
     assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+    assert_eq!(
+        fixture.installed_folders(),
+        1,
+        "only the restored copy remains"
+    );
 }
 
 #[test]
@@ -1858,7 +1961,7 @@ fn registry_failure_leaves_no_new_copy_or_data() {
     fixture.add_git(&team_marketplace(&fixture));
     let id = PluginId::parse("formatter@team").unwrap();
     fail_registry_write(&fixture, || fixture.install(&id.key()));
-    assert!(!fixture.store.layout.installed_dir(&id).exists());
+    assert_eq!(fixture.installed_folders(), 0);
     assert!(!fixture.store.layout.data_dir(&id).exists());
 }
 

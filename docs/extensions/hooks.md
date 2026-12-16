@@ -894,7 +894,10 @@ runs with its plugin's directories in its environment —
 `CLAUDE_PLUGIN_ROOT`/`PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA`/`PLUGIN_DATA` —
 stamped on the file at load (`HooksFile::with_env`) and exported by
 `run_handler`, so a command written `${CLAUDE_PLUGIN_ROOT}/check.sh` is
-expanded by the shell, as Claude Code's are.
+expanded by the shell, as Claude Code's are. For managed copies the root
+identifies one installation. After an update, a cached path can fail to
+resolve, but it cannot point to the next copy's script. The data directory
+is shared across updates.
 
 ## Module layout
 

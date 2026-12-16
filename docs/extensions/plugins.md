@@ -323,7 +323,8 @@ Everything is under the config home (`ALTER_ZERO_CONFIG_DIR`, else
 plugins.json                               the registry
 .plugins.lock                              shared store lock, not a busy marker
 plugins/marketplaces/{name}/               a git marketplace's checkout
-plugins/installed/{marketplace}/{plugin}/  a git marketplace's plugin, copied — PLUGIN_ROOT
+plugins/installed/{marketplace}@copy-{id}/{plugin}/  managed copy — PLUGIN_ROOT
+plugins/installed/{marketplace}/{plugin}/  earlier copy, until updated or removed
 plugins/data/{marketplace}/{plugin}/       its data directory — PLUGIN_DATA
 plugins/staging/                           clones and copies in flight
 ```
@@ -334,12 +335,17 @@ the next session (or the next `/plugins` reload) reads, with no update to
 run. Its registry record names that folder (`"root"`), and an uninstall
 forgets it without touching it: the folder is the user's.
 
-An installed plugin has **one path for as long as it is installed**, not a
-directory per version as both references keep. A version in the path makes
-every update a new place: the hooks' and servers' trust records, which are
-keyed by the file they were read from, would start over, and a skill
-loaded into a conversation would be a different directory after the update.
-The version is a fact about the copy and lives in the registry.
+Each **managed installation** gets a fresh root, even for a same-version
+update. A chat may still hold old hook commands, server definitions and
+skill paths after a sibling changes the registry. An old path can disappear
+but must never resolve to the next copy, even briefly during rollback.
+The marketplace component carries `@copy-` and 32 lowercase hex digits;
+`@` can't occur in a marketplace name. Keep the last component the plugin
+name for manifests that omit it. `install_id` records `copy-` and those
+digits. Absent and older unprefixed IDs still use the legacy path. Never
+fall back to that path for a missing new copy. Data stays at its original
+path. Because review decisions are keyed by source file, a new managed
+installation asks again before its hooks or MCP servers can run.
 
 `plugins.json`:
 
@@ -441,9 +447,9 @@ of plugins silently gone).
    fails validation stops here. With no manifest, the entry is one.
 3. **Copy it** — unless it is a plugin of a marketplace kept in a
    directory, which loads in place and is recorded with its folder — into
-   `plugins/staging/`, then rename it into place — over the
-   old copy on an update, with the old one moved aside first and put back if
-   the rename fails. Regular files and directories only; a symlink that
+   `plugins/staging/`, then rename it into a newly reserved installation
+   directory. On an update, move the old copy aside and restore it on
+   failure. Regular files and directories only; a symlink that
    resolves inside the plugin is copied as what it points at, one that leaves
    it is skipped and noted; `.git` is left behind; the copy stops at 20,000
    entries or 256 MiB, which no plugin reaches and a hostile repository must
@@ -488,8 +494,8 @@ server already goes through (`docs/config/config-review.md`):
 - a plugin's hooks files are a third layer of `TrustState::hook_layers`,
   after the user's and the project's, keyed by their path — under the
   installed copy, or the plugin's own folder for one loaded in place — so
-  each hook is trusted by event, matcher and command, `/hooks` lists it, and
-  an update that changes a command asks again and shows what it was. The
+  each hook is trusted by event, matcher and command. A managed update
+  changes the source path, even if the command is unchanged. The
   review shows each file under its plugin (`Plugin hello@demo · …`), and a
   servers page made of plugins' servers says they were found in your
   plugins, not in this project;
@@ -778,12 +784,13 @@ registry grants nothing. An older completion can't revoke a newer
 installation or a plugin enabled again by another chat.
 
 A fresh, saved or forked local chat must not start with cached definitions.
-The old registry can still match while the live root holds a temporary
-replacement. Keep the center open until it can take a shared lock and
-assemble the chat, including review setup and the initial SessionStart
-dispatch. A worker waits for the lock, not the terminal thread. Esc drops
-the destination and its rollout lock; the worker holds neither. A live
-join or switch doesn't assemble a new session and never needs this lock.
+The last published registry can still name files moved aside for rollback,
+and a sibling's cached definitions can omit a newly enabled startup hook.
+Keep the center open until it can take a shared lock and assemble the chat,
+including review setup and the initial SessionStart dispatch. A worker
+waits for the lock, not the terminal thread. Esc drops the destination and
+its rollout lock; the worker holds neither. A live join or switch doesn't
+assemble a new session and never needs this lock.
 
 Deliver a completed job's result once. Coalesce deferred reads per project;
 a worker waits for the writer without polling. On an actual lock error,

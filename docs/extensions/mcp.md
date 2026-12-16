@@ -1798,6 +1798,9 @@ set live: `McpManager::set_plugin_servers` stops the ones no longer declared,
 keeps an unchanged one's connection, and adds the new ones, held or
 connecting. A plugin change reconciles the managers in every resident chat,
 including when a joined keyboard switches off a plugin in a parked chat.
+A managed update gets a new plugin root and configuration path. A cached
+stdio entry cannot use the new copy in place of the old one, and the new
+source needs its own review.
 Share a saved project or plugin decision only with the same entry in the
 same file and scope. A review answer carries the fingerprint of what was
 shown. If a reload changed that entry, leave it held and show it again.

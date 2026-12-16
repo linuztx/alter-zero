@@ -81,7 +81,8 @@ pub struct MarketplaceRecord {
 /// One installed plugin: facts about the copy under `plugins/installed/`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct InstalledRecord {
-    /// A fresh identity even on a same-second reinstall of a local path.
+    /// A fresh identity even on a same-second reinstall. Managed copies
+    /// with a `copy-` ID use it in the path; unprefixed IDs are legacy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_id: Option<String>,
     /// The manifest's version, else the marketplace entry's.
@@ -158,6 +159,14 @@ impl Registry {
         for name in registry.marketplaces.keys() {
             super::id::validate_name(name)
                 .map_err(|reason| format!("invalid marketplace name `{name}`: {reason}"))?;
+        }
+        for (key, record) in &registry.plugins {
+            if let Some(copy) = record.install_id.as_deref()
+                && copy.starts_with(super::layout::COPY_PREFIX)
+                && (!super::layout::is_copy_id(copy) || record.root.is_some())
+            {
+                return Err(format!("invalid managed installation for `{key}`"));
+            }
         }
         Ok(registry)
     }

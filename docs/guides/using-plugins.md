@@ -84,9 +84,10 @@ hooks and MCP servers can run programs, so they wait for your approval in the
 same review that covers project hooks and servers
 ([how it works](permissions-and-safety.md#nothing-runs-on-its-own-unseen)).
 Installing from `/plugins` opens that review straight away; installing from the
-shell leaves it for the next time Alter Zero starts. If you dismiss a
-review and then update the plugin, you'll be asked about new or changed
-entries, not the ones you already saw and left pending.
+shell leaves it for the next time Alter Zero starts. Updating or reinstalling
+an app-managed copy gives it a new directory. Review its hooks and servers
+again, even if the commands look the same: the scripts they run can change.
+A plugin loaded directly from a local folder stays in place.
 
 Every plugin's page carries the same warning: plugins can run code on your
 computer, so install only plugins you trust.

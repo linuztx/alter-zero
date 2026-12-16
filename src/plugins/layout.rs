@@ -12,13 +12,23 @@ pub const REGISTRY_FILE: &str = "plugins.json";
 /// The tree's directory name under the config home.
 pub const TREE_DIR: &str = "plugins";
 
+/// Older installation identities were unprefixed and did not name a
+/// directory. Only a generated, single-component copy ID may enter a path.
+pub(super) const COPY_PREFIX: &str = "copy-";
+
+pub(super) fn is_copy_id(value: &str) -> bool {
+    value.strip_prefix(COPY_PREFIX).is_some_and(|suffix| {
+        suffix.len() == 32
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
+
 /// The paths one plugins root resolves to.
 ///
-/// An installed plugin has **one path for as long as it is installed** —
-/// `installed/{marketplace}/{plugin}` — not a directory per version: the
-/// trust records of its hooks and servers are keyed by the files they were
-/// read from, and a path that moved with every update would ask about each
-/// of them again.
+/// Every managed install has a distinct path for its hooks, servers and
+/// skills. Keep the plugin name last for manifests that omit it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginLayout {
     registry: PathBuf,
@@ -70,10 +80,22 @@ impl PluginLayout {
         self.tree.join("installed")
     }
 
-    /// The installed copy of `id` — its `PLUGIN_ROOT`.
+    /// The legacy location for an install without a copy ID.
     #[must_use]
     pub fn installed_dir(&self, id: &PluginId) -> PathBuf {
         self.installed_root().join(&id.marketplace).join(&id.name)
+    }
+
+    /// `@` is not a valid marketplace name character, so a new root can
+    /// never be a path still held by a chat using the legacy layout.
+    pub(super) fn managed_dir(&self, id: &PluginId, install_id: Option<&str>) -> PathBuf {
+        match install_id.filter(|value| is_copy_id(value)) {
+            Some(copy) => self
+                .installed_root()
+                .join(format!("{}@{copy}", id.marketplace))
+                .join(&id.name),
+            None => self.installed_dir(id),
+        }
     }
 
     /// The data directory of `id` — its `PLUGIN_DATA`, kept across updates.
@@ -96,6 +118,10 @@ impl PluginLayout {
         let rest = path.strip_prefix(self.installed_root()).ok()?;
         let mut parts = rest.components();
         let marketplace = parts.next()?.as_os_str().to_str()?;
+        let marketplace = match marketplace.split_once('@') {
+            Some((name, copy)) if is_copy_id(copy) => name,
+            _ => marketplace,
+        };
         let name = parts.next()?.as_os_str().to_str()?;
         PluginId::new(name, marketplace).ok()
     }

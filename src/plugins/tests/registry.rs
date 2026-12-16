@@ -77,6 +77,20 @@ fn a_marketplace_name_that_is_no_directory_name_is_refused() {
 }
 
 #[test]
+fn managed_copy_rejects_an_invalid_installation_directory() {
+    for invalid in [
+        "copy-../peer",
+        "copy-",
+        "copy-/tmp",
+        "copy-abc",
+        "copy-0000000000000000000000000000000/",
+    ] {
+        let text = format!(r#"{{"plugins":{{"p@m":{{"install_id":"{invalid}"}}}}}}"#);
+        assert!(Registry::parse(&text).is_err(), "accepted {invalid}");
+    }
+}
+
+#[test]
 fn a_plugin_is_on_in_every_directory_until_one_turns_it_off() {
     let mut registry = Registry::parse(SAMPLE).unwrap();
     let id = "hookify@claude-plugins-official";

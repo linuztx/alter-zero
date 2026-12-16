@@ -17,7 +17,7 @@ use super::components::{PluginPackage, find_manifest, read_manifest, read_plugin
 use super::found::FoundMarketplace;
 use super::git::{GIT_TIMEOUT, Git};
 use super::id::{PluginId, validate_name};
-use super::layout::PluginLayout;
+use super::layout::{COPY_PREFIX, PluginLayout};
 use super::manifest::CLAUDE_MANIFEST;
 use super::marketplace::{
     MARKETPLACE_MANIFESTS, MARKETPLACE_MAX_BYTES, Marketplace, MarketplaceEntry, PluginSource,
@@ -365,8 +365,8 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// File changes made under the registry writer lock. A replacement is two
-/// moves: take the old copy aside, then move the staged copy into its place.
+/// File changes under the writer lock. Take a retired copy aside; put
+/// the next package in a fresh directory, never at the retired path.
 /// Undo them in reverse order while the caller still owns the staging area.
 #[derive(Default)]
 struct FileChanges(Vec<FileChange>);
@@ -380,7 +380,7 @@ enum FileChange {
         path: PathBuf,
         from: PathBuf,
     },
-    CreatedData(PathBuf),
+    CreatedDir(PathBuf),
 }
 
 impl FileChanges {
@@ -416,14 +416,17 @@ impl FileChanges {
         Ok(())
     }
 
-    fn create_data(&mut self, path: &Path) -> Result<(), String> {
+    fn create_dir(&mut self, path: &Path, existing_ok: bool) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|err| format!("{}: {err}", parent.display()))?;
         }
         match std::fs::create_dir(path) {
-            Ok(()) => self.0.push(FileChange::CreatedData(path.to_owned())),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {}
+            Ok(()) => self.0.push(FileChange::CreatedDir(path.to_owned())),
+            Err(err)
+                if existing_ok
+                    && err.kind() == std::io::ErrorKind::AlreadyExists
+                    && path.is_dir() => {}
             Err(err) => return Err(format!("{}: {err}", path.display())),
         }
         Ok(())
@@ -452,7 +455,7 @@ impl FileChanges {
                         ));
                     }
                 }
-                FileChange::CreatedData(path) => {
+                FileChange::CreatedDir(path) => {
                     // Never discard data written to it in the meantime.
                     if let Err(err) = std::fs::remove_dir(&path) {
                         error.push_str(&format!(" — couldn't remove {}: {err}", path.display()));
@@ -715,10 +718,10 @@ impl PluginStore {
     /// in, for one loaded in place; else its copy under `installed/`.
     #[must_use]
     pub fn plugin_root(&self, id: &PluginId, record: &InstalledRecord) -> PathBuf {
-        record
-            .root
-            .as_ref()
-            .map_or_else(|| self.layout.installed_dir(id), PathBuf::from)
+        record.root.as_ref().map_or_else(
+            || self.layout.managed_dir(id, record.install_id.as_deref()),
+            PathBuf::from,
+        )
     }
 
     /// Read the installed plugin `id` as a session loads it.
@@ -1020,7 +1023,7 @@ impl PluginStore {
             }
             for key in &plugins {
                 if let Ok(id) = PluginId::parse(key) {
-                    self.remove_files(files, &id)?;
+                    self.remove_files(files, &id, &registry.plugins[key])?;
                 }
                 registry.remove_plugin(key);
             }
@@ -1257,14 +1260,22 @@ impl PluginStore {
                         "`{id}` or its marketplace changed during installation — try again"
                     ));
                 }
+                let mut install_id = fresh_id()?;
+                if let Some(old) = current.plugins.get(&key).filter(|old| old.root.is_none()) {
+                    files.remove(self, &self.plugin_root(id, old))?;
+                }
                 let package = if in_place {
                     read_plugin(id, &prepared, &data, Some(entry))?
                 } else {
-                    let dest = self.layout.installed_dir(id);
+                    install_id.insert_str(0, COPY_PREFIX);
+                    let dest = self.layout.managed_dir(id, Some(&install_id));
+                    // Reserve a new parent exclusively. Never replace a tree
+                    // another session might still refer to, even on collision.
+                    files.create_dir(dest.parent().expect("managed plugin parent"), false)?;
                     files.place(self, &prepared, &dest)?;
                     read_plugin(id, &dest, &data, None)?
                 };
-                files.create_data(&data)?;
+                files.create_dir(&data, true)?;
                 let version = package
                     .manifest
                     .version
@@ -1282,7 +1293,7 @@ impl PluginStore {
                     }
                 });
                 let installed = InstalledRecord {
-                    install_id: Some(fresh_id()?),
+                    install_id: Some(install_id),
                     version,
                     revision,
                     installed_at: Some(now),
@@ -1335,10 +1346,12 @@ impl PluginStore {
             if expected.is_some() && registry.plugins.get(&key) != expected {
                 return Err(format!("`{id}` changed — check the plugin and try again"));
             }
-            if !registry.remove_plugin(&key) {
-                return Err(format!("`{id}` is not installed"));
-            }
-            self.remove_files(files, id)?;
+            let record = registry
+                .plugins
+                .get(&key)
+                .ok_or_else(|| format!("`{id}` is not installed"))?;
+            self.remove_files(files, id, record)?;
+            registry.remove_plugin(&key);
             Ok(key)
         })?;
         Ok(RemovedPlugins {
@@ -1348,8 +1361,15 @@ impl PluginStore {
     }
 
     /// Only managed paths: never move the source of an in-place install.
-    fn remove_files(&self, files: &mut FileChanges, id: &PluginId) -> Result<(), String> {
-        files.remove(self, &self.layout.installed_dir(id))?;
+    fn remove_files(
+        &self,
+        files: &mut FileChanges,
+        id: &PluginId,
+        record: &InstalledRecord,
+    ) -> Result<(), String> {
+        if record.root.is_none() {
+            files.remove(self, &self.plugin_root(id, record))?;
+        }
         files.remove(self, &self.layout.data_dir(id))
     }
 

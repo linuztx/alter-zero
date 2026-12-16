@@ -330,6 +330,12 @@ fn update_reinstalls_a_plugin_its_marketplace_changed() {
     let url = url::Url::from_file_path(&scratch.market).expect("an absolute file URL");
     ok(&scratch, &["marketplace", "add", url.as_str()]);
     ok(&scratch, &["install", "hello"]);
+    let store = alter_zero::plugins::PluginStore::new(
+        alter_zero::plugins::PluginLayout::under(&scratch.config),
+        None,
+    );
+    let id = alter_zero::plugins::PluginId::parse("hello@demo").unwrap();
+    let first = store.installed_package(&id).unwrap().root;
     let text = ok(&scratch, &["update"]);
     assert!(
         text.contains("Every installed plugin is up to date"),
@@ -344,12 +350,12 @@ fn update_reinstalls_a_plugin_its_marketplace_changed() {
     commit(&scratch.market, "warmly");
     let text = ok(&scratch, &["upgrade"]);
     assert!(text.contains("Updated hello@demo"), "{text}");
-    let copied = std::fs::read_to_string(
-        scratch
-            .config
-            .join("plugins/installed/demo/hello/skills/greet/SKILL.md"),
-    )
-    .expect("the copy");
+    let updated = store.installed_package(&id).unwrap().root;
+    assert!(
+        !first.exists(),
+        "the prior skill path now reads a replacement"
+    );
+    let copied = std::fs::read_to_string(updated.join("skills/greet/SKILL.md")).expect("the copy");
     assert!(copied.contains("warmly"), "{copied}");
     let text = ok(&scratch, &["update", "hello"]);
     assert!(text.contains("hello@demo is up to date"), "{text}");
