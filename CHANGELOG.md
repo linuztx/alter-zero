@@ -48,9 +48,9 @@ release heading when a version is cut.
   Delayed reviews stay in the initiating chat even when jobs finish out
   of order or two chats try to enable the same plugin. New entries wait
   for a later page, not the current answer.
-  An unreadable registry no longer drops unrelated plugins. Failed reads
-  retry even if the system misses a repair. A new chat stays in the center
-  for retry instead of starting without its plugins.
+  A temporary registry or package read failure no longer drops unrelated
+  plugins or loses a pending review. Open chats retry automatically. A new
+  chat stays in the center for retry instead of missing its startup hooks.
   Adding a marketplace opens its tab when ready unless you've moved on.
   A failed registry write restores the old files. If a
   successful change leaves files behind, **Cleanup incomplete** shows

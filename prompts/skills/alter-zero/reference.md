@@ -102,8 +102,9 @@ instance, even while parked. Review a managed plugin's hooks and servers
 again after an update. A delayed review stays with the chat that made the
 change, not a second chat repeating it. New entries wait for a later
 page. **Cleanup incomplete** names leftover files, not a failed update.
-After fixing a plugin lock or registry error, reopen `/plugins` or retry a
-failed chat open in `/agents`. Before downgrading, check managed `root`
+Open chats retry temporary package, lock and registry read failures.
+After restoring access, retry a failed chat open in `/agents`.
+Before downgrading, check managed `root`
 paths in `plugins.json` as described in `docs/guides/updating.md`.
 Use a separate `ALTER_ZERO_PLUGINS_DIR` if they are missing or stale.
 If a server changes during review, approve its new definition separately.

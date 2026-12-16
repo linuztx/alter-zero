@@ -254,6 +254,11 @@ printf '{\n' >"$registry"
 keys "$chat" Left n
 see "$chat" "Couldn't open chat .*plugins.json"
 mv "$gate_dir/good" "$registry"
+# A valid registry alone is no use if a package moved out from under it.
+mv "$store/installed/demo/pine" "$gate_dir/pine" || { fail 'no package gate'; exit 1; }
+keys "$chat" n
+see "$chat" "Couldn't open chat .*pine@demo"
+mv "$gate_dir/pine" "$store/installed/demo/pine" || { fail 'no package repair'; exit 1; }
 keys "$chat" n
 see "$chat" '^❯$'
 type_text "$chat" '$p'

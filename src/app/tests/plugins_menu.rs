@@ -1330,3 +1330,20 @@ fn a_sibling_catalog_refresh_follows_uninstall_when_update_disappears() {
     app.on_key(key(KeyCode::Enter));
     assert!(matches!(menu(&app).page, PluginsPage::Confirm(_)));
 }
+
+#[test]
+fn a_repeat_read_of_an_unchanged_catalog_keeps_the_confirmation_open() {
+    let mut app = plugins_app();
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('3')));
+    let confirmation = menu(&app).page.clone();
+    assert!(matches!(confirmation, PluginsPage::Confirm(_)));
+    // A read retry in another package must not close this question.
+    app.refresh_plugin_catalog(menu(&app).catalog.clone());
+    assert_eq!(menu(&app).page, confirmation);
+    let mut replacement = catalog();
+    let copy = &mut replacement.plugins[0].installed.as_mut().unwrap().record;
+    std::sync::Arc::make_mut(copy).install_id = Some("new".into());
+    app.refresh_plugin_catalog(replacement);
+    assert_eq!(menu(&app).page, PluginsPage::List);
+}

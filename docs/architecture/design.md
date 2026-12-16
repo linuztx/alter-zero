@@ -960,8 +960,11 @@ an installer.
   enabled here. On a registry error, retire confirmed removals and suspend
   a disabled copy until the project decision can be verified. Retry failed
   reads with capped backoff, not just on filesystem events. A new local
-  chat needs a shared lock and a readable registry. On a read error leave
-  the center open for a retry. Use the validated snapshot to assemble the full
+  chat needs a shared lock, a readable registry and readable packages.
+  On a package I/O error, keep the center open for retry. In resident
+  chats apply other changes and keep only each chat's own matching,
+  enabled copy. Retry the read with its private review still pending;
+  invalid definitions don't trigger retries. Assemble the full
   set of plugins before the startup review and the single SessionStart
   dispatch. Joins and switches to live chats skip this startup entirely.
   Share a pending reload across chats and retry on a lock repair or an

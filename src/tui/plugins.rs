@@ -28,8 +28,8 @@ use alter_zero::llm::mcp::McpHold;
 use alter_zero::mcp::{McpScope, McpServerEntry};
 use alter_zero::plugins::{
     FoundMarketplace, InstalledRecord, LoadedPlugins, PluginCatalog, PluginId, PluginPackage,
-    PluginStore, build_catalog, find_marketplaces, load_enabled, parse_marketplace_source,
-    read_contents, with_project_dir,
+    PluginRefresh, PluginStore, build_catalog, find_marketplaces, load_enabled,
+    parse_marketplace_source, read_contents, with_project_dir,
 };
 use alter_zero::stream::CancelToken;
 use alter_zero::wake::Bell;
@@ -141,8 +141,9 @@ fn review_owner<'a>(
 /// At most one outstanding read per project. A broken lock may never be
 /// repaired: don't keep a chat (or a retiring chat's forwarder) alive for it.
 pub(super) struct PendingRefresh {
-    // Empty for a catalog-only read.
+    // Only incomplete installations keep a claim after a partial read.
     reloads: Vec<Reload>,
+    packages_pending: bool,
     reported: bool,
     token: CancelToken,
     bell: Bell,
@@ -157,7 +158,38 @@ impl Drop for PendingRefresh {
 
 impl PendingRefresh {
     pub(super) fn has_runtime_change(&self) -> bool {
-        !self.reloads.is_empty()
+        self.packages_pending || !self.reloads.is_empty()
+    }
+
+    fn retarget(&self, tx: &UnboundedSender<PluginResult>) {
+        *self.target.lock().unwrap_or_else(PoisonError::into_inner) = tx.downgrade();
+    }
+
+    /// Keep only claims for the exact installations still missing. Leave
+    /// the channel on the current answer for the one-time error notice,
+    /// but never ask for trust on the strength of a cached definition.
+    fn keep_unread(&mut self, partial: &PluginRefresh, jobs: &mut [Reload]) {
+        self.packages_pending = true;
+        // An unrelated change can also expose an edit to a local folder.
+        // review_owner still checks the previous installation and keys.
+        if partial.missing_local()
+            && let Some(first) = jobs.first()
+        {
+            self.reloads.push(Reload {
+                owner: first.owner.clone(),
+                loaded: None,
+            });
+        }
+        for job in jobs {
+            if let Some((id, record)) = &job.loaded
+                && partial.waiting_on(id, record)
+            {
+                self.reloads.push(Reload {
+                    owner: job.owner.clone(),
+                    loaded: job.loaded.take(),
+                });
+            }
+        }
     }
 
     fn start(store: PluginStore, reloads: Vec<Reload>, tx: &UnboundedSender<PluginResult>) -> Self {
@@ -166,6 +198,7 @@ impl PendingRefresh {
         let target = Arc::new(Mutex::new(tx.downgrade()));
         let pending = Self {
             reloads,
+            packages_pending: false,
             reported: false,
             token: token.clone(),
             bell: bell.clone(),
@@ -192,7 +225,6 @@ impl PendingRefresh {
                 } else {
                     None
                 };
-                let failed = result.is_err();
                 // Retargeting and publication must agree on the receiver.
                 // Don't exit on a send to a chat that's just retired.
                 {
@@ -208,10 +240,10 @@ impl PendingRefresh {
                         break;
                     }
                 }
-                // A valid watch can still miss a parent permission repair
-                // or a repointed directory link. Only failed reads retry
-                // on a timer; ordinary contention and idle chats never do.
-                if bell.wait(failed.then_some(retry)) {
+                // A successful registry probe does not mean the loop could
+                // read every enabled package. Adoption drops the wait and
+                // rings this bell; only a still-incomplete read retries.
+                if bell.wait(Some(retry)) {
                     retry = Duration::from_millis(250);
                 } else {
                     retry = (retry * 2).min(Duration::from_secs(30));
@@ -633,10 +665,7 @@ impl<'t> Session<'t> {
     /// again in case the last wake went to the old queue during retirement.
     pub(super) fn inherit_plugin_refresh(&mut self, pending: Option<PendingRefresh>) {
         if let Some(pending) = pending {
-            *pending
-                .target
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = self.plugin_tx.downgrade();
+            pending.retarget(&self.plugin_tx);
             pending.bell.ring();
             self.plugin_refresh = Some(pending);
         }
@@ -660,6 +689,11 @@ impl<'t> Session<'t> {
             .filter(|peer| peer.started_in == self.started_in)
             .collect();
         let mut reloads = Vec::new();
+        let retrying_packages = matches!(&result, PluginResult::Refresh(..))
+            && self
+                .plugin_refresh
+                .as_ref()
+                .is_some_and(|p| p.packages_pending);
         let mut withdrawn = BTreeMap::new();
         let (round, outcome, reload, refresh_error) = match result {
             PluginResult::PageChanged => {
@@ -704,31 +738,37 @@ impl<'t> Session<'t> {
             let project = self.started_in.display().to_string();
             let snapshot = store.try_read_committed(|store| {
                 let loaded = if reload && config::plugins_enabled() {
-                    Some(LoadedPlugins::reload(store, &project)?)
+                    Some(PluginRefresh::read(store, &project)?)
                 } else {
                     None
                 };
                 let catalog = need_catalog.then(|| self.read_plugin_catalog());
                 Ok::<_, String>((catalog, loaded))
             });
-            if let Some(Ok(snapshot)) = snapshot {
-                // A later commit can satisfy the same request first. Its
-                // shared read supersedes even an already queued wake.
+            if let Some(Ok((catalog, loaded))) = snapshot {
+                // A later commit may satisfy an older read. Preserve the
+                // same worker (and its backoff) across package failures.
+                let mut pending = None;
                 if outcome.is_ok() {
-                    for chat in
-                        std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
+                    for slot in std::iter::once(&mut self.plugin_refresh)
+                        .chain(peers.iter_mut().map(|p| &mut p.plugin_refresh))
                     {
-                        if let Some(mut pending) = chat
-                            .plugin_refresh
-                            .take_if(|p| reload || !p.has_runtime_change())
+                        if let Some(mut wait) = slot.take_if(|p| reload || !p.has_runtime_change())
                         {
-                            // This read also satisfies older jobs, including ones
-                            // whose own chat no longer receives the wake.
-                            reloads.append(&mut pending.reloads);
+                            reloads.append(&mut wait.reloads);
+                            pending = Some(wait);
                         }
                     }
                 }
-                snapshot
+                if let Some(partial) = loaded.as_ref().filter(|p| p.needs_retry()) {
+                    let mut wait = pending.unwrap_or_else(|| {
+                        PendingRefresh::start(store.clone(), Vec::new(), &self.plugin_tx)
+                    });
+                    wait.keep_unread(partial, &mut reloads);
+                    wait.retarget(&self.plugin_tx);
+                    self.plugin_refresh = Some(wait);
+                }
+                (catalog, loaded)
             } else if let Some(error) = refresh_error {
                 let pending = self.plugin_refresh.as_mut().expect("matched refresh");
                 if pending.reported {
@@ -819,12 +859,12 @@ impl<'t> Session<'t> {
                 _ => {}
             }
         }
-        if let Some(loaded) = loaded {
-            self.adopt_plugins(loaded, &reloads);
-            // Share packages, never private reviews or MCP transports.
+        if let Some(snapshot) = loaded {
+            // Share fresh packages, not another chat's fallback or grants.
             for peer in peers {
-                peer.adopt_plugins(self.plugins.clone(), &reloads);
+                peer.adopt_plugins(snapshot.clone(), &reloads, retrying_packages);
             }
+            self.adopt_plugins(snapshot, &reloads, retrying_packages);
         }
         // Cleanup failed after commit. Keep the actionable path visible
         // even when the page closed and the reload raised another toast.
@@ -879,7 +919,15 @@ impl<'t> Session<'t> {
         );
     }
 
-    fn adopt_plugins(&mut self, loaded: LoadedPlugins, jobs: &[Reload]) {
+    fn adopt_plugins(&mut self, snapshot: PluginRefresh, jobs: &[Reload], retrying: bool) {
+        let loaded = snapshot.for_resident(&self.plugins);
+        if retrying
+            && jobs.iter().all(|job| job.loaded.is_none())
+            && loaded.packages == self.plugins.packages
+            && loaded.errors == self.plugins.errors
+        {
+            return;
+        }
         let previous = std::mem::replace(&mut self.plugins, loaded);
         self.reload_plugins(jobs, &previous.packages);
     }

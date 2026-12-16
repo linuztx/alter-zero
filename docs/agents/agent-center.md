@@ -115,7 +115,10 @@ retire by name alone. When that registry can't be read, withdraw only
 affected copies, not unrelated plugins. A project disable can temporarily
 suspend a copy re-enabled elsewhere until the registry is readable again.
 A new local chat waits at **Opening chat…** for a coherent read. On a
-registry error, keep the center open for retry before assembly. Never run
+registry or package read failure, keep the center open for retry before
+assembly. Existing chats keep only their own copies of unreadable packages
+still enabled at the same installation. Keep the review pending until the
+package is readable, while applying other changes immediately. Never run
 startup with inherited definitions: a previous copy may be gone or a new
 hook missing. Each managed installation gets its own executable paths, so
 a stale hook or server cannot launch its successor. Build the chat under a

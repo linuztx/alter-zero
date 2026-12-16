@@ -201,7 +201,9 @@ counted from the close, so an exit right behind it is still seen within
 - **A failed plugin reload**: wait for a writer in the OS and watch a
   damaged registry or lock for repair. A failed read also retries after
   250 ms, doubling to 30 seconds, because even a working watch can miss
-  a parent directory change. Success or cancellation stops the timer.
+  a parent directory change. A temporarily unreadable plugin shares this
+  backoff, even if the registry is healthy. A complete read or cancellation
+  stops the timer. Invalid plugin definitions do not start a timer.
 - **A background shell**: a look a second once it has been quiet eight
   seconds — the price of noticing an exit that nothing announces, and a
   terminal mode switched without a word, within a second.

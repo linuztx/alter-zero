@@ -11,7 +11,9 @@ use crate::hooks::HooksFile;
 use crate::skills::SkillMetadata;
 use crate::subagents::AgentDefinition;
 
-use super::components::{ComponentSummary, PluginHooks, PluginPackage, read_manifest, read_plugin};
+use super::components::{
+    ComponentSummary, PackageError, PluginHooks, PluginPackage, read_manifest, read_plugin,
+};
 use super::found::{FoundIn, FoundMarketplace, same_dir};
 use super::id::{PluginId, validate_name};
 use super::manifest::{PluginFormat, PluginManifest};
@@ -559,8 +561,8 @@ impl LoadedPlugins {
     /// absence of its registry is not an empty installation list.
     ///
     /// # Errors
-    /// The registry is missing, unreadable or invalid. Keep unrelated
-    /// resident packages until a fresh committed read succeeds.
+    /// The registry or an enabled package is unavailable. Use
+    /// [`PluginRefresh::read`] to reconcile partial reads with resident state.
     pub fn reload(store: &PluginStore, project: &str) -> Result<Self, String> {
         Self::for_chat(store, project, true)
     }
@@ -569,14 +571,15 @@ impl LoadedPlugins {
     /// With no known installations, a missing file can simply mean first use.
     ///
     /// # Errors
-    /// Never start the chat on a registry error or lose a known store.
+    /// A registry error or an unavailable package prevents startup. A
+    /// readable but invalid definition remains a per-package diagnostic.
     pub fn for_chat(store: &PluginStore, project: &str, known_store: bool) -> Result<Self, String> {
         let registry = if known_store {
             store.published_registry()?
         } else {
             store.registry()?
         };
-        Ok(load_registry(store, project, registry))
+        load_registry(store, project, registry).complete()
     }
 
     /// Without a readable registry, a committed disable, removal or update
@@ -677,14 +680,95 @@ impl LoadedPlugins {
 /// one's data directory is made here when it has servers to start in it.
 #[must_use]
 pub fn load_enabled(store: &PluginStore, project: &str) -> LoadedPlugins {
-    LoadedPlugins::for_chat(store, project, false).unwrap_or_else(|error| LoadedPlugins {
-        errors: vec![error],
-        ..LoadedPlugins::default()
-    })
+    match store.registry() {
+        Ok(registry) => load_registry(store, project, registry).loaded,
+        Err(error) => LoadedPlugins {
+            errors: vec![error],
+            ..LoadedPlugins::default()
+        },
+    }
 }
 
-fn load_registry(store: &PluginStore, project: &str, mut registry: Registry) -> LoadedPlugins {
-    let mut loaded = LoadedPlugins::default();
+/// A committed read may be incomplete even though the registry parsed.
+/// Preserve the exact unavailable installations, not a second registry.
+#[derive(Debug, Clone, Default)]
+pub struct PluginRefresh {
+    loaded: LoadedPlugins,
+    missing: Vec<(PluginId, Arc<InstalledRecord>, usize)>,
+}
+
+impl PluginRefresh {
+    fn complete(self) -> Result<LoadedPlugins, String> {
+        if let Some((_, _, index)) = self.missing.first() {
+            return Err(self.loaded.errors[*index].clone());
+        }
+        Ok(self.loaded)
+    }
+
+    /// Read all enabled packages under the shared lock, leaving transient
+    /// failures pending while other changes take effect.
+    ///
+    /// # Errors
+    /// The published registry is unavailable or invalid.
+    pub fn read(store: &PluginStore, project: &str) -> Result<Self, String> {
+        Ok(load_registry(store, project, store.published_registry()?))
+    }
+
+    /// A successful registry read is not enough to finish these jobs.
+    #[must_use]
+    pub fn needs_retry(&self) -> bool {
+        !self.missing.is_empty()
+    }
+
+    /// An in-place edit may need a review even without an install job.
+    #[must_use]
+    pub fn missing_local(&self) -> bool {
+        self.missing
+            .iter()
+            .any(|(_, record, _)| record.root.is_some())
+    }
+
+    /// Is this exact job still waiting on a package read?
+    #[must_use]
+    pub fn waiting_on(&self, id: &PluginId, record: &InstalledRecord) -> bool {
+        self.missing
+            .iter()
+            .any(|(key, installed, _)| key == id && installed.as_ref() == record)
+    }
+
+    /// Carry forward only this resident's previously loaded copy of an
+    /// unreadable package. Never supply a sibling's cached capabilities.
+    #[must_use]
+    pub fn for_resident(mut self, previous: &LoadedPlugins) -> LoadedPlugins {
+        for (id, record, _) in self.missing {
+            if let Some(old) = previous
+                .packages
+                .iter()
+                .find(|p| p.id == id && p.installation() == Some(&record))
+            {
+                // Registry::installed orders the full `name@market` key,
+                // not the two fields of PluginId independently.
+                let key = id.key();
+                let index = self.loaded.packages.partition_point(|p| p.id.key() < key);
+                if self.loaded.packages[..index]
+                    .iter()
+                    .any(|p| p.namespace() == old.namespace())
+                {
+                    continue;
+                }
+                self.loaded
+                    .packages
+                    .retain(|p| p.namespace() != old.namespace());
+                self.loaded.packages.insert(index, old.clone());
+            }
+        }
+        self.loaded
+    }
+}
+
+fn load_registry(store: &PluginStore, project: &str, mut registry: Registry) -> PluginRefresh {
+    let mut snapshot = PluginRefresh::default();
+    let loaded = &mut snapshot.loaded;
     let mut cache = CatalogCache::default();
     for id in registry.installed() {
         let key = id.key();
@@ -715,8 +799,17 @@ fn load_registry(store: &PluginStore, project: &str, mut registry: Registry) -> 
                 package.installation = registry.plugins.remove(&key).map(Arc::new);
                 loaded.packages.push(package);
             }
-            Err(error) => loaded.errors.push(format!("{id}: {error}")),
+            Err(error) => {
+                if matches!(error, PackageError::Unavailable(_))
+                    && let Some(record) = registry.plugins.remove(&key)
+                {
+                    snapshot
+                        .missing
+                        .push((id.clone(), Arc::new(record), loaded.errors.len()));
+                }
+                loaded.errors.push(format!("{id}: {}", error.message()));
+            }
         }
     }
-    loaded
+    snapshot
 }

@@ -181,8 +181,13 @@ see "$writer" '^❯$'
 pending_servers replacement
 submit "$writer" /plugins
 see "$writer" '→ guard +✔ enabled'
+# An unrelated change can expose an edit to a local package. Even if
+# its first read fails, the edit must still get a review on recovery.
+mv "$plugin" "$SMOKE_TMP/edited" || { fail 'could not hide edited guard'; exit 1; }
 keys "$writer" Down Space
 see "$visitor" 'spare +◯ disabled'
+expect_has "$frame" -E 'guard +✘ not loaded' 'the partial read was not observed'
+mv "$SMOKE_TMP/edited" "$plugin" || { fail 'could not restore edited guard'; exit 1; }
 # Only the changed definition needs a new decision. Leave it pending in
 # birch; the original review still open in cedar must not approve it.
 see "$writer" 'replacement'
@@ -303,7 +308,14 @@ see "$visitor" "Couldn't reload plugins .*\.plugins\.lock"
 touch "$SMOKE_TMP/release"
 wait "$gate" || fail 'could not supply the registry'
 see "$writer" 'Enabled guard in this directory'
+# The lock recovers before the package. The reader should keep the
+# committed enable pending, not lose birch's review to the failed read.
+mv "$plugin" "$SMOKE_TMP/aside" || { fail 'could not hide guard'; exit 1; }
 rmdir "$lock" || { fail 'could not repair the lock'; exit 1; }
+see "$visitor" 'guard +✘ not loaded'
+see "$writer" 'Plugin not loaded: guard@demo'
+mv "$SMOKE_TMP/aside" "$plugin" || { fail 'could not restore guard'; exit 1; }
+# No keyboard action or registry write: the pending read itself retries.
 see "$visitor" 'guard +✔ enabled'
 expect_lacks "$frame" -F 'Finish the review in the original terminal' 'the catalog reader stole the private review'
 see "$writer" 'birch-only'

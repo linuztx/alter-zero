@@ -224,15 +224,53 @@ pub fn skill_body(contents: &str) -> String {
     body.trim_matches(['\n', '\r']).trim_end().to_string()
 }
 
+/// Only an unavailable package needs another read. A rejected definition
+/// remains a diagnostic until the user changes it, not a retry timer.
+#[derive(Debug)]
+pub(super) enum PackageError {
+    Unavailable(String),
+    Invalid(String),
+}
+
+impl PackageError {
+    pub(super) fn message(self) -> String {
+        match self {
+            Self::Unavailable(message) | Self::Invalid(message) => message,
+        }
+    }
+
+    fn io(path: &Path, error: std::io::Error) -> Self {
+        use std::io::ErrorKind;
+        let message = format!("{}: {error}", path.display());
+        match error.kind() {
+            ErrorKind::InvalidData
+            | ErrorKind::InvalidInput
+            | ErrorKind::NotADirectory
+            | ErrorKind::IsADirectory => Self::Invalid(message),
+            _ => Self::Unavailable(message),
+        }
+    }
+}
+
+impl From<String> for PackageError {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
+
 /// Read at most `max` bytes of a text file.
 fn read_capped(path: &Path, max: u64) -> Result<String, String> {
+    read_text(path, max).map_err(PackageError::message)
+}
+
+fn read_text(path: &Path, max: u64) -> Result<String, PackageError> {
     let size = std::fs::metadata(path)
-        .map_err(|err| err.to_string())?
+        .map_err(|e| PackageError::io(path, e))?
         .len();
     if size > max {
-        return Err(format!("larger than {} KiB", max / 1024));
+        return Err(format!("larger than {} KiB", max / 1024).into());
     }
-    std::fs::read_to_string(path).map_err(|err| err.to_string())
+    std::fs::read_to_string(path).map_err(|e| PackageError::io(path, e))
 }
 
 /// A directory's entries, sorted by name so a session's listings — and so
@@ -280,25 +318,36 @@ fn markdown_files(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
 /// Plugins version this client does not implement — the package is rejected
 /// rather than read under some other manifest's rules.
 pub fn find_manifest(root: &Path) -> Result<Option<(PluginFormat, PathBuf)>, String> {
-    let regular = |relative: &str| -> Result<Option<PathBuf>, String> {
+    locate_manifest(root, false).map_err(PackageError::message)
+}
+
+fn locate_manifest(
+    root: &Path,
+    required: bool,
+) -> Result<Option<(PluginFormat, PathBuf)>, PackageError> {
+    let regular = |relative: &str| -> Result<Option<PathBuf>, PackageError> {
         let path = root.join(relative);
         match std::fs::symlink_metadata(&path) {
-            Err(_) => Ok(None),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(PackageError::io(&path, err)),
             Ok(meta) if meta.file_type().is_symlink() => Err(format!(
                 "`{relative}` is a symlink — a manifest must be a file of the plugin"
-            )),
+            )
+            .into()),
             Ok(meta) if meta.is_file() => Ok(Some(path)),
-            Ok(_) => Err(format!("`{relative}` is not a file")),
+            Ok(_) => Err(format!("`{relative}` is not a file").into()),
         }
     };
-    if let Some(path) = regular(AGENT_PLUGIN_MANIFEST)? {
-        match schema_status(&read_capped(&path, MANIFEST_MAX_BYTES)?) {
-            SchemaStatus::Supported => return Ok(Some((PluginFormat::AgentPlugin, path))),
+    let root_manifest = regular(AGENT_PLUGIN_MANIFEST)?;
+    if let Some(path) = &root_manifest {
+        match schema_status(&read_text(path, MANIFEST_MAX_BYTES)?) {
+            SchemaStatus::Supported => return Ok(Some((PluginFormat::AgentPlugin, path.clone()))),
             SchemaStatus::Unsupported(schema) => {
                 return Err(format!(
                     "unsupported Agent Plugins version `{schema}`; this client supports `{}`",
                     super::manifest::AGENT_PLUGIN_SCHEMA_URI
-                ));
+                )
+                .into());
             }
             SchemaStatus::Unrelated => {}
         }
@@ -309,8 +358,14 @@ pub fn find_manifest(root: &Path) -> Result<Option<(PluginFormat, PathBuf)>, Str
     if let Some(path) = regular(CLAUDE_MANIFEST)? {
         return Ok(Some((PluginFormat::ClaudeCode, path)));
     }
+    if required && root_manifest.is_none() {
+        return Err(PackageError::Unavailable(NO_MANIFEST.to_string()));
+    }
     Ok(None)
 }
+
+const NO_MANIFEST: &str = "no plugin manifest found (`plugin.json`, `.codex-plugin/plugin.json` \
+                           or `.claude-plugin/plugin.json`)";
 
 /// The manifest of the plugin directory `root`: its own, or — for a
 /// directory with none — the marketplace entry that lists it.
@@ -323,17 +378,19 @@ pub fn read_manifest(
     root: &Path,
     fallback: Option<&MarketplaceEntry>,
 ) -> Result<(PluginManifest, Option<PathBuf>), String> {
-    let Some((format, path)) = find_manifest(root)? else {
-        return match fallback {
-            Some(entry) => Ok((entry.manifest(), None)),
-            None => Err(
-                "no plugin manifest found (`plugin.json`, `.codex-plugin/plugin.json` \
-                         or `.claude-plugin/plugin.json`)"
-                    .to_string(),
-            ),
-        };
+    load_manifest(root, fallback).map_err(PackageError::message)
+}
+
+fn load_manifest(
+    root: &Path,
+    fallback: Option<&MarketplaceEntry>,
+) -> Result<(PluginManifest, Option<PathBuf>), PackageError> {
+    let Some((format, path)) = locate_manifest(root, fallback.is_none())? else {
+        return fallback
+            .map(|entry| (entry.manifest(), None))
+            .ok_or_else(|| PackageError::Invalid(NO_MANIFEST.to_string()));
     };
-    let contents = read_capped(&path, MANIFEST_MAX_BYTES)?;
+    let contents = read_text(&path, MANIFEST_MAX_BYTES)?;
     let manifest = match format {
         PluginFormat::AgentPlugin => parse_agent_manifest(&contents)?,
         PluginFormat::Codex | PluginFormat::ClaudeCode => {
@@ -361,10 +418,17 @@ pub fn read_plugin(
     data: &Path,
     fallback: Option<&MarketplaceEntry>,
 ) -> Result<PluginPackage, String> {
-    let root = root
-        .canonicalize()
-        .map_err(|err| format!("{}: {err}", root.display()))?;
-    let (manifest, manifest_path) = read_manifest(&root, fallback)?;
+    load_package(id, root, data, fallback).map_err(PackageError::message)
+}
+
+pub(super) fn load_package(
+    id: &PluginId,
+    root: &Path,
+    data: &Path,
+    fallback: Option<&MarketplaceEntry>,
+) -> Result<PluginPackage, PackageError> {
+    let root = root.canonicalize().map_err(|e| PackageError::io(root, e))?;
+    let (manifest, manifest_path) = load_manifest(&root, fallback)?;
     let namespace = namespace_of(&manifest, id).to_string();
     let mut reader = Reader {
         id,

@@ -630,6 +630,11 @@ impl App {
         let Some(menu) = &mut self.plugins_menu else {
             return;
         };
+        // A retry can read the same catalog many times while a package is
+        // unavailable. Only a changed catalog invalidates a confirmation.
+        if matches!(menu.page, PluginsPage::Confirm(_)) && menu.catalog == catalog {
+            return;
+        }
         menu.replace_catalog(catalog);
         menu.reconcile_page();
     }

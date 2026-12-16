@@ -311,6 +311,7 @@ Reach for these before writing a builder.
 - Startup reviews and open-elsewhere notices never flow: a purge wipes scrollback.
 - `/plugins` flows cleanup paths; toast on close. Follow adds until edits
   or navigation. Review in the initiating chat. New items wait off-page.
+  Identical retries keep confirmations.
 
 ### Hints
 
@@ -356,7 +357,7 @@ it.
   `!` error for **Error**; `○` success for **Ready** or **Done**, dim for
   **Inactive** or **Interrupted**. Dim the path and `⎇`, use `text_muted` for
   the branch. Show `Opening chat…` and `esc cancel` while waiting. A
-  registry error stays in the center.
+  registry or package read error stays in the center.
 - **A live chat opens in place**, the ordinary chat at this terminal's size.
   Share drafts, answers, menus and `/clear`, not pager scrolls. Keep Ctrl+O,
   Ctrl+D and Tab, and draw pictures locally. For private commands toast
@@ -395,8 +396,7 @@ it.
   meaning: pass them on or leave them inert.
 - `Session::on_paste` sends a paste to the page's field or swallows it,
   never pasting into a hidden draft.
-- A page returns an `Action` for the boundary to run. It starts no work
-  and leaves a running turn alone.
+- A page returns an `Action` to the boundary, leaving the turn running.
 
 ## The transcript
 

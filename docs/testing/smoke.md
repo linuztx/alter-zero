@@ -309,8 +309,8 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   committed reload must recover without a keypress or duplicate notice.
   Corrupt the registry before a retry: unrelated skills must stay live
   through the error and a swap of the store directory symlink. A broken
-  registry under a free lock must keep the center open; retrying after
-  repair starts the new chat with the committed skills.
+  registry or missing package under a free lock must keep the center
+  open; retrying after repair starts the chat with its committed skills.
   Phase 204 checks which keyboard can change hook trust or make an
   account-wide plugin change, checking notices after a writer redraw.
   Phase 205 checks hook revocation, a project server disabled in a
@@ -318,7 +318,9 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   single pending server and editing it in place during review. A failed registry
   save must preserve the installed plugin, its data and both chats' MCP
   tools. A deferred catalog read shares a retry with a second chat's
-  enable. Both must refresh, but only the second chat gets the review.
+  enable. Restore the lock before restoring the package. Both chats must
+  refresh without another operation, but only the second gets the review.
+  An in-place edit also survives an unreadable package on the first read.
   It uses a loopback provider and local stdio. Phase 206 checks saved
   modes, run overrides and worktree handoff. Phase 134 checks that a paused
   viewer of a parked chat doesn't trigger a notification until it draws the prompt

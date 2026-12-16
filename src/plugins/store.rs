@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use crate::stream::CancelToken;
 
-use super::components::{PluginPackage, find_manifest, read_manifest, read_plugin};
+use super::components::{
+    PackageError, PluginPackage, find_manifest, load_package, read_manifest, read_plugin,
+};
 use super::found::FoundMarketplace;
 use super::git::{GIT_TIMEOUT, Git};
 use super::id::{PluginId, validate_name};
@@ -796,18 +798,19 @@ impl PluginStore {
     pub fn installed_package(&self, id: &PluginId) -> Result<PluginPackage, String> {
         let registry = self.registry()?;
         self.read_installed(&registry, id, &mut CatalogCache::default())
+            .map_err(PackageError::message)
     }
 
     /// Read the installed plugin `id` of `registry`. One loaded in place
     /// reads its marketplace entry too — the manifest of a directory that
     /// has none, Claude Code's rule — through `cache`, so a marketplace's
     /// catalog is read once however many of its plugins load.
-    pub(crate) fn read_installed(
+    pub(super) fn read_installed(
         &self,
         registry: &Registry,
         id: &PluginId,
         cache: &mut CatalogCache,
-    ) -> Result<PluginPackage, String> {
+    ) -> Result<PluginPackage, PackageError> {
         let record = registry
             .plugins
             .get(&id.key())
@@ -815,7 +818,7 @@ impl PluginStore {
         let root = self.plugin_root(id, record);
         let data = self.layout.data_dir(id);
         if record.root.is_none() {
-            return read_plugin(id, &root, &data, None);
+            return load_package(id, &root, &data, None);
         }
         let entry = registry
             .marketplaces
@@ -827,7 +830,7 @@ impl PluginStore {
                     })
                     .and_then(|catalog| catalog.plugins.iter().find(|e| e.name == id.name).cloned())
             });
-        read_plugin(id, &root, &data, entry.as_ref())
+        load_package(id, &root, &data, entry.as_ref())
     }
 
     /// Every added marketplace's catalog, by name, in name order — or why

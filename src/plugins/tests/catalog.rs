@@ -787,3 +787,215 @@ fn an_unverifiable_disable_suspends_only_its_copy_until_the_current_decision_is_
     assert_eq!(recovered.servers().len(), 1);
     assert_eq!(recovered.hooks().len(), 1);
 }
+
+#[test]
+fn an_unreadable_enabled_package_cannot_start_a_partial_peer() {
+    let fixture = fixture();
+    install(&fixture, "alpha@team");
+    install(&fixture, "zeta@team");
+    let store = &fixture.store;
+    let root = fixture.market.join("plugins/zeta");
+    let aside = fixture.market.join("aside");
+    std::fs::rename(&root, &aside).unwrap();
+    let startup = load_enabled(store, "/project");
+    assert_eq!(
+        startup.servers().len(),
+        1,
+        "standalone startup still degrades"
+    );
+    assert_eq!(startup.errors.len(), 1);
+    for known_store in [false, true] {
+        let error = LoadedPlugins::for_chat(store, "/project", known_store)
+            .expect_err("a peer would miss its hook even with a readable registry");
+        assert!(error.contains("zeta@team"), "{error}");
+    }
+    std::fs::rename(aside, root).unwrap();
+    let ready = LoadedPlugins::for_chat(store, "/project", true).unwrap();
+    assert_eq!(ready.hooks().len(), 1);
+    assert_eq!(ready.servers().len(), 1);
+}
+
+#[test]
+fn invalid_manifest_content_is_a_settled_package_error_not_a_retry() {
+    let fixture = fixture();
+    install(&fixture, "alpha@team");
+    install(&fixture, "zeta@team");
+    let store = &fixture.store;
+    let path = fixture
+        .market
+        .join("plugins/alpha/.claude-plugin/plugin.json");
+    for body in [b"{".as_slice(), b"\xff", b"[]"] {
+        std::fs::write(&path, body).unwrap();
+        let ready = LoadedPlugins::for_chat(store, "/project", true).unwrap();
+        assert_eq!(ready.hooks().len(), 1);
+        assert!(ready.servers().is_empty());
+        assert_eq!(ready.errors.len(), 1);
+        assert!(ready.errors[0].starts_with("alpha@team:"));
+    }
+}
+
+#[test]
+fn a_reload_cannot_acknowledge_a_temporarily_unreadable_package() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    install(&fixture, "zeta@team");
+    install(&fixture, "alpha@team");
+    let zeta = fixture.market.join("plugins/zeta");
+    let aside = fixture.market.join("aside");
+    std::fs::rename(&zeta, &aside).unwrap();
+    let reloaded = LoadedPlugins::reload(store, "/project");
+    assert!(
+        reloaded.is_err(),
+        "an incomplete read consumed the pending job"
+    );
+    let id = PluginId::parse("alpha@team").unwrap();
+    store.set_enabled("/project", &id, false).unwrap();
+    std::fs::rename(aside, zeta).unwrap();
+    let repaired = LoadedPlugins::reload(store, "/project").unwrap();
+    assert_eq!(repaired.hooks().len(), 1);
+    assert!(repaired.servers().is_empty());
+}
+
+#[test]
+fn a_missing_managed_manifest_is_not_a_successful_reload() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    let id = PluginId::parse("guard@demo").unwrap();
+    let root = store.layout.installed_dir(&id);
+    std::fs::create_dir_all(&root).unwrap();
+    store
+        .record(|r| {
+            r.plugins.insert(id.key(), Default::default());
+        })
+        .unwrap();
+    assert!(
+        LoadedPlugins::reload(store, "/project").is_err(),
+        "accepted a managed copy before its manifest was available"
+    );
+    write(&root, ".claude-plugin/plugin.json", r#"{"name":"guard"}"#);
+    assert_eq!(
+        LoadedPlugins::reload(store, "/project")
+            .unwrap()
+            .packages
+            .len(),
+        1
+    );
+    store.uninstall(&id).unwrap();
+    assert!(
+        LoadedPlugins::reload(store, "/project")
+            .unwrap()
+            .packages
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_partial_reload_keeps_only_the_residents_own_unchanged_copy() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    install(&fixture, "alpha@team");
+    let old = load_enabled(store, "/project");
+    install(&fixture, "zeta@team");
+    let root = fixture.market.join("plugins/alpha");
+    let aside = fixture.market.join("aside");
+    std::fs::rename(&root, &aside).unwrap();
+    let snapshot = PluginRefresh::read(store, "/project").unwrap();
+    assert!(snapshot.needs_retry());
+    let other = snapshot.clone().for_resident(&LoadedPlugins::default());
+    assert!(
+        other.servers().is_empty(),
+        "a sibling cannot borrow an absent package"
+    );
+    let partial = snapshot.for_resident(&old);
+    assert_eq!(partial.hooks().len(), 1, "the healthy plugin can load");
+    assert_eq!(
+        partial.servers(),
+        old.servers(),
+        "a transient read withdrew a resident server"
+    );
+    let id = PluginId::parse("alpha@team").unwrap();
+    store.set_enabled("/project", &id, false).unwrap();
+    let disabled = PluginRefresh::read(store, "/project").unwrap();
+    assert!(!disabled.needs_retry());
+    assert!(disabled.for_resident(&old).servers().is_empty());
+    store.set_enabled("/project", &id, true).unwrap();
+    store
+        .record(|r| {
+            r.plugins.get_mut(&id.key()).unwrap().install_id = Some("replacement".into());
+        })
+        .unwrap();
+    let replaced = PluginRefresh::read(store, "/project").unwrap();
+    assert!(replaced.needs_retry());
+    assert!(replaced.for_resident(&old).servers().is_empty());
+    store.uninstall(&id).unwrap();
+    let removed = PluginRefresh::read(store, "/project").unwrap();
+    assert!(!removed.needs_retry());
+    assert!(removed.for_resident(&old).servers().is_empty());
+}
+
+#[test]
+fn a_cached_package_keeps_registry_order_when_names_share_a_prefix() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    let root = store.layout.installed_root().join("team");
+    for name in ["tool", "tool-extra"] {
+        write(
+            &root,
+            &format!("{name}/.claude-plugin/plugin.json"),
+            &format!(r#"{{"name":"{name}"}}"#),
+        );
+        store
+            .record(|r| {
+                r.plugins.insert(format!("{name}@team"), Default::default());
+            })
+            .unwrap();
+    }
+    let original = load_enabled(store, "/project");
+    std::fs::rename(root.join("tool-extra"), root.join("aside")).unwrap();
+    let restored = PluginRefresh::read(store, "/project")
+        .unwrap()
+        .for_resident(&original);
+    let ids = |plugins: &LoadedPlugins| {
+        plugins
+            .packages
+            .iter()
+            .map(|p| p.id.key())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&restored),
+        ids(&original),
+        "partial reads must not reorder hook layers"
+    );
+}
+
+#[test]
+fn a_rejected_root_manifest_is_not_a_missing_package() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    let id = PluginId::parse("guard@demo").unwrap();
+    let root = store.layout.installed_dir(&id);
+    store
+        .record(|r| {
+            r.plugins.insert(id.key(), Default::default());
+        })
+        .unwrap();
+    for body in [
+        r#"{"$schema":"https://agent-plugins.org/schemas/9.0.0/plugin.schema.json"}"#,
+        "{",
+        "[]",
+    ] {
+        write(&root, "plugin.json", body);
+        let snapshot = PluginRefresh::read(store, "/project").unwrap();
+        assert!(
+            !snapshot.needs_retry(),
+            "rejected contents scheduled a retry: {body}"
+        );
+        assert!(
+            snapshot
+                .for_resident(&LoadedPlugins::default())
+                .packages
+                .is_empty()
+        );
+    }
+}

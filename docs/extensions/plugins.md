@@ -792,7 +792,8 @@ stopped or that nothing changed on disk.
 
 **One project, several resident chats** (`docs/agents/agent-center.md`).
 On success, refresh open catalogs without completing another page's job;
-discard any outdated removal confirmation. Preserve a detail action by
+discard an outdated removal confirmation, not one whose catalog is
+unchanged on a retry. Preserve a detail action by
 name, not index, falling back to **Back** if that action disappeared.
 Read the enabled packages once for the shared project, under the same
 lock as placement and rollback. Never wait for a writer on the event
@@ -808,13 +809,26 @@ re-enabled it. A failed read cannot grant permission. Never replay a
 withdrawal on retry. Use the next readable registry, including a later
 re-enable or a deliberate empty registry. Don't replay missed hooks.
 
+**A readable registry can still name an unreadable package.** A missing
+root or required manifest, or an I/O error reading it, keeps the shared
+read pending. `PluginRefresh` applies the readable packages now. Each
+resident can retain only its own previous definition of the same enabled
+installation, in registry order. Never substitute one chat's cached copy
+in another, or carry a copy across a disable, removal or replacement.
+A missing package keeps its install or enable review with the initiating
+chat. Retry the read, not the write, even after the page closes. A readable
+but invalid manifest, unsupported format or namespace conflict remains a
+package error, not a retry. Optional components still follow their own
+skip-and-report rules.
+
 A fresh, saved or forked local chat must not start with cached definitions.
 The last published registry can still name files moved aside for rollback,
 and a sibling's cached definitions can omit a newly enabled startup hook.
 Keep the center open until it can take a shared lock and assemble the chat,
 including review setup and the initial SessionStart dispatch. Pass the
-validated snapshot straight to bootstrap. If reading fails, leave the
-center open for retry. An absent file is fine on first use, not while a
+validated snapshot straight to bootstrap. If the registry or an enabled
+package is unavailable, leave the center open for retry. Standalone launch
+still loads what it can. An absent registry is fine on first use, not while a
 resident has loaded packages or a committed reload pending. A worker
 waits for the lock, not the terminal thread. Esc drops the destination and
 its rollout lock; the worker holds neither. A live join or switch doesn't
@@ -828,7 +842,7 @@ a parent permission repair or directory symlink swap may emit no event.
 Report the error once. Reopening `/plugins` also wakes
 the worker. The worker requests a fresh shared read, never a second
 job answer. Its weak sender follows the surviving chat on retirement.
-A successful read supersedes queued wakeups. Closing the last plugin page
+Only a complete read supersedes queued wakeups. Closing the last plugin page
 drops a catalog-only request, not a pending runtime update.
 
 Each chat adopts the same packages into its own skill and agent registries,

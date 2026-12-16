@@ -37,8 +37,8 @@ list, press **Enter** or **→** to open a saved chat or return to a
 a new local chat waits at **Opening chat…** so its startup hooks see the
 finished installation. Press **Esc** to cancel. Joining an existing live
 chat doesn't wait for a plugin change. If **Couldn't open chat** names
-`plugins.json`, fix the file or its permissions, then try again from the
-center. The original chat is still available.
+`plugins.json` or a plugin, restore access to the file or folder, then try
+again from the center. The original chat is still available.
 
 Busy chats keep running. If a chat finishes while you're away, its live row
 stays until you visit it. Look for **○ Ready** after a successful turn,

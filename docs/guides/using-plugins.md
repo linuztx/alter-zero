@@ -131,6 +131,13 @@ Alter Zero verifies a later enable, even if the CLI already saved it.
 Alter Zero retries failed reads within 30 seconds; reopen `/plugins` to
 try immediately. Don't repeat a change that succeeded.
 
+If a plugin folder or its manifest is temporarily unreadable after a
+change, restore access. Alter Zero retries automatically, including any
+pending review in the chat that made the change. Open chats can keep using
+the same enabled copy. A disabled or removed plugin never returns on retry.
+For an invalid manifest, check the plugin's page, correct the definition
+and reload the plugin instead.
+
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. The warning names the old copy or staging folder.
 On a short terminal, scroll up before pressing another key. The CLI prints
