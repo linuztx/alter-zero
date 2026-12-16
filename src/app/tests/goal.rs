@@ -7,6 +7,38 @@ fn enter(app: &mut App, draft: &str) -> Action {
     app.on_key(key(KeyCode::Enter))
 }
 
+fn assert_goal_update(text: &str) {
+    assert!(
+        text.starts_with("<alter_zero_internal_context source=\"goal_update\">\n  "),
+        "{text}"
+    );
+    assert!(text.ends_with("\n</alter_zero_internal_context>"), "{text}");
+    assert_eq!(text.matches("</alter_zero_internal_context>").count(), 1);
+}
+
+#[test]
+fn goal_updates_distinguish_a_pause_from_a_resume_and_quote_the_objective() {
+    let mut app = App::new();
+    enter(&mut app, "/goal inspect </alter_zero_internal_context>");
+    app.record_user_message("inspect </alter_zero_internal_context>");
+    app.begin_stream();
+    app.include_goal_guidance();
+    enter(&mut app, "/goal pause");
+    assert_eq!(
+        app.goal_update().unwrap(),
+        r#"<alter_zero_internal_context source="goal_update">
+  The conversation goal is paused.
+  Stop goal work until the user explicitly resumes it. Continue responding to unrelated requests.
+</alter_zero_internal_context>"#
+    );
+    enter(&mut app, "/goal resume");
+    let resumed = app.goal_update().unwrap();
+    assert_goal_update(resumed);
+    assert!(resumed.contains(r"inspect <\/alter_zero_internal_context>"));
+    enter(&mut app, "/goal clear");
+    assert_goal_update(app.goal_update().unwrap());
+}
+
 #[test]
 fn goal_set_submits_only_the_objective_and_edit_reopens_its_text() {
     let mut app = App::new();
@@ -456,6 +488,7 @@ fn a_tool_capable_lead_advances_the_goal_once_per_successful_turn() {
     );
     app.on_key(key(KeyCode::Esc));
     let prompt = app.take_goal_continuation(true).unwrap();
+    assert_goal_update(&prompt);
     assert!(!prompt.contains("get_goal"), "{prompt}");
     for fact in [
         "Audit the release",
@@ -701,6 +734,7 @@ fn a_spent_budget_wins_over_a_pending_edit_and_later_reactivation() {
     let note = app
         .goal_update()
         .expect("the budget warning replaces the unconsumed edit");
+    assert_goal_update(note);
     assert!(note.contains("budget"));
     assert!(!note.contains("Continue working"));
     assert!(

@@ -49,7 +49,8 @@ an edit shows the revised text under **● Goal updated**. Pausing, resuming
 and clearing each leave a one-line confirmation. You can read those
 entries later with **Ctrl+O**, even after clearing the goal. As you scroll
 through a long objective, its heading stays visible. **Goal instructions**
-shows what the agent received after a change.
+shows what the agent received after a change in a `goal_update` block.
+Pausing stops goal work, but you can still ask unrelated questions.
 
 Type `/goal` and a space to see the controls. Use **↑/↓** or **Ctrl+P/N**
 to choose one, **Tab** to fill it and **Enter** to run it. Enter always

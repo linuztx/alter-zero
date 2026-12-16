@@ -291,7 +291,8 @@ an installer.
   `smoke.sh` Phase 120 covers the complete review flow in temporary repos.
 - **Conversation goals.** `/goal <objective>` starts work on a goal saved
   with this conversation. The model sees the objective and its initial
-  `active` status in one `user_goal` block. Follow-ups ask for `get_goal`
+  `active` status in one `user_goal` block. Later instructions use `goal_update` blocks.
+  Follow-ups ask for `get_goal`
   only if they cannot include the full objective. The submitted message
   appears once in a `● Goal set` cell. An edit records the revised
   objective and each successful control leaves a local confirmation.

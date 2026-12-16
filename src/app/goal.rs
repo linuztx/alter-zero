@@ -4,7 +4,9 @@
 
 use super::commands::{GoalControl, goal_args};
 use super::*;
-use crate::goal::{GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus};
+use crate::goal::{
+    GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus, goal_update_context,
+};
 use crate::llm::GoalOp;
 
 const TOOLS_OFF: &str = "Goals need tools. Turn on Tools in /settings";
@@ -14,22 +16,20 @@ const NO_GOAL: &str = "No goal is set. Use /goal <objective> to create one";
 const BUDGET_SPENT: &str = "Goal token budget spent. Use /goal <objective> to start a new goal";
 const EMPTY_EDIT: &str = "Enter a goal objective";
 const MISSING_EDIT: &str = "No goal is currently set";
-const BUDGET_NOTE: &str =
-    "The conversation goal has reached its token budget. Stop goal work and report progress.";
+const BUDGET_NOTE: &str = "The conversation goal has reached its token budget.\n  Stop goal work. Report progress and remaining tasks.";
 
 /// A usage frame can arrive before its own round's tool calls. A budget
 /// warning alone does not invalidate completed work. An unseen change does.
 #[derive(Debug)]
 enum GoalUpdate {
     Changed(String),
-    BudgetWarning,
+    BudgetWarning(String),
 }
 
 impl GoalUpdate {
     fn text(&self) -> &str {
         match self {
-            Self::Changed(note) => note,
-            Self::BudgetWarning => BUDGET_NOTE,
+            Self::Changed(note) | Self::BudgetWarning(note) => note,
         }
     }
 }
@@ -476,16 +476,18 @@ impl App {
     }
 
     fn goal_stop_note(&self) -> String {
-        match self.goal() {
-            None => "The user cleared the conversation goal. Stop pursuing it.".into(),
-            Some(goal) if goal.status == GoalStatus::BudgetLimited => BUDGET_NOTE.into(),
-            Some(goal) if goal.status == GoalStatus::Complete => {
-                "The conversation goal is complete. No further goal work is needed.".into()
-            }
-            Some(goal) => format!(
-                "The conversation goal is {}. Stop pursuing it until the user resumes it.",
-                goal.status.label()
+        match self.goal().map(|goal| goal.status) {
+            None => goal_update_context(
+                "The user cleared the conversation goal.\n  Stop goal work. Do not resume the previous objective.",
             ),
+            Some(GoalStatus::BudgetLimited) => goal_update_context(BUDGET_NOTE),
+            Some(GoalStatus::Complete) => goal_update_context(
+                "The conversation goal is complete.\n  Do not repeat completed work or start another goal turn.",
+            ),
+            Some(status) => goal_update_context(&format!(
+                "The conversation goal is {}.\n  Stop goal work until the user explicitly resumes it. Continue responding to unrelated requests.",
+                status.label()
+            )),
         }
     }
 
@@ -583,7 +585,8 @@ impl App {
             if self.goals.pending.is_some() {
                 self.note_goal_stopped();
             } else {
-                self.goals.pending = Some(GoalUpdate::BudgetWarning);
+                self.goals.pending =
+                    Some(GoalUpdate::BudgetWarning(goal_update_context(BUDGET_NOTE)));
             }
         }
     }

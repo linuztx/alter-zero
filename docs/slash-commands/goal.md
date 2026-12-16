@@ -93,6 +93,19 @@ There is no extra opening note or request to look up the status. The hook,
 transcript and editor still use the original text. Older sessions with a
 separate opening `Goal` note replay the original message and note together.
 
+All later model instructions use `source="goal_update"` to distinguish them
+from a new submission. This includes edits, resumes, continuations, stops,
+budget warnings and restored state. For example, `/goal pause` sends:
+
+```text
+<alter_zero_internal_context source="goal_update">
+  The conversation goal is paused.
+  Stop goal work until the user explicitly resumes it. Continue responding to unrelated requests.
+</alter_zero_internal_context>
+```
+
+Both kinds of block escape a literal closing tag inside the quoted objective.
+
 `App` arms the next goal turn only after an explicit activation or work on
 an active goal. The normal turn dispatcher drains queued input and pending
 background results first. An open goal editor or confirmation defers a
