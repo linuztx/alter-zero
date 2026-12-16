@@ -660,7 +660,7 @@ impl PluginStore {
 
     /// A legacy hint, never a prerequisite for reading or writing the
     /// native ID. Do not turn unknown keys or lossy paths into locations.
-    fn absolute_copy_root(&self, key: &str, copy: &str) -> Option<String> {
+    pub(super) fn absolute_copy_root(&self, key: &str, copy: &str) -> Option<String> {
         let id = PluginId::parse(key).ok()?;
         let path = self.layout.managed_dir(&id, Some(copy));
         std::path::absolute(path)

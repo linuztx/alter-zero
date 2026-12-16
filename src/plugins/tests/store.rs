@@ -2283,7 +2283,31 @@ fn rollback_metadata_skips_an_unknown_plugin_key_without_losing_it() {
     assert!(saved.plugins["broken"].root.is_none());
 }
 
-#[cfg(unix)]
+// APFS rejects the directory entry itself. Exercise the conversion on
+// native paths without requiring the filesystem to accept their spelling.
+#[cfg(any(unix, windows))]
+#[test]
+fn rollback_metadata_never_substitutes_a_lossy_copy_path() {
+    #[cfg(unix)]
+    let name = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"store-\xff").to_owned()
+    };
+    #[cfg(windows)]
+    let name = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xD800])
+    };
+    let copy = "copy-0123456789abcdef0123456789abcdef";
+    let base = std::env::temp_dir();
+    let hint = |path: &Path| {
+        PluginStore::new(PluginLayout::at(path), None).absolute_copy_root("p@m", copy)
+    };
+    assert!(hint(&base.join("store")).is_some());
+    assert!(hint(&base.join(name)).is_none());
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn rollback_metadata_does_not_require_utf8_for_managed_copies() {
     use std::os::unix::ffi::OsStrExt;
