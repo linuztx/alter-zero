@@ -1309,7 +1309,7 @@ impl PluginStore {
                 if let Some(old) = current.plugins.get(&key).filter(|old| old.root.is_none()) {
                     files.remove(self, &self.plugin_root(id, old))?;
                 }
-                let package = if in_place {
+                let mut package = if in_place {
                     read_plugin(id, &prepared, &data, Some(entry))?
                 } else {
                     install_id.insert_str(0, COPY_PREFIX);
@@ -1346,6 +1346,9 @@ impl PluginStore {
                     root: in_place.then(|| prepared.display().to_string()),
                     offered: entry.version.clone(),
                 };
+                // Capture our own commit. A replacement may already be live
+                // by the time we finish cleaning up the retired files.
+                package.installation = Some(Arc::new(installed.clone()));
                 let replaced = current.plugins.insert(key, installed).is_some();
                 Ok((package, replaced, added))
             })?;

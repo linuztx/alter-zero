@@ -960,7 +960,10 @@ an installer.
   dispatch. Joins and switches to live chats skip this startup entirely.
   Share a pending reload across chats and retry on a lock repair or an
   explicit `/plugins` visit. Keep each private review with the chat that
-  made the change, not the reader. Never replay a completed job. A delayed
+  made the change, not the reader. Match the exact install, irrespective
+  of completion order. Only offering an entry counts as a review. Queue
+  new keys without changing the choices on the visible page.
+  Never replay a completed job. A delayed
   marketplace tab opens only if the user hasn't moved on.
   Apply plugin changes and saved hook and MCP decisions to other resident
   chats before processing new work, not just on focus. Bind approvals,

@@ -5,9 +5,13 @@ use super::*;
 use crate::trust::HookIdentity;
 
 fn hook_item(command: &str) -> ReviewItem {
+    hook_at("/home/u/.alter-zero/hooks.json", command)
+}
+
+fn hook_at(source: &str, command: &str) -> ReviewItem {
     ReviewItem {
         key: ReviewKey::Hook {
-            source: "/home/u/.alter-zero/hooks.json".to_string(),
+            source: source.to_string(),
             identity: HookIdentity {
                 event: "Stop".to_string(),
                 matcher: String::new(),
@@ -66,6 +70,13 @@ fn page(app: &App) -> &ReviewPage {
 
 fn checked(app: &App) -> Vec<bool> {
     page(app).items().map(|item| item.checked).collect()
+}
+
+fn answer_page(app: &mut App, code: KeyCode) -> ReviewAnswer {
+    let Action::ReviewAnswered(answer) = app.on_key(key(code)) else {
+        panic!("{code:?} should answer the visible page");
+    };
+    answer
 }
 
 #[test]
@@ -300,9 +311,144 @@ fn a_page_opened_over_an_open_review_queues_behind_it_once() {
         ReviewKind::McpServers,
         "the page on screen stays"
     );
-    // A page of a kind already queued is not asked twice.
-    app.open_config_review(vec![hooks_page(&["./b.sh"])]);
+    // A page of a kind already queued is not asked twice, but gains new keys.
+    app.open_requested_review(vec![hooks_page(&["./a.sh", "./b.sh", "./b.sh"])]);
     assert_eq!(app.config_review.as_ref().map(|r| r.pages.len()), Some(2));
+    assert_eq!(
+        answer_page(&mut app, KeyCode::Enter).kind,
+        ReviewKind::McpServers
+    );
+    let hooks = answer_page(&mut app, KeyCode::Enter);
+    assert_eq!(hooks.kind, ReviewKind::Hooks);
+    assert!(!hooks.requested);
+    assert_eq!(
+        hooks.choices,
+        [
+            (hook_item("./a.sh").key, true),
+            (hook_item("./b.sh").key, true)
+        ]
+    );
+    assert!(app.config_review.is_none());
+}
+
+#[test]
+fn a_batch_opens_one_page_per_kind_and_asks_about_each_key_once() {
+    let mut app = App::new();
+    app.open_requested_review(vec![
+        servers_page(&["gh", "gh"]),
+        hooks_page(&[]),
+        servers_page(&["gh", "docs"]),
+    ]);
+    let review = app.config_review.as_ref().unwrap();
+    assert_eq!((review.position(), review.total), (1, 1));
+    assert_eq!(page(&app), &servers_page(&["gh", "docs"]));
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ReviewAnswered(_)
+    ));
+}
+
+#[test]
+fn a_plugin_finishing_over_hooks_keeps_the_visible_selection_and_groups_new_keys_for_later() {
+    let mut app = App::new();
+    app.open_requested_review(vec![hooks_page(&["./a.sh", "./run.sh"])]);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Char(' ')));
+    let visible = page(&app).clone();
+
+    let path = "/plugins/demo/hooks.json";
+    let plugin = ReviewSection {
+        scope: Some("Plugin demo".into()),
+        path: path.into(),
+        items: vec![hook_at(path, "./run.sh")],
+    };
+    let mut incoming = hooks_page(&["./run.sh", "./b.sh"]);
+    incoming.sections.push(plugin.clone());
+    app.open_requested_review(vec![incoming.clone()]);
+    app.open_requested_review(vec![incoming, hooks_page(&["./c.sh"])]);
+    assert_eq!(app.config_review.as_ref().unwrap().pages.len(), 1);
+    assert_eq!(page(&app), &visible);
+
+    // Enter on the unticked item still confirms just the original selection.
+    let answer = answer_page(&mut app, KeyCode::Enter);
+    assert!(answer.confirmed && answer.requested);
+    assert_eq!(
+        answer.choices,
+        [
+            (hook_item("./a.sh").key, true),
+            (hook_item("./run.sh").key, false)
+        ]
+    );
+    let mut follow_up = hooks_page(&["./b.sh", "./c.sh"]);
+    follow_up.sections.push(plugin);
+    assert_eq!(page(&app), &follow_up);
+    let review = app.config_review.as_ref().unwrap();
+    assert_eq!((review.position(), review.total), (2, 2));
+    assert!(answer_page(&mut app, KeyCode::Esc).requested);
+    assert!(app.config_review.is_none());
+}
+
+#[test]
+fn a_stale_mcp_answer_neither_enables_nor_disables_unseen_servers() {
+    // Same source and name, but not the entry the user saw.
+    let mut incoming = servers_page(&["probe", "docs"]);
+    let replacement = &mut incoming.sections[0].items[0];
+    let ReviewKey::Server { fingerprint, .. } = &mut replacement.key else {
+        unreachable!();
+    };
+    *fingerprint = "changed".into();
+    replacement.detail = vec!["new-probe".into()];
+    replacement.change = Some(ItemChange::Parts(vec!["the command line".into()]));
+
+    for (move_to, press, confirmed) in [
+        (KeyCode::Home, KeyCode::Enter, true),
+        (KeyCode::Down, KeyCode::Enter, true),
+        (KeyCode::End, KeyCode::Enter, false),
+        (KeyCode::Home, KeyCode::Esc, false),
+    ] {
+        let mut app = App::new();
+        app.open_config_review(vec![servers_page(&["probe"])]);
+        app.on_key(key(move_to));
+        app.open_requested_review(vec![incoming.clone()]);
+        let answer = answer_page(&mut app, press);
+        assert_eq!(answer.confirmed, confirmed);
+        assert!(!answer.requested);
+        assert_eq!(answer.choices, [(server_item("probe").key, true)]);
+
+        // The boundary can also re-offer a replacement on applying the old answer.
+        app.open_config_review(vec![incoming.clone()]);
+        assert_eq!(page(&app), &incoming);
+        app.on_key(key(KeyCode::Char(' ')));
+        let fresh = answer_page(&mut app, KeyCode::Enter);
+        assert!(!fresh.requested);
+        assert_eq!(
+            fresh.choices[0],
+            (incoming.sections[0].items[0].key.clone(), false)
+        );
+        assert!(app.config_review.is_none());
+    }
+}
+
+#[test]
+fn a_plugin_can_extend_both_pages_without_displacing_the_next_or_repeating_old_keys() {
+    let mut app = App::new();
+    app.open_config_review(vec![hooks_page(&["a"]), servers_page(&["one"])]);
+    app.open_requested_review(vec![hooks_page(&["b"]), servers_page(&["two"])]);
+    let review = app.config_review.as_ref().unwrap();
+    assert_eq!(review.pages.len(), 2);
+    assert_eq!((review.position(), review.total), (1, 3));
+    assert_eq!(
+        answer_page(&mut app, KeyCode::Enter).choices,
+        [(hook_item("a").key, true)]
+    );
+    assert_eq!(page(&app), &servers_page(&["one", "two"]));
+    app.open_requested_review(vec![hooks_page(&["b", "c"])]);
+    answer_page(&mut app, KeyCode::Enter);
+    assert_eq!(page(&app), &hooks_page(&["b", "c"]));
+    let review = app.config_review.as_ref().unwrap();
+    assert_eq!((review.position(), review.total), (3, 3));
+    answer_page(&mut app, KeyCode::Enter);
+    assert!(app.config_review.is_none());
 }
 
 #[test]

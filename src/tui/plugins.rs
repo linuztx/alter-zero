@@ -19,7 +19,7 @@
 //! [`App::finish_plugin_job`]: alter_zero::app::App::finish_plugin_job
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -27,8 +27,9 @@ use alter_zero::app::{PLUGINS_JOB_DELAY, PluginDone, PluginOp, ReviewKey, ToastK
 use alter_zero::llm::mcp::McpHold;
 use alter_zero::mcp::{McpScope, McpServerEntry};
 use alter_zero::plugins::{
-    FoundMarketplace, LoadedPlugins, PluginCatalog, PluginId, PluginStore, build_catalog,
-    find_marketplaces, load_enabled, parse_marketplace_source, read_contents, with_project_dir,
+    FoundMarketplace, InstalledRecord, LoadedPlugins, PluginCatalog, PluginId, PluginPackage,
+    PluginStore, build_catalog, find_marketplaces, load_enabled, parse_marketplace_source,
+    read_contents, with_project_dir,
 };
 use alter_zero::stream::CancelToken;
 use alter_zero::wake::Bell;
@@ -63,21 +64,24 @@ pub(crate) enum PluginResult {
 #[derive(Debug)]
 pub(crate) struct Reload {
     owner: WeakUnboundedSender<PluginResult>,
-    // An install or enable can introduce code. The root distinguishes
-    // managed copies even when two jobs changed the same plugin id.
-    loaded: Option<(PluginId, PathBuf)>,
+    // Includes the managed root's generation and distinguishes even
+    // two installs of the same user-owned directory.
+    loaded: Option<(PluginId, Arc<InstalledRecord>)>,
 }
 
 impl Reload {
-    fn plugin_id(&self) -> Option<&PluginId> {
-        self.loaded.as_ref().map(|(id, _)| id)
-    }
-
     fn is_from(&self, chat: &Session<'_>) -> bool {
         self.owner
             .upgrade()
             .is_some_and(|tx| tx.same_channel(&chat.plugin_tx))
     }
+}
+
+// Cleanup runs outside the commit lock. Results need not arrive in
+// publication order, so deduplicate only the same installation.
+fn remember_reload(jobs: &mut Vec<Reload>, change: Reload) {
+    jobs.retain(|old| old.loaded != change.loaded);
+    jobs.insert(0, change);
 }
 
 /// Route each new definition to the job that loaded its package, not the
@@ -86,6 +90,7 @@ fn review_owner<'a>(
     jobs: &'a [Reload],
     loaded: &LoadedPlugins,
     key: &ReviewKey,
+    previous: &[PluginPackage],
 ) -> Option<&'a Reload> {
     let package = loaded.packages.iter().find(|package| match key {
         ReviewKey::Hook { source, .. } => package
@@ -102,12 +107,20 @@ fn review_owner<'a>(
                     .any(|server| server.name == *name)
         }
     })?;
-    let mut owner = jobs.first(); // Also pick up edits to unrelated in-place plugins.
+    let record = package.installation()?;
+    // An unrelated operation can reveal an edit to a directory already
+    // loaded in place, never claim a newly adopted package or managed copy.
+    let mut owner = jobs.first().filter(|_| {
+        record.root.is_some()
+            && previous
+                .iter()
+                .any(|old| old.id == package.id && old.installation() == Some(record))
+    });
     for job in jobs {
-        if let Some((id, root)) = &job.loaded
+        if let Some((id, installed)) = &job.loaded
             && id == &package.id
         {
-            if root == &package.root {
+            if installed == record {
                 return Some(job);
             }
             owner = None;
@@ -348,7 +361,10 @@ fn run_op(
                         Some(added) => format!("{verb} {} — added {}", id.name, added.name),
                         None => format!("{verb} {}", id.name),
                     };
-                    loaded = Some((installed.package.id, installed.package.root));
+                    loaded = installed
+                        .package
+                        .installation()
+                        .map(|record| (id.clone(), Arc::clone(record)));
                     done(message, installed.cleanup_warning)
                 })
         }
@@ -363,8 +379,7 @@ fn run_op(
             .set_enabled_for_install(key, id, *enabled, expected)
             .map(|()| {
                 if *enabled {
-                    let root = store.plugin_root(id, expected);
-                    loaded = Some((id.clone(), root.canonicalize().unwrap_or(root)));
+                    loaded = Some((id.clone(), Arc::clone(expected)));
                 }
                 let state = if *enabled { "Enabled" } else { "Disabled" };
                 done(format!("{state} {} in this directory", id.name), None)
@@ -662,12 +677,7 @@ impl<'t> Session<'t> {
                         .find_map(|peer| peer.plugin_refresh.as_mut())
                 }) {
                     if let Some(change) = reloads.pop() {
-                        // Keep one claim per plugin, plus one for changes that
-                        // only withdraw code. Retries don't add another job.
-                        pending
-                            .reloads
-                            .retain(|old| old.plugin_id() != change.plugin_id());
-                        pending.reloads.insert(0, change);
+                        remember_reload(&mut pending.reloads, change);
                     }
                     // The writer may have won again after waking the worker.
                     pending.bell.ring();
@@ -685,7 +695,7 @@ impl<'t> Session<'t> {
                         std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
                     {
                         if chat.plugins.retain_enabled(&registry, &project) {
-                            chat.reload_plugins(&[]);
+                            chat.reload_plugins(&[], &[]);
                         }
                     }
                 }
@@ -730,12 +740,10 @@ impl<'t> Session<'t> {
             }
         }
         if let Some(loaded) = loaded {
-            self.plugins = loaded;
-            self.reload_plugins(&reloads);
+            self.adopt_plugins(loaded, &reloads);
             // Share packages, never private reviews or MCP transports.
             for peer in peers {
-                peer.plugins.clone_from(&self.plugins);
-                peer.reload_plugins(&reloads);
+                peer.adopt_plugins(self.plugins.clone(), &reloads);
             }
         }
         // Cleanup failed after commit. Keep the actionable path visible
@@ -791,18 +799,24 @@ impl<'t> Session<'t> {
         );
     }
 
+    fn adopt_plugins(&mut self, loaded: LoadedPlugins, jobs: &[Reload]) {
+        let previous = std::mem::replace(&mut self.plugins, loaded);
+        self.reload_plugins(jobs, &previous.packages);
+    }
+
     /// Take what is installed and on now into the running session
     /// (`docs/extensions/plugins.md`): the plugins read again; their hooks and servers
     /// handed to the trust layer and from there to the runner and the MCP
     /// manager — a server gone is stopped, one new is held for the review —
     /// their skills and agents re-listed; and, when something that runs
     /// waits for a decision, the review asked at once.
-    fn reload_plugins(&mut self, reloads: &[Reload]) {
+    fn reload_plugins(&mut self, reloads: &[Reload], previous: &[PluginPackage]) {
         let initiating = reloads.iter().any(|job| job.is_from(self));
-        // The same name can now refer to a different command. Compare the
-        // review's exact keys (including source and server fingerprint),
-        // not the labels or which kinds of page were already pending.
-        let before = initiating.then(|| self.review_pages(true, true));
+        let in_place = initiating
+            && previous
+                .iter()
+                .any(|p| p.installation().is_some_and(|r| r.root.is_some()));
+        let before = in_place.then(|| self.review_pages(true, true));
         // An open page says it on the plugin's own row (`✘ not loaded`): a
         // toast over the page would move it.
         if reloads.first().is_some_and(|job| job.is_from(self)) && self.app.plugins_menu.is_none() {
@@ -839,22 +853,164 @@ impl<'t> Session<'t> {
         self.sync_listings();
         self.sync_setting_availability();
         self.frame.schedule_frame();
-        if let Some(before) = before {
-            let mut pages = self.review_pages(true, true);
-            for page in &mut pages {
-                page.sections.retain_mut(|section| {
-                    section.items.retain(|item| {
-                        !before
+        let mut pages = self.review_pages(true, true);
+        self.trust.retain_offers(&pages);
+        if !initiating {
+            return;
+        }
+        for page in &mut pages {
+            page.sections.retain_mut(|section| {
+                section.items.retain(|item| {
+                    if !self.trust.needs_review(&item.key) {
+                        return false;
+                    }
+                    let edited = before.as_ref().is_some_and(|pages| {
+                        !pages
                             .iter()
                             .flat_map(|p| p.items())
                             .any(|prior| prior.key == item.key)
-                            && review_owner(reloads, &self.plugins, &item.key)
-                                .is_some_and(|job| job.is_from(self))
                     });
-                    !section.items.is_empty()
+                    review_owner(
+                        reloads,
+                        &self.plugins,
+                        &item.key,
+                        if edited { previous } else { &[] },
+                    )
+                    .is_some_and(|job| job.is_from(self))
                 });
-            }
-            self.app.open_requested_review(pages);
+                !section.items.is_empty()
+            });
         }
+        self.offer_review(pages, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alter_zero::plugins::PluginLayout;
+
+    #[test]
+    fn a_late_completion_cannot_discard_another_copys_claim() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let id = PluginId::parse("second@demo").unwrap();
+        let mut jobs = Vec::new();
+        for root in ["second", "first", "first"] {
+            remember_reload(
+                &mut jobs,
+                Reload {
+                    owner: tx.downgrade(),
+                    loaded: Some((
+                        id.clone(),
+                        Arc::new(InstalledRecord {
+                            install_id: Some(root.into()),
+                            ..Default::default()
+                        }),
+                    )),
+                },
+            );
+        }
+        assert_eq!(
+            jobs.len(),
+            2,
+            "the late result discarded the current owner's claim"
+        );
+    }
+
+    #[test]
+    fn adoption_before_the_owners_result_does_not_count_as_a_review() {
+        let (_tmp, loaded, page) = server_fixture(false);
+        let mut trust = TrustState::default();
+        trust.set_plugins(&loaded);
+        // A peer's read installed the package here with no request for a
+        // decision. Its keys already occur in this chat's pending pages.
+        let prior = vec![page];
+        let key = &prior[0].items().next().unwrap().key;
+        trust.retain_offers(&prior);
+        assert!(
+            trust.needs_review(key),
+            "the peer's read suppressed the owner's review"
+        );
+        trust.remember_offers(&prior);
+        trust.set_plugins(&loaded);
+        trust.retain_offers(&prior);
+        assert!(!trust.needs_review(key), "repeating a dismissed offer");
+        trust.retain_offers(&[]);
+        assert!(trust.needs_review(key));
+    }
+
+    #[test]
+    fn an_existing_local_plugin_cannot_claim_a_new_local_plugins_review() {
+        let (_tmp, loaded, page) = server_fixture(true);
+        let key = &page.items().next().unwrap().key;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let other = Reload {
+            owner: tx.downgrade(),
+            loaded: None,
+        };
+        // Another in-place plugin was already loaded, not this one.
+        let jobs = [other];
+        assert!(
+            review_owner(&jobs, &loaded, key, &[]).is_none(),
+            "new package treated as an edit"
+        );
+        assert!(review_owner(&jobs, &loaded, key, &loaded.packages).is_some());
+    }
+
+    fn server_fixture(
+        local: bool,
+    ) -> (
+        tempfile::TempDir,
+        LoadedPlugins,
+        alter_zero::app::ReviewPage,
+    ) {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = PluginStore::new(PluginLayout::under(tmp.path()), None);
+        let id = PluginId::parse("second@demo").unwrap();
+        let root = store.layout.installed_dir(&id);
+        std::fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+        std::fs::write(
+            root.join(".claude-plugin/plugin.json"),
+            r#"{"name":"second"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".mcp.json"),
+            r#"{"mcpServers":{"probe":{"command":"sh"}}}"#,
+        )
+        .unwrap();
+        store
+            .record(|registry| {
+                registry.plugins.insert(
+                    id.key(),
+                    InstalledRecord {
+                        root: local.then(|| root.display().to_string()),
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+        let loaded = load_enabled(&store, "/example");
+        let mut trust = TrustState::default();
+        trust.set_plugins(&loaded);
+        let page = trust
+            .mcp_page(&["plugin:second:probe".into()], None)
+            .unwrap();
+        (tmp, loaded, page)
+    }
+
+    #[test]
+    fn an_unrelated_reload_cannot_claim_a_managed_plugins_pending_review() {
+        let (_tmp, loaded, page) = server_fixture(false);
+        let key = &page.items().next().unwrap().key;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let first = Reload {
+            owner: tx.downgrade(),
+            loaded: None,
+        };
+        assert!(
+            review_owner(&[first], &loaded, key, &loaded.packages).is_none(),
+            "an unrelated change claimed the managed server"
+        );
     }
 }

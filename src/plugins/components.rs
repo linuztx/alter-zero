@@ -190,6 +190,13 @@ pub struct PluginPackage {
 }
 
 impl PluginPackage {
+    /// The exact record at installation or load. Reading an arbitrary
+    /// directory does not confer an installation identity.
+    #[must_use]
+    pub fn installation(&self) -> Option<&Arc<InstalledRecord>> {
+        self.installation.as_ref()
+    }
+
     /// The prefix of everything it adds — its skills, agents and servers:
     /// its own name where that is one a `$` mention can hold, else the name
     /// it is installed under (`namespace_of`).

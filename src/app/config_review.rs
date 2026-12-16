@@ -24,7 +24,7 @@ pub enum ReviewKind {
 }
 
 /// Which thing an item is, so the boundary can record its answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReviewKey {
     /// A hook: the absolute path of the `hooks.json` it is configured in,
     /// and the hook itself.
@@ -155,6 +155,27 @@ impl ReviewPage {
             .nth(index)
     }
 
+    /// Insertions can shift later files as well as the two action rows.
+    /// Follow the highlighted key, or the same action past the new item count.
+    fn merge(&mut self, page: ReviewPage) {
+        let old_count = self.item_count();
+        let selected = self.items().nth(self.selected).map(|item| item.key.clone());
+        for section in page.sections {
+            match self
+                .sections
+                .iter_mut()
+                .find(|group| group.scope == section.scope && group.path == section.path)
+            {
+                Some(group) => group.items.extend(section.items),
+                None => self.sections.push(section),
+            }
+        }
+        self.selected = match selected {
+            Some(key) => self.items().position(|item| item.key == key).unwrap_or(0),
+            None => self.selected + (self.item_count() - old_count),
+        };
+    }
+
     /// The answer this page gives, `confirmed` or not.
     fn answer(&self, confirmed: bool, requested: bool) -> ReviewAnswer {
         ReviewAnswer {
@@ -181,13 +202,54 @@ pub struct ConfigReview {
     /// startup. Its Ctrl+C then closes it the pickers' way instead of
     /// quitting.
     pub requested: bool,
+    // Only the visible kind needs a follow-up. Keep its new keys out of the
+    // current answer: even an unchecked server would be recorded disabled.
+    follow_up: Option<ReviewPage>,
 }
 
 impl ConfigReview {
     /// Which page of [`total`](Self::total) is on screen, from 1.
     #[must_use]
     pub fn position(&self) -> usize {
-        self.total + 1 - self.pages.len()
+        self.total + 1 - self.pages.len() - usize::from(self.follow_up.is_some())
+    }
+
+    fn enqueue(&mut self, pages: Vec<ReviewPage>) {
+        // Only a page already on screen has to stay frozen. Repeated kinds
+        // within the initial batch can still be merged before it opens.
+        let visible = self.pages.first().map(|page| page.kind);
+        let mut seen: HashSet<_> = self
+            .pages
+            .iter()
+            .chain(&self.follow_up)
+            .flat_map(ReviewPage::items)
+            .map(|item| item.key.clone())
+            .collect();
+        for mut page in pages {
+            page.sections.retain_mut(|section| {
+                section.items.retain(|item| seen.insert(item.key.clone()));
+                !section.items.is_empty()
+            });
+            if page.sections.is_empty() {
+                continue;
+            }
+            let defer = visible == Some(page.kind);
+            let queued = if defer {
+                self.follow_up.as_mut()
+            } else {
+                self.pages.iter_mut().find(|p| p.kind == page.kind)
+            };
+            if let Some(queued) = queued {
+                queued.merge(page);
+            } else {
+                self.total += 1;
+                if defer {
+                    self.follow_up = Some(page);
+                } else {
+                    self.pages.push(page);
+                }
+            }
+        }
     }
 }
 
@@ -208,8 +270,8 @@ impl App {
     /// Open the review over `pages` — the startup review, which the session
     /// opens by itself — abandoning the bands that share the composer like
     /// every picker. A page with nothing on it is dropped, and a review with
-    /// nothing left opens nothing. Over a review already open the new pages
-    /// queue behind the one on screen — each kind once.
+    /// nothing left opens nothing. A visible page is frozen; new items
+    /// queue behind it, grouped into one waiting page per kind.
     pub fn open_config_review(&mut self, pages: Vec<ReviewPage>) {
         self.open_review(pages, false);
     }
@@ -221,17 +283,18 @@ impl App {
     }
 
     fn open_review(&mut self, pages: Vec<ReviewPage>, requested: bool) {
-        let mut pages: Vec<ReviewPage> = pages
-            .into_iter()
-            .filter(|page| page.item_count() > 0)
-            .collect();
         if let Some(review) = &mut self.config_review {
-            pages.retain(|page| review.pages.iter().all(|queued| queued.kind != page.kind));
-            review.total += pages.len();
-            review.pages.extend(pages);
+            review.enqueue(pages);
             return;
         }
-        if pages.is_empty() {
+        let mut review = ConfigReview {
+            total: 0,
+            pages: Vec::new(),
+            requested,
+            follow_up: None,
+        };
+        review.enqueue(pages);
+        if review.pages.is_empty() {
             return;
         }
         self.shortcuts_open = false;
@@ -239,11 +302,7 @@ impl App {
         self.file_search = None;
         self.skill_picker = None;
         self.backtrack = Backtrack::default();
-        self.config_review = Some(ConfigReview {
-            total: pages.len(),
-            pages,
-            requested,
-        });
+        self.config_review = Some(review);
     }
 
     /// Answer the page on screen and move on to the next — the last one
@@ -258,6 +317,9 @@ impl App {
         }
         let page = review.pages.remove(0);
         let answer = page.answer(confirmed, review.requested);
+        if let Some(follow_up) = review.follow_up.take() {
+            review.pages.push(follow_up);
+        }
         if review.pages.is_empty() {
             self.config_review = None;
         }

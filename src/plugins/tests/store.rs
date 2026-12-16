@@ -126,6 +126,15 @@ impl Fixture {
             .install(&PluginId::parse(key).unwrap(), &self.cancel, 200)
     }
 
+    fn assert_installed(&self, mut package: crate::plugins::PluginPackage) {
+        // A bare read checks the files; check the commit stamp separately.
+        assert_eq!(
+            package.installation.take().as_deref(),
+            Some(&self.store.registry().unwrap().plugins[&package.id.key()])
+        );
+        assert_eq!(self.store.installed_package(&package.id).unwrap(), package);
+    }
+
     // Only staging uses this snapshot. The commit must still read the real file.
     fn install_from(&self, snapshot: &Registry, key: &str) -> Result<InstalledPlugin, String> {
         self.store
@@ -648,9 +657,10 @@ fn managed_copy_updates_a_legacy_record_without_reusing_its_root() {
         assert_eq!(store.installed_package(&id).unwrap().root, legacy);
         let current = fixture.install(&id.key()).unwrap().package;
         assert!(!legacy.exists(), "reused the old approval path");
-        assert_eq!(store.installed_package(&id).unwrap(), current);
+        let root = current.root.clone();
+        fixture.assert_installed(current);
         store.uninstall(&id).unwrap();
-        assert!(!current.root.exists());
+        assert!(!root.exists());
     }
 }
 
@@ -721,6 +731,40 @@ fn a_plugin_is_turned_off_for_one_directory() {
     let registry = fixture.store.registry().unwrap();
     assert!(!registry.is_enabled("/p", "formatter@team"));
     assert!(registry.is_enabled("/q", "formatter@team"));
+}
+
+#[test]
+fn install_for_record_returns_its_own_commit_even_if_replaced_during_cleanup() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    fixture.install(&id.key()).unwrap();
+    let shown = store.registry().unwrap();
+
+    // Retirement runs after unlocking but before returning to the caller.
+    let sibling = store.clone();
+    let target = id.clone();
+    let (send, recv) = std::sync::mpsc::channel();
+    BEFORE_RETIRED_DELETE.set(Some(Box::new(move || {
+        let committed = sibling.registry().unwrap();
+        send.send(committed.plugins[&target.key()].clone()).unwrap();
+        sibling.install(&target, &CancelToken::new(), 200).unwrap();
+    })));
+    let (installed, _) = store
+        .install_for_record(
+            &id,
+            shown.plugins.get(&id.key()),
+            &shown.marketplaces["team"],
+            None,
+            &fixture.cancel,
+            200,
+        )
+        .unwrap();
+    let committed = recv.try_recv().unwrap();
+    assert_ne!(committed, store.registry().unwrap().plugins[&id.key()]);
+    assert_eq!(installed.package.root, store.plugin_root(&id, &committed));
+    assert_eq!(installed.package.installation.as_deref(), Some(&committed));
 }
 
 #[test]
@@ -808,7 +852,7 @@ fn a_queued_uninstall_cannot_delete_a_successors_package_or_data() {
     let result = store.uninstall_for_install(&id, &shown.plugins[&id.key()]);
     assert!(result.unwrap_err().contains("changed"));
     assert_eq!(store.registry().unwrap(), current);
-    assert_eq!(store.installed_package(&id).unwrap(), replacement);
+    fixture.assert_installed(replacement);
     assert_eq!(
         std::fs::read_to_string(data.join("state")).unwrap(),
         "still in use"
@@ -2114,7 +2158,7 @@ fn registry_failure_preserves_the_uninstalled_plugin_and_its_data() {
         std::fs::read_to_string(data.join("state")).unwrap(),
         "important"
     );
-    assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+    fixture.assert_installed(package);
 }
 
 #[test]
@@ -2150,7 +2194,7 @@ fn registry_failure_restores_the_previous_plugin_copy() {
         &skill_md("lint"),
     );
     fail_registry_write(&fixture, || fixture.install(&id.key()));
-    assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+    fixture.assert_installed(package);
     assert_eq!(
         fixture.installed_folders(),
         1,
@@ -2218,5 +2262,5 @@ fn failing_to_create_data_restores_the_previous_plugin_copy() {
     std::fs::write(&data, "not a directory").unwrap();
     let err = fixture.install(&id.key()).unwrap_err();
     assert!(err.contains(&data.display().to_string()), "{err}");
-    assert_eq!(fixture.store.installed_package(&id).unwrap(), package);
+    fixture.assert_installed(package);
 }

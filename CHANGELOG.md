@@ -42,7 +42,8 @@ release heading when a version is cut.
   A managed plugin update keeps its data but gets a fresh code directory.
   Review its hooks and MCP servers again before they run.
   The previous release can find these copies when you switch back.
-  A delayed review opens in the chat that made the change.
+  Delayed reviews stay in the initiating chat even when jobs finish out
+  of order. New entries wait for a later page, not the current answer.
   After repairing a plugin lock, reopen `/plugins` if the change doesn't
   appear automatically. Adding a marketplace opens its tab when ready
   unless you've moved on. A failed registry write restores the old files. If a

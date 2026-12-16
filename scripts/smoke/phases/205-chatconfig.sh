@@ -48,12 +48,14 @@ printf '[providers.stub]\nname = "Stub"\n[providers.stub.kwargs]\napi_base = "ht
 printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"touch ran"}]}]}}' >"$SMOKE_CFG/hooks.json"
 
 # Phase 161's stdio probe: discover and tools/list. No remote servers.
-plugin="$SMOKE_CFG/plugins/installed/demo/guard"
+plugin="$SMOKE_TMP/local/guard"
 mkdir -p "$plugin/.claude-plugin" "$SMOKE_TMP/visitor"
 printf '%s\n' '{"name":"guard"}' >"$plugin/.claude-plugin/plugin.json"
-mkdir -p "$plugin/../spare/.claude-plugin"
-printf '%s\n' '{"name":"spare"}' >"$plugin/../spare/.claude-plugin/plugin.json"
-printf '%s\n' '{"plugins":{"guard@demo":{},"spare@demo":{}}}' >"$SMOKE_CFG/plugins.json"
+spare="$SMOKE_CFG/plugins/installed/demo/spare"
+mkdir -p "$spare/.claude-plugin"
+printf '%s\n' '{"name":"spare"}' >"$spare/.claude-plugin/plugin.json"
+# This plugin is edited in place between reloads, not a managed update.
+printf '{"plugins":{"guard@demo":{"root":"%s"},"spare@demo":{}}}\n' "$plugin" >"$SMOKE_CFG/plugins.json"
 printf '%s\n' '{"mcpServers":{"probe":{"command":"sh","args":["${CLAUDE_PLUGIN_ROOT}/server.sh"]}}}' >"$plugin/.mcp.json"
 printf '%s\n' '{"mcpServers":{"orchard":{"command":"sh","args":["./orchard.sh"]},"legacy":{"command":"sh","args":["./orchard.sh"]}}}' >"$work/.mcp.json"
 # A review approval must not clear this old per-directory disable; only

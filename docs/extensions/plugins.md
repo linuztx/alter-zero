@@ -816,7 +816,11 @@ Each chat adopts the same packages into its own skill and agent registries,
 hook runner and MCP manager before the next event. Keep the initiating
 chat's weak sender separate from the read's target. A catalog read claims
 no review. When jobs share a read, match each new hook or server to the
-install or enable by plugin ID and installation root. A retired chat's
+install or enable by plugin ID and exact committed record. Cleanup can
+reorder job answers. Keep distinct installation claims until the read
+chooses the current one. A sibling can adopt a copy before its owner's
+answer arrives: that is not a review. Only an edit to an already loaded
+in-place directory can belong to an unrelated reload. A retired chat's
 successor can complete the read but doesn't get its review. A changed server
 waits for approval even if the same name was trusted before; the saved
 decision reaches matching entries in the other chats.

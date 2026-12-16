@@ -309,8 +309,8 @@ Reach for these before writing a builder.
   `/hooks`, `/mcp`, `/export`, `/archive` and the ↓ manager don't shed; they
   flow.
 - Startup reviews and open-elsewhere notices never flow: a purge wipes scrollback.
-- `/plugins` flows cleanup paths, then toasts on close. Follow adds until
-  navigation or edits. Review in the initiating chat.
+- `/plugins` flows cleanup paths; toast on close. Follow adds until edits
+  or navigation. Review in the initiating chat. New items wait off-page.
 
 ### Hints
 
@@ -395,8 +395,8 @@ it.
 - A paste follows the keys: a page's field takes it, and a page without one
   swallows it in its arm of `Session::on_paste`, so it never reaches the
   hidden draft.
-- The page returns an `Action` for the boundary to run; it starts no work
-  itself, and using it mid-turn leaves the turn running.
+- A page returns an `Action` for the boundary to run. It starts no work
+  and leaves a running turn alone.
 
 ## The transcript
 

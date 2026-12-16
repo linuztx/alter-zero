@@ -120,8 +120,10 @@ shared store lock, with the full set of committed hooks and servers. Existing
 live chats and joins don't need a new backend and skip that wait.
 A pending read follows a retiring chat to a surviving one, but a private
 review never does. Even when a catalog refresh and plugin changes share a
-read, the initiating chat gets its own review. Repairing a broken lock or
-reopening `/plugins` retries the read, not the operation.
+read, the initiating chat gets its own review. Match the installation,
+not result order. Track actual offers separately from pending definitions.
+Repairing a broken lock or reopening `/plugins` retries the read, not the
+operation.
 Check the install identity on joined input and at commit. A queued removal
 also checks the installation or
 the marketplace and its full membership, not just the names.

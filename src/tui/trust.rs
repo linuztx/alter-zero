@@ -9,7 +9,7 @@
 //! would erase whatever another session recorded since — and never over a
 //! file that will not parse.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use alter_zero::app::{
@@ -92,6 +92,8 @@ pub(crate) struct PluginLayer {
     mcp: Vec<(PathBuf, mcp::McpFile)>,
     /// Each file's plugin (`hello@demo`), which the review names it by.
     owners: std::collections::BTreeMap<PathBuf, String>,
+    // Keys actually offered here, not just held for review in this manager.
+    offered: HashSet<ReviewKey>,
 }
 
 /// Only decisions made by this key, never a copy of another chat's store.
@@ -223,6 +225,33 @@ impl TrustState {
             }
         }
         self.plugins.mcp = files;
+    }
+
+    pub(super) fn needs_review(&self, key: &ReviewKey) -> bool {
+        !self.plugins.offered.contains(key)
+    }
+
+    pub(super) fn remember_offers(&mut self, pages: &[ReviewPage]) {
+        for item in pages.iter().flat_map(ReviewPage::items) {
+            let source = match &item.key {
+                ReviewKey::Hook { source, .. } | ReviewKey::Server { source, .. } => source,
+            };
+            if self.plugins.owners.contains_key(Path::new(source)) {
+                self.plugins.offered.insert(item.key.clone());
+            }
+        }
+    }
+
+    /// Bound the receipt set to the definitions still awaiting a decision.
+    pub(super) fn retain_offers(&mut self, pages: &[ReviewPage]) {
+        if !self.plugins.offered.is_empty() {
+            let pending: HashSet<_> = pages
+                .iter()
+                .flat_map(ReviewPage::items)
+                .map(|item| &item.key)
+                .collect();
+            self.plugins.offered.retain(|key| pending.contains(key));
+        }
     }
 
     /// Every hooks file that parsed, with its absolute path and scope word —
@@ -671,12 +700,23 @@ impl Session<'_> {
         pages
     }
 
+    /// Opening a review or adding items to its queue counts as offering
+    /// those exact entries. Just loading a peer's pending definitions does not.
+    pub(super) fn offer_review(&mut self, pages: Vec<ReviewPage>, requested: bool) {
+        self.trust.remember_offers(&pages);
+        if requested {
+            self.app.open_requested_review(pages);
+        } else {
+            self.app.open_config_review(pages);
+        }
+    }
+
     /// Open the startup review over whatever waits for a decision, holding
     /// `SessionStart` until it closes (`docs/config/config-review.md`). Whether it
     /// opened — the caller holds a `[PROMPT]` the same way.
     pub(crate) fn open_startup_review(&mut self) -> bool {
         let pages = self.review_pages(true, true);
-        self.app.open_config_review(pages);
+        self.offer_review(pages, false);
         let open = self.app.config_review.is_some();
         if open {
             self.models.hold_session_start();
@@ -688,14 +728,14 @@ impl Session<'_> {
     /// over hooks that wait for trust.
     pub(crate) fn open_hooks_review(&mut self) {
         let pages = self.review_pages(true, false);
-        self.app.open_requested_review(pages);
+        self.offer_review(pages, true);
     }
 
     /// Open the servers page alone — the `/settings` **MCP** row turned on
     /// over project servers that wait for the review.
     pub(crate) fn open_servers_review(&mut self) {
         let pages = self.review_pages(false, true);
-        self.app.open_requested_review(pages);
+        self.offer_review(pages, true);
     }
 
     /// Apply one page's answer (`docs/config/config-review.md`), then — once the
@@ -775,11 +815,7 @@ impl Session<'_> {
                 .trust
                 .mcp_page(&replaced, super::host::home_dir().as_deref())
         {
-            if answer.requested {
-                self.app.open_requested_review(vec![page]);
-            } else {
-                self.app.open_config_review(vec![page]);
-            }
+            self.offer_review(vec![page], answer.requested);
         }
         if decisions.is_empty() {
             return Ok(());

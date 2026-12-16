@@ -136,7 +136,11 @@ At startup, once the banner is queued and before anything runs, the session
 opens the review if there is anything to decide. It is a composer-replacing
 inline page in the `/hooks` family — framed by the pickers' rules, no text
 entry, the hidden cursor seated on its `❯` — with up to two pages: the hooks
-first, then the project's MCP servers.
+first, then the project's MCP servers. If a plugin finishes loading during a
+review, merge distinct keys into pages still waiting. Never change the items
+on the visible page: collect new keys of that kind in a follow-up after the
+queued pages. Enter and Esc answer only what the user saw. Count the
+follow-up in the total without advancing the current page number.
 
 ```
 ──────────────────────────────────────────────────────────────────────────
@@ -281,11 +285,12 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
   switch. On either failure keep it disabled so Enable can retry in place.
   A review alone never clears it. **Review** on a pending server in `/mcp`
   opens only that entry, including when a different chat installed it.
-- **Plugin reloads** compare the pending review keys before and after the
-  change. Show only new definitions, even when the user dismissed an earlier
-  review and the replacement has the same name. A managed update gets a
-  fresh installation path, so even identical command text has a different
-  source. The previous approval does not cover that copy.
+- **Plugin reloads** remember which exact plugin keys were offered in this
+  chat, including queued items, while they remain pending. A peer adopting
+  a held entry doesn't suppress the initiating chat's review. A dismissed
+  item stays quiet until it leaves the pending set or changes. A managed
+  update gets a fresh installation path, so even identical command text
+  has a different source. The previous approval does not cover that copy.
 
 ## What is off
 

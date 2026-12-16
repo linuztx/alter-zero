@@ -196,7 +196,7 @@ impl Session<'_> {
                 if manager.awaiting_review().contains(&server)
                     && let Some(page) = self.trust.mcp_page(&[server], host::home_dir().as_deref())
                 {
-                    self.app.open_requested_review(vec![page]);
+                    self.offer_review(vec![page], true);
                 }
             }
             McpOp::Reconnect { server } => manager.reconnect(&server),

@@ -311,7 +311,7 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   account-wide plugin change, checking notices after a writer redraw.
   Phase 205 checks hook revocation, a project server disabled in a
   sibling chat, retrying Enable after either file fails to save, opening a
-  single pending server and replacing it during review. A failed registry
+  single pending server and editing it in place during review. A failed registry
   save must preserve the installed plugin, its data and both chats' MCP
   tools. A deferred catalog read shares a retry with a second chat's
   enable. Both must refresh, but only the second chat gets the review.

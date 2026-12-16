@@ -216,6 +216,9 @@ headers. A changed item shows what it was before.
 | **Esc** | Continue without trusting any hook, or with every server disabled |
 | **Ctrl+C** | Quit without answering; you're asked again next time |
 
+If a plugin finishes loading while you're reviewing items, new entries
+wait for a later page. **Enter** and **Esc** apply only to the page you see.
+
 A hook you don't trust doesn't run, and you're asked about it again at the next
 launch. A server you don't enable stays disabled until you turn it on in
 `/mcp`. An enabled server's tool calls still follow your permission mode.
