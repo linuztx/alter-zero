@@ -132,9 +132,9 @@ Alter Zero retries failed reads within 30 seconds; reopen `/plugins` to
 try immediately. Don't repeat a change that succeeded.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
-couldn't be deleted. Check the staging paths in the warning. On a short
-terminal, scroll up before pressing another key. The CLI tries to print
-that warning on stderr and still exits with `0` if stderr is unavailable.
+couldn't be deleted. The warning names the old copy or staging folder.
+On a short terminal, scroll up before pressing another key. The CLI prints
+the warning on stderr and still exits with `0` if stderr is unavailable.
 
 In a [shared chat](commands-and-keys.md#in-a-shared-live-chat), either
 terminal can browse plugins and turn installed plugins on or off for the

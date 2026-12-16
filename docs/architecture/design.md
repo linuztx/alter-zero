@@ -946,7 +946,8 @@ an installer.
   chats and CLI processes. Pin the checkout while staging relative files.
   Let Esc stop a staged job waiting for the lock, not interrupt placement
   or rollback. Keep changes reversible until the registry is saved; unlock
-  before deleting retired copies and report any paths left in staging.
+  before deleting retired copies and report any paths left behind.
+  Keep the previous managed copy at its root until the registry switches.
   Never place a managed update at an old executable path: each copy has
   its own installation root and review source, but keeps the plugin data.
   Record an absolute root for older readers only if the key and UTF-8 path

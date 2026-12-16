@@ -361,6 +361,8 @@ fn fresh_id() -> Result<String, String> {
 thread_local! {
     pub(super) static ON_WRITE_LOCK_ATTEMPT: std::cell::Cell<Option<CancelToken>> =
         const { std::cell::Cell::new(None) };
+    pub(super) static BEFORE_REGISTRY_PUBLISH: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
     pub(super) static BEFORE_RETIRED_DELETE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
 }
@@ -369,7 +371,12 @@ thread_local! {
 /// the next package in a fresh directory, never at the retired path.
 /// Undo them in reverse order while the caller still owns the staging area.
 #[derive(Default)]
-struct FileChanges(Vec<FileChange>);
+struct FileChanges {
+    reversible: Vec<FileChange>,
+    // A managed update has its own destination. The currently published
+    // copy must remain usable until the registry points to that destination.
+    superseded: Option<PathBuf>,
+}
 
 enum FileChange {
     Removed {
@@ -395,7 +402,7 @@ impl FileChanges {
             .map_err(|err| format!("{}: {err}", path.display()))?;
         // Don't let unwinding drop the only copy either.
         aside.disable_cleanup(true);
-        self.0.push(FileChange::Removed {
+        self.reversible.push(FileChange::Removed {
             path: path.to_owned(),
             aside,
         });
@@ -409,7 +416,7 @@ impl FileChanges {
         }
         self.remove(store, path)?;
         std::fs::rename(from, path).map_err(|err| format!("{}: {err}", path.display()))?;
-        self.0.push(FileChange::Placed {
+        self.reversible.push(FileChange::Placed {
             path: path.to_owned(),
             from: from.to_owned(),
         });
@@ -422,7 +429,9 @@ impl FileChanges {
                 .map_err(|err| format!("{}: {err}", parent.display()))?;
         }
         match std::fs::create_dir(path) {
-            Ok(()) => self.0.push(FileChange::CreatedDir(path.to_owned())),
+            Ok(()) => self
+                .reversible
+                .push(FileChange::CreatedDir(path.to_owned())),
             Err(err)
                 if existing_ok
                     && err.kind() == std::io::ErrorKind::AlreadyExists
@@ -433,7 +442,7 @@ impl FileChanges {
     }
 
     fn rollback(self, mut error: String) -> String {
-        for change in self.0.into_iter().rev() {
+        for change in self.reversible.into_iter().rev() {
             match change {
                 FileChange::Removed { path, aside } => {
                     let old = aside.path().join("old");
@@ -469,7 +478,7 @@ impl FileChanges {
     /// These directories are still in the live tree. Only prune them while
     /// holding the writer lock, before another placement can start.
     fn prune_parents(&self) {
-        for change in &self.0 {
+        for change in &self.reversible {
             if let FileChange::Removed { path, .. } = change
                 && let Some(parent) = path.parent()
             {
@@ -478,11 +487,19 @@ impl FileChanges {
         }
     }
 
-    /// Only isolated staging paths remain. Report every retained path without
-    /// turning a successful commit into an error or skipping later cleanup.
-    fn finish(self) -> Option<String> {
+    /// Publication succeeded. Isolate the old copy under the writer lock,
+    /// but don't let cleanup turn a committed update into a failed job.
+    fn finish(mut self, store: &PluginStore, lock: StoreLock) -> Option<String> {
         let mut retained = Vec::new();
-        for change in self.0 {
+        if let Some(path) = self.superseded.take()
+            && let Err(error) = self.remove(store, &path)
+        {
+            retained.push(format!("{} ({error})", path.display()));
+        }
+        self.prune_parents();
+        drop(lock);
+        // Only isolated staging paths are deleted without the lock.
+        for change in self.reversible {
             if let FileChange::Removed { aside, .. } = change {
                 let dir = aside.keep();
                 #[cfg(test)]
@@ -738,16 +755,16 @@ impl PluginStore {
                     record.root = self.absolute_copy_root(key, copy);
                 }
             }
+            #[cfg(test)]
+            if let Some(before) = BEFORE_REGISTRY_PUBLISH.take() {
+                before();
+            }
             crate::llm::mcp::write_config_file(&path, &registry.serialize())
                 .map_err(|err| format!("could not save plugins.json: {err}"))?;
             Ok(result)
         });
         match result {
-            Ok(result) => {
-                files.prune_parents();
-                drop(update);
-                Ok((result, files.finish()))
-            }
+            Ok(result) => Ok((result, files.finish(self, update))),
             Err(error) => Err(files.rollback(error)),
         }
     }
@@ -1310,7 +1327,7 @@ impl PluginStore {
                 }
                 let mut install_id = fresh_id()?;
                 if let Some(old) = current.plugins.get(&key).filter(|old| old.root.is_none()) {
-                    files.remove(self, &self.plugin_root(id, old))?;
+                    files.superseded = Some(self.plugin_root(id, old));
                 }
                 let mut package = if in_place {
                     read_plugin(id, &prepared, &data, Some(entry))?

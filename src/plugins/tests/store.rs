@@ -2367,3 +2367,56 @@ fn a_second_toggle_of_the_same_displayed_state_cannot_claim_the_first_change() {
         sibling.set_enabled("/p", &id, enabled).unwrap();
     }
 }
+
+#[test]
+fn a_managed_update_keeps_the_last_published_root_until_the_registry_switches() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    let old = fixture.install(&id.key()).unwrap().package.root;
+    write(&old, "old", "previous");
+    let reader = store.clone();
+    let before = old.clone();
+    let target = id.clone();
+    BEFORE_REGISTRY_PUBLISH.set(Some(Box::new(move || {
+        // A process interrupted here leaves exactly these published bytes.
+        assert_eq!(
+            reader.layout.installed_root().read_dir().unwrap().count(),
+            2
+        );
+        let published = reader
+            .installed_package(&target)
+            .expect("last published package must still load");
+        assert_eq!(published.root, before);
+        assert_eq!(
+            std::fs::read_to_string(before.join("old")).unwrap(),
+            "previous"
+        );
+    })));
+    let new = fixture.install(&id.key()).unwrap();
+    assert!(BEFORE_REGISTRY_PUBLISH.take().is_none());
+    assert!(!old.exists());
+    assert!(!new.package.root.join("old").exists());
+    assert_eq!(store.installed_package(&id).unwrap().root, new.package.root);
+}
+
+#[test]
+fn a_failed_retirement_after_publication_reports_the_copy_without_undoing_the_update() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    let old = fixture.install(&id.key()).unwrap().package.root;
+    let staging = fixture.store.layout.staging_dir();
+    // After placing the replacement, make it impossible to create a new
+    // staging directory for the retired tree. The new copy is still valid.
+    BEFORE_REGISTRY_PUBLISH.set(Some(Box::new(move || {
+        std::fs::rename(&staging, staging.with_file_name("unavailable")).unwrap();
+        std::fs::write(staging, "occupied").unwrap();
+    })));
+    let new = fixture.install(&id.key()).unwrap();
+    let warning = new.cleanup_warning.expect("retained copy must be reported");
+    assert!(warning.contains(&old.display().to_string()), "{warning}");
+    assert!(old.exists());
+    fixture.assert_installed(new.package);
+}

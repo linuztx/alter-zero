@@ -427,16 +427,21 @@ live tree. Once placement starts, finish the commit or roll back. Compute
 the Git update list from the staged catalog and the installations at
 commit, not an unlocked re-read after a sibling could replace the checkout.
 
-**Keep the old files until the registry write succeeds.** A commit moves
-managed checkouts, package copies and data being removed aside under
-`plugins/staging/`. It records the renames, including placement of a new
-copy. On a failed placement, package read, data directory creation or
+**Keep the old files until the registry write succeeds.** A managed
+update leaves the old root in place while installing a separate copy. Only
+after publishing the new registry does the writer move the superseded
+root to `plugins/staging/`. A process stopped between placement and
+publication can leave an unused copy, but the registry still names a
+usable one. Uninstalls and checkout changes still move their old files
+aside before publication. Record each rename for rollback.
+On a failed placement, package read, data directory creation or
 registry write, undo the renames in reverse order before releasing the
 lock. Remove a newly created data directory only if still empty. If a
 restore itself fails, keep the backup and report its path. Only a successful
 write discards the old files. Prune empty live directories under the lock,
 then release it before deleting the isolated staging trees. If cleanup
-fails, keep the successful result and report the staging paths to check.
+fails, keep the successful result and report the paths to check, including
+an old root that couldn't be moved to staging.
 The page wraps the warning until the next key, flowing into scrollback
 rather than cutting paths on a short screen. A closed page gets a toast.
 The CLI writes a warning to stderr if possible; even a broken pipe on
@@ -461,8 +466,8 @@ of plugins silently gone).
 3. **Copy it** — unless it is a plugin of a marketplace kept in a
    directory, which loads in place and is recorded with its folder — into
    `plugins/staging/`, then rename it into a newly reserved installation
-   directory. On an update, move the old copy aside and restore it on
-   failure. Regular files and directories only; a symlink that
+   directory. Leave any previous copy at its own path through step 4.
+   Regular files and directories only; a symlink that
    resolves inside the plugin is copied as what it points at, one that leaves
    it is skipped and noted; `.git` is left behind; the copy stops at 20,000
    entries or 256 MiB, which no plugin reaches and a hostile repository must

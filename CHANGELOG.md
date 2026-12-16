@@ -39,7 +39,8 @@ release heading when a version is cut.
   change while it waits for another writer. New local chats wait for
   plugin changes before starting hooks. **Esc** cancels the switch;
   live joins don't wait. Late results won't switch off a replacement.
-  A managed plugin update keeps its data but gets a fresh code directory.
+  A managed plugin update keeps its data and gets a fresh code directory.
+  The previous copy stays available until the registry names the new one.
   Review its hooks and MCP servers again before they run.
   The previous release can find copies at their recorded UTF-8 paths.
   Check `plugins.json` before downgrading after a move. Older path
