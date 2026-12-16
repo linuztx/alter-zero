@@ -84,6 +84,8 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 
 
 It picks the build for your machine, verifies its SHA-256 against the checksum published with the release, installs `alter-zero` into `~/.local/bin` with `az` beside it as a shorter name, and tells you if that directory is not on your `PATH`. If another program already answers to `az`, such as the Azure CLI, the script leaves it alone.
 
+![Installing Alter Zero on Linux and launching it with `az`](assets/alter-zero-install.gif)
+
 On Windows, run this in PowerShell:
 
 ```powershell
