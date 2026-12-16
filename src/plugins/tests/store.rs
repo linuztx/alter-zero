@@ -2264,3 +2264,57 @@ fn failing_to_create_data_restores_the_previous_plugin_copy() {
     assert!(err.contains(&data.display().to_string()), "{err}");
     fixture.assert_installed(package);
 }
+
+#[test]
+fn rollback_metadata_skips_an_unknown_plugin_key_without_losing_it() {
+    let fixture = Fixture::new();
+    let store = &fixture.store;
+    let id = PluginId::parse("valid@team").unwrap();
+    let copy = "copy-0123456789abcdef0123456789abcdef";
+    let disk = serde_json::json!({"plugins":{"broken":{"install_id":copy}, "valid@team":{"install_id":copy}}});
+    let path = store.layout.registry_file();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, disk.to_string()).unwrap();
+    store.set_enabled("/project", &id, false).unwrap();
+    let saved = Registry::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(!saved.is_enabled("/project", &id.key()));
+    assert!(saved.plugins[&id.key()].root.is_some());
+    assert_eq!(saved.plugins["broken"].install_id.as_deref(), Some(copy));
+    assert!(saved.plugins["broken"].root.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn rollback_metadata_does_not_require_utf8_for_managed_copies() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut fixture = Fixture::new();
+    let tree = fixture
+        .base
+        .join(std::ffi::OsStr::from_bytes(b"store-\xff"));
+    fixture.store = PluginStore::new(PluginLayout::at(&tree), None);
+    fixture.add_git(&team_marketplace(&fixture));
+    let id = PluginId::parse("formatter@team").unwrap();
+    let package = fixture.install(&id.key()).unwrap().package;
+    let store = &fixture.store;
+    store.set_enabled("/project", &id, false).unwrap();
+    let path = store.layout.registry_file();
+    let mut saved = Registry::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let record = saved.plugins.get_mut(&id.key()).unwrap();
+    assert!(record.root.is_none());
+    assert!(
+        record
+            .install_id
+            .as_deref()
+            .is_some_and(crate::plugins::layout::is_copy_id)
+    );
+    assert_eq!(store.installed_package(&id).unwrap().root, package.root);
+    // A lossy spelling must not let us claim ownership of a user root.
+    let other = package.root.display().to_string();
+    record.root = Some(other.clone());
+    record.install_id = None;
+    std::fs::write(path, saved.serialize()).unwrap();
+    assert_eq!(
+        store.registry().unwrap().plugins[&id.key()].root,
+        Some(other)
+    );
+}

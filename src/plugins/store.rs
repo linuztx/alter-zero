@@ -645,7 +645,7 @@ impl PluginStore {
             if record.install_id.is_none()
                 && let Some(root) = record.root.as_deref()
                 && let Some(copy) = copy_id_from_root(key, root)
-                && self.absolute_copy_root(key, copy)? == root
+                && self.absolute_copy_root(key, copy).as_deref() == Some(root)
             {
                 record.install_id = Some(copy.to_owned());
             }
@@ -658,13 +658,16 @@ impl PluginStore {
         Ok(registry)
     }
 
-    fn absolute_copy_root(&self, key: &str, copy: &str) -> Result<String, String> {
-        let path = self.layout.managed_dir(&PluginId::parse(key)?, Some(copy));
-        std::path::absolute(&path)
-            .map_err(|err| format!("{}: {err}", path.display()))?
+    /// A legacy hint, never a prerequisite for reading or writing the
+    /// native ID. Do not turn unknown keys or lossy paths into locations.
+    fn absolute_copy_root(&self, key: &str, copy: &str) -> Option<String> {
+        let id = PluginId::parse(key).ok()?;
+        let path = self.layout.managed_dir(&id, Some(copy));
+        std::path::absolute(path)
+            .ok()?
             .into_os_string()
             .into_string()
-            .map_err(|_| format!("the installation path for `{key}` is not UTF-8"))
+            .ok()
     }
 
     /// Apply `change` to `plugins.json` as it is on disk at this moment and
@@ -732,7 +735,7 @@ impl PluginStore {
             // install_id. Only this disposable disk snapshot needs both.
             for (key, record) in &mut registry.plugins {
                 if let Some(copy) = record.install_id.as_deref().filter(|id| is_copy_id(id)) {
-                    record.root = Some(self.absolute_copy_root(key, copy)?);
+                    record.root = self.absolute_copy_root(key, copy);
                 }
             }
             crate::llm::mcp::write_config_file(&path, &registry.serialize())

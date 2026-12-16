@@ -41,7 +41,9 @@ release heading when a version is cut.
   live joins don't wait. Late results won't switch off a replacement.
   A managed plugin update keeps its data but gets a fresh code directory.
   Review its hooks and MCP servers again before they run.
-  The previous release can find these copies when you switch back.
+  The previous release can find copies at their recorded UTF-8 paths.
+  Check `plugins.json` before downgrading after a move. Older path
+  formats no longer block unrelated plugin writes.
   Delayed reviews stay in the initiating chat even when jobs finish out
   of order. New entries wait for a later page, not the current answer.
   An unreadable registry no longer drops unrelated plugins. Repair the

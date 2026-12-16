@@ -347,14 +347,17 @@ legacy path. Never fall back to that path for a missing new copy. Data
 stays put. Because review decisions are keyed by source file, a new managed
 installation asks again before its hooks or MCP servers can run.
 
-**Downgrade.** On disk also write the managed copy's absolute `root`. The
+**Downgrade.** On disk also write the managed copy's absolute `root`
+when its key is valid and its path round-trips through UTF-8. Omit the
+hint otherwise; preserve the ID and never match a lossy path. The
 previous release understands this as a local directory and preserves it
 when it rewrites the registry, but drops `install_id`. `PluginStore` can
 recover a missing ID only from the exact generated path for that key under
 this store. Never infer ownership from a suffix alone. With a valid copy ID,
 check the key and suffix, derive the path from the current layout and drop
 the redundant field in memory. The next write repairs old ID-only records
-and paths after a move. Older builds lack the transaction lock and cannot
+and representable paths after a move. Reading the registry doesn't rewrite
+it. Older builds lack the transaction lock and cannot
 clean up new copies. See `docs/guides/updating.md` before switching versions.
 
 `plugins.json`:

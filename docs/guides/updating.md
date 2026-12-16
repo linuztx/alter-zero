@@ -138,12 +138,23 @@ one, turn off **Update check** in `/settings` to stop the daily notice.
 Going back keeps your data: conversations saved by a newer version still open,
 and built-in files from the newer release are left in place.
 
-**Plugins:** close other instances before changing versions. The previous
-release can load a managed copy at its recorded location and keep that
-location when toggling a plugin. It treats the copy like a local folder,
-so use the newer version to update or remove it. Don't move the store
-while using the older version. To manage plugins independently on two
-versions, give the older one a separate, empty `ALTER_ZERO_PLUGINS_DIR`.
+**Plugins:** close other instances before changing versions. Before going
+back, check `plugins.json` in your config home (or `ALTER_ZERO_PLUGINS_DIR`).
+For each `install_id` beginning with `copy-`, check that `root` names that
+copy's current directory under `installed/`, not just a directory that
+exists. Moving the store can leave an old path there. `az plugin list`
+alone doesn't refresh it.
+
+If the store moved, use the **newer** CLI in your project to repeat one
+plugin's current setting (`az plugin enable name@marketplace` if enabled,
+`az plugin disable name@marketplace` if disabled here). This rewrites the
+paths without changing the selection. Check the file again. If a `root`
+is still missing or wrong, including for non-UTF-8 paths, give the older
+version a separate, empty `ALTER_ZERO_PLUGINS_DIR` instead.
+
+The previous release treats recorded copies like local folders. Don't
+move the store while using that release. Use the newer version to update
+or remove managed copies.
 
 ## Related
 
