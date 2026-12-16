@@ -407,22 +407,14 @@ impl<'t> Session<'t> {
         // here, before every registry they add to — their skills (each
         // `{plugin}:{name}`, so never one a root already has) join the walk's,
         // and their agents, hooks and MCP servers follow below.
-        let plugin_store = config::plugin_store();
-        let mut deferred_plugins = None;
-        let plugins = match (peer, &plugin_store) {
-            (Some(chat), Some(store)) => store
-                .try_read_committed(|store| super::plugins::load_plugins(Some(store), &started_in))
-                .unwrap_or_else(|| {
-                    // A CLI writer may have revoked even a previously
-                    // trusted plugin. Check the published records before
-                    // building this chat's registries or firing any hook.
-                    deferred_plugins = Some(store.clone());
-                    let mut resident = chat.plugins.clone();
-                    resident.retain_enabled(&store.registry().unwrap_or_default(), &project);
-                    resident
-                }),
-            _ => super::plugins::load_plugins(plugin_store.as_ref(), &started_in),
+        // New resident sessions are assembled under this store's shared
+        // lock in `focus_chat`. Never activate a sibling's cached hooks at
+        // a root that may already contain uncommitted replacement files.
+        let plugin_store = match peer {
+            Some(chat) => chat.plugin_store.clone(),
+            None => config::plugin_store(),
         };
+        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &started_in);
         found_skills.extend(plugins.skills());
         let skill_registry = alter_zero::skills::SkillRegistry::new(found_skills);
         // …and this project's saved on/off choices from `skills.json`, applied
@@ -751,6 +743,8 @@ impl<'t> Session<'t> {
         let mut session = Self {
             term,
             switch_chat: None,
+            waiting_chat: None,
+            waiting_for_store: false,
             app,
             models,
             render: ui::StreamRender::new(),
@@ -941,9 +935,6 @@ impl<'t> Session<'t> {
         // fire below stays queued until then.
         let reviewing = session.open_startup_review();
         if peer.is_some() {
-            if let Some(store) = deferred_plugins {
-                session.defer_plugin_refresh(store, true);
-            }
             // Focus will do the sole purge rebuild on the real viewport.
             session.models.fire_session_start();
             return Ok(session);

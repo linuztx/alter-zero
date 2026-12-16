@@ -248,7 +248,7 @@ the search.
 | **x** | Stop a local running subagent on its own row, not a whole chat |
 | **a** then **y** | Archive a saved chat, never a **Live chat** or one open elsewhere. Restore it in `/resume` under **Archived** |
 | `?` | Show help; ↑/↓ scroll it on a short screen |
-| **Esc** | Cancel opening a saved chat, or clear the search or leave help, then close |
+| **Esc** | Cancel opening a chat, or clear the search or leave help, then close |
 | **Ctrl+C** | Close the center without quitting |
 
 ### In a shared live chat

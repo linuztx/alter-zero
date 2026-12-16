@@ -56,6 +56,11 @@ impl Session<'_> {
                 self.note_user_activity();
                 let from_center = self.app.view == View::AgentCenter;
                 let action = self.app.on_key(key);
+                if from_center && !self.app.center_opening() {
+                    // Esc or Back must also release a saved chat's writer
+                    // lock, even if a plugin writer is still suspended.
+                    self.waiting_chat = None;
+                }
                 if from_center && self.app.center_preview().is_none() {
                     // Back, close or new chat. Do not wait for a draw: the
                     // next key may already be reopening this same row.

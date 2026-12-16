@@ -103,6 +103,8 @@ impl<'t> Session<'t> {
     /// Keep servicing turns, deadlines and Esc during the potentially long
     /// rollout read. A late answer drops its lock with the answer itself.
     pub(super) fn request_chat(&mut self, target: ChatTarget) {
+        // A fresh chat can also outlive a cancelled saved-chat read.
+        self.chat_open_round = self.chat_open_round.wrapping_add(1);
         let mode = match target {
             ChatTarget::Fork(_) => OpenMode::Fork,
             ChatTarget::Saved(_) if self.app.center_preview().is_some() => OpenMode::Retry,
@@ -117,9 +119,6 @@ impl<'t> Session<'t> {
                     return;
                 };
                 let id = row.id.clone();
-                // Back and Enter can revisit the same row in the same center
-                // while a cancelled retry is still reading it.
-                self.chat_open_round = self.chat_open_round.wrapping_add(1);
                 let round = (self.resume_round, self.chat_open_round);
                 let tx = self.session_read_tx.clone();
                 std::thread::spawn(move || {
@@ -132,6 +131,9 @@ impl<'t> Session<'t> {
     }
 
     pub(super) fn on_chat_open(&mut self, id: String, result: Result<Option<Focus>, String>) {
+        if !self.app.center_opening() {
+            return;
+        }
         let target = match result {
             Err(reason) => return self.app.center_open_failed(reason),
             Ok(Some(target)) => target,
@@ -156,9 +158,26 @@ impl<'t> Session<'t> {
                 }
             }
         };
-        if self.app.finish_center_open() {
-            self.follower = None;
-            self.switch_chat = Some(target);
+        self.switch_chat = Some(target);
+    }
+
+    /// A wake is only a hint: the loop must take the shared lock itself.
+    /// A cancelled attempt leaves no target or rollout with the worker.
+    pub(super) fn on_chat_store_ready(&mut self, round: u64, result: Result<(), String>) {
+        self.waiting_for_store = false;
+        if let Some(target) = self.waiting_chat.take()
+            && self.app.center_opening()
+        {
+            // A wake can serve a newer attempt; an error belongs only to
+            // the one that observed it. Always try the lock again on wake.
+            if let Err(error) = result
+                && round == self.chat_open_round
+            {
+                self.app
+                    .center_open_failed(format!("Couldn't open chat — {error}"));
+            } else {
+                self.switch_chat = Some(target);
+            }
         }
     }
 
@@ -199,8 +218,43 @@ impl<'t> Session<'t> {
         peers: &mut Vec<Self>,
         prompt: &SystemPromptFlags,
     ) -> io::Result<()> {
-        let mut next = match self.take_chat(target, peers, prompt) {
-            Ok(next) => next,
+        // A local startup must see one complete package tree through
+        // its review and SessionStart dispatch. A live chat has both
+        // already: switching to one never waits on the plugin store.
+        let live = match &target {
+            Focus::Live(_) => true,
+            Focus::Saved(loaded) => peers
+                .iter()
+                .any(|peer| peer.recorder.conversation_id() == loaded.rollout.meta.id),
+            Focus::New | Focus::Fork(_) => false,
+        };
+        let next = if !live
+            && super::config::plugins_enabled()
+            && let Some(store) = self.plugin_store.clone()
+        {
+            let mut pending = Some(target);
+            let Some(next) = store.try_read_committed(|_| {
+                self.finish_chat_open(pending.take().expect("one open"), peers, prompt)
+            }) else {
+                self.waiting_chat = pending;
+                // Coalesce retries, including Esc followed by a new open.
+                if !self.waiting_for_store {
+                    self.waiting_for_store = true;
+                    let tx = self.session_read_tx.clone();
+                    let round = self.chat_open_round;
+                    std::thread::spawn(move || {
+                        let _ = tx.send(SessionRead::StoreReady(round, store.wait_for_commit()));
+                    });
+                }
+                return Ok(());
+            };
+            next
+        } else {
+            self.finish_chat_open(target, peers, prompt)
+        };
+        let mut next = match next {
+            Ok(Some(next)) => next,
+            Ok(None) => return Ok(()),
             Err(reason) => {
                 self.term.exit_overlay()?;
                 self.toast(reason, ToastKind::Error);
@@ -279,6 +333,19 @@ impl<'t> Session<'t> {
         self.repaint_active_view()?;
         self.frame.schedule_frame();
         Ok(())
+    }
+
+    fn finish_chat_open(
+        &mut self,
+        target: Focus,
+        peers: &mut Vec<Self>,
+        prompt: &SystemPromptFlags,
+    ) -> Result<Option<Self>, String> {
+        if self.app.view == View::AgentCenter && !self.app.finish_center_open() {
+            return Ok(None);
+        }
+        self.follower = None;
+        self.take_chat(target, peers, prompt).map(Some)
     }
 
     fn take_chat(

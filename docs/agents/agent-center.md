@@ -111,10 +111,14 @@ Serialize package changes with the registry commit, not the download.
 Keep the old package and data until the registry write succeeds. A reload
 reads only committed packages. While a writer is busy, check each resident
 copy against the latest published install record and project setting. Never
-retire by name alone. Apply the same check before a new chat can run inherited
-hooks or start servers. The new chat also queues its own refresh, since a CLI
-writer sends no completion here. Check the displayed install identity on
-joined input and at commit. A queued removal also checks the installation or
+retire by name alone. A new local chat (fresh, saved or forked) instead waits
+in the cancellable **Opening chat…** state for a coherent read. Never run
+startup with inherited definitions: the files at a plugin root can already
+be a replacement that will later roll back. Build the chat once under a
+shared store lock, with the full set of committed hooks and servers. Existing
+live chats and joins don't need a new backend and skip that wait.
+Check the install identity on joined input and at commit. A queued removal
+also checks the installation or
 the marketplace and its full membership, not just the names.
 Propagate saved project and plugin server decisions only to matching files
 and entries. Drop queued calls and pending sign-ins for retired connections.
@@ -314,7 +318,8 @@ and checks inline and Ctrl+O pictures across different directories and cell
 sizes, including a change of Show images. `202-attachinput` exercises
 Ctrl+G over a pager and a draft, a refused paste through a writer redraw,
 cursor movement, a cancelled history search, filtering and equal-length recall.
-`203-pluginjob` holds an uninstall across a switch and a locked `/resume`.
+`203-pluginjob` checks cancellation while a package is moved aside,
+opening after a CLI change, and an uninstall across a locked `/resume`.
 It also checks that a busy reload retires only the removed skill and adopts
 the next committed set when the writer releases the lock.
 `204-attachtrust` checks original-keyboard decisions on shared hook and

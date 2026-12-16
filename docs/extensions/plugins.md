@@ -777,12 +777,18 @@ record still matches and the project still enables it. An unreadable
 registry grants nothing. An older completion can't revoke a newer
 installation or a plugin enabled again by another chat.
 
-Apply the same check before a new chat inherits any resident hooks, MCP
-entries, skills or agents. Both a new chat and a job completion arrange
-their own retry: the writer can be another process. Deliver the job's
-result once. A worker waits for the writer without polling; when it
-wakes, take a fresh shared read. The refresh has no page round or success
-notice. An unavailable lock reports an error instead of retrying indefinitely.
+A fresh, saved or forked local chat must not start with cached definitions.
+The old registry can still match while the live root holds a temporary
+replacement. Keep the center open until it can take a shared lock and
+assemble the chat, including review setup and the initial SessionStart
+dispatch. A worker waits for the lock, not the terminal thread. Esc drops
+the destination and its rollout lock; the worker holds neither. A live
+join or switch doesn't assemble a new session and never needs this lock.
+
+Deliver the job's result once. A worker waits for the writer without polling;
+when it wakes, take a fresh shared read. The refresh has no page round or
+success notice. An unavailable lock reports an error.
+
 Each chat adopts the same packages into its own skill and agent registries,
 hook runner and MCP manager before the next event. Only the
 initiating chat requests a private review for new code. A changed server

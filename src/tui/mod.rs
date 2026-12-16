@@ -155,6 +155,10 @@ pub(crate) struct Session<'t> {
     /// A request from the center, handled after the key releases its borrow
     /// so the loop can move this whole session, never individual workers.
     switch_chat: Option<chats::Focus>,
+    /// A local open waiting for a coherent store. The session, not the
+    /// worker, owns any rollout lock so Esc can drop it immediately.
+    waiting_chat: Option<chats::Focus>,
+    waiting_for_store: bool,
     /// The pure conversation state — the only thing that *decides* anything.
     app: App,
     /// Who replies, and how (`docs/llm/llm.md`).

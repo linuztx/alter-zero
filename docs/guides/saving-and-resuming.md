@@ -33,7 +33,10 @@ sessions' images are removed first.
 Press **←** on an empty composer or run
 [`/agents`](using-subagents.md#agent-command-center), even mid-turn. In the
 list, press **Enter** or **→** to open a saved chat or return to a
-**Live chat**. Press **n** to start fresh.
+**Live chat**. Press **n** to start fresh. If a plugin change is in progress,
+a new local chat waits at **Opening chat…** so its startup hooks see the
+finished installation. Press **Esc** to cancel. Joining an existing live
+chat doesn't wait for a plugin change.
 
 Busy chats keep running. If a chat finishes while you're away, its live row
 stays until you visit it. Look for **○ Ready** after a successful turn,

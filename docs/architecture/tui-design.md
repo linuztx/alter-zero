@@ -356,7 +356,7 @@ it.
   recolours it: `●` warning for **Needs input**, accent for **Working**;
   `!` error for **Error**; `○` success for **Ready** or **Done**, dim for
   **Inactive** or **Interrupted**. Dim the path and `⎇`, use `text_muted` for
-  the branch. `Opening chat…` replaces search with just `esc cancel` below.
+  the branch. Plugin waits also show `Opening chat…` and `esc cancel`.
 - **A live chat opens in place**, the ordinary chat at this terminal's size.
   Share drafts, answers, menus and `/clear`, not pager scrolls. Keep Ctrl+O,
   Ctrl+D and Tab, and draw pictures locally. For private commands toast

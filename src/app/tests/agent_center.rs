@@ -404,8 +404,36 @@ fn new_chat_is_a_list_action_not_search_text_or_an_interruption() {
     app.on_key(key(KeyCode::Esc));
     let action = app.on_key(key(KeyCode::Char('n')));
     assert_eq!(action, Action::SwitchChat(ChatTarget::New));
+    assert_eq!(app.view, View::AgentCenter);
+    assert!(app.finish_center_open());
     assert_eq!(app.view, View::Conversation);
     assert!(app.turn_active());
+}
+
+#[test]
+fn new_chat_can_be_cancelled_while_startup_waits_for_committed_plugins() {
+    let mut app = App::new();
+    open(&mut app);
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('n'))),
+        Action::SwitchChat(ChatTarget::New)
+    );
+    assert_eq!(app.on_key(key(KeyCode::Char('n'))), Action::None);
+    assert!(app.input.is_empty(), "repeat reached the old composer");
+    assert!(app.center_opening());
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseAgentCenter);
+    assert!(!app.center_opening());
+    assert!(!app.finish_center_open());
+
+    let mut app = following();
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('n'))),
+        Action::SwitchChat(ChatTarget::New)
+    );
+    app.on_key(key(KeyCode::Left));
+    assert!(app.center_preview().is_none());
+    assert!(!app.finish_center_open());
+    assert_eq!(app.view, View::AgentCenter);
 }
 
 #[test]

@@ -75,24 +75,17 @@ see "$chat" '^❯$'
 submit "$chat" '!echo orchard'
 see "$chat" '⎿  orchard'
 start_uninstall
-# Emulate the window after the writer has set a package aside but before
-# the registry commit. A new sibling must neither block nor read half a
-# change. Put the package back before releasing the real uninstall.
+# A local session must not start up while the store is half-placed. The
+# overlay still handles Esc and no delayed wake may steal the old composer.
 mv "$plugin" "$gate_dir/peach" || { fail 'could not set the package aside'; exit 1; }
 keys "$chat" Left n
-see "$chat" '^❯$'
-type_text "$chat" '$peach:g'
-see "$chat" '→ peach:greet'
+see "$chat" 'Opening chat…'
+keys "$chat" Escape
+see "$chat" '⎿  orchard'
 mv "$gate_dir/peach" "$plugin" || { fail 'could not restore package'; exit 1; }
-keys "$chat" Escape C-u
-see "$chat" '^❯$'
-keys "$chat" Left
-see "$chat" 'echo orchard +(Inactive|Ready)'
-expect_has "$frame" -E 'echo orchard +Ready' 'the switch retired a chat with a pending plugin job'
 finish_uninstall
-keys "$chat" Down Enter
 see "$chat" 'Uninstalled peach'
-expect_has "$frame" -F '⎿  orchard' 'the completion reached a different chat'
+expect_has "$frame" -F '⎿  orchard' 'a cancelled switch still opened a chat'
 
 # Once the answer lands, another switch can release the idle owner as usual.
 keys "$chat" Left n
@@ -169,7 +162,8 @@ see "$chat" 'pear:greet'
 expect_has "$frame" -F 'plum:greet' 'lost the unrelated plugin after the deferred reload'
 
 # A different process commits a disable. It has no channel into this loop.
-# The new chat may reuse plum but must not inherit the now disabled pear.
+# Opening a local peer waits for the committed tree, never for an event
+# from this process. Neither the old peer nor a transient copy is the source.
 keys "$chat" Escape C-u
 see "$chat" '^❯$'
 (cd "$work" && ALTER_ZERO_CONFIG_DIR="$SMOKE_CFG" "$BIN_ABS" plugin disable pear@demo) || {
@@ -178,12 +172,12 @@ see "$chat" '^❯$'
 gate_dir="$(mktemp -d)"
 hold_store
 keys "$chat" Left n
+see "$chat" 'Opening chat…'
+mkdir -p "$installed/plum/skills/fresh"
+printf '%s\n' '---' 'name: fresh' 'description: First available after commit' '---' 'Fresh.' >"$installed/plum/skills/fresh/SKILL.md"
+release_store
 see "$chat" '^❯$'
 type_text "$chat" '$p'
-see "$chat" 'plum:greet'
-expect_lacks "$frame" -F 'pear:greet' 'new chat inherited a plugin disabled by the CLI'
-# No in-process job is pending: the new chat must arrange its own refresh.
-printf '%s\n' '{"plugins":{"pear@demo":{},"plum@demo":{}}}' >"$registry"
-release_store
-see "$chat" 'pear:greet'
+see "$chat" 'plum:fresh'
 expect_has "$frame" -F 'plum:greet' 'the new chat lost an unaffected plugin'
+expect_lacks "$frame" -F 'pear:greet' 'new chat inherited a plugin disabled by the CLI'

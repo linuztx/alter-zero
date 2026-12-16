@@ -825,8 +825,15 @@ impl App {
         }
     }
 
-    /// Only the still-open center can receive its saved chat. An image paste
-    /// may have landed after Enter; leave its owner and draft intact.
+    /// Still waiting for the rollout or for a consistent plugin store?
+    /// Back from a preview cancels the open without closing the center.
+    #[must_use]
+    pub fn center_opening(&self) -> bool {
+        self.agent_center.as_ref().is_some_and(|c| c.opening)
+    }
+
+    /// Only the still-open center can receive its chat. An image paste
+    /// may have landed during the open; leave its owner and draft intact.
     pub fn finish_center_open(&mut self) -> bool {
         let Some(mut center) = self.agent_center.take() else {
             return false;
@@ -846,7 +853,7 @@ impl App {
         match &action {
             Action::ViewAgent(id) => self.open_agent_view(id),
             Action::LeaveAgentView => self.close_agent_view(),
-            Action::SwitchChat(ChatTarget::Saved(_) | ChatTarget::Fork(_)) => {
+            Action::SwitchChat(ChatTarget::New | ChatTarget::Saved(_) | ChatTarget::Fork(_)) => {
                 center.opening = true;
                 self.agent_center = Some(center);
                 return action;

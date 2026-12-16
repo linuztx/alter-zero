@@ -88,6 +88,9 @@ pub(super) enum SessionRead {
         String,
         Result<Option<super::chats::Focus>, String>,
     ),
+    /// No snapshot or destination crosses this wait; retry the current
+    /// local open only if it still exists.
+    StoreReady(u64, Result<(), String>),
     Follow(Box<super::follow::Update>),
 }
 
@@ -791,6 +794,7 @@ impl Session<'_> {
             {
                 self.watch_offers(offers)
             }
+            SessionRead::StoreReady(round, result) => self.on_chat_store_ready(round, result),
             SessionRead::Opened(round, id, result)
                 if self.app.view == View::AgentCenter
                     && round == (self.resume_round, self.chat_open_round) =>
