@@ -19,16 +19,16 @@
 //! [`App::finish_plugin_job`]: alter_zero::app::App::finish_plugin_job
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use alter_zero::app::{PLUGINS_JOB_DELAY, PluginDone, PluginOp, ToastKind};
+use alter_zero::app::{PLUGINS_JOB_DELAY, PluginDone, PluginOp, ReviewKey, ToastKind};
 use alter_zero::llm::mcp::McpHold;
 use alter_zero::mcp::{McpScope, McpServerEntry};
 use alter_zero::plugins::{
-    FoundMarketplace, LoadedPlugins, PluginCatalog, PluginStore, build_catalog, find_marketplaces,
-    load_enabled, parse_marketplace_source, read_contents, with_project_dir,
+    FoundMarketplace, LoadedPlugins, PluginCatalog, PluginId, PluginStore, build_catalog,
+    find_marketplaces, load_enabled, parse_marketplace_source, read_contents, with_project_dir,
 };
 use alter_zero::stream::CancelToken;
 use alter_zero::wake::Bell;
@@ -51,18 +51,76 @@ pub(crate) enum PluginResult {
     Job {
         // None after the originating page's session has been retired.
         round: Option<u64>,
-        outcome: Result<PluginDone, String>,
-        reload: bool,
+        outcome: Result<(PluginDone, Option<Reload>), String>,
     },
     // Only a request for a fresh shared read, never another job answer.
     Refresh(CancelToken, Result<(), String>),
     PageChanged,
 }
 
+/// The originating session's channel identifies it even across focus swaps.
+/// Unlike the read's target it never follows a retired chat to its successor.
+#[derive(Debug)]
+pub(crate) struct Reload {
+    owner: WeakUnboundedSender<PluginResult>,
+    // An install or enable can introduce code. The root distinguishes
+    // managed copies even when two jobs changed the same plugin id.
+    loaded: Option<(PluginId, PathBuf)>,
+}
+
+impl Reload {
+    fn plugin_id(&self) -> Option<&PluginId> {
+        self.loaded.as_ref().map(|(id, _)| id)
+    }
+
+    fn is_from(&self, chat: &Session<'_>) -> bool {
+        self.owner
+            .upgrade()
+            .is_some_and(|tx| tx.same_channel(&chat.plugin_tx))
+    }
+}
+
+/// Route each new definition to the job that loaded its package, not the
+/// chat that happened to read it. A stale copy must not claim its replacement.
+fn review_owner<'a>(
+    jobs: &'a [Reload],
+    loaded: &LoadedPlugins,
+    key: &ReviewKey,
+) -> Option<&'a Reload> {
+    let package = loaded.packages.iter().find(|package| match key {
+        ReviewKey::Hook { source, .. } => package
+            .components
+            .hooks
+            .iter()
+            .any(|hooks| hooks.source == Path::new(source)),
+        ReviewKey::Server { source, name, .. } => {
+            Path::new(source).parent() == Some(&package.root)
+                && package
+                    .components
+                    .servers
+                    .iter()
+                    .any(|server| server.name == *name)
+        }
+    })?;
+    let mut owner = jobs.first(); // Also pick up edits to unrelated in-place plugins.
+    for job in jobs {
+        if let Some((id, root)) = &job.loaded
+            && id == &package.id
+        {
+            if root == &package.root {
+                return Some(job);
+            }
+            owner = None;
+        }
+    }
+    owner
+}
+
 /// At most one outstanding read per project. A broken lock may never be
 /// repaired: don't keep a chat (or a retiring chat's forwarder) alive for it.
 pub(super) struct PendingRefresh {
-    reload: bool,
+    // Empty for a catalog-only read.
+    reloads: Vec<Reload>,
     reported: bool,
     token: CancelToken,
     bell: Bell,
@@ -76,12 +134,12 @@ impl Drop for PendingRefresh {
 }
 
 impl PendingRefresh {
-    fn start(store: PluginStore, reload: bool, tx: &UnboundedSender<PluginResult>) -> Self {
+    fn start(store: PluginStore, reloads: Vec<Reload>, tx: &UnboundedSender<PluginResult>) -> Self {
         let token = CancelToken::new();
         let bell = Bell::new();
         let target = Arc::new(Mutex::new(tx.downgrade()));
         let pending = Self {
-            reload,
+            reloads,
             reported: false,
             token: token.clone(),
             bell: bell.clone(),
@@ -250,14 +308,16 @@ fn run_op(
     project: &Path,
     key: &str,
     cancel: &CancelToken,
-) -> Result<PluginDone, String> {
+    tx: &UnboundedSender<PluginResult>,
+) -> Result<(PluginDone, Option<Reload>), String> {
     let now = host::unix_secs_signed();
+    let mut loaded = None;
     let done = |message: String, cleanup_warning| PluginDone {
         message,
         marketplace: None,
         cleanup_warning,
     };
-    match op {
+    let result = match op {
         PluginOp::Install {
             id,
             expected,
@@ -288,6 +348,7 @@ fn run_op(
                         Some(added) => format!("{verb} {} — added {}", id.name, added.name),
                         None => format!("{verb} {}", id.name),
                     };
+                    loaded = Some((installed.package.id, installed.package.root));
                     done(message, installed.cleanup_warning)
                 })
         }
@@ -301,6 +362,10 @@ fn run_op(
         } => store
             .set_enabled_for_install(key, id, *enabled, expected)
             .map(|()| {
+                if *enabled {
+                    let root = store.plugin_root(id, expected);
+                    loaded = Some((id.clone(), root.canonicalize().unwrap_or(root)));
+                }
                 let state = if *enabled { "Enabled" } else { "Disabled" };
                 done(format!("{state} {} in this directory", id.name), None)
             }),
@@ -354,7 +419,18 @@ fn run_op(
                 };
                 done(message, removed.cleanup_warning)
             }),
-    }
+    }?;
+    let reload = !matches!(
+        op,
+        PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. }
+    );
+    Ok((
+        result,
+        reload.then(|| Reload {
+            owner: tx.downgrade(),
+            loaded,
+        }),
+    ))
 }
 
 impl<'t> Session<'t> {
@@ -422,7 +498,6 @@ impl<'t> Session<'t> {
             let _ = tx.send(PluginResult::Job {
                 round: Some(round),
                 outcome: Err(no_store()),
-                reload: false,
             });
             return;
         };
@@ -431,16 +506,10 @@ impl<'t> Session<'t> {
         let project = self.cwd.clone();
         let key = self.started_in.display().to_string();
         std::thread::spawn(move || {
-            let outcome = run_op(&store, &op, &project, &key, &cancel);
-            let reload = outcome.is_ok()
-                && !matches!(
-                    op,
-                    PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. }
-                );
+            let outcome = run_op(&store, &op, &project, &key, &cancel, &tx);
             let _ = tx.send(PluginResult::Job {
                 round: Some(round),
                 outcome,
-                reload,
             });
         });
         self.frame.schedule_frame();
@@ -505,24 +574,27 @@ impl<'t> Session<'t> {
         let mut peers: Vec<_> = others
             .filter(|peer| peer.started_in == self.started_in)
             .collect();
+        let mut reloads = Vec::new();
         let (round, outcome, reload, refresh_error) = match result {
             PluginResult::PageChanged => {
                 let open = self.app.plugins_menu.is_some();
                 let any_open = open || peers.iter().any(|peer| peer.app.plugins_menu.is_some());
                 for chat in std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p)) {
                     if !any_open {
-                        chat.plugin_refresh.take_if(|p| !p.reload);
+                        chat.plugin_refresh.take_if(|p| p.reloads.is_empty());
                     } else if open && let Some(pending) = &chat.plugin_refresh {
                         pending.bell.ring();
                     }
                 }
                 return;
             }
-            PluginResult::Job {
-                round,
-                outcome,
-                reload,
-            } => (round, outcome, reload, None),
+            PluginResult::Job { round, outcome } => {
+                let outcome = outcome.map(|(done, change)| {
+                    reloads.extend(change);
+                    done
+                });
+                (round, outcome, !reloads.is_empty(), None)
+            }
             PluginResult::Refresh(token, result) => {
                 let Some(pending) = self.plugin_refresh.as_ref().filter(|p| p.token == token)
                 else {
@@ -531,7 +603,7 @@ impl<'t> Session<'t> {
                 (
                     None,
                     Ok(PluginDone::default()),
-                    pending.reload,
+                    !pending.reloads.is_empty(),
                     result.err(),
                 )
             }
@@ -554,7 +626,14 @@ impl<'t> Session<'t> {
                     for chat in
                         std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
                     {
-                        chat.plugin_refresh.take_if(|p| reload || !p.reload);
+                        if let Some(mut pending) = chat
+                            .plugin_refresh
+                            .take_if(|p| reload || p.reloads.is_empty())
+                        {
+                            // This read also satisfies older jobs, including ones
+                            // whose own chat no longer receives the wake.
+                            reloads.append(&mut pending.reloads);
+                        }
                     }
                 }
                 snapshot
@@ -582,13 +661,20 @@ impl<'t> Session<'t> {
                         .iter_mut()
                         .find_map(|peer| peer.plugin_refresh.as_mut())
                 }) {
-                    pending.reload |= reload;
+                    if let Some(change) = reloads.pop() {
+                        // Keep one claim per plugin, plus one for changes that
+                        // only withdraw code. Retries don't add another job.
+                        pending
+                            .reloads
+                            .retain(|old| old.plugin_id() != change.plugin_id());
+                        pending.reloads.insert(0, change);
+                    }
                     // The writer may have won again after waking the worker.
                     pending.bell.ring();
                 } else {
                     self.plugin_refresh = Some(PendingRefresh::start(
                         store.clone(),
-                        reload,
+                        std::mem::take(&mut reloads),
                         &self.plugin_tx,
                     ));
                 }
@@ -599,7 +685,7 @@ impl<'t> Session<'t> {
                         std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
                     {
                         if chat.plugins.retain_enabled(&registry, &project) {
-                            chat.reload_plugins(false);
+                            chat.reload_plugins(&[]);
                         }
                     }
                 }
@@ -645,11 +731,11 @@ impl<'t> Session<'t> {
         }
         if let Some(loaded) = loaded {
             self.plugins = loaded;
-            self.reload_plugins(true);
+            self.reload_plugins(&reloads);
             // Share packages, never private reviews or MCP transports.
             for peer in peers {
                 peer.plugins.clone_from(&self.plugins);
-                peer.reload_plugins(false);
+                peer.reload_plugins(&reloads);
             }
         }
         // Cleanup failed after commit. Keep the actionable path visible
@@ -711,14 +797,15 @@ impl<'t> Session<'t> {
     /// manager — a server gone is stopped, one new is held for the review —
     /// their skills and agents re-listed; and, when something that runs
     /// waits for a decision, the review asked at once.
-    fn reload_plugins(&mut self, initiating: bool) {
+    fn reload_plugins(&mut self, reloads: &[Reload]) {
+        let initiating = reloads.iter().any(|job| job.is_from(self));
         // The same name can now refer to a different command. Compare the
         // review's exact keys (including source and server fingerprint),
         // not the labels or which kinds of page were already pending.
         let before = initiating.then(|| self.review_pages(true, true));
         // An open page says it on the plugin's own row (`✘ not loaded`): a
         // toast over the page would move it.
-        if initiating && self.app.plugins_menu.is_none() {
+        if reloads.first().is_some_and(|job| job.is_from(self)) && self.app.plugins_menu.is_none() {
             self.report_plugin_errors();
         }
         self.trust.set_plugins(&self.plugins);
@@ -761,6 +848,8 @@ impl<'t> Session<'t> {
                             .iter()
                             .flat_map(|p| p.items())
                             .any(|prior| prior.key == item.key)
+                            && review_owner(reloads, &self.plugins, &item.key)
+                                .is_some_and(|job| job.is_from(self))
                     });
                     !section.items.is_empty()
                 });

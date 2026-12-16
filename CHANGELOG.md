@@ -41,6 +41,7 @@ release heading when a version is cut.
   live joins don't wait. Late results won't switch off a replacement.
   A managed plugin update keeps its data but gets a fresh code directory.
   Review its hooks and MCP servers again before they run.
+  A delayed review opens in the chat that made the change.
   After repairing a plugin lock, reopen `/plugins` if the change doesn't
   appear automatically. Adding a marketplace opens its tab when ready
   unless you've moved on. A failed registry write restores the old files. If a

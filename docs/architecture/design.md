@@ -957,7 +957,8 @@ an installer.
   set of plugins before the startup review and the single SessionStart
   dispatch. Joins and switches to live chats skip this startup entirely.
   Share a pending reload across chats and retry on a lock repair or an
-  explicit `/plugins` visit. Never replay a completed job. A delayed
+  explicit `/plugins` visit. Keep each private review with the chat that
+  made the change, not the reader. Never replay a completed job. A delayed
   marketplace tab opens only if the user hasn't moved on.
   Apply plugin changes and saved hook and MCP decisions to other resident
   chats before processing new work, not just on focus. Bind approvals,

@@ -803,8 +803,11 @@ A successful read supersedes queued wakeups. Closing the last plugin page
 drops a catalog-only request, not a pending runtime update.
 
 Each chat adopts the same packages into its own skill and agent registries,
-hook runner and MCP manager before the next event. Only the
-initiating chat requests a private review for new code. A changed server
+hook runner and MCP manager before the next event. Keep the initiating
+chat's weak sender separate from the read's target. A catalog read claims
+no review. When jobs share a read, match each new hook or server to the
+install or enable by plugin ID and installation root. A retired chat's
+successor can complete the read but doesn't get its review. A changed server
 waits for approval even if the same name was trusted before; the saved
 decision reaches matching entries in the other chats.
 

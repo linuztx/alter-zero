@@ -270,3 +270,43 @@ keys "$visitor" Space
 see "$writer" '^  2 servers$'
 expect_has "$frame" -F 'orchard · ◯ disabled' 'the project decision did not survive plugin reload'
 expect_lacks "$frame" -F 'plugin:guard:probe' 'disabled server survived a focus switch'
+
+# Birch enables a changed server. Hold its worker at the registry read,
+# already owning the lock, while cedar starts a catalog-only retry (203).
+keys "$writer" C-c
+see "$writer" '^❯$'
+pending_servers birch-only
+submit "$writer" /plugins
+see "$writer" '→ guard +◯ disabled'
+see "$visitor" '→ guard +◯ disabled'
+lock="$SMOKE_CFG/.plugins.lock"
+mv "$registry" "$SMOKE_TMP/published" && mkfifo "$registry" || { fail 'no registry gate'; exit 1; }
+(
+	touch "$SMOKE_TMP/reading"
+	poll 30 test -f "$SMOKE_TMP/release" && cat "$registry"
+) >"$registry" &
+gate=$!
+smoke_on_exit "[ -f '$SMOKE_TMP/release' ] || kill $gate"
+keys "$writer" Space
+poll 5 test -f "$SMOKE_TMP/reading" || { fail 'enable did not reach the registry'; exit 1; }
+mv -f "$SMOKE_TMP/published" "$registry" || { fail 'could not restore registry'; exit 1; }
+mv "$lock" "$SMOKE_TMP/original" && mkdir "$lock" || { fail 'could not break the lock'; exit 1; }
+keys "$writer" C-c
+see "$writer" '^❯$'
+keys "$visitor" Down Space
+see "$visitor" "Couldn't reload plugins .*\.plugins\.lock"
+
+# The closed page's toast proves the loop has folded the successful job
+# into cedar's wait. Repair must refresh both chats but ask only birch.
+touch "$SMOKE_TMP/release"
+wait "$gate" || fail 'could not supply the registry'
+see "$writer" 'Enabled guard in this directory'
+rmdir "$lock" || { fail 'could not repair the lock'; exit 1; }
+see "$visitor" 'guard +✔ enabled'
+expect_lacks "$frame" -F 'Finish the review in the original terminal' 'the catalog reader stole the private review'
+see "$writer" 'birch-only'
+expect_lacks "$frame" -F 'plugin:guard:waiting' 'the deferred reload re-asked about an unchanged server'
+keys "$writer" C-c
+see "$writer" '^❯$'
+submit "$writer" /mcp
+see "$writer" 'plugin:guard:probe · ⚠ awaiting review'

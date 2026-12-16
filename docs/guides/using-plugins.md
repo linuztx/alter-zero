@@ -141,7 +141,8 @@ or to add, update or remove a marketplace. These changes affect other projects.
 Changes apply to the other chats running in the same instance, even while
 you're away from them. Turning off a plugin also disconnects its MCP servers.
 Switching chats doesn't undo an operation in progress. A new or changed
-server still needs your approval in the original terminal.
+server still needs your approval in the original terminal. If the review
+is delayed, return to the chat where you made the change.
 
 If another chat updates the catalog, the plugin page keeps the highlighted
 action or selects **Back** if that action is gone. A queued update or

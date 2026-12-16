@@ -313,7 +313,9 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   sibling chat, retrying Enable after either file fails to save, opening a
   single pending server and replacing it during review. A failed registry
   save must preserve the installed plugin, its data and both chats' MCP
-  tools. It uses a loopback provider and local stdio. Phase 206 checks saved
+  tools. A deferred catalog read shares a retry with a second chat's
+  enable. Both must refresh, but only the second chat gets the review.
+  It uses a loopback provider and local stdio. Phase 206 checks saved
   modes, run overrides and worktree handoff. Phase 134 checks that a paused
   viewer of a parked chat doesn't trigger a notification until it draws the prompt
   (`docs/agents/agent-center.md`).

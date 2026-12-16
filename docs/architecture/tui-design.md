@@ -309,8 +309,8 @@ Reach for these before writing a builder.
   `/hooks`, `/mcp`, `/export`, `/archive` and the ↓ manager don't shed; they
   flow.
 - Startup reviews and open-elsewhere notices never flow: a purge wipes scrollback.
-- `/plugins` flows cleanup paths; after close, toast. Follow an add only
-  until the user navigates or edits.
+- `/plugins` flows cleanup paths, then toasts on close. Follow adds until
+  navigation or edits. Review in the initiating chat.
 
 ### Hints
 
@@ -342,8 +342,7 @@ it.
 
 - Opening a page closes the bands (`shortcuts_open`, `command_menu`,
   `file_search`, `skill_picker`) and any primed backtrack.
-- ↑/↓ move and wrap at the ends of a list; Home/End jump; a slider stops at
-  its ends.
+- ↑/↓ wrap on lists; Home/End jump. Sliders stop at the ends.
 - Enter acts on the highlighted row; Space toggles a switch (on a page of
   switches Enter does too); a digit on a numbered list picks its row.
 - Typing filters a search-line picker, so its own actions take Ctrl (Ctrl+R
