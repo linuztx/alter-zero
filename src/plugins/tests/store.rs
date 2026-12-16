@@ -2342,3 +2342,28 @@ fn rollback_metadata_does_not_require_utf8_for_managed_copies() {
         Some(other)
     );
 }
+
+#[test]
+fn a_second_toggle_of_the_same_displayed_state_cannot_claim_the_first_change() {
+    let fixture = Fixture::new();
+    fixture.add_local(&team_marketplace(&fixture));
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    fixture.install(&id.key()).unwrap();
+    let sibling = PluginStore::new(store.layout.clone(), None);
+    let displayed = store.registry().unwrap();
+    let copy = &displayed.plugins[&id.key()];
+    for enabled in [false, true] {
+        store
+            .set_enabled_for_install("/p", &id, enabled, copy)
+            .unwrap();
+        let duplicate = sibling.set_enabled_for_install("/p", &id, enabled, copy);
+        assert!(duplicate.is_err(), "both chats claimed enabled={enabled}");
+        assert_eq!(
+            store.registry().unwrap().is_enabled("/p", &id.key()),
+            enabled
+        );
+        // The CLI sets an absolute state, not the inverse of a displayed row.
+        sibling.set_enabled("/p", &id, enabled).unwrap();
+    }
+}

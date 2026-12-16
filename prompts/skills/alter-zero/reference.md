@@ -100,7 +100,8 @@ plugins, or add, update or remove marketplaces. Plugin changes, saved
 project MCP decisions and hook revocations reach the other chats in that
 instance, even while parked. Review a managed plugin's hooks and servers
 again after an update. A delayed review stays with the chat that made the
-change. New entries wait for a later page. After fixing a plugin lock
+change, not a second chat repeating it. New entries wait for a later
+page. After fixing a plugin lock
 or registry error, reopen `/plugins` for an immediate retry, or retry a
 failed chat open in `/agents`. Before downgrading, check managed `root`
 paths in `plugins.json` as described in `docs/guides/updating.md`.

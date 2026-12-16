@@ -765,9 +765,11 @@ records the bytes and holds the page's bottom rule on one row throughout.
 The highlighted row and the detail page both bind the toggle to the complete
 install record read with the catalog. Include that record in the joined
 keyboard's choice stamp, then check it again under the registry writer lock
-when the worker commits. An older Space or Enter must not enable or disable
-a replacement, even with the same id, version and project setting. Other
-plugins changing don't invalidate this choice.
+when the worker commits. Check the displayed project switch too: a second
+Enable that finds the plugin already enabled did not change it and cannot
+claim the first chat's review. The CLI sets an absolute state and can
+repeat it. A queued toggle cannot affect a replacement, and changes to
+other plugins don't invalidate the choice.
 
 **While a job runs** the page refuses a second operation with a toast
 naming the first, and Esc cancels the job: the git child is killed, and

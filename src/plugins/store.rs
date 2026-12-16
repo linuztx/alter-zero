@@ -1432,10 +1432,11 @@ impl PluginStore {
         self.commit_enabled(project, id, enabled, None)
     }
 
-    /// Apply a queued `/plugins` toggle only to the copy the user saw.
+    /// Apply a queued `/plugins` toggle only to the copy and switch the
+    /// user saw. Unlike the CLI, the page inverts the displayed state.
     ///
     /// # Errors
-    /// The installation changed or disappeared, or the registry cannot be written.
+    /// The installation or switch changed, or the registry cannot be written.
     pub fn set_enabled_for_install(
         &self,
         project: &str,
@@ -1458,7 +1459,11 @@ impl PluginStore {
             let Some(current) = registry.plugins.get(&key) else {
                 return Err(format!("`{id}` is not installed"));
             };
-            if expected.is_some_and(|record| record != current) {
+            // A second Enable of the same copy must not claim the first
+            // chat's private review, even if neither has reloaded yet.
+            if expected.is_some_and(|record| {
+                record != current || registry.is_enabled(project, &key) == enabled
+            }) {
                 return Err(format!("`{id}` changed — check the plugin and try again"));
             }
             registry.set_enabled(project, &key, enabled);

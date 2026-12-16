@@ -45,7 +45,8 @@ release heading when a version is cut.
   Check `plugins.json` before downgrading after a move. Older path
   formats no longer block unrelated plugin writes.
   Delayed reviews stay in the initiating chat even when jobs finish out
-  of order. New entries wait for a later page, not the current answer.
+  of order or two chats try to enable the same plugin. New entries wait
+  for a later page, not the current answer.
   An unreadable registry no longer drops unrelated plugins. Failed reads
   retry even if the system misses a repair. A new chat stays in the center
   for retry instead of starting without its plugins.

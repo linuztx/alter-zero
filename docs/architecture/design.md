@@ -952,7 +952,9 @@ an installer.
   Record an absolute root for older readers only if the key and UTF-8 path
   are exact. Recover a missing ID only from this store's path for that key.
   Check queued operations against the installations and marketplace members
-  the user saw. Read committed packages under the same lock. If busy, keep
+  the user saw. Under the writer lock check the project's switch too:
+  a duplicate toggle can't claim the first chat's review. Read committed
+  packages under the same lock. If busy, keep
   only resident copies that match the published installation and are still
   enabled here. On a registry error, retire confirmed removals and suspend
   a disabled copy until the project decision can be verified. Retry failed
