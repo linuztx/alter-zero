@@ -52,11 +52,20 @@ pub(crate) enum PluginResult {
     Job {
         // None after the originating page's session has been retired.
         round: Option<u64>,
-        outcome: Result<(PluginDone, Option<Reload>), String>,
+        outcome: Result<JobDone, String>,
     },
     // Only a request for a fresh shared read, never another job answer.
     Refresh(CancelToken, Result<(), String>),
     PageChanged,
+}
+
+#[derive(Debug)]
+pub(crate) struct JobDone {
+    notice: PluginDone,
+    reload: Option<Reload>,
+    // If the registry cannot be read, only this job's confirmed previous
+    // installations can be withdrawn. Never replay this list on a retry.
+    withdrawn: BTreeMap<String, Arc<InstalledRecord>>,
 }
 
 /// The originating session's channel identifies it even across focus swaps.
@@ -160,17 +169,26 @@ impl PendingRefresh {
         };
         std::thread::spawn(move || {
             let _stop = token.wake_on_cancel(&bell.waker());
-            let mut watch = None;
+            let mut retry = Duration::from_millis(250);
+            let probe = || {
+                store
+                    .wait_for_commit()
+                    .and_then(|()| store.published_registry().map(drop))
+            };
             while !token.is_cancelled() {
                 // A writer may be in another process. Wait in the OS, not
                 // on the event loop, even after a repair into a busy file.
-                let mut result = store.wait_for_commit();
-                if result.is_err() && watch.is_none() {
-                    // Subscribe before checking again: a repair between the
-                    // failed open and the watch must not need a second edit.
-                    watch = Some(watch_lock(&store, bell.clone()));
-                    result = store.wait_for_commit();
-                }
+                let mut result = probe();
+                // Subscribe before rechecking, including after the path of
+                // a broken symlink changes. Never keep a watch at rest.
+                let watch = if result.is_err() {
+                    let watch = watch_store(&store, bell.clone());
+                    result = probe();
+                    watch
+                } else {
+                    None
+                };
+                let fallback = result.is_err() && watch.is_none();
                 // Retargeting and publication must agree on the receiver.
                 // Don't exit on a send to a chat that's just retired.
                 {
@@ -186,40 +204,68 @@ impl PendingRefresh {
                         break;
                     }
                 }
-                // One pending wake, including a change during the read.
-                // Without a native watch, reopening /plugins still rings.
-                bell.wait(None);
+                // Only an outstanding failed operation without a usable
+                // watch backs off. Closing the wait cancels the timer.
+                if bell.wait(fallback.then_some(retry)) {
+                    retry = Duration::from_millis(250);
+                } else {
+                    retry = (retry * 2).min(Duration::from_secs(30));
+                }
+                drop(watch);
             }
         });
         pending
     }
 }
 
-/// Watch the directory for atomic replacement and permission repairs, not
-/// our own opens or closes. Match StoreLock's canonical *registry* location,
-/// never canonicalize the broken lock itself (it may even be a symlink).
-fn watch_lock(store: &PluginStore, bell: Bell) -> Option<RecommendedWatcher> {
+/// Watch the registry, the actual lock, and their link targets. Watching
+/// the parent also catches atomic replacement. If a target cannot be
+/// watched, let the failed operation back off rather than sleeping forever.
+fn watch_store(store: &PluginStore, bell: Bell) -> Option<RecommendedWatcher> {
     if matches!(RecommendedWatcher::kind(), WatcherKind::PollWatcher) {
         return None;
     }
     let registry = store.layout.registry_file();
-    let registry = registry.canonicalize().unwrap_or(registry);
-    let dir = registry.parent()?.canonicalize().ok()?;
-    let lock = dir.join(".plugins.lock");
-    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-        if let Ok(event) = result {
-            let access = matches!(
-                event.kind,
-                EventKind::Access(_)
-                    | EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime))
-            );
-            if event.need_rescan() || (!access && event.paths.iter().any(|p| p == &lock)) {
-                bell.ring();
+    let lock = registry
+        .canonicalize()
+        .unwrap_or_else(|_| registry.clone())
+        .with_file_name(".plugins.lock");
+    let mut paths = std::collections::BTreeSet::new();
+    for mut path in [registry, lock] {
+        loop {
+            let parent = path.parent()?.canonicalize().ok()?;
+            path = parent.join(path.file_name()?);
+            if !paths.insert(path.clone()) || paths.len() > 32 {
+                return None;
             }
+            if !path.is_symlink() {
+                break;
+            }
+            path = parent.join(path.read_link().ok()?);
+        }
+    }
+    let dirs: std::collections::BTreeSet<_> = paths
+        .iter()
+        .filter_map(|p| p.parent().map(Path::to_owned))
+        .collect();
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+        let Ok(event) = result else {
+            bell.ring();
+            return;
+        };
+        let access = matches!(
+            event.kind,
+            EventKind::Access(_)
+                | EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime))
+        );
+        if event.need_rescan() || (!access && event.paths.iter().any(|p| paths.contains(p))) {
+            bell.ring();
         }
     })
     .ok()?;
-    watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
+    for dir in dirs {
+        watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
+    }
     Some(watcher)
 }
 
@@ -322,7 +368,7 @@ fn run_op(
     key: &str,
     cancel: &CancelToken,
     tx: &UnboundedSender<PluginResult>,
-) -> Result<(PluginDone, Option<Reload>), String> {
+) -> Result<JobDone, String> {
     let now = host::unix_secs_signed();
     let mut loaded = None;
     let done = |message: String, cleanup_warning| PluginDone {
@@ -435,17 +481,36 @@ fn run_op(
                 done(message, removed.cleanup_warning)
             }),
     }?;
+    let mut withdrawn = BTreeMap::new();
+    match op {
+        PluginOp::Uninstall { id, expected }
+        | PluginOp::Install {
+            id,
+            expected: Some(expected),
+            ..
+        }
+        | PluginOp::SetEnabled {
+            id,
+            enabled: false,
+            expected,
+        } => {
+            withdrawn.insert(id.key(), Arc::clone(expected));
+        }
+        PluginOp::RemoveMarketplace { members, .. } => withdrawn.clone_from(members),
+        _ => {}
+    }
     let reload = !matches!(
         op,
         PluginOp::AddMarketplace(_) | PluginOp::UpdateMarketplace { .. }
     );
-    Ok((
-        result,
-        reload.then(|| Reload {
+    Ok(JobDone {
+        notice: result,
+        reload: reload.then(|| Reload {
             owner: tx.downgrade(),
             loaded,
         }),
-    ))
+        withdrawn,
+    })
 }
 
 impl<'t> Session<'t> {
@@ -590,6 +655,7 @@ impl<'t> Session<'t> {
             .filter(|peer| peer.started_in == self.started_in)
             .collect();
         let mut reloads = Vec::new();
+        let mut withdrawn = BTreeMap::new();
         let (round, outcome, reload, refresh_error) = match result {
             PluginResult::PageChanged => {
                 let open = self.app.plugins_menu.is_some();
@@ -604,9 +670,10 @@ impl<'t> Session<'t> {
                 return;
             }
             PluginResult::Job { round, outcome } => {
-                let outcome = outcome.map(|(done, change)| {
-                    reloads.extend(change);
-                    done
+                let outcome = outcome.map(|done| {
+                    reloads.extend(done.reload);
+                    withdrawn = done.withdrawn;
+                    done.notice
                 });
                 (round, outcome, !reloads.is_empty(), None)
             }
@@ -626,15 +693,20 @@ impl<'t> Session<'t> {
         let refresh_peers =
             outcome.is_ok() && peers.iter().any(|peer| peer.app.plugins_menu.is_some());
         let need_catalog = self.app.plugins_menu.is_some() || refresh_peers;
-        let read = || {
-            let catalog = need_catalog.then(|| self.read_plugin_catalog());
-            let loaded = reload.then(|| load_plugins(self.plugin_store.as_ref(), &self.started_in));
-            (catalog, loaded)
-        };
         let (catalog, loaded) = if let Some(store) = &self.plugin_store
             && (need_catalog || reload)
         {
-            if let Some(snapshot) = store.try_read_committed(|_| read()) {
+            let project = self.started_in.display().to_string();
+            let snapshot = store.try_read_committed(|store| {
+                let loaded = if reload && config::plugins_enabled() {
+                    Some(LoadedPlugins::reload(store, &project)?)
+                } else {
+                    None
+                };
+                let catalog = need_catalog.then(|| self.read_plugin_catalog());
+                Ok::<_, String>((catalog, loaded))
+            });
+            if let Some(Ok(snapshot)) = snapshot {
                 // A later commit can satisfy the same request first. Its
                 // shared read supersedes even an already queued wake.
                 if outcome.is_ok() {
@@ -668,9 +740,6 @@ impl<'t> Session<'t> {
                 });
                 (catalog, None)
             } else {
-                // Jobs finish out of order, even across processes. Only
-                // the atomic registry can say which resident copies to
-                // retire; never load new code from a tree in transition.
                 if let Some(pending) = self.plugin_refresh.as_mut().or_else(|| {
                     peers
                         .iter_mut()
@@ -688,13 +757,19 @@ impl<'t> Session<'t> {
                         &self.plugin_tx,
                     ));
                 }
+                // No committed read yet. Withdraw known changes immediately,
+                // never load code from a tree in transition. A failed read
+                // is not evidence that every installed package disappeared.
                 if reload {
-                    let registry = store.registry().unwrap_or_default();
-                    let project = self.started_in.display().to_string();
+                    let registry = store.published_registry();
                     for chat in
                         std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p))
                     {
-                        if chat.plugins.retain_enabled(&registry, &project) {
+                        let changed = match &registry {
+                            Ok(registry) => chat.plugins.retain_enabled(registry, &project),
+                            Err(_) => chat.plugins.withdraw(&withdrawn),
+                        };
+                        if changed {
                             chat.reload_plugins(&[], &[]);
                         }
                     }
@@ -702,7 +777,7 @@ impl<'t> Session<'t> {
                 (None, None)
             }
         } else {
-            read()
+            (need_catalog.then(|| self.read_plugin_catalog()), None)
         };
         // A peer's open page gets the catalog but never this job's round.
         if refresh_peers && let Some(catalog) = &catalog {

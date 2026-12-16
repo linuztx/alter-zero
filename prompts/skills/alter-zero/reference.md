@@ -100,11 +100,13 @@ plugins, or add, update or remove marketplaces. Plugin changes, saved
 project MCP decisions and hook revocations reach the other chats in that
 instance, even while parked. Review a managed plugin's hooks and servers
 again after an update. A delayed review stays with the chat that made the
-change. If a server changes during review, approve its new definition
-separately. In `/mcp`, choose **Review** on a pending
-server. A tool approval doesn't follow a replacement server. Disabling
-one stops queued tool calls, tool retries and pending sign-ins. It can't
-recall requests already sent.
+change. New entries wait for a later page. After fixing a plugin lock
+or registry error, reopen `/plugins` for an immediate retry. Close other
+instances before downgrading; manage copies with the newer version.
+If a server changes during review, approve its new definition separately.
+In `/mcp`, choose **Review** on a pending server. A tool approval doesn't
+follow a replacement server. Disabling one stops queued tool calls, tool
+retries and pending sign-ins. It can't recall requests already sent.
 `/quit` from a joined terminal leaves the chat without quitting the original.
 
 If the writer is too old or incompatible, `/agents` follows saved updates

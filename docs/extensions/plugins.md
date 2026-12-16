@@ -789,9 +789,11 @@ lock as placement and rollback. Never wait for a writer on the event
 loop. If busy, read only the atomically replaced `plugins.json`, never
 package files mid-placement. That snapshot can **subtract** packages but
 never grant new ones. Keep a loaded package only when its full install
-record still matches and the project still enables it. An unreadable
-registry grants nothing. An older completion can't revoke a newer
-installation or a plugin enabled again by another chat.
+record still matches and the project still enables it. If the published
+registry is missing or unreadable, don't replace the resident set. Withdraw
+only the exact previous copies from the completed disable, removal or
+update. Never replay these withdrawals on a retry. A readable registry
+always wins, including a later re-enable or a deliberate empty registry.
 
 A fresh, saved or forked local chat must not start with cached definitions.
 The last published registry can still name files moved aside for rollback,
@@ -803,11 +805,11 @@ its rollout lock; the worker holds neither. A live join or switch doesn't
 assemble a new session and never needs this lock.
 
 Deliver a completed job's result once. Coalesce deferred reads per project;
-a worker waits for the writer without polling. On an actual lock error,
-subscribe to native file changes beside the registry and recheck after
-subscribing. Report the error once if it persists. Repairing the lock or
-reopening `/plugins` wakes the worker; the latter also works without a
-native watcher. The worker requests a fresh shared read, never a second
+a worker waits for a writer in the OS. On a lock or registry error, watch
+the files and their symlink targets and recheck after subscribing. While a
+failed read lacks a usable native watch, retry with exponential backoff
+up to 30 seconds. Report the error once. Reopening `/plugins` also wakes
+the worker. The worker requests a fresh shared read, never a second
 job answer. Its weak sender follows the surviving chat on retirement.
 A successful read supersedes queued wakeups. Closing the last plugin page
 drops a catalog-only request, not a pending runtime update.

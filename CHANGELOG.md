@@ -44,9 +44,10 @@ release heading when a version is cut.
   The previous release can find these copies when you switch back.
   Delayed reviews stay in the initiating chat even when jobs finish out
   of order. New entries wait for a later page, not the current answer.
-  After repairing a plugin lock, reopen `/plugins` if the change doesn't
-  appear automatically. Adding a marketplace opens its tab when ready
-  unless you've moved on. A failed registry write restores the old files. If a
+  An unreadable registry no longer drops unrelated plugins. Repair the
+  lock or registry, or reopen `/plugins` to retry immediately.
+  Adding a marketplace opens its tab when ready unless you've moved on.
+  A failed registry write restores the old files. If a
   successful change leaves files behind, **Cleanup incomplete** shows
   the full paths in `/plugins`, even on short terminals.
   Other open chats in the same instance pick up plugin changes, hook

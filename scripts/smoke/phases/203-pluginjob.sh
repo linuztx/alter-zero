@@ -50,7 +50,7 @@ finish_uninstall() {
 
 hold_store() {
 	mkfifo "$gate_dir/unlock"
-	python3 - "$SMOKE_CFG/.plugins.lock" "$gate_dir" <<'PY' &
+	python3 - "${1:-$SMOKE_CFG/.plugins.lock}" "$gate_dir" <<'PY' &
 import fcntl, os, pathlib, sys
 lock, gate = sys.argv[1], pathlib.Path(sys.argv[2])
 with (gate / 'next').open('w') as handle:
@@ -197,14 +197,39 @@ start_uninstall
 type_text "$chat" '$p'
 see "$chat" '→ peach:greet'
 lock="$SMOKE_CFG/.plugins.lock"
-mv "$lock" "$gate_dir/original" && ln -s "$gate_dir" "$lock" || { fail 'could not break the lock path'; exit 1; }
+mv "$lock" "$gate_dir/original" && ln -s "$gate_dir" "$gate_dir/target" && ln -s "$gate_dir/target" "$lock" || { fail 'could not break the lock path'; exit 1; }
 finish_uninstall
 see "$chat" "Couldn't reload plugins .*\.plugins\.lock"
 expect_lacks "$frame" -F 'peach:greet' 'the removed plugin stayed live after a lock error'
 # Publish a new skill under the repaired lock. No key or second job should
 # be needed, and the delayed read must not repeat the uninstall notice.
-hold_store
+# Replace only the symlink target, outside the registry directory.
+hold_store "$gate_dir/target"
 printf '%s\n' '{"plugins":{"pine@demo":{}}}' >"$registry"
 release_store
 see "$chat" '→ pine:greet'
 expect_lacks "$frame" -F 'Uninstalled peach' 'the retry repeated a completed job'
+
+# A managed uninstall commits, then a sibling leaves an unreadable
+# registry at the retry. Never confuse a read failure with removing plum.
+chat="${S}_registry"
+seed_plugin
+printf '%s\n' '{"plugins":{"peach@demo":{},"plum@demo":{}}}' >"$registry"
+launch -n -c "$work" "$chat" 134 40 "$APP_ABS"
+see "$chat" '^❯$'
+start_uninstall
+type_text "$chat" '$p'
+see "$chat" '→ peach:greet'
+hold_store
+finish_uninstall '    "plum@demo": {}'
+see "$chat" 'plum:greet'
+see "$chat" 'Uninstalled peach'
+expect_lacks "$frame" -F 'peach:greet' 'the removed skill was still available'
+printf '{\n' >"$registry"
+release_store
+see "$chat" "Couldn't reload plugins .*plugins.json"
+expect_has "$frame" -F 'plum:greet' 'a damaged registry removed an unrelated skill'
+printf '%s\n' '{"plugins":{"pine@demo":{},"plum@demo":{}}}' >"$gate_dir/repaired"
+mv "$gate_dir/repaired" "$registry"
+see "$chat" 'pine:greet'
+expect_has "$frame" -F 'plum:greet' 'registry repair lost the unrelated skill'

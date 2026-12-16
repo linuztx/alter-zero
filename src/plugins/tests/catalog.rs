@@ -684,3 +684,53 @@ fn a_found_catalog_with_a_reserved_name_says_it_cannot_be_used() {
     assert!(error.contains("reserved"), "{error}");
     assert!(catalog.plugins.is_empty());
 }
+
+#[test]
+fn a_resident_reload_requires_an_actual_published_registry() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    install(&fixture, "alpha@team");
+    let loaded = load_enabled(store, "/project");
+    std::fs::remove_file(store.layout.registry_file()).unwrap();
+    // An absent registry is normal at initial startup, not on reload.
+    let startup = load_enabled(store, "/project");
+    assert!(startup.errors.is_empty() && startup.packages.is_empty());
+    assert!(
+        LoadedPlugins::reload(store, "/project")
+            .unwrap_err()
+            .contains("plugins.json")
+    );
+    assert_eq!(loaded.servers().len(), 1);
+    std::fs::write(store.layout.registry_file(), "{").unwrap();
+    assert!(LoadedPlugins::reload(store, "/project").is_err());
+    std::fs::write(store.layout.registry_file(), "{}").unwrap();
+    assert!(
+        LoadedPlugins::reload(store, "/project")
+            .unwrap()
+            .packages
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_degraded_reload_only_withdraws_the_exact_affected_installation() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    install(&fixture, "alpha@team");
+    install(&fixture, "zeta@team");
+    let mut old = load_enabled(store, "/project");
+    let registry = store.registry().unwrap();
+    let affected = std::collections::BTreeMap::from([(
+        "alpha@team".into(),
+        std::sync::Arc::new(registry.plugins["alpha@team"].clone()),
+    )]);
+    install(&fixture, "alpha@team");
+    let mut current = load_enabled(store, "/project");
+    std::fs::write(store.layout.registry_file(), "{").unwrap();
+    assert!(old.withdraw(&affected));
+    assert_eq!(old.hooks().len(), 1);
+    assert!(old.servers().is_empty());
+    assert!(!current.withdraw(&affected));
+    assert_eq!(current.servers().len(), 1);
+    assert_eq!(current.hooks().len(), 1);
+}

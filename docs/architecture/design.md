@@ -954,7 +954,9 @@ an installer.
   Check queued operations against the installations and marketplace members
   the user saw. Read committed packages under the same lock. If busy, keep
   only resident copies that match the published installation and are still
-  enabled here. Before starting a new local chat, wait for a shared lock
+  enabled here. If the registry is unreadable, retire only confirmed
+  affected installations and retry the read without replacing the others.
+  Before starting a new local chat, wait for a shared lock
   in the cancellable center, never on the event loop. Assemble the full
   set of plugins before the startup review and the single SessionStart
   dispatch. Joins and switches to live chats skip this startup entirely.

@@ -198,6 +198,10 @@ counted from the close, so an exit right behind it is still seen within
   count while a job runs (`docs/extensions/plugins.md`), and the `/usage`
   page's frame every five seconds, which also starts the minute re-read
   that page does over the network by design (`docs/slash-commands/usage.md`).
+- **A failed plugin reload**: wait for a writer in the OS and watch a
+  damaged registry or lock for repair. Only when the failed read can't
+  get a native watch does the pending worker back off from 250 ms to
+  30 seconds between attempts. No timer remains on success or cancellation.
 - **A background shell**: a look a second once it has been quiet eight
   seconds — the price of noticing an exit that nothing announces, and a
   terminal mode switched without a word, within a second.

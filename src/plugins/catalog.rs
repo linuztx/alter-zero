@@ -555,6 +555,32 @@ pub struct LoadedPlugins {
 }
 
 impl LoadedPlugins {
+    /// A runtime reload follows a successful write. Unlike a first launch,
+    /// absence of its registry is not an empty installation list.
+    ///
+    /// # Errors
+    /// The registry is missing, unreadable or invalid. Keep unrelated
+    /// resident packages until a fresh committed read succeeds.
+    pub fn reload(store: &PluginStore, project: &str) -> Result<Self, String> {
+        let registry = store.published_registry()?;
+        Ok(load_registry(store, project, registry))
+    }
+
+    /// Without a readable registry, a committed disable, removal or update
+    /// only proves that the exact previously selected copies must stop.
+    pub fn withdraw(
+        &mut self,
+        affected: &std::collections::BTreeMap<String, Arc<InstalledRecord>>,
+    ) -> bool {
+        let before = self.packages.len();
+        self.packages.retain(|package| {
+            affected
+                .get(&package.id.key())
+                .is_none_or(|old| Some(old) != package.installation())
+        });
+        self.packages.len() != before
+    }
+
     /// While a writer owns the package tree, the atomic registry can still
     /// revoke an installation, never authorize loading a new one. Return
     /// whether the caller needs to withdraw anything from its registries.
@@ -638,14 +664,17 @@ impl LoadedPlugins {
 /// one's data directory is made here when it has servers to start in it.
 #[must_use]
 pub fn load_enabled(store: &PluginStore, project: &str) -> LoadedPlugins {
+    match store.registry() {
+        Ok(registry) => load_registry(store, project, registry),
+        Err(error) => LoadedPlugins {
+            errors: vec![error],
+            ..LoadedPlugins::default()
+        },
+    }
+}
+
+fn load_registry(store: &PluginStore, project: &str, mut registry: Registry) -> LoadedPlugins {
     let mut loaded = LoadedPlugins::default();
-    let mut registry = match store.registry() {
-        Ok(registry) => registry,
-        Err(error) => {
-            loaded.errors.push(error);
-            return loaded;
-        }
-    };
     let mut cache = CatalogCache::default();
     for id in registry.installed() {
         let key = id.key();

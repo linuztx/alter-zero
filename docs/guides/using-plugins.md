@@ -124,9 +124,10 @@ or rolls back. A new chat in `/agents` waits for the change to finish
 before starting plugins. **Esc** cancels opening the chat, not the other
 writer's change. Already running chats remain accessible.
 
-If **Couldn't reload plugins** names a lock file, check access to it.
-After repairing access, reopen `/plugins` if the change hasn't appeared.
-You don't need to repeat an operation that succeeded.
+If **Couldn't reload plugins** names a lock file or `plugins.json`, check
+its permissions and fix any JSON errors. An unreadable registry doesn't
+turn off unrelated plugins. Alter Zero retries the read; reopen `/plugins`
+to try immediately. Don't repeat a change that succeeded.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. Check the staging paths in the warning. On a short

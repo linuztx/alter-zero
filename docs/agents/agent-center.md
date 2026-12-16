@@ -111,7 +111,8 @@ Serialize package changes with the registry commit, not the download.
 Keep the old package and data until the registry write succeeds. A reload
 reads only committed packages. While a writer is busy, check each resident
 copy against the latest published install record and project setting. Never
-retire by name alone. A new local chat (fresh, saved or forked) instead waits
+retire by name alone. When that registry can't be read, withdraw only
+confirmed affected copies, not unrelated plugins. A new local chat instead waits
 in the cancellable **Opening chat…** state for a coherent read. Never run
 startup with inherited definitions: a previous copy may be gone or a new
 hook missing. Each managed installation gets its own executable paths, so
@@ -122,8 +123,8 @@ A pending read follows a retiring chat to a surviving one, but a private
 review never does. Even when a catalog refresh and plugin changes share a
 read, the initiating chat gets its own review. Match the installation,
 not result order. Track actual offers separately from pending definitions.
-Repairing a broken lock or reopening `/plugins` retries the read, not the
-operation.
+Repairing the lock or registry, or reopening `/plugins`, retries the read,
+not the operation.
 Check the install identity on joined input and at commit. A queued removal
 also checks the installation or
 the marketplace and its full membership, not just the names.
@@ -135,7 +136,7 @@ sibling chat. A focus switch alone never repeats a dismissed review.
 Apply saved hook decisions by source file and exact hook identity, without
 re-reading configuration or copying unrelated trust records. Grants apply to
 new turns. Revocations also stop future launches in a turn already underway
-(`docs/extensions/hooks.md`). Don't poll files or add idle wakeups.
+(`docs/extensions/hooks.md`). Don't poll a healthy store.
 Quitting stops the chats this process runs; viewers elsewhere lose the live
 connection, not the saved conversation.
 
