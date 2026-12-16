@@ -8,6 +8,7 @@ use std::mem::swap;
 use std::ops::{Deref, DerefMut};
 
 use alter_zero::app::{ChatTarget, ToastKind, View};
+use alter_zero::plugins::LoadedPlugins;
 use alter_zero::term::InlineViewport;
 
 use super::Session;
@@ -233,8 +234,30 @@ impl<'t> Session<'t> {
             && let Some(store) = self.plugin_store.clone()
         {
             let mut pending = Some(target);
-            let Some(next) = store.try_read_committed(|_| {
-                self.finish_chat_open(pending.take().expect("one open"), peers, prompt)
+            let Some(next) = store.try_read_committed(|store| {
+                // Validate the registry before closing the center or starting
+                // any session work. The snapshot itself goes into bootstrap.
+                let known_store = std::iter::once(&*self).chain(peers.iter()).any(|chat| {
+                    !chat.plugins.packages.is_empty()
+                        || chat
+                            .plugin_refresh
+                            .as_ref()
+                            .is_some_and(|p| p.has_runtime_change())
+                });
+                let plugins = match LoadedPlugins::for_chat(
+                    store,
+                    &self.started_in.display().to_string(),
+                    known_store,
+                ) {
+                    Ok(plugins) => plugins,
+                    Err(error) => {
+                        self.app
+                            .center_open_failed(format!("Couldn't open chat — {error}"));
+                        self.frame.schedule_frame();
+                        return Ok(None);
+                    }
+                };
+                self.finish_chat_open(pending.take().expect("one open"), peers, prompt, plugins)
             }) else {
                 self.waiting_chat = pending;
                 // Coalesce retries, including Esc followed by a new open.
@@ -250,7 +273,7 @@ impl<'t> Session<'t> {
             };
             next
         } else {
-            self.finish_chat_open(target, peers, prompt)
+            self.finish_chat_open(target, peers, prompt, LoadedPlugins::default())
         };
         let mut next = match next {
             Ok(Some(next)) => next,
@@ -341,12 +364,13 @@ impl<'t> Session<'t> {
         target: Focus,
         peers: &mut Vec<Self>,
         prompt: &SystemPromptFlags,
+        plugins: LoadedPlugins,
     ) -> Result<Option<Self>, String> {
         if self.app.view == View::AgentCenter && !self.app.finish_center_open() {
             return Ok(None);
         }
         self.follower = None;
-        self.take_chat(target, peers, prompt).map(Some)
+        self.take_chat(target, peers, prompt, plugins).map(Some)
     }
 
     fn take_chat(
@@ -354,6 +378,7 @@ impl<'t> Session<'t> {
         target: Focus,
         peers: &mut Vec<Self>,
         prompt: &SystemPromptFlags,
+        plugins: LoadedPlugins,
     ) -> Result<Self, String> {
         let session = match target {
             Focus::Live(id) => {
@@ -389,7 +414,7 @@ impl<'t> Session<'t> {
             startup,
             None,
             None,
-            Some(self),
+            Some((self, plugins)),
         )
         .map_err(|err| format!("Couldn't open chat: {err}"))
     }

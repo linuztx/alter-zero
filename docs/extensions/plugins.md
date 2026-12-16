@@ -794,24 +794,31 @@ package files mid-placement. That snapshot can **subtract** packages but
 never grant new ones. Keep a loaded package only when its full install
 record still matches and the project still enables it. If the published
 registry is missing or unreadable, don't replace the resident set. Withdraw
-only the exact previous copies from the completed disable, removal or
-update. Never replay these withdrawals on a retry. A readable registry
-always wins, including a later re-enable or a deliberate empty registry.
+only exact copies retired by removal or replacement. A project disable
+is different: it doesn't retire the installation. Suspend that copy while
+the decision is unverifiable, even if another process may already have
+re-enabled it. A failed read cannot grant permission. Never replay a
+withdrawal on retry. Use the next readable registry, including a later
+re-enable or a deliberate empty registry. Don't replay missed hooks.
 
 A fresh, saved or forked local chat must not start with cached definitions.
 The last published registry can still name files moved aside for rollback,
 and a sibling's cached definitions can omit a newly enabled startup hook.
 Keep the center open until it can take a shared lock and assemble the chat,
-including review setup and the initial SessionStart dispatch. A worker
+including review setup and the initial SessionStart dispatch. Pass the
+validated snapshot straight to bootstrap. If reading fails, leave the
+center open for retry. An absent file is fine on first use, not while a
+resident has loaded packages or a committed reload pending. A worker
 waits for the lock, not the terminal thread. Esc drops the destination and
 its rollout lock; the worker holds neither. A live join or switch doesn't
 assemble a new session and never needs this lock.
 
 Deliver a completed job's result once. Coalesce deferred reads per project;
 a worker waits for a writer in the OS. On a lock or registry error, watch
-the files and their symlink targets and recheck after subscribing. While a
-failed read lacks a usable native watch, retry with exponential backoff
-up to 30 seconds. Report the error once. Reopening `/plugins` also wakes
+the files and their symlink targets and recheck after subscribing. Retry
+failed reads with exponential backoff up to 30 seconds even with a watch:
+a parent permission repair or directory symlink swap may emit no event.
+Report the error once. Reopening `/plugins` also wakes
 the worker. The worker requests a fresh shared read, never a second
 job answer. Its weak sender follows the surviving chat on retirement.
 A successful read supersedes queued wakeups. Closing the last plugin page

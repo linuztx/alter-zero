@@ -98,8 +98,9 @@ impl<'t> Session<'t> {
         startup: Startup,
         carried: Option<Carried>,
         launch_dir: Option<&Path>,
-        peer: Option<&Self>,
+        resident: Option<(&Self, alter_zero::plugins::LoadedPlugins)>,
     ) -> io::Result<Self> {
+        let (peer, committed_plugins) = resident.unzip();
         let Startup {
             session: startup,
             prompt,
@@ -414,7 +415,8 @@ impl<'t> Session<'t> {
             Some(chat) => chat.plugin_store.clone(),
             None => config::plugin_store(),
         };
-        let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &started_in);
+        let plugins = committed_plugins
+            .unwrap_or_else(|| super::plugins::load_plugins(plugin_store.as_ref(), &started_in));
         found_skills.extend(plugins.skills());
         let skill_registry = alter_zero::skills::SkillRegistry::new(found_skills);
         // …and this project's saved on/off choices from `skills.json`, applied

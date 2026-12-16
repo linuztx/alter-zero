@@ -355,7 +355,8 @@ it.
   recolours it: `●` warning for **Needs input**, accent for **Working**;
   `!` error for **Error**; `○` success for **Ready** or **Done**, dim for
   **Inactive** or **Interrupted**. Dim the path and `⎇`, use `text_muted` for
-  the branch. Plugin waits also show `Opening chat…` and `esc cancel`.
+  the branch. Show `Opening chat…` and `esc cancel` while waiting. A
+  registry error stays in the center.
 - **A live chat opens in place**, the ordinary chat at this terminal's size.
   Share drafts, answers, menus and `/clear`, not pager scrolls. Keep Ctrl+O,
   Ctrl+D and Tab, and draw pictures locally. For private commands toast
@@ -392,9 +393,8 @@ it.
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
   repaints byte for byte. Ctrl+O, Ctrl+D and Ctrl+T keep their global
   meaning: pass them on or leave them inert.
-- A paste follows the keys: a page's field takes it, and a page without one
-  swallows it in its arm of `Session::on_paste`, so it never reaches the
-  hidden draft.
+- `Session::on_paste` sends a paste to the page's field or swallows it,
+  never pasting into a hidden draft.
 - A page returns an `Action` for the boundary to run. It starts no work
   and leaves a running turn alone.
 

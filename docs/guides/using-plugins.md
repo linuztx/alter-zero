@@ -126,8 +126,10 @@ writer's change. Already running chats remain accessible.
 
 If **Couldn't reload plugins** names a lock file or `plugins.json`, check
 its permissions and fix any JSON errors. An unreadable registry doesn't
-turn off unrelated plugins. Alter Zero retries the read; reopen `/plugins`
-to try immediately. Don't repeat a change that succeeded.
+turn off unrelated plugins. If you disabled one, it can stay off until
+Alter Zero verifies a later enable, even if the CLI already saved it.
+Alter Zero retries failed reads within 30 seconds; reopen `/plugins` to
+try immediately. Don't repeat a change that succeeded.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. Check the staging paths in the warning. On a short

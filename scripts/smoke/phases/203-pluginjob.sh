@@ -213,14 +213,19 @@ expect_lacks "$frame" -F 'Uninstalled peach' 'the retry repeated a completed job
 # A managed uninstall commits, then a sibling leaves an unreadable
 # registry at the retry. Never confuse a read failure with removing plum.
 chat="${S}_registry"
+# Use a directory link: replacing its target need not notify a watcher
+# on the original directory, even when the watch succeeded.
+store="$SMOKE_TMP/store"
+ln -s "$SMOKE_CFG/plugins" "$store" || { fail 'no store link'; exit 1; }
+registry="$store/plugins.json"
 seed_plugin
 printf '%s\n' '{"plugins":{"peach@demo":{},"plum@demo":{}}}' >"$registry"
-launch -n -c "$work" "$chat" 134 40 "$APP_ABS"
+launch -n -c "$work" "$chat" 134 40 "env ALTER_ZERO_PLUGINS_DIR=$store $APP_ABS"
 see "$chat" '^❯$'
 start_uninstall
 type_text "$chat" '$p'
 see "$chat" '→ peach:greet'
-hold_store
+hold_store "$store/.plugins.lock"
 finish_uninstall '    "plum@demo": {}'
 see "$chat" 'plum:greet'
 see "$chat" 'Uninstalled peach'
@@ -229,7 +234,28 @@ printf '{\n' >"$registry"
 release_store
 see "$chat" "Couldn't reload plugins .*plugins.json"
 expect_has "$frame" -F 'plum:greet' 'a damaged registry removed an unrelated skill'
-printf '%s\n' '{"plugins":{"pine@demo":{},"plum@demo":{}}}' >"$gate_dir/repaired"
-mv "$gate_dir/repaired" "$registry"
+cp -R "$SMOKE_CFG/plugins" "$gate_dir/fixed" || { fail 'no repaired copy'; exit 1; }
+printf '%s\n' '{"plugins":{"pine@demo":{},"plum@demo":{}}}' >"$gate_dir/fixed/plugins.json"
+python3 - "$store" "$gate_dir/fixed" <<'PYTHON'
+import os, sys
+link, target = sys.argv[1:]
+os.symlink(target, link + '.new')
+os.replace(link + '.new', link)
+PYTHON
 see "$chat" 'pine:greet'
 expect_has "$frame" -F 'plum:greet' 'registry repair lost the unrelated skill'
+
+# A free lock is not enough to start a sibling. Keep the original chat
+# and the center available until a successful read, before SessionStart.
+keys "$chat" Escape C-u
+see "$chat" '^❯$'
+mv "$registry" "$gate_dir/good"
+printf '{\n' >"$registry"
+keys "$chat" Left n
+see "$chat" "Couldn't open chat .*plugins.json"
+mv "$gate_dir/good" "$registry"
+keys "$chat" n
+see "$chat" '^❯$'
+type_text "$chat" '$p'
+see "$chat" 'pine:greet'
+expect_has "$frame" -F 'plum:greet' 'the retried open missed a committed plugin'

@@ -156,6 +156,10 @@ impl Drop for PendingRefresh {
 }
 
 impl PendingRefresh {
+    pub(super) fn has_runtime_change(&self) -> bool {
+        !self.reloads.is_empty()
+    }
+
     fn start(store: PluginStore, reloads: Vec<Reload>, tx: &UnboundedSender<PluginResult>) -> Self {
         let token = CancelToken::new();
         let bell = Bell::new();
@@ -188,7 +192,7 @@ impl PendingRefresh {
                 } else {
                     None
                 };
-                let fallback = result.is_err() && watch.is_none();
+                let failed = result.is_err();
                 // Retargeting and publication must agree on the receiver.
                 // Don't exit on a send to a chat that's just retired.
                 {
@@ -204,9 +208,10 @@ impl PendingRefresh {
                         break;
                     }
                 }
-                // Only an outstanding failed operation without a usable
-                // watch backs off. Closing the wait cancels the timer.
-                if bell.wait(fallback.then_some(retry)) {
+                // A valid watch can still miss a parent permission repair
+                // or a repointed directory link. Only failed reads retry
+                // on a timer; ordinary contention and idle chats never do.
+                if bell.wait(failed.then_some(retry)) {
                     retry = Duration::from_millis(250);
                 } else {
                     retry = (retry * 2).min(Duration::from_secs(30));
@@ -219,8 +224,8 @@ impl PendingRefresh {
 }
 
 /// Watch the registry, the actual lock, and their link targets. Watching
-/// the parent also catches atomic replacement. If a target cannot be
-/// watched, let the failed operation back off rather than sleeping forever.
+/// the parent also catches atomic replacement. The watch accelerates
+/// recovery; the failed read also backs off in case of a missed event.
 fn watch_store(store: &PluginStore, bell: Bell) -> Option<RecommendedWatcher> {
     if matches!(RecommendedWatcher::kind(), WatcherKind::PollWatcher) {
         return None;
@@ -662,7 +667,7 @@ impl<'t> Session<'t> {
                 let any_open = open || peers.iter().any(|peer| peer.app.plugins_menu.is_some());
                 for chat in std::iter::once(&mut *self).chain(peers.iter_mut().map(|p| &mut **p)) {
                     if !any_open {
-                        chat.plugin_refresh.take_if(|p| p.reloads.is_empty());
+                        chat.plugin_refresh.take_if(|p| !p.has_runtime_change());
                     } else if open && let Some(pending) = &chat.plugin_refresh {
                         pending.bell.ring();
                     }
@@ -685,7 +690,7 @@ impl<'t> Session<'t> {
                 (
                     None,
                     Ok(PluginDone::default()),
-                    !pending.reloads.is_empty(),
+                    pending.has_runtime_change(),
                     result.err(),
                 )
             }
@@ -715,7 +720,7 @@ impl<'t> Session<'t> {
                     {
                         if let Some(mut pending) = chat
                             .plugin_refresh
-                            .take_if(|p| reload || p.reloads.is_empty())
+                            .take_if(|p| reload || !p.has_runtime_change())
                         {
                             // This read also satisfies older jobs, including ones
                             // whose own chat no longer receives the wake.

@@ -954,10 +954,11 @@ an installer.
   Check queued operations against the installations and marketplace members
   the user saw. Read committed packages under the same lock. If busy, keep
   only resident copies that match the published installation and are still
-  enabled here. If the registry is unreadable, retire only confirmed
-  affected installations and retry the read without replacing the others.
-  Before starting a new local chat, wait for a shared lock
-  in the cancellable center, never on the event loop. Assemble the full
+  enabled here. On a registry error, retire confirmed removals and suspend
+  a disabled copy until the project decision can be verified. Retry failed
+  reads with capped backoff, not just on filesystem events. A new local
+  chat needs a shared lock and a readable registry. On a read error leave
+  the center open for a retry. Use the validated snapshot to assemble the full
   set of plugins before the startup review and the single SessionStart
   dispatch. Joins and switches to live chats skip this startup entirely.
   Share a pending reload across chats and retry on a lock repair or an

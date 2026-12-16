@@ -734,3 +734,56 @@ fn a_degraded_reload_only_withdraws_the_exact_affected_installation() {
     assert_eq!(current.servers().len(), 1);
     assert_eq!(current.hooks().len(), 1);
 }
+
+#[test]
+fn a_new_peer_distinguishes_first_use_from_a_lost_or_malformed_registry() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    let registry = store.layout.registry_file();
+    std::fs::remove_file(&registry).unwrap();
+    let first = LoadedPlugins::for_chat(store, "/project", false).unwrap();
+    assert!(first.errors.is_empty() && first.packages.is_empty());
+    assert!(LoadedPlugins::for_chat(store, "/project", true).is_err());
+    std::fs::write(&registry, "{").unwrap();
+    assert!(LoadedPlugins::for_chat(store, "/project", false).is_err());
+    assert!(LoadedPlugins::for_chat(store, "/project", true).is_err());
+    std::fs::write(&registry, "{}").unwrap();
+    assert!(
+        LoadedPlugins::for_chat(store, "/project", true)
+            .unwrap()
+            .packages
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_unverifiable_disable_suspends_only_its_copy_until_the_current_decision_is_read() {
+    let fixture = fixture();
+    let store = &fixture.store;
+    let id = PluginId::parse("alpha@team").unwrap();
+    install(&fixture, "alpha@team");
+    install(&fixture, "zeta@team");
+    let mut resident = load_enabled(store, "/project");
+    let expected = store.registry().unwrap().plugins[&id.key()].clone();
+    store
+        .set_enabled_for_install("/project", &id, false, &expected)
+        .unwrap();
+    // A later CLI enable does not change the install record. The TUI can't
+    // prove it happened while the publication is missing. Never run a
+    // possibly revoked server on the strength of that absence.
+    store.set_enabled("/project", &id, true).unwrap();
+    let registry = store.layout.registry_file();
+    let saved = fixture.market.join("saved");
+    std::fs::rename(&registry, &saved).unwrap();
+    assert!(store.published_registry().is_err());
+    assert!(resident.withdraw(&std::collections::BTreeMap::from([(
+        id.key(),
+        std::sync::Arc::new(expected)
+    )])));
+    assert!(resident.servers().is_empty());
+    assert_eq!(resident.hooks().len(), 1);
+    std::fs::rename(&saved, &registry).unwrap();
+    let recovered = LoadedPlugins::reload(store, "/project").unwrap();
+    assert_eq!(recovered.servers().len(), 1);
+    assert_eq!(recovered.hooks().len(), 1);
+}

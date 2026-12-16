@@ -562,7 +562,20 @@ impl LoadedPlugins {
     /// The registry is missing, unreadable or invalid. Keep unrelated
     /// resident packages until a fresh committed read succeeds.
     pub fn reload(store: &PluginStore, project: &str) -> Result<Self, String> {
-        let registry = store.published_registry()?;
+        Self::for_chat(store, project, true)
+    }
+
+    /// Load one snapshot for a new resident chat under its shared store lock.
+    /// With no known installations, a missing file can simply mean first use.
+    ///
+    /// # Errors
+    /// Never start the chat on a registry error or lose a known store.
+    pub fn for_chat(store: &PluginStore, project: &str, known_store: bool) -> Result<Self, String> {
+        let registry = if known_store {
+            store.published_registry()?
+        } else {
+            store.registry()?
+        };
         Ok(load_registry(store, project, registry))
     }
 
@@ -664,13 +677,10 @@ impl LoadedPlugins {
 /// one's data directory is made here when it has servers to start in it.
 #[must_use]
 pub fn load_enabled(store: &PluginStore, project: &str) -> LoadedPlugins {
-    match store.registry() {
-        Ok(registry) => load_registry(store, project, registry),
-        Err(error) => LoadedPlugins {
-            errors: vec![error],
-            ..LoadedPlugins::default()
-        },
-    }
+    LoadedPlugins::for_chat(store, project, false).unwrap_or_else(|error| LoadedPlugins {
+        errors: vec![error],
+        ..LoadedPlugins::default()
+    })
 }
 
 fn load_registry(store: &PluginStore, project: &str, mut registry: Registry) -> LoadedPlugins {

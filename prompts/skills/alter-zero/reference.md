@@ -101,8 +101,10 @@ project MCP decisions and hook revocations reach the other chats in that
 instance, even while parked. Review a managed plugin's hooks and servers
 again after an update. A delayed review stays with the chat that made the
 change. New entries wait for a later page. After fixing a plugin lock
-or registry error, reopen `/plugins` for an immediate retry. Close other
-instances before downgrading; manage copies with the newer version.
+or registry error, reopen `/plugins` for an immediate retry, or retry a
+failed chat open in `/agents`. Before downgrading, check managed `root`
+paths in `plugins.json` as described in `docs/guides/updating.md`.
+Use a separate `ALTER_ZERO_PLUGINS_DIR` if they are missing or stale.
 If a server changes during review, approve its new definition separately.
 In `/mcp`, choose **Review** on a pending server. A tool approval doesn't
 follow a replacement server. Disabling one stops queued tool calls, tool

@@ -46,8 +46,9 @@ release heading when a version is cut.
   formats no longer block unrelated plugin writes.
   Delayed reviews stay in the initiating chat even when jobs finish out
   of order. New entries wait for a later page, not the current answer.
-  An unreadable registry no longer drops unrelated plugins. Repair the
-  lock or registry, or reopen `/plugins` to retry immediately.
+  An unreadable registry no longer drops unrelated plugins. Failed reads
+  retry even if the system misses a repair. A new chat stays in the center
+  for retry instead of starting without its plugins.
   Adding a marketplace opens its tab when ready unless you've moved on.
   A failed registry write restores the old files. If a
   successful change leaves files behind, **Cleanup incomplete** shows

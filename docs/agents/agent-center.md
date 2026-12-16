@@ -112,8 +112,10 @@ Keep the old package and data until the registry write succeeds. A reload
 reads only committed packages. While a writer is busy, check each resident
 copy against the latest published install record and project setting. Never
 retire by name alone. When that registry can't be read, withdraw only
-confirmed affected copies, not unrelated plugins. A new local chat instead waits
-in the cancellable **Opening chat…** state for a coherent read. Never run
+affected copies, not unrelated plugins. A project disable can temporarily
+suspend a copy re-enabled elsewhere until the registry is readable again.
+A new local chat waits at **Opening chat…** for a coherent read. On a
+registry error, keep the center open for retry before assembly. Never run
 startup with inherited definitions: a previous copy may be gone or a new
 hook missing. Each managed installation gets its own executable paths, so
 a stale hook or server cannot launch its successor. Build the chat under a
