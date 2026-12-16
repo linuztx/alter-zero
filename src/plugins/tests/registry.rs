@@ -91,6 +91,28 @@ fn managed_copy_rejects_an_invalid_installation_directory() {
 }
 
 #[test]
+fn rollback_root_must_match_the_copy_id_and_plugin_key() {
+    let copy = "copy-0123456789abcdef0123456789abcdef";
+    let parse = |root: &str| {
+        let text = serde_json::json!({"plugins":{"p@m":{"install_id":copy,"root":root}}});
+        Registry::parse(&text.to_string())
+    };
+    let installed = format!("{DRIVE}/old/installed");
+    for wrong in [
+        format!("{installed}/m@copy-11111111111111111111111111111111/p"),
+        format!("{installed}/other@{copy}/p"),
+        format!("{installed}/m@{copy}/other"),
+        format!("{DRIVE}/user/m@{copy}/p"),
+        format!("relative/installed/m@{copy}/p"),
+    ] {
+        assert!(parse(&wrong).is_err(), "accepted {wrong}");
+    }
+    let root = format!("{installed}/m@{copy}/p");
+    let disk = parse(&root).unwrap();
+    assert_eq!(disk.plugins["p@m"].root.as_deref(), Some(root.as_str()));
+}
+
+#[test]
 fn a_plugin_is_on_in_every_directory_until_one_turns_it_off() {
     let mut registry = Registry::parse(SAMPLE).unwrap();
     let id = "hookify@claude-plugins-official";

@@ -433,6 +433,194 @@ fn managed_copy_never_redirects_a_resident_hook_server_or_skill() {
     assert!(!third.root.exists());
 }
 
+// The previous reader kept these fields only. In particular a project
+// toggle serialized neither install_id nor the marketplace's addition_id.
+#[derive(serde::Deserialize, serde::Serialize)]
+struct LegacyRegistry {
+    marketplaces: std::collections::BTreeMap<String, LegacyMarketplace>,
+    plugins: std::collections::BTreeMap<String, LegacyInstall>,
+    projects: std::collections::BTreeMap<String, crate::plugins::ProjectPlugins>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct LegacyMarketplace {
+    source: MarketplaceSource,
+    revision: Option<String>,
+    updated_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct LegacyInstall {
+    version: Option<String>,
+    revision: Option<String>,
+    installed_at: Option<i64>,
+    digest: Option<String>,
+    root: Option<String>,
+    offered: Option<String>,
+}
+
+#[test]
+fn rollback_loads_a_copy_and_an_unrelated_legacy_enable_preserves_it() {
+    let fixture = Fixture::new();
+    fixture.add_git(&team_marketplace(&fixture));
+    let store = &fixture.store;
+    let id = PluginId::parse("formatter@team").unwrap();
+    let other = PluginId::parse("bare@team").unwrap();
+    let first = fixture.install(&id.key()).unwrap().package;
+    fixture.install(&other.key()).unwrap();
+    store.set_enabled("/here", &other, false).unwrap();
+    store.set_enabled("/there", &id, false).unwrap();
+    let before = store.registry().unwrap();
+    let file = store.layout.registry_file();
+    let mut old: LegacyRegistry = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    // The old loader knows only root or the original, fixed location.
+    let root = old.plugins[&id.key()]
+        .root
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| store.layout.installed_dir(&id));
+    let loaded = crate::plugins::read_plugin(&id, &root, &first.data, None).unwrap();
+    assert_eq!(loaded.root, first.root);
+    assert_eq!(loaded.components.skills[0].name, "formatter:format");
+    assert!(root.is_absolute());
+    assert!(!store.layout.installed_dir(&id).is_symlink());
+    old.projects.remove("/here"); // enable bare, the only plugin off here
+    std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+
+    let after = store.published_registry().unwrap();
+    assert_eq!(after.plugins, before.plugins);
+    assert!(after.is_enabled("/here", &other.key()));
+    assert!(!after.is_enabled("/there", &id.key()));
+    let expected = &before.plugins[&id.key()];
+    assert!(expected.root.is_none());
+    let loaded = crate::plugins::load_enabled(store, "/here");
+    let package = loaded.packages.iter().find(|p| p.id == id).unwrap();
+    assert_eq!(package.root, first.root);
+    assert_eq!(package.installation.as_deref(), Some(expected));
+    write(
+        &store.layout.marketplace_dir("team"),
+        "plugins/formatter/new",
+        "changed",
+    );
+    let catalog = crate::plugins::build_catalog(store, "/here", &[]);
+    let row = catalog.plugins.iter().find(|p| p.id == id).unwrap();
+    let state = row.installed.as_ref().unwrap();
+    assert!(!state.in_place && state.update);
+    assert_eq!(state.record.as_ref(), expected);
+
+    let updated = fixture.install(&id.key()).unwrap().package;
+    assert_ne!(updated.root, first.root);
+    assert!(!first.root.exists());
+    assert!(!store.registry().unwrap().is_enabled("/there", &id.key()));
+    store.remove_marketplace("team").unwrap();
+    assert!(!updated.root.exists());
+    assert_eq!(fixture.installed_folders(), 0);
+}
+
+#[test]
+fn rollback_recovers_only_an_idless_exact_copy_in_this_store() {
+    let fixture = Fixture::new();
+    let store = &fixture.store;
+    let id = PluginId::parse("p@m").unwrap();
+    let copy = "copy-0123456789abcdef0123456789abcdef";
+    let installed = store.layout.installed_root();
+    let own = installed.join(format!("m@{copy}")).join("p");
+    let external = fixture.base.join("elsewhere/installed");
+    for (path, install_id) in [
+        (external.join(format!("m@{copy}/p")), None),
+        (installed.join(format!("other@{copy}/p")), None),
+        (installed.join(format!("m@{copy}/other")), None),
+        (installed.join("m@copy-bad/p"), None),
+        (store.layout.installed_dir(&id), None),
+        (own.clone(), Some("legacy")),
+    ] {
+        write(&path, "mine", "do not remove");
+        let record = InstalledRecord {
+            root: Some(path.display().to_string()),
+            install_id: install_id.map(str::to_owned),
+            ..Default::default()
+        };
+        store
+            .record(|r| {
+                r.plugins.insert(id.key(), record.clone());
+            })
+            .unwrap();
+        assert_eq!(store.registry().unwrap().plugins[&id.key()], record);
+        store.uninstall(&id).unwrap();
+        assert!(path.join("mine").is_file(), "removed {}", path.display());
+    }
+    // Exercise the spelling check without passing a `/.` component to
+    // the filesystem (a Windows verbatim path does not normalize it).
+    let alias = format!("{}/.", own.display());
+    store
+        .record(|r| {
+            r.plugins.insert(
+                id.key(),
+                InstalledRecord {
+                    root: Some(alias.clone()),
+                    ..Default::default()
+                },
+            );
+        })
+        .unwrap();
+    assert_eq!(
+        store.registry().unwrap().plugins[&id.key()].root,
+        Some(alias)
+    );
+    store.uninstall(&id).unwrap();
+    assert!(own.join("mine").is_file());
+    let exact = installed
+        .join("m@copy-11111111111111111111111111111111")
+        .join("p");
+    write(&exact, "file", "managed");
+    let disk = serde_json::json!({"plugins":{"p@m":{"root":exact}}});
+    std::fs::write(store.layout.registry_file(), disk.to_string()).unwrap();
+    let recovered = store.registry().unwrap();
+    assert_eq!(recovered.plugins[&id.key()].root, None);
+    assert_eq!(store.plugin_root(&id, &recovered.plugins[&id.key()]), exact);
+    store.uninstall(&id).unwrap();
+    assert!(!exact.exists());
+}
+
+#[test]
+fn rollback_upgrades_id_only_records_and_rebases_a_moved_store() {
+    let fixture = Fixture::new();
+    let store = &fixture.store;
+    let id = PluginId::parse("p@m").unwrap();
+    let copy = "copy-0123456789abcdef0123456789abcdef";
+    let root = store.layout.managed_dir(&id, Some(copy));
+    write(&root, ".claude-plugin/plugin.json", r#"{"name":"p"}"#);
+    let file = store.layout.registry_file();
+    let disk = serde_json::json!({"plugins":{"p@m":{"install_id":copy}}});
+    std::fs::write(&file, disk.to_string()).unwrap();
+    let current = store.registry().unwrap();
+    assert_eq!(store.installed_package(&id).unwrap().root, root);
+    assert_eq!(store.record(|_| {}).unwrap(), current);
+    let encoded = Registry::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(
+        encoded.plugins[&id.key()].root.as_deref().map(Path::new),
+        Some(root.as_path())
+    );
+
+    let moved = fixture.base.join("moved");
+    std::fs::rename(fixture.base.join("config"), &moved).unwrap();
+    write(&root, "mine", "not this store anymore");
+    let relocated = PluginStore::new(PluginLayout::under(&moved), None);
+    let new_root = relocated.layout.managed_dir(&id, Some(copy));
+    assert_eq!(relocated.registry().unwrap(), current);
+    assert_eq!(relocated.installed_package(&id).unwrap().root, new_root);
+    relocated.set_enabled("/p", &id, false).unwrap();
+    let disk = std::fs::read_to_string(relocated.layout.registry_file()).unwrap();
+    let repaired = Registry::parse(&disk).unwrap();
+    assert_eq!(
+        repaired.plugins[&id.key()].root.as_deref().map(Path::new),
+        Some(new_root.as_path())
+    );
+    relocated.uninstall(&id).unwrap();
+    assert!(!new_root.exists());
+    assert!(root.join("mine").is_file());
+}
+
 #[test]
 fn managed_copy_updates_a_legacy_record_without_reusing_its_root() {
     for install_id in [None, Some("a".repeat(32))] {
@@ -1194,6 +1382,21 @@ fn removing_a_git_marketplace_uninstalls_its_plugins_and_its_checkout() {
         "the repository it was fetched from stays"
     );
     assert!(fixture.store.remove_marketplace("team").is_err());
+}
+
+#[test]
+fn published_registry_requires_a_file_but_an_empty_one_is_a_registry() {
+    let fixture = Fixture::new();
+    let store = &fixture.store;
+    assert_eq!(store.registry().unwrap(), Registry::default());
+    assert!(
+        store
+            .published_registry()
+            .unwrap_err()
+            .contains("plugins.json")
+    );
+    write(&fixture.base, "config/plugins.json", "");
+    assert_eq!(store.published_registry().unwrap(), Registry::default());
 }
 
 #[test]

@@ -138,6 +138,13 @@ one, turn off **Update check** in `/settings` to stop the daily notice.
 Going back keeps your data: conversations saved by a newer version still open,
 and built-in files from the newer release are left in place.
 
+**Plugins:** close other instances before changing versions. The previous
+release can load a managed copy at its recorded location and keep that
+location when toggling a plugin. It treats the copy like a local folder,
+so use the newer version to update or remove it. Don't move the store
+while using the older version. To manage plugins independently on two
+versions, give the older one a separate, empty `ALTER_ZERO_PLUGINS_DIR`.
+
 ## Related
 
 - [Install Alter Zero](installation.md): every install method.

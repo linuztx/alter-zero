@@ -50,7 +50,7 @@ pub fn validate_name(name: &str) -> Result<(), String> {
 /// One installable plugin: its marketplace entry's name and the marketplace
 /// listing it. Two marketplaces may list a plugin of one name, so the pair
 /// is the identity — the key in `plugins.json`, what `alter-zero plugin
-/// install` takes, and the two directory names under `plugins/installed/`.
+/// install` takes, and the two directory names under `plugins/data/`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PluginId {
     /// The marketplace entry's name.

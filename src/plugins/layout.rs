@@ -25,6 +25,20 @@ pub(super) fn is_copy_id(value: &str) -> bool {
     })
 }
 
+/// A previous release can preserve the path but not the ID. Check the
+/// whole suffix against the registry key. This alone does not establish
+/// ownership: without an ID the store must also match the entire path.
+pub(super) fn copy_id_from_root<'a>(key: &str, root: &'a str) -> Option<&'a str> {
+    let mut parts = root.rsplit(std::path::is_separator);
+    let name = parts.next()?;
+    let (marketplace, copy) = parts.next()?.split_once('@')?;
+    if parts.next()? != "installed" || !Path::new(root).is_absolute() || !is_copy_id(copy) {
+        return None;
+    }
+    let id = PluginId::parse(key).ok()?;
+    (id.name == name && id.marketplace == marketplace).then_some(copy)
+}
+
 /// The paths one plugins root resolves to.
 ///
 /// Every managed install has a distinct path for its hooks, servers and

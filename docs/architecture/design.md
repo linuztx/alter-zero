@@ -949,6 +949,8 @@ an installer.
   before deleting retired copies and report any paths left in staging.
   Never place a managed update at an old executable path: each copy has
   its own installation root and review source, but keeps the plugin data.
+  Record the absolute root for older readers. Recover an ID lost to an old
+  writer only from this store's exact path for the same plugin.
   Check queued operations against the installations and marketplace members
   the user saw. Read committed packages under the same lock. If busy, keep
   only resident copies that match the published installation and are still

@@ -100,10 +100,9 @@ pub struct InstalledRecord {
     /// newer copy (`store::update_available`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
-    /// The directory it loads from **in place** — a plugin of a marketplace
-    /// added from a directory, Claude Code's rule — rather than a copy
-    /// under the tree's `installed/`. Never deleted by an uninstall: it is
-    /// the user's.
+    /// In a store snapshot, a directory loaded **in place** and never
+    /// deleted by an uninstall. On disk, managed copies also carry this
+    /// path for older readers; the store strips it on read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
     /// The version its marketplace entry offered at install — what a later
@@ -163,7 +162,10 @@ impl Registry {
         for (key, record) in &registry.plugins {
             if let Some(copy) = record.install_id.as_deref()
                 && copy.starts_with(super::layout::COPY_PREFIX)
-                && (!super::layout::is_copy_id(copy) || record.root.is_some())
+                && (!super::layout::is_copy_id(copy)
+                    || record.root.as_deref().is_some_and(|root| {
+                        super::layout::copy_id_from_root(key, root) != Some(copy)
+                    }))
             {
                 return Err(format!("invalid managed installation for `{key}`"));
             }

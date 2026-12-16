@@ -17,7 +17,7 @@ use super::components::{PluginPackage, find_manifest, read_manifest, read_plugin
 use super::found::FoundMarketplace;
 use super::git::{GIT_TIMEOUT, Git};
 use super::id::{PluginId, validate_name};
-use super::layout::{COPY_PREFIX, PluginLayout};
+use super::layout::{COPY_PREFIX, PluginLayout, copy_id_from_root, is_copy_id};
 use super::manifest::CLAUDE_MANIFEST;
 use super::marketplace::{
     MARKETPLACE_MANIFESTS, MARKETPLACE_MAX_BYTES, Marketplace, MarketplaceEntry, PluginSource,
@@ -617,16 +617,54 @@ impl PluginStore {
     /// # Errors
     /// A file that cannot be read or will not parse.
     pub fn registry(&self) -> Result<Registry, String> {
-        Registry::parse(&self.registry_text()?)
-            .map_err(|err| format!("plugins.json will not parse ({err}) — fix or remove it"))
+        self.read_registry(true)
     }
 
-    fn registry_text(&self) -> Result<String, String> {
-        match std::fs::read_to_string(self.layout.registry_file()) {
-            Ok(text) => Ok(text),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(err) => Err(format!("plugins.json: {err}")),
+    /// Like [`Self::registry`], but for reloading a committed change: a
+    /// missing file is not evidence that the writer published an empty one.
+    ///
+    /// # Errors
+    /// The file is absent, unreadable or will not parse.
+    pub fn published_registry(&self) -> Result<Registry, String> {
+        self.read_registry(false)
+    }
+
+    fn read_registry(&self, allow_missing: bool) -> Result<Registry, String> {
+        let text = match std::fs::read_to_string(self.layout.registry_file()) {
+            Ok(text) => text,
+            Err(err) if allow_missing && err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Registry::default());
+            }
+            Err(err) => return Err(format!("plugins.json: {err}")),
+        };
+        let mut registry = Registry::parse(&text)
+            .map_err(|err| format!("plugins.json will not parse ({err}) — fix or remove it"))?;
+        for (key, record) in &mut registry.plugins {
+            // An older writer drops install_id. Never claim a user's folder
+            // merely because its last components resemble one of our copies.
+            if record.install_id.is_none()
+                && let Some(root) = record.root.as_deref()
+                && let Some(copy) = copy_id_from_root(key, root)
+                && self.absolute_copy_root(key, copy)? == root
+            {
+                record.install_id = Some(copy.to_owned());
+            }
+            // With a validated ID, derive the path from the current layout
+            // even if the store has moved since the last write.
+            if record.install_id.as_deref().is_some_and(is_copy_id) {
+                record.root = None;
+            }
         }
+        Ok(registry)
+    }
+
+    fn absolute_copy_root(&self, key: &str, copy: &str) -> Result<String, String> {
+        let path = self.layout.managed_dir(&PluginId::parse(key)?, Some(copy));
+        std::path::absolute(&path)
+            .map_err(|err| format!("{}: {err}", path.display()))?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| format!("the installation path for `{key}` is not UTF-8"))
     }
 
     /// Apply `change` to `plugins.json` as it is on disk at this moment and
@@ -690,6 +728,13 @@ impl PluginStore {
         let mut files = FileChanges::default();
         check_cancel(cancel)?;
         let result = change(&mut registry, &mut files).and_then(|result| {
+            // The previous release loads and preserves `root` but ignores
+            // install_id. Only this disposable disk snapshot needs both.
+            for (key, record) in &mut registry.plugins {
+                if let Some(copy) = record.install_id.as_deref().filter(|id| is_copy_id(id)) {
+                    record.root = Some(self.absolute_copy_root(key, copy)?);
+                }
+            }
             crate::llm::mcp::write_config_file(&path, &registry.serialize())
                 .map_err(|err| format!("could not save plugins.json: {err}"))?;
             Ok(result)

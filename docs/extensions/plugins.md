@@ -342,10 +342,20 @@ but must never resolve to the next copy, even briefly during rollback.
 The marketplace component carries `@copy-` and 32 lowercase hex digits;
 `@` can't occur in a marketplace name. Keep the last component the plugin
 name for manifests that omit it. `install_id` records `copy-` and those
-digits. Absent and older unprefixed IDs still use the legacy path. Never
-fall back to that path for a missing new copy. Data stays at its original
-path. Because review decisions are keyed by source file, a new managed
+digits. Absent and older unprefixed IDs without a `root` still use the
+legacy path. Never fall back to that path for a missing new copy. Data
+stays put. Because review decisions are keyed by source file, a new managed
 installation asks again before its hooks or MCP servers can run.
+
+**Downgrade.** On disk also write the managed copy's absolute `root`. The
+previous release understands this as a local directory and preserves it
+when it rewrites the registry, but drops `install_id`. `PluginStore` can
+recover a missing ID only from the exact generated path for that key under
+this store. Never infer ownership from a suffix alone. With a valid copy ID,
+check the key and suffix, derive the path from the current layout and drop
+the redundant field in memory. The next write repairs old ID-only records
+and paths after a move. Older builds lack the transaction lock and cannot
+clean up new copies. See `docs/guides/updating.md` before switching versions.
 
 `plugins.json`:
 
