@@ -123,6 +123,20 @@ class Decode(unittest.TestCase):
         self.assertIn("needs a key", str(caught.exception))
         self.assertIn(challenge, str(caught.exception))
 
+    def test_a_401_error_document_needs_a_key_and_names_the_servers_reason(self):
+        # Keenable's answer to a key it does not accept, live in shape: an
+        # error document (`error` is a string, not a JSON-RPC error object)
+        # whose `message` says what was wrong, under an OAuth challenge.
+        body = (
+            '{"error":"requires_auth","message":"Malformed API key.",'
+            '"type":"authentication_error","code":"invalid_api_key"}'
+        )
+        challenge = 'Bearer resource_metadata="https://api.keenable.ai/.well-known/x"'
+        with self.assertRaises(AuthRequired) as caught:
+            decode(401, "application/json", body, challenge)
+        self.assertIn("needs a key", str(caught.exception))
+        self.assertIn("Malformed API key.", str(caught.exception))
+
     def test_another_error_status_with_no_json_rpc_body_names_the_status(self):
         with self.assertRaises(ProtocolError) as caught:
             decode(502, "text/html", "<html>bad gateway</html>")
@@ -210,6 +224,27 @@ class ToolText(unittest.TestCase):
         with self.assertRaises(RpcError) as caught:
             tool_text(msg, 200)
         self.assertEqual(caught.exception.message, "bad query")
+
+
+    def test_a_tool_result_flagged_is_error_that_is_a_rate_limit_is_rate_limited(self):
+        # Keenable over MCP: a tool call past a limit is an `isError` result,
+        # HTTP 200 with no Retry-After header, the wait in its text.
+        text = (
+            "Error: Rate limit exceeded (public_rate_limit_hourly) Fix: Wait, or"
+            " send an API key. Retry after: 1520s"
+        )
+        msg = {"result": {"isError": True, "content": [{"type": "text", "text": text}]}}
+        with self.assertRaises(RateLimited) as caught:
+            tool_text(msg, 200)
+        self.assertEqual(caught.exception.retry_after, 1520)
+        self.assertEqual(caught.exception.message, text)
+
+    def test_a_retry_after_header_wins_over_the_texts_wait(self):
+        text = "Rate limit exceeded. Retry after: 9s"
+        msg = {"result": {"isError": True, "content": [{"type": "text", "text": text}]}}
+        with self.assertRaises(RateLimited) as caught:
+            tool_text(msg, 200, 30)
+        self.assertEqual(caught.exception.retry_after, 30)
 
 
 class Helpers(unittest.TestCase):

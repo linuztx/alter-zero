@@ -15,6 +15,7 @@ skill).
 """
 
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -27,6 +28,9 @@ TIMEOUT_SECS = 60
 USER_AGENT = "alter-zero-search/0.1"
 # Streamable HTTP servers refuse a client that does not accept both (406).
 ACCEPT = "application/json, text/event-stream"
+# A wait given in a tool result's text rather than a header (Keenable over
+# MCP: `Retry after: 1520s`).
+RETRY_AFTER_TEXT = re.compile(r"retry after:\s*(\d+)\s*s\b", re.IGNORECASE)
 
 
 class SearchError(Exception):
@@ -97,6 +101,13 @@ def tools_list_body(request_id=1):
     return {"jsonrpc": "2.0", "id": request_id, "method": "tools/list", "params": {}}
 
 
+def is_response(msg):
+    """Whether a parsed body is a JSON-RPC response: a `result`, or an
+    `error` object. An error *document* (`{"error": "requires_auth", ...}`,
+    Keenable refusing a key) is not one."""
+    return isinstance(msg, dict) and ("result" in msg or isinstance(msg.get("error"), dict))
+
+
 def rpc_message(content_type, body):
     """The JSON-RPC message a response body carries.
 
@@ -109,7 +120,7 @@ def rpc_message(content_type, body):
             msg = json.loads(body)
         except json.JSONDecodeError as e:
             raise ProtocolError(str(e)) from e
-        if isinstance(msg, dict) and ("result" in msg or "error" in msg):
+        if is_response(msg):
             return msg
         # A refusal from in front of the server (Cloudflare's JSON errors carry
         # `title`/`detail`), not a JSON-RPC response.
@@ -126,7 +137,7 @@ def rpc_message(content_type, body):
                     msg = json.loads("\n".join(data))
                 except json.JSONDecodeError:
                     msg = None
-                if isinstance(msg, dict) and ("result" in msg or "error" in msg):
+                if is_response(msg):
                     return msg
                 data = []
         elif line.startswith("data:"):
@@ -138,19 +149,31 @@ def rpc_message(content_type, body):
 def decode(status, content_type, body, www_authenticate=None):
     """`rpc_message`, with the HTTP status naming what a non-answer means.
 
-    A 401 is a server that wants a key (its `WWW-Authenticate` says how); any
-    other error status with no JSON-RPC body is reported with the status.
+    A 401 is a server that wants a key, or refuses the one sent: its error
+    document's `message` says which, else its `WWW-Authenticate` says how.
+    Any other error status with no JSON-RPC body is reported with the status.
     """
     try:
         return rpc_message(content_type, body)
     except ProtocolError as e:
         if status == 401:
+            detail = error_document_message(body) or www_authenticate or body.strip()
             raise AuthRequired(
-                f"HTTP 401: this server needs a key ({www_authenticate or body.strip() or 'no details'})"
+                f"HTTP 401: this server needs a key ({detail or 'no details'})"
             ) from e
         if status >= 400:
             raise ProtocolError(f"HTTP {status}: {e}") from e
         raise
+
+
+def error_document_message(body):
+    """The `message` of a JSON error document, or None."""
+    try:
+        doc = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    message = doc.get("message") if isinstance(doc, dict) else None
+    return message if isinstance(message, str) and message else None
 
 
 def joined_text(result):
@@ -164,7 +187,7 @@ def tool_text(msg, status, retry_after=None):
 
     `status` and `retry_after` turn a 429 into `RateLimited`, as does an
     error that says it is a rate limit whatever the status (Parallel answers
-    its free-tier limit with HTTP 200).
+    its free-tier limit with HTTP 200, Keenable with an `isError` result).
     """
     error = msg.get("error")
     if error is not None:
@@ -180,6 +203,13 @@ def tool_text(msg, status, retry_after=None):
         raise RateLimited(joined_text(result), retry_after)
     text = joined_text(result)
     if result.get("isError") is True:
+        # Keenable flags a tool call past its limit this way: HTTP 200, no
+        # header, the wait in the text.
+        if "rate limit" in text.lower():
+            waited = RETRY_AFTER_TEXT.search(text)
+            if retry_after is None and waited:
+                retry_after = int(waited.group(1))
+            raise RateLimited(text, retry_after)
         raise RpcError(0, text)
     return text
 
