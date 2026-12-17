@@ -835,6 +835,56 @@ fn invalid_manifest_content_is_a_settled_package_error_not_a_retry() {
 }
 
 #[test]
+fn a_malformed_catalog_is_the_settled_error_of_a_plugin_that_needs_its_entry() {
+    let fixture = fixture();
+    // beta has no manifest of its own; zeta never needs its entry.
+    install(&fixture, "beta@team");
+    install(&fixture, "zeta@team");
+    let store = &fixture.store;
+    write(
+        &fixture.market,
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"team","plugins":[}"#,
+    );
+    let snapshot = PluginRefresh::read(store, "/project").unwrap();
+    assert!(
+        !snapshot.needs_retry(),
+        "a catalog to correct was retried as unreadable"
+    );
+    let ready = LoadedPlugins::for_chat(store, "/project", true).unwrap();
+    assert_eq!(ready.hooks().len(), 1, "zeta still loads");
+    assert_eq!(ready.errors.len(), 1);
+    assert!(
+        ready.errors[0].starts_with("beta@team: `.claude-plugin/marketplace.json`:"),
+        "{:?}",
+        ready.errors
+    );
+}
+
+#[test]
+fn a_catalog_that_cannot_be_read_now_is_retried_and_named() {
+    let fixture = fixture();
+    install(&fixture, "beta@team");
+    let store = &fixture.store;
+    let catalog = fixture.market.join(".claude-plugin/marketplace.json");
+    let aside = fixture.market.join("aside.json");
+    std::fs::rename(&catalog, &aside).unwrap();
+    assert!(
+        PluginRefresh::read(store, "/project")
+            .unwrap()
+            .needs_retry()
+    );
+    let error = LoadedPlugins::for_chat(store, "/project", true).unwrap_err();
+    assert!(error.contains("marketplace.json"), "{error}");
+    std::fs::rename(&aside, &catalog).unwrap();
+    assert!(
+        !PluginRefresh::read(store, "/project")
+            .unwrap()
+            .needs_retry()
+    );
+}
+
+#[test]
 fn a_reload_cannot_acknowledge_a_temporarily_unreadable_package() {
     let fixture = fixture();
     let store = &fixture.store;

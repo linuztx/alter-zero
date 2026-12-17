@@ -226,7 +226,7 @@ pub fn skill_body(contents: &str) -> String {
 
 /// Only an unavailable package needs another read. A rejected definition
 /// remains a diagnostic until the user changes it, not a retry timer.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum PackageError {
     Unavailable(String),
     Invalid(String),
@@ -240,8 +240,15 @@ impl PackageError {
     }
 
     fn io(path: &Path, error: std::io::Error) -> Self {
-        use std::io::ErrorKind;
         let message = format!("{}: {error}", path.display());
+        Self::from_io(&error, message)
+    }
+
+    /// A file read that failed with `error`, said as `message`: a file that
+    /// is the wrong kind of thing is to be corrected, any other failure is
+    /// retried.
+    pub(super) fn from_io(error: &std::io::Error, message: String) -> Self {
+        use std::io::ErrorKind;
         match error.kind() {
             ErrorKind::InvalidData
             | ErrorKind::InvalidInput

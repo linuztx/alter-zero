@@ -225,6 +225,11 @@ pub fn read_catalog(root: &Path) -> Result<Marketplace, String> {
 pub(crate) fn read_marketplace_manifest(
     root: &Path,
 ) -> Option<(PathBuf, Result<Marketplace, String>)> {
+    marketplace_manifest(root).map(|(path, catalog)| (path, catalog.map_err(PackageError::message)))
+}
+
+/// [`read_marketplace_manifest`], with why its catalog could not be read.
+fn marketplace_manifest(root: &Path) -> Option<(PathBuf, Result<Marketplace, PackageError>)> {
     let relative = MARKETPLACE_MANIFESTS
         .iter()
         .find(|relative| root.join(relative).is_file())?;
@@ -233,20 +238,31 @@ pub(crate) fn read_marketplace_manifest(
     Some((path, catalog))
 }
 
+/// The catalog a plugin loaded in place takes its entry from, as
+/// [`read_catalog`] reads it: a catalog file that will not parse is a
+/// definition to correct, one that is missing or can't be read now is
+/// retried.
+fn entry_catalog(root: &Path) -> Result<Marketplace, PackageError> {
+    match marketplace_manifest(root) {
+        Some((_, catalog)) => catalog,
+        None => read_catalog(root).map_err(PackageError::Unavailable),
+    }
+}
+
 /// The catalog file at `path` — `relative`, as its errors name it — read
 /// under [`MARKETPLACE_MAX_BYTES`] and parsed.
-fn read_manifest_file(path: &Path, relative: &str) -> Result<Marketplace, String> {
-    let size = std::fs::metadata(path)
-        .map_err(|err| err.to_string())?
-        .len();
+fn read_manifest_file(path: &Path, relative: &str) -> Result<Marketplace, PackageError> {
+    let io = |err: std::io::Error| PackageError::from_io(&err, format!("`{relative}`: {err}"));
+    let size = std::fs::metadata(path).map_err(io)?.len();
     if size > MARKETPLACE_MAX_BYTES {
         return Err(format!(
             "`{relative}` is larger than {} MiB",
             MARKETPLACE_MAX_BYTES >> 20
-        ));
+        )
+        .into());
     }
-    let text = std::fs::read_to_string(path).map_err(|err| format!("`{relative}`: {err}"))?;
-    parse_marketplace(&text).map_err(|err| format!("`{relative}`: {err}"))
+    let text = std::fs::read_to_string(path).map_err(io)?;
+    parse_marketplace(&text).map_err(|err| format!("`{relative}`: {err}").into())
 }
 
 /// What adding a marketplace did.
@@ -296,11 +312,11 @@ pub struct InstalledPlugin {
     pub cleanup_warning: Option<String>,
 }
 
-/// The catalogs a load has read so far, by marketplace name — `None` for
-/// one that could not be read.
+/// The catalogs a load has read so far, by marketplace name — or why one
+/// could not be read.
 #[derive(Debug, Default)]
 pub(crate) struct CatalogCache {
-    read: std::collections::BTreeMap<String, Option<Marketplace>>,
+    read: std::collections::BTreeMap<String, Result<Marketplace, PackageError>>,
 }
 
 impl CatalogCache {
@@ -308,12 +324,9 @@ impl CatalogCache {
     fn catalog(
         &mut self,
         name: &str,
-        read: impl FnOnce() -> Option<Marketplace>,
-    ) -> Option<&Marketplace> {
-        self.read
-            .entry(name.to_string())
-            .or_insert_with(read)
-            .as_ref()
+        read: impl FnOnce() -> Result<Marketplace, PackageError>,
+    ) -> &Result<Marketplace, PackageError> {
+        self.read.entry(name.to_string()).or_insert_with(read)
     }
 }
 
@@ -820,16 +833,21 @@ impl PluginStore {
         if record.root.is_none() {
             return load_package(id, &root, &data, None);
         }
-        let entry = registry
-            .marketplaces
-            .get(&id.marketplace)
-            .and_then(|market| {
-                cache
-                    .catalog(&id.marketplace, || {
-                        read_catalog(&self.marketplace_root(&id.marketplace, market)).ok()
-                    })
-                    .and_then(|catalog| catalog.plugins.iter().find(|e| e.name == id.name).cloned())
-            });
+        let catalog = registry.marketplaces.get(&id.marketplace).map(|market| {
+            cache.catalog(&id.marketplace, || {
+                entry_catalog(&self.marketplace_root(&id.marketplace, market))
+            })
+        });
+        let entry = match catalog {
+            Some(Ok(catalog)) => catalog.plugins.iter().find(|e| e.name == id.name).cloned(),
+            // The entry is the manifest of a plugin folder with none, so for
+            // one the catalog's error is its own: no missing manifest to
+            // retry when the catalog is what needs correcting.
+            Some(Err(error)) if root.is_dir() && matches!(find_manifest(&root), Ok(None)) => {
+                return Err(error.clone());
+            }
+            Some(Err(_)) | None => None,
+        };
         load_package(id, &root, &data, entry.as_ref())
     }
 

@@ -137,7 +137,9 @@ pending review in the chat that made the change. Open chats can keep using
 the same enabled copy. A disabled or removed plugin never returns on retry.
 For an invalid manifest, check the plugin's page and correct the definition.
 Then choose **Disable in this directory** and **Enable in this directory**
-to load it again.
+to load it again. A plugin in a local marketplace folder with no manifest
+of its own takes one from the marketplace's catalog, so its page may name
+`marketplace.json` as the file to fix.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. The warning names the old copy or staging folder.

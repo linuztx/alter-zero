@@ -820,8 +820,11 @@ in another, or carry a copy across a disable, removal or replacement.
 A missing package keeps its install or enable review with the initiating
 chat. Retry the read, not the write, even after the page closes. A readable
 but invalid manifest, unsupported format or namespace conflict remains a
-package error, not a retry. Optional components still follow their own
-skip-and-report rules.
+package error, not a retry. A plugin loaded in place with no manifest of
+its own takes its marketplace catalog's error instead (`store::entry_catalog`):
+a missing or unreadable catalog is retried, one that won't parse is a
+package error naming the catalog. A plugin with a manifest loads without
+its entry. Optional components still follow their own skip-and-report rules.
 
 A fresh, saved or forked local chat must not start with cached definitions.
 The last published registry can still name files moved aside for rollback,

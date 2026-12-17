@@ -82,6 +82,13 @@ release heading when a version is cut.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 
+### Fixed
+
+- **A broken marketplace catalog is named.** A plugin in a local
+  marketplace folder that takes its manifest from the catalog reported
+  a missing manifest when that catalog wouldn't parse. Its error now names
+  the catalog to fix (`docs/extensions/plugins.md`).
+
 ## [0.23.0] - 2026-12-13
 
 ### Added
