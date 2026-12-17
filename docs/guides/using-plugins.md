@@ -135,8 +135,9 @@ If a plugin folder or its manifest is temporarily unreadable after a
 change, restore access. Alter Zero retries automatically, including any
 pending review in the chat that made the change. Open chats can keep using
 the same enabled copy. A disabled or removed plugin never returns on retry.
-For an invalid manifest, check the plugin's page, correct the definition
-and reload the plugin instead.
+For an invalid manifest, check the plugin's page and correct the definition.
+Then choose **Disable in this directory** and **Enable in this directory**
+to load it again.
 
 If you see **Cleanup incomplete**, the change succeeded but some old files
 couldn't be deleted. The warning names the old copy or staging folder.
