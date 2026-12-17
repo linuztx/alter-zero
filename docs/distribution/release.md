@@ -465,12 +465,11 @@ the reviewer who reads the commit.
 request: **gate** (the four commands, with native Clippy, tests and rustdoc
 on macOS and Windows x64 and ARM64), **smoke** (the tmux suite over the real Unix
 binary), **release tooling** (`shellcheck` over the scripts and
-`install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
-**telemetry** (the collector's `node --test`), and **web provider references**
-(the offline `unittest`s of the previous web clients in `tests/fixtures/web-search/`). The
-smoke job runs one worker per core rather than the suite's default of twice
-that: a `-j 8`
-run on a four-core box here failed phases 58 and 61 — the permission
+`install.sh`, `selftest`, `check`, and the npm launcher's `node --test`) and
+**telemetry** (the collector's `node --test`). The gate's `cargo test` includes
+offline web provider tests. The smoke job runs one worker per core. The
+suite's default of two workers per core (`-j 8` on a four-core box)
+failed phases 58 and 61 — the permission
 prompt "never showed" inside its wait — and both passed alone. So the job
 re-runs whatever failed in the parallel pass serially, once, before it is
 called red, and keeps both passes' logs as an artifact whenever the first

@@ -251,17 +251,15 @@ their own switches and the master **Tools** switch. The guide forbids
 working around a disabled or denied operation. Shell commands and external
 MCP servers still have independent permissions.
 
-Only `web-search/SKILL.md` is seeded. The old clients and recorded provider
-examples remain in `tests/fixtures/web-search/` for offline protocol tests.
-Running `python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'`
-checks those references without contacting a provider. The current agent
-never invokes a reference client.
+Only `web-search/SKILL.md` is seeded. Run `cargo test --lib llm::web::` to
+check provider requests, recorded responses and fallback behaviour offline.
 
 Keep the retired scripts' lines in `prompts/shipped.sha256`. The built-in
 sync uses them to retire unedited clients, preserving copies in a skill the
 user has changed (see [built-in updates](builtin-updates.md)). Smoke phase
-102 checks the first-launch guide and the absence of bundled scripts. The
-seed tests exercise retirement and preservation of customized copies.
+102 and the seed tests copy `tests/fixtures/retired-keenable-search.txt`
+to the former client path to simulate an upgrade. The fixture preserves
+the exact bytes of the first Keenable client. No test runs it.
 
 #### `yt-dlp`
 

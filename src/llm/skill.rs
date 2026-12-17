@@ -1573,8 +1573,8 @@ mod tests {
 
         // Simulate an upgrade. An unedited client goes away, unless
         // the owner has customized the guide that may still depend on it.
-        let client = dir.join("scripts/exa_search.py");
-        let shipped = include_str!("../../tests/fixtures/web-search/exa_search.py");
+        let client = dir.join("scripts/keenable_search.py");
+        let shipped = include_str!("../../tests/fixtures/retired-keenable-search.txt");
         std::fs::create_dir_all(client.parent().expect("parent")).expect("mkdir");
         std::fs::write(&client, shipped).expect("old client");
         assert!(sync_builtin_skills(&root, true).errors.is_empty());

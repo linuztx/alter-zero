@@ -95,7 +95,7 @@ rm -f "$SK_CFG/skills/flaredantic/reference.md"
 rm -f "$SK_CFG/skills/skill-creator/reference.md"
 # An untouched client from a previous release is retired at the next launch.
 mkdir -p "$SK_WEB/scripts"
-cp "$SMOKE_ROOT/tests/fixtures/web-search/mcp_http.py" "$SK_WEB/scripts/mcp_http.py" ||
+cp "$SMOKE_ROOT/tests/fixtures/retired-keenable-search.txt" "$SK_WEB/scripts/keenable_search.py" ||
 	fail "could not install the previous web-search client"
 launch "$S102" 100 24 "$APP_SK"
 submit "$S102" "/quit"
@@ -116,7 +116,7 @@ fi
 if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/reference.md" "$SK_CFG/skills/flaredantic/reference.md"; then
 	fail "a deleted flaredantic/reference.md did not come back on the next launch"
 fi
-if [ -e "$SK_WEB/scripts/mcp_http.py" ]; then
+if [ -e "$SK_WEB/scripts/keenable_search.py" ]; then
 	fail "the relaunch kept an unedited retired web-search client"
 fi
 # And the override is left alone: an explicit skills root is the user's set,

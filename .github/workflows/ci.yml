@@ -4,9 +4,8 @@
 # --check` + `clippy -D warnings` + `test` + `doc`, all but `fmt` on macOS
 # and Windows too), the smoke suite over the real binary in tmux, the release tooling's
 # own fixture tests plus the version/changelog agreement, the shipped history
-# of built-in files against every version git has, and the npm launcher's
-# tests, the telemetry collector's pure-half tests, and the web provider
-# reference clients.
+# of built-in files against every version git has, the npm launcher's
+# tests and the telemetry collector's pure-half tests.
 # The release workflow re-runs the gate and the tooling tests before it builds
 # anything, and the headless Kali container has its own workflow
 # (container.yml).
@@ -258,17 +257,6 @@ jobs:
       - uses: actions/checkout@v7
       - run: node --test
         working-directory: telemetry
-
-  skill-scripts:
-    # The retired web-search clients (docs/extensions/skills.md).
-    # Offline: the providers' recorded response shapes, trimmed copies of each
-    # engine's pages and a fake fetcher, so no request leaves the runner.
-    name: web provider references
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Recorded web provider responses
-        run: python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py' -v
 
   # The headless Kali container has its own workflow, container.yml: building
   # it reaches Docker Hub, a Kali mirror and github.com's release redirect, and
