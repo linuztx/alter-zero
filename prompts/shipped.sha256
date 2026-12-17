@@ -92,3 +92,4 @@ fadc65a659369d0203289753170e8cff8bd4e15366192ed7f5fb84ec04ad4773  prompts/skills
 9a6dd70d4d3def8e7b6cb6d58c8e7157c987fa2cb4d47b16d234b695a238574b  prompts/skills/web-search/SKILL.md
 4f831456d5b12f6138b56ab46c95ef0a1c1c386a44a34fe4c91325077c404ce7  prompts/skills/web-search/scripts/keenable_search.py
 2b35594560cbd9938e5e8b31e35a5401a0684b0c2d457ad688849b86b86137a4  prompts/skills/alter-zero/SKILL.md
+88bce76504de8476176704847c6ef1471207235a62ea7a5d62132f364e04c0f5  prompts/skills/web-search/scripts/mcp_http.py

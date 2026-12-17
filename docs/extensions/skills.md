@@ -275,11 +275,16 @@ key as an argument, printing it, or tracing with `set -x`.
 the answer decoded whether it arrives as one SSE event (Exa, Tavily) or as
 plain JSON (Keenable, Parallel), and a failure classified: a 429, a JSON-RPC
 error that says it is a rate limit (Parallel answers its free-tier limit with
-HTTP 200), Exa's
-`_meta["ai.exa/rateLimited"]` flag or Tavily's cap document is **rate
-limited**, printed as `rate limited (retry in 15m):` over the server's own
-message, word for word; a 401 **needs a key**, and anything else is an error
-carrying the server's text. Those errors are all that goes to stderr: a line
+HTTP 200), Exa's `_meta["ai.exa/rateLimited"]` flag, Tavily's cap document or
+an `isError` tool result that says it is a rate limit (Keenable's only way of
+saying so over MCP: its wait read from a `Retry after: Ns` in the text when no
+header gives one) is **rate limited**, printed as `rate limited (retry in
+15m):` over the server's own message, word for word; a 401 **needs a key**,
+naming the server's reason when its body is an error document with a
+`message` (a bad key, not a missing one), and anything else is an error
+carrying the server's text. An error document (`{"error": "requires_auth",
+…}`) is never mistaken for a JSON-RPC error: only an `error` object is one.
+Those errors are all that goes to stderr: a line
 per request (endpoint, status, size, time) cost the agent tokens on every
 search and filled the collapsed tool cell's few rows. Each script adds only
 its provider's request shape and result rendering. What the live services taught them, recorded as
