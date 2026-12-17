@@ -65,15 +65,18 @@ The published crate also carries tests, examples, benches and assets that are
 not vendored. Its `Cargo.toml` still lists them as targets, which is harmless:
 the vendored crate is not a workspace member, so nothing builds them.
 
-## `crossterm/` — crossterm 0.29.0 that reads a typed burst whole
+## `crossterm/` — crossterm 0.29.0 terminal input fixes
 
-**crossterm 0.29.0** as published on crates.io, with one fix to its unix
-event source. `Cargo.toml` points at it through `[patch.crates-io]`.
+**crossterm 0.29.0** as published on crates.io, with fixes to its Unix
+event source and event stream. `Cargo.toml` points at it through `[patch.crates-io]`.
 
 - `src/event/source/unix/mio.rs` — the fix. A read of the terminal that fills
   the 1024-byte buffer is noted (`tty_unread`), and `try_read` reads what
   such a read left behind (`read_unread`) before it waits on the terminal
-  again.
+  again. A hangup ends the read loop. The poll takes one readiness
+  notification at a time so a resize cannot swallow a key or vice versa.
+- `src/event/stream.rs` — the blocking poll wakes the stream on a hangup.
+  Both the worker and the immediate poll can be the first to see EOF.
 - `src/terminal/sys/file_descriptor.rs` — `FileDesc::has_input`, the
   `FIONREAD` check that fix reads behind, for both of the crate's descriptor
   flavours (`rustix`, which this build uses, and `libc`).
@@ -108,28 +111,48 @@ loop thread, where the stream polls with a zero timeout.
 composer's last words; `examples/latency_probe.rs`'s `burst` scenario times
 the same thing (`docs/performance/input-latency.md`).
 
+### A resize and a key together
+
+`try_read` returns as soon as it has an event. If mio delivered both a
+resize and a key in that poll, the second notification went unhandled.
+An edge-triggered poll could then sleep with input still queued. Asking
+for one notification per poll leaves the other ready for the next call.
+Phase 198 blocks a large overlay paint and queues both events before
+draining the terminal (`docs/performance/input-latency.md`).
+
+### Terminal hangup
+
+The TUI restores blocking raw reads before starting the event stream.
+With `VMIN=1` and `VTIME=0`, a zero-byte read means the terminal is gone.
+If the process does not receive SIGHUP, retrying that read spins forever.
+The blocking poll must tell the executor about EOF because an edge-triggered
+poll need never report the closed descriptor again. The end of the stream
+lets the session run its usual shutdown. Phase 197 closes the master of a
+pseudo-terminal after a shell turn and waits for the app to exit.
+
 ### Why vendored
 
 0.29.0 is the latest release, and crossterm's master reads the terminal the
 same way. Delete `vendor/crossterm`, its line in `[patch.crates-io]` and the
 `[profile.release.package.crossterm]` override in `Cargo.toml` once a
-crossterm release reads a burst whole — and check that ratatui's own
-crossterm requirement moves with it, since the patch replaces the one crate
-both depend on.
+crossterm release reads a burst whole, preserves simultaneous readiness
+notifications and ends its stream on hangup.
+Check that ratatui's own crossterm requirement moves with it, since the
+patch replaces the one crate both depend on.
 
 The vendored crate is a path dependency, so `Cargo.lock` no longer checksums
 it. Review a change here like first-party code.
 
 ### Checking this copy
 
-Everything but the three files above is byte-identical to the published
+Everything but the four files above is byte-identical to the published
 crate:
 
 ```sh
 curl -sSfL -o crossterm-0.29.0.crate https://static.crates.io/crates/crossterm/crossterm-0.29.0.crate
 sha256sum crossterm-0.29.0.crate  # d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b
 tar -xzf crossterm-0.29.0.crate
-diff -rq crossterm-0.29.0/src vendor/crossterm/src  # only the three files above
+diff -rq crossterm-0.29.0/src vendor/crossterm/src  # only the four files above
 for f in Cargo.toml LICENSE README.md; do cmp crossterm-0.29.0/$f vendor/crossterm/$f; done
 ```
 

@@ -47,7 +47,8 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
     if app.permission().is_some() {
         return permission_frame_in(app);
     }
-    if app.spinner_picker.is_some() || strip_has_status(app) {
+    // An empty search has neither spinner rows nor a live preview.
+    if strip_has_status(app) || app.highlighted_spinner().is_some() {
         return Some(STATUS_FRAME_INTERVAL);
     }
     let blink = strip_blinks(app).then(|| tool_pulse_edge_in(app.pulse()));
@@ -146,9 +147,6 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
 /// The next turn of the Runtime the ↓ manager's details page shows for the
 /// shell it watches (`docs/tools/background.md`). The list page is still.
 fn shell_tick_in(app: &App) -> Option<Duration> {
-    let Some(BackgroundView::Details { id }) = &app.background_view else {
-        return None;
-    };
-    app.background_shell(id)
+    app.watched_background_shell()
         .map(|shell| elapsed_change_in(shell.runtime))
 }

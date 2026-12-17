@@ -49,6 +49,14 @@ impl Session<'_> {
     /// doc). An exit while nothing is in flight settles at once and may start the
     /// follow-up turn.
     pub(crate) fn on_bg_event(&mut self, event: BgEvent) {
+        // Always retain the latest output for a later look and the exit
+        // notice, but redraw for it only while it is on screen
+        // (`App::bg_output_shown`). A server logging behind the composer
+        // used to move the cursor on every line.
+        let redraw = match &event {
+            BgEvent::Output { id, .. } | BgEvent::Screen { id, .. } => self.app.bg_output_shown(id),
+            _ => true,
+        };
         match event {
             BgEvent::Started {
                 id,
@@ -92,7 +100,9 @@ impl Session<'_> {
                 }
             }
         }
-        self.frame.schedule_frame();
+        if redraw {
+            self.frame.schedule_frame();
+        }
     }
 
     /// Tell the model what a background shell did — it exited, or stopped to

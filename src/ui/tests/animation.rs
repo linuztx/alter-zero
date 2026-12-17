@@ -187,6 +187,21 @@ fn the_spinner_pickers_preview_animates_at_the_status_cadence() {
 }
 
 #[test]
+fn a_spinner_search_without_matches_only_animates_a_running_turn() {
+    let mut app = App::new();
+    app.open_spinner_picker();
+    app.spinner_picker.as_mut().unwrap().query = "zzz".into();
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
+
+    app.spinner_picker.as_mut().unwrap().query.clear();
+    assert_eq!(animation_frame_in(&app), Some(STATUS_FRAME_INTERVAL));
+    app.begin_stream();
+    app.open_spinner_picker();
+    app.spinner_picker.as_mut().unwrap().query = "zzz".into();
+    assert_eq!(animation_frame_in(&app), Some(STATUS_FRAME_INTERVAL));
+}
+
+#[test]
 fn an_overlay_books_no_frame_over_a_running_turn() {
     // Nothing of the inline region is on screen under it, and a repaint for
     // nothing costs the user their selection (`docs/architecture/overlay-repaint.md`).

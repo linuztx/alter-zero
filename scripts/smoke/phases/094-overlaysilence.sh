@@ -157,10 +157,28 @@ done
 if [ -z "$reseed_go" ]; then
 	fail "the shell turn never started for the re-seed check"
 fi
-tmux send-keys -t "$S94" C-o # into the overlay (the chain stops)…
-sleep 0.8
-tmux send-keys -t "$S94" C-o # …and back out (it must re-seed)
-sleep 0.8
+# A switch outside the synchronized paint can present a blank transcript
+# on entry or the old inline screen on return (docs/architecture/flicker.md).
+# Check the bytes, since a settled pane hides both intermediate states.
+switch_log="$SMOKE_TMP/overlay-switches.raw"
+tmux pipe-pane -t "$S94" -o "cat > '$switch_log' && touch '$switch_log.done'"
+keys "$S94" C-o
+wait_for 5 "$S94" -F "T R A N S C R I P T" || fail "Ctrl+O never opened the transcript"
+keys "$S94" C-o
+wait_for 5 "$S94" -E "$FOOTER_RE" || fail "Ctrl+O never returned to the composer"
+tmux pipe-pane -t "$S94"
+poll 5 test -f "$switch_log.done" || fail "the overlay switch recording never closed"
+if ! python3 - "$switch_log" <<'PY'; then
+import re, sys
+data = open(sys.argv[1], "rb").read()
+frames = re.findall(rb"\x1b\[\?2026h(.*?)\x1b\[\?2026l", data, re.S)
+for switch, paint in [(b"\x1b[?1049h", b"T R A N S C R I P T"),
+                      (b"\x1b[?1049l", b"Running")]:
+    assert data.count(switch) == 1, (switch, data.count(switch))
+    assert any(switch in frame and paint in frame.split(switch)[1] for frame in frames), switch
+PY
+	fail "Ctrl+O must switch screens and paint the new view in one synchronized frame each way"
+fi
 reseed_log="${TMPDIR:-/tmp}/alterzero_smoke_reseed_$$"
 : >"$reseed_log"
 tmux pipe-pane -t "$S94" -o "cat >> $reseed_log"

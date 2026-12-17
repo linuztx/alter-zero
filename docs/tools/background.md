@@ -183,10 +183,11 @@ swapped on every interrupt/`/clear`, and these events must survive that.
 ### Pure state (`app`)
 
 - `App::background: Vec<BackgroundShell>` — the **running** shells (an exited
-  shell leaves the list; its notice is the record). Each keeps a tail-capped
-  output buffer for the details view and the completion notice; `runtime` is
-  boundary-injected per frame (the `set_status_times` pattern — the clocks
-  live in `main.rs`).
+  shell leaves the list; its notice is the record). Each keeps up to 16 KiB
+  of piped output for the details view. A completion takes up to 30 lines
+  and 4 KiB. Both caps move forward to a UTF-8 boundary before looking for
+  the next newline (`pty::report::tail_start`). The boundary injects
+  `runtime` before each draw.
 - `bg_started` / `bg_output` / `bg_exited` apply `BgEvent`s. `bg_exited`
   returns a `BgCompletion`; the loop posts its `context_text()` onto the
   registry board at once and **holds** the completion with the note's number
@@ -368,8 +369,12 @@ inside the band.
   height is width-dependent now) — an `Output:`
   box (rounded `╭─╮` border) tailing the last rows of the live output,
   `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
-  stop`. The shell keeps streaming into the box (the bg channel schedules
-  frames), and the draw tick books a frame for each second `Runtime` turns
+  stop`. The loop keeps receiving every shell's log or screen, but only
+  output for the visible details page schedules a frame
+  (`App::bg_output_shown`: the page is open and no overlay or modal covers
+  it). Opening the page shows the latest output immediately. The draw tick
+  also books a frame for each second `Runtime` turns, for the shell
+  `App::watched_background_shell` names
   (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,

@@ -44,6 +44,35 @@ release heading when a version is cut.
   The status is cleared when you quit. There is nothing to set up, and
   `ALTER_ZERO_HERDR=0` turns it off (`docs/cli/herdr.md`).
 
+### Fixed
+
+- **A background agent or a running shell no longer breaks a conversation
+  on Anthropic's API.** With an Anthropic API key and a Claude model from
+  4.5 on, launching an agent, or leaving a shell session running, made the
+  next request fail with `HTTP 400 … cannot be mixed with other content`,
+  and every message after it failed the same way. The tools that follow up
+  on agents and shells now ride every request on Anthropic, and a session
+  that meets this error still steps around it
+  (`docs/tools/tool-search.md`).
+- Closing a terminal without sending SIGHUP no longer leaves Alter Zero
+  running at full CPU on Unix. If the terminal disappears during a redraw,
+  Alter Zero also stops shell commands before exiting.
+- On Unix, pressing a key while resizing the terminal no longer leaves
+  the key or the resize waiting for another input.
+- A `/spinner` search with no matches stops animating. Background logs
+  no longer redraw the prompt or shell list on every line.
+- A frame that changes nothing on screen is no longer written to the
+  terminal. Agents still streaming in the background after a turn sent
+  dozens of these a second, which kept a tmux window marked active and
+  could pull xterm back to the bottom while you read its scrollback.
+- Long shell output containing multibyte characters no longer crashes
+  the session when the output or completion notice is shortened.
+- Ctrl+O and Ctrl+D now switch screens and paint the new view together
+  on terminals that support synchronized updates. This prevents a flash
+  of an empty overlay or an outdated prompt.
+- A resize notification that leaves the terminal dimensions unchanged
+  no longer freezes the startup mascot mid-animation.
+
 ## [0.23.0] - 2026-12-13
 
 ### Added

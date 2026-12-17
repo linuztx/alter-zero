@@ -1034,8 +1034,16 @@ const MESSAGES_FLOOR: (u32, u32) = (4, 5);
 /// The oldest GPT the Responses API serves a client-run tool search on.
 const RESPONSES_FLOOR: (u32, u32) = (5, 4);
 /// What a refusal names, per wire: the fields and types its native request
-/// sends that the plain one doesn't, as an error spells them.
-const MESSAGES_REFUSALS: [&str; 3] = ["defer_loading", "tool_reference", "tool reference"];
+/// sends that the plain one doesn't, as an error spells them. Messages also
+/// names references by what they expand to, where it refuses one that shares
+/// a tool result with other content: "Tool definitions/code execution
+/// functions cannot be mixed with other content".
+const MESSAGES_REFUSALS: [&str; 4] = [
+    "defer_loading",
+    "tool_reference",
+    "tool reference",
+    "tool definitions/code execution functions",
+];
 const RESPONSES_REFUSALS: [&str; 6] = [
     "defer_loading",
     "tool_search",
@@ -1055,6 +1063,22 @@ pub enum NativeWire {
     /// The Responses API: the wire's own `tool_search` tool, run here, and
     /// answered with a `tool_search_output`.
     Responses,
+}
+
+impl NativeWire {
+    /// The level a model on this wire starts at, before any refusal. The
+    /// Messages API refuses a tool result that mixes text with
+    /// `tool_reference` blocks, which is what a parent's result loading its
+    /// companions would send, so there the companions ride every request
+    /// whole from the start (`docs/tools/tool-search.md` *Answered*).
+    /// Responses loads them in an item of their own.
+    #[must_use]
+    pub const fn first_level(self) -> NativeLevel {
+        match self {
+            Self::Messages => NativeLevel::SearchOnly,
+            Self::Responses => NativeLevel::Full,
+        }
+    }
 }
 
 /// The wire a model's requests load deferred tools on natively, decided from
@@ -1178,14 +1202,16 @@ pub struct NativeLevels(Arc<Mutex<HashMap<String, Arc<AtomicU8>>>>);
 
 impl NativeLevels {
     /// The level the provider and model `cfg` names share — the wire, the
-    /// base and the model are what a refusal was about — starting in full.
+    /// base and the model are what a refusal was about — starting at its
+    /// wire's [`first_level`](NativeWire::first_level).
     pub(crate) fn level_for(&self, cfg: &ModelConfig) -> Arc<AtomicU8> {
         let key = format!("{:?}\n{}\n{}", cfg.wire_api, cfg.api_base, cfg.model);
+        let first = native_wire(cfg).map_or_else(NativeLevel::default, NativeWire::first_level);
         let mut levels = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         Arc::clone(
             levels
                 .entry(key)
-                .or_insert_with(|| Arc::new(AtomicU8::new(NativeLevel::default().into()))),
+                .or_insert_with(|| Arc::new(AtomicU8::new(first.into()))),
         )
     }
 }
@@ -2886,6 +2912,15 @@ mod tests {
                 400,
                 "messages.2.content.0.tool_result.content.1: unknown type tool_reference",
             ),
+            // The live API's answer to a tool result that mixes a text block
+            // with references (`docs/tools/tool-search.md` *Answered*):
+            // it names neither field, and went unrecognized, so every later
+            // request of the session replayed the result and failed alike.
+            (
+                Messages,
+                400,
+                r#"{"type":"error","error":{"type":"invalid_request_error","message":"Tool definitions/code execution functions cannot be mixed with other content"},"request_id":"req_011Ci75uMxJDWJUDWHSZk1hp"}"#,
+            ),
             (Responses, 422, "Unsupported tool type: tool_search"),
             (Responses, 400, "Invalid value: 'tool_search_output'."),
             (Responses, 400, "Unknown input item type: additional_tools"),
@@ -2945,6 +2980,38 @@ mod tests {
         ] {
             assert!(!is_native_refusal(wire, status, body), "{status} {body}");
         }
+    }
+
+    #[test]
+    fn a_messages_model_starts_with_its_companions_loaded() {
+        // The Messages API refuses a tool result that mixes a text block with
+        // `tool_reference` blocks — "Tool definitions/code execution
+        // functions cannot be mixed with other content", asked of the live
+        // API — and a parent's result that loads its companions is that mix:
+        // its text, then a reference per companion. So a Messages model
+        // starts one step down, its searches loading natively and its
+        // companions riding every request whole (`docs/tools/tool-search.md`
+        // *Answered*). Responses loads them with an item of its own.
+        use std::sync::atomic::Ordering;
+        let levels = NativeLevels::default();
+        let level =
+            |cfg: &ModelConfig| NativeLevel::from(levels.level_for(cfg).load(Ordering::Relaxed));
+        let messages = wire_cfg(
+            WireApi::Anthropic,
+            "https://api.anthropic.com/v1",
+            "claude-haiku-5-5",
+        );
+        assert_eq!(native_wire(&messages), Some(NativeWire::Messages));
+        assert_eq!(level(&messages), NativeLevel::SearchOnly);
+        let responses = wire_cfg(WireApi::Responses, "https://api.openai.com/v1", "gpt-5.5");
+        assert_eq!(native_wire(&responses), Some(NativeWire::Responses));
+        assert_eq!(level(&responses), NativeLevel::Full);
+        // A refusal still steps a Messages model down from there, and the
+        // level it reached is the one every later read starts at.
+        levels
+            .level_for(&messages)
+            .fetch_max(NativeLevel::Generic.into(), Ordering::Relaxed);
+        assert_eq!(level(&messages), NativeLevel::Generic);
     }
 
     #[test]

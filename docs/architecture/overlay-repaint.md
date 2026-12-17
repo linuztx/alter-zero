@@ -65,15 +65,18 @@ alternate screen and the one being drawn into a verdict:
 `draw_overlay` returns on `Unchanged` **before it touches the backend at all**:
 no cells, and no `BeginSynchronizedUpdate` / `Hide` / cursor-move escapes
 either. A still page is silence on the wire, which is the whole point — a
-terminal holding a selection over it sees no write.
+terminal holding a selection over it sees no write. The inline region keeps
+the same rule: `draw` writes nothing for a frame the screen already shows,
+its cursor seat included (`docs/performance/idle-cpu.md`).
 
 The baseline lives in its own field, `InlineViewport::overlay_prev`. It cannot
 share `prev`: the two describe different screens at different areas, and the
 overlay entry/exit paths clear `prev` by design. It is dropped whenever the
 alternate screen stops being what it records:
 
-- `enter_overlay` — the queued `Clear(All)` blanks the screen;
-- `exit_overlay` — the screen is gone, and a re-entry clears it anyway;
+- `enter_overlay` — the next frame switches buffers and clears the screen;
+- `exit_overlay` — the next inline paint leaves the alternate screen,
+  and a re-entry clears it anyway;
 - `resized` — the emulator reflowed it out from under us;
 - a frame whose write failed part-way — the screen is then in a state no buffer
   describes, so repaint in full rather than diff against a fiction.
@@ -112,9 +115,9 @@ explaining that animating in the transcript "would either not move or cost a
 full-tail re-render every 32 ms", `TranscriptSig` carries no clock field, and
 the two renderers that *do* take an elapsed — `shell_running_line` and
 `running_command_lines` — are called only from `src/ui/live.rs`, the inline
-strip. Content changes still arrive as events, and every event source
-(`stream`, `agent`, `background`, `mcp`, the workers, every keypress) ends in
-its own `schedule_frame()`. The chain re-seeds on the first draw after the
+strip. Events that change visible content still call `schedule_frame()`.
+Hidden shell output only updates the shell's buffer.
+The chain re-seeds on the first draw after the
 return, because `after_key` → `schedule_for_key` fires on the very keypress
 that closes the overlay.
 
@@ -194,7 +197,9 @@ the page holds still.
 
 ## What Phase 94 checks
 
-Two different failures, neither of which subsumes the other:
+- **Did the switch expose an intermediate screen?** The raw recording must
+  show both the switch and the destination paint inside one synchronized
+  update, in each direction (`docs/architecture/flicker.md`).
 
 - **Did it actually go quiet?** `tmux pipe-pane` captures every byte the app
   writes to the pane over two seconds of a turn held active by a 30-second
@@ -205,7 +210,7 @@ Two different failures, neither of which subsumes the other:
 - **Did it paint the right cells?** Bytes say nothing about correctness. So a
   whole turn streams under the overlay (hundreds of diff frames), the view
   scrolls away from the tail and back, resizes away and straight back, and then
-  the overlay is closed and reopened — `enter_overlay` clears the alternate
+  the overlay is closed and reopened — the first paint clears the alternate
   screen, so that frame is a pure full repaint of the same content at the same
   seat. The two screens must be identical. A diff that dropped an update, or
   left a cell stale after a resize, fails here and nowhere else.

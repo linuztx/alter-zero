@@ -1376,10 +1376,10 @@ of each.
    and the render); it is **retained across overlay closes** and pre-warmed at
    the loop bottom (`TranscriptCache::warm` — a no-op when nothing committed,
    the whole loaded history on the iteration a `/resume` swaps it in), so
-   Ctrl+O never opens cold: the switch itself is atomic (`term::enter_overlay`
-   only *queues* hide+switch+clear; the first `draw_overlay` flush delivers
-   them **with** the painted frame as one write — no blank alt screen for a
-   kitty cursor-trail to streak across, `docs/rendering/tool-view-performance.md`).
+   Ctrl+O never opens cold. `term::enter_overlay` records a pending switch.
+   The first `draw_overlay` hides the cursor, switches screens, clears and
+   paints inside one synchronized update, even when that takes several
+   writes (`docs/rendering/tool-view-performance.md`).
    **The overlay paints diffed, like the inline region** — `draw_overlay`
    emits only `overlay_paint`'s cells and an unchanged frame emits *nothing*,
    which is what keeps a mouse selection alive there while a turn streams
@@ -1426,9 +1426,10 @@ for a frame has been made since the last one began, so a frame anything
 else wanted is still a whole `draw`). Three rules are the whole contract, and breaking one
 puts a blink in scrollback for good: the block is **put back to the rows it
 was committed as before anything scrolls** (`flush_pending`, a `repin`
-scroll, `restore`); a block with a row off the top, and every resize or
-`reflow`, **drops** it (the rebuild that wrote only the banner declares it
-again); and the loop **releases** it the moment `App::banner_is_live` is
+scroll, `restore`); a block with a row off the top, a change in dimensions or
+a `reflow` **drops** it (a same-size notification keeps it, and a rebuild
+that wrote only the banner declares it again). The loop **releases** it
+the moment `App::banner_is_live` is
 false, so the first cell lands under a banner at rest. Anything new that
 commits rows or moves the screen goes through `insert_before`/`draw`/
 `reflow` and inherits all three — a path that wrote above the region any
@@ -1457,12 +1458,22 @@ replayed before the loop's first `select!` — `docs/rendering/images.md`). The 
 runs on a background thread that only *sends* on its channel — it never reads stdin.
 A `/worktree` switch hands the `EventStream` to the next session rather than
 making another (`docs/sessions/worktree.md`).
+On Unix, that reader takes one readiness notification per poll so a
+simultaneous key and resize both reach the loop
+(`docs/performance/input-latency.md`).
+EOF on that reader ends the stream even when a terminal hangup
+sends no SIGHUP. The loop shuts down the session both on EOF and when
+an I/O error gets there first. This stops child processes before the
+error reaches `main` (`docs/performance/idle-cpu.md`).
 A second stdin reader would steal the cursor-position (DSR) reply — the cause of the
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)
 
-Rendering is **tick-driven**: every state change calls `frame.schedule_frame()`,
-and the scheduler coalesces a burst of those into a single draw, rate-limited to
+Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
+Background output updates its buffer on every event and requests a draw
+only for the shell whose details are visible. A spinner search with no
+matches has no preview to animate.
+The scheduler coalesces a burst of requests into a single draw, rate-limited to
 120 fps (`MIN_FRAME_INTERVAL` = 8.33 ms). A paste / fast-type run is recognised by
 `PasteBurst`, so its characters request *relaxed* frames (`schedule_frame_in` — no
 immediate demand per key); the rate-limit floor is what coalesces the run into a
@@ -1477,7 +1488,10 @@ burst must finish rendering near-instantly) and Phase 15 (a raw byte recording o
 streaming turn must show every live-region clear inside a sync block) — and,
 since a commit repaints the region **in place** rather than blanking it first,
 Phase 121 pins that a token-paced 65 s turn records no live-region clear at all
-(`docs/architecture/slow-stream.md`). A synchronized update can't hide a
+(`docs/architecture/slow-stream.md`). A tick whose frame the screen already
+shows — no line to commit, every cell and the cursor's seat as the last frame
+left them — writes nothing at all, as an unchanged overlay frame does
+(`docs/performance/idle-cpu.md`). A synchronized update can't hide a
 layout change between two complete frames: when a command's delayed Ctrl+B
 hint becomes eligible, it shares an existing tool row if it fits instead of
 growing the strip for a tick (`docs/tools/background.md` *Ctrl+B*).
@@ -2020,12 +2034,13 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   otherwise `insert_before` over-scrolls and the box rises off the bottom (see
   *Known limitations*).
 - `enter_overlay` / `draw_overlay` / `exit_overlay` — the Ctrl+O tool-output view.
-  `enter_overlay` switches to the terminal's **alternate screen** (so the inline
-  conversation — main screen + its real scrollback — is preserved untouched);
+  `enter_overlay` asks the first paint to switch to the **alternate screen**,
+  preserving the inline conversation and its scrollback.
   `draw_overlay` paints a full-screen buffer (`ui::render_tool_view`) every frame
   and **never flushes the pending queue**, so commits made while the overlay is
-  up simply wait; `exit_overlay` switches back, after which one ordinary draw
-  flushes that backlog above the live region and repaints the box — the return
+  up simply wait. After `exit_overlay`, one ordinary draw switches back,
+  flushes that backlog above the live region and repaints the box in one
+  synchronized update. The return
   costs O(what happened), keeps the terminal's own scrollback, and loses
   nothing however much streamed or finished under the overlay (a normal return
   *and* a quit-from-overlay both take it; a history-window rebuild here could

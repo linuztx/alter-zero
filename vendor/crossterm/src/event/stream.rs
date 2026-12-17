@@ -44,7 +44,10 @@ impl Default for EventStream {
         thread::spawn(move || {
             while let Ok(task) = receiver.recv() {
                 loop {
-                    if let Ok(true) = poll_internal(None, &EventFilter) {
+                    // alter-zero patch (vendor/README.md): a closed tty
+                    // stays closed. Wake the executor to observe that error
+                    // instead of retrying it here with no consumer.
+                    if !matches!(poll_internal(None, &EventFilter), Ok(false)) {
                         break;
                     }
 
@@ -131,6 +134,8 @@ impl Stream for EventStream {
                 }
                 Poll::Pending
             }
+            // alter-zero patch: EOF ends the stream on either poll path.
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Poll::Ready(None),
             Err(e) => Poll::Ready(Some(Err(e))),
         };
         result
