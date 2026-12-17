@@ -537,6 +537,10 @@ impl Session<'_> {
     /// nothing further and returns within one op-timeout). See
     /// `docs/input/interrupt.md`.
     pub(crate) fn abandon_inflight(&mut self) {
+        // Esc and /clear stop work without completing it (docs/cli/herdr.md).
+        if let Some(herdr) = &mut self.herdr {
+            herdr.tracker.interrupt();
+        }
         if let Some((cancel, handle)) = self.inflight.take() {
             cancel.cancel();
             self.reaping.push(handle);

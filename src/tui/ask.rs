@@ -34,6 +34,9 @@ impl Session<'_> {
     /// included.
     pub(crate) fn note_user_activity(&mut self) {
         self.ask_timer.touch(Instant::now());
+        if let Some(herdr) = &mut self.herdr {
+            herdr.tracker.acknowledge();
+        }
     }
 
     /// The draw tick's half, run before the paint. Past the wait, every

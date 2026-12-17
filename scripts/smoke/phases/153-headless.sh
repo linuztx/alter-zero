@@ -19,7 +19,7 @@ smoke_begin
 S153="${S}_headless"
 HL_WORK="$(work_dir headless)"
 HL_RAW="$SMOKE_TMP/raw153.txt"
-HL_APP="env $CFG_ENV_NOHIST ALTER_ZERO_DUMMY=1 ALTER_ZERO_STARTUP_DELAY_MS=0 ALTER_ZERO_CHUNK_DELAY_MS=0 $BIN_ABS"
+HL_APP="env $CFG_ENV_NOHIST HC_TERMINAL_ID=t1 ALTER_ZERO_DUMMY=1 ALTER_ZERO_STARTUP_DELAY_MS=0 ALTER_ZERO_CHUNK_DELAY_MS=0 $BIN_ABS"
 # The half-second lets pipe-pane attach before the run writes anything.
 tmux new-session -d -s "$S153" -c "$HL_WORK" -x 100 -y 40 \
 	"sleep 0.5; before=\$(stty -g); $HL_APP -p --verbose \"$USER_MSG\"; code=\$?; after=\$(stty -g); \
@@ -65,7 +65,7 @@ expect_has "$hl_pane" -F "● Read(about.py)" "the run's log does not name its t
 expect_has "$hl_pane" -F "Done in " "the run's log does not close on its footer"
 expect_has "$hl_pane" -F "/login" "the answer never reached the terminal"
 expect_lacks "$hl_pane" -F "────" "the headless run drew the TUI's input box"
-for hl_esc in '[6n' '[?1049h' '[?25l' '[?2004h' '[?2026h'; do
+for hl_esc in '[6n' '[?1049h' '[?25l' '[?2004h' '[?2026h' ']7501;'; do
 	if grep -qF "$(printf '\033')$hl_esc" "$HL_RAW"; then
 		fail "the headless run wrote the terminal escape ESC$hl_esc"
 	fi

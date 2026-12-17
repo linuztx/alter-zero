@@ -255,7 +255,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_PROJECT_CONFIG=0` | Ignore the project's hooks and MCP servers |
 | `ALTER_ZERO_PLUGINS=0` | Load no plugins |
 | `ALTER_ZERO_SCRATCHPAD=0` | No session scratch folder |
-| `ALTER_ZERO_HERDR=0` | Don't report status to herdr |
+| `ALTER_ZERO_HERDR=0` | Disable status reports to herdr-core and herdr |
 | `ALTER_ZERO_CHECKPOINT_MAX_FILES`, `ALTER_ZERO_CHECKPOINT_MAX_BYTES` | Size limits for checkpoints; `0` means none |
 | `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS`, `ALTER_ZERO_MCP_TOOL_TIMEOUT_MS` | MCP timeouts |
 | `ALTER_ZERO_IMAGE_CACHE_MAX_BYTES` | The pasted-image cap, 512 MiB by default; `0` means none |
@@ -292,10 +292,15 @@ yourself, and what the daily update check sends.
 
 ## Working inside herdr
 
-In a [herdr](https://herdr.dev) pane, Alter Zero reports whether it is working,
-waiting for you, or done, so herdr's sidebar can show it, and a herdr that
-restarts reopens the conversation. There is nothing to set up. Set
-`ALTER_ZERO_HERDR=0` to stop it.
+In a [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) terminal,
+Alter Zero reports when it is working, needs permission or an answer, or
+hit an error. A finished turn shows as done until you type or paste.
+Interrupting a turn with Esc returns it to idle.
+
+The original [herdr](https://herdr.dev) sidebar also shows session status
+and can reopen the conversation after a restart. Both integrations work
+automatically in the interactive app. Set `ALTER_ZERO_HERDR=0` to turn
+reporting off for one run. Print mode (`-p`) always skips it.
 
 ## Related
 

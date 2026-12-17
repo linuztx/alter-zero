@@ -1,39 +1,42 @@
-//! herdr support at the boundary (`docs/cli/herdr.md`): finding the pane and the
-//! name herdr can resume this binary by, and feeding the library's
-//! [`Tracker`] what the session is doing at every loop bottom, its reports
-//! into the [`Reporter`]'s worker.
+//! herdr reporting at the terminal boundary (`docs/cli/herdr.md`).
 //!
-//! The loop never touches the socket: [`Session::sync_herdr`] derives the
-//! session's activity (`herdr::activity`, pure) and posts a report only when
-//! the tracker says something changed — a compare on the common path, no
-//! I/O — and the worker writes it, retries a failed one, keeps a delivered
-//! one alive and releases the pane last, under bounded waits throughout.
+//! The loop owns the terminal. It writes herdr-core's OSC 7501 sequences
+//! between frames, never from a worker. Original herdr's socket has a
+//! dedicated [`Reporter`] for retries, keepalive and release on quit.
 
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use alter_zero::herdr::{self, Reporter, Tracker};
+use alter_zero::herdr::{self, Reporter, Tracker, Transport};
 
 use super::Session;
 
-/// The session's line to herdr: what to tell it, and the worker that does.
+/// One active transport. Only the original socket needs a worker.
 pub(crate) struct HerdrReporter {
-    tracker: Tracker,
-    reporter: Reporter,
+    pub(super) tracker: Tracker,
+    socket: Option<Reporter>,
 }
 
 impl HerdrReporter {
-    /// The reporter for the herdr pane this process runs in, its worker
-    /// started — `None` outside herdr, with `ALTER_ZERO_HERDR` off, off Unix,
-    /// or when the thread cannot be started.
+    /// Called only for interactive sessions, after the first frame.
     pub(crate) fn start() -> Option<Self> {
-        if !cfg!(unix) {
-            return None;
+        let transport =
+            herdr::transport(|key| std::env::var(key).ok(), || io::stdout().is_terminal())?;
+        match transport {
+            Transport::Socket(pane) => {
+                if !cfg!(unix) {
+                    return None;
+                }
+                Some(Self {
+                    tracker: Tracker::new(resume_bin()),
+                    socket: Some(Reporter::spawn(pane)?),
+                })
+            }
+            Transport::Osc7501 => Some(Self {
+                tracker: Tracker::default(),
+                socket: None,
+            }),
         }
-        let pane = herdr::pane(|key| std::env::var(key).ok())?;
-        Some(Self {
-            tracker: Tracker::new(resume_bin()),
-            reporter: Reporter::spawn(pane)?,
-        })
     }
 
     /// The session works in `dir` when the pane's shell is not in it, after
@@ -41,15 +44,19 @@ impl HerdrReporter {
     /// command starts there. A path that is not UTF-8 goes as near as it
     /// can, so a restore fails to find it rather than resuming elsewhere.
     pub(crate) fn set_dir(&mut self, dir: Option<&Path>) {
-        let dir = dir.map(Path::to_string_lossy);
-        self.tracker.set_dir(dir.as_deref());
+        if self.socket.is_some() {
+            let dir = dir.map(Path::to_string_lossy);
+            self.tracker.set_dir(dir.as_deref());
+        }
     }
 
     /// Hand the pane back to herdr on the way out, waiting at most
     /// `herdr::RELEASE_WAIT` for it to land. (Dropping the reporter releases
     /// it too, which is what covers a loop that bails out on an error.)
     pub(crate) fn release(&mut self) {
-        self.reporter.release(herdr::RELEASE_WAIT);
+        if let Some(socket) = &mut self.socket {
+            socket.release(herdr::RELEASE_WAIT);
+        }
     }
 }
 
@@ -62,16 +69,23 @@ impl Session<'_> {
         let Some(herdr) = self.herdr.as_mut() else {
             return;
         };
-        let activity = herdr::activity(&self.app);
-        if let Some(report) = herdr.tracker.update(&activity, self.recorder.session_id()) {
-            herdr.reporter.post(report);
+        if let Some(socket) = &herdr.socket {
+            let activity = herdr::activity(&self.app);
+            if let Some(report) = herdr.tracker.update(&activity, self.recorder.session_id()) {
+                socket.post(report);
+            }
+        } else if let Some(sequence) = herdr.tracker.update_osc7501(&self.app) {
+            // No newline in an OSC. Flush stdout's line buffer now, even
+            // if the session has just settled and may draw nothing more.
+            let mut out = io::stdout().lock();
+            let _ = out
+                .write_all(sequence.as_bytes())
+                .and_then(|()| out.flush());
         }
     }
 
-    /// The turn ended on a backend `error`: hold the pane blocked on it —
-    /// what herdr flags as needing attention, where idle would announce the
-    /// work done — until a turn starts again or the conversation is replaced
-    /// or rewound.
+    /// Hold a backend failure as error (blocked on the original socket)
+    /// until a new turn starts or the conversation is replaced or rewound.
     pub(crate) fn herdr_turn_failed(&mut self, error: &str) {
         if let Some(herdr) = self.herdr.as_mut() {
             herdr.tracker.fail(error, self.app.history_generation());

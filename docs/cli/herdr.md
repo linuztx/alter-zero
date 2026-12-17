@@ -1,12 +1,41 @@
 # herdr support — the pane's state, reported by the agent itself
 
-**Run alter-zero in a [herdr](https://herdr.dev) pane and the sidebar tells
-the truth about it: working while a turn runs, blocked the moment a
-permission prompt or a question waits on you — or a turn has failed — idle,
-"done" until you look, when the turn ends, and back where it was after a
-herdr restart.** Nothing to install or configure: herdr sets three variables
-on every process in a pane, and when the app finds them it reports to herdr's
-local socket on its own.
+**Run alter-zero inside [herdr-core](https://github.com/herdrdev/herdr-core)
+(`hc`) or [herdr](https://herdr.dev) and it reports the session's status
+automatically.** The interactive session chooses one way to report after
+its first frame. A complete legacy pane (`HERDR_ENV=1`, `HERDR_PANE_ID` and
+`HERDR_SOCKET_PATH`) keeps the Unix socket integration, including session
+restore. Otherwise a nonblank `HC_TERMINAL_ID` and a terminal on stdout
+select OSC 7501. `ALTER_ZERO_HERDR=0` disables both. Print mode (`-p`) skips
+reporting even when stdout is a terminal.
+
+## herdr-core terminal status
+
+The [hc status protocol](https://github.com/herdrdev/herdr-core/blob/master/crates/herdr-core/src/status.rs)
+reads sequences such as `\x1b]7501;state=working\x1b\\` from the program's
+terminal. The loop writes and flushes a complete sequence between frames
+only when the reported state or kind changes. A worker writing to the same
+terminal could split a frame. No socket connection or `HC_TERMINAL_SOCKET`
+is needed. The sequences carry only fixed state and kind words. Messages,
+resume commands, retries and the release on quit belong to the legacy
+socket integration. hc clears the status when the program exits.
+
+| Session | OSC 7501 fields |
+|---|---|
+| Ready at launch, interrupted with Esc, or back at the prompt after clearing an error | `state=idle` |
+| A turn or a subagent is working | `state=working` |
+| A permission prompt, startup review or open-elsewhere notice needs a decision | `state=blocked:kind=permission` |
+| An AskUserQuestion modal is open | `state=blocked:kind=question` |
+| A backend failure is still held | `state=error` |
+| Work finished and the user has yet to interact with the session | `state=done` |
+
+The first key or paste acknowledges `done`. Repaints leave it alone.
+Esc in a question modal declines the question and the turn continues.
+As with the socket, the loop samples activity after dispatching queued
+work, so chained turns have no completion between them. hc counts a turn
+on every transition out of `working`, including a stop at a prompt.
+
+## Legacy herdr
 
 herdr is a terminal multiplexer for coding agents. It recognises the agents it
 ships rules for by their process and their screen; it has none for
@@ -15,10 +44,8 @@ overrides key on the agents it already knows). What it offers instead is
 self-reporting — herdr's *Add Herdr support* page — and a self-reporting agent
 is the pane's only authority: no screen scraping, no hooks file, no
 `herdr integration install`. The pure half and the socket worker are
-`src/herdr.rs`; the boundary is `src/tui/herdr.rs`. Everything below was
-checked against herdr 0.9.3's source (the latest release, 2026-09-29), not
-only its docs, and the parts that decide behaviour were run against a real
-herdr.
+`src/herdr.rs`. The boundary is `src/tui/herdr.rs`. The socket behavior
+below was checked against herdr 0.9.3's source and a running herdr.
 
 ## What the sidebar shows, and when
 
@@ -331,13 +358,24 @@ provider that refuses every request, a failed turn reporting `blocked` with
 `Turn failed: …` and holding it until a `/clear`, whose report goes back to
 `idle` with the bare `alter-zero`. The fixture unsets every `HERDR_*`
 variable, so a suite run from a herdr pane never reports to the real one.
-Its last launch runs with `-C` elsewhere: `alter-zero -C {dir}` on its first
-report and `alter-zero -C {dir} --resume {id}` after a turn.
+Its final socket launch runs with `-C` elsewhere and reports
+`alter-zero -C {dir}` at launch and `alter-zero -C {dir} --resume {id}`
+after a turn.
+
+The same phase uses `tmux pipe-pane` to capture OSC 7501 from launch to
+quit. It compares the bytes for completion, interruption, both prompt
+kinds, failure and `/clear`, and checks the off switch. Phase 153 runs
+`-p` on a real tty with `HC_TERMINAL_ID` set and checks for stray reports.
+The fixture clears both `HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` before
+each phase. Outside the fixture, child commands keep these variables so
+the `hc` CLI knows which terminal started them. Their output goes to a
+pipe or their own PTY.
 
 ## Limits
 
-- **Unix only.** herdr's Windows socket is a named pipe this integration does
-  not speak; there, no reporter starts.
+- **The original socket transport is Unix only.** On Windows the original
+  herdr uses a named pipe. OSC 7501 uses the same terminal checks on all
+  platforms.
 - **A herdr popup** has no pane id, so nothing is reported from one.
 - **The blocked message is not shown** by herdr 0.9.3 (see above).
 - **`--current` fails in the model's shells** (see *Nested agents*): herdr's

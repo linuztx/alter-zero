@@ -282,7 +282,7 @@ The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents
 - **Inline images.** Paste screenshots with **Ctrl+V**. Images render natively in kitty, Ghostty, iTerm2 and WezTerm, with a character-based fallback elsewhere.
 - **Inspect the session.** **Ctrl+O** opens the expanded transcript; **Ctrl+D** shows the context sent to the model. Start a line with `!` for a shell command or use `@` to pick a file.
 - **Live customisation.** Preview eleven themes with `/theme`, six animated mascots with `/mascot`, and nine spinner styles with `/spinner`. `/settings` brings the remaining controls together in a searchable menu.
-- **Works with herdr.** In a [herdr](https://herdr.dev) pane, the sidebar shows when the agent is working, waiting on your approval, or done, and a restarted herdr resumes the conversation. There is nothing to set up.
+- **Works with herdr.** [herdr-core](https://github.com/herdrdev/herdr-core) and [herdr](https://herdr.dev) show when the agent is working, waiting for you, or done. The original herdr can also resume the conversation after a restart.
 
 ## Commands & shortcuts
 

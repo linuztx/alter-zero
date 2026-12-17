@@ -50,7 +50,7 @@
 //! | [`telemetry`] | The once-a-day anonymous usage ping (once more on the day of an update): the install id, the notice, the send, the recorded day and version (`docs/distribution/telemetry.md`). |
 //! | [`update`] | The once-a-day update check: the request, the card under the banner, the recorded day (`docs/distribution/update.md`). |
 //! | [`update_cli`] | The `alter-zero update` subcommand: the check, then the one-line installer over this binary (`docs/distribution/update.md`). |
-//! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/cli/herdr.md`). |
+//! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker, the socket worker or OSC 7501, and the failed-turn hold (`docs/cli/herdr.md`). |
 //! | [`history_store`] | The cross-session input history (`docs/input/history-persistence.md`). |
 //! | [`shell`] | The `!` command runner (`docs/input/shell-command.md`). |
 //! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
@@ -364,9 +364,8 @@ pub(crate) struct Session<'t> {
     /// streaming (`Session::flush_builtin_offers`).
     builtin_offers: Vec<std::path::PathBuf>,
     /// The line to the herdr pane this session runs in (`docs/cli/herdr.md`):
-    /// what it is telling herdr and the worker that writes to herdr's
-    /// socket. `None` outside herdr — and until bootstrap starts it after
-    /// the first frame, so a slow socket can never delay that frame.
+    /// the socket worker or herdr-core terminal reports. `None` outside
+    /// herdr and until bootstrap starts reporting after the first frame.
     herdr: Option<herdr::HerdrReporter>,
     /// The `@` file-search worker's handle, kept so the thread's lifetime is
     /// tied to the session's. Never joined.

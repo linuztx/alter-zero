@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 132 — herdr pane state: idle, working, blocked, a failed turn's hold, the resume command and its directory, the release
+# Phase 132 — herdr socket reports, resume and release, and herdr-core status over OSC 7501
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -245,7 +245,8 @@ smoke_on_exit kill "$HD_PROVIDER"
 HD_PROVIDERS="$SMOKE_TMP/providers132.toml"
 printf '[providers.stub]\nname = "Stub"\n\n[providers.stub.kwargs]\napi_base = "http://127.0.0.1:%s/v1"\n' "$HD_PROVIDER_PORT" >"$HD_PROVIDERS"
 HD_BEFORE_FAIL="$(hd_count)"
-launch "$S132" 100 30 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST $HD_PANE ALTER_ZERO_PROVIDERS_FILE=$HD_PROVIDERS ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
+HD_STUB="NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$HD_PROVIDERS ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in"
+launch "$S132" 100 30 "env $CFG_ENV_NOHIST $HD_PANE $HD_STUB $BIN_ABS"
 poll 10 hd_count_gt "$HD_BEFORE_FAIL" || fail "the real-backend launch reported nothing"
 submit "$S132" "smoke132 fail"
 hd_failed="$(wait_pane 15 "$S132" -F "smoke132 refused")" || fail "the refused turn never showed its error"
@@ -300,3 +301,58 @@ case "$(printf '%s' "$hd_away_last" | awk '{ print $5 }')" in
 esac
 submit "$S132" "/quit"
 wait_gone 5 "$S132" || fail "the -C launch did not exit on /quit"
+
+# (i) herdr-core reads the terminal's raw OSC 7501 reports. Hold the
+# launch until pipe-pane is attached so the initial idle cannot race it.
+hc_launch() {
+	HC_RAW="$SMOKE_TMP/$1.raw"
+	launch -n "$S132" 100 44 "read -r start; exec env $CFG_ENV_NOHIST HC_TERMINAL_ID=t1 $2 $BIN_ABS"
+	tmux pipe-pane -t "$S132" "cat > '$HC_RAW'"
+	keys "$S132" Enter
+	wait_for 10 "$S132" -E '^❯' || fail "the hc launch never reached the composer"
+}
+# Compare the complete stream, including duplicates and the terminators.
+hc_expect() {
+	submit "$S132" "/quit"
+	wait_gone 5 "$S132" || fail "the hc launch did not exit"
+	python3 - "$HC_RAW" "$@" <<'PY' || fail "unexpected OSC 7501 reports"
+import pathlib, re, sys
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+reports = re.findall(rb"\x1b\]7501;[^\x1b\x07]*(?:\x1b\\|\x07)", raw)
+expected = [b"\x1b]7501;state=" + word.encode() + b"\x1b\\" for word in sys.argv[2:]]
+print("OSC 7501:", reports)
+assert reports == expected, (reports, expected)
+assert raw.count(b"\x1b]7501;") == len(reports), "unterminated report"
+for frame in re.findall(rb"\x1b\[\?2026h(.*?)\x1b\[\?2026l", raw, re.S):
+    assert b"\x1b]7501;" not in frame, "report inside a synchronized frame"
+PY
+}
+
+hc_launch turn "ALTER_ZERO_STARTUP_DELAY_MS=200"
+submit "$S132" "permission demo please"
+wait_for 15 "$S132" -F "Do you want to create hello.py?" || fail "no permission prompt in hc"
+keys "$S132" 1
+wait_summaries 15 "$S132" 1 >/dev/null || fail "the hc turn never settled"
+submit "$S132" "$USER_MSG"
+wait_for 10 "$S132" -F "$EXPECT_REPLY" || fail "no reply to interrupt in hc"
+keys "$S132" Escape
+wait_for 5 "$S132" -F "Conversation interrupted" || fail "Esc did not interrupt the hc turn"
+hc_expect idle working blocked:kind=permission working done idle working idle
+
+# Esc in the question modal declines the question and the turn continues.
+hc_launch question "ALTER_ZERO_STARTUP_DELAY_MS=200"
+submit "$S132" "ask me some questions"
+wait_for 15 "$S132" -F "What's your favorite way to drink coffee?" || fail "no question in hc"
+keys "$S132" Escape
+wait_summaries 15 "$S132" 1 >/dev/null || fail "the question turn never settled"
+hc_expect idle working blocked:kind=question working done idle
+
+# Reuse (g)'s provider. Clearing the failure returns to idle.
+hc_launch failure "$HD_STUB"
+submit "$S132" "smoke132 fail"
+wait_for 15 "$S132" -F "smoke132 refused" || fail "no backend error in hc"
+submit "$S132" "/clear"
+hc_expect idle working error idle
+
+hc_launch disabled "ALTER_ZERO_HERDR=0"
+hc_expect

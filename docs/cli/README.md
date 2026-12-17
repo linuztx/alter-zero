@@ -11,7 +11,7 @@ are testable over pipes.
 | [cli.md](cli.md) | `--help`, `[PROMPT]`, `--continue`, `--resume [id]`, and the exit hint | `src/cli.rs`, `src/tui/startup.rs`, `tests/cli_help.rs` |
 | [headless.md](headless.md) | `alter-zero -p`: one prompt, no screen, the answer on stdout | `src/headless.rs`, `src/tui/headless.rs`, `tests/headless.rs` |
 | [mcp-cli.md](mcp-cli.md) | `alter-zero mcp add/remove/list/get/add-json` | `src/cli.rs`, `src/tui/mcp_cli.rs`, `tests/mcp_cli.rs` |
-| [herdr.md](herdr.md) | Inside a herdr pane the session reports its own state (working, blocked, idle) and how to resume it | `src/herdr.rs`, `src/tui/herdr.rs` |
+| [herdr.md](herdr.md) | Session status in herdr-core (OSC 7501) and the original herdr (socket reports and session restore) | `src/herdr.rs`, `src/tui/herdr.rs` |
 
 Related: `--system-prompt` and `--append-system-prompt` are
 [context/system-prompt.md](../context/system-prompt.md); `alter-zero update` is

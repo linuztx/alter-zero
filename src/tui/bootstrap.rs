@@ -931,12 +931,10 @@ impl<'t> Session<'t> {
                 session.submit_startup_prompt(prompt);
             }
         }
-        // The herdr pane this runs in, if any (docs/cli/herdr.md): its worker
-        // starts after the first frame too, and the first report claims the
-        // pane for this agent at once — idle, or working when a [PROMPT]
-        // just started the first turn, with a resumed session's resume
-        // command already on it. A `/worktree` switch keeps the pane it had,
-        // and that command now starts in the new directory.
+        // Start reporting after the first frame (docs/cli/herdr.md).
+        // A [PROMPT] can already be working and a startup review blocked.
+        // A `/worktree` switch keeps the transport and updates the original
+        // herdr socket's resume command to start in the new directory.
         session.herdr = if switched {
             carried_herdr
         } else {

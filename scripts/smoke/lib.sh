@@ -120,8 +120,9 @@ smoke_sanitize_env() {
 	# Run from inside a herdr pane (docs/cli/herdr.md), every phase's app would
 	# report its turns to the developer's real herdr — the pane the suite was
 	# started from flickering through a hundred agents' states. The herdr
-	# phase (132) points its own launches at a stub socket.
+	# phase (132) supplies its own socket or captures the OSC 7501 reports.
 	unset HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH HERDR_BIN_PATH
+	unset HC_TERMINAL_ID HC_TERMINAL_SOCKET
 	# Colour is the medium a dozen assertions read; NO_COLOR disables it
 	# wholesale (crossterm memoizes it and emits no SGR at all).
 	unset NO_COLOR

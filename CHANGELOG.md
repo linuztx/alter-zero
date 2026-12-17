@@ -14,6 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
+- **Session status in herdr-core.** Run Alter Zero in an `hc` terminal to
+  see when it is working, waiting for permission or an answer, finished,
+  or in error. Esc returns an interrupted turn to idle. The original herdr
+  integration still supports session restore. [Configuration](docs/guides/configuration.md#working-inside-herdr)
+
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the
   skill prefers the native MCP tools if you configure them. It can keep to

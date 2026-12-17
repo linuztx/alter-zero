@@ -6,8 +6,10 @@
 //! user, **done** (finished, not yet looked at) or **idle**, and notifies when
 //! one needs attention or finishes. It recognises the agents it ships rules
 //! for by their screens; any other agent reports for itself over herdr's
-//! local socket, and its reports are then the pane's only authority.
+//! local socket. Its successor herdr-core reads OSC 7501 from the terminal.
 //!
+//! - [`transport`] — prefer the original socket, otherwise use OSC 7501 in
+//!   an interactive herdr-core terminal.
 //! - [`pane`] — whether this process runs in a herdr pane at all, from the
 //!   variables herdr sets on a pane's processes.
 //! - [`activity`] — what the session is doing, read off the [`App`] at every
@@ -22,8 +24,8 @@
 //! - [`send`] — one request over the socket, every phase bounded.
 //!
 //! The boundary (`tui::herdr`) reads the environment and the binary's name,
-//! holds one [`Tracker`] and one [`Reporter`], and feeds the first into the
-//! second.
+//! then feeds the [`Tracker`]'s reports into the socket worker or writes its
+//! [OSC 7501 sequences](Tracker::update_osc7501) between frames.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -130,6 +132,31 @@ pub struct Pane {
     pub socket: PathBuf,
 }
 
+/// How an interactive session reports to its host.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Transport {
+    /// Original herdr, with a resume command and release on exit.
+    Socket(Pane),
+    /// herdr-core reads status directly from the terminal.
+    Osc7501,
+}
+
+/// Select one transport. Only probe stdout when a herdr-core terminal id
+/// is present and the original socket integration has no pane to claim.
+#[must_use]
+pub fn transport(
+    var: impl Fn(&str) -> Option<String>,
+    is_terminal: impl FnOnce() -> bool,
+) -> Option<Transport> {
+    if disabled(&var) {
+        return None;
+    }
+    if let Some(pane) = socket_pane(&var) {
+        return Some(Transport::Socket(pane));
+    }
+    (!var("HC_TERMINAL_ID")?.trim().is_empty() && is_terminal()).then_some(Transport::Osc7501)
+}
+
 /// The pane this process runs in, from herdr's environment — `var` is the
 /// boundary's environment lookup. `None` outside herdr: unless [`HERDR_ENV`]
 /// is `1` — herdr's own rule for its integrations — and the pane id and the
@@ -137,9 +164,13 @@ pub struct Pane {
 /// for the run.
 #[must_use]
 pub fn pane(var: impl Fn(&str) -> Option<String>) -> Option<Pane> {
-    if var(DISABLE_ENV).is_some_and(|value| falsy(&value)) {
+    if disabled(&var) {
         return None;
     }
+    socket_pane(var)
+}
+
+fn socket_pane(var: impl Fn(&str) -> Option<String>) -> Option<Pane> {
     if var(HERDR_ENV)?.trim() != "1" {
         return None;
     }
@@ -155,11 +186,13 @@ pub fn pane(var: impl Fn(&str) -> Option<String>) -> Option<Pane> {
 }
 
 /// The off half of the grammar every `ALTER_ZERO_*` on/off flag uses.
-fn falsy(value: &str) -> bool {
-    matches!(
-        value.trim().to_ascii_lowercase().as_str(),
-        "0" | "false" | "no" | "off"
-    )
+fn disabled(var: impl Fn(&str) -> Option<String>) -> bool {
+    var(DISABLE_ENV).is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        )
+    })
 }
 
 /// What the session is doing, read off the [`App`] by [`activity`] at the
@@ -374,6 +407,38 @@ struct Failure {
     conversation: u64,
 }
 
+/// Each transport compares exactly what it sends. A new prompt of the
+/// same kind changes the socket message but has no effect on OSC 7501.
+#[derive(Debug, Clone)]
+enum Last {
+    Socket(Status, Option<String>),
+    Osc(OscStatus),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OscStatus {
+    Idle,
+    Working,
+    Done,
+    Permission,
+    Question,
+    Error,
+}
+
+impl OscStatus {
+    /// Only fixed protocol words go to the terminal, never prompt or error text.
+    const fn sequence(self) -> &'static str {
+        match self {
+            Self::Idle => "\x1b]7501;state=idle\x1b\\",
+            Self::Working => "\x1b]7501;state=working\x1b\\",
+            Self::Done => "\x1b]7501;state=done\x1b\\",
+            Self::Permission => "\x1b]7501;state=blocked:kind=permission\x1b\\",
+            Self::Question => "\x1b]7501;state=blocked:kind=question\x1b\\",
+            Self::Error => "\x1b]7501;state=error\x1b\\",
+        }
+    }
+}
+
 /// What herdr is told, from each loop bottom's [`Activity`]: the state —
 /// **blocked** on an open modal; else **working** while a turn runs; else
 /// **blocked** on a turn that failed, until a turn starts again or its
@@ -392,7 +457,9 @@ pub struct Tracker {
     dir: Option<String>,
     failure: Option<Failure>,
     /// The last state reported, and the session it named.
-    last: Option<(Status, Option<String>)>,
+    last: Option<Last>,
+    /// An interrupted turn reaching idle at this loop bottom did not finish.
+    interrupted: bool,
 }
 
 impl Tracker {
@@ -432,6 +499,76 @@ impl Tracker {
     /// once the conversation has a file), or `None` when herdr already holds
     /// exactly that.
     pub fn update(&mut self, activity: &Activity, session: Option<&str>) -> Option<Report> {
+        self.clear_stale_failure(activity);
+        let (state, message) = self.desired(activity);
+        // The common path — nothing changed — compares without building the
+        // report: this runs at every loop iteration, every streamed chunk
+        // and keystroke included.
+        if let Some(Last::Socket(status, last_session)) = &self.last
+            && status.state == state
+            && status.message.as_deref() == message
+            && last_session.as_deref() == session
+        {
+            return None;
+        }
+        let status = Status {
+            state,
+            message: message.map(str::to_string),
+        };
+        let resume = self
+            .resume_bin
+            .as_deref()
+            .and_then(|bin| resume_argv(bin, session, self.dir.as_deref()));
+        self.last = Some(Last::Socket(status.clone(), session.map(str::to_string)));
+        Some(Report { status, resume })
+    }
+
+    /// A key or paste acknowledges a completion. Keep it visible across
+    /// redraws until then, and leave a held failure alone.
+    pub fn acknowledge(&mut self) {
+        if matches!(self.last, Some(Last::Osc(OscStatus::Done))) {
+            self.last = None;
+        }
+    }
+
+    /// The user stopped the turn. If queued work takes over immediately,
+    /// the next update stays working and consumes the interruption.
+    pub fn interrupt(&mut self) {
+        self.interrupted = true;
+    }
+
+    /// The complete herdr-core report to write between frames, only when
+    /// its state or blocked kind changed. A successful transition out of
+    /// work is done until the next [`acknowledge`](Self::acknowledge).
+    pub fn update_osc7501(&mut self, app: &App) -> Option<&'static str> {
+        let activity = activity(app);
+        self.clear_stale_failure(&activity);
+        let previous = match self.last {
+            Some(Last::Osc(status)) => Some(status),
+            _ => None,
+        };
+        let interrupted = std::mem::take(&mut self.interrupted);
+        let status = match self.desired(&activity).0 {
+            State::Working => OscStatus::Working,
+            State::Blocked if activity.waiting.is_none() => OscStatus::Error,
+            State::Blocked if app.ask().is_some() => OscStatus::Question,
+            State::Blocked => OscStatus::Permission,
+            State::Idle
+                if !interrupted
+                    && matches!(previous, Some(OscStatus::Working | OscStatus::Done)) =>
+            {
+                OscStatus::Done
+            }
+            State::Idle => OscStatus::Idle,
+        };
+        if previous == Some(status) {
+            return None;
+        }
+        self.last = Some(Last::Osc(status));
+        Some(status.sequence())
+    }
+
+    fn clear_stale_failure(&mut self, activity: &Activity) {
         // A turn starting means the user (or the queue) moved past the
         // failure — it is that turn's to report now — and so does the failed
         // turn leaving the screen with its conversation.
@@ -443,28 +580,6 @@ impl Tracker {
         if moved_on {
             self.failure = None;
         }
-        let (state, message) = self.desired(activity);
-        // The common path — nothing changed — compares without building the
-        // report: this runs at every loop iteration, every streamed chunk
-        // and keystroke included.
-        let held = self.last.as_ref().is_some_and(|(status, last_session)| {
-            status.state == state
-                && status.message.as_deref() == message
-                && last_session.as_deref() == session
-        });
-        if held {
-            return None;
-        }
-        let status = Status {
-            state,
-            message: message.map(str::to_string),
-        };
-        let resume = self
-            .resume_bin
-            .as_deref()
-            .and_then(|bin| resume_argv(bin, session, self.dir.as_deref()));
-        self.last = Some((status.clone(), session.map(str::to_string)));
-        Some(Report { status, resume })
     }
 
     /// The state `activity` puts the pane in, and the message that explains
@@ -1109,6 +1224,151 @@ mod tests {
         let mut vars = IN_PANE.to_vec();
         vars[1] = (PANE_ID_ENV, " w2:p10 ");
         assert_eq!(pane(env(&vars)).map(|pane| pane.id), Some("w2:p10".into()));
+    }
+
+    // ===== herdr-core =====
+
+    #[test]
+    fn a_socket_only_lookup_sticks_to_legacy_variables() {
+        assert_eq!(
+            pane(|key| {
+                assert!(matches!(key, DISABLE_ENV | HERDR_ENV));
+                None
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn hc_needs_only_a_terminal_id_and_a_tty() {
+        let hc = [("HC_TERMINAL_ID", "t1")];
+        assert_eq!(transport(env(&hc), || true), Some(Transport::Osc7501));
+        assert_eq!(transport(env(&hc), || false), None);
+        for id in ["", "   "] {
+            assert_eq!(transport(env(&[("HC_TERMINAL_ID", id)]), || true), None);
+        }
+        assert_eq!(
+            transport(env(&[("HC_TERMINAL_SOCKET", "/hc")]), || true),
+            None
+        );
+        assert_eq!(
+            transport(env(&[]), || panic!("no terminal probe outside hc")),
+            None
+        );
+        for off in ["0", "false", "no", " OFF "] {
+            assert_eq!(transport(env(&[hc[0], (DISABLE_ENV, off)]), || true), None);
+        }
+    }
+
+    #[test]
+    fn a_legacy_pane_takes_precedence_over_an_inherited_hc_id() {
+        let mut vars = IN_PANE.to_vec();
+        vars.push(("HC_TERMINAL_ID", "t1"));
+        assert_eq!(
+            transport(env(&vars), || panic!("socket only")),
+            pane(env(&IN_PANE)).map(Transport::Socket)
+        );
+        vars.push((DISABLE_ENV, "off"));
+        assert_eq!(transport(env(&vars), || true), None);
+    }
+
+    #[test]
+    fn hc_reports_completion_until_the_next_input() {
+        let mut app = App::new();
+        let mut tracker = Tracker::default();
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=idle\x1b\\")
+        );
+        assert_eq!(tracker.update_osc7501(&app), None);
+        app.begin_stream();
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=working\x1b\\")
+        );
+        tracker.acknowledge();
+        assert_eq!(tracker.update_osc7501(&app), None, "still working");
+        app.end_turn(3);
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=done\x1b\\")
+        );
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            None,
+            "a redraw preserves done"
+        );
+        tracker.acknowledge();
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=idle\x1b\\")
+        );
+        tracker.acknowledge();
+        assert_eq!(tracker.update_osc7501(&app), None);
+    }
+
+    #[test]
+    fn hc_reports_an_interruption_as_idle_unless_work_continues() {
+        let mut app = App::new();
+        let mut tracker = Tracker::default();
+        app.begin_stream();
+        tracker.update_osc7501(&app);
+        tracker.interrupt();
+        app.interrupt_turn(1);
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=idle\x1b\\")
+        );
+
+        app.begin_stream();
+        tracker.update_osc7501(&app);
+        tracker.interrupt();
+        app.interrupt_turn(1);
+        app.begin_stream();
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            None,
+            "a queued turn took over"
+        );
+        app.end_turn(1);
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=done\x1b\\")
+        );
+    }
+
+    #[test]
+    fn hc_reports_only_the_kind_of_a_block_and_holds_errors_until_clear() {
+        let mut tracker = Tracker::default();
+        let mut app = App::new();
+        tracker.fail("", app.history_generation());
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=error\x1b\\")
+        );
+        tracker.acknowledge();
+        assert_eq!(tracker.update_osc7501(&app), None);
+        app.show_open_elsewhere();
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=blocked:kind=permission\x1b\\")
+        );
+        app.open_permission(permission(PermissionKind::Bash, "secret"));
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            None,
+            "same kind, different message"
+        );
+        app.load_session(Vec::new());
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=idle\x1b\\")
+        );
+        app.open_ask(ask(&["Which database?"]));
+        assert_eq!(
+            tracker.update_osc7501(&app),
+            Some("\x1b]7501;state=blocked:kind=question\x1b\\")
+        );
     }
 
     // ===== what the session is doing =====

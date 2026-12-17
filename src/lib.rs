@@ -64,7 +64,7 @@
 //!   `tui::headless`'s; see `docs/cli/headless.md`).
 //! - [`herdr`]       — herdr support: the state this session reports to the
 //!   herdr multiplexer pane it runs in — derived from the app, never tracked
-//!   — the failed-turn hold, the socket requests, their sequence and the
+//!   — the failed-turn hold, OSC 7501, socket requests, their sequence and the
 //!   resume command (pure), plus the worker that writes them over herdr's
 //!   socket (see `docs/cli/herdr.md`).
 //! - [`hooks`]       — lifecycle hooks: the `hooks.json` format, which

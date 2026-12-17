@@ -1109,8 +1109,17 @@ an installer.
   hook that ran, how long it ran and its `hooks.json`; it changes nothing
   the model reads, and a silent run leaves no cell (`docs/extensions/hooks.md` *The
   hook-run cell*).
-- **herdr panes** (`docs/cli/herdr.md`): run inside the herdr multiplexer, the
-  app reports its own state to herdr's local socket — `working` while a turn
+- **herdr-core and herdr panes** (`docs/cli/herdr.md`). In an `hc` terminal
+  (`HC_TERMINAL_ID` and a tty on stdout), the interactive loop writes
+  OSC 7501 between frames when the state or blocked kind changes.
+  Permission prompts, the startup review and the open-elsewhere notice
+  set `kind=permission`. An `AskUserQuestion` modal sets `kind=question`.
+  Failed turns hold `error`, interrupted turns return to `idle`, and
+  completed work stays `done` until the next key or paste. The legacy socket
+  takes precedence if both environments are present. Print mode and
+  `ALTER_ZERO_HERDR=0` skip both transports.
+  Inside the original herdr multiplexer, the app reports its own state to
+  herdr's local socket — `working` while a turn
   or a subagent runs (a settled one with something queued for it included),
   `blocked` while a permission prompt or a question waits on the user (with
   the prompt in one line) and after a turn that failed, until the user moves
@@ -1124,8 +1133,9 @@ an installer.
   pane back last on quit — or on drop — within a bounded wait. Nothing the
   session starts gets `HERDR_PANE_ID` (terminal sessions, `!` commands,
   hooks, MCP servers), so a nested agent cannot take the pane over, while
-  `HERDR_ENV` stays for herdr's own CLI and skill. `ALTER_ZERO_HERDR=0` turns
-  it off.
+  `HERDR_ENV` stays for herdr's own CLI and skill. The `hc` CLI uses its
+  terminal id to identify the parent of a new terminal. Children keep that
+  id because their output goes to their own terminal or pipe.
 
 ## Architecture
 
@@ -2079,7 +2089,8 @@ a phase run on its own is as hermetic as one run by the suite):
 
 - **The variables.** The script unsets every `*_API_KEY`, every `ALTER_ZERO_*`
   knob, `OLLAMA_HOST`, `LMSTUDIO_HOST` and `LM_API_TOKEN`, `NO_COLOR`, `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`, and
-  herdr's four `HERDR_*` pane variables (run from a herdr pane, every phase
+  herdr's four `HERDR_*` pane variables and herdr-core's `HC_TERMINAL_ID`
+  and `HC_TERMINAL_SOCKET` (run from a herdr pane, every phase
   would report its turns to the developer's real multiplexer —
   `docs/cli/herdr.md`) before its first launch, then spells out per launch the ones
   it wants —
