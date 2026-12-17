@@ -1342,3 +1342,50 @@ fn a_manual_summary_cannot_revive_cleared_or_completed_work() {
         assert!(app.take_goal_continuation(true).is_none());
     }
 }
+
+#[test]
+fn rewinding_to_a_goal_recalls_it_as_a_goal_rather_than_a_command() {
+    let mut app = App::new();
+    enter(&mut app, "/goal /clear the cache");
+    app.record_user_message("/clear the cache");
+    app.begin_stream();
+    app.include_goal_guidance();
+    app.push_chunk("Clearing");
+    app.finish_stream();
+    app.end_turn(1);
+    enter(&mut app, "/goal pause");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.input.text(), "/goal /clear the cache");
+}
+
+#[test]
+fn rewinding_past_a_pause_still_tells_the_model_the_goal_stopped() {
+    for command in ["pause", "clear"] {
+        let mut app = App::new();
+        enter(&mut app, "/goal inspect the logs");
+        app.record_user_message("inspect the logs");
+        app.begin_stream();
+        app.include_goal_guidance();
+        app.push_chunk("Inspecting");
+        app.finish_stream();
+        app.end_turn(1);
+        app.record_user_message("an unrelated question");
+        app.begin_stream();
+        app.push_chunk("An answer");
+        app.finish_stream();
+        app.end_turn(1);
+        enter(&mut app, &format!("/goal {command}"));
+        let expected = app.goal_stop_note();
+        // Rewinding to the unrelated question cuts the stop note after it.
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.input.text(), "an unrelated question");
+        let messages = crate::context::context_messages(&app.history);
+        let text = &messages.last().unwrap().text;
+        assert!(text.ends_with(&expected), "{command}: {text}");
+        assert_eq!(text.matches(&expected).count(), 1, "{command}: {text}");
+    }
+}

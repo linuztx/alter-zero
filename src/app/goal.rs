@@ -152,12 +152,25 @@ impl App {
         }
         // A quit or /clear can leave the latest snapshot on disk before a
         // running turn has acknowledged its pause or clear instruction.
+        if !self.history.is_empty() && (was_active || self.last_goal_record().is_some()) {
+            self.record_goal_stop_once();
+        }
+    }
+
+    /// A rewind can cut the note that stopped the goal while the snapshot
+    /// stays stopped. Restate it so the replayed opening is not active.
+    pub(super) fn repair_rewound_goal(&mut self) {
+        let active = self.goal().is_some_and(|g| g.status == GoalStatus::Active);
+        if !active && self.last_goal_record().is_some() {
+            self.record_goal_stop_once();
+        }
+    }
+
+    fn record_goal_stop_once(&mut self) {
+        let stopped = self.goal_stop_note();
         let last = self.last_goal_record();
-        if !self.history.is_empty() && (was_active || last.is_some()) {
-            let stopped = self.goal_stop_note();
-            if !matches!(last, Some(HistoryItem::HookNote(note)) if note.text == stopped) {
-                self.record_hook_note(GOAL_STATE_LABEL, &stopped, None);
-            }
+        if !matches!(last, Some(HistoryItem::HookNote(note)) if note.text == stopped) {
+            self.record_hook_note(GOAL_STATE_LABEL, &stopped, None);
         }
     }
 
@@ -479,7 +492,7 @@ impl App {
         self.goals.pending = Some(GoalUpdate::Changed(self.goal_stop_note()));
     }
 
-    fn goal_stop_note(&self) -> String {
+    pub(super) fn goal_stop_note(&self) -> String {
         match self.goal().map(|goal| goal.status) {
             None => goal_update_context(
                 "The user cleared the conversation goal.\n  Stop goal work. Do not resume the previous objective.",

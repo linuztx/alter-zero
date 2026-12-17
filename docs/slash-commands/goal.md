@@ -170,10 +170,13 @@ rollout. The latest valid snapshot wins, with an explicit record for a
 clear. Old files have no goal. A rewrite keeps the current snapshot and
 a fork gets an independent copy. Loading a conversation never starts
 unattended work. Reopening a writable session, a fork of a read-only one
-included, pauses unfinished active work before any new prompt. An interactive resume without a startup prompt
-offers to continue paused, stalled and usage-limited goals. Declining
-preserves the reason for stopping. A new
-conversation starts without a goal. Read-only, headless and child sessions
+included, pauses unfinished active work before any new prompt. A rewind
+that cuts the note which stopped a goal restates the stop, so the model
+never reads a paused or cleared goal as active. Rewinding to a goal cell
+recalls it as `/goal {objective}`. An interactive resume without a
+startup prompt offers to continue paused, stalled and usage-limited
+goals. Declining preserves the reason for stopping. A new conversation
+starts without a goal. Read-only, headless and child sessions
 cannot start automatic goal turns. See `docs/sessions/resume.md`.
 
 ## Coverage

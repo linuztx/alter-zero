@@ -163,7 +163,13 @@ impl App {
         let HistoryItem::Message(message) = &self.history[position] else {
             return;
         };
-        let text = message.text.clone();
+        // A goal's objective is data: recalled bare, `/clear` would be a
+        // command. A resubmission stays a goal, as a refused one does.
+        let text = if message.role == Role::UserGoal {
+            format!("/goal {}", message.text)
+        } else {
+            message.text.clone()
+        };
         let images = message.images.clone();
         // Attachments of user messages *after* the rewound one leave the
         // conversation entirely — orphaned temp files, queued for deletion.
@@ -184,6 +190,7 @@ impl App {
         // before the cut holds the state it had there (docs/tools/task-tools.md);
         // the boundary syncs the shared registry after the rewind.
         self.reset_tasks_from_history();
+        self.repair_rewound_goal();
         // The rewound history's tail can be an older batch-sibling user
         // message — fence it off from the interrupt-undo like a resumed tail.
         self.undo_floor = self.history.len();
