@@ -214,6 +214,10 @@ error, so the schema's `required` list would refuse calls that run.
     When it loads nothing here, it is its answer in this wire's words
     (*A search's answer, natively*). So a note on a name it missed reaches
     the model here only when nothing loaded.
+  - The companions never load here: the API refuses a tool result that
+    mixes text with references, which a parent's result would be
+    (*Answered*), so they ride every request whole from the first, and a
+    parent's result is its text alone.
 - **Responses.**
   - Deferred tools are not in `tools`. Our search answers the model's
     `tool_search_call` with a `tool_search_output` holding the loaded
@@ -259,7 +263,11 @@ id says, can refuse what the guess sent. A request answered with a 400 or a
 at once, one level down (`tool_search::NativeLevel`). The fields are
 `defer_loading` and `tool_reference` on Messages, and `defer_loading`,
 `tool_search` and its two items, `additional_tools` and `namespace` on
-Responses (`tool_search::is_native_refusal`). Three rules keep an unrelated
+Responses (`tool_search::is_native_refusal`). Messages also counts its own
+name for what a reference expands to, `Tool definitions/code execution
+functions`, which is how it refuses a reference mixed with other content in
+one result: unrecognized, that refusal failed every later request of the
+session, each replaying the result. Three rules keep an unrelated
 400 from stepping a session down:
 
 - A field must be a word of its own: `namespace` inside an MCP tool's
@@ -289,8 +297,10 @@ The levels:
     server connecting, a `/model` switch) never pays a refusal again.
   - Every copy of the client shares them: the lead's, a fork's, a fresh
     agent's.
-  - A model not refused yet starts at `Full`, and one switched back to
-    keeps its step (`OpenAiClient::with_model`).
+  - A model not refused yet starts at its wire's first level
+    (`NativeWire::first_level`): `Full` on Responses, `SearchOnly` on
+    Messages, whose API refuses the result a companion's load would send.
+    One switched back to keeps its step (`OpenAiClient::with_model`).
 - Below `Full` the companions ride every request whole, and a backend built
   from then on keeps them loaded (`OpenAiClient::loads_companions_natively`):
   - The set built before the refusal still defers them, so the next turn
@@ -405,13 +415,13 @@ usable.
 
 **Where they load.**
 
-- **Anthropic and Responses** can load a tool in a result:
-  - on Anthropic, `tool_reference` blocks after the result's text;
-  - on Responses, an `additional_tools` item after the
-    `function_call_output`.
+- **Responses** can load a tool beside a result: an `additional_tools` item
+  after the `function_call_output`. Anthropic can load one only in a result
+  of references alone, which a parent's text rules out (*Answered*),
+  so on Anthropic the companions ride every request whole, as one step down.
 
-  There the companions defer under `auto` and `on`, whatever the MCP tools
-  do, since they cost a request nothing until a turn reaches them
+  On Responses the companions defer under `auto` and `on`, whatever the MCP
+  tools do, since they cost a request nothing until a turn reaches them
   (`tool_search::defer_companions`, through `split_for_search`, when the
   model the request goes to loads a tool itself,
   `OpenAiClient::loads_companions_natively`). The reminder lists them under
@@ -713,27 +723,35 @@ unless what they are built from does, and what is new goes at the frontier.
 - **An A/B in Hermes's shape, not run yet,** before the companions defer on
   a generic wire.
 
+## Answered
+
+- **Anthropic: may one tool result mix text and `tool_reference` blocks?**
+  No. Asked of the live API in December 2026 (`claude-haiku-5-5`): a
+  result holding a text block and a reference is a 400, "Tool
+  definitions/code execution functions cannot be mixed with other content".
+  References alone are accepted, and so is text alone, or a text block
+  beside the result in the same message. A parent's result needs both, and
+  sending it failed the request and every later one, each replaying it. So,
+  as planned for this answer, the companions stay loaded on Anthropic
+  (`NativeWire::first_level`), a `toolsearch` result carries references
+  alone, the cell keeping its summary, and the refusal's wording steps a
+  session down (*When a wire refuses*).
+
 ## Open questions
 
-1. **Anthropic: may one tool result mix text and `tool_reference` blocks?**
-   - The docs' example holds references alone, and says nothing either way.
-   - A parent's result needs both.
-   - If they can't mix, the companions stay loaded on Anthropic, and a
-     `toolsearch` result carries references alone, the cell keeping its
-     summary.
-2. **Responses: which models and endpoints take `tool_search` and
+1. **Responses: which models and endpoints take `tool_search` and
    `additional_tools`?**
    - The question covers the ChatGPT sign-in's endpoint, where codex sends
      `tool_search`.
    - It also covers the stateless replay this wire uses (`store: false`,
      every item sent again).
-3. **The generic wires: do small models use `toolcall` reliably?** The A/B
+2. **The generic wires: do small models use `toolcall` reliably?** The A/B
    compares a small local model calling the companions through `toolcall`
    with calling them directly, by Hermes's measures: turns, wall time and
    success.
-4. **What does each provider do with a call to a deferred tool that was never
+3. **What does each provider do with a call to a deferred tool that was never
    loaded?**
-5. **Responses: is a loaded tool called in the `functions` namespace?**
+4. **Responses: is a loaded tool called in the `functions` namespace?**
    - codex declares what a search loaded inside a `functions` namespace and
      reads the call's `namespace` back, as this wire does
      (`tool_search::LOADED_NAMESPACE`).
