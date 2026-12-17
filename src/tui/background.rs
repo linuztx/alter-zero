@@ -37,7 +37,7 @@ use std::time::Instant;
 
 use ratatui::text::Line;
 
-use alter_zero::app::{BackgroundView, BgCompletion};
+use alter_zero::app::BgCompletion;
 use alter_zero::background::BgEvent;
 use alter_zero::ui;
 
@@ -50,14 +50,11 @@ impl Session<'_> {
     /// follow-up turn.
     pub(crate) fn on_bg_event(&mut self, event: BgEvent) {
         // Always retain the latest output for a later look and the exit
-        // notice. Only the details page for this shell paints it. A server
-        // logging behind the composer used to move the cursor on every line.
+        // notice, but redraw for it only while it is on screen
+        // (`App::bg_output_shown`). A server logging behind the composer
+        // used to move the cursor on every line.
         let redraw = match &event {
-            BgEvent::Output { id, .. } | BgEvent::Screen { id, .. } => {
-                !self.app.view.is_overlay()
-                    && !self.app.modal_open()
-                    && matches!(&self.app.background_view, Some(BackgroundView::Details { id: shown }) if shown == id)
-            }
+            BgEvent::Output { id, .. } | BgEvent::Screen { id, .. } => self.app.bg_output_shown(id),
             _ => true,
         };
         match event {

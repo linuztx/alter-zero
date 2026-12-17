@@ -370,9 +370,11 @@ inside the band.
   box (rounded `╭─╮` border) tailing the last rows of the live output,
   `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
   stop`. The loop keeps receiving every shell's log or screen, but only
-  output for the visible details page schedules a frame. Opening the page
-  shows the latest output immediately. The draw tick also books a frame for
-  each second `Runtime` turns
+  output for the visible details page schedules a frame
+  (`App::bg_output_shown`: the page is open and no overlay or modal covers
+  it). Opening the page shows the latest output immediately. The draw tick
+  also books a frame for each second `Runtime` turns, for the shell
+  `App::watched_background_shell` names
   (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,

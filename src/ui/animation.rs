@@ -147,9 +147,6 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
 /// The next turn of the Runtime the ↓ manager's details page shows for the
 /// shell it watches (`docs/tools/background.md`). The list page is still.
 fn shell_tick_in(app: &App) -> Option<Duration> {
-    let Some(BackgroundView::Details { id }) = &app.background_view else {
-        return None;
-    };
-    app.background_shell(id)
+    app.watched_background_shell()
         .map(|shell| elapsed_change_in(shell.runtime))
 }

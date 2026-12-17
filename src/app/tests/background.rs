@@ -145,6 +145,78 @@ fn bg_screen_replaces_the_shells_output_with_the_screen_as_it_stands() {
 }
 
 #[test]
+fn a_shells_output_is_on_screen_only_while_its_details_page_shows() {
+    // A shell's output is drawn in one place, its ↓ details page's output
+    // box, so a chunk arriving anywhere else changes nothing on screen and
+    // must not cost a frame: a chatty background shell kept an idle app
+    // drawing empty frames at the frame cap (docs/performance/idle-cpu.md).
+    let mut app = app_with_shells(&["tail -f a.log", "tail -f b.log"]);
+    assert!(
+        !app.bg_output_shown("bash_1"),
+        "the composer shows no shell's output"
+    );
+    app.open_background_view();
+    assert!(
+        !app.bg_output_shown("bash_1"),
+        "the list names the shells but shows none of their output"
+    );
+    app.on_key(key(KeyCode::Enter)); // details of bash_1
+    assert!(app.bg_output_shown("bash_1"), "its details page tails it");
+    assert!(
+        !app.bg_output_shown("bash_2"),
+        "another shell's output is not on this page"
+    );
+    assert!(!app.bg_output_shown("nope"), "an unknown id is never shown");
+    assert_eq!(
+        app.watched_background_shell()
+            .map(|shell| shell.id.as_str()),
+        Some("bash_1"),
+        "the page's runtime clock watches the same shell"
+    );
+
+    // An overlay on the alternate screen hides the page without closing
+    // it; its return repaints the region whole, so nothing is owed now.
+    app.view = View::ToolOutput;
+    assert!(!app.bg_output_shown("bash_1"), "under Ctrl+O");
+    app.view = View::Conversation;
+    assert!(app.bg_output_shown("bash_1"));
+
+    // A modal replaces the whole region, the page included.
+    app.open_permission(PermissionRequest {
+        id: "p1".to_string(),
+        kind: crate::permission::PermissionKind::Write,
+        target: "hello.py".to_string(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    });
+    assert!(
+        matches!(
+            app.background_view,
+            Some(BackgroundView::Details { ref id }) if id == "bash_1"
+        ),
+        "the prompt covers the details page without closing it"
+    );
+    assert!(
+        !app.bg_output_shown("bash_1"),
+        "under the permission prompt"
+    );
+    app.on_key(key(KeyCode::Esc)); // the prompt answers no and closes
+    assert!(!app.modal_open());
+    assert!(app.bg_output_shown("bash_1"), "the page is back");
+
+    app.on_key(key(KeyCode::Left)); // back to the list
+    assert!(!app.bg_output_shown("bash_1"));
+    assert!(app.watched_background_shell().is_none());
+    app.on_key(key(KeyCode::Enter));
+    app.close_background_view();
+    assert!(!app.bg_output_shown("bash_1"));
+    assert!(app.watched_background_shell().is_none());
+}
+
+#[test]
 fn bg_exited_removes_the_shell_and_returns_its_completion() {
     let mut app = App::new();
     app.bg_started("bash_1", "ping x.com", Some("Ping x".into()), true, None);
