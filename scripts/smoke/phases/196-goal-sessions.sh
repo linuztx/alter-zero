@@ -33,11 +33,14 @@ expect_file_has "$file" -F 'goal is paused' "the old instructions still ask for 
 name="$(basename "$file" .jsonl)"
 before="$(cksum <"$file")"
 launch -c "$work" -w 'open in another app' "$other" 112 32 "$app --resume ${name:28}"
-expect_lacks "$(pane "$other")" -F 'Resume paused goal?' "a read-only session offered to resume"
+readonly_pane="$(pane "$other")"
+dump "read-only view of the paused goal" "$readonly_pane"
+expect_lacks "$readonly_pane" -F 'Resume paused goal?' "a read-only session offered to resume"
 keys "$other" f
 wait_for 5 "$other" -F 'Forked into a new conversation' || fail "the notice could not fork"
 copy="$(find "$SMOKE_SESSIONS" -name 'rollout-*.jsonl' ! -path "$file" | head -1)"
 wait_file 5 "${copy:-/nonexistent}" -F '"objective":"check the original"' || fail "the fork lost the goal"
+expect_file_has "$copy" -F 'goal is paused' "the fork replays the goal as active"
 submit "$other" '/goal clear'
 wait_file 5 "$copy" -F '"type":"goal_cleared"' || fail "the fork did not record the clear"
 expect_eq "$(cksum <"$file")" "$before" "clearing the fork changed the original"

@@ -1117,7 +1117,7 @@ impl Session<'_> {
         // The copy goes by the original's name, which the fork's file takes
         // at its first sync (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
-        self.app.show_goal_snapshot(goal);
+        self.app.restore_goal(goal, false);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
         // The fork's file names the conversation it copies

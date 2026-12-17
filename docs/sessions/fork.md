@@ -92,8 +92,11 @@ would take the `/f` + Enter that toggles `/fast`.
       (`docs/sessions/rollout-records.md`). Copying them would count every
       request before the fork twice. The fork gets an independent copy of
       the current goal with its status, usage counters and budget
-      (`docs/slash-commands/goal.md`). Editing or clearing the copy leaves
-      the original alone. The thread title comes along, and the
+      (`docs/slash-commands/goal.md`). The copy is writable, so an
+      active goal is paused there, and a stop the original saved before
+      its running turn read it is written into the copy's history, as a
+      writable resume does. Editing or clearing the copy leaves the
+      original alone. The thread title comes along, and the
       fork's file names it last, after the history it copies, where the
       `/resume` listing reads it (`docs/screen/thread-title.md`).
    5. It **syncs again**, which writes the fork's whole file now rather than

@@ -168,8 +168,8 @@ The current goal travels beside the conversation's title in its JSONL
 rollout. The latest valid snapshot wins, with an explicit record for a
 clear. Old files have no goal. A rewrite keeps the current snapshot and
 a fork gets an independent copy. Loading a conversation never starts
-unattended work. Reopening a writable session pauses unfinished active
-work before any new prompt. An interactive resume without a startup prompt
+unattended work. Reopening a writable session, a fork of a read-only one
+included, pauses unfinished active work before any new prompt. An interactive resume without a startup prompt
 offers to continue paused, stalled and usage-limited goals. Declining
 preserves the reason for stopping. A new
 conversation starts without a goal. Read-only, headless and child sessions
