@@ -15,7 +15,8 @@ release heading when a version is cut.
 ### Added
 
 - **Search the web and read public pages** with the built-in `websearch`
-  and `webfetch` tools. Both start with Keenable and can fall back to Exa
+  and `webfetch` tools. Searches return up to five results by default.
+  Both start with Keenable and can fall back to Exa
   after a temporary failure or rate limit. No API key, Python or MCP setup
   is needed. When multiple providers are listed, one approval covers the
   query or URLs and all possible recipients, even in `master`. Long lists

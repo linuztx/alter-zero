@@ -30,7 +30,7 @@ size = "auto"
 # To use just one service, e.g. Keenable, set providers = ["keenable"].
 [websearch]
 providers = ["keenable", "exa"]
-max_results = 10
+max_results = 5
 
 [webfetch]
 providers = ["keenable", "exa"]

@@ -48,7 +48,7 @@ own variable. A generic model key is never used here.
 
 | Tool | Required | Optional | Default |
 | --- | --- | --- | --- |
-| `websearch` | `query` | `max_results` | 10 results |
+| `websearch` | `query` | `max_results` | 5 results |
 | `webfetch` | `urls` | `max_chars` | 20,000 characters of content across all URLs |
 
 The fixed deadline is 30 seconds for the whole call. Both switches start

@@ -90,9 +90,10 @@ image quality and size, and web providers and result limits. Explicit call
 arguments win. Invalid settings disable both web tools and leave other
 tools on built-in defaults. See `docs/guides/configuration.md`.
 
-Use `websearch` to find sources and `webfetch` to read public pages. The
-optional `$web-search` skill guides research and citation. Both tools start on
-and try Keenable first without an API key or MCP setup. A temporary failure
+Use `websearch` to find sources (up to five results by default) and
+`webfetch` to read public pages. The optional `$web-search` skill guides
+research and citation. Both tools start on and try Keenable first
+without an API key or MCP setup. A temporary failure
 or rate limit can pass a query or unresolved URLs to Exa. With multiple
 providers, every mode needs the user's approval before the first request.
 It covers the query or URLs and every possible recipient in order. Headless

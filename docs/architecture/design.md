@@ -711,8 +711,9 @@ an installer.
   the regular tool loop in interactive and headless sessions. Each switch
   follows **Tools** independently of MCP. One approval names the payload
   and all possible recipients in the order set in the user's `tools.toml`.
-  The default order is Keenable, then Exa. A list of multiple providers
-  requires explicit approval before the first request. Only a previous
+  The default order is Keenable, then Exa. Searches return up to five
+  results by default. A list of multiple providers requires explicit
+  approval before the first request. Only a previous
   approval of the same operation and provider order in this project can
   replace the prompt. A fetch accepts any number of URLs within the tool
   argument byte budget. It splits them into provider-sized requests that

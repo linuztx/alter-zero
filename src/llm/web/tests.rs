@@ -17,7 +17,7 @@ fn shipped_file_uses_keenable_then_exa_and_bounds_both_operations() {
         assert_eq!(order, ["keenable", "exa"]);
         assert!(defaults[tool].get("timeout_seconds").is_none());
     }
-    assert_eq!(defaults["websearch"]["max_results"].as_integer(), Some(10));
+    assert_eq!(defaults["websearch"]["max_results"].as_integer(), Some(5));
     assert!(defaults["webfetch"].get("max_urls").is_none());
     assert_eq!(defaults["webfetch"]["max_chars"].as_integer(), Some(20_000));
 }
@@ -78,7 +78,7 @@ fn only_the_config_home_is_read_and_errors_fail_closed() {
     let file = home.path().join("tools.toml");
     assert_eq!(load().unwrap().config.webfetch.max_chars, 20_000);
     std::fs::write(&file, "").unwrap();
-    assert_eq!(load().unwrap().config.websearch.max_results, 10);
+    assert_eq!(load().unwrap().config.websearch.max_results, 5);
     std::fs::write(&file, "[webfetch]\nmax_chars=200").unwrap();
     assert_eq!(load().unwrap().config.webfetch.max_chars, 200);
     std::fs::write(&file, "[webfetch]\napi_key='forbidden'").unwrap();
@@ -290,13 +290,7 @@ fn no_fallback_for_empty_results_policy_failures_or_cancellation() {
             &CancelToken::new(),
             |provider, op, _| {
                 assert_eq!(provider, Provider::Keenable);
-                assert!(matches!(
-                    op,
-                    Operation::Search {
-                        max_results: 10,
-                        ..
-                    }
-                ));
+                assert!(matches!(op, Operation::Search { max_results: 5, .. }));
                 failure.map_or_else(|| Ok(Reply::default()), Err)
             },
         );
