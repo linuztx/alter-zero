@@ -92,11 +92,10 @@ would take the `/f` + Enter that toggles `/fast`.
       (`docs/sessions/rollout-records.md`). Copying them would count every
       request before the fork twice. The fork gets an independent copy of
       the current goal with its status, usage counters and budget
-      (`docs/slash-commands/goal.md`). The copy is writable, so an
-      active goal is paused there, and a stop the original saved before
-      its running turn read it is written into the copy's history, as a
-      writable resume does. Editing or clearing the copy leaves the
-      original alone. The thread title comes along, and the
+      (`docs/slash-commands/goal.md`). `/fork` keeps the goal's state as
+      it is, since the conversation goes on here; only a fork of a
+      read-only session pauses it (below). Editing or clearing the copy
+      leaves the original alone. The thread title comes along, and the
       fork's file names it last, after the history it copies, where the
       `/resume` listing reads it (`docs/screen/thread-title.md`).
    5. It **syncs again**, which writes the fork's whole file now rather than
@@ -115,6 +114,12 @@ Everything else carries on into the fork untouched, because the fork *is* the
 live conversation: the task list, the permission grants, the background
 shells and agents. A shell or agent launched before the fork reports into the
 fork. The original's file is not written again.
+
+The goal carries on too: an active goal stays active. `f` is the
+exception. Its copy becomes writable in place of another process's
+conversation, so it restores the goal as a writable resume does
+(`restore_goal`): an active goal is paused, and a stop the original saved
+before its running turn read it is written into the copy's history.
 
 ### Pictures
 
