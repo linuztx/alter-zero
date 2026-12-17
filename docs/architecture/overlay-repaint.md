@@ -112,9 +112,9 @@ explaining that animating in the transcript "would either not move or cost a
 full-tail re-render every 32 ms", `TranscriptSig` carries no clock field, and
 the two renderers that *do* take an elapsed — `shell_running_line` and
 `running_command_lines` — are called only from `src/ui/live.rs`, the inline
-strip. Content changes still arrive as events, and every event source
-(`stream`, `agent`, `background`, `mcp`, the workers, every keypress) ends in
-its own `schedule_frame()`. The chain re-seeds on the first draw after the
+strip. Events that change visible content still call `schedule_frame()`.
+Hidden shell output only updates the shell's buffer.
+The chain re-seeds on the first draw after the
 return, because `after_key` → `schedule_for_key` fires on the very keypress
 that closes the overlay.
 

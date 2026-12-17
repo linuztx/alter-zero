@@ -33,6 +33,8 @@ release heading when a version is cut.
   Alter Zero also stops shell commands before exiting.
 - On Unix, pressing a key while resizing the terminal no longer leaves
   the key or the resize waiting for another input.
+- A `/spinner` search with no matches stops animating. Background logs
+  no longer redraw the prompt or shell list on every line.
 
 ## [0.23.0] - 2026-12-13
 

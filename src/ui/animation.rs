@@ -47,7 +47,8 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
     if app.permission().is_some() {
         return permission_frame_in(app);
     }
-    if app.spinner_picker.is_some() || strip_has_status(app) {
+    // An empty search has neither spinner rows nor a live preview.
+    if strip_has_status(app) || app.highlighted_spinner().is_some() {
         return Some(STATUS_FRAME_INTERVAL);
     }
     let blink = strip_blinks(app).then(|| tool_pulse_edge_in(app.pulse()));

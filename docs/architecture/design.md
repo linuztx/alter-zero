@@ -1462,8 +1462,11 @@ A second stdin reader would steal the cursor-position (DSR) reply — the cause 
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)
 
-Rendering is **tick-driven**: every state change calls `frame.schedule_frame()`,
-and the scheduler coalesces a burst of those into a single draw, rate-limited to
+Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
+Background output updates its buffer on every event and requests a draw
+only for the shell whose details are visible. A spinner search with no
+matches has no preview to animate.
+The scheduler coalesces a burst of requests into a single draw, rate-limited to
 120 fps (`MIN_FRAME_INTERVAL` = 8.33 ms). A paste / fast-type run is recognised by
 `PasteBurst`, so its characters request *relaxed* frames (`schedule_frame_in` — no
 immediate demand per key); the rate-limit floor is what coalesces the run into a
