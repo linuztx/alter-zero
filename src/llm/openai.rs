@@ -250,7 +250,9 @@ impl OpenAiClient {
         tool_search::native_wire(&cfg)
     }
 
-    /// How far down refusals have stepped this provider's native loading.
+    /// How far down this provider's native loading is: where its wire
+    /// starts ([`NativeWire::first_level`]), or where refusals have since
+    /// stepped it.
     pub(crate) fn native_level(&self) -> NativeLevel {
         NativeLevel::from(self.native_level.load(Ordering::Relaxed))
     }
@@ -4257,11 +4259,16 @@ mod native_tests {
                 "mcp__gh__get_issue"
             ]
         );
+        // The MCP tool defers; the companions ride whole, since the API
+        // refuses a result that mixes their references with its text
+        // (`NativeWire::first_level`), so the running shell's result is its
+        // text alone.
+        assert_eq!(deferred_names(&body), ["mcp__gh__get_issue"]);
+        assert!(!body.to_string().contains("tool_reference"), "{body}");
         assert_eq!(
-            deferred_names(&body),
-            ["bashlist", "bashsend", "mcp__gh__get_issue"]
+            body["messages"][2]["content"][0]["content"],
+            "[Still running as session 7: bashsend types into it.]"
         );
-        assert!(body.to_string().contains("tool_reference"), "{body}");
 
         // Nothing deferred: the generic request.
         let plain =
@@ -4336,6 +4343,35 @@ mod native_tests {
         let third: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
         assert!(!third.to_string().contains("tool_reference"), "{third}");
         assert_eq!(deferred_names(&third), ["mcp__gh__get_issue"]);
+    }
+
+    #[test]
+    fn a_result_mixing_text_and_references_is_refused_once_not_for_the_session() {
+        // What the live Messages API answers a tool result holding its text
+        // and a reference per companion. It names neither native field, so
+        // it went unrecognized: every later request replayed the result and
+        // was refused alike, and the session could not go on.
+        let refusal = r#"{"type":"error","error":{"type":"invalid_request_error",
+            "message":"Tool definitions/code execution functions cannot be mixed with other content"},
+            "request_id":"req_011Ci75uMxJDWJUDWHSZk1hp"}"#;
+        let (base, bodies) = answering(vec![
+            (400, refusal.to_string()),
+            (200, messages_stream("ok")),
+        ]);
+        let client = stand_in_client(&base);
+        assert_eq!(client.native_level(), NativeLevel::Full);
+        let outcome = client
+            .stream_chat(running_round(), &CancelToken::new(), |_| {})
+            .expect("the request one step down is answered");
+        assert_eq!(outcome.text.response, "ok");
+        let refused: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert_eq!(
+            refused["messages"][2]["content"][0]["content"][1]["type"], "tool_reference",
+            "{refused}"
+        );
+        let resent: Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert!(!resent.to_string().contains("tool_reference"), "{resent}");
+        assert_eq!(client.native_level(), NativeLevel::SearchOnly);
     }
 
     #[test]
