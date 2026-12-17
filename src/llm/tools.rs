@@ -13,7 +13,8 @@
 //!   `{n:>W} {text}` gutter format as the write/edit bodies;
 //! - a small line **diff** ([`diff_lines`]) driving the `(+A −D)` summaries and
 //!   the diff-coloured cells;
-//! - the header **summaries** ([`summarize_call`], [`display_name`]) and the
+//! - the header **summaries** ([`summarize_call`], [`display_name`], including
+//!   the native web tools in `docs/tools/web.md`) and the
 //!   model-facing **output framing**/**truncation** helpers.
 //!
 //! The boundary that actually runs a command and touches the filesystem is
@@ -21,6 +22,8 @@
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use super::web::{WEB_FETCH, WEB_FETCH_DISPLAY, WEB_SEARCH, WEB_SEARCH_DISPLAY};
 
 /// How long a `bash` call waits for its command before it returns, when the
 /// model names no `wait` (`docs/tools/bash-tools.md`) — long enough for a build or
@@ -1742,6 +1745,8 @@ pub fn display_name(name: &str) -> String {
         "read" => "Read".to_string(),
         "write" => "Write".to_string(),
         "edit" => "Edit".to_string(),
+        WEB_SEARCH => WEB_SEARCH_DISPLAY.to_string(),
+        WEB_FETCH => WEB_FETCH_DISPLAY.to_string(),
         AGENT_TOOL_NAME => "Agent".to_string(),
         ASK_TOOL_NAME => ASK_TOOL_DISPLAY.to_string(),
         GET_GOAL_TOOL => GET_GOAL_DISPLAY.to_string(),
@@ -1804,6 +1809,19 @@ pub fn call_description(name: &str, arguments: &str) -> Option<String> {
 /// flattened slice of the raw arguments when they don't parse.
 #[must_use]
 pub fn summarize_call(name: &str, arguments: &str) -> String {
+    // Use the same checked inputs as the permission prompt. A refused
+    // argument may contain credentials, so never fall back to raw JSON.
+    // The replay has its own verbatim arguments (docs/tools/web.md).
+    if matches!(name, WEB_SEARCH | WEB_FETCH) {
+        let Ok(body) = super::web::permission_body(name, arguments) else {
+            return String::new();
+        };
+        return match name {
+            WEB_SEARCH => Value::String(body).to_string(),
+            _ if body.contains('\n') => format!("{} URLs", body.lines().count()),
+            _ => body,
+        };
+    }
     // An MCP call keeps its **arguments JSON** as the summary — that is
     // what makes the recorded cell replayable (`context::reconstruct_arguments`
     // returns it verbatim, so a later round re-reads the JSON the model
@@ -4056,6 +4074,41 @@ mod tests {
         assert_eq!(display_name("write"), "Write");
         assert_eq!(display_name("edit"), "Edit");
         assert_eq!(display_name("mystery"), "mystery");
+    }
+
+    #[test]
+    fn web_headers_name_the_query_or_target_and_hide_the_limits() {
+        assert_eq!(display_name("websearch"), "WebSearch");
+        assert_eq!(display_name("webfetch"), "WebFetch");
+        assert_eq!(
+            summarize_call(
+                "websearch",
+                r#"{"query":"Rust async runtimes","max_results":2}"#
+            ),
+            r#""Rust async runtimes""#
+        );
+        assert_eq!(
+            summarize_call(
+                "webfetch",
+                r#"{"urls":["https://example.com"],"max_chars":42}"#
+            ),
+            "https://example.com"
+        );
+        assert_eq!(
+            summarize_call("webfetch", r#"{"urls":["https://a.org","https://b.org"]}"#),
+            "2 URLs"
+        );
+        // Never turn an invalid argument (or an unknown extra field) into
+        // raw JSON in a cell, the classifier's action log or an agent row.
+        for (name, raw) in [
+            ("websearch", r#"{"api_key":"not-for-display"}"#),
+            (
+                "webfetch",
+                r#"{"urls":["https://user:password@example.com/"]}"#,
+            ),
+        ] {
+            assert!(summarize_call(name, raw).is_empty());
+        }
     }
 
     #[test]

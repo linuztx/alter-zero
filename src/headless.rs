@@ -402,7 +402,7 @@ pub struct Denial {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     /// What the closing warning calls it: `write`, `edit`, `bash`,
-    /// `powershell`, `mcp` or `session`.
+    /// `powershell`, `mcp`, `web` or `session`.
     #[serde(skip)]
     pub kind: &'static str,
     /// The file, the command, the MCP tool, the session.
@@ -427,6 +427,7 @@ impl From<&crate::permission::UnattendedRefusal> for Denial {
                 PermissionKind::Bash => "bash",
                 PermissionKind::PowerShell => crate::llm::tools::POWERSHELL_TOOL,
                 PermissionKind::Mcp => "mcp",
+                PermissionKind::Web => "web",
                 PermissionKind::Session => "session",
             },
             target: request.target.clone(),
@@ -2698,6 +2699,7 @@ mod tests {
             (PermissionKind::Edit, "edit"),
             (PermissionKind::Bash, "bash"),
             (PermissionKind::Mcp, "mcp"),
+            (PermissionKind::Web, "web"),
             (PermissionKind::Session, "session"),
         ];
         for (kind, label) in kinds {

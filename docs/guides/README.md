@@ -34,7 +34,7 @@ Read these four in order:
 | [Update Alter Zero](updating.md) | Keep the app current, pin a version, see what changed |
 | [Quickstart](quickstart.md) | Go from a fresh install to a first finished task |
 | [Connect a model](connecting-models.md) | Sign in to a provider, run a local model, add your own provider, pick a model and its thinking effort |
-| [Configure Alter Zero](configuration.md) | Change settings and appearance, give the agent project instructions, find every file and environment variable |
+| [Configure Alter Zero](configuration.md) | Change settings and appearance, choose web search and page retrieval providers, give the agent project instructions, find every file and environment variable |
 
 ## Work with the agent
 

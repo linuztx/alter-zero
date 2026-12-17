@@ -1,6 +1,6 @@
-"""Offline tests for the web-search skill's Keenable MCP client.
+"""Offline tests for the retired Keenable MCP client.
 
-    python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'
+    python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'
 """
 
 import io

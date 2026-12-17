@@ -66,6 +66,8 @@ pub fn claude_code_alias(tool: &str) -> Option<&'static str> {
         "agent" => Some("Task"),
         "askuserquestion" => Some("AskUserQuestion"),
         "skill" => Some("Skill"),
+        crate::llm::web::WEB_SEARCH => Some(crate::llm::web::WEB_SEARCH_DISPLAY),
+        crate::llm::web::WEB_FETCH => Some(crate::llm::web::WEB_FETCH_DISPLAY),
         // No reference tool to borrow a spelling from: the name the cell
         // header shows is the one a user writes (docs/tools/bash-tools.md).
         crate::llm::tools::BASH_SEND_TOOL => Some(crate::llm::tools::BASH_SEND_DISPLAY),

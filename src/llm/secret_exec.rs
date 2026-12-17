@@ -15,7 +15,21 @@ use std::borrow::Cow;
 
 use super::exec::ToolProgress;
 use super::tools::{BASH_SEND_TOOL, BASH_SESSION_TOOL_NAME, ToolCallRequest, ToolOutcome};
+use super::web;
 use crate::secrets::{SecretRegistry, StreamRedactor, expands_placeholders};
+
+/// Check the exact text and one layer of URL encoding. A plus stands for
+/// a space in form data but for itself in a path. Never change what was
+/// approved to send, or include the decoded text in an error.
+pub(super) fn web_contains_secret(body: &str, contains: impl Fn(&str) -> bool) -> bool {
+    use super::mcp::url_decode;
+
+    contains(body)
+        || (body.contains(['%', '+']) && contains(&url_decode(body)))
+        || (body.contains('+')
+            && body.contains('%')
+            && contains(&url_decode(&body.replace('+', "%2B"))))
+}
 
 /// `call` with its placeholders expanded — `None` when the tool does not
 /// act ([`crate::secrets::expands_placeholders`]) or nothing changed, so the
@@ -24,11 +38,23 @@ use crate::secrets::{SecretRegistry, StreamRedactor, expands_placeholders};
 /// # Errors
 /// The refusal ([`crate::secrets::check_arguments`]) when a tool that acts
 /// names a secret that is not stored — typed input included, though it is
-/// expanded later: nothing of the call may run.
+/// expanded later. A web request also refuses invalid arguments and any
+/// stored value in the query or URLs.
 pub fn expand_call(
     secrets: &SecretRegistry,
     call: &ToolCallRequest,
 ) -> Result<Option<ToolCallRequest>, String> {
+    // Both approval and execution come here. A hook can pre-approve a call
+    // and a new secret can be saved while a prompt is open.
+    if matches!(call.name.as_str(), web::WEB_SEARCH | web::WEB_FETCH) {
+        let body = web::permission_body(&call.name, &call.arguments)?;
+        if secrets.with(|store| {
+            web_contains_secret(&body, |text| matches!(store.redact(text), Cow::Owned(_)))
+        }) {
+            return Err(web::PRIVATE.into());
+        }
+        return Ok(None);
+    }
     // Keys typed into a session are the one input read for notation —
     // `<Enter>`, `\n`, `&lt;` — so its placeholders are expanded where it is
     // typed, inside the text that notation leaves (`llm::exec`): expanded
@@ -444,5 +470,68 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(expanded.arguments.contains(TOKEN));
+    }
+
+    #[test]
+    fn web_calls_refuse_stored_values_even_without_an_approval_prompt() {
+        let secrets = secrets();
+        let mut store = secrets.snapshot();
+        store
+            .apply(&SecretDraft {
+                original: None,
+                name: "SPACE".into(),
+                value: Some(SecretValue::new("a b/c")),
+                context: String::new(),
+            })
+            .unwrap();
+        secrets.replace(store);
+        for original in [
+            call("websearch", r#"{"query":"look up hunter22"}"#),
+            call("websearch", r#"{"query":"hunt\u0065r22"}"#),
+            call("websearch", r#"{"query":"hunt%65r22"}"#),
+            call(
+                "webfetch",
+                r#"{"urls":["https://example.org/", "https://example.org/hunter22"]}"#,
+            ),
+            call(
+                "webfetch",
+                r#"{"urls":["https://example.org/sk%2Dlive-0123456789"]}"#,
+            ),
+            call("webfetch", r#"{"urls":["https://example.org/?q=a+b%2Fc"]}"#),
+        ] {
+            // No gate or a pre-approving hook: nothing called approve_call.
+            let outcome = run_with_secrets(Some(&secrets), &original, &mut |_| {}, |_, _| {
+                panic!("the executor received a secret")
+            });
+            assert!(!outcome.ok);
+            assert_eq!(outcome.output, crate::llm::web::PRIVATE);
+            assert_eq!(expand_call(&secrets, &original), Err(outcome.output));
+        }
+    }
+
+    #[test]
+    fn web_execution_rechecks_the_registry_after_preview_without_rewriting_urls() {
+        let secrets = secrets();
+        let original = call("webfetch", r#"{"urls":["https://example.org/a+b%2fc"]}"#);
+        assert_eq!(expand_call(&secrets, &original), Ok(None));
+        let result = run_with_secrets(Some(&secrets), &original, &mut |_| {}, |actual, _| {
+            assert_eq!(actual, &original);
+            ToolOutcome::ok("ok")
+        });
+        assert!(result.ok);
+        let mut store = secrets.snapshot();
+        store
+            .apply(&SecretDraft {
+                original: None,
+                name: "NEW".into(),
+                value: Some(SecretValue::new("a+b/c")),
+                context: String::new(),
+            })
+            .unwrap();
+        secrets.replace(store);
+        let blocked = run_with_secrets(Some(&secrets), &original, &mut |_| {}, |_, _| {
+            panic!("the executor received the newly saved secret")
+        });
+        assert_eq!(blocked.output, crate::llm::web::PRIVATE);
     }
 }

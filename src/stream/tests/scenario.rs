@@ -33,6 +33,9 @@ const EXAMPLES: &[&str] = &[
     "demo the todo tool i want to see how it works",
     "load a skill for me",
     "show me tool search",
+    "Search the web for Rust async runtime documentation",
+    "Read the Tokio tutorial webpage",
+    "Research a Rust library and summarize its documentation",
     "refresh the package databases with pacman",
     "run some shell commands",
     "run an interactive installer",
@@ -829,6 +832,48 @@ fn the_finished_twin_ends_with_every_task_ticked() {
         None,
         "nothing is in progress, so the spinner keeps the turn's own verb"
     );
+}
+
+#[test]
+fn web_demos_keep_search_and_fetch_separate_and_record_replayable_calls() {
+    let search = "Search the web for Rust async runtime documentation";
+    let fetch = "Read the Tokio tutorial webpage";
+    let research = "Research a Rust library and summarize its documentation";
+    let search_args = serde_json::json!({"query": "Rust async runtime documentation"});
+    let fetch_args = serde_json::json!({"urls": ["https://tokio.rs/tokio/tutorial"]});
+    let a = ("WebSearch", &search_args, "Found 2 results");
+    let b = ("WebFetch", &fetch_args, "Read 1 page · 43 characters");
+    for (prompt, expected) in [(search, vec![a]), (fetch, vec![b]), (research, vec![a, b])] {
+        let events = turn_events(prompt, 0);
+        let mut calls = events.iter().filter_map(|event| match event {
+            StreamEvent::ToolStart {
+                name, arguments, ..
+            } => Some((name, arguments)),
+            _ => None,
+        });
+        let mut outcomes = events.iter().filter_map(|event| match event {
+            StreamEvent::ToolEnd {
+                output, ok: true, ..
+            } => Some(output),
+            _ => None,
+        });
+        for (name, arguments, summary) in expected {
+            let (actual_name, actual_args) = calls.next().expect("a call");
+            assert_eq!(actual_name, name);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(
+                    actual_args.as_deref().expect("arguments")
+                )
+                .unwrap(),
+                *arguments
+            );
+            let text = outcomes.next().expect("successful result");
+            assert_eq!(text.lines().next(), Some(summary));
+            assert!(text.contains("https://tokio.rs/tokio/tutorial"), "{text}");
+        }
+        assert!(calls.next().is_none());
+        assert!(outcomes.next().is_none());
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 """Tests for mcp_http.py — the shared decoding half, against the live
 response shapes of the hosted search servers. No network.
 
-    python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'
+    python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'
 """
 
 import importlib
@@ -360,7 +360,7 @@ class SiblingImport(unittest.TestCase):
                 self.assertIn("usage:", done.stdout)
 
     def test_running_a_script_leaves_no_pycache_beside_it(self):
-        # The scripts are seeded into the user's skills folder, where
+        # The scripts were seeded into the user's skills folder, where
         # importing this module would leave a __pycache__ folder behind.
         here = os.path.dirname(os.path.abspath(__file__))
         env = {

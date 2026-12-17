@@ -72,7 +72,7 @@ that starts with `!` runs a shell command.
 The last word in the footer, after `⏵⏵` (`⏵⏵ auto`). Shift+Tab steps through
 them in this order, and `--permission-mode` sets one for a single run.
 
-| Mode | File changes | Shell commands | MCP tool calls |
+| Mode | File changes | Shell commands | MCP and native web calls |
 | --- | --- | --- | --- |
 | `manual` | Ask | Ask | Ask |
 | `edit` | Run | Ask | Ask |
@@ -81,6 +81,15 @@ them in this order, and `--permission-mode` sets one for a single run.
 
 Reading a file never asks. A command or tool allowed with a "don't ask
 again" rule runs without asking in every mode.
+
+## Web research
+
+Use `websearch` to find sources and `webfetch` to read public pages. The
+optional `$web-search` skill guides research and citation. Both tools start on
+and use Keenable alone without an API key or MCP setup. One approval covers
+the query or URLs and the full list of possible recipients. Choose providers
+and limits in `tools.toml` and restart. See `docs/guides/configuration.md`.
+Respect a disabled or denied operation.
 
 ## Command line
 
@@ -123,6 +132,7 @@ wherever `ALTER_ZERO_CONFIG_DIR` points:
 | --- | --- |
 | `.env` | Keys and sign-in tokens saved by `/login`, unless `ALTER_ZERO_ENV_FILE` names another file: never print it |
 | `providers.toml` | Providers the user added |
+| `tools.toml` | Native web tool providers and limits |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |
 | `permissions.json` | The permission mode and "don't ask again" rules, per directory |
@@ -169,6 +179,7 @@ Each applies to the run it is set for and is never saved;
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |
 | `ALTER_ZERO_SYSTEM_PROMPT` | Replace the built-in system prompt |
 | `ALTER_ZERO_SKILLS=0` | Run without skills |
+| `ALTER_ZERO_WEBSEARCH=0`, `ALTER_ZERO_WEBFETCH=0` | Turn off web search or page retrieval for the run |
 | `ALTER_ZERO_TELEMETRY=0`, `DO_NOT_TRACK=1` | Send no telemetry ping |
 | `ALTER_ZERO_UPDATE_CHECK=0` | Skip the update check |
 | `ALTER_ZERO_IMAGE_PROTOCOL` | Force `kitty`, `iterm2`, `sixel` or `halfblocks` pictures |

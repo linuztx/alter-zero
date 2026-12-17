@@ -907,6 +907,23 @@ fn chat_reply(body: &str) -> String {
         ]
     } else if said.contains(DRAW) {
         call("imagegen", serde_json::json!({"prompt": "a fox mascot"}))
+    } else if said.contains(DELEGATE) && said.contains(WEB_FETCH) {
+        call(
+            "agent",
+            serde_json::json!({
+                "description": "Check the page",
+                "prompt": WEB_FETCH,
+                "subagent_type": "general-purpose",
+                "run_in_background": false,
+            }),
+        )
+    } else if said.contains(WEB_SEARCH) {
+        call("websearch", serde_json::json!({"query": "Rust docs"}))
+    } else if said.contains(WEB_FETCH) {
+        call(
+            "webfetch",
+            serde_json::json!({"urls": ["https://example.org/"]}),
+        )
     } else if said.contains(DELEGATE) && said.contains(AGENT_SEARCHES) {
         // The search handed to a fresh subagent, waited for: it loads and
         // calls the tool from its own catalog (docs/tools/tool-search.md).
@@ -2618,6 +2635,162 @@ fn the_image_generation_row_off_withdraws_the_tool_for_the_run() {
         offered_tools(&chats[0])
     );
     assert!(chatgpt.requests().is_empty(), "{:?}", chatgpt.requests());
+}
+
+// ===== native web tools (docs/tools/web.md) =====
+
+const WEB_SEARCH: &str = "HEADLESS_WEB_SEARCH";
+const WEB_FETCH: &str = "HEADLESS_WEB_FETCH";
+
+fn web_command(world: &World, chat: &StandIn, prompt: &str) -> Command {
+    let mut command = world.command(&[
+        "-p",
+        "--permission-mode",
+        "manual",
+        "--output-format",
+        "json",
+        prompt,
+    ]);
+    chat.configure(world, &mut command);
+    command
+        .env("ALTER_ZERO_MCP", "0")
+        // A gate regression must still never reach the public internet.
+        .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        .stdin(Stdio::null());
+    command
+}
+
+#[test]
+fn native_web_tools_are_offered_independently_of_mcp_and_refused_before_network_access() {
+    for (prompt, tool, args, recipients) in [
+        (
+            WEB_SEARCH,
+            "websearch",
+            serde_json::json!({"query": "Rust docs"}),
+            "WebSearch via keenable",
+        ),
+        (
+            WEB_FETCH,
+            "webfetch",
+            serde_json::json!({"urls": ["https://example.org/"]}),
+            "WebFetch via exa → keenable",
+        ),
+    ] {
+        let world = World::new(tool);
+        // The user overrides fetch only. Search still uses the embedded defaults.
+        std::fs::write(
+            world.dir("cfg").join("tools.toml"),
+            "[webfetch]\nproviders = ['exa', 'keenable']",
+        )
+        .unwrap();
+        // A checkout must never choose the recipients or break user configuration.
+        std::fs::create_dir(world.work().join(".alter-zero")).unwrap();
+        for file in ["tools.toml", ".alter-zero/tools.toml"] {
+            std::fs::write(world.work().join(file), "[malformed").unwrap();
+        }
+        let chat = StandIn::start();
+        let out = web_command(&world, &chat, prompt)
+            .output()
+            .expect("the binary runs");
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(!stderr(&out).contains("tools.toml"), "{}", stderr(&out));
+        assert!(stderr(&out).contains(recipients), "{}", stderr(&out));
+        let chats = chat.chat_requests();
+        let tools = offered_tools(&chats[0]);
+        assert!(tools.iter().any(|name| name == tool), "{tools:?}");
+        let result = &events(&out)[0];
+        let denial = &result["permission_denials"][0];
+        assert_eq!(denial["tool_name"], tool, "{result}");
+        assert_eq!(denial["tool_input"], args, "{result}");
+        assert_eq!(chats.len(), 2);
+        assert!(chats[1].contains("non-interactive"), "{}", chats[1]);
+    }
+}
+
+#[test]
+fn native_web_tools_share_the_switches_and_gate_with_a_subagent() {
+    let world = World::new("agent-web");
+    let chat = StandIn::start();
+    let out = web_command(&world, &chat, &format!("{DELEGATE} {WEB_FETCH}"))
+        .env("ALTER_ZERO_WEBSEARCH", "0")
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let requests = chat.chat_requests();
+    assert_eq!(requests.len(), 4, "launch, fetch, agent reply, lead reply");
+    let tools = offered_tools(&requests[1]);
+    assert!(tools.iter().any(|t| t == "webfetch"), "{tools:?}");
+    assert!(!tools.iter().any(|t| t == "websearch"), "{tools:?}");
+    assert!(requests[2].contains("non-interactive"), "{}", requests[2]);
+    let result = &events(&out)[0];
+    let denial = &result["permission_denials"][0];
+    assert_eq!(denial["tool_name"], "webfetch", "{result}");
+    assert_eq!(denial["agent"], "general-purpose", "{result}");
+}
+
+#[test]
+fn native_web_tools_respect_individual_overrides_the_master_switch_and_bad_config() {
+    for (variable, search, fetch) in [
+        ("ALTER_ZERO_WEBSEARCH", false, true),
+        ("ALTER_ZERO_WEBFETCH", true, false),
+        ("ALTER_ZERO_TOOLS", false, false),
+        ("", false, false),
+    ] {
+        let world = World::new("web-config");
+        let chat = StandIn::start();
+        // Deliberately guess a tool the request did not offer.
+        let prompt = if search { WEB_FETCH } else { WEB_SEARCH };
+        let mut command = web_command(&world, &chat, prompt);
+        if variable.is_empty() {
+            std::fs::write(
+                world.dir("cfg").join("tools.toml"),
+                "[websearch]\nproviders = ['typo']",
+            )
+            .unwrap();
+        } else {
+            command.env(variable, "0");
+        }
+        let out = command.output().expect("the binary runs");
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(
+            stderr(&out).contains("tools.toml"),
+            variable.is_empty(),
+            "{}",
+            stderr(&out)
+        );
+        let requests = chat.chat_requests();
+        let tools = offered_tools(&requests[0]);
+        assert_eq!(
+            tools.iter().any(|t| t == "websearch"),
+            search,
+            "{variable} {tools:?}"
+        );
+        assert_eq!(
+            tools.iter().any(|t| t == "webfetch"),
+            fetch,
+            "{variable} {tools:?}"
+        );
+        // Only the master switch withdraws unrelated tools too. With no
+        // tools the stub replies in text instead of guessing a web call.
+        if variable == "ALTER_ZERO_TOOLS" {
+            assert!(tools.is_empty(), "{tools:?}");
+            continue;
+        }
+        assert!(tools.iter().any(|t| t == SHELL_TOOL), "{tools:?}");
+        assert_eq!(requests.len(), 2);
+        let messages = wire_messages(&requests[1]);
+        let result = messages
+            .iter()
+            .find(|message| message["role"] == "tool")
+            .and_then(|message| message["content"].as_str())
+            .expect("the tool result");
+        assert!(result.contains("unavailable"), "{result}");
+        assert!(
+            !stderr(&out).contains("needed approval"),
+            "{}",
+            stderr(&out)
+        );
+    }
 }
 
 // ===== MCP tools left out for tool search (docs/tools/tool-search.md) =====

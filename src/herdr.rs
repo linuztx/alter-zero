@@ -253,7 +253,9 @@ pub fn agent_busy(run: &AgentRun) -> bool {
 fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> String {
     let subject = match request.kind {
         PermissionKind::Write | PermissionKind::Edit => paths.display(&request.target),
-        PermissionKind::Bash | PermissionKind::PowerShell => request.target.clone(),
+        PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Web => {
+            request.target.clone()
+        }
         PermissionKind::Mcp => permission::mcp_display_label(&request.target),
         PermissionKind::Session => request
             .detail
@@ -1151,6 +1153,18 @@ mod tests {
         assert_eq!(
             waiting(&app).as_deref(),
             Some("Bash command: cargo test --all")
+        );
+    }
+
+    #[test]
+    fn a_web_prompt_names_recipients_without_disclosing_the_payload() {
+        let mut app = App::new();
+        let mut request = permission(PermissionKind::Web, "WebSearch via keenable → exa");
+        request.body = "private query".to_string();
+        app.open_permission(request);
+        assert_eq!(
+            waiting(&app).as_deref(),
+            Some("Web request: WebSearch via keenable → exa")
         );
     }
 

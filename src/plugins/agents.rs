@@ -10,16 +10,19 @@
 use crate::subagents::{ALL_TOOLS, AgentTools};
 
 /// What one of Claude Code's tool names is called here, or `None` for a tool
-/// with no counterpart. A search is a shell command in this app — the
+/// with no counterpart. A file search is a shell command in this app — the
 /// built-in read-only `explore` type is `Bash, Read` for exactly that reason
 /// — so `Glob`, `Grep` and `LS` are `Bash`.
-fn translate(tool: &str) -> Option<&'static str> {
+fn translate(tool: &str, scoped: bool) -> Option<&'static str> {
     Some(match tool.to_ascii_lowercase().as_str() {
         "read" | "notebookread" => "Read",
         "write" => "Write",
         "edit" | "multiedit" | "notebookedit" => "Edit",
         "bash" | "glob" | "grep" | "ls" | "bashoutput" | "killshell" | "killbash" => "Bash",
         "skill" => "Skill",
+        // A domain-limited grant must never turn into permission to read any URL.
+        crate::llm::web::WEB_SEARCH if !scoped => crate::llm::web::WEB_SEARCH_DISPLAY,
+        crate::llm::web::WEB_FETCH if !scoped => crate::llm::web::WEB_FETCH_DISPLAY,
         _ => return None,
     })
 }
@@ -27,8 +30,8 @@ fn translate(tool: &str) -> Option<&'static str> {
 /// A plugin agent's `tools:` value as this app's allowlist: each name
 /// translated (`translate`), MCP names (`mcp__…`) kept as written, a
 /// permission rule's argument dropped (`Bash(git status:*)` is `Bash`), each
-/// tool once — and a tool with no counterpart (`WebFetch`, `TodoWrite`,
-/// `Task`) left out. A list that named only such tools is an allowlist that
+/// tool once. Scoped web tools and tools with no counterpart (`TodoWrite`,
+/// `Task`) are left out. A list that named only such tools is an allowlist that
 /// matches nothing, which is what the agent can use here.
 #[must_use]
 pub fn translate_tools(value: &str) -> AgentTools {
@@ -49,7 +52,7 @@ pub fn translate_tools(value: &str) -> AgentTools {
         {
             Some(name.to_string())
         } else {
-            translate(name).map(str::to_string)
+            translate(name, entry.contains('(')).map(str::to_string)
         };
         if let Some(tool) = translated
             && !tools.iter().any(|seen| seen.eq_ignore_ascii_case(&tool))
@@ -74,7 +77,7 @@ mod tests {
             translate_tools(
                 "Glob, Grep, LS, Read, NotebookRead, WebFetch, TodoWrite, WebSearch, KillShell, BashOutput"
             ),
-            only(&["Bash", "Read"])
+            only(&["Bash", "Read", "WebFetch", "WebSearch"])
         );
         assert_eq!(
             translate_tools("Write, Edit, MultiEdit"),
@@ -108,7 +111,8 @@ mod tests {
 
     #[test]
     fn a_list_of_tools_this_app_lacks_matches_nothing() {
-        let tools = translate_tools("WebFetch, TodoWrite, Task");
+        let tools =
+            translate_tools("WebFetch(domain:example.org), WebSearch(scoped), TodoWrite, Task");
         assert_eq!(tools, only(&[]));
         assert!(!tools.allows("bash"));
         assert!(!tools.allows("read"));

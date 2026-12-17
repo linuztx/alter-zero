@@ -348,6 +348,7 @@ fn an_unavailable_row_is_labelled_and_dimmed() {
         mcp: true,
         native_tools: true,
         imagegen: true,
+        web: true,
         images: true,
         telemetry: true,
         update_check: true,

@@ -19,12 +19,16 @@ per change.
   Image width             120
   Auto-resize images      true
   Animate mascot          true
+  Thread title            true
   Error retry             3
   Tools                   true
   Permission mode         auto
   ...
+  Web search              true
+  Web fetch               true
+  ...
   Max tool calls          0
-  (1/21)
+  (1/26)
 
   Hide the model's chain-of-thought…
 
@@ -34,7 +38,7 @@ per change.
 
 ## The settings
 
-Twenty-three rows, each one a knob the running session actually reads. Every value
+Twenty-six rows, each one a knob the running session actually reads. Every value
 **cycles** — there is no free-text field anywhere, so Enter and Space mean the
 same thing on every row and the menu never needs an edit mode.
 
@@ -48,7 +52,7 @@ same thing on every row and the menu never needs an edit mode.
 | **Animate mascot** | **`true`** / `false` | Whether the banner mascot blinks, glances and plays its own move while the conversation under it is empty — watching what is typed, napping when it is left alone, starting awake at a key — and in the `/mascot` picker's preview (`docs/screen/mascot-animation.md`). Read by the frame that poses the banner, so `false` puts it back to rest on the very next draw and schedules nothing: an idle session writes nothing to the terminal. Seeded from `ALTER_ZERO_MASCOT_ANIMATION`. Needs nothing from the host, so it is never unavailable. |
 | **Thread title** | **`true`** / `false` | Whether the main conversation is named on the input box's top rule — a few words the model writes after every message you send, answering with the same title while the conversation stays on one subject (`docs/screen/thread-title.md`). Each message costs one small side request on the session's model (or `ALTER_ZERO_THREAD_TITLE_MODEL`), which runs beside the turn and never enters the conversation. `false` sends no request and shows no title, on the rule or in `/resume`, which lists conversations by their first message instead; on again, the title is back if it is still the same conversation. Read by the frame that draws the rule, so nothing is rebuilt, and by `/resume` and `/worktree`'s browser as they list. Seeded from `ALTER_ZERO_THREAD_TITLE`. Needs nothing from the host — the offline demo titles too — so it is never unavailable. |
 | **Error retry** | `0` / `1` / `2` / `3` / `5` / `10` | How many times a request the provider **answers badly** (a `5xx`, a reset, a stall) is retried before the error surfaces (`llm::retry`, the `retrying n/N` status). A connection that cannot be made at all is not counted: it is **waited for**, every few seconds for as long as it takes, under the `Waiting for internet…` status (`docs/llm/offline.md`). `0` means never retry, the wait included. Was the fixed `MAX_RETRIES = 3`. Auto mode's safety check retries on the same budget (`docs/tools/permissions.md` *Reaching a verdict*) — silently, and without the wait: a verdict whose host cannot be reached asks the user instead. |
-| **Tools** | `true` / `false` | Whether `bash`/`read`/`write`/`edit`/`agent` are offered to the model at all (`docs/tools/tools.md`). Seeded from `ALTER_ZERO_TOOLS`. Off also withdraws both halves of the `<system-reminder>` — the skills listing and the agent-type listing (`docs/agents/subagents.md`): a roster for a tool the request never carries is a dead end. |
+| **Tools** | `true` / `false` | Whether any tools are offered to the model (`docs/tools/tools.md`). Seeded from `ALTER_ZERO_TOOLS`. Off also withdraws both halves of the `<system-reminder>` — the skills listing and the agent-type listing (`docs/agents/subagents.md`): a roster for a tool the request never carries is a dead end. |
 | **Permission mode** | `manual` / `edit` / **`auto`** / `master` | The same posture Shift+Tab cycles (`docs/tools/permissions.md`) — the row is a second door onto one state, not a copy of it. **`auto` until a project saves another mode**, which it keeps per project in `permissions.json` rather than `settings.json`; seeded for a run, and never saved, from `ALTER_ZERO_PERMISSION_MODE`. |
 | **Checkpoints** | **`false`** / `true` | Per-turn working-directory snapshots (`docs/sessions/checkpoint.md`). **Off until a directory turns it on** (`docs/config/per-directory-state.md`); seeded from `ALTER_ZERO_CHECKPOINTS`; forced to `false`, unchangeably, when the store can't run at all (no git, no config home, or a cwd the feature refuses — see *Unavailable settings*). |
 | **Auto compact** | `true` / `false` | Whether the loop runs the summarization turn on its own past 90 % of the context window (`docs/context/compact.md`). `/compact` by hand is unaffected. |
@@ -56,7 +60,9 @@ same thing on every row and the menu never needs an edit mode.
 | **Hooks** | **`true`** / `false` | Whether the lifecycle hooks the user trusted run — the user's `~/.alter-zero/hooks.json` and a project's — around tool calls, turns, and the session boundaries (`docs/extensions/hooks.md`). **On until a directory turns it off** (`docs/config/per-directory-state.md`); each hook runs once it is trusted in the startup review (`docs/config/config-review.md`); seeded from `ALTER_ZERO_HOOKS`; **unavailable** when no hooks file resolved or it had nothing runnable in it. |
 | **Skills** | `true` / `false` | Whether the `skill` tool is offered and the `<system-reminder>` listing rides the context (`docs/extensions/skills.md`). Seeded from `ALTER_ZERO_SKILLS`; **unavailable** when no `SKILL.md` loaded — there is nothing to turn on. |
 | **MCP** | **`true`** / `false` | Whether the MCP servers connect and the model is offered their tools and instructions (`docs/extensions/mcp.md` *MCP off for the session*). **On until a directory turns it off**, the Hooks posture. Off stops every server, and each keeps its own `/mcp` enabled or disabled state, so turning the row back on brings back exactly the servers that were enabled; `/mcp` still opens and says MCP is off. Seeded from `ALTER_ZERO_MCP`; **unavailable** when no server is declared in the user's `mcp.json` or a project's. |
-| **Image generation** | **`true`** / `false` | Whether the `imagegen` tool — images made with the ChatGPT Codex sign-in, whatever provider the chat runs on — and the built-in `imagegen` skill that teaches it are offered (`docs/tools/imagegen.md`). **On until a directory turns it off**, the MCP posture; it rides **Tools** like **Skills** does. Seeded from `ALTER_ZERO_IMAGEGEN`; **unavailable** without a ChatGPT Codex sign-in, and the only unavailable row whose toast says how to make it available (`SettingKey::unavailable_reason`: sign in with `/login`). |
+| **Image generation** | **`true`** / `false` | Whether the `imagegen` tool — images made with the ChatGPT Codex sign-in, whatever provider the chat runs on — and the built-in `imagegen` skill that teaches it are offered (`docs/tools/imagegen.md`). **On until a directory turns it off**, the MCP posture; it rides **Tools** like **Skills** does. Seeded from `ALTER_ZERO_IMAGEGEN`; **unavailable** without a ChatGPT Codex sign-in, with a toast pointing to `/login`. |
+| **Web search** | **`true`** / `false` | Offer `websearch` to send queries to the search providers in `tools.toml`. Seeded from `ALTER_ZERO_WEBSEARCH`. |
+| **Web fetch** | **`true`** / `false` | Offer `webfetch` to send public URLs to the page readers in `tools.toml`. Seeded from `ALTER_ZERO_WEBFETCH`. |
 | **Tool search** | **`auto`** / `on` / `off` | Whether the MCP tools' schemas ride every request or wait for the model to search for them (`docs/tools/tool-search.md` *When tools defer*): `auto` leaves them out once they add up to more than 10,000 tokens or 5% of the context window, whichever is smaller, `on` always does, and `off` never does. The model then sees each tool's name in the `<system-reminder>` and loads the few a task needs with `toolsearch`. Where the provider loads a tool itself, anything but `off` also leaves out the built-in companions until a result names them (`docs/tools/tool-search.md` *Built-in tools*). Cycling it rebuilds the backend, so the next request's `tools` change once, a prefix rewrite the user asked for, like a `/model` switch. Seeded from `ALTER_ZERO_TOOL_SEARCH` (`auto`, or a switch's on and off words); **unavailable** when no MCP server is declared and the model loads no tool itself (`SettingAvailability::native_tools`), since then it has nothing to change. With **Tools** off it stays available, as **Skills** and **Image generation** do, and waits. |
 | **Temperature** | `default` / `0.0` / `0.3` / `0.5` / `0.7` / `1.0` | The sampling temperature every request carries; `default` sends none and leaves it to the provider. Seeded from `ALTER_ZERO_TEMPERATURE`. |
 | **Max tool calls** | **`0`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it gives up (`llm::agent::run_agent`'s cap). **`0` is no limit, and the default** — see below. |
@@ -149,6 +155,12 @@ so a session in `~` doesn't persist "checkpoints off" into every later project.
 [`SessionSettings::availability`] carries the boundary's verdict, injected at
 bootstrap like the clock.
 
+An unreadable or invalid `tools.toml` makes **Web search** and **Web fetch**
+unavailable together. The launch reports the problem and either row's toast
+points to the fix. Correct the file and restart to load it. The saved
+preferences survive. A missing file uses the embedded defaults
+(`docs/tools/web.md`).
+
 ## The shape
 
 `SettingsPicker` is `ModelPicker`'s sibling: it lives in `App` as an
@@ -173,7 +185,7 @@ page (`docs/architecture/view-flow.md` *A picker's page*):
     Show images          true
     Image width          120
     Auto-resize images   true
-    (1/21)
+    (1/26)
 
     Hide the model's chain-of-thought instead of streaming it above the composer
 
@@ -230,11 +242,11 @@ sheds rows before it flows*):
 ```
 ──────────────────────────────────────────────────────────
   ❯
-  ↑ 5 more above
+  ↑ 8 more above
     Tools                true
   → Permission mode      auto
     Checkpoints          false
-  ↓ 12 more below
+  ↓ 15 more below
   Type to search · Enter/Space to change · Esc to cancel
 ──────────────────────────────────────────────────────────
 ```
@@ -314,6 +326,10 @@ docs`.
     (`ModelSession::set_imagegen`) and rescans the skills, since the built-in
     `imagegen` skill is read only while its tool is offered
     (`docs/tools/imagegen.md`). **Tools** rescans for the same reason.
+  - **Web search** and **Web fetch** change the next turn's tool set
+    independently (`ModelSession::set_web_tools`). With **Tools** off the
+    switches keep their preferences until it comes back on. Neither depends
+    on **MCP** or **Skills**. The running turn keeps its original recipients.
   - **Tool search** rebuilds the backend (`ModelSession::set_tool_search`),
     whose tool set decides which MCP tools defer, then re-renders the
     reminder's listing of them from it (`docs/tools/tool-search.md`).
@@ -407,7 +423,8 @@ environment wins**: an explicitly set `ALTER_ZERO_*` variable overrides the save
 value for that one setting (`tui::config::apply_setting_overrides` — including
 `ALTER_ZERO_HOOKS`, which seeds the **Hooks** row the way `ALTER_ZERO_TOOLS`
 seeds **Tools**, `ALTER_ZERO_MCP`, which seeds **MCP** the same way, and
-`ALTER_ZERO_IMAGEGEN`, which seeds **Image generation**, and
+`ALTER_ZERO_IMAGEGEN`, which seeds **Image generation**,
+`ALTER_ZERO_WEBSEARCH` and `ALTER_ZERO_WEBFETCH` for the native web tools, and
 `ALTER_ZERO_TOOL_SEARCH`, which seeds **Tool search**).
 Anything neither set nor saved takes its default.
 
@@ -451,4 +468,7 @@ and checks the rebuild unfolds it (`docs/tools/tool-groups.md`); Phase 152 cycle
 across a relaunch, connects again, and that `ALTER_ZERO_MCP=0` is never saved
 (`docs/extensions/mcp.md`); Phase 190 cycles **Tool search** against a stub
 provider and checks the next request and the reminder change with it
-(`docs/tools/tool-search.md`).
+(`docs/tools/tool-search.md`). It also checks the independent web switches on
+the next request, with MCP off and a one-run override that stays out of
+`settings.json`. A bad `tools.toml` leaves both rows unavailable and their
+preferences intact. No web provider receives a request.

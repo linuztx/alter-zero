@@ -30,6 +30,7 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/copilot.rs` | GitHub Copilot: the device flow's wire shapes and poll verdict, the OAuth→bearer exchange every request resolves through, and the request identity its API insists on (`docs/providers/copilot.md`) | split |
 | `llm/cline.rs` | Cline's account sign-in: the WorkOS device flow's shapes and verdicts, the register/refresh envelope, the `workos:` bearer spelling, the freshness rule (pure); the flow's HTTP calls, the access-token cache and the rotation write-back (`docs/providers/cline.md`) | split |
 | `llm/keystore.rs` | `EnvFile` — the `.env` reader/writer the `/login` flow persists keys through | **pure** |
+| `llm/web/` | Native search and page retrieval. Parses the trusted `tools.toml`, builds requests, and formats bounded sources. Only the transport talks to a web provider (`docs/tools/web.md`). | split |
 | `llm/settings.rs` | `Settings` — the `config.json` reader/writer persisting the `/model` selection across runs, **per working directory** (`docs/config/per-directory-state.md`) | **pure** |
 | `llm/thinking.rs` | `ThinkingSplitter` — peels `<think>`/`<reasoning>` tags (and native `reasoning` deltas) out of the stream | **pure** |
 | `llm/reasoning.rs` | `ThinkingMode`/`ReasoningSupport` — the Ctrl+T thinking-mode cycle + its request body (`docs/llm/reasoning.md`) | **pure** |
@@ -77,6 +78,11 @@ a normal text turn.
 agent proxy's custom CA is loaded at runtime from `SSL_CERT_FILE` (or
 `ALTER_ZERO_CA_FILE`) and added as an extra trust root, so `rustls` keeps the
 build free of system OpenSSL.
+
+Web tools share these trust roots. Each call has a deadline for the whole
+operation, including every page and fallback. The tool thread drives an
+asynchronous client on demand so cancellation can drop an in-flight upload
+or read immediately. See `docs/tools/web.md` for recipient and retry rules.
 
 ### Retrying a failed request (`llm::retry`)
 

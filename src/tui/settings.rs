@@ -222,6 +222,7 @@ impl Session<'_> {
             // …nor image generation without a ChatGPT Codex sign-in to make
             // images with (`docs/tools/imagegen.md`).
             imagegen: self.models.chatgpt_signed_in(),
+            web: self.models.web_available(),
             // Whether this terminal can draw a picture (`docs/rendering/images.md`).
             images: self.term.image_capability().0,
             // Nowhere to keep an install id without a config home — and
@@ -346,6 +347,11 @@ impl Session<'_> {
             SettingKey::ImageGen => {
                 self.models.set_imagegen(settings.imagegen);
                 self.rescan_skills();
+            }
+            // The two web tools attach independently of skills and MCP.
+            SettingKey::WebSearch | SettingKey::WebFetch => {
+                self.models
+                    .set_web_tools(settings.websearch, settings.webfetch);
             }
             // The split rides the backend build and the listing of what it
             // left out rides the context, so the row rebuilds, then

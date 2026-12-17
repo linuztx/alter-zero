@@ -1008,7 +1008,7 @@ pub(super) const CONTEXT_PIN_MIN_ROWS: usize = 3;
 
 // --- The Ctrl+D view's classifier page (`docs/tools/permissions.md`) — Tab's
 // other half: the same pager chrome over the bounded task context auto
-// mode's classifier reads before every command and MCP call. ---
+// mode's classifier reads before a safety check. ---
 
 /// The view's spaced-caps title, overlaid on the slash tiling.
 pub(super) const CLASSIFIER_VIEW_TITLE: &str = "C L A S S I F I E R";
@@ -1028,7 +1028,7 @@ pub(super) const CLASSIFIER_VIEW_EMPTY: &str =
 /// The dim note above the block in **auto** mode: the log is live, and this
 /// is what the next verdict reads.
 pub(super) const CLASSIFIER_VIEW_NOTE_AUTO: &str =
-    "Auto mode — the classifier reads this before each command or MCP call.";
+    "Auto mode — the classifier reads this before each safety check.";
 
 /// The same note in every other mode. The log is recorded in all of them (the
 /// boundary feeds it per call, not per verdict), so a view that stayed silent
@@ -1070,7 +1070,7 @@ pub(super) const CLASSIFIER_CONTEXT_META: &str = "task context";
 /// the page's `user:` message: the request's real shape ends on the one
 /// action being judged, which is only known when a verdict is asked.
 pub(super) const CLASSIFIER_ACTION_PLACEHOLDER: &str =
-    "(the command or MCP call being judged — filled in when a verdict is asked)";
+    "(the action being judged — filled in when a verdict is asked)";
 
 /// The label of an attachment row under a user entry's text.
 pub(super) const CONTEXT_IMAGE_LABEL: &str = "image: ";

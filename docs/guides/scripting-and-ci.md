@@ -123,9 +123,9 @@ model is told it didn't run and not to work around it.
 | Mode | Runs | Refused |
 | --- | --- | --- |
 | `master` | Everything | Nothing |
-| `auto` | File changes, read-only commands, and commands and MCP calls the reviewer allows | What the reviewer refuses |
-| `edit` | File changes | Commands and MCP calls without a rule |
-| `manual` | Only what a rule allows | Every file change, command and MCP call without a rule, even read-only ones like `git diff` |
+| `auto` | File changes, read-only commands, and commands, MCP and native web calls the reviewer allows | What the reviewer refuses |
+| `edit` | File changes | Commands, MCP and native web calls without a rule |
+| `manual` | Only what a rule allows | Every file change, command, MCP and native web call without a rule, even read-only ones like `git diff` |
 
 Some practical consequences:
 
@@ -135,6 +135,9 @@ Some practical consequences:
   the material in, since even `git diff` is refused.
 - Rules you saved in the app with "don't ask again" apply here too, so you can
   allow a project's test command once interactively and then run unattended.
+- To withhold native web access for one job, set `ALTER_ZERO_WEBSEARCH=0`
+  and `ALTER_ZERO_WEBFETCH=0`. Shell commands and MCP tools still have
+  their own permissions.
 - Hooks and project MCP servers that you haven't trusted stay off, with a note
   on stderr. Run `alter-zero` once in that directory to review them. Servers in
   your own `~/.alter-zero/mcp.json` need no review and do run.

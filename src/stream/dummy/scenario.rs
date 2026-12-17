@@ -359,6 +359,26 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         selects: |cue| cue.mentions("tool search") || cue.mentions("toolsearch"),
         play: Play::Script(turns::tool_search_turn),
     },
+    // Native web tools, with local fixtures in place of the network
+    // (docs/tools/web.md). Research makes one call in each of two rounds.
+    Scenario {
+        #[cfg(test)]
+        name: "web-search",
+        selects: |cue| cue.mentions("search the web") || cue.mentions("websearch"),
+        play: Play::Script(turns::web_search_turn),
+    },
+    Scenario {
+        #[cfg(test)]
+        name: "web-fetch",
+        selects: |cue| cue.mentions("tokio tutorial webpage") || cue.mentions("webfetch"),
+        play: Play::Script(turns::web_fetch_turn),
+    },
+    Scenario {
+        #[cfg(test)]
+        name: "web-research",
+        selects: |cue| cue.mentions("research a rust library"),
+        play: Play::Script(turns::web_research_turn),
+    },
     // A parallel download redrawn in place — pacman refreshing its databases,
     // the small files finishing first and sitting below the bars still
     // moving (docs/tools/tool-streaming.md *The window follows what is still

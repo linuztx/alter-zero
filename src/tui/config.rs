@@ -558,6 +558,11 @@ pub(crate) fn save_permission_powershell_script(path: Option<&Path>, project: &s
     save_permissions(path, |file| file.record_powershell_script(project, script));
 }
 
+/// Save only this grant, preserving the project's mode and other rules.
+pub(crate) fn save_permission_web_rule(path: Option<&Path>, project: &str, target: &str) {
+    save_permissions(path, |file| file.record_web_tool(project, target));
+}
+
 /// Persist `mode` — one the user picked — as this project's saved mode,
 /// keeping its allowlist (`PermissionsFile::record_mode`).
 pub(crate) fn save_permission_mode(path: Option<&Path>, project: &str, mode: PermissionMode) {
@@ -1504,6 +1509,13 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // `/settings` can turn it back on (docs/tools/imagegen.md).
     if let Some(on) = env_flag_set(alter_zero::llm::imagegen::IMAGEGEN_ENV) {
         settings.imagegen = on;
+    }
+    // Independent of the MCP and Skills rows (docs/tools/web.md).
+    if let Some(on) = env_flag_set("ALTER_ZERO_WEBSEARCH") {
+        settings.websearch = on;
+    }
+    if let Some(on) = env_flag_set("ALTER_ZERO_WEBFETCH") {
+        settings.webfetch = on;
     }
     // `ALTER_ZERO_TOOL_SEARCH` seeds the **Tool search** row for the run,
     // never saved: `auto`, or a switch's on and off words

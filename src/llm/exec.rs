@@ -15,6 +15,7 @@ use super::tools::{
     self, BashArgs, EditArgs, ReadArgs, TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome,
     WriteArgs,
 };
+use super::web;
 use crate::background::{BackgroundRegistry, BgOrigin, OUTPUT_QUEUE_CHUNKS};
 use crate::stream::CancelToken;
 
@@ -91,6 +92,8 @@ pub struct RealToolExecutor {
     /// offers it (`docs/tools/imagegen.md`). `None` declines a call recoverably —
     /// a model can name a tool it was never offered.
     imagegen: Option<crate::llm::imagegen::ImagegenSetup>,
+    /// The switches and recipients used for approval (docs/tools/web.md).
+    web: Option<web::WebTools>,
     /// The images the conversation holds as of the round being answered,
     /// which the backend records each round (`docs/tools/imagegen.md`): what an
     /// `imagegen` call's `num_last_images_to_include` takes the newest of.
@@ -146,6 +149,11 @@ impl RealToolExecutor {
     #[must_use]
     pub fn with_imagegen(mut self, setup: Option<crate::llm::imagegen::ImagegenSetup>) -> Self {
         self.imagegen = setup;
+        self
+    }
+
+    pub(super) fn with_web(mut self, web: Option<web::WebTools>) -> Self {
+        self.web = web;
         self
     }
 
@@ -213,6 +221,10 @@ impl ToolExecutor for RealToolExecutor {
             "read" => run_read(&call.arguments, self.vision, cancel),
             "write" => run_write(&call.arguments),
             "edit" => run_edit(&call.arguments),
+            web::WEB_SEARCH | web::WEB_FETCH => match &self.web {
+                Some(tools) => tools.run(&call.name, &call.arguments, cancel),
+                None => ToolOutcome::error(web::UNAVAILABLE),
+            },
             crate::llm::imagegen::IMAGEGEN_TOOL_NAME => match &self.imagegen {
                 Some(setup) => crate::llm::imagegen::run_imagegen(
                     &call.arguments,
@@ -1714,6 +1726,15 @@ mod tests {
 
     fn exec(name: &str, args: &str) -> ToolOutcome {
         RealToolExecutor::new().execute(&call(name, args), &CancelToken::new(), &mut |_| {})
+    }
+
+    #[test]
+    fn web_tools_without_a_setup_are_declined_even_when_guessed() {
+        for name in ["websearch", "webfetch"] {
+            let outcome = exec(name, "{}");
+            assert!(!outcome.ok);
+            assert!(outcome.output.contains("unavailable"), "{}", outcome.output);
+        }
     }
 
     #[test]

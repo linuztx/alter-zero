@@ -448,8 +448,8 @@ impl<'t> Session<'t> {
         // The `/settings` knobs (docs/config/settings.md), per working directory
         // (docs/config/per-directory-state.md): this directory's saved entry — else
         // the file's seed — with each `ALTER_ZERO_*` override applied on top.
-        // Resolved BEFORE the backend, which is built around three of them
-        // (tools, retries, temperature).
+        // Resolve these before building the backend so the first request
+        // already respects all tool switches, retries and temperature.
         let settings_path = config::settings_json_path();
         let mut settings =
             config::load_settings_file(settings_path.as_deref()).settings_for(&project);
@@ -522,6 +522,17 @@ impl<'t> Session<'t> {
             sources.push("startup".to_string());
         }
         let hook_conversation = hook_handles.conversation.clone();
+        // Use the recorder's live conversation even with hooks disabled.
+        // Keep one snapshot of the recipients and their own keys for every
+        // backend build in this session (docs/tools/web.md).
+        let (web_setup, web_error) = match alter_zero::llm::web::WebSetup::load(
+            config::config_home().as_deref(),
+            hook_conversation.clone(),
+            |name| config::resolve_env(&env_file, name),
+        ) {
+            Ok(setup) => (Some(setup), None),
+            Err(error) => (None, Some(error)),
+        };
         // Constructed even over an empty file (docs/config/config-review.md): a
         // review answer mid-session swaps its file in place, and the live
         // handles must be THESE — a second set would split the transcript
@@ -590,6 +601,7 @@ impl<'t> Session<'t> {
             round_budget.as_ref(),
             &system_prompt,
             imagegen_setup,
+            web_setup,
         );
         // The walk above judged the `imagegen` built-in by the sign-in alone;
         // where the session does not offer the tool after all, the skill goes
@@ -854,6 +866,9 @@ impl<'t> Session<'t> {
         session.report_mcp_errors();
         session.report_trust_state(trust_error);
         session.report_secrets_error(secrets_error);
+        if let Some(error) = web_error {
+            session.toast(error, ToastKind::Error);
+        }
         // Last of the config reports, so it is the one left showing: a
         // provider the user wrote that did not load is the likeliest to
         // leave the session on a model it was not meant to run

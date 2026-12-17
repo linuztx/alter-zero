@@ -134,11 +134,13 @@ pub(crate) fn load_mcp_sources(
     config::remove_retired_mcp_era_cache();
     // Every provider's key variable — what a project's remote server may not
     // have expanded into its URL or headers. The launch's own read of
-    // `providers.toml`, handed in (docs/performance/startup.md).
+    // `providers.toml`, handed in (docs/performance/startup.md), plus all
+    // web provider keys even when the tools are off (docs/tools/web.md).
     let protected_env = providers
         .providers
         .keys()
         .map(|id| config::key_env_name(providers, id))
+        .chain(alter_zero::llm::web::KEY_NAMES.map(str::to_string))
         .collect();
     McpSources {
         entries,

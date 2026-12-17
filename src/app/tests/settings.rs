@@ -171,6 +171,7 @@ fn cycling_an_unavailable_setting_explains_itself_instead() {
         mcp: true,
         native_tools: true,
         imagegen: true,
+        web: true,
         images: true,
         telemetry: true,
         update_check: true,
@@ -355,8 +356,7 @@ fn auto_compaction_obeys_the_setting() {
 
 #[test]
 fn an_unavailable_image_generation_row_says_how_to_make_it_available() {
-    // The one unavailable row whose reason the user can act on: sign in
-    // with ChatGPT (docs/tools/imagegen.md). The others keep the plain toast.
+    // Sign in with ChatGPT to make this row available (docs/tools/imagegen.md).
     let mut app = settings_app();
     app.set_setting_availability(SettingAvailability {
         imagegen: false,
@@ -374,5 +374,24 @@ fn an_unavailable_image_generation_row_says_how_to_make_it_available() {
             );
         }
         other => panic!("expected an explanatory toast, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_web_rows_match_their_tool_names_and_cycle_without_mcp() {
+    let mut app = settings_app();
+    app.settings_mut().availability.mcp = false;
+    app.settings_mut().tools = false;
+    type_query(&mut app, "web");
+    assert_eq!(labels(&app), ["Web search", "Web fetch"]);
+    for (name, label) in [("websearch", "Web search"), ("webfetch", "Web fetch")] {
+        app.on_key(key(KeyCode::Esc));
+        type_query(&mut app, name);
+        assert_eq!(labels(&app), [label]);
+        let row = app.highlighted_setting().unwrap();
+        assert!(row.available);
+        assert_eq!(row.value, "true");
+        assert_eq!(app.on_key(space()), Action::SettingChanged(row.key));
+        assert_eq!(app.highlighted_setting().unwrap().value, "false");
     }
 }

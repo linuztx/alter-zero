@@ -117,7 +117,9 @@ fn the_tool_search_row_closes_the_extension_switches_and_cycles_auto_on_off() {
     // servers send their schemas with every request, read after the
     // switches that decide which tools there are.
     let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
-    assert_eq!(at(SettingKey::ToolSearch), at(SettingKey::ImageGen) + 1);
+    assert_eq!(at(SettingKey::WebSearch), at(SettingKey::ImageGen) + 1);
+    assert_eq!(at(SettingKey::WebFetch), at(SettingKey::WebSearch) + 1);
+    assert_eq!(at(SettingKey::ToolSearch), at(SettingKey::WebFetch) + 1);
     assert_eq!(SettingKey::ToolSearch.label(), "Tool search");
     let s = SessionSettings::default();
     assert_eq!(s.tool_search, ToolSearchMode::Auto);
@@ -440,6 +442,7 @@ fn an_unavailable_checkpoint_row_shows_its_effective_value_not_the_stored_one() 
             mcp: true,
             native_tools: true,
             imagegen: true,
+            web: true,
             images: true,
             telemetry: true,
             update_check: true,
@@ -466,6 +469,7 @@ fn an_unavailable_setting_says_so_and_refuses_to_cycle() {
             mcp: true,
             native_tools: true,
             imagegen: true,
+            web: true,
             images: true,
             telemetry: true,
             update_check: true,
@@ -597,6 +601,7 @@ fn availability_is_never_persisted() {
             mcp: true,
             native_tools: true,
             imagegen: true,
+            web: true,
             images: true,
             telemetry: true,
             update_check: true,
@@ -626,6 +631,7 @@ fn skills_are_not_offered_with_tools_off() {
             mcp: true,
             native_tools: true,
             imagegen: true,
+            web: true,
             images: true,
             telemetry: true,
             update_check: true,
@@ -1209,14 +1215,17 @@ fn image_generation_without_a_chatgpt_sign_in_is_unavailable_and_keeps_its_prefe
 }
 
 #[test]
-fn only_the_image_generation_row_names_how_to_make_it_available() {
+fn the_image_generation_row_names_how_to_make_it_available() {
     let reason = SettingKey::ImageGen.unavailable_reason().expect("a reason");
     assert!(
         reason.contains("ChatGPT") && reason.contains("/login"),
         "{reason}"
     );
     for key in SettingKey::ALL {
-        if *key != SettingKey::ImageGen {
+        if !matches!(
+            key,
+            SettingKey::ImageGen | SettingKey::WebSearch | SettingKey::WebFetch
+        ) {
             assert_eq!(key.unavailable_reason(), None, "{key:?}");
         }
     }
@@ -1251,4 +1260,65 @@ fn a_cycled_image_generation_row_is_what_the_directory_records() {
     file.record_value("/a", SettingKey::ImageGen, &live);
     assert!(!file.settings_for("/a").imagegen, "the cycled key is saved");
     assert!(file.settings_for("/b").imagegen);
+}
+
+// ===== native web tools (docs/tools/web.md) =====
+
+#[test]
+fn the_master_switch_covers_all_enabled_tools_including_web_tools() {
+    let description = SettingKey::Tools.description();
+    assert!(description.contains("all enabled tools"), "{description}");
+}
+
+#[test]
+fn web_settings_are_independent_per_directory_and_ignore_unsaved_overrides() {
+    let mut live = SessionSettings::default();
+    let search = SettingKey::WebSearch;
+    let fetch = SettingKey::WebFetch;
+    assert_eq!(search.label(), "Web search");
+    assert_eq!(fetch.label(), "Web fetch");
+    assert_eq!(live.value_text(search, MANUAL), "true");
+    assert_eq!(live.value_text(fetch, MANUAL), "true");
+    assert!(live.cycle(search));
+    assert_eq!(live.value_text(fetch, MANUAL), "true");
+    assert!(live.cycle(fetch));
+    // A run's override on the other row must stay out of the file.
+    let mut file = SettingsFile::default();
+    file.record_value("/a", search, &live);
+    assert_eq!(file.settings_for("/a").value_text(search, MANUAL), "false");
+    assert_eq!(file.settings_for("/a").value_text(fetch, MANUAL), "true");
+    assert_eq!(file.settings_for("/b"), SessionSettings::default());
+    file.record_value("/a", fetch, &live);
+    let encoded = file.to_json();
+    assert!(encoded.contains("\"websearch\": false"), "{encoded}");
+    assert!(encoded.contains("\"webfetch\": false"), "{encoded}");
+    assert_eq!(SettingsFile::parse(&encoded).settings_for("/a"), live);
+}
+
+#[test]
+fn web_settings_explain_how_to_recover_from_invalid_configuration() {
+    for key in [SettingKey::WebSearch, SettingKey::WebFetch] {
+        let reason = key
+            .unavailable_reason()
+            .expect("a web configuration remedy");
+        assert!(
+            reason.contains("tools.toml") && reason.contains("restart"),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn web_settings_close_both_tools_without_overwriting_preferences_on_configuration_error() {
+    let mut settings = SessionSettings::default();
+    settings.availability.web = false;
+    for key in [SettingKey::WebSearch, SettingKey::WebFetch] {
+        assert_eq!(
+            settings.value_text(key, MANUAL),
+            format!("false{UNAVAILABLE_SUFFIX}")
+        );
+        assert!(!settings.cycle(key));
+    }
+    assert!(settings.websearch && settings.webfetch);
+    assert_eq!(settings.to_json(), "{}");
 }

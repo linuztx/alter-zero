@@ -1,9 +1,13 @@
 ---
 name: jina-reader
-description: Fetch webpages and PDFs through Jina Reader (r.jina.ai) using curl, with Markdown, text, HTML, JSON, or screenshots and optional API-key authentication. Use when reading URLs, extracting web content, or requesting Jina Reader.
+description: Use Jina Reader for public PDFs, screenshots, rendered HTML, selectors and other Jina-specific requests.
 ---
 
 # Jina Reader
+
+Use `webfetch` for ordinary webpage reads. Never use Jina Reader to work
+around a disabled or denied web operation. For a Jina-specific request,
+remember that the target URL goes to a separate service.
 
 Fetch public URLs with `https://r.jina.ai/` prepended to the complete target URL. Use curl; choose content format and response envelope separately. No API key is required for basic access.
 

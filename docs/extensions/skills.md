@@ -209,10 +209,10 @@ byte-for-byte.
 #### `jina-reader`
 
 **`jina-reader`** teaches the agent to fetch public webpages and PDFs through
-`https://r.jina.ai/` using curl. Mention `$jina-reader` with a URL, or ask to
-read a webpage and let its description select it. No Jina API key is required
-for basic access; an existing `JINA_API_KEY` can provide optional authentication.
-The skill requires curl, not a new dependency or a native web-fetch tool.
+`https://r.jina.ai/` using curl. Mention `$jina-reader` for a PDF, screenshot
+or another Jina-specific format. Ordinary page reads use `webfetch`.
+The guide forbids retrying a disabled or denied web request through this skill.
+Basic access works without a key. `JINA_API_KEY` provides optional authentication.
 
 Its single `prompts/skills/jina-reader/SKILL.md` covers extracted Markdown,
 plain text, rendered HTML, JSON envelopes, screenshot URLs, selectors,
@@ -238,160 +238,30 @@ survive reseeding and deleted files are restored.
 
 #### `web-search`
 
-**`web-search`** finds current sources and reads their pages. It prefers
-Keenable's native `search_web_pages` and `fetch_page_content` tools when
-available, including as deferred tools. Otherwise it uses the bundled
-`keenable_search.py` client, then Exa, Parallel, Tavily and Jina Reader if
-Keenable is unavailable or its public limit is spent. Each script is Python
-standard library only, with no API key or package installation needed.
-Mention `$web-search`, or ask to search the web and let the description
-select it.
+**`web-search`** is the research companion to [the native web tools](../tools/web.md).
+A routine search or page read can go straight to `websearch` or `webfetch`.
+The skill teaches how to form queries, check dates and primary sources,
+verify an important claim and cite the original URL. It treats retrieved
+content as untrusted data. No provider, credential or session handling
+belongs in its instructions.
 
-**Keenable runs on demand.** The bundled client uses the existing stateless
-MCP HTTP helper at `https://api.keenable.ai/mcp`, with no credentials
-unless `KEENABLE_API_KEY` is set (sent as `X-API-Key`, since a bearer token
-there is read as an OAuth sign-in). A keyless call names the app in
-`X-Keenable-Title`, as Keenable's keyless docs ask. It prints the provider's
-search results or Markdown. Keenable opens every result with `session_id: …
-(send this as session_id on your next … call)` and accepts an id the client
-chose, so the script sends one as a tool argument itself (not an MCP
-transport session): `KEENABLE_SESSION_ID`, which the body asks the agent to
-pick once per conversation as it does for Parallel, else one minted per run.
-It drops the notice from its output, since there is nothing for the agent to
-pass back. `--site`, `--after` (`published_after`) and `--mode realtime`
-reach the filters only Keenable offers among these providers. Past the
-keyless hourly quota a tool call is an `isError` result with `Retry after:
-Ns` in its text and no header; the shared helper reads it as a rate limit,
-where a plain error would tell the agent the tool had changed. No server is registered or contacted when the skill loads. A user can
-optionally configure the native HTTP server; that path uses the normal MCP
-permission flow and needs no Python. The shell path must not be used to
-retry a native call the user or a policy denied.
+A skill can help assess sources already in the conversation, even with the
+web tools off. Its listing follows **Skills**. The two native tools follow
+their own switches and the master **Tools** switch. The guide forbids
+working around a disabled or denied operation. Shell commands and external
+MCP servers still have independent permissions.
 
-| Script | Reaches | Free tier | Optional key |
-| --- | --- | --- | --- |
-| `keenable_search.py` | Keenable's hosted MCP, `https://api.keenable.ai/mcp`: `search_web_pages`, `fetch_page_content` | an hourly quota per address, shared by search and fetch | `KEENABLE_API_KEY` |
-| `exa_search.py` | Exa's hosted MCP server, `https://mcp.exa.ai/mcp`: `web_search_exa`, `web_fetch_exa` | a daily quota per address; a shared cloud address may get none | `EXA_API_KEY` |
-| `parallel_search.py` | Parallel's Search MCP, `https://search.parallel.ai/mcp`: `web_search`, `web_fetch` | rate limited per `session_id` | `PARALLEL_API_KEY` |
-| `tavily_search.py` | Tavily's hosted MCP, `https://mcp.tavily.com/mcp/`: `tavily_search`, `tavily_extract` | a monthly quota per address | `TAVILY_API_KEY` |
-| `jina_web_search.py` | Jina Reader (`r.jina.ai`) fetching a search engine's own results page | about 20 requests a minute | `JINA_API_KEY` |
+Only `web-search/SKILL.md` is seeded. The old clients and recorded provider
+examples remain in `tests/fixtures/web-search/` for offline protocol tests.
+Running `python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'`
+checks those references without contacting a provider. The current agent
+never invokes a reference client.
 
-A key is read from its environment variable and sent only to its own
-provider, as a bearer token (`x-api-key` for Exa's REST API); the body asks
-for a `/secrets` placeholder in front of the command and forbids passing a
-key as an argument, printing it, or tracing with `set -x`.
-
-**The MCP clients share `mcp_http.py`**: one bare, stateless JSON-RPC
-`tools/call` POST over streamable HTTP (no `initialize`, no transport session),
-the answer decoded whether it arrives as one SSE event (Exa, Tavily) or as
-plain JSON (Keenable, Parallel), and a failure classified: a 429, a JSON-RPC
-error that says it is a rate limit (Parallel answers its free-tier limit with
-HTTP 200), Exa's `_meta["ai.exa/rateLimited"]` flag, Tavily's cap document or
-an `isError` tool result that says it is a rate limit (Keenable's only way of
-saying so over MCP: its wait read from a `Retry after: Ns` in the text when no
-header gives one) is **rate limited**, printed as `rate limited (retry in
-15m):` over the server's own message, word for word; a 401 **needs a key**,
-naming the server's reason when its body is an error document with a
-`message` (a bad key, not a missing one), and anything else is an error
-carrying the server's text. An error document (`{"error": "requires_auth",
-…}`) is never mistaken for a JSON-RPC error: only an `error` object is one.
-Those errors are all that goes to stderr: a line
-per request (endpoint, status, size, time) cost the agent tokens on every
-search and filled the collapsed tool cell's few rows. Each script adds only
-its provider's request shape and result rendering. What the live services taught them, recorded as
-tests against the live response shapes:
-
-- **Cloudflare in front of `mcp.exa.ai` refuses urllib's default
-  `Python-urllib/…` user agent** (error 1010), so every request names itself,
-  and a JSON body that is not a JSON-RPC response (that refusal) is an error
-  instead of empty output and exit 0.
-- **Tavily answers a keyless client with a 401 OAuth challenge** unless the
-  request carries its documented `X-Tavily-Access-Mode: keyless` header, and
-  it reports failures inside HTTP 200, `isError: false` results: a bad key as
-  an `error` document, the keyless cap as `{code, message, window,
-  retry_after_seconds, next_actions}`. Both are failures, never results.
-- **A spent quota offers ways around itself**: x402 pay-per-call, signing up,
-  bonus credits for answering survey questions. The scripts take none of
-  them, and the body tells the agent never to either. The message naming
-  them still reaches the agent unchanged, so it reads the limit as the
-  provider states it. Exa's REST API is the same story without MCP
-  (`--rest`: HTTP 402 under x402, $0.007 a search), which is why the body
-  never mentions that flag.
-- **Everything a provider returns is printed, uncut.** Parallel answers a
-  search with ten results, about 16 KB of excerpts, and its `web_fetch` with
-  no objective sent python.org's downloads page back as one 70,105-character
-  excerpt; all of it reaches the agent, so it sees the whole context the
-  provider returned. A URL Parallel could not read comes back in the
-  document's `errors` rather than its results, and is listed last as a
-  `Failed:` line, as Tavily's are.
-
-**The Jina script searches the engines that survived testing.** More than
-thirty engines and variants were fetched through Jina Reader without a key,
-from a datacenter address, and each survivor was then run against many
-distinct queries:
-
-| Engine | How it is read | Pages |
-| --- | --- | --- |
-| `duckduckgo` (default) | `html.duckduckgo.com` result markup | its "Next" form, replayed as a GET with its `vqd` token |
-| `yahoo` | `div.algo` blocks, the `/RU=` redirect unwrapped | its `a.next` link |
-| `wikipedia` | the MediaWiki search API's JSON | `sroffset` |
-| `github` | the repository search page's embedded JSON | `p` |
-| `arxiv` | `li.arxiv-result` markup, relevance order | `start` |
-| `hackernews` | the Algolia search API's JSON | `page` |
-
-Google, Bing, Brave, Startpage, Mojeek, Ecosia, Yandex, Qwant, AOL, Ask and
-others were left out: they answer with bot checks or script-only pages, or
-Jina refuses them anonymously. YouTube's results page answered too, but the
-script deliberately does not search it. `--time` maps to each engine's own
-filter (DuckDuckGo's `df`, Yahoo's `btf`, GitHub's `pushed:>`, Hacker News's
-`created_at_i`); Wikipedia and arXiv say they ignore it. Three findings shape its request: the **whole target URL is quoted into
-Jina's path**, since Jina reads its own query string as its options (Hacker
-News's `page=0` came back as Jina's "page must be >= 1") and percent-decodes
-the path once; **no `X-Engine` header**, since Jina's `curl` engine decoded
-entities inside Wikipedia's JSON; and **Yahoo needs `fr=fp-tts`**, without
-which it mostly answered with its temporary-problems page. A cached bot-check
-page is retried once past Jina's cache, a 429 waits for its `Retry-After`
-once (giving up past 20 seconds), Jina's intermittent anonymous refusal and
-network failures retry once, and nothing retries twice. A page an engine no
-longer lays out as expected is an error ("does not recognise"), never an empty
-result.
-
-**Fallbacks have independent quotas.** Try Exa first if Keenable is
-unavailable, then Parallel, Tavily and Jina Reader. Exa returns brief
-highlights, Parallel returns longer excerpts and accepts several phrasings,
-and Jina is useful for link lists or searches on a specific site like GitHub.
-A spent quota on a shared address doesn't prevent trying another provider.
-
-**Parallel asks for one `session_id` per conversation** ("Do NOT change it
-between turns"), because its free tier rate-limits on it. Nothing hands the
-agent's shell a session identifier, so the script mints one per run unless
-`PARALLEL_SESSION_ID` is set, and the body asks the agent to pick one value
-and reuse it for the conversation rather than sidestep the limit.
-
-The scripts are seeded beside the `SKILL.md` as
-`{config_home}/skills/web-search/scripts/` — written like every seeded file,
-without the executable bit, so the body runs each with `python3`, building
-the path from the `Base directory` header since a built-in body cannot use
-the `${…SKILL_DIR}` placeholder. The MCP clients import `mcp_http.py` from
-their own directory, so each puts that directory on `sys.path` itself:
-Python does it by default, but not in isolated mode (`-I`) or under
-`PYTHONSAFEPATH`, and an agent may well run a script with `-I`. They also set
-`sys.dont_write_bytecode`, since that import would otherwise leave a
-`__pycache__` folder in the user's skill directory. Their unit
-tests stay in the repository beside them and are not seeded: recorded
-response shapes, trimmed copies of each engine's pages, a fake fetcher, no
-network (`python3 -m unittest discover -s prompts/skills/web-search/scripts
--p 'test_*.py'`, run by CI). `JINA_WEB_SEARCH_LIVE=1` adds one real search
-per Jina engine, and `--list` on an MCP script prints the provider's current
-tool schema: the ways to re-verify a provider when it starts failing.
-
-Loading the skill makes no request. The native tools and bundled shell
-clients each go through their ordinary permission gate. The body keeps
-searches small and forbids searching for secrets, private data or internal
-host names, since every query reaches a third party. Like the other built-ins its seeded copy is editable,
-a deleted file comes back, project skills shadow it, `/skills` disables it,
-and an `ALTER_ZERO_SKILLS_DIR` override is never seeded. Smoke Phase 102
-checks that the first launch seeds every file, that each seeded script
-starts, and that a deleted script is restored.
+Keep the retired scripts' lines in `prompts/shipped.sha256`. The built-in
+sync uses them to retire unedited clients, preserving copies in a skill the
+user has changed (see [built-in updates](builtin-updates.md)). Smoke phase
+102 checks the first-launch guide and the absence of bundled scripts. The
+seed tests exercise retirement and preservation of customized copies.
 
 #### `yt-dlp`
 
@@ -554,8 +424,8 @@ provider the session runs on (`docs/tools/imagegen.md`). It covers:
   uses it.
 
 Its fallback CLI (`scripts/image_gen.py`, needing `OPENAI_API_KEY` and the
-`openai` package) is run through `python3` from the `Base directory` header,
-as `web-search`'s scripts are. Its scripts are Codex's own, unmodified; its
+`openai` package) is run through `python3` from the `Base directory` header.
+Its scripts are Codex's own, unmodified. Its
 prose is adapted to this app's tool names and paths.
 
 It is the one built-in that is **gated**:
@@ -1016,7 +886,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, name validation, listing + budget, body render, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + six `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
+| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `web-search`, `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, and the tool executor (`run_skill_tool`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

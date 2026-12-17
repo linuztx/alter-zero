@@ -29,6 +29,12 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
+| `src/llm/web/mod.rs` | Native tool schemas, input checks, session IDs, provider selection and the offline examples (`docs/tools/web.md`). |
+| `src/llm/web/config.rs` | Trusted `tools.toml`, provider credentials and hard limits. |
+| `src/llm/web/providers.rs` | Hosted provider requests and borrowed response decoders. |
+| `src/llm/web/transport.rs` | Bounded JSON, SSE and Reader requests on the tool thread, with a deadline and cancellation. |
+| `src/llm/web/output.rs` | The search and fetch result formats and the shared content budget. |
+| `src/llm/web/tests.rs` | Offline configuration, security, fallback and formatting contracts. |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |

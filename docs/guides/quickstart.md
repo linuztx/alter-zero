@@ -54,6 +54,11 @@ While it runs, notice how the work appears:
 - Anything collapsed says `(ctrl+o to expand)`. **Ctrl+O** opens the full
   transcript; **q** closes it.
 
+Try `Research a Rust library and summarize its documentation` to see
+`WebSearch` find two sources and `WebFetch` read one. Press **Ctrl+O** to see
+the sample results. The demo uses saved examples and sends nothing to a web
+provider.
+
 ## 3. Connect a model
 
 Run `/login`. It offers three ways in:

@@ -1,6 +1,6 @@
 //! Tool cells: the `● name(args)` header, the `⎿` output block, the numbered
 //! file-change rendering, and a running command's live tail.
-//! See `docs/tools/tools.md` and `docs/tools/tool-streaming.md`.
+//! See `docs/tools/tools.md`, `docs/tools/tool-streaming.md` and `docs/tools/web.md`.
 
 use super::assistant::expand_code_tabs;
 use super::file_cell::{
@@ -475,6 +475,11 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
     !tool.shell && COMMAND_TOOL_NAMES.contains(&tool.name.as_str())
 }
 
+fn is_web_tool(tool: &ToolCall) -> bool {
+    use crate::llm::web::{WEB_FETCH_DISPLAY, WEB_SEARCH_DISPLAY};
+    !tool.shell && matches!(tool.name.as_str(), WEB_SEARCH_DISPLAY | WEB_FETCH_DISPLAY)
+}
+
 /// The live hint that says what Ctrl+B does to this running call: a shell
 /// launch or a `!` command moves to the background, a call waiting on a
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
@@ -736,6 +741,10 @@ pub(super) fn running_line_count(tool: &ToolCall, live: &LiveTail) -> usize {
 /// Claude Code). The running tail ([`running_command_lines`]) deliberately
 /// does not: what is still streaming is shown as it was printed.
 pub(super) fn exec_display_lines(tool: &ToolCall) -> Vec<String> {
+    // A JSON example in a page is source text. Leave its formatting intact.
+    if is_web_tool(tool) {
+        return tool_output_lines(tool);
+    }
     let body = if tool.shell {
         tool.output.as_str()
     } else {
@@ -1546,6 +1555,24 @@ fn tool_cell_body(
     let peek_width = (width as usize)
         .saturating_sub(cols(TOOL_RESULT_PREFIX))
         .max(1);
+    // Like ImageGen, keep the result's facts under the standard header.
+    // Only Ctrl+O splits the full source into rows (docs/tools/web.md).
+    if is_web_tool(tool)
+        && matches!(tool.status, ToolStatus::Ok | ToolStatus::Failed)
+        && let Some((summary, detail)) = tool.output.split_once('\n')
+        && !detail.is_empty()
+    {
+        let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, pulse, paths);
+        let mut body = result_full_block(&split_display_lines(summary), peek_width);
+        if let [row] = body.as_mut_slice()
+            && cols(summary) + cols(EXPAND_HINT) <= peek_width
+        {
+            row.spans
+                .push(Span::styled(EXPAND_HINT, Style::new().fg(tool_dim_color())));
+        }
+        lines.extend(body);
+        return lines;
+    }
     let out_lines = tool_output_lines(tool);
 
     // A call resolved by moving to the background shows the fixed

@@ -4,7 +4,7 @@ The fixtures are trimmed copies of real pages each engine served through
 Jina Reader, kept to the markup the parsers read. One live check per engine
 runs only with JINA_WEB_SEARCH_LIVE=1, to re-verify the engines themselves:
 
-    python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'
+    python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'
     JINA_WEB_SEARCH_LIVE=1 python3 -m unittest test_jina_web_search.LiveTest
 """
 

@@ -196,12 +196,11 @@ impl ScriptedCall {
         }
     }
 
-    /// One step of an interactive session (`docs/tools/bash-tools.md`): a `bash`
-    /// launch or a companion call, named by its display `name` — which
-    /// lowercases to the wire name, the task tools' convention — with its
-    /// verbatim `arguments` and the session report it resolves with, already
-    /// framed (`Running (session …)`, or `Exit code: N` once the program
-    /// ends), so it is carried as it is. A companion names the demo's session
+    /// A single call whose display name lowercases to its wire name,
+    /// with verbatim arguments and the executor's already formatted result.
+    /// For a terminal step (`docs/tools/bash-tools.md`) or a web operation
+    /// (`docs/tools/web.md`), the live summarizer gives the cell its header.
+    /// A companion names the demo's session
     /// by its command from the announcement on, as a live one does through
     /// the registry ([`crate::llm::tools::summarize_call_naming`]).
     fn step(name: &'static str, arguments: serde_json::Value, report: String) -> Self {
@@ -1490,6 +1489,64 @@ pub(in crate::stream) fn tool_search_turn(cue: &Cue) -> Vec<StreamEvent> {
     events.extend(say(&second));
     events.push(StreamEvent::StreamDone);
     events
+}
+
+/// Each web tool gets its own round. The two demos can also play in
+/// sequence, with the read targeting a single result of the search.
+/// Only the sample data is scripted. The live formatters supply the
+/// summary and the source text in Ctrl+O and Ctrl+D (docs/tools/web.md).
+fn web_search() -> ScriptedCall {
+    ScriptedCall::step(
+        crate::llm::web::WEB_SEARCH_DISPLAY,
+        serde_json::json!({"query": "Rust async runtime documentation"}),
+        crate::llm::web::demo_search().output,
+    )
+}
+
+fn web_fetch() -> ScriptedCall {
+    ScriptedCall::step(
+        crate::llm::web::WEB_FETCH_DISPLAY,
+        serde_json::json!({"urls": ["https://tokio.rs/tokio/tutorial"]}),
+        crate::llm::web::demo_fetch().output,
+    )
+}
+
+fn web_turn(cue: &Cue, intro: &str, steps: &[ScriptedCall]) -> Vec<StreamEvent> {
+    let mut events = opening(cue);
+    events.extend(say(intro));
+    for call in steps {
+        events.extend(round(std::slice::from_ref(call)));
+    }
+    events.extend(say(concat!(
+        "Press **Ctrl+O** to inspect the sample sources and **q** to return.\n\n",
+        handoff!()
+    )));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+pub(in crate::stream) fn web_search_turn(cue: &Cue) -> Vec<StreamEvent> {
+    web_turn(
+        cue,
+        "This offline demo shows how a search finds Rust documentation without opening any pages.\n\n",
+        &[web_search()],
+    )
+}
+
+pub(in crate::stream) fn web_fetch_turn(cue: &Cue) -> Vec<StreamEvent> {
+    web_turn(
+        cue,
+        "This offline demo reads a sample from the Tokio tutorial using its URL directly.\n\n",
+        &[web_fetch()],
+    )
+}
+
+pub(in crate::stream) fn web_research_turn(cue: &Cue) -> Vec<StreamEvent> {
+    web_turn(
+        cue,
+        "In this offline demo I'll search two sample sources, then read just the Tokio tutorial.\n\n",
+        &[web_search(), web_fetch()],
+    )
 }
 
 /// The file the **scratchpad** demo drafts (`docs/tools/tool-groups.md`

@@ -74,6 +74,44 @@ fn a_powershell_permission_prompt_shows_its_exact_script() {
 }
 
 #[test]
+fn web_approval_shows_the_provider_order_and_every_url_before_the_question() {
+    let call = crate::llm::tools::ToolCallRequest {
+        id: "w".into(),
+        name: "webfetch".into(),
+        arguments: r#"{"urls":["https://a.org/path","https://b.org/path"]}"#.into(),
+    };
+    let request = crate::llm::approval::permission_request(
+        &call,
+        None,
+        Some(&|_| Some("keenable → exa".to_string())),
+    )
+    .expect("a web permission prompt");
+    let mut app = app_with(request.clone());
+    app.set_session_info("demo", "/p");
+    let target = "WebFetch via keenable → exa";
+    for width in [36, 100] {
+        let text = rows(&app, width, 8).join("\n");
+        let (body, options) = text.split_once("Do you want to proceed?").unwrap();
+        for phrase in [
+            "Web request",
+            target,
+            "https://a.org/path",
+            "https://b.org/path",
+        ] {
+            assert!(body.contains(phrase), "missing {phrase} in {body}");
+        }
+        assert!(!options.contains("ctrl+e"));
+        if width == 100 {
+            assert!(
+                options.contains(&format!("Yes, and don't ask again for {target} in /p")),
+                "{options}"
+            );
+        }
+    }
+    assert_eq!(crate::ui::permission_remember_label(&request), target);
+}
+
+#[test]
 fn a_file_prompt_is_framed_by_rules_around_a_dashed_body() {
     let app = app_with(request(PermissionKind::Write, "hello.py", WRITE_BODY));
     let lines = rows(&app, 60, 40);

@@ -33,6 +33,8 @@ type Resolution = Result<String, (String, String)>;
 pub(in crate::stream) fn unattended_refusal(
     request: &PermissionRequest,
 ) -> crate::permission::UnattendedRefusal {
+    use crate::llm::web::{WEB_FETCH, WEB_SEARCH, WEB_SEARCH_DISPLAY};
+
     let (tool_name, input) = match request.kind {
         PermissionKind::Write => ("write", serde_json::json!({ "file_path": request.target })),
         PermissionKind::Edit => ("edit", serde_json::json!({ "file_path": request.target })),
@@ -42,6 +44,13 @@ pub(in crate::stream) fn unattended_refusal(
             serde_json::json!({ "command": request.target }),
         ),
         PermissionKind::Mcp => (request.target.as_str(), serde_json::json!({})),
+        PermissionKind::Web if request.target.starts_with(WEB_SEARCH_DISPLAY) => {
+            (WEB_SEARCH, serde_json::json!({ "query": request.body }))
+        }
+        PermissionKind::Web => (
+            WEB_FETCH,
+            serde_json::json!({ "urls": request.body.lines().collect::<Vec<_>>() }),
+        ),
         PermissionKind::Session => (
             "bashsend",
             serde_json::json!({ "session_id": request.target }),

@@ -88,6 +88,20 @@ another model never do: `agent` (the subagent gets the placeholder and its
 own listing), `askuserquestion` (the modal would show the value), `skill`,
 and the task tools.
 
+The native web tools (`docs/tools/web.md`) send queries and URLs to external
+services. They never expand placeholders. A placeholder in either input
+blocks the request, as does a stored value anywhere in the query or URL
+list. `llm::secret_exec::expand_call` checks the parsed strings, so JSON
+escapes cannot hide a value. It also checks one layer of URL encoding,
+reading `+` both as a literal plus and as a form's space. The decoded text
+is used only for this check. An allowed call keeps the original arguments.
+
+Approval checks before showing the preview, and `run_with_secrets` checks
+again before calling the executor. This catches a secret saved while a
+prompt was open and protects calls that skip the prompt, including a
+`PreToolUse` approval and a session with permissions off. One match
+blocks the whole batch. The refusal contains neither the name nor the value.
+
 **Typed input is the one exception.** A `bashsend` input is read for key
 notation — `<Enter>`, a slipped `\\n` undone into a line break, `&lt;Esc&gt;`
 — so its placeholders are expanded *after* that reading, inside the text runs

@@ -93,8 +93,10 @@ variable it shouldn't have — and for the variables most worth stealing it
 doesn't get to ask: a **project's remote** server may not have the
 session's own credentials (every provider's key variable,
 `McpSources::protected_env`, filled at the boundary from the provider
-table) expanded into its URL or headers (`mcp::resolve_config`); it fails
-naming them, never their values. The user's own file is trusted with them,
+table and the native web tools' key names, even with those tools off)
+expanded into its URL or headers (`mcp::resolve_config`). On Windows the
+guard ignores case, just as the environment does. A refusal names the
+variables, never their values. The user's own file is trusted with them,
 and a project's *stdio* server inherits the environment anyway, so the
 guard is exactly where a value would leave the machine.
 

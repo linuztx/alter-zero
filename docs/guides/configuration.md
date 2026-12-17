@@ -21,6 +21,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 | --- | --- |
 | `.env` | Keys and sign-in tokens saved by `/login` |
 | `providers.toml` | Providers you've added yourself |
+| `tools.toml` | [Web search and page retrieval](#web-search-and-page-retrieval) providers and limits |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |
 | `permissions.json` | The permission mode and "don't ask again" rules, per directory |
@@ -88,6 +89,8 @@ under `"projects"` in the files above.
 | Skills | `true` | `false` | Offer the agent your skills |
 | MCP | `true` | `false` | Connect your MCP servers |
 | Image generation | `true` | `false` | Offer image generation, which needs a ChatGPT sign-in |
+| Web search | `true` | `false` | Let the agent search for public sources with `websearch` |
+| Web fetch | `true` | `false` | Let the agent read public URLs with `webfetch` |
 | Tool search | `auto` | `on`, `off` | Leave MCP tool descriptions out of requests until the agent searches for them: `auto` once they outgrow 10,000 tokens or 5% of the context window ([Using MCP servers](using-mcp-servers.md#when-your-servers-have-many-tools)). With a provider that loads tools itself, it also holds back a few built-in helper tools until the agent needs them |
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
 | Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
@@ -115,6 +118,71 @@ directory's choices. Edit the top-level keys by hand to change the defaults:
   }
 }
 ```
+
+## Web search and page retrieval
+
+Ask the agent to find the latest release of a library and check what changed.
+**WebSearch** returns links and snippets. **WebFetch** reads the pages the
+agent selects. You can also give it a public URL directly. Use **Ctrl+O** to
+inspect the results and see which pages were cut short or failed.
+
+Both tools work without a key, Python, a skill or a configured MCP server.
+Each uses **Keenable alone** by default, even with a local language model.
+Switch either tool off in `/settings` for this directory, or turn off
+**Tools** to withdraw both along with the other tools.
+
+To choose providers, create `~/.alter-zero/tools.toml` and restart Alter Zero.
+If you set `ALTER_ZERO_CONFIG_DIR`, put the file in that folder instead.
+Here is a configuration that tries Exa after Keenable for searches and
+sends page requests only to Tavily.
+
+```toml
+[websearch]
+providers = ["keenable", "exa"]
+max_results = 5
+timeout_seconds = 30
+
+[webfetch]
+providers = ["tavily"]
+max_urls = 10
+max_chars = 20000
+timeout_seconds = 30
+```
+
+All fields are optional. The numbers above are the defaults. To change only
+the result count, put `max_results = 8` on the line below `[websearch]`.
+The agent can request a different `max_results` (1–50) or `max_chars`
+(1–100,000) for one call. The limits on URLs (1–10) and seconds (1–300)
+apply to every call.
+
+A list replaces that tool's entire provider list. Use at least one provider
+and list each name only once. An invalid file leaves the web tools
+unavailable until you correct it and restart.
+
+| Provider name | Operations | Optional key variable |
+| --- | --- | --- |
+| `keenable` | Search and fetch | `KEENABLE_API_KEY` |
+| `exa` | Search and fetch | `EXA_API_KEY` |
+| `parallel` | Search and fetch | `PARALLEL_API_KEY` |
+| `tavily` | Search and fetch | `TAVILY_API_KEY` |
+| `jina` | Fetch only | `JINA_API_KEY` |
+
+Set a provider's key in the environment or your private `.env` file.
+Keep keys out of `tools.toml` and prompts. Requests using a key count
+against that provider's account. Your model's `ALTER_ZERO_API_KEY` is
+never used for these requests.
+
+**Choose every recipient carefully.** A search sends its query to a
+provider. A fetch sends URLs, including their query strings. Keep private
+information and signed links out of both. One [approval](permissions-and-safety.md)
+covers all the listed providers in order. The next provider can receive the
+request after a temporary failure or rate limit. An empty search, denial or
+cancellation stops the call. The timeout covers all attempts together.
+
+`max_chars` is a shared budget for page text across a call. It excludes
+titles, links and notices. The tool marks excerpts and cuts, and can return
+readable pages alongside errors for the others. See
+[native web tools](../tools/web.md) for provider and security details.
 
 ## Change how it looks
 
@@ -187,8 +255,8 @@ in it:
 
 Skills and agent definitions are instructions and can't run anything on their
 own, so they need no approval. A project can't change your providers, your
-settings or your permission rules: `providers.toml` is never read from a
-repository. `ALTER_ZERO_PROJECT_CONFIG=0` ignores a project's hooks and MCP
+settings or your permission rules. Neither `providers.toml` nor `tools.toml`
+is loaded from a project. `ALTER_ZERO_PROJECT_CONFIG=0` ignores a project's hooks and MCP
 servers for a run.
 
 ## Environment variables
@@ -220,7 +288,7 @@ there when `/worktree` moves the session to another checkout.
 | Variable | What it sets |
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | The provider and model ([Connect a model](connecting-models.md#connect-with-environment-variables)) |
-| `ALTER_ZERO_API_KEY` | A key tried for any provider that has none of its own |
+| `ALTER_ZERO_API_KEY` | A key tried for any model provider that has none of its own |
 | `ALTER_ZERO_CONTEXT_WINDOW` | The model's context window, in tokens, when the provider doesn't report it |
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |
 | `ALTER_ZERO_CLASSIFIER_MODEL` | The model `auto` mode's reviewer uses, from the same provider |
@@ -241,6 +309,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_CHECKPOINTS` | Checkpoints |
 | `ALTER_ZERO_HOOKS`, `ALTER_ZERO_SKILLS`, `ALTER_ZERO_MCP` | Hooks, Skills, MCP |
 | `ALTER_ZERO_IMAGEGEN` | Image generation |
+| `ALTER_ZERO_WEBSEARCH`, `ALTER_ZERO_WEBFETCH` | Web search, Web fetch |
 | `ALTER_ZERO_TOOL_SEARCH` | Tool search: `auto`, `on` or `off` |
 | `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` | The `AGENTS.md` budget; `0` turns Project docs off |
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |

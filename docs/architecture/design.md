@@ -686,22 +686,27 @@ an installer.
   told from an edit, `docs/extensions/builtin-updates.md` — project skills keep
   precedence, and `ALTER_ZERO_SKILLS_DIR` is never seeded.
   Jina Reader adds curl-based public web/PDF retrieval instructions;
-  `web-search` prefers Keenable's native MCP tools when configured, otherwise
-  it uses a bundled keyless MCP client for search and Markdown page reads.
-  Its standard-library Python fallbacks use Exa's, Parallel's and Tavily's
-  hosted MCP servers and Jina Reader on DuckDuckGo, Yahoo, Wikipedia, GitHub,
-  arXiv and Hacker News; `yt-dlp` guides the external media CLI (not
+  `web-search` teaches source selection and citation for the native web
+  tools. `yt-dlp` guides the external media CLI (not
   bundled); `flaredantic` guides public tunnels through the external `flare`
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification
   and cleanup; `alter-zero` is the app's knowledge of itself (its maintainer,
   repository and docs, its commands and options, and how to report a bug,
   drafted for the user's approval and never filed unasked), each fact held
-  to its source in the code by `llm::skill`'s tests. None of those six adds a
-  native tool/dependency or runs on load; shell permissions and
+  to its source in the code by `llm::skill`'s tests. Loading a skill makes no web request. Shell permissions and
   public-exposure/privacy checks still apply. `imagegen`,
   OpenAI Codex's image skill, drives the native `imagegen` tool and is
   withheld from discovery while the tool is not offered (below).
+- **Native web research** (`docs/tools/web.md`): the lead and permitted agents
+  can search with `websearch` or read selected pages with `webfetch`. Both use
+  the regular tool loop in interactive and headless sessions. Each switch
+  follows **Tools** independently of MCP. One approval names the payload
+  and all possible recipients in the order set in the user's `tools.toml`.
+  Keenable is the sole default. The executor tries another configured
+  recipient only after a temporary failure or rate limit. A refusal stops
+  the operation. The compact cell shows the first line of the bounded
+  result, and Ctrl+O shows the sources the model can read.
 - **Image generation rides the ChatGPT sign-in, whatever the provider**
   (`docs/tools/imagegen.md`): with ChatGPT Codex signed in, every session is
   offered the `imagegen` tool, Codex's built-in `image_gen.imagegen` as a

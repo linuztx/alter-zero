@@ -159,10 +159,13 @@ from Claude Code (`docs/agents/subagents.md`) — with two rules of its own. It
 provider this session may not be on, so the key is ignored rather than
 turned into a request that fails. And its `tools:` list is **translated**
 (`plugins::agents::translate_tools`): `Read`, `Write`, `Edit`, `Bash`,
-`Skill` and `mcp__…` are this app's own names; `Glob`, `Grep` and `LS` become
+`Skill`, `WebSearch`, `WebFetch` and `mcp__…` are this app's own names.
+A scoped web entry such as `WebFetch(domain:example.org)` is skipped
+because the tool allowlist cannot enforce a domain restriction.
+`Glob`, `Grep` and `LS` become
 `Bash`, since a search here is a shell command, as the built-in read-only
-`explore` type's own list says; and a tool with no counterpart (`WebFetch`,
-`TodoWrite`, `Task`) is dropped. An agent that asked only for tools that do
+`explore` type's own list says; and a tool with no counterpart (`TodoWrite`,
+`Task`) is dropped. An agent that asked only for tools that do
 not exist here keeps an allowlist that matches nothing, which is the truth.
 
 **MCP servers** are named as Claude Code names them: `plugin:{plugin}:{server}`

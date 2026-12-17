@@ -37,7 +37,7 @@ You are Alter Zero's explore subagent. …
 | `name` | optional | the type the model passes as `subagent_type`. Defaults to the file stem, so `reviewer.md` needs no `name:` |
 | `description` | **required** | the one-line pitch the model chooses from — it is the whole basis for picking a type, so a file without one is refused |
 | `model` | optional | a provider model id (`kimi-k3`) run this type on, or `inherit` for the session's own model. The seeded files say `inherit` rather than omitting it: the key is then *there* to edit |
-| `tools` | optional | comma-separated allowlist. **Omit for every tool.** Built-ins are Capitalized (`Bash`, `Read`, `Write`, `Edit`, `Skill`); MCP tools keep their wire spelling (`mcp__deepwiki__ask_question`), and a trailing `*` globs (`mcp__deepwiki__*`, `mcp__*`) |
+| `tools` | optional | comma-separated allowlist. **Omit for every tool.** Use display names for built-ins (`Bash`, `Read`, `Write`, `Edit`, `Skill`, `WebSearch`, `WebFetch`). MCP tools keep their wire spelling (`mcp__deepwiki__ask_question`), and a trailing `*` globs (`mcp__deepwiki__*`, `mcp__*`) |
 | `context` | optional | `fork` (in any case) starts this type's agents from a copy of the conversation that launches them, on the session's model and the lead's tools (`docs/agents/fork-agent.md`). Omitted, or any other value, the agent starts fresh |
 | body | optional | **the subagent's system prompt**, replacing the `prompts/alter_zero.md` persona for this type. Omit it and the type runs the session's own persona. A fork has no prompt of its own: its body is a standing directive, read after the fork note |
 
@@ -116,9 +116,13 @@ directive) change anything; `parse_agent` reads its `model:` as `inherit`.
 
 `llm::backend::spawn_subagent_run` resolves the definition once, at launch:
 
-- **tools** — `subagent_tool_specs(def)` filters `bash`/`read`/`write`/`edit`,
-  the `skill` spec, and every connected MCP tool through
-  `AgentTools::allows`. `agent` is never in the set, whatever the file says:
+- **tools** — `subagent_tool_specs` filters `bash`/`read`/`write`/`edit`,
+  `skill`, the enabled web tools and every connected MCP tool through
+  `AgentTools::allows`. Listing `WebSearch` alone lets an agent find sources
+  without granting `WebFetch` to read pages. Both tools use the lead's
+  provider lists and permission gate (`docs/tools/web.md`). A grant for
+  `mcp__*` covers neither native operation.
+  `agent` is never in the set, whatever the file says:
   agents don't nest. The same predicate guards the **executor**, not just the
   offered specs: a model can name a tool it was never given (some providers
   pass one through), and a `tools:` line that only shaped the request would be
@@ -224,12 +228,12 @@ resumes a message list that already carries it — never pushes a second copy.
 
 An installed plugin's agent files (`docs/extensions/plugins.md`) are types too, named
 `{plugin}:{name}` so they never shadow a root's, appended after the walk at
-bootstrap and at every rescan. Their `tools:` is translated into this app's
-names (`plugins::translate_tools` — `Read`, `Write`, `Edit`, `Bash`, `Skill`
-and `mcp__…` names kept, `Glob`/`Grep`/`LS` as `Bash`, a permission rule's
-argument dropped, anything without a counterpart left out), and their
-`model:` is ignored — a plugin cannot know which models this session can
-reach — so they run on the session's model.
+bootstrap and at every rescan. `plugins::translate_tools` keeps `Read`,
+`Write`, `Edit`, `Bash`, `Skill`, `WebSearch`, `WebFetch` and `mcp__…` names.
+It maps `Glob`/`Grep`/`LS` and shell rules such as `Bash(git:*)` to
+`Bash`. It skips scoped web entries such as `WebFetch(domain:example.org)`
+because the allowlist cannot enforce that restriction. Tools without a
+counterpart are skipped too. Plugin agents run on the session's model.
 
 ## Rescanning
 

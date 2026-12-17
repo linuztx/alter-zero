@@ -760,6 +760,8 @@ mod tests {
             ("AgentList", "agentlist"),
             // The image tool the same way: its header's name (docs/tools/imagegen.md).
             ("ImageGen", "imagegen"),
+            ("WebSearch", "websearch"),
+            ("WebFetch", "webfetch"),
         ];
         for (matcher, query) in cases {
             let file = parse(&format!(

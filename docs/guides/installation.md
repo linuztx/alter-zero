@@ -15,8 +15,8 @@ and uninstalling Alter Zero.
 | **Alpine and other musl systems** | Build from source; the release builds need glibc |
 | **Terminal** | Any modern terminal. Pictures show as real images in kitty, Ghostty, iTerm2 and WezTerm, and as coloured blocks elsewhere |
 
-Optional extras: `git` for checkpoints and the `/diff` view, and `python3` for
-the built-in `web-search` skill.
+Install `git` if you want checkpoints and the `/diff` view. The built-in
+[web tools](configuration.md#web-search-and-page-retrieval) need no extra programs.
 
 ## Install with the script
 

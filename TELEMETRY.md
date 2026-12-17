@@ -78,8 +78,8 @@ Two headers ride along: `Content-Type: application/json` and
 No prompts. No replies. No file names, paths, or contents. No working
 directory. No model, provider, or API key. No hostname, user name, locale,
 terminal, or session id. No timings, and no record of which commands or
-features you used. Your conversations, your rollout files and your input
-history never leave the machine.
+features you used. The telemetry collector never receives your conversations,
+rollout files or input history.
 
 There is one function to read if you want to check that rather than take my
 word for it — `Ping::to_json` in `src/telemetry.rs` is the entire request
@@ -305,6 +305,28 @@ the newest version the last check found, and the last day the notice was
 shown. `ALTER_ZERO_UPDATE_URL` points the check at another repository — a
 fork of your own — and `scripts/smoke.sh` Phase 116 drives the whole thing
 against a local stand-in server, so you can watch the one request it makes.
+
+## Web requests made by the agent
+
+The telemetry switch controls the daily ping. For web research, use the
+separate **Web search** and **Web fetch** switches in `/settings`. These
+tools make no startup requests. When allowed by your permission mode, they
+send the search terms or requested URLs to Keenable by default, even if
+your model runs locally. URL paths and query strings can contain private
+data, so check them before approving a request.
+
+You can [choose recipients in `tools.toml`](docs/guides/configuration.md#web-search-and-page-retrieval).
+If you list more than one, a temporary failure or rate limit can send the
+same request to the next service. A single approval covers the ordered list.
+Keenable and Parallel receive separate identifiers that link a conversation's
+requests within each service. Each service receives its own optional key if
+set. A hosted reader can contact the requested sites and follow redirects
+from its own network. Results enter the conversation, where the selected
+model and your configured hooks can read them. Saved conversations retain
+the tool calls and their results.
+
+Shell commands and MCP servers have separate permissions. Switching off the
+native tools does not block network access by those programs.
 
 ## Why this is opt-out
 

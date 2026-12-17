@@ -204,7 +204,7 @@ page — is drawn in the composer's place.
 
   → Hide thinking        false                 the window: `→` under the `❯`
     Verbose output       false
-    (1/24)                                     the counter, under the names
+    (1/26)                                     the counter, under the names
 
     Hide the model's chain-of-thought …        the highlighted row's detail
 
@@ -394,6 +394,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path
   follows the path display rule (`docs/tools/tools.md`); a long header is
   cut at `TOOL_HEADER_MAX_ROWS` rows on `…`.
+- **Web tools** (`docs/tools/web.md`) use the same header over a result
+  count or a page summary, with the dim `(ctrl+o to expand)` when it fits.
+  The transcript keeps the source text. The **Web request** prompt shows
+  every possible recipient and the full query or URLs above the choices.
+  Ctrl+D, Tab includes web requests in the classifier view. **Web search**
+  and **Web fetch** use the ordinary switches in `/settings`.
 - **Output folds, counted in the unit Ctrl+O shows**: a settled command shows
   `TOOL_FOLD_ROWS` rows over `… +N lines (ctrl+o to expand)` — or one more
   row whole, since a hint must not cost the row it hides; a file cell peeks

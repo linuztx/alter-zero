@@ -8,11 +8,12 @@ vocabulary in [`crate::permission`], the modal prompt state in
 cross-thread handshake in [`crate::permission::PermissionGate`].
 
 Which calls stop to ask depends on the session's **permission mode**
-(*Permission modes* below). A session starts in **auto**: file changes run, a
-command that only reads runs, and any other command goes to the auto mode
-classifier, which falls back to asking when it cannot decide. The prompt below is what **manual** mode raises for every `write`,
-`edit` and `bash` call, and what the other modes fall back to for a call they
-don't cover.
+(*Permission modes* below). A session starts in **auto**. File changes and
+read-only shell commands can run immediately. The classifier reviews
+other commands, web requests, MCP calls and session input unless a
+standing rule already covers them. If the classifier cannot decide, the
+user gets the same prompt they would see in **manual** mode. A new file
+looks like this.
 
 ```
 ● Write(hello.py)
@@ -38,7 +39,7 @@ don't cover.
 
 ## The shape
 
-Six kinds, one layout, per `permission::PermissionKind`:
+Seven kinds, one layout, per `permission::PermissionKind`:
 
 | kind      | title           | body                              | question                              |
 | --------- | --------------- | --------------------------------- | ------------------------------------- |
@@ -47,7 +48,15 @@ Six kinds, one layout, per `permission::PermissionKind`:
 | `Bash`    | `Bash command`  | the indented command + description | `Do you want to proceed?`             |
 | `PowerShell` | `PowerShell command` | the indented script + description | `Do you want to proceed?` |
 | `Mcp`     | `Tool use`      | the indented `{server} - {tool}({args}) (MCP)` + the server's description | `Do you want to proceed?` |
+| `Web` | `Web request` | operation and ordered recipients over the search query or one URL per line | `Do you want to proceed?` |
 | `Session` | `Session input` | the input on one line (`print(2 + 2)⏎`) + a dim `into {command} · session {id}` | `Do you want to send this input?` |
+
+A web request discloses data to a hosted service. Its prompt shows the
+operation and *every* configured recipient, including possible fallbacks,
+above the exact query or URLs after a hook rewrite. The same validated
+arguments go to the executor. A missing provider list, an invalid request
+or a stored secret in the payload stops the call before the classifier.
+See [Native web search and page retrieval](web.md).
 
 On Windows, PowerShell scripts go through the same approval flow, but do
 not inherit Bash allowlists or its read-only shortcut. Remembering a
@@ -287,6 +296,9 @@ Every prompt offers three, selected with ↑/↓ + Enter (the steps wrap — ↓
    for an MCP call — the tool named the way the user knows it and the
    project the rule is kept for (`App::project_dir`), while the rule stored
    stays the exact `mcp__…` wire name (`docs/extensions/mcp.md`);
+   **Yes, and don't ask again for WebFetch via keenable → exa in {project}**
+   for a web request — the exact operation and ordered provider list,
+   covering future inputs to that operation in this project.
    **Yes, and don't ask again for this session** for session input — the
    session id, held on the gate for as long as the session runs and never
    written to `permissions.json` (an id means nothing to the next process).
@@ -410,15 +422,17 @@ thing on the row. Every mode, manual included, leads with `⏵⏵` in its own
 colour, the mark Claude Code puts before its permission modes, so the
 segment reads as the mode whichever it is:
 
-- **manual** — every `write`/`edit` and every `bash` command asks, as above.
+- **manual** — every file change asks, as do commands, web requests, MCP
+  calls and session inputs without a standing approval.
   The most cautious posture, and the one a mode that can't be read degrades
   to.
 - **edit** — Claude Code's "auto-accept edits on": `write`/`edit` run without
-  asking, `bash` commands still ask (until allow-listed).
+  asking. Commands, web requests, MCP calls and session inputs still ask
+  until allow-listed.
 - **auto** (the default) — Claude Code's auto mode: `write`/`edit` run like
   edit mode, a `bash` command that only reads runs unreviewed (*Read-only
-  commands skip the classifier*, below), and any other command — or an MCP
-  tool call (`docs/extensions/mcp.md`) — the allowlist doesn't already cover is
+  commands skip the classifier*, below), and any other command, web request
+  or MCP tool call the allowlist doesn't already cover is
   reviewed by the **auto mode classifier** — a silent LLM safety check in
   the user's stead (the next section). No prompt opens in auto mode unless
   the classifier itself fails.
@@ -429,8 +443,8 @@ The cycle wraps (`master` → `manual`), so one key walks the whole ladder. A
 session starts in auto, so the first press lands on master and the second on
 manual.
 `PermissionRules::allows` encodes the standing coverage: file changes are
-covered by every mode above manual; a command or an MCP call only by master
-or the allowlist — auto mode's classifier is a **per-call consult in the
+covered by every mode above manual. Commands, web requests and MCP calls
+need master mode or an allowlist entry for standing approval — auto mode's classifier is a **per-call consult in the
 approve seam**, never a standing rule, which is what lets a classifier
 failure fall back to the prompt.
 
@@ -487,21 +501,19 @@ launches without it to cover the default.
 
 ## Auto mode: the classifier
 
-In auto mode a `bash` command — or an MCP tool call (`docs/extensions/mcp.md`), or input
-typed into an interactive session (`docs/tools/interactive-shell.md`: the classifier
-is told the program the keys go to, since typing `rm -rf ~⏎` into a shell *is*
-running it) — that would have prompted goes to the **auto mode classifier**
-instead — Claude
-Code's auto-mode reviewer, rebuilt on the session's own provider
-(`llm::classifier::SafetyClassifier`; the reference feeds its MCP calls to
-the same reviewer, `mcpToolInputToAutoClassifierInput`). The approve seam
-(`llm::approval::approve_call`) consults it between the allowlist check and
-the prompt:
+The **auto mode classifier** reviews commands, web requests
+(`docs/tools/web.md`), MCP calls (`docs/extensions/mcp.md`) and session
+input (`docs/tools/interactive-shell.md`) that would otherwise prompt.
+It sees which program receives the keystrokes, because typing
+`rm -rf ~⏎` into a running shell executes that command.
+`llm::classifier::SafetyClassifier` uses the session's own model provider.
+`llm::approval::approve_call` consults it between the allowlist check and
+the prompt.
 
 ```
-approve(bash/MCP call) ── gate.allows()? ── yes ─────────────────► runs (no note)
+approve(bash/web/MCP)  ── gate.allows()? ── yes ─────────────────► runs (no note)
                            └ no · mode == auto
-                              only reads? ── yes ──────────────────► runs (no note)
+                              shell read? ── yes ──────────────────► runs (no note)
                               └ no
                               classifier ── allow ──► runs, cell notes the classifier
                                           ── block ──► rejected with the reason
@@ -592,7 +604,9 @@ for a command: the command and the model's stated `description` (labelled a
 claim, not proof); for an MCP call: the tool named `{server} - {tool}`, the
 server's own description of it, and the arguments in the cell's
 `key: "value"` form (`classifier_request_prompt`'s MCP arm — the wire name
-alone would hide where a remote call's risk actually lives). The action is
+alone would hide where a remote call's risk actually lives). For a web
+request the reviewer sees the operation, provider order and complete
+payload, including each URL's path and query string. The action is
 quoted as carefully as the context is, so that it cannot end its own block
 and write the lines after it (*The action is quoted*, below). Context makes
 the verdict *task-aware* — `rm -rf build/` right after a failed
@@ -979,11 +993,11 @@ of the Ctrl+D view** — Tab flips between them:
 
 ```
 / C L A S S I F I E R / / / / / / / / / / / / / / / / / / / / / / / / / / /
-Auto mode — the classifier reads this before each command or MCP call.
+Auto mode — the classifier reads this before each safety check.
 
  SYSTEM  #1 · classifier prompt · abridged
   ⎿  You are the safety classifier for an autonomous AI coding agent in auto
-     mode: it runs shell commands, MCP tool calls and input to the
+     mode: it runs shell commands, web requests, MCP tool calls and input to the
      interactive programs it started without asking the user, and you decide
      — one action at a time — whether …
      … +8 lines
@@ -992,6 +1006,11 @@ Auto mode — the classifier reads this before each command or MCP call.
      Allow ordinary, project-scoped development work: reading, searching and
      listing files; `git` work in the working directory; building, testing, lin…
      … +8 lines
+
+     ## Web requests
+     WebSearch sends the query and WebFetch sends every URL to a hosted
+     provider. Any listed fallback may receive the same data. Allow searches
+     for public information and reading public pages. Block credentials, …
 
      ## MCP tool calls
      For a tool exposed by an MCP server — named `server - tool`, with the
@@ -1021,7 +1040,7 @@ Auto mode — the classifier reads this before each command or MCP call.
      - Bash(sudo rm -rf /var/log) — denied, not run
 
      ## Action to review
-     (the command or MCP call being judged — filled in when a verdict is asked)
+     (the action being judged — filled in when a verdict is asked)
 
 ──────────────────────────────────────────────────────────────────── 100% ─
  ↑/↓ to scroll   ←/→ prev/next message   pgup/pgdn to page   home/end to jump
@@ -1060,7 +1079,7 @@ follows these rules:
   and folds the rest of the section into a dim, counted `… +N lines` row —
   the tool cell's idiom minus its `(ctrl+o to expand)`, since there is
   nothing to expand it into — so nothing vanishes silently
-  (`the_real_prompt_abridges_to_its_four_sections` pins that every content
+  (`the_real_prompt_abridges_to_its_sections` pins that every content
   line of the real prompt is either shown or counted). It reaches the page
   the way the main prompt does: `ReplySource::classifier_system_prompt`
   (`LlmBackend` answering with exactly what `SafetyClassifier::classify`
@@ -1167,11 +1186,18 @@ Claude Code's per-project settings:
   "projects": {
     "/home/user/Codes/rust/project/alter-zero": {
       "allow_commands": ["git status *", "python3 *"],
+      "allow_web_tools": ["WebSearch via keenable", "WebFetch via keenable → exa"],
       "mode": "edit"
     }
   }
 }
 ```
+
+`allow_web_tools` saves only the operation and ordered provider list.
+A different operation or any change in membership or order needs another
+decision. No query or URL goes into this file. A shell rule, even one with
+exactly the same text, grants no web permission. The gate loads these with
+`seed_web_tools` and saves an individual choice with `record_web_tool`.
 
 `allow_commands` rows ending in ` *` are prefix rules; anything else is an
 exact command. `mode` is the saved posture, written only when it differs from

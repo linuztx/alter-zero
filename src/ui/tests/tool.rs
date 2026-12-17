@@ -4523,6 +4523,97 @@ fn the_fold_shows_three_rows_of_one_long_line_unmarked() {
     );
 }
 
+#[test]
+fn web_cells_show_the_summary_and_keep_sources_in_the_transcript() {
+    let paths = &PathDisplay::VERBATIM;
+    for (name, args, summary) in [
+        ("WebSearch", r#""Rust async""#, "Found 2 results"),
+        ("WebFetch", "3 URLs", "Read 2 of 3 pages · 1 failed"),
+    ] {
+        let output = format!(
+            "{summary}\nProvider: keenable\nURL: https://tokio.rs/\n# Tokio\n{{\"source\":42}}"
+        );
+        let mut cell = tool(name, args, ToolStatus::Ok, &output);
+        cell.context_output = Some(format!("{output}\nModel-only hook context"));
+        let lines = tool_lines(&cell, 80, paths);
+        assert_eq!(lines[0].spans[0].style.fg, Some(tool_ok_color()));
+        assert_eq!(
+            lines.iter().map(plain).collect::<Vec<_>>(),
+            [
+                format!("● {name}({args})"),
+                format!("  ⎿  {summary}{EXPAND_HINT}")
+            ]
+        );
+        assert_eq!(
+            lines[1].spans.last().unwrap().style.fg,
+            Some(tool_dim_color())
+        );
+        let narrow = tool_lines(&cell, 32, paths)
+            .iter()
+            .map(plain)
+            .collect::<Vec<_>>();
+        assert!(narrow.iter().all(|row| cols(row) <= 32), "{narrow:?}");
+        assert!(!narrow.join("").contains(EXPAND_HINT), "{narrow:?}");
+        let full = tool_full_lines(&cell, 80, paths)
+            .iter()
+            .map(plain)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(full.contains("URL: https://tokio.rs/"), "{full}");
+        assert!(full.contains("# Tokio"), "{full}");
+        assert!(
+            full.contains(r#"{"source":42}"#),
+            "verbatim page source: {full}"
+        );
+        assert!(!full.contains("Model-only"), "{full}");
+    }
+}
+
+#[test]
+fn web_peeks_leave_the_page_body_unsplit() {
+    let output = format!("Read 1 page · 20000 characters\n{}", "a\n".repeat(10_000));
+    let cell = tool("WebFetch", "https://example.org", ToolStatus::Ok, &output);
+    let before = crate::ui::tool::display_lines_split();
+    let lines = tool_lines(&cell, 80, &PathDisplay::VERBATIM);
+    assert!(crate::ui::tool::display_lines_split() - before <= 1);
+    assert_eq!(lines.len(), 2);
+}
+
+#[test]
+fn web_headers_wrap_on_narrow_terminals_and_keep_the_outcome_visible() {
+    let paths = &PathDisplay::VERBATIM;
+    for (name, args, status, outcome) in [
+        (
+            "WebSearch",
+            "weather ".repeat(50),
+            ToolStatus::Ok,
+            "No results found",
+        ),
+        (
+            "WebFetch",
+            format!("https://example.com/{}", "a".repeat(180)),
+            ToolStatus::Failed,
+            "Interrupted by user",
+        ),
+        (
+            "WebSearch",
+            "research ".repeat(50),
+            ToolStatus::Failed,
+            "Search failed",
+        ),
+    ] {
+        let cell = tool(name, &args, status, outcome);
+        let lines = tool_lines(&cell, 32, paths);
+        let rows = lines.iter().map(plain).collect::<Vec<_>>();
+        assert!(rows.iter().all(|row| cols(row) <= 32), "{rows:?}");
+        assert!(rows[1].ends_with("…)"), "{rows:?}");
+        assert_eq!(gutter_content(&rows[2]), outcome);
+        if status == ToolStatus::Failed {
+            assert_eq!(lines[0].spans[0].style.fg, Some(tool_fail_color()));
+        }
+    }
+}
+
 // --- the generated-image cell (docs/tools/imagegen.md) ---
 
 fn generated_cell(path: &str, status: ToolStatus) -> ToolCall {

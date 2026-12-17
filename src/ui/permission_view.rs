@@ -193,8 +193,8 @@ fn amend_rows(input: &TextArea, width: u16) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// A shell prompt's body: the command (word-wrapped, spaces preserved) over
-/// the model's own description, both extra-indented.
+/// A command over its description, or a web operation and recipients
+/// over the query or URLs. Both wrap without losing significant spaces.
 fn command_rows(
     request: &PermissionRequest,
     width: u16,
@@ -202,7 +202,11 @@ fn command_rows(
 ) -> (Vec<Line<'static>>, usize) {
     let indent = PERMISSION_COMMAND_INDENT;
     let room = width.saturating_sub(cols(indent) as u16).max(1);
-    let mut source: Vec<(String, Color)> = wrap_output(&request.target, room)
+    let mut rows = wrap_output(&request.target, room);
+    if request.kind == PermissionKind::Web {
+        rows.extend(wrap_output(&request.body, room));
+    }
+    let mut source: Vec<(String, Color)> = rows
         .into_iter()
         .map(|row| (row, permission_target_color()))
         .collect();
@@ -590,7 +594,11 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
             ));
             below.push(Line::default());
         }
-        None if matches!(request.kind, PermissionKind::Mcp | PermissionKind::Session) => {
+        None if matches!(
+            request.kind,
+            PermissionKind::Mcp | PermissionKind::Session | PermissionKind::Web
+        ) =>
+        {
             below.push(Line::default());
         }
         None => {}
@@ -743,8 +751,8 @@ fn context_is_stable(app: &App) -> bool {
 fn body_reserve(request: &PermissionRequest, file_change: bool) -> usize {
     let natural = if file_change {
         request.body.lines().count()
-    } else if request.kind == PermissionKind::Session {
-        // The input's row(s) and the dim row saying where it goes.
+    } else if matches!(request.kind, PermissionKind::Session | PermissionKind::Web) {
+        // The input's row(s) and the row saying where it goes.
         request.body.lines().count() + 1
     } else {
         // A command's target is its body; an MCP call's is its one call row
@@ -787,7 +795,9 @@ pub fn permission_remember_label(request: &PermissionRequest) -> String {
     match request.kind {
         PermissionKind::Bash => command_scope(&request.target).display(),
         // The MCP rule is the exact wire name (`docs/extensions/mcp.md`).
-        PermissionKind::Mcp | PermissionKind::PowerShell => request.target.clone(),
+        PermissionKind::Mcp | PermissionKind::PowerShell | PermissionKind::Web => {
+            request.target.clone()
+        }
         PermissionKind::Session => "this session".to_string(),
         PermissionKind::Write | PermissionKind::Edit => "all edits".to_string(),
     }

@@ -82,6 +82,7 @@ impl PermissionStore {
                 let (prefixes, exact) = entry.command_sets();
                 gate.seed_commands(prefixes, exact);
                 gate.seed_powershell_scripts(entry.allow_powershell_scripts.iter().cloned());
+                gate.seed_web_tools(entry.allow_web_tools.iter().cloned());
             }
             let seed = seed.or_else(config::permission_mode_seed);
             gate.set_mode(saved.starting_mode(&store.project, seed));
@@ -120,6 +121,11 @@ impl PermissionStore {
                     &gate.rules(),
                 ),
                 PermissionKind::PowerShell => config::save_permission_powershell_script(
+                    self.path.as_deref(),
+                    &self.project,
+                    &request.target,
+                ),
+                PermissionKind::Web => config::save_permission_web_rule(
                     self.path.as_deref(),
                     &self.project,
                     &request.target,
@@ -219,7 +225,10 @@ impl Session<'_> {
             // footer segment, and confirms with a toast.
             self.permissions.remember(request);
             let toast = match request.kind {
-                PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp => format!(
+                PermissionKind::Bash
+                | PermissionKind::PowerShell
+                | PermissionKind::Mcp
+                | PermissionKind::Web => format!(
                     "Won't ask again for {} in this project",
                     ui::permission_remember_label(request)
                 ),

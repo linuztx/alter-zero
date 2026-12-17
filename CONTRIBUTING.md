@@ -206,7 +206,7 @@ red run is read for what it is.
 | Native Windows installer | `scripts/release/test-install-windows.ps1 -Archive <Windows ZIP>` (needs Python on PATH) | you changed `install.ps1`; use Windows PowerShell 5.1 and PowerShell 7 with the ZIP for your machine |
 | npm launcher | `(cd npm && node --test)` | you changed `npm/` |
 | Container | `python3 -m unittest discover -s docker/tests -p 'test_*.py'` | you changed `docker/` |
-| Built-in skill scripts | `python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'` | you changed `prompts/skills/web-search/scripts/` |
+| Web provider references | `python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'` | you changed `tests/fixtures/web-search/` |
 
 ### The smoke suite
 

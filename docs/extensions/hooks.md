@@ -152,7 +152,12 @@ prefix or case-folding rule. The bash companions (`docs/tools/bash-tools.md`) ha
 no reference spelling to borrow, so each one's second name is the one its cell
 shows — `bashsend` answers to `BashSend`, likewise `BashWait`, `BashKill`,
 `BashList`, and the legacy `bash_session` to `BashSession` — and `Bash` never
-selects them: it is an exact name. Agent types (`SubagentStart`/`SubagentStop`)
+selects them: it is an exact name. The native web tools answer to
+`websearch` / `WebSearch` and `webfetch` / `WebFetch`. A single tool event
+covers the whole operation, including any configured fallback. A
+`PreToolUse` rewrite is validated before the request can leave the machine.
+A hook refusal prevents every provider attempt (`docs/tools/web.md`).
+Agent types (`SubagentStart`/`SubagentStop`)
 and the other non-tool queries are never aliased.
 
 ## Where each event attaches

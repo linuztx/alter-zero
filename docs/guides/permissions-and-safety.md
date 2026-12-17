@@ -12,7 +12,7 @@ The mode is the last word in the footer, after `⏵⏵` (`⏵⏵ auto`).
 **Shift+Tab** steps through the four modes in this order: `manual` → `edit`
 → `auto` → `master`.
 
-| Mode | File changes | Shell commands | MCP tool calls |
+| Mode | File changes | Shell commands | MCP and native web calls |
 | --- | --- | --- | --- |
 | `manual` | Ask | Ask | Ask |
 | `edit` | Run | Ask | Ask |
@@ -45,7 +45,7 @@ Two things to know before you relax the mode:
 ## How the reviewer in `auto` mode works
 
 In `auto` mode, every shell command that could change something, every MCP
-tool call, and every keystroke the agent types into an interactive program is
+or native web call, and every keystroke the agent types into an interactive program is
 first checked by a reviewer: a short request to the same model you're using,
 with no tools. Commands that provably only read, such as `ls`, `cat`, `grep`,
 `git status`, `git diff` and `find` without `-delete` or `-exec`, skip the
@@ -131,7 +131,15 @@ What option **2** remembers depends on the call:
 | File change | `Yes, allow all edits during this session (shift+tab)` | Switches to `edit` mode, which is saved for this directory like any mode change |
 | Shell command | `Yes, and don't ask again for: npm test *` | Saves a rule for this directory |
 | MCP tool | `Yes, and don't ask again for <Server> - <tool> commands in <directory>` | Saves a rule for that one tool in this directory |
+| Web request | `Yes, and don't ask again for WebSearch via keenable in <directory>` | Allows future searches through that exact provider list in this directory |
 | Input to an interactive program | `Yes, and don't ask again for this session` | Remembered until you quit |
+
+For a **Web request**, check both the query or URLs and the list of every
+service that could receive them. **1** covers this request, including
+[configured fallback](configuration.md#web-search-and-page-retrieval).
+**2** covers any future input to that tool with the same providers in the
+same order. A search rule never covers a page read. Use `manual` if you'd
+like to review each new request and avoid saving a rule for it.
 
 If several calls need approval at once, the prompts queue and come one after
 another. Whatever you had typed in the composer is kept and comes back when
@@ -162,6 +170,7 @@ Rules and the mode are saved per directory in `~/.alter-zero/permissions.json`:
   "projects": {
     "/home/me/app": {
       "allow_commands": ["git status *", "python3 *"],
+      "allow_web_tools": ["WebSearch via keenable"],
       "mode": "edit"
     }
   }

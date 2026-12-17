@@ -3,3 +3,5 @@
 # checkout that rewrote their line endings would embed bytes no release ever
 # wrote (docs/extensions/builtin-updates.md).
 prompts/** text eol=lf
+# Retirement tests compare these previous releases' clients to the same hashes.
+tests/fixtures/web-search/*.py text eol=lf

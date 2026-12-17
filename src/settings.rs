@@ -6,7 +6,7 @@
 //! (`tui::config`) reads the file, picks the cwd's entry and applies the
 //! `ALTER_ZERO_*` overrides, and hands the resulting [`SessionSettings`] to
 //! `App`; the picker (`crate::app::SettingsPicker`) renders it and cycles it.
-//! See `docs/config/settings.md`.
+//! See `docs/config/settings.md` and `docs/tools/web.md`.
 
 use std::collections::BTreeMap;
 
@@ -78,7 +78,7 @@ pub enum SettingKey {
     /// connection is waited for instead, and `0` turns both off
     /// (`docs/llm/offline.md`).
     ErrorRetry,
-    /// Offer `bash`/`read`/`write`/`edit`/`agent` to the model (`docs/tools/tools.md`).
+    /// Master switch for all tools offered to the model (`docs/tools/tools.md`).
     Tools,
     /// The session's permission posture — Shift+Tab's cycle (`docs/tools/permissions.md`).
     PermissionMode,
@@ -99,6 +99,10 @@ pub enum SettingKey {
     /// Offer the `imagegen` tool, which makes images with the stored ChatGPT
     /// Codex sign-in whatever provider the chat runs on (`docs/tools/imagegen.md`).
     ImageGen,
+    /// Offer native web search (`docs/tools/web.md`).
+    WebSearch,
+    /// Offer native public page retrieval (`docs/tools/web.md`).
+    WebFetch,
     /// Leave the MCP tools' schemas out of the request until the model
     /// searches for them: past the window's budget, always or never
     /// (`docs/tools/tool-search.md`).
@@ -142,6 +146,8 @@ impl SettingKey {
         Self::Skills,
         Self::Mcp,
         Self::ImageGen,
+        Self::WebSearch,
+        Self::WebFetch,
         Self::ToolSearch,
         Self::Temperature,
         Self::MaxToolCalls,
@@ -173,6 +179,8 @@ impl SettingKey {
             Self::Mcp => "MCP",
             Self::ToolSearch => "Tool search",
             Self::ImageGen => "Image generation",
+            Self::WebSearch => "Web search",
+            Self::WebFetch => "Web fetch",
             Self::Temperature => "Temperature",
             Self::MaxToolCalls => "Max tool calls",
             Self::AskTimeout => "Ask timeout",
@@ -208,7 +216,7 @@ impl SettingKey {
             Self::ErrorRetry => {
                 "Retries before a failed request gives up — a lost connection is waited for"
             }
-            Self::Tools => "Offer the bash, read, write, edit and agent tools to the model",
+            Self::Tools => "Offer all enabled tools to the model",
             Self::PermissionMode => {
                 "Which tool calls ask before running — the same posture shift+tab cycles"
             }
@@ -234,6 +242,8 @@ impl SettingKey {
             Self::ImageGen => {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
             }
+            Self::WebSearch => "Offer websearch to send queries to the configured search providers",
+            Self::WebFetch => "Offer webfetch to send public URLs to the configured page readers",
             Self::Temperature => "The sampling temperature sent with every request",
             Self::MaxToolCalls => {
                 "How many rounds of tool calls one turn may run before it gives up — 0 is no limit"
@@ -262,6 +272,7 @@ impl SettingKey {
             Self::ImageGen => {
                 Some("it needs a ChatGPT sign-in (/login, then Sign in with an account)")
             }
+            Self::WebSearch | Self::WebFetch => Some("fix tools.toml and restart"),
             _ => None,
         }
     }
@@ -299,6 +310,8 @@ pub struct SettingAvailability {
     /// make images with (`docs/tools/imagegen.md`). Without one there is no tool to
     /// offer, so the row reports `false (unavailable)`.
     pub imagegen: bool,
+    /// Whether the user configuration for native web requests loaded safely.
+    pub web: bool,
     /// Whether this terminal can draw a picture at all (`docs/rendering/images.md`) —
     /// the boundary's `ImageStore`. Without one the display rows report
     /// `false (unavailable)`; **Auto-resize images** stays available either
@@ -325,6 +338,7 @@ impl Default for SettingAvailability {
             mcp: true,
             native_tools: true,
             imagegen: true,
+            web: true,
             images: true,
             telemetry: true,
             update_check: true,
@@ -420,6 +434,12 @@ pub struct SessionSettings {
     /// `docs/tools/imagegen.md`).
     #[serde(skip_serializing_if = "is_true")]
     pub imagegen: bool,
+    /// Offer native web search (on by default, independent of MCP).
+    #[serde(skip_serializing_if = "is_true")]
+    pub websearch: bool,
+    /// Offer native web fetch (on by default, independent of search).
+    #[serde(skip_serializing_if = "is_true")]
+    pub webfetch: bool,
     /// Whether the MCP tools' schemas wait for a search: past the window's
     /// budget (`auto`, the default), always (`on`) or never (`off`,
     /// `docs/tools/tool-search.md`).
@@ -481,6 +501,8 @@ impl Default for SessionSettings {
             skills: true,
             mcp: true,
             imagegen: true,
+            websearch: true,
+            webfetch: true,
             tool_search: ToolSearchMode::Auto,
             temperature: None,
             max_tool_calls: 0,
@@ -612,6 +634,7 @@ impl SessionSettings {
             // companions itself (docs/tools/tool-search.md).
             SettingKey::ToolSearch => self.availability.mcp || self.availability.native_tools,
             SettingKey::ImageGen => self.availability.imagegen,
+            SettingKey::WebSearch | SettingKey::WebFetch => self.availability.web,
             // The two display rows need a terminal that can draw; the payload
             // row does not (`docs/rendering/images.md`).
             SettingKey::ShowImages | SettingKey::ImageWidth => self.availability.images,
@@ -653,6 +676,8 @@ impl SessionSettings {
             SettingKey::Mcp => bool_text(self.mcp_active()),
             SettingKey::ToolSearch => self.tool_search.label().to_string(),
             SettingKey::ImageGen => bool_text(self.imagegen_active()),
+            SettingKey::WebSearch => bool_text(self.websearch && self.availability.web),
+            SettingKey::WebFetch => bool_text(self.webfetch && self.availability.web),
             SettingKey::Temperature => temperature_text(self.temperature),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
             SettingKey::AskTimeout => ask_timeout_text(self.ask_timeout_secs),
@@ -698,6 +723,8 @@ impl SessionSettings {
                 self.tool_search = next_in(&ToolSearchMode::ALL, &self.tool_search);
             }
             SettingKey::ImageGen => self.imagegen = !self.imagegen,
+            SettingKey::WebSearch => self.websearch = !self.websearch,
+            SettingKey::WebFetch => self.webfetch = !self.webfetch,
             SettingKey::Temperature => {
                 self.temperature = next_temperature(self.temperature);
             }
@@ -742,6 +769,8 @@ impl SessionSettings {
             SettingKey::Mcp => self.mcp = live.mcp,
             SettingKey::ToolSearch => self.tool_search = live.tool_search,
             SettingKey::ImageGen => self.imagegen = live.imagegen,
+            SettingKey::WebSearch => self.websearch = live.websearch,
+            SettingKey::WebFetch => self.webfetch = live.webfetch,
             SettingKey::Temperature => self.temperature = live.temperature,
             SettingKey::MaxToolCalls => self.max_tool_calls = live.max_tool_calls,
             SettingKey::AskTimeout => self.ask_timeout_secs = live.ask_timeout_secs,

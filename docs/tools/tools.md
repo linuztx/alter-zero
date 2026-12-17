@@ -81,6 +81,14 @@ least one `SKILL.md` was discovered, since with none it could answer nothing
 but "unknown skill" — and `imagegen` (`docs/tools/imagegen.md`), offered while the
 ChatGPT Codex sign-in is stored, whatever provider the session runs on.
 
+The direct `websearch` and `webfetch` specs attach separately
+([`docs/tools/web.md`](web.md)). Each is small and useful on its own, so the
+model can call either without loading a skill or discovering a companion
+through `toolsearch`. An unavailable web tool cannot run even if called by
+name. The same executor handles a lead, an eligible subagent and a headless
+turn. The configuration that supplied the provider list for approval also
+bounds the requests after approval.
+
 ### Conversation goals
 
 The interactive main agent can inspect the current goal with `get_goal`.
@@ -485,6 +493,15 @@ OPENROUTER_API_KEY=sk-... cargo run --example tool_smoke -- \
 (It reads the proxy CA from `SSL_CERT_FILE`/`ALTER_ZERO_CA_FILE` like the app.)
 
 ## Rendering (codex's `diff_render`, in the `⎿` gutter)
+
+The **web tools** (`docs/tools/web.md`) keep their own cells in both verbosity
+modes. `● WebSearch("Rust async runtime documentation")` names the query.
+`WebFetch` names one URL or counts several. Under either header the first
+line of the result says what came back, with the dim `(ctrl+o to expand)`
+when the row has room. The inline cell never splits the page body into
+rows. **Ctrl+O** shows the full returned text, preserving JSON examples as
+written. **Ctrl+D** shows the original arguments, including optional limits,
+and the result with any model-only hook context.
 
 A `bash` cell renders in the `!` shell cell's shape — the coloured
 `● Bash(cmd)` header over a **multi-line `⎿` output peek** — but where the

@@ -102,8 +102,8 @@ events.
   `^mcp__github__` matches every tool of the `github` MCP server.
 
 Tool names are Alter Zero's own: `bash`, `read`, `write`, `edit`, `agent`,
-`skill`, and `mcp__<server>__<tool>`. Claude Code's spellings, such as `Bash`,
-`Write` and `Task`, match too.
+`skill`, `websearch`, `webfetch` and `mcp__<server>__<tool>`. Claude Code's
+spellings, such as `Bash`, `Write`, `WebSearch`, `WebFetch` and `Task`, match too.
 
 ## What a hook receives and returns
 
@@ -136,7 +136,9 @@ For example, a hook could receive:
 ```
 
 `tool_input` holds the call's arguments: `command` for `bash`; `file_path`,
-`content`, `old_string` and `new_string` for the file tools. Calls a subagent
+`content`, `old_string` and `new_string` for the file tools. A `websearch`
+call has `query` and optional `max_results`. A `webfetch` call has `urls`
+and optional `max_chars`. Calls a subagent
 makes also carry `agent_id` and `agent_type`. `ALTER_ZERO_PROJECT_DIR` (and
 `CLAUDE_PROJECT_DIR`) in the hook's environment is the repository's root.
 

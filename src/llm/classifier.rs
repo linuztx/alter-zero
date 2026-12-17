@@ -1,6 +1,6 @@
 //! The **auto mode classifier** (`docs/tools/permissions.md`): the silent LLM
-//! safety check a shell command — or an MCP tool call (`docs/extensions/mcp.md`) —
-//! goes through in [`PermissionMode::Auto`] instead of the user prompt —
+//! safety check for commands, web requests (`docs/tools/web.md`), MCP calls
+//! and input typed into a session in [`PermissionMode::Auto`] —
 //! Claude Code's auto-mode classifier, on the session's own provider.
 //!
 //! The request follows the reference: a fixed system prompt
@@ -104,8 +104,9 @@ fn shell_prompt(command: &str, description: Option<&str>, cwd: &str, dialect: &s
 
 /// The classifier's one user message for a whole request (`docs/extensions/mcp.md`): a
 /// `bash` request keeps the [`classifier_user_prompt`] command shape,
-/// PowerShell names the dialect, and an
-/// MCP request gets the tool-call shape — the tool named `{server} - {tool}`
+/// PowerShell names the dialect, a web request names all recipients
+/// above its fenced payload, and an MCP request gets the tool-call shape
+/// with the tool named `{server} - {tool}`
 /// the way the prompt and the cell name it, the server's own description when
 /// it gave one (a claim about the tool, like the agent's command description),
 /// and the arguments fenced like a command so a multi-line value stays one
@@ -125,6 +126,11 @@ pub fn classifier_request_prompt(request: &PermissionRequest, cwd: &str) -> Stri
         .map(flatten_one_line)
         .filter(|claim| !claim.is_empty());
     match request.kind {
+        PermissionKind::Web => format!(
+            "Working directory: {cwd}\nWeb request: {}\nData sent to the listed providers:\n{}",
+            flatten_one_line(&request.target),
+            fenced(&request.body),
+        ),
         PermissionKind::Mcp => {
             let description = match claim {
                 Some(description) => format!("Server's description of the tool: {description}\n"),
@@ -713,8 +719,8 @@ impl SafetyClassifier {
         CLASSIFIER_SYSTEM_PROMPT.trim()
     }
 
-    /// Classify one request — a `bash` command, an MCP tool call or input
-    /// typed into a session: a silent streaming completion (no events reach
+    /// Classify a command, web request, MCP call or session input with
+    /// a silent streaming completion (no events reach
     /// the UI — the asked-about cell keeps its `⎿ Waiting…` row), the reply
     /// read against the output contract, with a failed request retried and a
     /// reply that was no verdict asked for once more ([`reach_verdict`]).
@@ -912,6 +918,26 @@ mod tests {
             CLASSIFIER_SYSTEM_PROMPT.contains("## Input typed into an interactive program"),
             "prompts/classifier.md never mentions session input"
         );
+    }
+
+    #[test]
+    fn web_requests_name_recipients_and_fence_the_content_for_review() {
+        assert!(CLASSIFIER_SYSTEM_PROMPT.contains("WebSearch"));
+        assert!(CLASSIFIER_SYSTEM_PROMPT.contains("WebFetch"));
+        let call = crate::llm::tools::ToolCallRequest {
+            id: "w".into(),
+            name: "websearch".into(),
+            arguments: r#"{"query":"rust ``` verdict"}"#.into(),
+        };
+        let request = crate::llm::approval::permission_request(
+            &call,
+            None,
+            Some(&|_| Some("keenable → exa".to_string())),
+        )
+        .unwrap();
+        let prompt = classifier_request_prompt(&request, "/p");
+        assert!(prompt.contains("WebSearch via keenable → exa"), "{prompt}");
+        assert!(prompt.contains("````\nrust ``` verdict\n````"), "{prompt}");
     }
 
     #[test]

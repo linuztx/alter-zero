@@ -1,7 +1,7 @@
 """Tests for tavily_search.py — Tavily's own request shape and result
 document. The shared MCP decoding is tested in test_mcp_http.py. No network.
 
-    python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'
+    python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'
 """
 
 import json

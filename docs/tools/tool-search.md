@@ -15,6 +15,12 @@ too, without a search, where the wire can load a tool itself: the ten
 companions (`bashsend`, `agentsend`, `tasklist`, …) are loaded by their
 parent's own result, at the moment they become usable.
 
+The native `websearch` and `webfetch` tools are available directly when
+enabled. Each can be the first call in a turn, including a fetch of a URL
+the user supplied. Neither needs a tool lookup or a skill load. Their two
+small schemas stay independent of the configured web providers
+(`docs/tools/web.md`).
+
 ## What it saves
 
 One request's tokens:

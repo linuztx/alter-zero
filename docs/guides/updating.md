@@ -119,7 +119,12 @@ launch:
   file, the new version is saved beside yours as `<file>.new`, and an
   **Edited built-ins** box lists them, so you can merge what you want. Delete
   your copy instead, and the next launch writes the new version.
-- A built-in you deleted comes back.
+- A built-in you deleted comes back if the current version still ships it.
+
+The `web-search` skill now uses built-in tools. On upgrade, Alter Zero
+removes its old Python clients only from an unedited installation of the
+skill. If you customized it, review `SKILL.md.new` when offered. Your own
+commands still use shell permissions.
 
 ## Stay on a version, or go back
 

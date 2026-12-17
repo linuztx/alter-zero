@@ -27,6 +27,7 @@ use super::openai::{Delta, OpenAiClient};
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::thread_title::{PromptClearance, ThreadTitler};
 use super::tools::{self, AgentArgs, ToolCallRequest};
+use super::web::{self, WebTools};
 use super::{ChatMessage, ContentPart, LlmError, ToolCallSpec};
 use crate::agents::{AgentEvent, AgentRegistry};
 use crate::ask::AskGate;
@@ -181,6 +182,8 @@ pub struct LlmBackend {
     /// runs on, since the image is made with the ChatGPT sign-in. Subagents
     /// carry it too, through their type's allowlist.
     imagegen: Option<super::imagegen::ImagegenSetup>,
+    /// Native web tools, independent of the user's MCP manager (docs/tools/web.md).
+    web: Option<WebTools>,
     /// The auto mode classifier bound to this backend's provider
     /// (`docs/tools/permissions.md`): consulted by the approve seam for `bash`
     /// calls in [`crate::permission::PermissionMode::Auto`] — idle in every
@@ -342,6 +345,7 @@ impl LlmBackend {
             skills: None,
             mcp: None,
             imagegen: None,
+            web: None,
             classifier,
             turn_context: Arc::new(Mutex::new(ClassifierContext::new())),
             titler,
@@ -555,6 +559,18 @@ impl LlmBackend {
         self
     }
 
+    /// Attach the same web switches and recipients to the tool set, the
+    /// approval preview and the executor. Replacing them also invalidates
+    /// the lead's and subagents' cached definitions (docs/tools/web.md).
+    #[must_use]
+    pub fn with_web(mut self, web: WebTools) -> Self {
+        if self.tools_enabled {
+            self.web = Some(web);
+            self.tools_changed();
+        }
+        self
+    }
+
     /// Bind the session's native levels (`docs/tools/tool-search.md` *When a
     /// wire refuses*): every build of its backend binds the same ones, so a
     /// refusal one build paid for is not paid again by the next — a `/model`
@@ -633,12 +649,11 @@ impl LlmBackend {
         if self.goals {
             specs.extend(super::goal::specs());
         }
-        if self.skills.is_some() {
-            specs.push(tools::skill_spec());
-        }
-        if self.imagegen.is_some() {
-            specs.push(super::imagegen::imagegen_spec());
-        }
+        specs.extend(extra_specs(
+            self.skills.is_some(),
+            self.imagegen.is_some(),
+            self.web.as_ref(),
+        ));
         let mcp = self
             .mcp
             .as_ref()
@@ -1115,6 +1130,7 @@ impl ReplySource for LlmBackend {
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
+        let web = self.web.clone();
         let classifier = self.classifier.clone();
         let turn_context = Arc::clone(&self.turn_context);
         let max_retries = self.max_retries;
@@ -1240,6 +1256,7 @@ impl ReplySource for LlmBackend {
             let mut executor = RealToolExecutor::new()
                 .with_vision(vision)
                 .with_imagegen(imagegen)
+                .with_web(web.clone())
                 .with_conversation_images(conversation_images.clone().unwrap_or_default());
             let notices = background.clone();
             if let Some(registry) = background.clone() {
@@ -1502,8 +1519,15 @@ impl ReplySource for LlmBackend {
                     // An MCP prompt shows the server's own description of the
                     // tool under the call (docs/extensions/mcp.md); a session's, the
                     // command it runs (docs/tools/interactive-shell.md).
-                    let describe =
-                        |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
+                    let describe = |key: &str| {
+                        describe_for_prompt(
+                            key,
+                            &call.arguments,
+                            web.as_ref(),
+                            mcp.as_ref(),
+                            background.as_ref(),
+                        )
+                    };
                     let approval = approval::approve_call(
                         permissions.as_ref(),
                         Some(&classify),
@@ -1551,6 +1575,9 @@ impl ReplySource for LlmBackend {
                 // deferred or not — a misspelt `toolcall`, most often — gets
                 // the deferred names nearest it.
                 |call| {
+                    if let Some(why) = web::precheck(web.as_ref(), &call.name, &call.arguments) {
+                        return Some(why);
+                    }
                     deferred.missing_arguments(call).or_else(|| {
                         deferred.unknown_tool(&call.name, |name| {
                             offered
@@ -1701,8 +1728,11 @@ impl ReplySource for LlmBackend {
         let allowed = definition.map_or(crate::subagents::AgentTools::All, |def| def.tools);
         let build = || {
             let (specs, _) = subagent_tool_specs(
-                self.skills.is_some(),
-                self.imagegen.is_some(),
+                extra_specs(
+                    self.skills.is_some(),
+                    self.imagegen.is_some(),
+                    self.web.as_ref(),
+                ),
                 self.mcp.as_ref(),
                 &allowed,
                 window,
@@ -1840,6 +1870,8 @@ struct SubagentConfig {
     /// The session's `imagegen` setup, so a subagent whose type allows it
     /// can make images too (`docs/tools/imagegen.md`).
     imagegen: Option<super::imagegen::ImagegenSetup>,
+    /// Native web tools, independent of the user's MCP manager (docs/tools/web.md).
+    web: Option<WebTools>,
     /// The session's retry budget, so a subagent's rounds retry exactly as
     /// the main turn's do (`docs/config/settings.md`).
     max_retries: u32,
@@ -1905,6 +1937,7 @@ impl LlmBackend {
             skills: self.skills.clone(),
             mcp: self.mcp.clone(),
             imagegen: self.imagegen.clone(),
+            web: self.web.clone(),
             max_retries: self.max_retries,
             max_tool_calls: self.max_tool_calls,
             hooks: self.hook_sink(),
@@ -1959,8 +1992,11 @@ impl SubagentConfig {
         // The tools its requests leave out for `toolsearch` to load, by name:
         // the split its launch makes (docs/tools/tool-search.md).
         let (_, catalog) = subagent_tool_specs(
-            self.skills.is_some(),
-            self.imagegen.is_some(),
+            extra_specs(
+                self.skills.is_some(),
+                self.imagegen.is_some(),
+                self.web.as_ref(),
+            ),
             self.mcp.as_ref(),
             &allowed,
             window,
@@ -2043,6 +2079,22 @@ struct AgentToolsMemo {
     tools: Arc<[ToolDefinition]>,
 }
 
+/// Small conditional tools shared by the lead and its agents. Only the
+/// agent path filters these through an allowlist.
+fn extra_specs(skills: bool, imagegen: bool, web: Option<&WebTools>) -> Vec<serde_json::Value> {
+    let mut extras = Vec::new();
+    if skills {
+        extras.push(tools::skill_spec());
+    }
+    if imagegen {
+        extras.push(super::imagegen::imagegen_spec());
+    }
+    if let Some(web) = web {
+        extras.extend(web.specs());
+    }
+    extras
+}
+
 /// A subagent's tool set: the built-ins its definition's `allowed` list
 /// permits (never `agent` — no nesting), plus the `skill` tool when the
 /// session found any (`docs/extensions/skills.md`) and the MCP servers' tools
@@ -2053,8 +2105,7 @@ struct AgentToolsMemo {
 /// and the agent view's `/context` page that **counts** it
 /// (`ReplySource::agent_tool_definitions`).
 fn subagent_tool_specs(
-    skills: bool,
-    imagegen: bool,
+    extras: Vec<serde_json::Value>,
     mcp: Option<&super::mcp::McpManager>,
     allowed: &crate::subagents::AgentTools,
     window: Option<usize>,
@@ -2062,13 +2113,6 @@ fn subagent_tool_specs(
     companions_defer: bool,
 ) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
     let mut specs = tools::subagent_tool_specs(allowed);
-    let mut extras = Vec::new();
-    if skills {
-        extras.push(tools::skill_spec());
-    }
-    if imagegen {
-        extras.push(super::imagegen::imagegen_spec());
-    }
     specs.extend(tools::allowed_specs(extras, allowed));
     let mcp = mcp
         .map(|manager| tools::allowed_specs(manager.tool_specs(), allowed))
@@ -2511,6 +2555,9 @@ fn spawn_subagent_run(
     let allowed = definition
         .as_ref()
         .map_or(crate::subagents::AgentTools::All, |def| def.tools.clone());
+    // A fork still sees the lead's schemas for prefix caching. A withheld
+    // web call must reach neither the hook nor the approval classifier.
+    let web = config.web.clone().map(|tools| tools.for_agent(&allowed));
     // A fork is offered the lead's very tool set: the tools are part of the
     // prefix a provider caches, and the fork's requests share the lead's
     // (docs/agents/fork-agent.md). What stays the lead's is refused below.
@@ -2530,8 +2577,7 @@ fn spawn_subagent_run(
         let (window, companions_defer) =
             agent_split(&config.client, config.context_window, definition.as_ref());
         let (specs, deferred) = subagent_tool_specs(
-            skills.is_some(),
-            imagegen.is_some(),
+            extra_specs(skills.is_some(), imagegen.is_some(), web.as_ref()),
             mcp.as_ref(),
             &allowed,
             window,
@@ -2682,6 +2728,7 @@ fn spawn_subagent_run(
             .with_vision(vision)
             .with_detach_helper(detach)
             .with_imagegen(imagegen)
+            .with_web(web.clone())
             .with_conversation_images(conversation_images.clone().unwrap_or_default());
         // The shared background registry rides in so the subagent's `bash`
         // can `run_in_background` — every launch attributed to this agent,
@@ -2875,8 +2922,15 @@ fn spawn_subagent_run(
                         .unwrap_or_default();
                     classifier.classify(request, &context, &cancel)
                 };
-                let describe =
-                    |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
+                let describe = |key: &str| {
+                    describe_for_prompt(
+                        key,
+                        &call.arguments,
+                        web.as_ref(),
+                        mcp.as_ref(),
+                        background.as_ref(),
+                    )
+                };
                 let approval = approval::approve_call(
                     permissions.as_ref(),
                     Some(&classify),
@@ -2908,6 +2962,9 @@ fn spawn_subagent_run(
             // as the lead's is: a deferred one it guessed with the schema, one
             // naming no tool on offer with the nearest names.
             |call| {
+                if let Some(why) = web::precheck(web.as_ref(), &call.name, &call.arguments) {
+                    return Some(why);
+                }
                 deferred.missing_arguments(call).or_else(|| {
                     deferred.unknown_tool(&call.name, |name| offered.iter().any(|own| own == name))
                 })
@@ -3294,15 +3351,20 @@ fn to_tool_call_specs(calls: &[ToolCallRequest]) -> Vec<ToolCallSpec> {
         .collect()
 }
 
-/// The approve seam's description lookup ([`approval::DescribeTool`]): an
+/// The approve seam's description lookup ([`approval::DescribeTool`]). A web
+/// call gets its ordered recipients after any hook rewrite, an
 /// MCP wire name → the server's description of the tool (`docs/extensions/mcp.md`), a
 /// session id → the command that session runs (`docs/tools/interactive-shell.md`).
 fn describe_for_prompt(
     key: &str,
+    arguments: &str,
+    web: Option<&WebTools>,
     mcp: Option<&super::mcp::McpManager>,
     background: Option<&crate::background::BackgroundRegistry>,
 ) -> Option<String> {
-    if crate::mcp::is_mcp_tool(key) {
+    if matches!(key, web::WEB_SEARCH | web::WEB_FETCH) {
+        web.and_then(|tools| tools.describe(key, arguments))
+    } else if crate::mcp::is_mcp_tool(key) {
         mcp.and_then(|manager| manager.tool_description(key))
     } else {
         background
@@ -4611,6 +4673,45 @@ mod tests {
         assert_eq!(result["goal"]["tokensUsed"], 30);
         assert_eq!(result["remainingTokens"], 20);
         assert!(result["completionBudgetReport"].is_string());
+    }
+
+    #[test]
+    fn web_tools_attach_independently_and_respect_agent_restrictions() {
+        use crate::llm::web::{WebSetup, WebTools};
+        let setup = WebSetup::load(None, Default::default(), |_| None).unwrap();
+        let web = WebTools {
+            setup,
+            search: true,
+            fetch: true,
+        };
+        let backend = LlmBackend::configure(ModelConfig::fallback(), None, true).with_subagents(
+            agent_types(&[("reader", "Read, WebFetch"), ("local", "Read")]),
+        );
+        assert!(!tool_names(&backend).contains(&"websearch".to_string()));
+        let backend = backend.with_web(web.clone());
+        for name in ["websearch", "webfetch"] {
+            assert!(tool_names(&backend).contains(&name.to_string()));
+        }
+        let names = |name: &str| {
+            ReplySource::agent_tool_definitions(&backend, name)
+                .iter()
+                .map(|tool| tool.name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("reader"), ["read", "webfetch"]);
+        assert_eq!(names("local"), ["read"]);
+        let search = backend.with_web(WebTools {
+            fetch: false,
+            ..web.clone()
+        });
+        assert!(tool_names(&search).contains(&"websearch".to_string()));
+        assert!(!tool_names(&search).contains(&"webfetch".to_string()));
+        assert_eq!(
+            ReplySource::agent_tool_definitions(&search, "reader").len(),
+            1
+        );
+        let disabled = LlmBackend::configure(ModelConfig::fallback(), None, false).with_web(web);
+        assert!(tool_names(&disabled).is_empty());
     }
 
     #[test]

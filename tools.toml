@@ -1,0 +1,14 @@
+# Built-in web tools. Override individual fields in {config_home}/tools.toml.
+# Lists replace the entire order. Each additional provider may receive the
+# query or URLs on a temporary failure. Options: keenable, exa, parallel,
+# tavily, and (for webfetch only) jina. Keep keys out of this file.
+[websearch]
+providers = ["keenable"]
+max_results = 5
+timeout_seconds = 30
+
+[webfetch]
+providers = ["keenable"]
+max_urls = 10
+max_chars = 20000
+timeout_seconds = 30

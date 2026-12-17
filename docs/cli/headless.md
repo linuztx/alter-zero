@@ -264,7 +264,11 @@ since nobody is shown anything. The model reads
 `permission::UNATTENDED_RESULT`: the call did not run, nobody can approve it,
 carry on without it or say what was needed. The cell reads `Not run: needs
 approval (headless run)`. Subagents share the gate, so theirs are refused the
-same way.
+same way. This includes the native `websearch` and `webfetch` tools. An
+unattended refusal sends nothing to any web provider, including a fallback.
+The same tool switches and recipient lists apply in both modes
+(`docs/tools/web.md`). A bad `tools.toml` withdraws both tools and reports
+the problem on stderr.
 
 A **failed safety check** is told apart. When auto mode's classifier errors
 before it reaches a verdict — the network, a rate limit, a reply it cannot
@@ -294,6 +298,11 @@ commands and whatever the classifier allows; `edit` refuses commands nobody
 allow-listed; `manual` refuses every change. A rule saved interactively ("don't
 ask again for `cargo *`") is honoured, so a project can be prepared once in
 the TUI and then run unattended.
+
+Web search and page retrieval follow the same gate. A saved approval
+covers the exact operation and ordered providers in this directory
+(`docs/tools/web.md`). A refused web call names those providers in the
+text warning and keeps its native tool name and inputs in JSON.
 
 Every refusal is collected (`PermissionGate::take_unattended_refusals`): the
 result's `permission_denials` lists them, and the text log names them with

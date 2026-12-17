@@ -47,6 +47,7 @@ use alter_zero::app::{
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
 use alter_zero::llm::tool_search::ToolSearchMode;
+use alter_zero::llm::web::{WebSetup, WebTools};
 use alter_zero::llm::{
     self, AuthScheme, EnvFile, LlmBackend, ModelConfig, ModelEntry, ModelSelection, ProvidersFile,
     ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState, ThinkingMode,
@@ -108,7 +109,7 @@ pub(crate) struct ModelSession {
     /// `ALTER_ZERO_TEMPERATURE`, then owned by the `/settings` **Temperature**
     /// knob (`docs/config/settings.md`).
     temperature: Option<f32>,
-    /// Whether the `bash`/`read`/`write`/`edit`/`agent` tools are offered —
+    /// Whether the model may use any tools —
     /// seeded from `ALTER_ZERO_TOOLS`, then owned by the `/settings` **Tools**
     /// knob. Every rebuild reads it, so a switch mid-session sticks.
     tools: bool,
@@ -237,6 +238,8 @@ pub(crate) struct ModelSession {
     /// last build's verdict, tracked for [`Self::refresh_imagegen`] exactly as
     /// `skills_attached` is for the skills.
     imagegen_attached: bool,
+    /// Absent only if `tools.toml` could not be loaded safely.
+    web: Option<WebTools>,
     /// The session's MCP manager (`docs/extensions/mcp.md`) — `None` when the feature is
     /// off. Re-attached on every rebuild like the registries above; the
     /// tracked `mcp_fingerprint` is the *last build's* offered wire-name set,
@@ -305,6 +308,7 @@ impl ModelSession {
         round_budget: Option<&alter_zero::llm::agent::RoundBudget>,
         system_prompt_flags: &super::startup::SystemPromptFlags,
         imagegen: Option<alter_zero::llm::imagegen::ImagegenSetup>,
+        web: Option<WebSetup>,
     ) -> Self {
         // The persistent API-key store, `env_file`: `.env` in the config home
         // (or `ALTER_ZERO_ENV_FILE`), written by the `/login` flow and
@@ -530,6 +534,11 @@ impl ModelSession {
             && imagegen
                 .as_ref()
                 .is_some_and(|setup| setup.signin.get().is_some());
+        let web = web.map(|setup| WebTools {
+            setup,
+            search: settings.websearch,
+            fetch: settings.webfetch,
+        });
         let native_levels = alter_zero::llm::tool_search::NativeLevels::default();
         let backend: Box<dyn ReplySource> = match (stall_ms, real_config) {
             (Some(ms), _) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
@@ -555,6 +564,7 @@ impl ModelSession {
                 hooks.as_ref(),
                 round_budget,
                 imagegen.as_ref().filter(|_| imagegen_offered),
+                web.as_ref(),
             )),
             (None, None) => {
                 // The subagent registry rides the dummy too: the "subagent"
@@ -673,6 +683,7 @@ impl ModelSession {
             imagegen,
             imagegen_enabled,
             imagegen_attached: imagegen_offered,
+            web,
             mcp_fingerprint: mcp
                 .map(alter_zero::llm::mcp::McpManager::fingerprint)
                 .unwrap_or_default(),
@@ -1009,6 +1020,7 @@ impl ModelSession {
             self.hooks.as_ref(),
             self.round_budget.as_ref(),
             self.imagegen.as_ref().filter(|_| self.imagegen_attached),
+            self.web.as_ref(),
         ));
     }
 
@@ -1053,6 +1065,23 @@ impl ModelSession {
     pub(crate) fn set_tools(&mut self, tools: bool) {
         self.tools = tools;
         self.rebuild_current();
+    }
+
+    /// A bad web configuration withdraws both rows without changing their
+    /// saved preferences.
+    pub(crate) fn web_available(&self) -> bool {
+        self.web.is_some()
+    }
+
+    /// A change while Tools is off waits for that switch's own rebuild.
+    pub(crate) fn set_web_tools(&mut self, search: bool, fetch: bool) {
+        if let Some(web) = &mut self.web {
+            web.search = search;
+            web.fetch = fetch;
+            if self.tools {
+                self.rebuild_current();
+            }
+        }
     }
 
     /// Whether the session runs its hooks at all — the `/settings` **Hooks**
@@ -2064,6 +2093,7 @@ fn session_backend(
     hooks: Option<&HookSetup>,
     round_budget: Option<&alter_zero::llm::agent::RoundBudget>,
     imagegen: Option<&alter_zero::llm::imagegen::ImagegenSetup>,
+    web: Option<&WebTools>,
 ) -> LlmBackend {
     // Captured before `configure` consumes the config: the hooks payload
     // names the model that is about to answer (docs/extensions/hooks.md).
@@ -2124,6 +2154,9 @@ fn session_backend(
     // and `refresh_imagegen` re-runs this build when that changes.
     if let Some(setup) = imagegen {
         backend = backend.with_imagegen(setup.clone());
+    }
+    if let Some(web) = web {
+        backend = backend.with_web(web.clone());
     }
     // The MCP servers' tools (docs/extensions/mcp.md): one `mcp__server__tool` spec per
     // connected server's tool — a manager with nothing connected attaches

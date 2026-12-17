@@ -451,7 +451,11 @@ fn a_claude_plugin_loads_every_component_from_its_default_location() {
     assert_eq!(analyzer.model, AgentModel::Inherit);
     assert_eq!(
         analyzer.tools,
-        AgentTools::Only(vec!["Bash".to_string(), "Read".to_string()])
+        AgentTools::Only(vec![
+            "Bash".to_string(),
+            "Read".to_string(),
+            "WebFetch".to_string()
+        ])
     );
     assert_eq!(
         analyzer.system_prompt.as_deref(),

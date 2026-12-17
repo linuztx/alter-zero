@@ -13,6 +13,8 @@
 //! drain line-by-line for SSE frames while polling the
 //! [`CancelToken`](crate::stream::CancelToken) — the same cooperative-cancel
 //! shape as `DummyAi`, with no nested tokio runtime.
+//! Native web tools drive a separate on-demand HTTP client on the tool
+//! thread so one deadline covers every request (docs/tools/web.md).
 
 pub mod agent;
 pub mod agent_tools;
@@ -60,6 +62,7 @@ mod tool_arguments;
 pub mod tool_search;
 pub mod tools;
 pub mod usage;
+pub mod web;
 mod wire_history;
 pub mod xai;
 

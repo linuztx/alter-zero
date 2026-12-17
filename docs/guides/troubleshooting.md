@@ -310,6 +310,18 @@ Check, in order:
 6. The matcher has no spaces around `|`, and a script that checks `tool_name`
    accepts the lowercase names (`bash`, `write`).
 
+### `Web tools unavailable · tools.toml`
+
+Both web tools stay off if Alter Zero can't read your provider choices.
+Check `tools.toml` in your configuration folder against the
+[example and supported limits](configuration.md#web-search-and-page-retrieval).
+Use lowercase provider names, list each at most once per tool and keep
+`jina` under `[webfetch]` only. Restart after fixing the file.
+
+To restore the defaults, move the file aside and restart. Both tools then
+use Keenable alone. If a tool is still missing, check **Tools**, **Web
+search** and **Web fetch** in `/settings`.
+
 ### An MCP server shows `✘ failed` or `△ needs authentication`
 
 Open it in `/mcp`: the `Error:` line says what went wrong, and

@@ -167,12 +167,12 @@ file nobody told them about.
 
 ## Per file — and retirements per built-in
 
-Each file is decided on its own: a `web-search` whose `SKILL.md` the user tuned
-still gets this release's scripts, and gets `SKILL.md.new` to merge from. The
-one decision taken per built-in is removing a file a release stopped
-shipping: it goes only when every file of its built-in — the skill's folder,
-or the agent's one file — is as a release wrote it. A `SKILL.md` the user
-edited may run the script that was retired, and a removed file cannot be put
+An edited `SKILL.md` gets `SKILL.md.new` to merge from when the skill
+changes. Other files are updated independently. Retirement is decided for
+the whole built-in. A retired file goes only when every shipped file of
+its built-in is as a release wrote it. For example, a customized
+`web-search/SKILL.md` may still run a retired Python client, so it keeps
+the old scripts beside it. A removed file cannot be put
 back from the binary, which carries only the hashes of the versions it no
 longer ships. A folder left empty by removals is removed with them.
 

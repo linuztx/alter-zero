@@ -41,26 +41,60 @@ const CANCELLED_DISPLAY: &str = "Interrupted by user";
 /// would default it to `'static`, refusing the backend's stack closures.)
 pub type ClassifyCommand<'a> = dyn Fn(&PermissionRequest) -> Result<ClassifierVerdict, String> + 'a;
 
-/// The lookup a prompt's dim description row needs: an MCP wire name → the
-/// server's own one-line description of that tool
-/// ([`crate::llm::mcp::McpManager::tool_description`], `docs/extensions/mcp.md`), and a
-/// `bash_session` call's session id → the command that session runs
-/// (`docs/tools/interactive-shell.md` — which its allowlist rule then covers). The
-/// two key spaces never meet: a wire name starts `mcp__`, a session id is
-/// letters and digits. `None` for an MCP tool leaves the row out; for a
-/// session it means nothing answers to that id, so there is nothing to type
-/// into and nothing to approve.
+/// Resolve a web tool name to its ordered provider list (`docs/tools/web.md`),
+/// an MCP wire name to the server's description
+/// ([`crate::llm::mcp::McpManager::tool_description`]), or a session id
+/// to the command being run (`docs/tools/interactive-shell.md`). A missing
+/// description leaves the MCP row out. A missing session cannot receive
+/// input. A missing provider list prevents the web request.
 pub type DescribeTool<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 /// What the user is being asked to approve for `call`, or `None` when the tool
 /// needs no approval — a `read`, an unknown tool, or an `edit` that cannot
 /// apply (it will fail without touching the file, so there is nothing to
-/// approve). `id` is left empty; the caller stamps it from the gate.
+/// approve). Unavailable or malformed web calls have no preview either.
+/// [`approve_call`] rejects those calls before consulting the rules.
+/// The caller stamps the empty `id` from the gate.
 ///
 /// A `write` over an **existing** file is an [`PermissionKind::Edit`]: it shows
 /// the diff, exactly like the `Updated {path} (+A -D)` cell it will produce.
 #[must_use]
 pub fn permission_request(
+    call: &ToolCallRequest,
+    agent: Option<&str>,
+    describe: Option<&DescribeTool<'_>>,
+) -> Option<PermissionRequest> {
+    checked_request(call, agent, describe).ok().flatten()
+}
+
+/// An invalid or unavailable web operation must be refused. Returning the
+/// ordinary `None` here would let the call run without approval.
+fn checked_request(
+    call: &ToolCallRequest,
+    agent: Option<&str>,
+    describe: Option<&DescribeTool<'_>>,
+) -> Result<Option<PermissionRequest>, String> {
+    use super::web::{WEB_FETCH, WEB_SEARCH, permission_body};
+    if matches!(call.name.as_str(), WEB_SEARCH | WEB_FETCH) {
+        let providers = describe
+            .and_then(|f| f(&call.name))
+            .filter(|names| !names.trim().is_empty())
+            .ok_or_else(|| format!("{} is unavailable", tools::display_name(&call.name)))?;
+        return Ok(Some(PermissionRequest {
+            id: String::new(),
+            kind: PermissionKind::Web,
+            target: format!("{} via {providers}", tools::display_name(&call.name)),
+            body: permission_body(&call.name, &call.arguments)?,
+            detail: None,
+            agent: agent.map(str::to_string),
+            agent_id: None,
+            check_failure: None,
+        }));
+    }
+    Ok(other_request(call, agent, describe))
+}
+
+fn other_request(
     call: &ToolCallRequest,
     agent: Option<&str>,
     describe: Option<&DescribeTool<'_>>,
@@ -201,13 +235,21 @@ fn session_request(
     })
 }
 
+fn invalid_request(refusal: String) -> Approval {
+    Approval::Reject {
+        display: refusal.clone(),
+        result: refusal,
+        kind: crate::stream::ToolErrorKind::ToolError,
+    }
+}
+
 /// [`crate::llm::agent::run_agent`]'s `approve` seam: consult the session
 /// rules, and when they don't already cover the call, raise the prompt and
 /// **block this thread** until the user answers (or the turn is cancelled).
 ///
-/// In [`PermissionMode::Auto`] a shell command — or an MCP tool call
-/// (`docs/extensions/mcp.md`) — the rules don't cover goes to the **classifier** instead
-/// of the user (`docs/tools/permissions.md`): an allowed verdict runs the call with
+/// In [`PermissionMode::Auto`] uncovered commands, web requests, MCP calls
+/// and input to interactive sessions go to the **classifier**
+/// (`docs/tools/permissions.md`). An allowed verdict runs the call with
 /// the [`CLASSIFIER_ALLOWED_NOTE`] on its cell, a denial rejects it with the
 /// classifier's reason on both texts, and a classifier *failure* falls
 /// through to the ordinary prompt below, which says what the check said —
@@ -243,22 +285,20 @@ pub fn approve_call(
         // A placeholder naming nothing stored: nothing of the call may run,
         // so there is nothing to ask — and a refusal decided here cannot be
         // overtaken by a secret saved between the answer and the run.
-        Some(Err(refusal)) => {
-            return Approval::Reject {
-                display: refusal.clone(),
-                result: refusal,
-                // The call itself is malformed for this session.
-                kind: crate::stream::ToolErrorKind::ToolError,
-            };
-        }
+        Some(Err(refusal)) => return invalid_request(refusal),
         Some(Ok(expanded)) => expanded,
         None => None,
     };
-    let Some(mut request) = permission_request(expanded.as_ref().unwrap_or(call), agent, describe)
-    else {
-        return Approval::Allow;
+    let mut request = match checked_request(expanded.as_ref().unwrap_or(call), agent, describe) {
+        Ok(Some(request)) => request,
+        Ok(None) => return Approval::Allow,
+        Err(refusal) => return invalid_request(refusal),
     };
-    if let Some(secrets) = secrets {
+    // expand_call rejected any web payload containing a secret.
+    // Its target is trusted configuration and must stay the same rule key.
+    if let Some(secrets) = secrets
+        && request.kind != PermissionKind::Web
+    {
         super::secret_exec::redact_request(secrets, &mut request);
     }
     // A `PreToolUse` hook's `permissionDecision: "ask"` means *put this to the
@@ -320,6 +360,7 @@ pub fn approve_call(
             PermissionKind::Bash
                 | PermissionKind::PowerShell
                 | PermissionKind::Mcp
+                | PermissionKind::Web
                 | PermissionKind::Session
         )
         && let Some(classify) = classify
@@ -475,6 +516,187 @@ mod tests {
     fn a_read_never_asks() {
         assert!(permission_request(&call("read", r#"{"path":"a.txt"}"#), None, None).is_none());
         assert!(permission_request(&call("nonsense", "{}"), None, None).is_none());
+    }
+
+    #[test]
+    fn web_requests_show_all_recipients_and_the_payload() {
+        let describe = |_: &str| Some("keenable → exa".to_string());
+        for (name, args, expected, payload) in [
+            (
+                "websearch",
+                r#"{"query":"Rust docs"}"#,
+                "WebSearch",
+                "Rust docs",
+            ),
+            (
+                "webfetch",
+                r#"{"urls":["https://a.org","https://b.org"]}"#,
+                "WebFetch",
+                "https://a.org\nhttps://b.org",
+            ),
+        ] {
+            let request = permission_request(&call(name, args), Some("review"), Some(&describe))
+                .expect("web requests transmit data");
+            assert_eq!(request.target, format!("{expected} via keenable → exa"));
+            assert_eq!(request.body, payload);
+            assert_eq!(request.agent.as_deref(), Some("review"));
+        }
+    }
+
+    #[test]
+    fn web_requests_need_approval_even_unattended_and_reject_missing_recipients() {
+        let gate = gate_in(PermissionMode::Manual);
+        gate.set_unattended();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let check = |args, describe: Option<&DescribeTool<'_>>| {
+            approve_call(
+                Some(&gate),
+                None,
+                describe,
+                &NoHooks,
+                false,
+                &tx,
+                &CancelToken::new(),
+                None,
+                &call("websearch", args),
+                None,
+            )
+        };
+        let describe = |_: &str| Some("keenable".to_string());
+        let valid = r#"{"query":"rust"}"#;
+        assert!(matches!(
+            check(valid, Some(&describe)),
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::ApprovalRequired,
+                ..
+            }
+        ));
+        assert!(matches!(
+            check(valid, None),
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::ToolError,
+                ..
+            }
+        ));
+        assert!(matches!(
+            check(r#"{"query":"  "}"#, Some(&describe)),
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::ToolError,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn web_requests_classify_in_auto_and_a_denial_never_falls_through() {
+        let gate = gate_in(PermissionMode::Auto);
+        gate.set_unattended();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let classify = |request: &PermissionRequest| {
+            assert_eq!(request.body, "internal notes");
+            assert_eq!(request.target, "WebSearch via keenable");
+            Ok(ClassifierVerdict {
+                allow: false,
+                reason: "private information".to_string(),
+            })
+        };
+        let approval = approve_call(
+            Some(&gate),
+            Some(&classify),
+            Some(&|_| Some("keenable".into())),
+            &NoHooks,
+            false,
+            &tx,
+            &CancelToken::new(),
+            None,
+            &call("websearch", r#"{"query":"internal notes"}"#),
+            None,
+        );
+        assert!(matches!(
+            approval,
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::ClassifierDenied,
+                ..
+            }
+        ));
+        assert!(rx.try_recv().is_err());
+        assert!(gate.take_unattended_refusals().is_empty());
+    }
+
+    #[test]
+    fn web_requests_carrying_secrets_are_rejected_even_in_master_mode() {
+        let gate = gate_in(PermissionMode::Master);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        for query in ["hunter22", "<secret:ROOT_PASSWORD>"] {
+            let approval = approve_call(
+                Some(&gate),
+                None,
+                Some(&|_| Some("keenable".into())),
+                &NoHooks,
+                false,
+                &tx,
+                &CancelToken::new(),
+                None,
+                &call("websearch", &serde_json::json!({"query":query}).to_string()),
+                Some(&secrets()),
+            );
+            let Approval::Reject {
+                display, result, ..
+            } = approval
+            else {
+                panic!("a secret must not be sent to a web service");
+            };
+            assert!(!display.contains("hunter22"));
+            assert!(!result.contains("hunter22"));
+        }
+    }
+
+    #[test]
+    fn web_requests_obey_permission_hooks_and_forced_asks() {
+        let gate = unattended(PermissionMode::Master);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let check = |hooks: &dyn HookSink| {
+            approve_call(
+                Some(&gate),
+                None,
+                Some(&|_| Some("exa".into())),
+                hooks,
+                true,
+                &tx,
+                &CancelToken::new(),
+                None,
+                &call("webfetch", r#"{"urls":["https://example.org"]}"#),
+                None,
+            )
+        };
+        let deny = PromptHooks {
+            request: Some(HookPermissionVerdict::Deny {
+                display: "Denied by policy".into(),
+                result: "Denied by policy".into(),
+            }),
+            ..PromptHooks::default()
+        };
+        assert!(matches!(
+            check(&deny),
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::HookBlocked,
+                ..
+            }
+        ));
+        assert!(matches!(
+            check(&NoHooks),
+            Approval::Reject {
+                kind: crate::stream::ToolErrorKind::ApprovalRequired,
+                ..
+            }
+        ));
+        let denied = gate.take_unattended_refusals();
+        assert_eq!(denied.len(), 1);
+        let denial = crate::headless::Denial::from(&denied[0]);
+        assert_eq!(denial.tool_name, "webfetch");
+        assert_eq!(denial.kind, "web");
+        assert_eq!(denial.target, "WebFetch via exa");
+        assert_eq!(denial.tool_input, r#"{"urls":["https://example.org"]}"#);
     }
 
     #[test]

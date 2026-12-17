@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 190 — the /settings Tool search row defers a server's tools at once
+# Phase 190 — /settings changes Tool search, Web search and Web fetch on the next request
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -13,6 +13,9 @@ smoke_begin
 #      name in the reminder, the next request offering `toolsearch` in its
 #      place, and `"tool_search": "on"` in this directory's settings.json;
 #   3. cycled to `off` — the listing gone from Ctrl+D again.
+#   4. The two native web rows (docs/tools/web.md) change the request
+#      independently. Only a cycled row persists. No web tool is called.
+#   5. A bad user file withdraws both rows and says how to restore them.
 S190="${S}_toolsearchrow"
 WORK="$(work_dir toolsearchrow)"
 MCP_DIR="$SMOKE_TMP/mcp190"
@@ -88,19 +91,19 @@ ask() {
 	poll 15 requests_past "$before" || fail "the message '$2' sent no request"
 	wait_for 15 "$1" -F "Noted." || fail "the stub's reply to '$2' never showed"
 }
-# cycle_row SESSION WANT — open /settings narrowed to the row, cycle it with
+# cycle_row SESSION QUERY LABEL WANT — narrow /settings, cycle the row with
 # Space, read the toast, and close the menu. The query is one word of its
 # description: a space would cycle the highlighted row instead.
 cycle_row() {
-	local sess="$1" want="$2"
+	local sess="$1" query="$2" label="$3" want="$4"
 	submit "$sess" "/settings"
 	wait_for 5 "$sess" -F "Type to search" || fail "/settings did not open"
-	type_text "$sess" "schemas"
-	wait_for 5 "$sess" -F "(1/1)" || fail "typing 'schemas' did not narrow /settings to its row"
+	type_text "$sess" "$query"
+	wait_for 5 "$sess" -F "(1/1)" || fail "typing '$query' did not narrow /settings to its row"
 	keys "$sess" Space
-	wait_for 5 "$sess" -F "Tool search: $want" || fail "no 'Tool search: $want' toast after Space"
+	wait_for 5 "$sess" -F "$label: $want" || fail "no '$label: $want' toast after Space"
 	keys "$sess" Escape
-	sleep 0.2
+	wait_for 5 "$sess" -F "Hide thinking" || fail "Esc did not clear the search"
 	keys "$sess" Escape
 	wait_for 5 "$sess" -E '^❯' || fail "Esc did not close /settings"
 }
@@ -118,14 +121,14 @@ row="$(wait_pane 5 "$S190" -F "(1/1)")" || fail "typing 'schemas' did not narrow
 dump "the Tool search row" "$row"
 expect_has "$row" -E "Tool search +auto" "the Tool search row does not read auto by default"
 keys "$S190" Escape
-sleep 0.2
+wait_for 5 "$S190" -F "Hide thinking" || fail "Esc did not clear the search"
 keys "$S190" Escape
 wait_for 5 "$S190" -E '^❯' || fail "Esc did not close /settings"
 ask "$S190" "first message"
 expect_file_has "$STUB_LOG" -F '"mcp__fixture__echo_text"' "auto did not offer the server's tool"
 
 # 2. on: the tool waits for a search, at once.
-cycle_row "$S190" "on"
+cycle_row "$S190" schemas "Tool search" on
 keys "$S190" C-d
 listing="$(wait_pane 5 "$S190" -F "fixture: echo_text")" || fail "Ctrl+D does not list the deferred tool"
 dump "Ctrl+D with Tool search on" "$listing"
@@ -140,7 +143,7 @@ wait_file 5 "$SMOKE_CFG/settings.json" -E '"tool_search": *"on"' ||
 	fail "settings.json does not record Tool search on: $(cat "$SMOKE_CFG/settings.json" 2>/dev/null)"
 
 # 3. off: the listing goes with the deferral.
-cycle_row "$S190" "off"
+cycle_row "$S190" schemas "Tool search" off
 keys "$S190" C-d
 wait_for 5 "$S190" -F "C O N T E X T" || fail "Ctrl+D never opened"
 off_context="$(pane "$S190")"
@@ -148,3 +151,37 @@ dump "Ctrl+D with Tool search off" "$off_context"
 expect_lacks "$off_context" -F "The following tools are deferred" "the listing outlived Tool search off"
 keys "$S190" q
 wait_for 5 "$S190" -E '^❯' || fail "q did not close Ctrl+D"
+
+# 4. The web tools start on and stay available without MCP. The one-run
+#    override must stay out of the file when the other row changes.
+expect_has "$last" -F '"websearch"' "Tool search on deferred websearch"
+expect_has "$last" -F '"webfetch"' "Tool search on deferred webfetch"
+WEB="${S}_webrows"
+launch -c "$WORK" "$WEB" 100 36 "env $ENV190 ALTER_ZERO_MCP=0 ALTER_ZERO_WEBFETCH=0 $BIN_ABS"
+ask "$WEB" "one-run override"
+last="$(tail -n 1 "$STUB_LOG")"
+expect_has "$last" -F '"websearch"' "MCP off withdrew websearch"
+expect_lacks "$last" -F '"webfetch"' "the run ignored ALTER_ZERO_WEBFETCH=0"
+cycle_row "$WEB" websearch "Web search" false
+wait_file 5 "$SMOKE_CFG/settings.json" -E '"websearch": *false' || fail "Web search off was not saved"
+expect_lacks "$(cat "$SMOKE_CFG/settings.json")" -F '"webfetch"' "a one-run Web fetch override stuck"
+cycle_row "$WEB" webfetch "Web fetch" true
+ask "$WEB" "after changing the web rows"
+last="$(tail -n 1 "$STUB_LOG")"
+expect_lacks "$last" -F '"websearch"' "the new request still offered websearch"
+expect_has "$last" -F '"webfetch"' "the new request did not offer webfetch"
+
+# 5. The saved preferences survive an unusable configuration.
+before="$(cat "$SMOKE_CFG/settings.json")"
+printf '%s\n' '[websearch]' 'providers = ["typo"]' >"$SMOKE_CFG/tools.toml"
+BROKEN="${S}_badweb"
+launch -c "$WORK" "$BROKEN" 100 36 "env $ENV190 ALTER_ZERO_MCP=0 $BIN_ABS"
+submit "$BROKEN" "/settings"
+wait_for 5 "$BROKEN" -F "Type to search" || fail "/settings did not open"
+type_text "$BROKEN" web
+for label in "Web search" "Web fetch"; do
+	wait_for 5 "$BROKEN" -E "$label +false \(unavailable\)" || fail "a bad tools.toml left $label available"
+done
+keys "$BROKEN" Enter
+wait_for 5 "$BROKEN" -F "fix tools.toml and restart" || fail "the unavailable row did not explain the fix"
+[ "$before" = "$(cat "$SMOKE_CFG/settings.json")" ] || fail "an unavailable row saved a change"

@@ -76,7 +76,8 @@ rule:
 
 A blocked report carries what it waits on in one line — `Bash command: cargo
 test`, `Create file: src/hello.py` (the path as the prompt's own target row
-shows it), `Tool use: Deepwiki - ask_question`, `Question: Which database?
+shows it), `Tool use: Deepwiki - ask_question`, `Web request: WebSearch via keenable`
+(the web query and URLs stay out of the report), `Question: Which database?
 (+2 more)`, `Trust hooks: Stop, PreToolUse · bash`, `Enable MCP servers:
 github`, `This conversation is open in another app`, `Turn failed: …` — every run of whitespace and control characters
 one space, so a terminal escape in a command line never reaches herdr, cut at

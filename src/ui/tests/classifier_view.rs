@@ -420,9 +420,9 @@ fn abridge_skips_blank_lead_ins_and_an_empty_prompt() {
 }
 
 #[test]
-fn the_real_prompt_abridges_to_its_four_sections() {
+fn the_real_prompt_abridges_to_its_sections() {
     // The feature's promise against the prompt it exists for: the page shows
-    // the rubric's structure — its opening sentence, the three headed
+    // the rubric's structure — its opening sentence, the headed
     // sections, what the output contract asks for — in a fraction of the
     // rows, with every fold counted.
     let rows = abridge_prompt(CLASSIFIER_SYSTEM_PROMPT.trim(), CLASSIFIER_PROMPT_PEEK_COLS);
@@ -437,7 +437,13 @@ fn the_real_prompt_abridges_to_its_four_sections() {
         texts[0].starts_with("You are the safety classifier"),
         "{texts:?}"
     );
-    for heading in ["## Shell commands", "## MCP tool calls", "## Output Format"] {
+    for heading in [
+        "## Shell commands",
+        "## Web requests",
+        "## MCP tool calls",
+        "## Input typed into an interactive program",
+        "## Output Format",
+    ] {
         assert!(texts.iter().any(|t| t == heading), "{heading}: {texts:?}");
     }
     assert!(

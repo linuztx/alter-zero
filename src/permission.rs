@@ -33,12 +33,12 @@ pub enum PermissionMode {
     /// what is safe, so a mode that can't be read degrades to it.
     Manual,
     /// Auto-approve `write`/`edit` (Claude Code's "auto-accept edits on");
-    /// `bash` commands still ask until allow-listed.
+    /// Commands, web requests and MCP calls still ask until allow-listed.
     Edit,
     /// Claude Code's auto mode, and **the default**: `write`/`edit` run
-    /// unasked like [`Edit`], and a `bash` command — or an MCP tool call
-    /// (`docs/extensions/mcp.md`) — is reviewed by the **auto mode classifier** — a
-    /// silent LLM safety check — instead of the user. An allowed call runs
+    /// unasked like [`Edit`]. The **auto mode classifier** reviews commands,
+    /// web requests, MCP calls and input to interactive sessions with a
+    /// silent LLM safety check. An allowed call runs
     /// (its cell noting [`CLASSIFIER_ALLOWED_NOTE`]); a denied one is
     /// rejected with the classifier's reason; a classifier *failure* falls
     /// back to the ordinary prompt. See `docs/tools/permissions.md`.
@@ -124,6 +124,9 @@ pub enum PermissionKind {
     /// own description of the tool — the `Bash` shape, because it answers the
     /// same question (*what exactly is about to run?*).
     Mcp,
+    /// A native web request (`docs/tools/web.md`). The target identifies the
+    /// operation and ordered provider list, and the body is the public payload.
+    Web,
     /// Input typed into an interactive session a `tty` command left running
     /// (`bash_session`, `docs/tools/interactive-shell.md`): the target is the
     /// session id (what "don't ask again for this session" remembers — never
@@ -148,17 +151,18 @@ pub struct PermissionRequest {
     pub id: String,
     pub kind: PermissionKind,
     /// The file path (`Write`/`Edit`), the whole command (`Bash`/`PowerShell`),
-    /// the `mcp__server__tool` wire name (`Mcp` — the rule key), or the session
-    /// id (`Session`).
+    /// the `mcp__server__tool` wire name (`Mcp`), an operation and provider
+    /// list (`Web`), or the session id (`Session`).
     pub target: String,
     /// The framed body: the numbered contents / diff for a file change, the
-    /// `key: "value"` arguments for an MCP call, the input on one line for a
+    /// `key: "value"` arguments for an MCP call, the public search query
+    /// or URL list for a web request, the input on one line for a
     /// session, empty for a command (whose `target` *is* the body).
     pub body: String,
     /// The one-line description shown dim under the target: the model's own
     /// `description` argument for a shell call, the server's own description
     /// of the tool for an MCP one, the command a session runs. `None` for a
-    /// file change (and for any of those when none is known).
+    /// file change or web request (and for any of those when none is known).
     pub detail: Option<String>,
     /// The subagent type that asked (`general-purpose`), so the title can say
     /// `· from the general-purpose agent`. `None` for the main agent.
@@ -254,6 +258,7 @@ pub const fn title(kind: PermissionKind) -> &'static str {
         // Claude Code's own title for a server tool: the user is approving a
         // *use*, and the body names the tool and server (`docs/extensions/mcp.md`).
         PermissionKind::Mcp => "Tool use",
+        PermissionKind::Web => "Web request",
         PermissionKind::Session => "Session input",
     }
 }
@@ -279,9 +284,10 @@ pub fn question(request: &PermissionRequest) -> String {
         // The body above already names the tool, the server and the arguments,
         // so the question asks the one thing left (`docs/extensions/mcp.md`) — the `bash`
         // prompt's wording, for the same reason.
-        PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp => {
-            "Do you want to proceed?".to_string()
-        }
+        PermissionKind::Bash
+        | PermissionKind::PowerShell
+        | PermissionKind::Mcp
+        | PermissionKind::Web => "Do you want to proceed?".to_string(),
         PermissionKind::Session => "Do you want to send this input?".to_string(),
     }
 }
@@ -349,6 +355,13 @@ pub fn options(request: &PermissionRequest, project: Option<&str>) -> [String; O
                 None => format!("Yes, and don't ask again for {label} commands"),
             }
         }
+        PermissionKind::Web => {
+            let label = &request.target;
+            match project {
+                Some(dir) => format!("Yes, and don't ask again for {label} in {dir}"),
+                None => format!("Yes, and don't ask again for {label}"),
+            }
+        }
         // The session is the scope: its id is remembered in memory for as
         // long as it runs, never as a rule (docs/tools/interactive-shell.md).
         PermissionKind::Session => "Yes, and don't ask again for this session".to_string(),
@@ -385,6 +398,7 @@ pub fn denied_display(request: &PermissionRequest, feedback: Option<&str>) -> St
         PermissionKind::Edit => format!("User rejected edit to {}", file_name(&request.target)),
         PermissionKind::Bash | PermissionKind::PowerShell => "User rejected command".to_string(),
         PermissionKind::Mcp => format!("User rejected {}", mcp_display(&request.target)),
+        PermissionKind::Web => format!("User rejected {}", request.target),
         PermissionKind::Session => "User rejected input".to_string(),
     };
     match feedback.map(str::trim).filter(|f| !f.is_empty()) {
@@ -491,8 +505,8 @@ pub fn explain_display() -> String {
     "User asked for an explanation first".to_string()
 }
 
-/// The **auto mode classifier**'s verdict on one `bash` command or MCP tool
-/// call (`docs/tools/permissions.md`, `docs/extensions/mcp.md`): whether it may run unasked,
+/// The **auto mode classifier**'s verdict on a single tool call
+/// (`docs/tools/permissions.md`), whether it may run unasked,
 /// and — for a denial — the reason both the red cell and the model read.
 /// Produced by the real LLM classifier (`crate::llm::classifier`) or the
 /// dummy's offline heuristic ([`auto_verdict`]).
@@ -531,8 +545,7 @@ pub fn classifier_denied_display(reason: Option<&str>) -> String {
 /// Claude Code's auto-mode rejection message: the call did not run, other
 /// work may continue, a safer approach is fine, but the intent behind the
 /// denial must not be bypassed; if the capability is essential, stop and ask
-/// the user. Kind-neutral wording, since the classifier reviews `bash`
-/// commands and MCP tool calls alike (`docs/extensions/mcp.md`).
+/// the user. The same text covers every kind of tool call it reviews.
 #[must_use]
 pub fn classifier_denial_result(reason: Option<&str>) -> String {
     let reason = match reason.map(str::trim).filter(|r| !r.is_empty()) {
@@ -975,11 +988,14 @@ pub struct PermissionRules {
     /// Allow-listed PowerShell scripts, matched byte-for-byte. Neither Bash's
     /// scope syntax nor an exact rule for another dialect applies here.
     pub powershell_scripts: BTreeSet<String>,
+    /// Native operations and their exact provider order. Kept apart from
+    /// shell rules, so a command can never grant access to a web service.
+    pub web_tools: BTreeSet<String>,
 }
 
 impl PermissionRules {
     /// Does a standing approval already cover this request? File changes are
-    /// covered by every mode above manual; a command or an MCP call only by
+    /// covered by every mode above manual. Web, shell and MCP calls need
     /// [`PermissionMode::Master`] or the allowlist — auto mode's classifier
     /// is a per-call consult in the approve seam, never a standing rule, so
     /// `allows` still says no for the calls it reviews.
@@ -1001,6 +1017,7 @@ impl PermissionRules {
             // standing rule — so an uncovered tool still classifies (or, in
             // the asking modes, asks) every time (`docs/extensions/mcp.md`).
             PermissionKind::Mcp => self.exact.contains(&request.target),
+            PermissionKind::Web => self.web_tools.contains(&request.target),
             // Input into a session is covered by the rule its command runs
             // under — `python3 *` trusts python3 with any arguments, the REPL
             // included — and by nothing else here: the per-session "don't
@@ -1038,6 +1055,9 @@ impl PermissionRules {
             },
             PermissionKind::PowerShell => {
                 self.powershell_scripts.insert(request.target.clone());
+            }
+            PermissionKind::Web => {
+                self.web_tools.insert(request.target.clone());
             }
             // The exact wire name — it persists in `permissions.json` like
             // any exact rule, and can never collide with a real command
@@ -1100,6 +1120,9 @@ pub struct ProjectPermissions {
     /// Allow-listed PowerShell scripts; a ` *` suffix, if present, is literal.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub allow_powershell_scripts: BTreeSet<String>,
+    /// Exact operation and provider-order grants, never the query or URLs.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub allow_web_tools: BTreeSet<String>,
     /// The project's saved [`PermissionMode`] label; absent = the default,
     /// `auto` ([`saved_mode`](Self::saved_mode)). Only a mode moved off the
     /// default is written — `manual` included.
@@ -1215,6 +1238,15 @@ impl PermissionsFile {
             .or_default()
             .allow_powershell_scripts
             .insert(script.to_string());
+    }
+
+    /// Remember one web operation and its full list of possible recipients.
+    pub fn record_web_tool(&mut self, dir: &str, target: &str) {
+        self.projects
+            .entry(dir.to_string())
+            .or_default()
+            .allow_web_tools
+            .insert(target.to_string());
     }
 
     /// Record `mode` as `dir`'s saved mode, **keeping its allowlist** — a mode
@@ -1391,6 +1423,11 @@ impl PermissionGate {
     /// Seed only the exact PowerShell approvals of the current project.
     pub fn seed_powershell_scripts(&self, scripts: impl IntoIterator<Item = String>) {
         self.lock().rules.powershell_scripts.extend(scripts);
+    }
+
+    /// Seed only the current project's web operation and provider grants.
+    pub fn seed_web_tools(&self, tools: impl IntoIterator<Item = String>) {
+        self.lock().rules.web_tools.extend(tools);
     }
 
     /// Post the user's decision for `id`, waking the thread waiting on it.
@@ -2280,6 +2317,72 @@ mod tests {
     }
 
     // --- the gate ---
+
+    #[test]
+    fn web_approval_covers_one_operation_and_ordered_recipient_list() {
+        let request_for = |name: &str, providers: &str| {
+            let call = crate::llm::tools::ToolCallRequest {
+                name: name.into(),
+                id: "w".into(),
+                arguments: if name == "websearch" {
+                    r#"{"query":"rust"}"#
+                } else {
+                    r#"{"urls":["https://example.org"]}"#
+                }
+                .into(),
+            };
+            crate::llm::approval::permission_request(
+                &call,
+                None,
+                Some(&|_| Some(providers.to_string())),
+            )
+            .expect("a review prompt")
+        };
+        let search = request_for("websearch", "keenable → exa");
+        let mut rules = PermissionRules::default();
+        rules.exact.insert(search.target.clone());
+        for mode in [
+            PermissionMode::Manual,
+            PermissionMode::Edit,
+            PermissionMode::Auto,
+        ] {
+            rules.mode = mode;
+            assert!(
+                !rules.allows(&search),
+                "a matching shell rule grants nothing"
+            );
+        }
+        rules.remember(&search);
+        assert!(rules.allows(&search));
+        assert!(!rules.allows(&request_for("websearch", "exa → keenable")));
+        assert!(!rules.allows(&request_for("websearch", "keenable → exa → parallel")));
+        assert!(!rules.allows(&request_for("webfetch", "keenable → exa")));
+        assert_eq!(
+            denied_display(&search, None),
+            "User rejected WebSearch via keenable → exa"
+        );
+        rules.mode = PermissionMode::Master;
+        assert!(rules.allows(&request_for("webfetch", "keenable")));
+    }
+
+    #[test]
+    fn web_rules_round_trip_in_their_own_project_without_changing_shell_rules() {
+        let mut file = PermissionsFile::parse(
+            r#"{"projects":{"/p":{"allow_web_tools":["WebSearch via keenable"],"mode":"edit","allow_commands":["ls *"]}}}"#,
+        );
+        file.record_web_tool("/p", "WebFetch via exa → keenable");
+        let file = PermissionsFile::parse(&file.to_json());
+        let gate = PermissionGate::new();
+        gate.seed_web_tools(file.project("/p").unwrap().allow_web_tools.iter().cloned());
+        let web = |target| request(PermissionKind::Web, target);
+        assert!(gate.allows(&web("WebSearch via keenable")));
+        assert!(gate.allows(&web("WebFetch via exa → keenable")));
+        assert!(!gate.allows(&web("WebFetch via keenable → exa")));
+        assert!(!gate.allows(&request(PermissionKind::Bash, "WebSearch via keenable")));
+        assert_eq!(file.project("/p").unwrap().allow_commands, ["ls *"]);
+        assert_eq!(file.starting_mode("/p", None), PermissionMode::Edit);
+        assert!(file.project("/q").is_none());
+    }
 
     #[test]
     fn ids_are_unique_per_gate() {

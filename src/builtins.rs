@@ -805,7 +805,7 @@ pub fn sync_with(
 /// `None` when it is anything else — a directory, a FIFO, a device. Opened
 /// without blocking, so a FIFO with no writer cannot hold the launch up, and
 /// judged by the file opened, so nothing can be swapped in between.
-fn open_regular(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<Option<std::fs::File>> {
     #[cfg(unix)]
     let file = {
         use rustix::fs::{Mode, OFlags, open};

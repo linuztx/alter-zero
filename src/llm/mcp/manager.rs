@@ -327,6 +327,22 @@ struct Inner {
     protected_env: std::collections::BTreeSet<String>,
 }
 
+/// Match the environment lookup used for MCP expansion. Its variable
+/// syntax is ASCII, and Windows accepts any casing for the same key.
+fn protected_variable(
+    protected_env: &std::collections::BTreeSet<String>,
+    name: &str,
+    windows: bool,
+) -> bool {
+    if windows {
+        protected_env
+            .iter()
+            .any(|key| key.eq_ignore_ascii_case(name))
+    } else {
+        protected_env.contains(name)
+    }
+}
+
 /// One server's state as declared: its config resolved — `${VAR}`s from the
 /// session's environment, unless the entry is to be used as written — and
 /// its starting status: held by the review, switched off by the user,
@@ -348,7 +364,7 @@ fn server_state(
             &entry.config,
             entry.scope,
             &|name| std::env::var(name).ok(),
-            &|name| protected_env.contains(name),
+            &|name| protected_variable(protected_env, name, cfg!(windows)),
         )
     };
     let url = resolved.as_ref().ok().and_then(McpServerConfig::url);
@@ -1918,6 +1934,20 @@ mod tests {
 
     #[cfg(windows)]
     use crate::llm::mcp::client::stdio_fixture;
+
+    #[test]
+    fn protected_variables_follow_the_platforms_case_rules() {
+        let names = ["KEENABLE_API_KEY", "MyProviderKey"]
+            .map(String::from)
+            .into();
+        for windows in [false, true] {
+            assert!(protected_variable(&names, "KEENABLE_API_KEY", windows));
+            assert!(!protected_variable(&names, "MY_SERVER_KEY", windows));
+            for name in ["Keenable_Api_Key", "MYPROVIDERKEY"] {
+                assert_eq!(protected_variable(&names, name, windows), windows, "{name}");
+            }
+        }
+    }
 
     #[cfg(windows)]
     fn windows_stdio_entry(name: &str, case: &str, args: &[&str]) -> McpServerEntry {

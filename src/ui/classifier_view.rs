@@ -1,5 +1,5 @@
 //! The Ctrl+D view's **classifier page** (Tab): the bounded task context
-//! auto mode's classifier reads before every command and MCP call, under
+//! auto mode's classifier reads before a safety check, under
 //! the rubric it judges by. Its sibling page answers *what does the model
 //! see*; this one answers *what does the reviewer see*. Same chrome, the
 //! same role chips over the same verbatim text hung on the same `⎿` gutter
@@ -49,7 +49,7 @@ fn is_heading(line: &str) -> bool {
 }
 
 /// Abridge a markdown prompt to its **structure**. The classifier's system
-/// prompt is 3.6 KB of rubric — shown whole it is sixty rows above the live
+/// prompt is several pages long and would bury the live
 /// block the page exists to show — but what the reviewer is *told* is half
 /// of what it sees, so the page shows the prompt's shape instead: every
 /// heading whole (the sections are the structure), each section's opening

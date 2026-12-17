@@ -23,8 +23,7 @@ SK_HOME="$(mktemp -d)"
 # finds nothing and the run stays hermetic on a machine that has real skills.
 APP_SK="env ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 HOME=$SK_HOME ALTER_ZERO_CONFIG_DIR=$SK_CFG ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 tmux kill-session -t "$S102" 2>/dev/null
-tmux new-session -d -s "$S102" -x 100 -y 24 "$APP_SK"
-sleep 1.2
+launch "$S102" 100 24 "$APP_SK"
 # The seed runs before the walk, so the session that installed it can use it —
 # a skill that appeared only on the *second* launch would be missing from
 # exactly the session that just installed the app.
@@ -53,7 +52,7 @@ tmux send-keys -t "$S102" Escape
 wait_for 5 "$S102" -F "Search by name or description" ||
 	fail "Esc did not clear the /skills search"
 tmux send-keys -t "$S102" Escape
-sleep 0.3
+wait_for 5 "$S102" -E '^❯' || fail "Esc did not close the /skills page"
 submit "$S102" "/quit"
 wait_gone 10 "$S102" || fail "the first launch did not quit after /skills closed"
 tmux kill-session -t "$S102" 2>/dev/null
@@ -78,29 +77,13 @@ for seeded in SKILL.md reference.md; do
 		fail "the first launch did not seed the authored alter-zero/$seeded"
 	fi
 done
-# web-search's body runs the scripts seeded beside it, so they have to land
-# too, and as programs that start from there: the MCP clients import
-# mcp_http.py from their own directory. `--help` touches no network.
+# Web research now uses the native tools, with a single companion guide.
 SK_WEB="$SK_CFG/skills/web-search"
-if ! grep -q "^name: web-search" "$SK_WEB/SKILL.md" 2>/dev/null; then
-	fail "the first launch did not seed web-search/SKILL.md"
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/web-search/SKILL.md" "$SK_WEB/SKILL.md"; then
+	fail "the first launch did not seed the research guide"
 fi
-for seeded in keenable_search.py exa_search.py parallel_search.py tavily_search.py mcp_http.py jina_web_search.py; do
-	if [ ! -f "$SK_WEB/scripts/$seeded" ]; then
-		fail "the first launch did not seed web-search/scripts/$seeded"
-	fi
-done
-if command -v python3 >/dev/null 2>&1; then
-	# Run the way an agent would, bytecode writes allowed: importing
-	# mcp_http.py must not leave a __pycache__ folder in the user's skill.
-	for script in keenable_search.py exa_search.py parallel_search.py tavily_search.py jina_web_search.py; do
-		sk_help="$(env -u PYTHONDONTWRITEBYTECODE -u PYTHONPYCACHEPREFIX python3 "$SK_WEB/scripts/$script" --help 2>&1)" ||
-			fail "the seeded web-search/scripts/$script --help failed: $sk_help"
-		expect_has "$sk_help" -F "usage:" "the seeded web-search/scripts/$script --help printed no usage"
-	done
-	if [ -e "$SK_WEB/scripts/__pycache__" ]; then
-		fail "running the seeded web-search scripts left a __pycache__ folder in the skill"
-	fi
+if [ -e "$SK_WEB/scripts" ]; then
+	fail "a new web-search install still carries the Python clients"
 fi
 # Edit one file, delete the other, relaunch: the edit survives and the deletion
 # is repaired — a seed that overwrote would discard the user's own copy on
@@ -110,11 +93,13 @@ printf '%s\n' "---" "name: yt-dlp" "description: MY-MEDIA-WORKFLOW." "---" >"$SK
 printf '%s\n' "---" "name: flaredantic" "description: MY-TUNNEL-WORKFLOW." "---" >"$SK_CFG/skills/flaredantic/SKILL.md"
 rm -f "$SK_CFG/skills/flaredantic/reference.md"
 rm -f "$SK_CFG/skills/skill-creator/reference.md"
-rm -f "$SK_WEB/scripts/mcp_http.py"
-tmux new-session -d -s "$S102" -x 100 -y 24 "$APP_SK"
-sleep 1.2
+# An untouched client from a previous release is retired at the next launch.
+mkdir -p "$SK_WEB/scripts"
+cp "$SMOKE_ROOT/tests/fixtures/web-search/mcp_http.py" "$SK_WEB/scripts/mcp_http.py" ||
+	fail "could not install the previous web-search client"
+launch "$S102" 100 24 "$APP_SK"
 submit "$S102" "/quit"
-sleep 0.6
+wait_gone 10 "$S102" || fail "the relaunched app did not quit"
 tmux kill-session -t "$S102" 2>/dev/null
 if ! grep -q "MINE-NOT-YOURS" "$SK_CFG/skills/skill-creator/SKILL.md" 2>/dev/null; then
 	fail "the relaunch clobbered an edited SKILL.md"
@@ -131,17 +116,16 @@ fi
 if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/reference.md" "$SK_CFG/skills/flaredantic/reference.md"; then
 	fail "a deleted flaredantic/reference.md did not come back on the next launch"
 fi
-if [ ! -f "$SK_WEB/scripts/mcp_http.py" ]; then
-	fail "a deleted web-search script did not come back on the next launch"
+if [ -e "$SK_WEB/scripts/mcp_http.py" ]; then
+	fail "the relaunch kept an unedited retired web-search client"
 fi
 # And the override is left alone: an explicit skills root is the user's set,
 # and every other phase in this suite runs against one that must stay empty.
 SK_OVERRIDE="$(mktemp -d)"
 SK_CFG2="$(mktemp -d)"
-tmux new-session -d -s "$S102" -x 100 -y 24 "env ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 HOME=$SK_HOME ALTER_ZERO_CONFIG_DIR=$SK_CFG2 ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SK_OVERRIDE ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
-sleep 1.2
+launch "$S102" 100 24 "env ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 HOME=$SK_HOME ALTER_ZERO_CONFIG_DIR=$SK_CFG2 ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SK_OVERRIDE ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 submit "$S102" "/quit"
-sleep 0.6
+wait_gone 10 "$S102" || fail "the relaunched app did not quit"
 tmux kill-session -t "$S102" 2>/dev/null
 if [ -n "$(ls -A "$SK_OVERRIDE" 2>/dev/null)" ]; then
 	fail "the seed wrote into an ALTER_ZERO_SKILLS_DIR override"

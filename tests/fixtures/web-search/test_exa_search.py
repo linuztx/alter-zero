@@ -1,7 +1,7 @@
 """Tests for exa_search.py — Exa's own request shape and its REST
 fallback. The shared MCP decoding is tested in test_mcp_http.py. No network.
 
-    python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py'
+    python3 -m unittest discover -s tests/fixtures/web-search -p 'test_*.py'
 """
 
 import io

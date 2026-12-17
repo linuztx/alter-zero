@@ -113,6 +113,11 @@ touches, and report concrete problems with file and line. Never edit files.
 | `model` | Optional. `inherit` (the default) uses your current model; a model id runs this agent on another model from the same provider |
 | `context` | Optional. `fork` makes the agent a copy of the main agent that starts with the whole conversation, like the built-in `fork`. It then always runs on your current model, and its `tools` limit what it may run |
 
+For a research agent that only searches and reads public pages, use
+`tools: WebSearch, WebFetch`. It shares your session's
+[web settings](configuration.md#web-search-and-page-retrieval) and
+permission rules. Listing a disabled tool cannot turn it on.
+
 The text under the header becomes the agent's instructions, in place of Alter
 Zero's own. Without text, the agent uses the same instructions as the main
 agent. In an agent with `context: fork`, the text is read after the note

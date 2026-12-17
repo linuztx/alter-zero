@@ -331,6 +331,7 @@ message — is the page of that name below.
 | [using-subagents](guides/using-subagents.md) | guides |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |
+| [web](tools/web.md) | tools |
 | [windows](architecture/windows.md) | architecture |
 | [worktree](sessions/worktree.md) | sessions |
 | [write-streaming](tools/write-streaming.md) | tools |

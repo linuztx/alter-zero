@@ -87,16 +87,16 @@ guide that covers it, never from memory.
 | Updating, staying on a version, going back | `docs/guides/updating.md` |
 | A first session, the offline demo | `docs/guides/quickstart.md` |
 | Providers, `/login`, `/model`, local models, thinking effort, `/usage` | `docs/guides/connecting-models.md` |
-| Settings, appearance, `AGENTS.md`, every file and environment variable, telemetry | `docs/guides/configuration.md` |
+| Settings, native web tools, `tools.toml`, appearance, `AGENTS.md`, every file and environment variable, telemetry | `docs/guides/configuration.md` |
 | Steering a turn, `/goal`, `@` files, `!` commands, images, background work, `/diff` | `docs/guides/everyday-use.md` |
 | Permission modes, approvals, checkpoints, `/secrets` | `docs/guides/permissions-and-safety.md` |
 | `/resume`, rewinding, `/fork`, `/worktree`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
 | `alter-zero -p` in scripts and CI | `docs/guides/scripting-and-ci.md` |
 | Every command, key and option, by context | `docs/guides/commands-and-keys.md` |
-| Skills, built-in keyless web search | `docs/guides/using-skills.md` |
+| Skills, web research and citation | `docs/guides/using-skills.md` |
 | Subagents | `docs/guides/using-subagents.md` |
 | Hooks | `docs/guides/using-hooks.md` |
-| MCP servers, optional native Keenable setup | `docs/guides/using-mcp-servers.md` |
+| MCP servers, optional Keenable server setup | `docs/guides/using-mcp-servers.md` |
 | Plugins | `docs/guides/using-plugins.md` |
 | An error message and its fix | `docs/guides/troubleshooting.md` |
 | Which guide covers what | `docs/guides/README.md` |
