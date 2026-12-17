@@ -6,7 +6,10 @@ permission prompt or a question waits on you — or a turn has failed — idle,
 "done" until you look, when the turn ends, and back where it was after a
 herdr restart.** Nothing to install or configure: herdr sets three variables
 on every process in a pane, and when the app finds them it reports to herdr's
-local socket on its own.
+local socket on its own. **In [herdr-core](https://herdr.dev/core)**
+(`hc`, the runtime under the Herdr app), which sets `HC_TERMINAL_ID`
+instead, the same state goes to the terminal itself as an OSC 7501 escape
+(*herdr-core: the state as an escape*).
 
 herdr is a terminal multiplexer for coding agents. It recognises the agents it
 ships rules for by their process and their screen; it has none for
@@ -216,6 +219,71 @@ built to it:
   to write it before the process exits regardless. Against a socket nobody
   listens on, the connect fails at once and the quit is not delayed at all.
 
+## herdr-core: the state as an escape
+
+herdr-core replaces herdr's panes with terminals, and its socket takes no
+reports: a terminal's status comes only from what the program in it writes
+to the terminal, the **Program Status Protocol**, OSC 7501. herdr-core sets
+`HC_TERMINAL_ID` (an address such as `t1` or `t1b`) and `HC_TERMINAL_SOCKET`
+on a terminal's processes, and none of herdr's variables. `herdr::host` finds
+it by the first, which is herdr-core's own test in its agent skill ("If
+`$HC_TERMINAL_ID` is set, you're running inside herdr-core"), once no herdr
+pane was found: a herdr pane's three variables win, since that is where the
+socket reports work. `ALTER_ZERO_HERDR=0` turns this off too. The escape
+needs no socket, so it works on every platform.
+
+The state is derived as above (`herdr::activity`, then `herdr::Tracker`), and
+`herdr::Escapes` turns each report into one escape:
+
+| escape `state` | while |
+|---|---|
+| `blocked` | A modal, the startup review or the open-elsewhere notice waits (the first row above), with `kind=permission` for a permission prompt or the startup review and `kind=question` for an `AskUserQuestion` modal. |
+| `working` | A turn runs, or a subagent is at work. |
+| `error` | The last turn failed, held exactly as the socket's `blocked` is. |
+| `done` | A turn, or the subagents' work, ended on its own: the protocol's "finished a task, the result is waiting". |
+| `idle` | Anything else at rest: at launch, after an interrupt (the protocol asks for idle when the user cancels), and when `/clear` or `/resume` puts another conversation on screen. |
+
+```
+ESC ] 7501 ; state=blocked:kind=permission:app=alter-zero:msg=QmFzaCBjb21tYW5kOiBjYXJnbyB0ZXN0 ESC \
+```
+
+- **`app=alter-zero` rides in every report**, because a report replaces the
+  terminal's record whole and herdr-core names the agent by it. Without it
+  the terminal reads as the shell that started it.
+- **`msg` is the blocked or failed message**, the same line the socket
+  carries, in base64 as the protocol asks: its `…` and a path's own
+  characters survive, and no byte of it can end the escape.
+- **`done` comes once.** herdr-core keeps a `done` until the program reports
+  again (hc's picker: "Done stays done after you looked"), and counts a turn
+  each time the state leaves `working`. So a turn's end is `done` only when
+  the report before it was `working` and no interrupt ended it.
+- **Nothing is sent twice.** The escape goes to the terminal itself, so it
+  cannot be lost the way a socket request can: there is no `seq`, no
+  keepalive and no retry, and an identical report is never written again.
+  No resume command rides along either (herdr-core's resume protocol, OSC
+  7577, is not spoken yet).
+- **The loop writes it, between frames.** `Session::sync_herdr` runs at the
+  loop bottom, where every paint has flushed, and writes the escape in one
+  write through `InlineViewport::write_escape`, never from a worker, so it
+  can never land inside a frame. A headless run (`-p`) writes none.
+- **The quit clears it**: `state=clear`, where the herdr release goes, so the
+  terminal keeps no `done` or `error` for a process that has gone. herdr-core
+  forgets a terminal's status by itself when the terminal's program ends, and
+  within half a second of the terminal's own shell coming back to the
+  foreground on Unix, but not under a nested shell, which the clear covers.
+  A loop that bails out on an error writes no clear.
+- **Nested agents keep `HC_TERMINAL_ID`.** Unlike herdr's pane id, it opens
+  no channel to the status: a program the session starts writes into the
+  pipe or the terminal the session gave it, never into this one, and `hc` in
+  the model's shells needs the variable to find its terminal.
+
+Checked against herdr-core 0.1.23's source (2026-12-01) and the protocol's
+parser in its Ghostty (`src/terminal/osc/parsers/program_status.zig`,
+protocol revision 0.4): `state` is required, `kind` is read only with
+`blocked`, `app` is at most 32 characters of `[A-Za-z0-9_.+-]`, `msg` is
+standard base64 of at most 2048 decoded bytes, and the whole escape stays
+under 4096 bytes, which the 80-character message keeps it far below.
+
 ## Nested agents stay out of the pane
 
 Every process in a herdr pane inherits its variables. An agent run *by* the
@@ -294,7 +362,8 @@ touch any of this.
 
 `ALTER_ZERO_HERDR=0` (`false`/`no`/`off`, the usual grammar) turns it off for
 a run: no reporter is started, nothing is sent, and herdr treats the pane as
-an unknown program. There is no `/settings` row — outside herdr the feature
+an unknown program. In herdr-core no escape is written, and `hc` names the
+terminal after the program it started, the shell. There is no `/settings` row — outside herdr the feature
 does nothing, and inside it the reports are the point of running there.
 
 ## Testing
@@ -334,11 +403,40 @@ variable, so a suite run from a herdr pane never reports to the real one.
 Its last launch runs with `-C` elsewhere: `alter-zero -C {dir}` on its first
 report and `alter-zero -C {dir} --resume {id}` after a turn.
 
+herdr-core's half is tested the same way. Unit tests pin `herdr::host` (the
+terminal id alone is a host, a herdr pane outranks it, a blank id or the off
+switch is none), the escape byte for byte (`state`, then `kind`, `app` and
+the base64 `msg`, a UTF-8 message, the clear, the protocol's name and size
+limits), `herdr::Escapes`' mapping (launch `idle`; a turn's `working` then
+`done`; an interrupt's `idle`; `done` once; a prompt's `blocked`; a wait
+that ends in rest `idle`; a failure's `error`; nothing twice and nothing
+after the clear), `herdr::activity`'s need for each modal, and
+`InlineViewport::write_escape` writing the escape whole, and nothing when
+headless. `smoke.sh` Phase 132b drives the real binary in a pane whose raw
+bytes `tmux pipe-pane` records from before the app starts: the launch's
+`idle`, a turn's `working blocked working done` with
+`kind=permission:msg=` decoding to `Create file: hello.py`, Esc's `idle`, a
+`!` command seeing `HC_TERMINAL_ID`, `clear` as the quit's last escape and
+`app=alter-zero` on every report, then nothing at all with
+`ALTER_ZERO_HERDR=0` or in a herdr pane. Removing the interrupt's hint makes
+the phase fail on the interrupted turn's `done`.
+
 ## Limits
 
-- **Unix only.** herdr's Windows socket is a named pipe this integration does
-  not speak; there, no reporter starts.
+- **herdr's socket is Unix only.** herdr's Windows socket is a named pipe
+  this integration does not speak; there, no reporter starts in a herdr pane.
+  herdr-core's escape needs no socket and is written on every platform.
 - **A herdr popup** has no pane id, so nothing is reported from one.
 - **The blocked message is not shown** by herdr 0.9.3 (see above).
 - **`--current` fails in the model's shells** (see *Nested agents*): herdr's
   CLI there behaves as it does in a herdr popup.
+- **herdr-core gets no resume command.** herdr-core's own resume protocol
+  (OSC 7577, with its `OSC7577_TOKEN`) is not spoken yet, so a restored
+  herdr-core terminal does not bring the conversation back.
+- **An error exit writes no clear.** herdr-core forgets the status once the
+  terminal's own shell is back in the foreground; under a nested shell, or
+  off Unix where herdr-core does not watch the foreground, the last state
+  stays until another program reports or the terminal ends.
+- **The variable is the only test.** A leftover `HC_TERMINAL_ID` in another
+  terminal (a tmux started inside herdr-core) costs an escape per change,
+  which a terminal that does not know OSC 7501 drops unseen.

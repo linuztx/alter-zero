@@ -1,38 +1,61 @@
-//! herdr support at the boundary (`docs/cli/herdr.md`): finding the pane and the
-//! name herdr can resume this binary by, and feeding the library's
-//! [`Tracker`] what the session is doing at every loop bottom, its reports
-//! into the [`Reporter`]'s worker.
+//! herdr support at the boundary (`docs/cli/herdr.md`): finding the herdr
+//! pane or the herdr-core terminal and the name herdr can resume this binary
+//! by, and feeding the library's [`Tracker`] what the session is doing at
+//! every loop bottom: its reports into the [`Reporter`]'s worker in a herdr
+//! pane, or to the terminal as [`Escapes`] in herdr-core.
 //!
 //! The loop never touches the socket: [`Session::sync_herdr`] derives the
 //! session's activity (`herdr::activity`, pure) and posts a report only when
 //! the tracker says something changed — a compare on the common path, no
 //! I/O — and the worker writes it, retries a failed one, keeps a delivered
 //! one alive and releases the pane last, under bounded waits throughout.
+//! herdr-core's escape is the one write the loop makes itself: a few dozen
+//! bytes to the terminal, between frames, and only when the state changed.
 
 use std::path::{Path, PathBuf};
 
-use alter_zero::herdr::{self, Reporter, Tracker};
+use alter_zero::herdr::{self, Escapes, Host, Reporter, Tracker};
 
 use super::Session;
 
-/// The session's line to herdr: what to tell it, and the worker that does.
+/// Where the session's reports go.
+enum Line {
+    /// A herdr pane's socket, through the worker.
+    Socket(Reporter),
+    /// A herdr-core terminal: escapes the loop writes to it.
+    Terminal(Escapes),
+}
+
+/// The session's line to herdr: what to tell it, and where that goes.
 pub(crate) struct HerdrReporter {
     tracker: Tracker,
-    reporter: Reporter,
+    line: Line,
+    /// The user interrupted the turn since the last sync, so its end is
+    /// idle rather than herdr-core's done.
+    interrupted: bool,
 }
 
 impl HerdrReporter {
-    /// The reporter for the herdr pane this process runs in, its worker
-    /// started — `None` outside herdr, with `ALTER_ZERO_HERDR` off, off Unix,
-    /// or when the thread cannot be started.
+    /// The reporter for the herdr pane or the herdr-core terminal this
+    /// process runs in — `None` outside both and with `ALTER_ZERO_HERDR` off,
+    /// and for a herdr pane off Unix or when its worker cannot be started.
     pub(crate) fn start() -> Option<Self> {
-        if !cfg!(unix) {
-            return None;
-        }
-        let pane = herdr::pane(|key| std::env::var(key).ok())?;
+        let (tracker, line) = match herdr::host(|key| std::env::var(key).ok())? {
+            Host::Pane(pane) => {
+                if !cfg!(unix) {
+                    return None;
+                }
+                let reporter = Reporter::spawn(pane)?;
+                (Tracker::new(resume_bin()), Line::Socket(reporter))
+            }
+            // The escape carries no resume command, so there is no name to
+            // look up on `PATH`.
+            Host::Terminal => (Tracker::new(None), Line::Terminal(Escapes::default())),
+        };
         Some(Self {
-            tracker: Tracker::new(resume_bin()),
-            reporter: Reporter::spawn(pane)?,
+            tracker,
+            line,
+            interrupted: false,
         })
     }
 
@@ -43,13 +66,6 @@ impl HerdrReporter {
     pub(crate) fn set_dir(&mut self, dir: Option<&Path>) {
         let dir = dir.map(Path::to_string_lossy);
         self.tracker.set_dir(dir.as_deref());
-    }
-
-    /// Hand the pane back to herdr on the way out, waiting at most
-    /// `herdr::RELEASE_WAIT` for it to land. (Dropping the reporter releases
-    /// it too, which is what covers a loop that bails out on an error.)
-    pub(crate) fn release(&mut self) {
-        self.reporter.release(herdr::RELEASE_WAIT);
     }
 }
 
@@ -62,9 +78,22 @@ impl Session<'_> {
         let Some(herdr) = self.herdr.as_mut() else {
             return;
         };
+        // An interrupt ends its turn at once, so this sync is the one that
+        // reports the end, or a queued message's turn already under way.
+        let interrupted = std::mem::take(&mut herdr.interrupted);
         let activity = herdr::activity(&self.app);
-        if let Some(report) = herdr.tracker.update(&activity, self.recorder.session_id()) {
-            herdr.reporter.post(report);
+        let Some(report) = herdr.tracker.update(&activity, self.recorder.session_id()) else {
+            return;
+        };
+        match &mut herdr.line {
+            Line::Socket(reporter) => reporter.post(report),
+            Line::Terminal(escapes) => {
+                if let Some(escape) = escapes.update(&report.status, interrupted) {
+                    // A write that fails is the terminal gone, which the
+                    // next paint reports.
+                    let _ = self.term.write_escape(&escape);
+                }
+            }
         }
     }
 
@@ -75,6 +104,33 @@ impl Session<'_> {
     pub(crate) fn herdr_turn_failed(&mut self, error: &str) {
         if let Some(herdr) = self.herdr.as_mut() {
             herdr.tracker.fail(error, self.app.history_generation());
+        }
+    }
+
+    /// The user interrupted the turn: the protocol herdr-core speaks asks
+    /// for idle on a cancel, not done.
+    pub(crate) fn herdr_interrupted(&mut self) {
+        if let Some(herdr) = self.herdr.as_mut() {
+            herdr.interrupted = true;
+        }
+    }
+
+    /// Hand the pane back to herdr on the way out, waiting at most
+    /// `herdr::RELEASE_WAIT` for it to land (dropping the reporter releases
+    /// it too, which is what covers a loop that bails out on an error), or
+    /// clear what the herdr-core terminal was told, so it keeps no done or
+    /// error for a process that has gone.
+    pub(crate) fn release_herdr(&mut self) {
+        let Some(herdr) = self.herdr.as_mut() else {
+            return;
+        };
+        match &mut herdr.line {
+            Line::Socket(reporter) => reporter.release(herdr::RELEASE_WAIT),
+            Line::Terminal(escapes) => {
+                if let Some(clear) = escapes.clear() {
+                    let _ = self.term.write_escape(clear);
+                }
+            }
         }
     }
 }

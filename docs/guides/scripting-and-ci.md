@@ -234,9 +234,9 @@ alter-zero -p "your prompt"
 
 ## What print mode leaves out
 
-No update check, telemetry or herdr status is sent, prompts aren't added to
-your input history, the startup review doesn't appear, and the agent can't ask
-you questions.
+No update check, telemetry, or status for herdr or herdr-core is sent,
+prompts aren't added to your input history, the startup review doesn't appear,
+and the agent can't ask you questions.
 
 ## Related
 

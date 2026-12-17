@@ -21,7 +21,8 @@
 //! the backend without joining it (the interrupt-lag freeze), give a `!` shell
 //! runner a short window to reap its child so a reparented process can't outlive
 //! the TUI, kill every background shell and subagent, hand the herdr pane back
-//! (`docs/cli/herdr.md`), and hand back the session id for the exit hint.
+//! or clear the herdr-core terminal's status (`docs/cli/herdr.md`), and hand
+//! back the session id for the exit hint.
 //!
 //! A `/worktree` switch (`docs/sessions/worktree.md`) takes a session apart
 //! the same way, through [`Session::wind_down`], which `shutdown` runs too,
@@ -931,12 +932,13 @@ impl<'t> Session<'t> {
                 session.submit_startup_prompt(prompt);
             }
         }
-        // The herdr pane this runs in, if any (docs/cli/herdr.md): its worker
-        // starts after the first frame too, and the first report claims the
-        // pane for this agent at once — idle, or working when a [PROMPT]
-        // just started the first turn, with a resumed session's resume
-        // command already on it. A `/worktree` switch keeps the pane it had,
-        // and that command now starts in the new directory.
+        // The herdr pane or herdr-core terminal this runs in, if any
+        // (docs/cli/herdr.md): its worker starts after the first frame too,
+        // and the first report claims the pane for this agent at once — idle,
+        // or working when a [PROMPT] just started the first turn, with a
+        // resumed session's resume command already on it; in herdr-core, the
+        // first escape says the agent is ready. A `/worktree` switch keeps
+        // the pane it had, and that command now starts in the new directory.
         session.herdr = if switched {
             carried_herdr
         } else {
@@ -1314,13 +1316,12 @@ impl<'t> Session<'t> {
         } else {
             "prompt_input_exit"
         });
-        // Hand the herdr pane back (docs/cli/herdr.md) — last, once nothing of
-        // the session is left running: the release replaces any report not
-        // yet written, and the wait for it is bounded, so a wedged socket
-        // costs the quit a fraction of a second at most.
-        if let Some(herdr) = self.herdr.as_mut() {
-            herdr.release();
-        }
+        // Hand the herdr pane back, or clear the herdr-core terminal's status
+        // (docs/cli/herdr.md) — last, once nothing of the session is left
+        // running: the release replaces any report not yet written, and the
+        // wait for it is bounded, so a wedged socket costs the quit a
+        // fraction of a second at most.
+        self.release_herdr();
         // The exit hint's handle (docs/cli/cli.md): the active rollout's id, only when
         // this session holds a conversation — an empty session has no file and no
         // id (deferred create), and a `/clear`ed-then-idle one no history, so

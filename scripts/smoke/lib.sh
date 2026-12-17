@@ -120,8 +120,11 @@ smoke_sanitize_env() {
 	# Run from inside a herdr pane (docs/cli/herdr.md), every phase's app would
 	# report its turns to the developer's real herdr — the pane the suite was
 	# started from flickering through a hundred agents' states. The herdr
-	# phase (132) points its own launches at a stub socket.
+	# phase (132) points its own launches at a stub socket. In a herdr-core
+	# terminal the reports are escapes, which a phase's tmux pane would keep to
+	# itself, but the id would still steer the app; Phase 132b sets its own.
 	unset HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH HERDR_BIN_PATH
+	unset HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE
 	# Colour is the medium a dozen assertions read; NO_COLOR disables it
 	# wholesale (crossterm memoizes it and emits no SGR at all).
 	unset NO_COLOR

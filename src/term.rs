@@ -486,6 +486,19 @@ impl InlineViewport {
         self.headless
     }
 
+    /// Write `escape` to the terminal as it is, and send it at once: a
+    /// sequence that changes nothing on screen (herdr-core's status,
+    /// `docs/cli/herdr.md`). The loop calls it between frames, where every
+    /// paint has flushed, so it can never land inside one. Nothing is
+    /// written on a [`headless`](Self::headless) viewport.
+    pub fn write_escape(&mut self, escape: &str) -> io::Result<()> {
+        if self.headless {
+            return Ok(());
+        }
+        self.backend.write_all(escape.as_bytes())?;
+        Write::flush(&mut self.backend)
+    }
+
     /// The name the terminal answered the startup read with, when the read
     /// asked and it gave one — see the field. Always `None` on a headless
     /// viewport, which has no terminal to ask.
@@ -2114,6 +2127,21 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[test]
+    fn an_escape_goes_out_whole_between_frames() {
+        // herdr-core's status (docs/cli/herdr.md): the loop writes it after
+        // every paint has flushed, as it is, with nothing else around it.
+        let escape = "\x1b]7501;state=working:app=alter-zero\x1b\\";
+        let (mut term, capture) = captured(40, 10);
+        term.write_escape(escape).expect("written");
+        assert_eq!(written(&capture), escape.as_bytes());
+        // A headless run has no terminal to tell.
+        let (mut term, capture) = captured(40, 10);
+        term.headless = true;
+        term.write_escape(escape).expect("nothing to write");
+        assert!(written(&capture).is_empty());
     }
 
     /// The cell a terminal shows for `cell`, in the emulator's terms: what
