@@ -10,7 +10,8 @@ use crate::goal::{
 use crate::llm::GoalOp;
 
 const TOOLS_OFF: &str = "Goals need tools. Turn on Tools in /settings";
-const IMAGES_BUSY: &str = "Wait for the turn to finish before setting a goal with images";
+pub(super) const IMAGES_BUSY: &str =
+    "Wait for the turn to finish before setting a goal with images";
 const NOTHING_TO_CLEAR: &str = "No goal to clear";
 const NO_GOAL: &str = "No goal is set. Use /goal <objective> to create one";
 const BUDGET_SPENT: &str = "Goal token budget spent. Use /goal <objective> to start a new goal";
@@ -398,7 +399,21 @@ impl App {
             _ => return Action::None,
         };
         match self.goal_page.take() {
-            Some(GoalPage::Replace { objective, .. }) if confirm => self.set_goal(objective),
+            Some(GoalPage::Replace {
+                objective,
+                selected,
+            }) if confirm => {
+                // A background follow-up can start a turn under the page,
+                // and steering carries no pictures.
+                if self.turn_active() && !self.submission_images.is_empty() {
+                    self.goal_page = Some(GoalPage::Replace {
+                        objective,
+                        selected,
+                    });
+                    return Action::Toast(IMAGES_BUSY.into());
+                }
+                self.set_goal(objective)
+            }
             Some(GoalPage::Replace { .. }) => {
                 self.discarded_images
                     .extend(self.submission_images.drain(..).map(|(_, path)| path));

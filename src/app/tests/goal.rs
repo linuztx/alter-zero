@@ -1454,3 +1454,27 @@ fn a_paste_reaches_the_permission_amend_field_over_a_goal_page() {
         }
     );
 }
+
+#[test]
+fn a_replacement_with_images_waits_when_a_turn_starts_under_its_page() {
+    let mut app = App::new();
+    enter(&mut app, "/goal first");
+    app.record_user_message("first");
+    app.begin_stream();
+    app.include_goal_guidance();
+    app.finish_stream();
+    app.end_turn(1);
+    type_str(&mut app, "/goal second ");
+    app.attach_image(PathBuf::from("/image.png"));
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert!(app.goal_page.is_some());
+    // A background agent's follow-up starts a turn under the page.
+    app.begin_stream();
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('2'))),
+        Action::Toast(crate::app::goal::IMAGES_BUSY.into())
+    );
+    assert!(app.goal_page.is_some(), "the page waits for the turn");
+    assert_eq!(app.goal().unwrap().objective, "first");
+    assert!(app.take_discarded_images().is_empty());
+}

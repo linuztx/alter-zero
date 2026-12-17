@@ -69,6 +69,9 @@ goal leaves the conversation intact.
 
 A new goal submitted from idle takes the ordinary prompt path, including
 paste expansion, attachments, secret masking and `UserPromptSubmit`.
+Steering carries no pictures, so a goal with attachments waits for an
+idle composer, and so does confirming its replacement if a turn started
+while the page was open.
 The transcript path exists when the hook runs. The real backend shares its
 opening-hook verdict with the title worker and the recorder. Until approval
 the recorder holds the submission off disk. A refusal or an interruption
