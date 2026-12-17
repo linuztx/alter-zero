@@ -42,7 +42,9 @@ Codex's precedence (`find_plugin_manifest_path`), minus `.cursor-plugin`:
    marketplace entry, when the directory holds at least one component.
 
 A manifest that is a symlink is refused — a link is how a package would point
-its identity at a file outside itself.
+its identity at a file outside itself. A file where a manifest's folder would
+be (another tool's `.codex-plugin` file) holds no manifest, so the lookup moves
+on; a plugin directory that is itself a file is refused.
 
 ### Agent Plugins
 

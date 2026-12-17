@@ -111,6 +111,37 @@ fn another_tools_root_plugin_json_is_passed_over() {
 }
 
 #[test]
+fn another_tools_codex_plugin_file_is_passed_over() {
+    // A file where codex keeps its manifest folder holds no codex manifest,
+    // so Claude Code's is next, as if nothing were there.
+    let fixture = Fixture::new();
+    fixture
+        .file(".codex-plugin", "another tool's settings")
+        .file(".claude-plugin/plugin.json", r#"{"name":"claude-name"}"#);
+    let package = fixture.read();
+    assert_eq!(package.manifest.format, PluginFormat::ClaudeCode);
+    assert_eq!(package.manifest.name, "claude-name");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_folder_that_is_a_file_is_refused_even_with_an_entry() {
+    // Unix answers ENOTDIR for every manifest under it. That is no missing
+    // manifest for the entry to stand in for, but a source to correct.
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("plugin");
+    std::fs::write(&root, "not a folder").unwrap();
+    let market = parse_marketplace(
+        r#"{"name":"market","plugins":[{"name":"reports","source":"./plugin"}]}"#,
+    )
+    .unwrap();
+    let id = PluginId::parse("reports@market").unwrap();
+    let err = read_plugin(&id, &root, &base.join("data"), Some(&market.plugins[0])).unwrap_err();
+    assert!(err.contains(&root.display().to_string()), "{err}");
+}
+
+#[test]
 fn an_unsupported_agent_plugins_version_rejects_the_plugin() {
     // No falling back to another manifest: the package targets rules this
     // client does not implement (§5.2).

@@ -328,7 +328,14 @@ fn locate_manifest(
     let regular = |relative: &str| -> Result<Option<PathBuf>, PackageError> {
         let path = root.join(relative);
         match std::fs::symlink_metadata(&path) {
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            // A file where a manifest's folder would be holds no manifest, but
+            // a plugin root that is itself a file is a source to correct.
+            Err(err)
+                if err.kind() == std::io::ErrorKind::NotFound
+                    || (err.kind() == std::io::ErrorKind::NotADirectory && root.is_dir()) =>
+            {
+                Ok(None)
+            }
             Err(err) => Err(PackageError::io(&path, err)),
             Ok(meta) if meta.file_type().is_symlink() => Err(format!(
                 "`{relative}` is a symlink — a manifest must be a file of the plugin"
