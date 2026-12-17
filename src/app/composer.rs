@@ -99,8 +99,10 @@ impl App {
             self.edit_search_query(|query| query.push_str(&sanitised));
             return;
         }
-        // Goal edits are literal multiline input, like an amend field.
+        // Goal edits are literal multiline input, like an amend field. A
+        // permission prompt over the page owns the paste, as it owns keys.
         if self.view == View::Conversation
+            && self.permission.is_none()
             && let Some(page) = &self.goal_page
         {
             if matches!(page, GoalPage::Edit) {

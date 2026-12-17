@@ -1422,3 +1422,35 @@ fn ctrl_c_interrupts_a_budget_limited_wrap_up_but_not_an_ordinary_turn() {
     app.begin_stream();
     assert_eq!(app.on_key(ctrl('c')), Action::Quit);
 }
+
+#[test]
+fn a_paste_reaches_the_permission_amend_field_over_a_goal_page() {
+    use crate::permission::{PermissionDecision, PermissionKind, PermissionRequest};
+    let mut app = App::new();
+    enter(&mut app, "/goal first");
+    app.record_user_message("first");
+    app.begin_stream();
+    app.include_goal_guidance();
+    enter(&mut app, "/goal second");
+    assert!(app.goal_page.is_some());
+    let request = PermissionRequest {
+        id: "p1".into(),
+        kind: PermissionKind::Write,
+        target: "hello.py".into(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    };
+    app.open_permission(request.clone());
+    app.on_key(key(KeyCode::Tab));
+    app.on_paste("use pathlib");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResolvePermission {
+            request,
+            decision: PermissionDecision::Deny(Some("use pathlib".into())),
+        }
+    );
+}
