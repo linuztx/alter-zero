@@ -36,6 +36,14 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A background agent or a running shell no longer breaks a conversation
+  on Anthropic's API.** With an Anthropic API key and a Claude model from
+  4.5 on, launching an agent, or leaving a shell session running, made the
+  next request fail with `HTTP 400 … cannot be mixed with other content`,
+  and every message after it failed the same way. The tools that follow up
+  on agents and shells now ride every request on Anthropic, and a session
+  that meets this error still steps around it
+  (`docs/tools/tool-search.md`).
 - Closing a terminal without sending SIGHUP no longer leaves Alter Zero
   running at full CPU on Unix. If the terminal disappears during a redraw,
   Alter Zero also stops shell commands before exiting.
