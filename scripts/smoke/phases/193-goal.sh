@@ -30,6 +30,7 @@ keys "$S193" Up
 wait_for 5 "$S193" -E '^→ resume$' || fail "Up did not wrap to resume"
 keys "$S193" Tab
 completed="$(wait_pane 5 "$S193" -E '^❯ /goal resume$')" || fail "Tab did not fill resume"
+dump "Tab completed resume" "$completed"
 expect_lacks "$completed" -E '^→ resume$' "Tab left the popup open"
 keys "$S193" Enter
 wait_for 5 "$S193" -F 'No goal is set' || fail "resume with no goal was silent"
@@ -46,6 +47,7 @@ wait_for 5 "$S193" -F 'ctrl+c to interrupt' || fail "shortcut help offered to qu
 keys "$S193" Escape
 type_text "$S193" '/goal P'
 filtered="$(wait_pane 5 "$S193" -E '^→ pause$')" || fail "no filtered pause suggestion mid-turn"
+dump "filtered pause suggestion" "$filtered"
 expect_lacks "$filtered" -E '^  (edit|clear|resume)$' "the first-word filter showed other controls"
 keys "$S193" Tab Enter
 paused="$(wait_pane 5 "$S193" -F 'Goal paused (/goal resume)')" || fail "pause was queued as text"
@@ -65,6 +67,7 @@ tmux paste-buffer -p -t "$S193"
 wait_for 5 "$S193" -F 'and check the links' || fail "the editor dropped a pasted line"
 keys "$S193" Enter
 edited="$(wait_pane 5 "$S193" -F 'Goal updated')" || fail "Enter did not save the edit"
+dump "saved goal edit" "$edited"
 expect_has "$edited" -E '^● Goal updated$' "the edit has no heading"
 expect_has "$edited" -E '^  ⎿  review the draft$' "the edited text is missing"
 expect_has "$edited" -E '^     and check the links$' "the edit lost its hanging indent"
@@ -94,10 +97,12 @@ wait_for 5 "$S193" -F 'Goal paused (/goal resume)' || fail "Esc did not leave th
 tmux resize-window -t "$S193" -x 90 -y 34
 keys "$S193" C-o
 transcript="$(wait_pane 5 "$S193" -F 'T R A N S C R I P T')" || fail "Ctrl+O never opened the transcript"
+dump "transcript after reopen" "$transcript"
 expect_has "$transcript" -F '⎿  review the draft' "the saved edit disappeared on reopen"
 expect_has "$transcript" -E '^● Goal updated$' "the transcript lost the edited cell"
 keys "$S193" Home
 original="$(wait_pane 5 "$S193" -F 'inspect the release notes')" || fail "the original goal disappeared on edit"
+dump "original goal after reopen" "$original"
 expect_has "$original" -E '^● Goal set$' "the original goal lost its heading after a restart"
 expect_has "$original" -E '^  ⎿  inspect the release notes$' "the original objective changed with the edit"
 expect_has "$original" -E '^● Goal paused$' "the pause disappeared on reopen"
@@ -105,6 +110,7 @@ keys "$S193" C-o
 wait_for 5 "$S193" -F 'Goal paused (/goal resume)' || fail "did not return to the conversation"
 submit "$S193" '/goal resume'
 resuming="$(wait_pane 5 "$S193" -F 'Pursuing goal')" || fail "resume did not restart work"
+dump "resumed goal" "$resuming"
 expect_has "$resuming" -E '^● Goal resumed$' "resume never landed in the conversation"
 keys "$S193" Escape
 wait_for 5 "$S193" -F 'Goal paused (/goal resume)' || fail "interrupt did not pause the goal"
@@ -135,6 +141,7 @@ keys "$S193" Enter
 wait_for 5 "$S193" -F 'Pursuing goal' || fail "the pasted objective did not start"
 keys "$S193" C-o
 long="$(wait_pane 5 "$S193" -F 'T R A N S C R I P T')" || fail "missing transcript"
+dump "long goal in the transcript" "$long"
 expect_has "$long" -E '^● Goal set$' "the heading scrolled off a long goal"
 expect_lacks "$long" -F 'step 01:' "the pager did not open inside the objective"
 expect_has "$long" -F 'step 38: verify **日本語**' "the objective did not stay literal"
