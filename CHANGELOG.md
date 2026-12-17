@@ -40,6 +40,8 @@ release heading when a version is cut.
 - Ctrl+O and Ctrl+D now switch screens and paint the new view together
   on terminals that support synchronized updates. This prevents a flash
   of an empty overlay or an outdated prompt.
+- A resize notification that leaves the terminal dimensions unchanged
+  no longer freezes the startup mascot mid-animation.
 
 ## [0.23.0] - 2026-12-13
 

@@ -938,7 +938,9 @@ Three rules keep the note honest:
 - **A moved screen is a new screen.** A resize or a purge rebuild drops the
   note; the rebuild writes the banner again, and when it wrote *only* the
   banner (an empty conversation, no flowed page under it) the loop declares
-  it again.
+  it again. A size notification with unchanged columns and rows triggers
+  no rebuild, so it keeps the note. Otherwise the mascot could freeze
+  halfway through its entrance.
 
 And one rule belongs to the loop: the moment the conversation stops being
 empty — `App::banner_is_live()` is false: a cell recorded, or a turn in

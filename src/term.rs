@@ -249,7 +249,7 @@ pub struct InlineViewport {
     /// the startup banner while the conversation under it is empty
     /// ([`anchor_above`], `docs/screen/mascot-animation.md`). `None` nearly always:
     /// once a conversation starts, once any of the block has scrolled off
-    /// the top, and after every resize or purge rebuild until the loop
+    /// the top, and after a dimension change or purge rebuild until the loop
     /// declares the rebuilt banner again.
     ///
     /// [`anchor_above`]: InlineViewport::anchor_above
@@ -1163,11 +1163,13 @@ impl InlineViewport {
         // re-records the real one).
         self.painted_bottom = self.painted_bottom.min(height);
         self.prev = None; // geometry moved under us; repaint in full next draw
-        // The emulator moved the rows above the region too — the anchored
-        // block is no longer where the note says, so the note goes; the
-        // purge rebuild every resize gets writes the banner again and the
-        // loop declares it again (`docs/screen/mascot-animation.md`).
-        self.anchor = None;
+        // Changed dimensions move the rows above the region too. The purge
+        // rebuild writes the banner and declares its anchor again. A same-size
+        // notification gets no rebuild, so keep its anchor or the greeting
+        // can freeze halfway through (`docs/screen/mascot-animation.md`).
+        if changed {
+            self.anchor = None;
+        }
         // …and the alt screen the emulator just reflowed under us. The area
         // check in `overlay_paint` is NOT enough on its own: a resize burst can
         // coalesce into one frame (`on_resize` asks for a frame, but the
@@ -2114,6 +2116,20 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[test]
+    fn a_resize_without_a_geometry_change_keeps_the_banner_repaintable() {
+        let (mut term, _) = captured(80, 24);
+        let banner = vec!["banner".into()];
+        term.insert_before(banner.clone());
+        term.anchor_above(banner);
+        term.draw(5, |_, _| {}, &crate::app::App::new()).unwrap();
+        assert!(term.has_anchor());
+        assert!(!term.resized(80, 24));
+        assert!(term.has_anchor(), "no rebuild will replace this anchor");
+        assert!(term.resized(80, 25));
+        assert!(!term.has_anchor());
     }
 
     #[test]

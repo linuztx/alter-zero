@@ -1420,9 +1420,10 @@ for a frame has been made since the last one began, so a frame anything
 else wanted is still a whole `draw`). Three rules are the whole contract, and breaking one
 puts a blink in scrollback for good: the block is **put back to the rows it
 was committed as before anything scrolls** (`flush_pending`, a `repin`
-scroll, `restore`); a block with a row off the top, and every resize or
-`reflow`, **drops** it (the rebuild that wrote only the banner declares it
-again); and the loop **releases** it the moment `App::banner_is_live` is
+scroll, `restore`); a block with a row off the top, a change in dimensions or
+a `reflow` **drops** it (a same-size notification keeps it, and a rebuild
+that wrote only the banner declares it again). The loop **releases** it
+the moment `App::banner_is_live` is
 false, so the first cell lands under a banner at rest. Anything new that
 commits rows or moves the screen goes through `insert_before`/`draw`/
 `reflow` and inherits all three — a path that wrote above the region any
