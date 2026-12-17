@@ -180,6 +180,9 @@ impl App {
                 self.discarded_images.extend(m.images.iter().cloned());
             }
         }
+        let cut_goal_record = self.history[position..]
+            .iter()
+            .any(super::goal::is_goal_record);
         self.history.truncate(position);
         self.history_generation += 1;
         self.history_epoch += 1;
@@ -190,7 +193,7 @@ impl App {
         // before the cut holds the state it had there (docs/tools/task-tools.md);
         // the boundary syncs the shared registry after the rewind.
         self.reset_tasks_from_history();
-        self.repair_rewound_goal();
+        self.repair_rewound_goal(cut_goal_record);
         // The rewound history's tail can be an older batch-sibling user
         // message — fence it off from the interrupt-undo like a resumed tail.
         self.undo_floor = self.history.len();

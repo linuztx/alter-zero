@@ -1478,3 +1478,34 @@ fn a_replacement_with_images_waits_when_a_turn_starts_under_its_page() {
     assert_eq!(app.goal().unwrap().objective, "first");
     assert!(app.take_discarded_images().is_empty());
 }
+
+#[test]
+fn rewinding_past_an_edit_restates_the_active_objective() {
+    let mut app = App::new();
+    enter(&mut app, "/goal version one");
+    app.record_user_message("version one");
+    app.begin_stream();
+    app.include_goal_guidance();
+    app.push_chunk("Working");
+    app.finish_stream();
+    app.end_turn(1);
+    app.record_user_message("an unrelated question");
+    app.begin_stream();
+    app.include_goal_guidance();
+    app.push_chunk("An answer");
+    app.finish_stream();
+    app.end_turn(1);
+    enter(&mut app, "/goal edit");
+    app.on_key(ctrl('u'));
+    enter(&mut app, "version two");
+    app.include_goal_guidance();
+    assert!(app.goal_update().is_none());
+    // Rewinding to the question cuts the edit's note after it.
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.input.text(), "an unrelated question");
+    let messages = crate::context::context_messages(&app.history);
+    let text = &messages.last().unwrap().text;
+    assert!(text.contains("version two"), "{text}");
+}

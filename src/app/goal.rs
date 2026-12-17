@@ -163,12 +163,18 @@ impl App {
         }
     }
 
-    /// A rewind can cut the note that stopped the goal while the snapshot
-    /// stays stopped. Restate it so the replayed opening is not active.
-    pub(super) fn repair_rewound_goal(&mut self) {
-        let active = self.goal().is_some_and(|g| g.status == GoalStatus::Active);
-        if !active && self.last_goal_record().is_some() {
-            self.record_goal_stop_once();
+    /// A rewind can cut the note that stopped or edited the goal while the
+    /// snapshot keeps the change. Restate it so the replay matches.
+    pub(super) fn repair_rewound_goal(&mut self, cut_goal_record: bool) {
+        match self.goal() {
+            Some(goal) if goal.status == GoalStatus::Active => {
+                if cut_goal_record {
+                    let prompt = goal.prompt(None);
+                    self.record_hook_note(GOAL_STATE_LABEL, &prompt, None);
+                }
+            }
+            _ if self.last_goal_record().is_some() => self.record_goal_stop_once(),
+            _ => {}
         }
     }
 
@@ -183,19 +189,26 @@ impl App {
     /// A conversation without a goal can still have earlier instructions
     /// to pursue one. Older submissions had a separate `Goal` note.
     fn last_goal_record(&self) -> Option<&HistoryItem> {
-        self.history.iter().rev().find(|item| match item {
-            HistoryItem::Message(message) => message.role == Role::UserGoal,
-            HistoryItem::HookNote(note) => matches!(
-                note.label.as_str(),
-                "Goal" | GOAL_UPDATE_LABEL | "Goal continuation" | GOAL_STATE_LABEL
-            ),
-            HistoryItem::Tool(tool) => {
-                tool.name == crate::llm::tools::CREATE_GOAL_DISPLAY && tool.status == ToolStatus::Ok
-            }
-            _ => false,
-        })
+        self.history.iter().rev().find(|item| is_goal_record(item))
     }
+}
 
+/// An opening, a follow-up note or a model's goal creation.
+pub(super) fn is_goal_record(item: &HistoryItem) -> bool {
+    match item {
+        HistoryItem::Message(message) => message.role == Role::UserGoal,
+        HistoryItem::HookNote(note) => matches!(
+            note.label.as_str(),
+            "Goal" | GOAL_UPDATE_LABEL | "Goal continuation" | GOAL_STATE_LABEL
+        ),
+        HistoryItem::Tool(tool) => {
+            tool.name == crate::llm::tools::CREATE_GOAL_DISPLAY && tool.status == ToolStatus::Ok
+        }
+        _ => false,
+    }
+}
+
+impl App {
     /// A summary can be older than an edit, or still ask for a goal which
     /// was cleared. Reassert the authoritative state after the marker. A
     /// live agent still owes its own acknowledgement at a round boundary.

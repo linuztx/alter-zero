@@ -69,8 +69,8 @@ true (`esc to quit` ↔ `esc esc to edit previous`).
   `Role::UserGoal`, oldest = 0 — codex's `nth_user_message`). A goal cell
   recalls `/goal {objective}`, without its display heading, so an
   objective such as `/clear` stays data and a resubmission stays a goal.
-  A rewind that cuts the note which stopped a goal restates the stop
-  (`docs/slash-commands/goal.md`). `Role::Shell` exec
+  A rewind that cuts the note which stopped or edited a goal restates
+  its current state (`docs/slash-commands/goal.md`). `Role::Shell` exec
   headers are user-*typed* but not user *prompts*; like codex, stepping skips
   them (they still get dropped if a truncation point precedes them).
 - `scroll_pending: bool` — set when the preview opens or steps; the next
