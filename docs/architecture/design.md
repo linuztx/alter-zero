@@ -1451,7 +1451,10 @@ replayed before the loop's first `select!` — `docs/rendering/images.md`). The 
 runs on a background thread that only *sends* on its channel — it never reads stdin.
 A `/worktree` switch hands the `EventStream` to the next session rather than
 making another (`docs/sessions/worktree.md`).
-On Unix, EOF on that reader ends the stream even when a terminal hangup
+On Unix, that reader takes one readiness notification per poll so a
+simultaneous key and resize both reach the loop
+(`docs/performance/input-latency.md`).
+EOF on that reader ends the stream even when a terminal hangup
 sends no SIGHUP. The loop shuts down the session both on EOF and when
 an I/O error gets there first. This stops child processes before the
 error reaches `main` (`docs/performance/idle-cpu.md`).

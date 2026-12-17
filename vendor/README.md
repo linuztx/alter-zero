@@ -73,7 +73,8 @@ event source and event stream. `Cargo.toml` points at it through `[patch.crates-
 - `src/event/source/unix/mio.rs` — the fix. A read of the terminal that fills
   the 1024-byte buffer is noted (`tty_unread`), and `try_read` reads what
   such a read left behind (`read_unread`) before it waits on the terminal
-  again. A hangup ends the read loop.
+  again. A hangup ends the read loop. The poll takes one readiness
+  notification at a time so a resize cannot swallow a key or vice versa.
 - `src/event/stream.rs` — the blocking poll wakes the stream on a hangup.
   Both the worker and the immediate poll can be the first to see EOF.
 - `src/terminal/sys/file_descriptor.rs` — `FileDesc::has_input`, the
@@ -110,6 +111,15 @@ loop thread, where the stream polls with a zero timeout.
 composer's last words; `examples/latency_probe.rs`'s `burst` scenario times
 the same thing (`docs/performance/input-latency.md`).
 
+### A resize and a key together
+
+`try_read` returns as soon as it has an event. If mio delivered both a
+resize and a key in that poll, the second notification went unhandled.
+An edge-triggered poll could then sleep with input still queued. Asking
+for one notification per poll leaves the other ready for the next call.
+Phase 198 blocks a large overlay paint and queues both events before
+draining the terminal (`docs/performance/input-latency.md`).
+
 ### Terminal hangup
 
 The TUI restores blocking raw reads before starting the event stream.
@@ -125,7 +135,8 @@ pseudo-terminal after a shell turn and waits for the app to exit.
 0.29.0 is the latest release, and crossterm's master reads the terminal the
 same way. Delete `vendor/crossterm`, its line in `[patch.crates-io]` and the
 `[profile.release.package.crossterm]` override in `Cargo.toml` once a
-crossterm release reads a burst whole and ends its stream on hangup.
+crossterm release reads a burst whole, preserves simultaneous readiness
+notifications and ends its stream on hangup.
 Check that ratatui's own crossterm requirement moves with it, since the
 patch replaces the one crate both depend on.
 

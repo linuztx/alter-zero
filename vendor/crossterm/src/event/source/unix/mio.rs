@@ -59,7 +59,10 @@ impl UnixInternalEventSource {
 
         Ok(UnixInternalEventSource {
             poll,
-            events: Events::with_capacity(3),
+            // alter-zero patch (vendor/README.md): try_read returns on the
+            // first event. Take one readiness edge at a time so a simultaneous
+            // key and SIGWINCH leave the other edge queued in the kernel.
+            events: Events::with_capacity(1),
             parser: Parser::default(),
             tty_buffer: [0u8; TTY_BUFFER_SIZE],
             tty_fd: input_fd,
