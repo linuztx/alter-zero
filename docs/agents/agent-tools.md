@@ -105,8 +105,11 @@ used to give the current run's runtime beside the lifetime's tool count,
 and a model read `9s · 5 tool uses` as five calls its follow-up had made —
 it had made none, which the mark after the fifth call now shows.
 
-`wait` (seconds, default 0, at most 600) blocks until the agent settles or
-the time passes. A waiting cell **streams** each call the agent starts, each
+`wait` blocks until the agent settles or the time passes. An omitted value
+uses `agentoutput.wait_seconds` in
+[`tools.toml`](../tools/tools.md#built-in-tool-defaults), initially 0
+(return immediately) and at most 600 seconds.
+A waiting cell **streams** each call the agent starts, each
 update it gives and each message it reads during the wait, one line each in
 the report's order, so the user watches the agent work from the lead's own
 transcript, and Ctrl+B ends the wait early (the agent runs on). The wait

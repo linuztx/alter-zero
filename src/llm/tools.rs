@@ -23,6 +23,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::tool_defaults::ToolDefaults;
 use super::web::{WEB_FETCH, WEB_FETCH_DISPLAY, WEB_SEARCH, WEB_SEARCH_DISPLAY};
 
 /// How long a `bash` call waits for its command before it returns, when the
@@ -277,16 +278,43 @@ pub fn tool_specs() -> Vec<Value> {
 }
 
 fn tool_specs_for(windows: bool) -> Vec<Value> {
-    let shell = if windows { POWERSHELL_TOOL } else { "bash" };
-    let mut specs = vec![shell_spec(shell), read_spec(), write_spec(), edit_spec()];
+    configured_specs(windows, false, &ToolDefaults::default())
+}
+
+/// The lead and its subagents describe the same defaults the executor applies.
+/// Only a lead with a registry offers the agent family.
+pub(super) fn configured_specs(windows: bool, agents: bool, defaults: &ToolDefaults) -> Vec<Value> {
+    let (shell, timeout, wait) = if windows {
+        (
+            POWERSHELL_TOOL,
+            defaults.powershell.timeout_seconds,
+            defaults.powershellwait.wait_seconds,
+        )
+    } else {
+        (
+            "bash",
+            defaults.bash.timeout_seconds,
+            defaults.bashwait.wait_seconds,
+        )
+    };
+    let mut specs = vec![
+        shell_spec(shell, timeout),
+        read_spec(defaults.read.max_lines),
+        write_spec(),
+        edit_spec(),
+    ];
     if !windows {
         specs.push(bash_send_spec());
     }
     specs.extend([
-        shell_wait_spec(shell),
+        shell_wait_spec(shell, wait),
         shell_kill_spec(shell),
         shell_list_spec(shell),
     ]);
+    if agents {
+        specs.push(agent_spec(defaults.agent.run_in_background));
+        specs.extend(agent_companions(defaults.agentoutput.wait_seconds));
+    }
     specs
 }
 
@@ -297,10 +325,7 @@ fn tool_specs_for(windows: bool) -> Vec<Value> {
 /// [`tool_specs`] — or the reduced [`subagent_tool_specs`] its type allows.
 #[must_use]
 pub fn tool_specs_with_agents() -> Vec<Value> {
-    let mut specs = tool_specs();
-    specs.push(agent_spec());
-    specs.extend(agent_companion_specs());
-    specs
+    configured_specs(cfg!(windows), true, &ToolDefaults::default())
 }
 
 /// The `agent` tool's four companions, in definition order
@@ -308,9 +333,13 @@ pub fn tool_specs_with_agents() -> Vec<Value> {
 /// list them.
 #[must_use]
 pub fn agent_companion_specs() -> Vec<Value> {
-    vec![
+    agent_companions(ToolDefaults::default().agentoutput.wait_seconds).into()
+}
+
+fn agent_companions(wait_seconds: u64) -> [Value; 4] {
+    [
         agent_send_spec(),
-        agent_output_spec(),
+        agent_output_spec(wait_seconds),
         agent_kill_spec(),
         agent_list_spec(),
     ]
@@ -817,21 +846,34 @@ fn task_update_spec() -> Value {
     )
 }
 
-fn agent_spec() -> Value {
+fn agent_spec(run_in_background: bool) -> Value {
+    let (launch, background) = if run_in_background {
+        (
+            "Agents run in the background by default — the call returns at once \
+             with the agent's id and you are notified when one finishes; pass \
+             run_in_background false to wait for the result.",
+            "Set to false to run this agent synchronously. Defaults to true.",
+        )
+    } else {
+        (
+            "Calls wait for the result by default. Pass run_in_background true \
+             to get the agent's id at once and be notified when it finishes.",
+            "Set to true to run this agent in the background. Defaults to false.",
+        )
+    };
     function_spec(
         AGENT_TOOL_NAME,
-        "Launch a subagent to handle a task autonomously. It runs its own tool \
-         loop in this directory; its final message comes back as this tool's \
-         result. Pick the subagent_type whose description fits the task — the \
-         type decides which tools the agent has. A fork starts with this whole \
-         conversation, so a short directive is enough; every other type starts \
-         fresh and cannot see it, so give it a complete, self-contained prompt \
-         and say what to return. Several calls in one message run \
-         concurrently. Agents run in the background by default — the call \
-         returns at once with the agent's id and you are notified when one \
-         finishes; pass run_in_background false to wait for the result. A \
-         finished agent keeps its context: agentsend continues it with a \
-         follow-up instead of a new agent starting over.",
+        &format!(
+            "Launch a subagent to handle a task autonomously. It runs its own tool \
+             loop in this directory; its final message comes back as this tool's \
+             result. Pick the subagent_type whose description fits the task — the \
+             type decides which tools the agent has. A fork starts with this whole \
+             conversation, so a short directive is enough; every other type starts \
+             fresh and cannot see it, so give it a complete, self-contained prompt \
+             and say what to return. Several calls in one message run \
+             concurrently. {launch} A finished agent keeps its context: agentsend \
+             continues it with a follow-up instead of a new agent starting over."
+        ),
         json!({
             "type": "object",
             "properties": {
@@ -851,8 +893,7 @@ fn agent_spec() -> Value {
                 },
                 "run_in_background": {
                     "type": "boolean",
-                    "description": "Set to false to run this agent \
-                        synchronously. Defaults to true."
+                    "description": background
                 }
             },
             "required": ["description", "prompt"],
@@ -897,7 +938,17 @@ fn agent_send_spec() -> Value {
 
 /// `agentoutput` (`docs/agents/agent-tools.md`): an agent's progress, optionally
 /// waiting for it to settle.
-fn agent_output_spec() -> Value {
+fn agent_output_spec(wait_seconds: u64) -> Value {
+    let wait = if wait_seconds == 0 {
+        format!(
+            "Seconds to wait for the agent to finish: default 0 (just check), max {AGENT_WAIT_MAX_SECS}."
+        )
+    } else {
+        format!(
+            "Seconds to wait for the agent to finish (default {wait_seconds}, \
+             max {AGENT_WAIT_MAX_SECS}, 0 to just check)."
+        )
+    };
     function_spec(
         AGENT_OUTPUT_TOOL,
         "Show an agent's progress: its state, the tool calls it has made, and \
@@ -910,8 +961,7 @@ fn agent_output_spec() -> Value {
                 "agent_id": agent_id_param(),
                 "wait": {
                     "type": "number",
-                    "description": "Seconds to wait for the agent to finish: \
-                        default 0 (just check), max 600."
+                    "description": wait
                 }
             },
             "required": ["agent_id"],
@@ -966,7 +1016,7 @@ pub(crate) fn function_spec(name: &str, description: &str, parameters: Value) ->
     })
 }
 
-fn shell_spec(name: &str) -> Value {
+fn shell_spec(name: &str, timeout_seconds: u64) -> Value {
     let description = if name == POWERSHELL_TOOL {
         "Run a script in Windows PowerShell in the working directory, without profiles. \
          Captures stdout and stderr and returns on exit (`Exit code: N` over the output) \
@@ -1003,9 +1053,9 @@ fn shell_spec(name: &str) -> Value {
                 },
                 "wait": {
                     "type": "number",
-                    "description": "Seconds to wait before returning: default \
-                        120, max 600. The command is not stopped when they \
-                        pass; 0 returns at once."
+                    "description": format!("Seconds to wait before returning: default \
+                        {timeout_seconds}, max {}. The command is not stopped when they \
+                        pass; 0 returns at once.", BASH_MAX_TIMEOUT_MS / 1000)
                 },
                 "description": {
                     "type": "string",
@@ -1060,7 +1110,7 @@ fn bash_send_spec() -> Value {
 }
 
 /// Wait on a running command. Captured sessions never stop to ask for input.
-fn shell_wait_spec(shell: &str) -> Value {
+fn shell_wait_spec(shell: &str, wait_seconds: u64) -> Value {
     let windows = shell == POWERSHELL_TOOL;
     let description = if windows {
         "Wait on a running PowerShell session and return what it printed since your last look. \
@@ -1085,8 +1135,8 @@ fn shell_wait_spec(shell: &str) -> Value {
                 "session_id": session_id_param(shell),
                 "wait": {
                     "type": "number",
-                    "description": "Seconds to wait at most: default 120, \
-                        max 600."
+                    "description": format!("Seconds to wait at most: default {wait_seconds}, \
+                        max {}.", BASH_MAX_TIMEOUT_MS / 1000)
                 }
             },
             "required": ["session_id"],
@@ -1140,14 +1190,17 @@ fn shell_list_spec(shell: &str) -> Value {
     )
 }
 
-fn read_spec() -> Value {
+fn read_spec(max_lines: usize) -> Value {
+    let lines = if max_lines == 1 { "line" } else { "lines" };
     function_spec(
         "read",
-        "Read a file. A text file returns its contents with 1-based line \
-         numbers — up to 2000 lines by default; use `offset`/`limit` to page \
-         through a large file. An image file (png/jpg/jpeg/gif/webp) is \
-         attached to the conversation so you can see it (`offset`/`limit` \
-         are ignored for images).",
+        &format!(
+            "Read a file. A text file returns its contents with 1-based line \
+             numbers — up to {max_lines} {lines} by default; use `offset`/`limit` to page \
+             through a large file. An image file (png/jpg/jpeg/gif/webp) is \
+             attached to the conversation so you can see it (`offset`/`limit` \
+             are ignored for images)."
+        ),
         json!({
             "type": "object",
             "properties": {
@@ -1454,6 +1507,19 @@ impl WaitFields {
                 wait: None,
                 timeout: None,
             })
+    }
+}
+
+impl super::web::WebTools {
+    /// The configured wait to inject into a live cell when its arguments
+    /// omitted a wait. Keep the argument record untouched for replay.
+    #[must_use]
+    pub fn live_wait_ms(&self, display: &str, arguments: Option<&str>) -> Option<u64> {
+        let name = display.to_ascii_lowercase();
+        let seconds = self.defaults().wait_override(&name)?;
+        let fields = parse_args::<WaitFields>(arguments?).ok()?;
+        (fields.wait.is_none() && (name == AGENT_OUTPUT_TOOL || fields.timeout.is_none()))
+            .then_some(seconds * 1000)
     }
 }
 
@@ -3135,6 +3201,57 @@ mod tests {
     }
 
     #[test]
+    fn configured_specs_describe_the_effective_defaults_for_each_host() {
+        let mut defaults = ToolDefaults::default();
+        defaults.bash.timeout_seconds = 7;
+        defaults.bashwait.wait_seconds = 13;
+        defaults.powershell.timeout_seconds = 17;
+        defaults.powershellwait.wait_seconds = 0;
+        defaults.read.max_lines = 37;
+        defaults.agent.run_in_background = false;
+        defaults.agentoutput.wait_seconds = 29;
+
+        for (windows, launch, wait) in [
+            (false, ("bash", 7), ("bashwait", 13)),
+            (true, ("powershell", 17), ("powershellwait", 0)),
+        ] {
+            let core = configured_specs(windows, false, &defaults);
+            let lead = configured_specs(windows, true, &defaults);
+            assert!(lead.starts_with(&core));
+            assert_eq!(spec_names(&core), spec_names(&tool_specs_for(windows)));
+            let tool = |name: &str| {
+                let spec = lead.iter().find(|s| s["function"]["name"] == name).unwrap();
+                &spec["function"]
+            };
+            for (name, seconds) in [launch, wait, ("agentoutput", 29)] {
+                let desc = tool(name)["parameters"]["properties"]["wait"]["description"]
+                    .as_str()
+                    .unwrap();
+                assert!(
+                    desc.contains(&format!("default {seconds}, max 600")),
+                    "{name}: {desc}"
+                );
+            }
+            assert!(
+                tool("read")["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("37 lines by default")
+            );
+            let agent = tool("agent");
+            let desc = agent["description"].as_str().unwrap();
+            assert!(desc.contains("wait for the result by default"), "{desc}");
+            assert!(!desc.contains("background by default"), "{desc}");
+            assert!(
+                agent["parameters"]["properties"]["run_in_background"]["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Defaults to false")
+            );
+        }
+    }
+
+    #[test]
     fn the_unix_catalog_keeps_its_names_and_order() {
         let specs = tool_specs_for(false);
         let names: Vec<&str> = specs
@@ -3240,7 +3357,7 @@ mod tests {
         // One action, three parameters, no switch that changes what the call
         // means (docs/tools/bash-tools.md): every command has a terminal, and
         // `wait: 0` is the background.
-        let spec = shell_spec("bash");
+        let spec = shell_spec("bash", 120);
         let params = &spec["function"]["parameters"];
         assert_eq!(params["required"], json!(["command"]));
         let props = params["properties"].as_object().unwrap();
@@ -3293,7 +3410,7 @@ mod tests {
         let send = params(bash_send_spec());
         assert_eq!(names(&send), ["input", "session_id"]);
         assert_eq!(send["required"], json!(["session_id", "input"]));
-        let wait = params(shell_wait_spec("bash"));
+        let wait = params(shell_wait_spec("bash", 120));
         assert_eq!(names(&wait), ["session_id", "wait"]);
         assert_eq!(wait["required"], json!(["session_id"]));
         let kill = params(shell_kill_spec("bash"));
@@ -3431,7 +3548,7 @@ mod tests {
 
     #[test]
     fn bashwait_and_bashkill_say_what_they_are_for() {
-        let wait = shell_wait_spec("bash")["function"]["description"]
+        let wait = shell_wait_spec("bash", 120)["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
@@ -3737,7 +3854,7 @@ mod tests {
         // Launch instructions (the log path, the completion promise) arrive
         // in the tool result when a background run actually happens —
         // repeating them here would spend tokens on every request.
-        let spec = shell_spec("bash");
+        let spec = shell_spec("bash", 120);
         let desc = spec["function"]["description"].as_str().unwrap();
         for needed in [
             "bash",
@@ -3772,7 +3889,7 @@ mod tests {
         // The `agent` schema backgrounds by default, so it owes the same
         // promise `bash` makes, in the same words: the launch returns now
         // and the result is delivered when the agent finishes.
-        let desc = agent_spec()["function"]["description"]
+        let desc = agent_spec(true)["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
@@ -3909,7 +4026,7 @@ mod tests {
         // written for them read the same key — listed first, so a model that
         // writes the keys in the schema's order names the file before its
         // content (docs/tools/tools.md).
-        for spec in [read_spec(), write_spec(), edit_spec()] {
+        for spec in [read_spec(READ_DEFAULT_LIMIT), write_spec(), edit_spec()] {
             let name = spec["function"]["name"].as_str().unwrap().to_string();
             let params = &spec["function"]["parameters"];
             let properties = params["properties"].as_object().unwrap();
@@ -5327,7 +5444,7 @@ mod tests {
         // …and the `read` tool stays silent about it: it is the tool being
         // steered away from, not a party to the contract.
         assert!(
-            !read_spec()["function"]["description"]
+            !read_spec(READ_DEFAULT_LIMIT)["function"]["description"]
                 .as_str()
                 .unwrap()
                 .contains("read the file back")
@@ -5341,7 +5458,7 @@ mod tests {
         // instruction) — a relative one still resolves. Each description is
         // one short sentence: a parameter the model reads every call pays for
         // every word, and "the absolute path to the file to X" says it all.
-        for spec in [read_spec(), write_spec(), edit_spec()] {
+        for spec in [read_spec(READ_DEFAULT_LIMIT), write_spec(), edit_spec()] {
             let name = spec["function"]["name"].as_str().unwrap().to_string();
             let desc = spec["function"]["parameters"]["properties"]["file_path"]["description"]
                 .as_str()
@@ -5530,7 +5647,7 @@ mod tests {
             assert!(!base.contains(&lead_only.to_string()), "{lead_only}");
         }
         // The agent schema: description+prompt required, the optional pair.
-        let spec = &agent_spec()["function"]["parameters"];
+        let spec = &agent_spec(true)["function"]["parameters"];
         assert_eq!(
             spec["required"],
             serde_json::json!(["description", "prompt"])
@@ -5554,7 +5671,7 @@ mod tests {
         // pointer is the tool/listing pairing `docs/agents/subagents.md` rests on: a
         // schema naming types that no longer exist, or a reminder nothing
         // points at, is how a model comes to guess a `subagent_type`.
-        let spec = &agent_spec()["function"];
+        let spec = &agent_spec(true)["function"];
         let described = spec["parameters"]["properties"]["subagent_type"]["description"]
             .as_str()
             .expect("the type param is described");
@@ -5731,7 +5848,7 @@ mod tests {
         let send = params(agent_send_spec());
         assert_eq!(names(&send), ["agent_id", "message"]);
         assert_eq!(send["required"], json!(["agent_id", "message"]));
-        let output = params(agent_output_spec());
+        let output = params(agent_output_spec(0));
         assert_eq!(names(&output), ["agent_id", "wait"]);
         assert_eq!(output["required"], json!(["agent_id"]));
         assert_eq!(output["properties"]["wait"]["type"], "number");
@@ -5843,7 +5960,7 @@ mod tests {
     fn the_agent_description_names_the_id_and_the_follow_up() {
         // The launch now hands back an id the companions take, and a finished
         // agent keeps its context: the schema says both, briefly.
-        let desc = agent_spec()["function"]["description"]
+        let desc = agent_spec(true)["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
@@ -5857,7 +5974,7 @@ mod tests {
         // A fork starts with the whole conversation, so a short directive is
         // its whole prompt; every other type starts fresh and still needs a
         // complete one (docs/agents/fork-agent.md).
-        let desc = agent_spec()["function"]["description"]
+        let desc = agent_spec(true)["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
@@ -5870,7 +5987,7 @@ mod tests {
     #[test]
     fn the_agent_output_description_steers_off_polling() {
         // A model that polls spends a round per look; it is notified anyway.
-        let desc = agent_output_spec()["function"]["description"]
+        let desc = agent_output_spec(0)["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();

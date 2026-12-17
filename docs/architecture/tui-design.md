@@ -398,7 +398,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   count or a page summary, with the dim `(ctrl+o to expand)` when it fits.
   The transcript keeps the source text. The **Web request** prompt shows
   every possible recipient and the full query or URLs above the choices.
-  Ctrl+D, Tab includes web requests in the classifier view. **Web search**
+  Long URL lists flow into terminal scrollback in full. The web tool's
+  argument byte limit bounds the preview, so it needs no row cutoff.
+  The master mode toast reminds users that web requests with fallback
+  still ask. Ctrl+D, Tab includes single-provider requests in the
+  classifier view. **Web search**
   and **Web fetch** use the ordinary switches in `/settings`.
 - **Output folds, counted in the unit Ctrl+O shows**: a settled command shows
   `TOOL_FOLD_ROWS` rows over `… +N lines (ctrl+o to expand)` — or one more

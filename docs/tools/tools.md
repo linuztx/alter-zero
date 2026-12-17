@@ -22,11 +22,40 @@ Lark-grammar custom tool only works on the handful of models that support it.
 
 So we use **standard Chat Completions function-calling** — the shape every
 OpenAI-compatible provider implements — with four **JSON-schema function tools**
-modelled on Claude Code's toolset (the names the user asked for). Codex still
-informs the design: its tool *descriptions*, its execution *semantics* (10 s
-default shell timeout, byte-capped middle/head-truncated output, `Exit code:` +
-output framing), and its TUI *diff cells* (`• Edited path (+N −M)`, green adds /
-red deletes) are ported.
+modelled on Claude Code's toolset. The tool descriptions, bounded shell
+wait, byte-capped output, exit code reporting and terminal diff cells
+follow the Codex design.
+
+## Built-in tool defaults
+
+The binary embeds [`tools.toml`](../../tools.toml). The lead and its
+subagents share one configuration for the session. A regular file of up
+to 64 KiB at `{config_home}/tools.toml` replaces individual fields. A
+provider list replaces the entire list for that tool. A missing file uses
+the embedded values. An invalid or unreadable file disables both web tools
+and restores the embedded defaults for everything else. See the
+[configuration guide](../guides/configuration.md#built-in-tool-defaults)
+for the settings and their ranges.
+
+| Setting | Applies when the call omits |
+| --- | --- |
+| `bash.timeout_seconds`, `powershell.timeout_seconds` | The initial command `wait` or its legacy `timeout` / `timeout_ms` spelling |
+| `bashwait.wait_seconds`, `powershellwait.wait_seconds` | The running command's `wait` |
+| `read.max_lines` | The text read's `limit` |
+| `agent.run_in_background` | The agent launch's `run_in_background` |
+| `agentoutput.wait_seconds` | The status check's `wait` |
+
+The schemas describe the effective defaults. Apply changed values before
+hooks and approval, and again after a hook rewrites the input. The embedded
+defaults alone leave the arguments unchanged. An explicit argument wins,
+including `0` for a poll or background launch. A JSON `null` for an
+optional value inherits the default. The live timer uses the effective
+wait. The record keeps the call's original arguments or the hook's
+replacement, without inserting the configured defaults.
+
+The [image request](imagegen.md) takes quality and size directly from
+configuration. The [web executor](web.md) applies its own result and
+content defaults and shares a deadline across provider requests.
 
 ## The core tools
 

@@ -83,13 +83,21 @@ for confirmation, edits by `referenced_image_paths` after looking with `read`
 `num_last_images_to_include`, and `transparent_background` for a cutout.
 There is no code mode.
 
-The tool takes no size, quality or count parameter, because Codex's sends
-`size: "auto"` and `quality: "auto"` and lets the backend choose. A model
-that needs those controls is pointed at the skill's CLI by the skill.
+Each call produces one image. By default the backend chooses its quality
+and size. Set either value under `[imagegen]` in
+[`~/.alter-zero/tools.toml`](../guides/configuration.md#built-in-tool-defaults)
+to change it for both generations and edits, including calls from subagents.
+For example, these settings request a high-quality landscape image.
 
-An unknown argument is refused, with the list of accepted ones. That is
-Codex's `deny_unknown_fields`. A model that passes `size` learns at once that
-it does nothing, instead of believing it got a landscape image.
+```toml
+[imagegen]
+quality = "high"
+size = "1536x1024"
+```
+
+The model cannot override these settings. A call that supplies `size`,
+`quality`, a count of output images or any other unknown argument is
+refused with a list of accepted arguments.
 
 ### Images already in the conversation
 
@@ -148,8 +156,8 @@ keywords.
      app has no turn id, so each call gets a UUID of its own. Codex sends no
      `version` header, and neither does this.
 
-   The body is `prompt`, the `images` of an edit, `background`, `model`, and
-   `quality` and `size` always `auto`:
+   The body includes `prompt`, the `images` of an edit, `background`, `model`
+   and the session's `quality` and `size`. Both settings default to `auto`.
 
    ```
    {"prompt": "…", "background": "opaque", "model": "gpt-image-2.6-sunburst",
@@ -430,7 +438,8 @@ while the tool is not offered (`llm::skill::load_skills`):
 - **Pure core:** `cargo test --lib llm::imagegen`. This covers:
   - the spec, the arguments (`num_last_images_to_include`'s bounds and its
     rule against paths, and `size` and `quality` refused as unknown),
-    the bodies, the decoder, the scanner over split and escaped input, the
+    the bodies with automatic and configured quality and size, the
+    decoder, the scanner over split and escaped input, the
     fact line and the error wording;
   - the newest images: a request's image parts in order whoever sent them,
     the newest `n` oldest first, a repeat counted twice, a count past them
@@ -452,17 +461,16 @@ while the tool is not offered (`llm::skill::load_skills`):
 - **The attachment:** `cargo test --lib images:: llm::agent` — the fitted copy
   sent on a restart too, a stale copy never sent, and a vision-less model's
   live note equal to the replay's.
-- **Another provider's model draws:** `cargo test --test headless` runs a
-  headless session on a stand-in Chat Completions provider with a ChatGPT
-  sign-in beside it: the tool offered, the mint, the body and headers, the
-  saved file and the attachment on the next request; the picture just drawn
-  edited by count, the edit carrying the copy the model saw, and a
-  foreground subagent's the same way, counted in its own conversation; a
-  backend that refuses
-  Images 2.6 by name drawn on with `gpt-image-2`, its stream item carrying
-  the cell's row as its `note`; the model the run names;
-  and signed out, or with the row off, nothing offered and nothing asked of
-  ChatGPT.
+- **Another provider's model draws.** `cargo test --test headless` runs a
+  session against a stand-in Chat Completions provider with a ChatGPT
+  sign-in. It checks the tool offer, token mint, body and headers, saved
+  file and attachment on the next request. A generation and a follow-up
+  edit both send the quality and size from `tools.toml`.
+  The edit names the picture by count and carries the copy the model saw.
+  A foreground subagent does the same in its own conversation. The tests
+  also cover the fallback to `gpt-image-2` and its stream item's `note`,
+  and the model override. When signed out or with image generation off,
+  the app omits the tool and sends no request to ChatGPT.
 - **Memory:** `cargo test --test image_generation_memory` streams a
   multi-megabyte answer and holds the growth under 2 MB;
   `cargo test --test image_fit_memory` fits three pictures past the cap and

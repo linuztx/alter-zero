@@ -9,13 +9,16 @@ a question.
 
 ## What leaves the machine
 
-The default recipient for both operations is Keenable alone. A user can
-select an ordered list for each tool in `{config_home}/tools.toml`. An
-approval covers **one operation, its query or URL list, and the complete
-ordered list of possible recipients**. The prompt shows all of them before
-the first request. A remembered rule belongs to that operation and provider
-order in that project. Adding or reordering providers requires a new decision.
-The existing permission modes, hooks and headless refusal still apply.
+Both operations try Keenable first by default, with Exa as the only
+fallback. A user can select an ordered list for each tool in
+`{config_home}/tools.toml`. With multiple recipients the user
+must approve **one operation, its query or URL list, and the complete
+ordered list of possible recipients** before the first request. A remembered
+rule covers the same operation and provider order in that project. Changing
+the list invalidates the match. Neither the classifier, `master` mode nor a
+hook can grant consent. A headless run needs the saved rule. Without a
+permission gate these calls are refused. A single recipient follows the
+usual [permission modes](permissions.md).
 
 The executor and the gate use the same immutable configuration and the same
 arguments after any hook rewrite. A disabled tool, a bad configuration or
@@ -37,27 +40,28 @@ authorize another action.
 
 The binary embeds the repository's `tools.toml`. A user file overlays only
 the fields it supplies. The working directory and its `.alter-zero/` are
-never searched. An unreadable or malformed override closes access and
-reports the problem. Provider lists replace the whole list for that tool.
+never searched. An unreadable or malformed override disables both web tools,
+reports the problem and leaves [other tools](tools.md#built-in-tool-defaults)
+on their embedded defaults. Provider lists replace the whole list for that tool.
 The endpoints are fixed. Keys come only from the corresponding provider's
 own variable. A generic model key is never used here.
 
 | Tool | Required | Optional | Default |
 | --- | --- | --- | --- |
-| `websearch` | `query` | `max_results` | 5 results |
-| `webfetch` | `urls` | `max_chars` | 20,000 characters of content across up to 10 URLs |
+| `websearch` | `query` | `max_results` | 10 results |
+| `webfetch` | `urls` | `max_chars` | 20,000 characters of content across all URLs |
 
-The default deadline is 30 seconds for the whole call. Both switches start
+The fixed deadline is 30 seconds for the whole call. Both switches start
 on and follow the master **Tools** switch. The per-directory preferences
 and one-run environment overrides follow `docs/config/settings.md`.
 
 A minimal override in `~/.alter-zero/tools.toml` can change searches alone.
-Here Exa can receive a query if Keenable is temporarily unavailable. Fetch
-requests still go only to Keenable.
+Here only Keenable can receive a query. Fetch requests keep the default
+order of Keenable followed by Exa.
 
 ```toml
 [websearch]
-providers = ["keenable", "exa"]
+providers = ["keenable"]
 max_results = 8
 ```
 
@@ -65,9 +69,14 @@ max_results = 8
 Restart after editing. The override is a regular file of at most 64 KiB.
 Limits are positive integers. The result and character settings are defaults
 that a call may override within the hard caps of 50 results and 100,000
-characters. `webfetch.max_urls` applies before deduplication and cannot
-exceed 10. Each `timeout_seconds` can be at most 300. The two one-run switches
-are `ALTER_ZERO_WEBSEARCH` and `ALTER_ZERO_WEBFETCH`.
+characters. The two one-run switches are `ALTER_ZERO_WEBSEARCH` and
+`ALTER_ZERO_WEBFETCH`.
+
+Each call accepts up to 64 KiB of JSON arguments. A query can use up to
+2,048 bytes. A fetch takes one or more URLs of up to 4,096 bytes each,
+with no separate count limit. Older web sections may still contain
+`timeout_seconds` or `webfetch.max_urls`. Both settings are ignored so
+upgrades keep the user's provider choices.
 
 ## Providers
 
@@ -98,7 +107,7 @@ startup connection or idle web worker is needed.
 Keenable and Parallel receive distinct opaque identifiers derived from the
 recorder's conversation identity. Search and fetch share each provider's
 identifier across turns and resume. This is independent of MCP transport
-sessions. Only an explicitly configured next provider may handle temporary
+sessions. Only the next provider in the list may handle temporary
 failures or rate limits. Never retry a success, an empty search, invalid
 input, a refusal, a cancellation or an expired deadline. Never resend
 successfully read pages. Bound network reads separately from the character
@@ -113,11 +122,14 @@ loop. Cancellation drops the request future and driver. A cancellation cannot
 recall a request a provider already received.
 
 Searches keep the provider's ranking and up to 1,024 characters of text per
-result. A fetch returns each distinct URL once in first-requested order,
-with a single shared character budget. Shorter pages release unused budget
-to longer ones. Successful pages stay in the response when another fails.
-An explicit page error is final. A transient service failure can pass only
-unresolved pages to the next provider.
+result. A fetch groups distinct URLs in first-requested order, up to ten
+per request for the MCP endpoints and one per request for Jina. All batches
+and fallback attempts share the approval, deadline and character budget.
+The executor trims retained text as batches arrive, then divides the
+budget among successful pages. Shorter pages release unused budget to
+longer ones. An explicit page error is final. A temporary service failure
+can pass only unresolved pages to the next provider. Successful pages stay
+in the response when another fails.
 
 The existing tool record carries the summary and bounded source text through
 the transcript and model replay. This keeps the collapsed cell short and the

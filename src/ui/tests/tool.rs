@@ -903,6 +903,55 @@ fn running_command_lines_tails_recent_output_with_the_elapsed() {
 }
 
 #[test]
+fn a_configured_wait_belongs_only_to_the_running_clock() {
+    use crate::llm::web::{WebSetup, WebTools};
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("tools.toml"),
+        "[bash]\ntimeout_seconds=17\n[bashwait]\nwait_seconds=9\n[agentoutput]\nwait_seconds=3",
+    )
+    .unwrap();
+    let config = WebTools {
+        setup: WebSetup::load(Some(home.path()), Default::default(), |_| None).unwrap(),
+        search: false,
+        fetch: false,
+    };
+    let mut app = App::new();
+    for (name, args, expected) in [
+        ("Bash", r#"{"command":"build"}"#, "17s"),
+        ("Bash", r#"{"command":"build","timeout":5000}"#, "5s"),
+        ("BashWait", r#"{"id":"b1","timeout_ms":4000}"#, "4s"),
+        ("BashWait", r#"{"id":"b1","wait":0}"#, "0s"),
+        ("BashWait", r#"{"id":"b1","wait":null}"#, "9s"),
+        ("AgentOutput", r#"{"id":"a1"}"#, "3s"),
+        ("PowerShell", r#"{"command":"build"}"#, "2m"),
+    ] {
+        app.start_tool(name, "test", Some(args));
+        if let Some(wait) = config.live_wait_ms(name, Some(args)) {
+            app.set_tool_wait(None, wait);
+        }
+        app.push_tool_output("progress");
+        let lines = running_command_lines(
+            app.tool_queue().front().unwrap(),
+            app.live_tail(),
+            Duration::ZERO,
+            Duration::ZERO,
+            80,
+            &PathDisplay::VERBATIM,
+        );
+        assert!(
+            plain(lines.last().unwrap()).contains(&format!("wait {expected})")),
+            "{lines:?}"
+        );
+        assert_eq!(
+            app.end_tool("", true).unwrap().arguments.as_deref(),
+            Some(args)
+        );
+        assert_eq!(app.live_tail().wait_ms, None);
+    }
+}
+
+#[test]
 fn the_running_footer_names_the_timeout_the_call_runs_under() {
     // The reported ask: beside the elapsed, the footer says how long the
     // command *may* run — the model's own `timeout`, read off the call's

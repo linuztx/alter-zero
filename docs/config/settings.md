@@ -158,8 +158,9 @@ bootstrap like the clock.
 An unreadable or invalid `tools.toml` makes **Web search** and **Web fetch**
 unavailable together. The launch reports the problem and either row's toast
 points to the fix. Correct the file and restart to load it. The saved
-preferences survive. A missing file uses the embedded defaults
-(`docs/tools/web.md`).
+preferences survive. Other tools use the embedded defaults if the file
+cannot be read. A missing file uses the embedded defaults for all tools
+([`tools.toml`](../tools/tools.md#built-in-tool-defaults)).
 
 ## The shape
 

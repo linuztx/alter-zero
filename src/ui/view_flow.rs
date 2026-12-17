@@ -403,6 +403,7 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
 /// painted. `max_rows` caps the flowed rows, keeping the ones nearest the
 /// painted tail (the purge-rebuild write cap, `RESIZE_REFLOW_MAX_ROWS`-style)
 /// so a pathological page can't turn one navigation into an unbounded write.
+/// A web approval reserves extra room for its byte-bounded payload.
 #[must_use]
 pub fn view_flow(app: &App, width: u16, term_height: u16, max_rows: usize) -> Option<ViewFlow> {
     let FlowPage {
@@ -418,6 +419,15 @@ pub fn view_flow(app: &App, width: u16, term_height: u16, max_rows: usize) -> Op
         return None;
     }
     lines.truncate(skip);
+    // A narrow terminal can wrap a valid web request past the usual
+    // rebuild cap, hiding the recipients and the first URLs. Even at one
+    // column, each extra payload row consumes at least one of its 64 KiB.
+    let max_rows = match app.permission() {
+        Some(prompt) if prompt.request.kind == crate::permission::PermissionKind::Web => {
+            max_rows.saturating_add(prompt.request.body.len())
+        }
+        _ => max_rows,
+    };
     if lines.len() > max_rows {
         lines.drain(..lines.len() - max_rows);
     }

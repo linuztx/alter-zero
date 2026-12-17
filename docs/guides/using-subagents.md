@@ -52,6 +52,10 @@ list:
 When the main agent waits for its subagents instead, their progress shows live
 in the conversation. **Ctrl+B** sends that group to the background, and the
 hint `ctrl+b to run in background` appears after three seconds.
+To make waiting the default, set `run_in_background = false` under
+`[agent]` in [`tools.toml`](configuration.md#built-in-tool-defaults).
+The `[agentoutput]` section controls how long the main agent waits when
+checking on an agent it has already launched.
 
 ## Talk to a subagent
 

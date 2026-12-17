@@ -142,7 +142,8 @@ pub struct LlmBackend {
     /// The shared tool-permission gate, when the boundary attached one — makes
     /// every `write`/`edit`/`bash` call ask before it runs
     /// (`docs/tools/permissions.md`). Without it (an embedder, the live tests,
-    /// `ALTER_ZERO_PERMISSIONS` off) tools run unasked, as they always did.
+    /// `ALTER_ZERO_PERMISSIONS` off) ordinary tools run unasked. Web calls
+    /// with multiple providers still need consent and cannot run.
     permissions: Option<PermissionGate>,
     /// The shared ask gate, when the boundary attached one — **enables the
     /// `askuserquestion` tool** (`docs/tools/ask.md`): the model can raise the
@@ -635,11 +636,7 @@ impl LlmBackend {
             return ToolSet::default();
         }
         count_tool_set_build();
-        let mut specs = if self.agents.is_some() {
-            tools::tool_specs_with_agents()
-        } else {
-            tools::tool_specs()
-        };
+        let mut specs = core_specs(self.agents.is_some(), self.web.as_ref());
         if self.ask.is_some() {
             specs.push(tools::ask_spec());
         }
@@ -1293,7 +1290,10 @@ impl ReplySource for LlmBackend {
             agent::run_agent(
                 &tx,
                 &cancel,
-                max_tool_calls,
+                agent::ToolPolicy {
+                    max_tool_calls,
+                    web: web.as_ref(),
+                },
                 &mut messages,
                 |msgs| {
                     // Background compaction (docs/context/background-compaction.md),
@@ -1733,6 +1733,7 @@ impl ReplySource for LlmBackend {
                     self.imagegen.is_some(),
                     self.web.as_ref(),
                 ),
+                self.web.as_ref(),
                 self.mcp.as_ref(),
                 &allowed,
                 window,
@@ -1997,6 +1998,7 @@ impl SubagentConfig {
                 self.imagegen.is_some(),
                 self.web.as_ref(),
             ),
+            self.web.as_ref(),
             self.mcp.as_ref(),
             &allowed,
             window,
@@ -2079,6 +2081,11 @@ struct AgentToolsMemo {
     tools: Arc<[ToolDefinition]>,
 }
 
+fn core_specs(agents: bool, web: Option<&WebTools>) -> Vec<serde_json::Value> {
+    let defaults = web.map(|tools| *tools.defaults()).unwrap_or_default();
+    tools::configured_specs(cfg!(windows), agents, &defaults)
+}
+
 /// Small conditional tools shared by the lead and its agents. Only the
 /// agent path filters these through an allowlist.
 fn extra_specs(skills: bool, imagegen: bool, web: Option<&WebTools>) -> Vec<serde_json::Value> {
@@ -2106,13 +2113,14 @@ fn extra_specs(skills: bool, imagegen: bool, web: Option<&WebTools>) -> Vec<serd
 /// (`ReplySource::agent_tool_definitions`).
 fn subagent_tool_specs(
     extras: Vec<serde_json::Value>,
+    web: Option<&WebTools>,
     mcp: Option<&super::mcp::McpManager>,
     allowed: &crate::subagents::AgentTools,
     window: Option<usize>,
     mode: super::tool_search::ToolSearchMode,
     companions_defer: bool,
 ) -> (Vec<serde_json::Value>, super::tool_search::Catalog) {
-    let mut specs = tools::subagent_tool_specs(allowed);
+    let mut specs = tools::allowed_specs(core_specs(false, web), allowed);
     specs.extend(tools::allowed_specs(extras, allowed));
     let mcp = mcp
         .map(|manager| tools::allowed_specs(manager.tool_specs(), allowed))
@@ -2385,13 +2393,17 @@ fn run_agent_calls(
     let mut foreground: Vec<LaunchedAgent> = Vec::new();
     let mut launched_background: Vec<LaunchedAgent> = Vec::new();
     for call in calls {
-        let args: AgentArgs = match tools::parse_args(&call.arguments) {
+        let mut args: AgentArgs = match tools::parse_args(&call.arguments) {
             Ok(args) => args,
             Err(e) => {
                 results.push((call.id.clone(), e));
                 continue;
             }
         };
+        if let Some(tools) = &config.web {
+            args.run_in_background
+                .get_or_insert(tools.defaults().agent.run_in_background);
+        }
         // An unknown `subagent_type` is a recoverable error naming the types
         // that exist, not a silent general-purpose agent the model never
         // asked for (`docs/agents/subagents.md`).
@@ -2578,6 +2590,7 @@ fn spawn_subagent_run(
             agent_split(&config.client, config.context_window, definition.as_ref());
         let (specs, deferred) = subagent_tool_specs(
             extra_specs(skills.is_some(), imagegen.is_some(), web.as_ref()),
+            web.as_ref(),
             mcp.as_ref(),
             &allowed,
             window,
@@ -2766,7 +2779,10 @@ fn spawn_subagent_run(
         agent::run_agent(
             &tx2,
             &cancel,
-            max_tool_calls,
+            agent::ToolPolicy {
+                max_tool_calls,
+                web: web.as_ref(),
+            },
             &mut messages,
             |msgs| {
                 // Past its start line a summary of the agent's own list is

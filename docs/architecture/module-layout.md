@@ -29,6 +29,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
+| `src/llm/tool_defaults.rs` | Built-in tool settings, validation and omitted arguments (`docs/tools/tools.md`). |
 | `src/llm/web/mod.rs` | Native tool schemas, input checks, session IDs, provider selection and the offline examples (`docs/tools/web.md`). |
 | `src/llm/web/config.rs` | Trusted `tools.toml`, provider credentials and hard limits. |
 | `src/llm/web/providers.rs` | Hosted provider requests and borrowed response decoders. |

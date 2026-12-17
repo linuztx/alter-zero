@@ -37,8 +37,8 @@ pub enum PermissionMode {
     Edit,
     /// Claude Code's auto mode, and **the default**: `write`/`edit` run
     /// unasked like [`Edit`]. The **auto mode classifier** reviews commands,
-    /// web requests, MCP calls and input to interactive sessions with a
-    /// silent LLM safety check. An allowed call runs
+    /// single-provider web requests, MCP calls and input to interactive
+    /// sessions with a silent LLM safety check. An allowed call runs
     /// (its cell noting [`CLASSIFIER_ALLOWED_NOTE`]); a denied one is
     /// rejected with the classifier's reason; a classifier *failure* falls
     /// back to the ordinary prompt. See `docs/tools/permissions.md`.
@@ -46,8 +46,8 @@ pub enum PermissionMode {
     /// [`Edit`]: Self::Edit
     #[default]
     Auto,
-    /// Everything runs unasked — Claude Code's bypass-permissions posture.
-    /// No prompt, no classifier: the user has taken the seatbelt off.
+    /// Skip ordinary prompts and classification. Multiple web providers
+    /// still require the user's approval of the exact destination list.
     Master,
 }
 
@@ -187,6 +187,23 @@ pub struct PermissionRequest {
     /// one the mode never reviews, one a hook sent to the user, any call
     /// outside auto mode.
     pub check_failure: Option<String>,
+}
+
+impl PermissionRequest {
+    /// A web operation with fallback destinations requires a human decision
+    /// or an exact remembered grant.
+    pub(crate) fn needs_web_consent(&self) -> bool {
+        self.kind == PermissionKind::Web && web_target_needs_consent(&self.target)
+    }
+}
+
+/// The gate and the headless denial report use the same web rule key.
+/// Only a single provider name qualifies for automatic approval, regardless
+/// of how a list of names is separated.
+pub(crate) fn web_target_needs_consent(target: &str) -> bool {
+    !target.split_once(" via ").is_some_and(|(_, names)| {
+        !names.is_empty() && names.bytes().all(|b| b.is_ascii_lowercase())
+    })
 }
 
 /// A call an unattended gate refused (`docs/cli/headless.md` *Permissions*): the
@@ -436,6 +453,12 @@ pub const UNATTENDED_RESULT: &str = "This tool call needs the user's approval, a
      that does the same thing. Continue with what does not need it; if it is essential, end \
      your answer by saying what you needed to run and why — the user can allow it with \
      --permission-mode or an allowlist rule.";
+
+/// A mode switch cannot authorize disclosure to fallback providers.
+pub(crate) const UNATTENDED_WEB_RESULT: &str = "This non-interactive run cannot ask for approval \
+    to contact multiple web providers. The request did not run. Do not retry it or work around \
+    this refusal. Tell the user to review the destinations in an interactive session. A saved \
+    approval must cover this operation and the same providers in the same order.";
 
 /// The short output a call records when an **unattended** gate refused it
 /// because auto mode's safety check failed rather than ruled — an error, not
@@ -995,13 +1018,14 @@ pub struct PermissionRules {
 
 impl PermissionRules {
     /// Does a standing approval already cover this request? File changes are
-    /// covered by every mode above manual. Web, shell and MCP calls need
+    /// covered by every mode above manual. Multi-provider web calls always
+    /// need an exact remembered approval. Other web, shell and MCP calls need
     /// [`PermissionMode::Master`] or the allowlist — auto mode's classifier
     /// is a per-call consult in the approve seam, never a standing rule, so
     /// `allows` still says no for the calls it reviews.
     #[must_use]
     pub fn allows(&self, request: &PermissionRequest) -> bool {
-        if self.mode == PermissionMode::Master {
+        if self.mode == PermissionMode::Master && !request.needs_web_consent() {
             return true;
         }
         match request.kind {
@@ -2345,11 +2369,12 @@ mod tests {
             PermissionMode::Manual,
             PermissionMode::Edit,
             PermissionMode::Auto,
+            PermissionMode::Master,
         ] {
             rules.mode = mode;
             assert!(
                 !rules.allows(&search),
-                "a matching shell rule grants nothing"
+                "neither {mode:?} nor a matching shell rule approves multiple recipients"
             );
         }
         rules.remember(&search);

@@ -31,7 +31,7 @@
 //! change saves only the mode, a new rule only the allowlist.
 //!
 //! `ALTER_ZERO_PERMISSIONS=0` starts the session with **no gate**: nothing
-//! asks, every tool runs unasked, and the footer shows no mode (a mode with
+//! asks, multi-provider web calls are refused, and the footer shows no mode (a mode with
 //! nothing asking would be a lie).
 
 use std::path::{Path, PathBuf};
@@ -268,7 +268,7 @@ impl Session<'_> {
                 PermissionMode::Auto => {
                     "Mode: auto — file edits run; a classifier reviews commands and MCP tools"
                 }
-                PermissionMode::Master => "Mode: master — everything runs without asking",
+                PermissionMode::Master => "Mode: master — web requests with fallback still ask",
                 PermissionMode::Manual => "Mode: manual — asking before edits and commands",
             },
             ToastKind::Info,

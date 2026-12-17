@@ -112,6 +112,36 @@ fn web_approval_shows_the_provider_order_and_every_url_before_the_question() {
 }
 
 #[test]
+fn a_long_web_approval_keeps_every_url_on_screen_or_in_scrollback() {
+    let urls: Vec<_> = (0..2_600)
+        .map(|i| format!("https://a.org/{i:04}/end"))
+        .collect();
+    let arguments = serde_json::json!({"urls": urls}).to_string();
+    assert!(arguments.len() <= 64 * 1024);
+    let app = app_with(request(
+        PermissionKind::Web,
+        "WebFetch via keenable → exa",
+        &urls.join("\n"),
+    ));
+    let lines = rows(&app, 80, 20);
+    let shown = lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| line.starts_with("https://"));
+    assert_eq!(
+        shown.count(),
+        urls.len(),
+        "the approval cannot hide trailing URLs"
+    );
+    // On a narrow terminal the wrapped list also exceeds the ordinary
+    // scrollback rebuild cap. Its recipients and first URLs must survive.
+    let page = rows(&app, 8, 20);
+    let flow = crate::ui::view_flow(&app, 8, 20, 10_000).expect("a tall approval");
+    assert!(page.len() > 10_020);
+    assert_eq!(flow.lines.len(), page.len() - 20, "the entire top flows");
+}
+
+#[test]
 fn a_file_prompt_is_framed_by_rules_around_a_dashed_body() {
     let app = app_with(request(PermissionKind::Write, "hello.py", WRITE_BODY));
     let lines = rows(&app, 60, 40);

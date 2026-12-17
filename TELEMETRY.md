@@ -310,14 +310,19 @@ against a local stand-in server, so you can watch the one request it makes.
 
 The telemetry switch controls the daily ping. For web research, use the
 separate **Web search** and **Web fetch** switches in `/settings`. These
-tools make no startup requests. When allowed by your permission mode, they
-send the search terms or requested URLs to Keenable by default, even if
-your model runs locally. URL paths and query strings can contain private
-data, so check them before approving a request.
+tools make no startup requests. By default they send the search terms or
+requested URLs to Keenable first. A temporary failure or rate limit can
+send the query or unresolved URLs to Exa. This applies even when your
+model runs locally. URL paths and query strings can contain private data,
+so check them before approving a request.
 
 You can [choose recipients in `tools.toml`](docs/guides/configuration.md#web-search-and-page-retrieval).
-If you list more than one, a temporary failure or rate limit can send the
-same request to the next service. A single approval covers the ordered list.
+When a tool lists multiple providers, you must approve the query or URLs
+and the ordered list before the first request in any mode. You can save
+that approval for future calls to the same tool with the same provider
+order in this directory. A tool with one provider follows your ordinary
+permission mode.
+
 Keenable and Parallel receive separate identifiers that link a conversation's
 requests within each service. Each service receives its own optional key if
 set. A hosted reader can contact the requested sites and follow redirects

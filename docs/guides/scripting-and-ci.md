@@ -122,10 +122,17 @@ model is told it didn't run and not to work around it.
 
 | Mode | Runs | Refused |
 | --- | --- | --- |
-| `master` | Everything | Nothing |
-| `auto` | File changes, read-only commands, and commands, MCP and native web calls the reviewer allows | What the reviewer refuses |
+| `master` | File changes, commands, MCP and single-provider web calls | Web calls with multiple providers and no saved approval |
+| `auto` | File changes, read-only commands, and commands, MCP and single-provider web calls the reviewer allows | What the reviewer refuses, plus web calls with multiple providers and no saved approval |
 | `edit` | File changes | Commands, MCP and native web calls without a rule |
 | `manual` | Only what a rule allows | Every file change, command, MCP and native web call without a rule, even read-only ones like `git diff` |
+
+The [default web tools](configuration.md#web-search-and-page-retrieval)
+list Keenable followed by Exa. Before using them in a script, approve each tool
+interactively with **2** in the same directory. That saves your consent
+for the exact list and order. Without it, even `master` refuses the call
+before contacting the first provider. To use a single provider, set
+`providers = ["keenable"]` under both web sections in `tools.toml`.
 
 Some practical consequences:
 
@@ -141,8 +148,9 @@ Some practical consequences:
 - Hooks and project MCP servers that you haven't trusted stay off, with a note
   on stderr. Run `alter-zero` once in that directory to review them. Servers in
   your own `~/.alter-zero/mcp.json` need no review and do run.
-- `ALTER_ZERO_PERMISSIONS=0` turns the checks off entirely. Only use it in a
-  disposable environment.
+- `ALTER_ZERO_PERMISSIONS=0` removes the permission gate. Calls to web tools
+  with multiple providers are then refused, even with a saved approval.
+  Other calls skip permission checks. Use only in a disposable environment.
 
 ## Limit the run
 

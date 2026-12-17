@@ -316,7 +316,7 @@ pub struct AgentRun {
     /// with this agent's own command clock ([`Self::command_elapsed`]) so its
     /// session view's running cell follows the rows still moving too
     /// (`docs/tools/tool-streaming.md`).
-    tool_live: crate::app::LiveTail,
+    pub(crate) tool_live: crate::app::LiveTail,
     /// The final response text once it settles (what the caller received).
     pub result: Option<String>,
     /// The error message when it failed.

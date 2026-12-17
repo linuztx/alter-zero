@@ -292,23 +292,31 @@ in `permission_denials`. A check fails less often than it did — its request
 is retried like the turn's own and a reply that is no verdict is asked for
 once more (`docs/tools/permissions.md` *Reaching a verdict*).
 
-The mode decides how much reaches that step. `master` runs everything;
+The mode decides how much reaches that step. `master` allows commands,
+edits, MCP calls and web requests to a single provider.
 `auto` (the default, unless the project saved another) runs edits, read-only
 commands and whatever the classifier allows; `edit` refuses commands nobody
 allow-listed; `manual` refuses every change. A rule saved interactively ("don't
 ask again for `cargo *`") is honoured, so a project can be prepared once in
 the TUI and then run unattended.
 
-Web search and page retrieval follow the same gate. A saved approval
-covers the exact operation and ordered providers in this directory
-(`docs/tools/web.md`). A refused web call names those providers in the
-text warning and keeps its native tool name and inputs in JSON.
+Web tools with multiple providers need a saved approval for the exact
+operation and ordered providers in this directory, even in `master`
+(`docs/tools/web.md`). To grant it, run the operation interactively and
+choose **Yes, and don't ask again** after reviewing the destinations.
+Without a gate (`ALTER_ZERO_PERMISSIONS=0`), the backend cannot check
+saved approvals and refuses these calls.
 
-Every refusal is collected (`PermissionGate::take_unattended_refusals`): the
-result's `permission_denials` lists them, and the text log names them with
-the flag that would have allowed them. A refusal does not fail the run — the
-model was told and answered; a script that wants to fail on one reads the
-list.
+The gate collects each unattended refusal
+(`PermissionGate::take_unattended_refusals`). The result's
+`permission_denials` lists them all with the original tool names and
+inputs. The closing stderr warning names up to three refused calls,
+including the providers for web requests. If any request involved
+multiple web providers, the warning and the model's web refusal
+(`permission::UNATTENDED_WEB_RESULT`) explain the need for saved
+approval. Otherwise the warning points to `--permission-mode`. A
+refusal alone does not fail the run. A script can check the list
+and fail if it contains any entries.
 
 ### Trust
 

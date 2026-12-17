@@ -837,8 +837,8 @@ fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
 /// command that has printed nothing yet the clause rides the corner row itself:
 /// `⎿ Running… ({elapsed} · wait {limit})`. The clause is on the cell in
 /// **every** shape, so a silent `sleep 100` no longer sits on a bare
-/// `Running…` for as long as it takes, and the limit is the model's own
-/// `wait` read off the call's verbatim arguments
+/// `Running…` for as long as it takes, and the limit is the configured
+/// wait when the call omitted one, otherwise the call's own wait
 /// ([`bash_wait_ms`](crate::llm::tools::bash_wait_ms) — the executor's
 /// default-and-clamp rule, so the cell names exactly what the call waits).
 /// This is Claude-Code's running-command look (the mock;
@@ -872,7 +872,7 @@ pub(super) fn running_command_lines(
     // (`docs/tools/bash-tools.md`). A companion's display name lowercases to its
     // wire name; the legacy tool's has an underscore to put back.
     let arguments = tool.arguments.as_deref();
-    let wait_ms = match tool.name.as_str() {
+    let wait_ms = live.wait_ms.unwrap_or_else(|| match tool.name.as_str() {
         "Bash" | crate::llm::tools::POWERSHELL_DISPLAY => {
             crate::llm::tools::bash_wait_ms(arguments)
         }
@@ -884,7 +884,7 @@ pub(super) fn running_command_lines(
             crate::llm::tools::session_wait_ms(crate::llm::tools::BASH_SESSION_TOOL_NAME, arguments)
         }
         other => crate::llm::tools::session_wait_ms(&other.to_ascii_lowercase(), arguments),
-    };
+    });
     let clock = command_clock_clause(elapsed, wait_ms);
     let peek_width = (width as usize)
         .saturating_sub(cols(TOOL_RESULT_PREFIX))

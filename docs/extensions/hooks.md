@@ -154,9 +154,11 @@ shows — `bashsend` answers to `BashSend`, likewise `BashWait`, `BashKill`,
 `BashList`, and the legacy `bash_session` to `BashSession` — and `Bash` never
 selects them: it is an exact name. The native web tools answer to
 `websearch` / `WebSearch` and `webfetch` / `WebFetch`. A single tool event
-covers the whole operation, including any configured fallback. A
+covers the whole operation, including all batches and any configured fallback. A
 `PreToolUse` rewrite is validated before the request can leave the machine.
-A hook refusal prevents every provider attempt (`docs/tools/web.md`).
+A hook refusal prevents every provider attempt. An allow decision cannot
+replace the user's consent to a list of multiple recipients
+(`docs/tools/web.md`).
 Agent types (`SubagentStart`/`SubagentStop`)
 and the other non-tool queries are never aliased.
 
@@ -186,20 +188,25 @@ tool-call ceiling (`docs/config/settings.md`), one cut off at the output cap
 argument its schema requires, a name on offer nowhere
 (`docs/tools/tool-search.md` *Permissions, hooks and the record*).
 
+For shell launches, waits, text reads and agent calls, `PreToolUse` sees
+the arguments with [custom defaults](../tools/tools.md#built-in-tool-defaults)
+applied. After a rewrite the same defaults fill any omitted fields before
+approval and execution. The embedded defaults alone leave the hook's input
+unchanged.
+
 Every one of the fourteen fires. None runs on the tokio loop: the tool,
 turn and compact events run on a **backend thread**, `Notification` on the
 notification lane's worker (the loop only hands it over), and the
 boundary's session events on threads of their own (`SessionStart`) or under
 a hard budget (`SessionEnd`) — which is the second half of the story below.
 
-`PermissionRequest` sits exactly where the auto-mode classifier does — after
-the standing allowlist, before the user — because it answers the same
-question: *may this run without asking?* Two consequences worth stating: a
-call a standing rule already covers never reaches it (nothing is being asked),
-and neither does any call when the permission gate is off entirely
-(`ALTER_ZERO_PERMISSIONS=0`), since there is no permission decision to make.
-`PreToolUse` still fires in both cases — it is about the call, not about
-asking.
+`PermissionRequest` runs after the standing allowlist and before a prompt.
+Calls covered by a standing rule usually skip it. A web call with multiple
+providers still reaches it, so a hook can deny a specific payload even
+after the user has approved the provider list. The hook cannot grant that
+approval. With the gate off (`ALTER_ZERO_PERMISSIONS=0`), no call reaches
+`PermissionRequest` and the backend refuses web calls with multiple
+providers. `PreToolUse` still runs before the permission check.
 
 ### One execution context — the premise that dissolved
 

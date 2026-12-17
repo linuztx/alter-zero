@@ -59,6 +59,7 @@ pub mod task;
 pub mod thinking;
 pub mod thread_title;
 mod tool_arguments;
+mod tool_defaults;
 pub mod tool_search;
 pub mod tools;
 pub mod usage;

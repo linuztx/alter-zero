@@ -69,8 +69,13 @@ directory. The call returns when the first of these happens:
 - **`wait` seconds pass** — `Running (session {id})` over the output so far.
   **The command is not stopped**: it keeps running as a session, the model
   continues it with `bashsend`/`bashwait`/`bashkill`, and it is told when
-  the command exits. `wait` is seconds (default 120, max 600), a count models
-  write in one unit only.
+  the command exits. `wait` is in seconds (default 120, max 600).
+
+In [`tools.toml`](tools.md#built-in-tool-defaults), `bash.timeout_seconds`
+sets the initial wait and `bashwait.wait_seconds` sets the wait on a
+running session. Each applies only when the call omits its own wait.
+The Windows equivalents are `powershell.timeout_seconds` and
+`powershellwait.wait_seconds`.
 
 `wait: 0` starts the command **in the background**: the call returns at once
 with the session id and the path of its log, and the completion notice

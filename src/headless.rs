@@ -405,7 +405,7 @@ pub struct Denial {
     /// `powershell`, `mcp`, `web` or `session`.
     #[serde(skip)]
     pub kind: &'static str,
-    /// The file, the command, the MCP tool, the session.
+    /// The file, command, MCP tool, web operation and providers, or session.
     #[serde(skip)]
     pub target: String,
 }
@@ -1171,9 +1171,16 @@ fn left_behind(end: &RunEnd<'_>) -> Vec<Emit> {
         if end.denials.len() > LOG_DENIALS_NAMED {
             named.push("…".to_string());
         }
+        let hint = if end.denials.iter().any(|denial| {
+            denial.kind == "web" && crate::permission::web_target_needs_consent(&denial.target)
+        }) {
+            "web calls with multiple providers need saved approval from an interactive session"
+        } else {
+            "--permission-mode decides what runs unasked"
+        };
         let n = end.denials.len();
         out.push(warning(&format!(
-            "{n} tool call{} needed approval and did not run: {} (--permission-mode decides what runs unasked)",
+            "{n} tool call{} needed approval and did not run: {} ({hint})",
             if n == 1 { "" } else { "s" },
             named.join(", ")
         )));
@@ -2179,6 +2186,39 @@ mod tests {
         let end = end_info(&outcome, None);
         let closed = stdout(&reporter.finish(&end));
         assert_eq!(json(&closed[0])["item"]["name"], "write");
+    }
+
+    #[test]
+    fn the_closing_warning_explains_when_permission_mode_cannot_approve_web_requests() {
+        let warning = |denials: &[Denial]| {
+            let mut end = end_info(&RunOutcome::Success, None);
+            end.denials = denials;
+            stderr(&left_behind(&end)).remove(0)
+        };
+        let mut denials = vec![
+            Denial::from(&refusal(PermissionKind::Web, "WebSearch via exa", None)),
+            Denial::from(&refusal(PermissionKind::Bash, "echo 'a → b'", None)),
+        ];
+        assert!(warning(&denials).contains("--permission-mode"));
+
+        let web = Denial::from(&refusal(
+            PermissionKind::Web,
+            "WebFetch via keenable → exa",
+            Some("explore"),
+        ));
+        let line = warning(std::slice::from_ref(&web));
+        assert!(line.contains(&web.target));
+        assert!(line.contains("saved approval"), "{line}");
+        assert!(!line.contains("--permission-mode"), "{line}");
+
+        // A limited preview must not hide what the omitted requests need.
+        denials.resize(LOG_DENIALS_NAMED, denials[0].clone());
+        denials.push(web);
+        let line = warning(&denials);
+        assert!(
+            line.contains('…') && line.contains("saved approval"),
+            "{line}"
+        );
     }
 
     #[test]

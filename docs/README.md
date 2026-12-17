@@ -83,6 +83,7 @@ For a whole area:
 | `src/stream/` | [testing/dummy-backend](testing/dummy-backend.md), [architecture/module-layout](architecture/module-layout.md) |
 | `src/llm/` backend, wires, models | [llm/](llm/), [providers/](providers/) |
 | `src/llm/agent.rs`, `src/llm/tools.rs`, `src/llm/exec.rs` | [tools/tools](tools/tools.md) |
+| `tools.toml`, `src/llm/tool_defaults.rs`, `src/llm/web/` | [Built-in tool defaults](tools/tools.md#built-in-tool-defaults), [tools/web](tools/web.md) |
 | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/` | [tools/permissions](tools/permissions.md) |
 | `src/pty/`, `src/subprocess.rs`, `src/subprocess/` | [tools/interactive-shell](tools/interactive-shell.md), [tools/bash-tools](tools/bash-tools.md), [tools/tty-detach](tools/tty-detach.md), [architecture/windows](architecture/windows.md) |
 | `src/background.rs` | [tools/background](tools/background.md), [performance/idle-cpu](performance/idle-cpu.md) (the monitor's backoff) |

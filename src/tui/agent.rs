@@ -253,6 +253,12 @@ impl Session<'_> {
         let mut settled =
             self.app
                 .apply_agent_settled(id, &event, matches!(settle, Some((true, _))));
+        if let StreamEvent::ToolStart {
+            name, arguments, ..
+        } = &event
+        {
+            self.apply_tool_wait(Some(id), name, arguments.as_deref());
+        }
         if matches!(event, StreamEvent::Usage(_)) {
             self.steer_goal_budget();
         }

@@ -1,14 +1,37 @@
-# Built-in web tools. Override individual fields in {config_home}/tools.toml.
-# Lists replace the entire order. Each additional provider may receive the
-# query or URLs on a temporary failure. Options: keenable, exa, parallel,
-# tavily, and (for webfetch only) jina. Keep keys out of this file.
+# Override individual fields in {config_home}/tools.toml. Explicit call
+# arguments take precedence. Shell launches and waits use seconds.
+[bash]
+timeout_seconds = 120
+
+[bashwait]
+wait_seconds = 120
+
+[powershell]
+timeout_seconds = 120
+
+[powershellwait]
+wait_seconds = 120
+
+[read]
+max_lines = 2000
+
+[agent]
+run_in_background = true
+
+[agentoutput]
+wait_seconds = 0
+
+[imagegen]
+quality = "auto"
+size = "auto"
+
+# Lists replace the entire order. Approving multiple providers lets the next
+# one receive the query or unresolved URLs after a temporary failure.
+# To use just one service, e.g. Keenable, set providers = ["keenable"].
 [websearch]
-providers = ["keenable"]
-max_results = 5
-timeout_seconds = 30
+providers = ["keenable", "exa"]
+max_results = 10
 
 [webfetch]
-providers = ["keenable"]
-max_urls = 10
+providers = ["keenable", "exa"]
 max_chars = 20000
-timeout_seconds = 30

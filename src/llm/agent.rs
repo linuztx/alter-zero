@@ -45,6 +45,22 @@ use crate::stream::{CancelToken, RoundCall, StreamEvent, ToolCallSummary};
 /// [`LlmBackend::with_max_tool_calls`]: super::LlmBackend::with_max_tool_calls
 pub const MAX_TOOL_ITERATIONS: usize = 20;
 
+/// A turn's call budget and trusted tool settings. A plain `usize`
+/// keeps the library's built-in defaults for callers of [`run_agent`].
+pub struct ToolPolicy<'a> {
+    pub(super) max_tool_calls: usize,
+    pub(super) web: Option<&'a super::web::WebTools>,
+}
+
+impl From<usize> for ToolPolicy<'_> {
+    fn from(max_tool_calls: usize) -> Self {
+        Self {
+            max_tool_calls,
+            web: None,
+        }
+    }
+}
+
 /// The run-wide budget of **model replies** `--max-turns` sets
 /// (`docs/cli/headless.md`): every request the lead agent sends takes one, over
 /// the prompt's turn and every follow-up turn the run starts alike — the
@@ -516,10 +532,10 @@ pub enum PendingInput {
 /// message, up to [`MAX_CONTINUATIONS`] rounds in a row, and only then ends
 /// the turn on an error saying so (`docs/llm/unfinished-replies.md`).
 #[allow(clippy::too_many_arguments)] // the loop's full seam set (docs/agents/agent-tool.md)
-pub fn run_agent(
+pub fn run_agent<'a>(
     tx: &UnboundedSender<StreamEvent>,
     cancel: &CancelToken,
-    max_tool_calls: usize,
+    policy: impl Into<ToolPolicy<'a>>,
     messages: &mut Vec<ChatMessage>,
     mut round: impl FnMut(&[ChatMessage]) -> RoundOutcome,
     mut execute: impl FnMut(&ToolCallRequest, &mut dyn FnMut(ToolProgress<'_>)) -> ToolOutcome,
@@ -530,6 +546,11 @@ pub fn run_agent(
     session_command: &dyn Fn(&str) -> Option<String>,
     mut precheck: impl FnMut(&ToolCallRequest) -> Option<String>,
 ) {
+    let ToolPolicy {
+        max_tool_calls,
+        web,
+    } = policy.into();
+    let defaults = web.map(|tools| *tools.defaults()).unwrap_or_default();
     let mut used_calls = 0usize;
     // True from the first Stop/SubagentStop-forced continuation on — the
     // payloads' loop-guard flag (docs/extensions/hooks.md).
@@ -814,7 +835,8 @@ pub fn run_agent(
                     // nowhere: the launcher owns the call's result.
                     let mut launchable: Vec<ToolCallRequest> = Vec::new();
                     for call in agent_calls {
-                        let hook = hooks.pre_tool_use(call, cancel);
+                        let effective = defaults.apply(call);
+                        let hook = hooks.pre_tool_use(effective.as_ref().unwrap_or(call), cancel);
                         if let Some(block) = &hook.blocked {
                             let result = refuse_by_hook(
                                 tx,
@@ -827,6 +849,8 @@ pub fn run_agent(
                             results.push((call.id.clone(), result));
                             continue;
                         }
+                        // The launcher resolves background mode on the parsed
+                        // arguments so AgentSpec can still replay the raw JSON.
                         launchable.push(match hook.updated_input {
                             Some(arguments) => ToolCallRequest {
                                 id: call.id.clone(),
@@ -955,7 +979,8 @@ pub fn run_agent(
                     // has run and nothing shows as running while the user's
                     // own command decides. A hook may refuse the call, rewrite
                     // its arguments, or answer the gate's question itself.
-                    let hook = hooks.pre_tool_use(call, cancel);
+                    let effective = defaults.apply(call);
+                    let hook = hooks.pre_tool_use(effective.as_ref().unwrap_or(call), cancel);
                     if let Some(block) = &hook.blocked {
                         let result =
                             refuse_by_hook(tx, call, session_command, block, &hook, hooks.home());
@@ -973,7 +998,14 @@ pub fn run_agent(
                             name: call.name.clone(),
                             arguments: arguments.clone(),
                         });
-                    let call = rewritten.as_ref().unwrap_or(call);
+                    // ToolStart goes into history. Keep defaulted fields out
+                    // of replay, including after a hook replaces the input.
+                    let recorded = rewritten.as_ref().unwrap_or(call);
+                    let effective = match &rewritten {
+                        Some(call) => defaults.apply(call),
+                        None => effective,
+                    };
+                    let call = effective.as_ref().unwrap_or(recorded);
                     // The permission gate (docs/tools/permissions.md), asked BEFORE
                     // the ToolStart so nothing has run — and nothing has been
                     // announced as running — while the user (or auto mode's
@@ -981,7 +1013,14 @@ pub fn run_agent(
                     // Start/End pair, so the call lands in history and the
                     // transcript as a red cell, while the *model* reads the
                     // longer instruction.
-                    let approval = if hook.pre_approved {
+                    // PreToolUse cannot consent to a fallback on the user's
+                    // behalf. Only a known single provider is exempt.
+                    let needs_consent = matches!(
+                        call.name.as_str(),
+                        super::web::WEB_SEARCH | super::web::WEB_FETCH
+                    ) && !web
+                        .is_some_and(|tools| tools.single_provider(&call.name));
+                    let approval = if hook.pre_approved && !needs_consent {
                         // `permissionDecision: "allow"` skips the gate wholesale
                         // — and with it the `PermissionRequest` hook, which asks
                         // "may this run without the user?" and has been answered.
@@ -1006,7 +1045,7 @@ pub fn run_agent(
                         kind,
                     } = approval
                     {
-                        let _ = tx.send(tool_start_event(call, session_command));
+                        let _ = tx.send(tool_start_event(recorded, session_command));
                         // ToolRejected, not ToolEnd: it carries BOTH texts, so
                         // the recorded call keeps the model-facing `result`
                         // beside the short cell line and later turns replay
@@ -1023,7 +1062,7 @@ pub fn run_agent(
                         results.push((call.id.clone(), result));
                         continue;
                     }
-                    let _ = tx.send(tool_start_event(call, session_command));
+                    let _ = tx.send(tool_start_event(recorded, session_command));
                     // A noted approval (the auto mode classifier's allow)
                     // rides its own event so the resolved cell can append the
                     // provenance row (docs/tools/permissions.md).
@@ -3667,6 +3706,61 @@ mod tests {
             ["start", "note", "rejected"],
             "the note lands on the cell before it resolves: {events:?}"
         );
+    }
+
+    #[test]
+    fn preapproval_cannot_skip_consent_for_multi_provider_web_calls() {
+        let hooks = FakeHooks {
+            pre: PreToolVerdict {
+                pre_approved: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let web = crate::llm::web::WebTools {
+            setup: crate::llm::web::WebSetup::load(None, Default::default(), |_| None).unwrap(),
+            search: true,
+            fetch: true,
+        };
+        let calls = vec![
+            call("1", "websearch", r#"{"query":"docs"}"#),
+            call("2", "webfetch", r#"{"urls":["https://example.org"]}"#),
+            call("3", "bash", r#"{"command":"ls"}"#),
+        ];
+        let mut first = true;
+        let mut approvals = Vec::new();
+        let (tx, _rx) = unbounded_channel();
+        run_agent(
+            &tx,
+            &CancelToken::new(),
+            ToolPolicy {
+                max_tool_calls: 0,
+                web: Some(&web),
+            },
+            &mut vec![ChatMessage::user("research")],
+            |_| {
+                if std::mem::take(&mut first) {
+                    RoundOutcome::ToolCalls {
+                        assistant: assistant_with(&calls),
+                        calls: calls.clone(),
+                        cut_off: false,
+                    }
+                } else {
+                    answered()
+                }
+            },
+            |_, _| ToolOutcome::ok("done"),
+            Vec::new,
+            |_, _| Vec::new(),
+            |call, _| {
+                approvals.push(call.name.clone());
+                Approval::Allow
+            },
+            &hooks,
+            &no_sessions,
+            no_precheck,
+        );
+        assert_eq!(approvals, ["websearch", "webfetch"]);
     }
 
     #[test]

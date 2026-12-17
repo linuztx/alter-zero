@@ -203,9 +203,14 @@ fn command_rows(
     let indent = PERMISSION_COMMAND_INDENT;
     let room = width.saturating_sub(cols(indent) as u16).max(1);
     let mut rows = wrap_output(&request.target, room);
-    if request.kind == PermissionKind::Web {
+    let budget = if request.kind == PermissionKind::Web {
+        // The 64 KiB argument limit already bounds web calls. Every URL
+        // needs to be visible before the user approves the whole list.
         rows.extend(wrap_output(&request.body, room));
-    }
+        usize::MAX
+    } else {
+        budget
+    };
     let mut source: Vec<(String, Color)> = rows
         .into_iter()
         .map(|row| (row, permission_target_color()))
@@ -545,7 +550,8 @@ fn more_row(hidden: usize, width: u16) -> Line<'static> {
 /// the terminal's own scrolling reads the whole diff. (The retired
 /// cap-and-pad layout hid the body's middle behind a `… +N lines` tail; the
 /// tail survives only past `PERMISSION_BODY_MAX_ROWS`, the safety ceiling
-/// for a pathological body rebuilt every draw tick.)
+/// for a pathological body rebuilt every draw tick. Web requests have a
+/// separate byte limit and show their full payload.)
 ///
 /// The context cells above the frame — the asked-about call, a live agent
 /// tree — are kept only while the **whole page fits** the terminal: a live

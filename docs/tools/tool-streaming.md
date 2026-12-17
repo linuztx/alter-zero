@@ -239,12 +239,14 @@ under**, in every shape the running cell takes:
 The delayed Ctrl+B hint never takes a row of its own. At narrow widths the
 clock takes priority (`docs/tools/background.md` *Ctrl+B*).
 
-The wait is the model's own: `llm::tools::bash_wait_ms` reads the `wait`
-(seconds — or the old `timeout`/`timeout_ms`, milliseconds) off the call's
-verbatim `ToolCall::arguments` and applies `BashArgs::wait_ms`'s rule — two
-minutes when the call names none, clamped to the ten-minute cap — so the cell
-names exactly the wait the executor applies; a companion call's clock names
-its own (`session_wait_ms`: `bashsend`'s fixed 10 s, `bashwait`'s `wait`).
+The clock uses the same wait as the executor. A call's explicit `wait`
+(seconds) or legacy `timeout`/`timeout_ms` (milliseconds) takes precedence.
+When a call omits the wait, the lead and agent views take any override
+from [tools.toml](tools.md#built-in-tool-defaults) at `ToolStart`.
+`LiveTail::wait_ms` keeps that value for this call only, leaving the
+original `ToolCall::arguments` intact for replay. Without an override,
+shell launches and waits default to two minutes, capped at ten minutes.
+`bashsend` has a fixed ten-second wait.
 It was labelled `timeout` while the limit killed the command; a `wait` that
 passes now leaves it running as a session (`docs/tools/bash-tools.md`), and the
 label says so. A call with no

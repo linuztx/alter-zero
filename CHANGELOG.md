@@ -15,12 +15,18 @@ release heading when a version is cut.
 ### Added
 
 - **Search the web and read public pages** with the built-in `websearch`
-  and `webfetch` tools. Both use Keenable without an API key, Python or MCP
-  setup. Turn either off in `/settings`. Choose other providers or opt into
-  fallback in [`tools.toml`](docs/guides/configuration.md#web-search-and-page-retrieval).
-  One approval covers the query or URLs and all possible recipients.
+  and `webfetch` tools. Both start with Keenable and can fall back to Exa
+  after a temporary failure or rate limit. No API key, Python or MCP setup
+  is needed. When multiple providers are listed, one approval covers the
+  query or URLs and all possible recipients, even in `master`. Long lists
+  of URLs run in batches under the same approval and deadline. Turn either
+  tool off in `/settings` or [choose providers](docs/guides/configuration.md#web-search-and-page-retrieval).
   `$web-search` now guides research and citation. Upgrades preserve edited
   skills and retire the bundled Python clients from unedited copies.
+- **Set built-in tool defaults** in [`tools.toml`](docs/guides/configuration.md#built-in-tool-defaults).
+  Choose shell and agent wait times, whether agents start in the background,
+  lines per file read, image quality and size, and how much text web calls
+  return. Explicit tool arguments override defaults for that call.
 
 - **Set a goal for the conversation** with `/goal <objective>`. The agent
   receives the objective and its active status together, so it can start

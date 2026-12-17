@@ -698,13 +698,26 @@ an installer.
   public-exposure/privacy checks still apply. `imagegen`,
   OpenAI Codex's image skill, drives the native `imagegen` tool and is
   withheld from discovery while the tool is not offered (below).
+- **Built-in tool defaults** (`docs/tools/tools.md`). Load the embedded
+  `tools.toml` and its config-home override once. The lead and its agents
+  share the same settings. A shell launch, a wait, a file read or an agent
+  call inherits only omitted arguments. Hooks and the permission gate see
+  the effective call. Apply the same defaults after a hook rewrite. Keep
+  the original model request intact for replay. Image size and quality are
+  request settings and stay out of model arguments. Tool availability
+  remains a separate choice in `/settings`.
 - **Native web research** (`docs/tools/web.md`): the lead and permitted agents
   can search with `websearch` or read selected pages with `webfetch`. Both use
   the regular tool loop in interactive and headless sessions. Each switch
   follows **Tools** independently of MCP. One approval names the payload
   and all possible recipients in the order set in the user's `tools.toml`.
-  Keenable is the sole default. The executor tries another configured
-  recipient only after a temporary failure or rate limit. A refusal stops
+  The default order is Keenable, then Exa. A list of multiple providers
+  requires explicit approval before the first request. Only a previous
+  approval of the same operation and provider order in this project can
+  replace the prompt. A fetch accepts any number of URLs within the tool
+  argument byte budget. It splits them into provider-sized requests that
+  share a 30-second deadline and a content budget. The executor tries the
+  next provider only after a temporary failure or rate limit. A refusal stops
   the operation. The compact cell shows the first line of the bounded
   result, and Ctrl+O shows the sources the model can read.
 - **Image generation rides the ChatGPT sign-in, whatever the provider**
@@ -716,8 +729,8 @@ an installer.
   shared bearer. It streams the answer's base64 straight into
   `~/.alter-zero/generated_images/<session>/N.png`, kilobytes whatever the
   image weighs. The cell names the file and draws it, and the picture rides
-  the model's context and is replayed like an image `read`. No size or
-  quality parameter: the backend chooses. An edit names its
+  the model's context and is replayed like an image `read`. Image quality and
+  size come from `tools.toml`, both `auto` by default. An edit names its
   images by path or, for a picture with no file, by
   `num_last_images_to_include`, the newest images the request the model
   answered carried, as the conversation's own copies; never both.

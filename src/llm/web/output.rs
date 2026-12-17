@@ -9,9 +9,10 @@ use super::{Failure, Page, Provider, ReadPage, Reply, ToolOutcome, canonical};
 pub(super) fn limit(page: &mut Page, max: usize) {
     if let Some((i, _)) = page.text.char_indices().nth(max) {
         page.text.truncate(i);
-        page.text.shrink_to_fit();
         page.truncated = true;
     }
+    // Stripping controls can leave a short string backed by a full response.
+    page.text.shrink_to_fit();
 }
 
 fn sources(chain: &[Provider]) -> String {
@@ -74,14 +75,60 @@ pub(super) fn search(chain: &[Provider], reply: Reply, max: usize) -> ToolOutcom
     ToolOutcome::ok(text)
 }
 
-pub(super) fn fetch(chain: &[Provider], mut slots: Vec<ReadPage>, max: usize) -> ToolOutcome {
+pub(super) struct FetchBudget {
+    max: usize,
+    ceiling: usize,
+    kept: usize,
+    lengths: Vec<(usize, usize)>,
+}
+
+impl FetchBudget {
+    pub(super) fn new(max: usize) -> Self {
+        Self {
+            max,
+            ceiling: max,
+            kept: 0,
+            lengths: Vec::new(),
+        }
+    }
+
+    pub(super) fn keep(&mut self, slots: &mut [ReadPage], i: usize, mut page: Page) {
+        // Keep the exact approved URL, including its fragment.
+        page.url = std::mem::take(&mut slots[i].url);
+        // Sort by the original lengths later, so rounding still favours short pages.
+        let len = page.text.chars().take(self.max).count();
+        self.lengths.push((len, i));
+        limit(&mut page, self.ceiling);
+        self.kept += len.min(self.ceiling);
+        slots[i].page = Some(page);
+
+        // Halving the ceiling keeps at least half of every prefix, so
+        // there is still a full budget for the final fair split. Leave
+        // room for one character per page even on very small budgets.
+        while self.kept > 2 * self.max + slots.len() {
+            self.ceiling = self.ceiling.div_ceil(2);
+            self.kept = 0;
+            for &(len, index) in &self.lengths {
+                limit(
+                    slots[index].page.as_mut().expect("successful page"),
+                    self.ceiling,
+                );
+                self.kept += len.min(self.ceiling);
+            }
+        }
+    }
+}
+
+pub(super) fn fetch(
+    chain: &[Provider],
+    mut slots: Vec<ReadPage>,
+    budget: FetchBudget,
+) -> ToolOutcome {
     // Share the budget evenly. Satisfy short pages first and redistribute
     // what they didn't use, leaving the output order untouched.
-    let mut lengths: Vec<_> = slots
-        .iter()
-        .enumerate()
-        .filter_map(|(i, s)| Some((s.page.as_ref()?.text.chars().count(), i)))
-        .collect();
+    let FetchBudget {
+        max, mut lengths, ..
+    } = budget;
     lengths.sort_unstable();
     let count = lengths.len();
     let mut remaining = max;

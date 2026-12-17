@@ -4,7 +4,7 @@ mod tests;
 
 mod config;
 pub use config::{KEY_NAMES, WebSetup};
-use config::{MAX_CHARS, MAX_RESULTS, MAX_URLS, Provider};
+use config::{MAX_CHARS, MAX_RESULTS, Provider};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ fn spec(name: &str) -> Value {
             json!({
                 "type":"object","required":["urls"], "additionalProperties":false,
                 "properties":{
-                    "urls":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":MAX_URLS,"description":"Public HTTP or HTTPS URLs to read."},
+                    "urls":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Public HTTP or HTTPS URLs to read."},
                     "max_chars":{"type":"integer","minimum":1,"maximum":MAX_CHARS,"description":"Total page content budget in characters."}
                 }
             }),
@@ -181,12 +181,10 @@ fn parse(name: &str, raw: &str) -> Result<Args, String> {
         WEB_FETCH => {
             let args: FetchArgs =
                 serde_json::from_str(raw).map_err(|_| "Expected urls and optional max_chars")?;
-            if !(1..=MAX_URLS).contains(&args.urls.len())
-                || args.urls.iter().any(|u| public_url(u).is_none())
-            {
-                return Err(format!(
-                    "Provide 1 to {MAX_URLS} public HTTP or HTTPS URLs without credentials"
-                ));
+            if args.urls.is_empty() || args.urls.iter().any(|u| public_url(u).is_none()) {
+                return Err(
+                    "Provide one or more public HTTP or HTTPS URLs without credentials".into(),
+                );
             }
             if args
                 .max_chars
@@ -211,6 +209,8 @@ use crate::llm::tools::ToolOutcome;
 use crate::stream::{CancelToken, ToolErrorKind};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
+
+const WEB_TIMEOUT: Duration = Duration::from_secs(30);
 
 mod output;
 mod providers;
@@ -333,12 +333,8 @@ impl WebTools {
     fn validate<'a>(&'a self, name: &str, raw: &str) -> Result<(&'a [Provider], Args), String> {
         let providers = self.providers(name).ok_or(UNAVAILABLE)?;
         let args = parse(name, raw)?;
-        let max_urls = self.setup.config.webfetch.max_urls;
         match &args {
             Args::Search(search) if self.has_key(&search.query) => return Err(PRIVATE.into()),
-            Args::Fetch(fetch) if fetch.urls.len() > max_urls => {
-                return Err(format!("Submit at most {max_urls} URLs per call"));
-            }
             Args::Fetch(fetch) if fetch.urls.iter().any(|url| self.has_key(url)) => {
                 return Err(PRIVATE.into());
             }
@@ -353,6 +349,10 @@ impl WebTools {
             WEB_FETCH if self.fetch => Some(&self.setup.config.webfetch.providers),
             _ => None,
         }
+    }
+
+    pub(super) fn single_provider(&self, name: &str) -> bool {
+        self.providers(name).is_some_and(|list| list.len() == 1)
     }
 
     pub(super) fn describe(&self, name: &str, raw: &str) -> Option<String> {
@@ -417,11 +417,7 @@ impl WebTools {
             Err(why) => return ToolOutcome::error(why),
         };
         let config = &self.setup.config;
-        let timeout = match args {
-            Args::Search(_) => config.websearch.timeout_seconds,
-            Args::Fetch(_) => config.webfetch.timeout_seconds,
-        };
-        let deadline = Instant::now() + Duration::from_secs(timeout);
+        let deadline = Instant::now() + WEB_TIMEOUT;
         let mut request = |provider: Provider, op: Operation<'_>| {
             check(cancel, deadline)?;
             let response = send(provider, op, deadline);
@@ -513,6 +509,9 @@ struct ReadPage {
     page: Option<Page>,
 }
 
+// Per request to a hosted reader. One tool call can span many batches.
+const MCP_BATCH_SIZE: usize = 10;
+
 /// Keep slots in requested order. A provider's result order is arbitrary.
 /// Explicit per-page errors are final. Only a transient transport or service
 /// failure leaves that request's URLs eligible for the next provider.
@@ -533,6 +532,7 @@ fn fetch_pages(
         })
         .collect::<Vec<_>>();
     let mut pending: Vec<usize> = (0..slots.len()).collect();
+    let mut budget = output::FetchBudget::new(max_chars);
     let mut last_failure = None;
     let mut tried = 0;
     for &provider in providers {
@@ -544,9 +544,10 @@ fn fetch_pages(
         let size = if provider == Provider::Jina {
             1
         } else {
-            pending.len()
+            MCP_BATCH_SIZE
         };
-        for (index, batch) in pending.chunks(size).enumerate() {
+        let mut batches = pending.chunks(size);
+        while let Some(batch) = batches.next() {
             let targets = batch
                 .iter()
                 .map(|&i| slots[i].url.clone())
@@ -556,7 +557,7 @@ fn fetch_pages(
             }
             match send(provider, &targets) {
                 Ok(reply) => {
-                    for mut page in reply.pages {
+                    for page in reply.pages {
                         let Some(key) = canonical(&page.url) else {
                             continue;
                         };
@@ -564,13 +565,10 @@ fn fetch_pages(
                             slots[i].page.is_none()
                                 && canonical(&slots[i].url).as_ref() == Some(&key)
                         }) {
-                            // Release a multi-megabyte intermediate before
-                            // starting the next single-page request.
                             if page.text.trim().is_empty() {
                                 continue;
                             }
-                            output::limit(&mut page, max_chars);
-                            slots[i].page = Some(page);
+                            budget.keep(&mut slots, i, page);
                         }
                     }
                 }
@@ -578,7 +576,7 @@ fn fetch_pages(
                     last_failure = Some((provider, e));
                     retry.extend_from_slice(batch);
                     if matches!(e, Failure::RateLimited(_)) {
-                        retry.extend_from_slice(&pending[(index + 1) * size..]);
+                        retry.extend(batches.flatten().copied());
                         break;
                     }
                 }
@@ -588,7 +586,7 @@ fn fetch_pages(
                 {
                     // A policy or authentication failure ends the whole
                     // chain, but pages already returned are still useful.
-                    let mut outcome = output::fetch(&providers[..tried], slots, max_chars);
+                    let mut outcome = output::fetch(&providers[..tried], slots, budget);
                     outcome
                         .output
                         .push_str(&format!("\nStopped · {}", e.message()));
@@ -605,7 +603,7 @@ fn fetch_pages(
     {
         return e.outcome(p);
     }
-    output::fetch(&providers[..tried], slots, max_chars)
+    output::fetch(&providers[..tried], slots, budget)
 }
 
 /// Fixtures for the offline backend. Both use the live result formatter.
@@ -642,19 +640,15 @@ pub(crate) fn demo_search() -> ToolOutcome {
 
 pub(crate) fn demo_fetch() -> ToolOutcome {
     let url = "https://tokio.rs/tokio/tutorial".to_string();
-    let page = Page {
-        url: url.clone(),
-        title: Some("Tokio tutorial".into()),
-        text: "# Tokio tutorial\nBuild an async Rust client".into(),
-        ..Page::default()
-    };
-    output::fetch(
-        &[Provider::Keenable],
-        vec![ReadPage {
-            url,
-            provider: Provider::Keenable,
-            page: Some(page),
-        }],
-        20_000,
-    )
+    fetch_pages(&[Provider::Keenable], vec![url], 20_000, |_, urls| {
+        Ok(Reply {
+            pages: vec![Page {
+                url: urls[0].clone(),
+                title: Some("Tokio tutorial".into()),
+                text: "# Tokio tutorial\nBuild an async Rust client".into(),
+                ..Page::default()
+            }],
+            failed: vec![],
+        })
+    })
 }

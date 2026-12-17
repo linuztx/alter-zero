@@ -43,6 +43,10 @@ it (`docs/agents/fork-agent.md`), so agents can't nest:
 | `subagent_type` | optional | which **agent definition** to launch — `general-purpose` (the default), `explore` and `fork` ship as `agents/*.md` files, and a project or the user can add more; a type whose file says `context: fork`, as `fork`'s does, starts with the whole conversation (`docs/agents/fork-agent.md`); the available types and their tools are named in the `<system-reminder>` listing (`docs/agents/subagents.md`). An unknown type resolves as a recoverable error listing the real ones |
 | `run_in_background` | optional | **default `true`** — the call returns at once with the launch acknowledgement (the agent named by its description and its id, which the companion tools take back — `docs/agents/agent-tools.md`); `false` blocks the turn until the agent finishes and returns its final response, closed by the line naming the agent `agentsend` continues |
 
+An omitted `run_in_background` uses `agent.run_in_background` in
+[`tools.toml`](../tools/tools.md#built-in-tool-defaults). The launch and
+the later `agentoutput` wait have independent defaults.
+
 (The reference schema's `isolation` param is deliberately not implemented —
 out of scope for this TUI. Its `model` is here, but as a property of the
 *definition* rather than of the call: which model a type runs on is a

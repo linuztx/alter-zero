@@ -259,6 +259,18 @@ impl App {
         });
     }
 
+    /// Inject a configured wait after the lead's or an agent's `ToolStart`.
+    /// Only the live clock needs it. History keeps the original arguments.
+    pub fn set_tool_wait(&mut self, agent: Option<&str>, wait_ms: u64) {
+        if let Some(id) = agent {
+            if let Some(run) = self.agents.iter_mut().find(|run| run.id == id) {
+                run.tool_live.wait_ms = Some(wait_ms);
+            }
+        } else {
+            self.tool_live.wait_ms = Some(wait_ms);
+        }
+    }
+
     /// Mark the running tool's output as **truncated** (set by the boundary just
     /// before [`end_tool`] when a `!` command's output exceeded the in-memory
     /// cap): the cell will append a dim `…` marker at the end of the expanded
@@ -547,6 +559,8 @@ pub const LIVE_ACTIVE_SPAN: Duration = Duration::from_secs(2);
 /// ([`settled_lines`](LiveTail::settled_lines)).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiveTail {
+    /// A wait supplied by tools.toml when the call omitted its own.
+    pub(crate) wait_ms: Option<u64>,
     /// How many bytes at the end of the output are the live rows.
     len: usize,
     /// One stamp per live row, in order: when its text last changed.
@@ -777,6 +791,7 @@ impl LiveTail {
     /// Forget everything: a call started or resolved.
     pub fn reset(&mut self) {
         self.settle();
+        self.wait_ms = None;
         self.counts = SettledCounts::default();
     }
 

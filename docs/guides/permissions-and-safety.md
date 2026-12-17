@@ -12,12 +12,19 @@ The mode is the last word in the footer, after `⏵⏵` (`⏵⏵ auto`).
 **Shift+Tab** steps through the four modes in this order: `manual` → `edit`
 → `auto` → `master`.
 
-| Mode | File changes | Shell commands | MCP and native web calls |
+| Mode | File changes | Shell commands | MCP and single-provider web calls |
 | --- | --- | --- | --- |
 | `manual` | Ask | Ask | Ask |
 | `edit` | Run | Ask | Ask |
 | `auto` (the default) | Run | Read-only ones run; the reviewer checks the rest | The reviewer checks them |
 | `master` | Run | Run | Run |
+
+**Web tools with multiple providers need your approval in every mode.**
+The [default provider list](configuration.md#web-search-and-page-retrieval)
+includes Keenable and Exa. Review the query or URLs and the order of the
+recipients before the first request. A hook or reviewer
+cannot approve that list for you. You can [save a rule](#answer-an-approval-prompt)
+for the same tool and provider order in this directory.
 
 A command or tool you've allowed with a rule runs without asking in every
 mode, and so does keyboard input the agent types into an interactive program
@@ -39,15 +46,15 @@ Two things to know before you relax the mode:
   `master`, a file change runs without asking wherever the file is, including
   your home directory. Only `manual` asks about every write. If that matters,
   run the agent in `manual`, or inside a container or virtual machine.
-- **`master` asks nothing at all.** The footer turns red, and there is no
-  confirmation. Keep it for disposable environments.
+- **`master` allows commands and file changes without asking.** The footer
+  turns red. Keep this mode for disposable environments.
 
 ## How the reviewer in `auto` mode works
 
-In `auto` mode, every shell command that could change something, every MCP
-or native web call, and every keystroke the agent types into an interactive program is
-first checked by a reviewer: a short request to the same model you're using,
-with no tools. Commands that provably only read, such as `ls`, `cat`, `grep`,
+In `auto` mode, a reviewer checks shell commands that could change something,
+MCP calls, single-provider web requests and keystrokes the agent types into
+an interactive program. Each review is a short request to the same model
+you're using, with no tools. Read-only commands such as `ls`, `cat`, `grep`,
 `git status`, `git diff` and `find` without `-delete` or `-exec`, skip the
 review on Unix. PowerShell commands on Windows do not use Bash's read-only
 shortcut or saved Bash rules. A remembered PowerShell approval applies only
@@ -131,12 +138,12 @@ What option **2** remembers depends on the call:
 | File change | `Yes, allow all edits during this session (shift+tab)` | Switches to `edit` mode, which is saved for this directory like any mode change |
 | Shell command | `Yes, and don't ask again for: npm test *` | Saves a rule for this directory |
 | MCP tool | `Yes, and don't ask again for <Server> - <tool> commands in <directory>` | Saves a rule for that one tool in this directory |
-| Web request | `Yes, and don't ask again for WebSearch via keenable in <directory>` | Allows future searches through that exact provider list in this directory |
+| Web request | `Yes, and don't ask again for WebSearch via keenable → exa in <directory>` | Allows future searches through that exact provider list in this directory |
 | Input to an interactive program | `Yes, and don't ask again for this session` | Remembered until you quit |
 
 For a **Web request**, check both the query or URLs and the list of every
 service that could receive them. **1** covers this request, including
-[configured fallback](configuration.md#web-search-and-page-retrieval).
+all batches and [configured fallback](configuration.md#web-search-and-page-retrieval).
 **2** covers any future input to that tool with the same providers in the
 same order. A search rule never covers a page read. Use `manual` if you'd
 like to review each new request and avoid saving a rule for it.
@@ -170,7 +177,7 @@ Rules and the mode are saved per directory in `~/.alter-zero/permissions.json`:
   "projects": {
     "/home/me/app": {
       "allow_commands": ["git status *", "python3 *"],
-      "allow_web_tools": ["WebSearch via keenable"],
+      "allow_web_tools": ["WebSearch via keenable → exa"],
       "mode": "edit"
     }
   }
@@ -296,9 +303,11 @@ app still apply. See [Scripting and CI](scripting-and-ci.md#permissions-in-headl
 
 ## Turning the gate off
 
-`ALTER_ZERO_PERMISSIONS=0` starts a run with no permission checks at all:
-every call runs and the footer shows no mode. Only use it where nothing can be
-harmed, such as a throwaway container.
+`ALTER_ZERO_PERMISSIONS=0` removes the permission gate and the mode from
+the footer. With no way to check your consent, Alter Zero refuses web
+requests with multiple providers. Other calls skip the permission checks.
+Only use this setting where nothing can be harmed, such as a throwaway
+container.
 
 ## Related
 

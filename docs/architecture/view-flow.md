@@ -82,6 +82,9 @@ first un-flowed rebuild re-commits it (`docs/architecture/flicker.md`).
 The flow's tail contribution is capped like every rebuild write
 (`RESIZE_REFLOW_MAX_ROWS`, keeping the rows nearest the region) so a
 pathological page can't turn one navigation into an unbounded write.
+Web approvals reserve up to one extra row per payload byte within the
+64 KiB argument limit so that wrapping a long list on a narrow terminal
+still leaves the recipients and every URL available for review.
 
 ## The frame hugs its content
 

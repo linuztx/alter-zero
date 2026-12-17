@@ -37,7 +37,7 @@ project.
 ### Use Keenable for web search
 
 The built-in [web tools](configuration.md#web-search-and-page-retrieval)
-already use Keenable without a key or setup. They work with **MCP** off.
+try Keenable first without a key or setup. They work with **MCP** off.
 If you also want Keenable's own MCP tools, add its server separately.
 
 ```bash

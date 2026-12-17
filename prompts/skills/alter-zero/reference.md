@@ -72,7 +72,7 @@ that starts with `!` runs a shell command.
 The last word in the footer, after `⏵⏵` (`⏵⏵ auto`). Shift+Tab steps through
 them in this order, and `--permission-mode` sets one for a single run.
 
-| Mode | File changes | Shell commands | MCP and native web calls |
+| Mode | File changes | Shell commands | MCP and single-provider web calls |
 | --- | --- | --- | --- |
 | `manual` | Ask | Ask | Ask |
 | `edit` | Run | Ask | Ask |
@@ -82,14 +82,22 @@ them in this order, and `--permission-mode` sets one for a single run.
 Reading a file never asks. A command or tool allowed with a "don't ask
 again" rule runs without asking in every mode.
 
-## Web research
+## Tool defaults and web research
+
+Set built-in defaults in `~/.alter-zero/tools.toml` and restart. Individual
+fields control shell and agent waits, background launches, lines per read,
+image quality and size, and web providers and result limits. Explicit call
+arguments win. Invalid settings disable both web tools and leave other
+tools on built-in defaults. See `docs/guides/configuration.md`.
 
 Use `websearch` to find sources and `webfetch` to read public pages. The
 optional `$web-search` skill guides research and citation. Both tools start on
-and use Keenable alone without an API key or MCP setup. One approval covers
-the query or URLs and the full list of possible recipients. Choose providers
-and limits in `tools.toml` and restart. See `docs/guides/configuration.md`.
-Respect a disabled or denied operation.
+and try Keenable first without an API key or MCP setup. A temporary failure
+or rate limit can pass a query or unresolved URLs to Exa. With multiple
+providers, every mode needs the user's approval before the first request.
+It covers the query or URLs and every possible recipient in order. Headless
+runs need a saved approval for that tool and list in this directory.
+Respect disabled and denied operations.
 
 ## Command line
 
@@ -132,7 +140,7 @@ wherever `ALTER_ZERO_CONFIG_DIR` points:
 | --- | --- |
 | `.env` | Keys and sign-in tokens saved by `/login`, unless `ALTER_ZERO_ENV_FILE` names another file: never print it |
 | `providers.toml` | Providers the user added |
-| `tools.toml` | Native web tool providers and limits |
+| `tools.toml` | Built-in tool defaults and web provider lists |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |
 | `permissions.json` | The permission mode and "don't ask again" rules, per directory |

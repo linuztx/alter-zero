@@ -19,8 +19,9 @@ use crate::permission::{
     Approval, CHECK_FAILED_AGAIN_DISPLAY, CHECK_FAILED_AGAIN_RESULT, CHECK_FAILED_DISPLAY,
     CHECK_FAILED_RESULT, CLASSIFIER_ALLOWED_NOTE, ClassifierVerdict, PermissionDecision,
     PermissionGate, PermissionKind, PermissionMode, PermissionRequest, SCRATCHPAD_ALLOWED_NOTE,
-    UNATTENDED_DISPLAY, UNATTENDED_RESULT, check_failed_display, classifier_denial_result,
-    classifier_denied_display, denial_result, denied_display, explain_display, explain_result,
+    UNATTENDED_DISPLAY, UNATTENDED_RESULT, UNATTENDED_WEB_RESULT, check_failed_display,
+    classifier_denial_result, classifier_denied_display, denial_result, denied_display,
+    explain_display, explain_result,
 };
 use crate::stream::{CancelToken, StreamEvent};
 
@@ -247,8 +248,8 @@ fn invalid_request(refusal: String) -> Approval {
 /// rules, and when they don't already cover the call, raise the prompt and
 /// **block this thread** until the user answers (or the turn is cancelled).
 ///
-/// In [`PermissionMode::Auto`] uncovered commands, web requests, MCP calls
-/// and input to interactive sessions go to the **classifier**
+/// In [`PermissionMode::Auto`] uncovered commands, single-provider web
+/// requests, MCP calls and input to interactive sessions go to the **classifier**
 /// (`docs/tools/permissions.md`). An allowed verdict runs the call with
 /// the [`CLASSIFIER_ALLOWED_NOTE`] on its cell, a denial rejects it with the
 /// classifier's reason on both texts, and a classifier *failure* falls
@@ -256,8 +257,9 @@ fn invalid_request(refusal: String) -> Approval {
 /// unless the turn was cancelled out from under it, which resolves like a
 /// reaped gate wait.
 ///
-/// With no `gate` — `ALTER_ZERO_PERMISSIONS` off, or an embedder that built the
-/// backend directly — every call is allowed, exactly as before the feature.
+/// With no `gate`, calls bypass ordinary permissions. A request that can
+/// reach several web providers needs explicit consent even in master mode,
+/// so disabling permissions prevents it from running.
 #[must_use]
 #[allow(clippy::too_many_arguments)] // the gate's full seam set (docs/extensions/hooks.md)
 pub fn approve_call(
@@ -272,9 +274,10 @@ pub fn approve_call(
     call: &ToolCallRequest,
     secrets: Option<&crate::secrets::SecretRegistry>,
 ) -> Approval {
-    let Some(gate) = gate else {
+    use super::web::{WEB_FETCH, WEB_SEARCH};
+    if gate.is_none() && !matches!(call.name.as_str(), WEB_SEARCH | WEB_FETCH) {
         return Approval::Allow;
-    };
+    }
     // The preview is of the call that will actually run: an `edit` whose
     // `old_string` holds a placeholder only applies once expanded, and one
     // that could not be previewed would never ask. What the prompt, the
@@ -294,6 +297,22 @@ pub fn approve_call(
         Ok(None) => return Approval::Allow,
         Err(refusal) => return invalid_request(refusal),
     };
+    let needs_consent = request.needs_web_consent();
+    let Some(gate) = gate else {
+        if !needs_consent {
+            return Approval::Allow;
+        }
+        return Approval::Reject {
+            display: "Multiple web providers need approval. Enable permissions or configure \
+                      one provider in tools.toml"
+                .into(),
+            result: "This request can reach multiple web providers. It needs the user's approval, \
+                     but permissions are disabled. Do not retry or work around this refusal. \
+                     Tell the user to enable permissions or configure one provider in tools.toml."
+                .into(),
+            kind: crate::stream::ToolErrorKind::ApprovalRequired,
+        };
+    };
     // expand_call rejected any web payload containing a secret.
     // Its target is trusted configuration and must stay the same rule key.
     if let Some(secrets) = secrets
@@ -304,7 +323,10 @@ pub fn approve_call(
     // A `PreToolUse` hook's `permissionDecision: "ask"` means *put this to the
     // user* — so the standing allowlist is skipped for this call, which is the
     // whole point of a hook saying it (`docs/extensions/hooks.md`).
-    if !force_ask && gate.allows(&request) {
+    // A web grant covers the destinations. A policy hook can still refuse
+    // a particular payload before it goes to those destinations.
+    let covered = !force_ask && gate.allows(&request);
+    if covered && !needs_consent {
         return Approval::Allow;
     }
     // A command that provably only reads runs without auto mode's classifier
@@ -336,7 +358,9 @@ pub fn approve_call(
     // answers the same question: *may this run without asking?* A hook that
     // abstains falls through to the classifier and then the prompt, unchanged.
     match hooks.permission_request(call, cancel) {
-        Some(HookPermissionVerdict::Allow { note }) => return Approval::AllowNoted { note },
+        Some(HookPermissionVerdict::Allow { note }) if !needs_consent => {
+            return Approval::AllowNoted { note };
+        }
         Some(HookPermissionVerdict::Deny { display, result }) => {
             return Approval::Reject {
                 display,
@@ -344,16 +368,17 @@ pub fn approve_call(
                 kind: crate::stream::ToolErrorKind::HookBlocked,
             };
         }
-        None => {}
+        _ if covered => return Approval::Allow,
+        _ => {}
     }
     // …and the classifier: `ask` means *a human decides* (Claude Code's ask
     // overrides even bypassPermissions), so auto mode's machine reviewer is
     // skipped along with the allowlist and the call goes to the prompt. The
-    // PermissionRequest hook above still answers first — a user-configured
-    // decider outranks the forced ask, exactly as it does in the reference's
-    // permission dialog.
+    // PermissionRequest hook above still answers first. For multiple web
+    // providers only an explicit human choice can authorize the request.
     let mut check_failure = None;
     if !force_ask
+        && !needs_consent
         && gate.mode() == PermissionMode::Auto
         && matches!(
             request.kind,
@@ -412,6 +437,7 @@ pub fn approve_call(
         tool_input: call.arguments.clone(),
     }) {
         let (display, result) = match &request.check_failure {
+            None if needs_consent => (UNATTENDED_DISPLAY.to_string(), UNATTENDED_WEB_RESULT),
             None => (UNATTENDED_DISPLAY.to_string(), UNATTENDED_RESULT),
             // A failed check is no verdict: the call may be retried once…
             Some(error) if gate.first_check_failure(&request) => (
@@ -585,6 +611,151 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn multiple_web_providers_require_consent_even_with_automated_approval() {
+        use crate::stream::ToolErrorKind::{ApprovalRequired, HookBlocked};
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let providers = "keenable → exa → parallel → tavily";
+        let check = |gate: &PermissionGate, hooks: &dyn HookSink, force_ask| {
+            approve_call(
+                Some(gate),
+                Some(&|_| panic!("the classifier cannot grant consent")),
+                Some(&|_| Some(providers.to_string())),
+                hooks,
+                force_ask,
+                &tx,
+                &CancelToken::new(),
+                None,
+                &call("websearch", r#"{"query":"release notes"}"#),
+                None,
+            )
+        };
+        let allow = PromptHooks {
+            request: Some(HookPermissionVerdict::Allow { note: "ok".into() }),
+            ..PromptHooks::default()
+        };
+        let deny = PromptHooks {
+            request: Some(HookPermissionVerdict::Deny {
+                display: "Blocked".into(),
+                result: "Blocked".into(),
+            }),
+            ..PromptHooks::default()
+        };
+        for mode in [PermissionMode::Auto, PermissionMode::Master] {
+            let gate = unattended(mode);
+            for hooks in [&NoHooks as &dyn HookSink, &allow] {
+                let Approval::Reject {
+                    kind: ApprovalRequired,
+                    result,
+                    ..
+                } = check(&gate, hooks, false)
+                else {
+                    panic!("a headless run needs a saved grant");
+                };
+                assert!(result.contains("non-interactive") && result.contains("saved approval"));
+                assert!(!result.contains("--permission-mode"));
+            }
+            assert_eq!(gate.take_unattended_refusals().len(), 2);
+            gate.seed_web_tools([format!("WebSearch via {providers}")]);
+            assert_eq!(check(&gate, &NoHooks, false), Approval::Allow);
+            assert!(matches!(
+                check(&gate, &deny, false),
+                Approval::Reject {
+                    kind: HookBlocked,
+                    ..
+                }
+            ));
+            assert!(matches!(
+                check(&gate, &allow, true),
+                Approval::Reject {
+                    kind: ApprovalRequired,
+                    ..
+                }
+            ));
+        }
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn multiple_web_providers_need_a_permission_gate() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let check = |names: &str| {
+            approve_call(
+                None,
+                None,
+                Some(&|_| Some(names.to_string())),
+                &NoHooks,
+                false,
+                &tx,
+                &CancelToken::new(),
+                None,
+                &call("websearch", r#"{"query":"rust"}"#),
+                None,
+            )
+        };
+        assert_eq!(check("exa"), Approval::Allow);
+        let Approval::Reject {
+            kind: crate::stream::ToolErrorKind::ApprovalRequired,
+            display,
+            ..
+        } = check("keenable → exa")
+        else {
+            panic!("disabling the gate cannot opt into multiple destinations");
+        };
+        assert!(display.contains("permissions") && display.contains("one provider"));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn multiple_web_providers_ask_once_and_remember_only_an_explicit_choice() {
+        let gate = gate_in(PermissionMode::Master);
+        let target = "WebFetch via keenable → exa";
+        let fetch = call("webfetch", r#"{"urls":["https://a.org","https://b.org"]}"#);
+        let describe = |_: &str| Some("keenable → exa".into());
+        let request = permission_request(&fetch, None, Some(&describe)).unwrap();
+        for decision in [
+            PermissionDecision::Approve,
+            PermissionDecision::ApproveAlways,
+        ] {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            std::thread::scope(|scope| {
+                let gate = &gate;
+                let fetch = &fetch;
+                let worker = scope.spawn(move || {
+                    approve_call(
+                        Some(gate),
+                        None,
+                        Some(&describe),
+                        &NoHooks,
+                        false,
+                        &tx,
+                        &CancelToken::new(),
+                        Some("explore"),
+                        fetch,
+                        None,
+                    )
+                });
+                let mut prompts = Vec::new();
+                while let Some(StreamEvent::Permission(prompt)) = rx.blocking_recv() {
+                    gate.resolve(&prompt.id, decision.clone());
+                    prompts.push(prompt);
+                }
+                assert_eq!(worker.join().unwrap(), Approval::Allow);
+                let [prompt] = prompts.as_slice() else {
+                    panic!("expected exactly one prompt for all URLs and providers");
+                };
+                assert_eq!(prompt.target, target);
+                assert_eq!(prompt.body, "https://a.org\nhttps://b.org");
+                assert_eq!(prompt.agent.as_deref(), Some("explore"));
+            });
+            assert_eq!(
+                gate.allows(&request),
+                decision == PermissionDecision::ApproveAlways
+            );
+        }
     }
 
     #[test]

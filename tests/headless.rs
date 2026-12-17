@@ -757,6 +757,8 @@ fn grow_reply(body: &str, log: &[String]) -> Option<String> {
 /// Beside `DELEGATE`, `STALL` gives the subagent a task the stand-in never
 /// answers in time: an agent that never finishes.
 const DELEGATE: &str = "HEADLESS_DELEGATE";
+/// Read a two-line file without specifying a limit.
+const READ_FILE: &str = "HEADLESS_READ_FILE";
 /// What a prompt says to make the stand-in delegate a [`GROW`] task: a
 /// subagent that reads its way past its own start line.
 const DELEGATE_GROW: &str = "HEADLESS_DELEGATE_GROW";
@@ -907,16 +909,23 @@ fn chat_reply(body: &str) -> String {
         ]
     } else if said.contains(DRAW) {
         call("imagegen", serde_json::json!({"prompt": "a fox mascot"}))
-    } else if said.contains(DELEGATE) && said.contains(WEB_FETCH) {
+    } else if said.contains(DELEGATE) && (said.contains(WEB_FETCH) || said.contains(READ_FILE)) {
+        let task = if said.contains(READ_FILE) {
+            READ_FILE
+        } else {
+            WEB_FETCH
+        };
         call(
             "agent",
             serde_json::json!({
                 "description": "Check the page",
-                "prompt": WEB_FETCH,
+                "prompt": task,
                 "subagent_type": "general-purpose",
-                "run_in_background": false,
+                "run_in_background": if task == READ_FILE { None } else { Some(false) },
             }),
         )
+    } else if said.contains(READ_FILE) {
+        call("read", serde_json::json!({"file_path": "page.txt"}))
     } else if said.contains(WEB_SEARCH) {
         call("websearch", serde_json::json!({"query": "Rust docs"}))
     } else if said.contains(WEB_FETCH) {
@@ -1131,6 +1140,50 @@ fn a_call_that_needs_approval_is_refused_and_the_model_is_told() {
     assert!(stderr(&out).contains("needed approval"), "{}", stderr(&out));
     // AskUserQuestion is never offered to a run nobody can answer.
     assert!(!chats[0].contains("askuserquestion"), "{}", chats[0]);
+}
+
+#[test]
+fn lead_and_subagent_share_the_read_default_and_replay_the_original_call() {
+    for (prompt, reply) in [
+        (READ_FILE.to_string(), 1),
+        (format!("{DELEGATE} {READ_FILE}"), 2),
+    ] {
+        let world = World::new("read-default");
+        std::fs::write(
+            world.dir("cfg/tools.toml"),
+            "[read]\nmax_lines = 1\n[agent]\nrun_in_background = false\n",
+        )
+        .unwrap();
+        std::fs::write(world.work().join("page.txt"), "first\nsecond\n").unwrap();
+        let chat = StandIn::start();
+        let out = real_run(
+            &world,
+            &chat,
+            &["-p", "--permission-mode", "manual", &prompt],
+        );
+        assert!(out.status.success(), "{}", stderr(&out));
+        let chats = chat.chat_requests();
+        let messages = wire_messages(&chats[reply]);
+        let [.., replay, result] = messages.as_slice() else {
+            panic!("missing read call or result for {prompt}");
+        };
+        assert_eq!(result["role"], "tool");
+        assert_eq!(result["content"], "1 first", "{prompt}");
+        let call = &replay["tool_calls"][0]["function"];
+        assert_eq!(call["name"], "read");
+        assert_eq!(call["arguments"], r#"{"file_path":"page.txt"}"#);
+        if reply == 1 {
+            let lines = rollout(&world);
+            let read = lines
+                .iter()
+                .find(|line| line["type"] == "tool")
+                .expect("recorded read");
+            assert_eq!(
+                read["payload"]["arguments"], call["arguments"],
+                "replay on later turns"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2431,6 +2484,11 @@ fn the_newest_picture_in_the_conversation_is_edited_by_count() {
     // model wrote its call against carried, as the conversation's own
     // copies: here the picture it had just drawn (docs/tools/imagegen.md).
     let world = World::new("edit-newest");
+    std::fs::write(
+        world.dir("cfg/tools.toml"),
+        "[imagegen]\nquality = 'high'\nsize = '1536x1024'\n",
+    )
+    .unwrap();
     let chat = StandIn::start();
     let chatgpt = ChatGpt::start();
     let out = imagegen_command(
@@ -2461,6 +2519,11 @@ fn the_newest_picture_in_the_conversation_is_edited_by_count() {
         .filter(|(head, _)| head.contains("/images/"))
         .collect();
     assert_eq!(images.len(), 2, "{images:?}");
+    for (_, body) in &images {
+        let sent: serde_json::Value = serde_json::from_str(body).expect("a JSON body");
+        assert_eq!(sent["quality"], "high");
+        assert_eq!(sent["size"], "1536x1024");
+    }
     assert!(
         images[0]
             .0
@@ -2642,11 +2705,11 @@ fn the_image_generation_row_off_withdraws_the_tool_for_the_run() {
 const WEB_SEARCH: &str = "HEADLESS_WEB_SEARCH";
 const WEB_FETCH: &str = "HEADLESS_WEB_FETCH";
 
-fn web_command(world: &World, chat: &StandIn, prompt: &str) -> Command {
+fn web_command(world: &World, chat: &StandIn, prompt: &str, mode: &str) -> Command {
     let mut command = world.command(&[
         "-p",
         "--permission-mode",
-        "manual",
+        mode,
         "--output-format",
         "json",
         prompt,
@@ -2654,7 +2717,10 @@ fn web_command(world: &World, chat: &StandIn, prompt: &str) -> Command {
     chat.configure(world, &mut command);
     command
         .env("ALTER_ZERO_MCP", "0")
-        // A gate regression must still never reach the public internet.
+        // A gate regression still fails locally. These fake keys cannot
+        // form HTTP headers, and the proxy points at the loopback.
+        .env("KEENABLE_API_KEY", "invalid\nheader")
+        .env("EXA_API_KEY", "invalid\nheader")
         .env("HTTPS_PROXY", "http://127.0.0.1:1")
         .stdin(Stdio::null());
     command
@@ -2667,7 +2733,7 @@ fn native_web_tools_are_offered_independently_of_mcp_and_refused_before_network_
             WEB_SEARCH,
             "websearch",
             serde_json::json!({"query": "Rust docs"}),
-            "WebSearch via keenable",
+            "WebSearch via keenable → exa",
         ),
         (
             WEB_FETCH,
@@ -2689,12 +2755,16 @@ fn native_web_tools_are_offered_independently_of_mcp_and_refused_before_network_
             std::fs::write(world.work().join(file), "[malformed").unwrap();
         }
         let chat = StandIn::start();
-        let out = web_command(&world, &chat, prompt)
+        let out = web_command(&world, &chat, prompt, "manual")
             .output()
             .expect("the binary runs");
         assert!(out.status.success(), "{}", stderr(&out));
         assert!(!stderr(&out).contains("tools.toml"), "{}", stderr(&out));
-        assert!(stderr(&out).contains(recipients), "{}", stderr(&out));
+        assert!(
+            stderr(&out).contains(&format!("{recipients} (")),
+            "{}",
+            stderr(&out)
+        );
         let chats = chat.chat_requests();
         let tools = offered_tools(&chats[0]);
         assert!(tools.iter().any(|name| name == tool), "{tools:?}");
@@ -2708,10 +2778,32 @@ fn native_web_tools_are_offered_independently_of_mcp_and_refused_before_network_
 }
 
 #[test]
+fn native_web_tools_need_consent_for_multiple_providers_in_master_or_without_a_gate() {
+    for (permissions, refusal) in [("1", "non-interactive"), ("0", "permissions are disabled")] {
+        let world = World::new("web-consent");
+        let chat = StandIn::start();
+        let out = web_command(&world, &chat, WEB_SEARCH, "master")
+            .env("ALTER_ZERO_PERMISSIONS", permissions)
+            .output()
+            .expect("the binary runs");
+        assert!(out.status.success(), "{}", stderr(&out));
+        let requests = chat.chat_requests();
+        assert_eq!(requests.len(), 2);
+        let messages = wire_messages(&requests[1]);
+        let result = messages.last().expect("the refusal");
+        assert_eq!(result["role"], "tool");
+        assert!(
+            result["content"].as_str().unwrap().contains(refusal),
+            "{result}"
+        );
+    }
+}
+
+#[test]
 fn native_web_tools_share_the_switches_and_gate_with_a_subagent() {
     let world = World::new("agent-web");
     let chat = StandIn::start();
-    let out = web_command(&world, &chat, &format!("{DELEGATE} {WEB_FETCH}"))
+    let out = web_command(&world, &chat, &format!("{DELEGATE} {WEB_FETCH}"), "manual")
         .env("ALTER_ZERO_WEBSEARCH", "0")
         .output()
         .expect("the binary runs");
@@ -2740,7 +2832,7 @@ fn native_web_tools_respect_individual_overrides_the_master_switch_and_bad_confi
         let chat = StandIn::start();
         // Deliberately guess a tool the request did not offer.
         let prompt = if search { WEB_FETCH } else { WEB_SEARCH };
-        let mut command = web_command(&world, &chat, prompt);
+        let mut command = web_command(&world, &chat, prompt, "manual");
         if variable.is_empty() {
             std::fs::write(
                 world.dir("cfg").join("tools.toml"),

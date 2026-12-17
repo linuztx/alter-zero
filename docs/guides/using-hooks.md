@@ -75,7 +75,7 @@ trust it or stop trusting it. To add or change hooks, edit the file.
 | Event | Runs | The hook can |
 | --- | --- | --- |
 | `PreToolUse` | Before each tool call, before its permission check | Block the call, allow it without a prompt, force a prompt, rewrite its input, or add context |
-| `PermissionRequest` | When a call would otherwise go to the `auto` mode reviewer or ask you | Allow or deny it |
+| `PermissionRequest` | When a call would otherwise go to the `auto` mode reviewer or ask you, and for web calls with multiple providers | Allow or deny it, subject to your consent for multiple web providers |
 | `PostToolUse` | After a call succeeds | Add feedback or context after the output |
 | `PostToolUseFailure` | After a call fails | The same |
 | `UserPromptSubmit` | When you send a message | Block it, putting your text back in the composer, or add context |
@@ -141,6 +141,13 @@ call has `query` and optional `max_results`. A `webfetch` call has `urls`
 and optional `max_chars`. Calls a subagent
 makes also carry `agent_id` and `agent_type`. `ALTER_ZERO_PROJECT_DIR` (and
 `CLAUDE_PROJECT_DIR`) in the hook's environment is the repository's root.
+
+If you [change a tool default](configuration.md#built-in-tool-defaults)
+for shell commands, waits, text reads or agents, the hook sees that value
+when a call omits it. The same defaults apply when `updatedInput` omits a
+field. For web tools with multiple providers a hook can deny a call even
+with a saved approval. An `"allow"` answer still requires the user's
+consent for the ordered provider list.
 
 The exit status is the answer:
 

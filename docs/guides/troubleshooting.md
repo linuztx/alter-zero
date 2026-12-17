@@ -312,15 +312,17 @@ Check, in order:
 
 ### `Web tools unavailable · tools.toml`
 
-Both web tools stay off if Alter Zero can't read your provider choices.
+If Alter Zero can't load your tool defaults, both web tools stay off and
+the other tools use their built-in defaults.
 Check `tools.toml` in your configuration folder against the
-[example and supported limits](configuration.md#web-search-and-page-retrieval).
+[examples and supported values](configuration.md#built-in-tool-defaults).
 Use lowercase provider names, list each at most once per tool and keep
 `jina` under `[webfetch]` only. Restart after fixing the file.
 
 To restore the defaults, move the file aside and restart. Both tools then
-use Keenable alone. If a tool is still missing, check **Tools**, **Web
-search** and **Web fetch** in `/settings`.
+list Keenable followed by Exa. Check the recipient list before approving
+any request. If a tool is still missing, check
+**Tools**, **Web search** and **Web fetch** in `/settings`.
 
 ### An MCP server shows `✘ failed` or `△ needs authentication`
 

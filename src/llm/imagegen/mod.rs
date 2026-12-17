@@ -23,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::images::AttachmentUrl;
+use crate::llm::tool_defaults::{ImageDefaults, ImageQuality, ImageSize};
 use crate::llm::tools::ToolOutcome;
 use crate::stream::CancelToken;
 
@@ -280,6 +281,8 @@ pub(crate) struct ImageRequest {
     pub images: Vec<AttachmentUrl>,
     /// The image model ([`image_model`]).
     pub model: String,
+    /// Trusted `[imagegen]` settings, shared by generations and edits.
+    defaults: ImageDefaults,
 }
 
 impl ImageRequest {
@@ -300,9 +303,8 @@ impl crate::llm::body::BodySource for ImageRequest {
         struct Reference<'a> {
             image_url: &'a AttachmentUrl,
         }
-        // Codex's fields, in its order: the backend chooses the size and the
-        // quality, and `background` is never `auto` — opaque unless a cutout
-        // was asked for (`docs/tools/imagegen.md`).
+        // Codex's fields in its order. Only the user's tools.toml can
+        // override automatic size and quality (docs/tools/imagegen.md).
         #[derive(serde::Serialize)]
         struct Body<'a> {
             prompt: &'a str,
@@ -310,8 +312,8 @@ impl crate::llm::body::BodySource for ImageRequest {
             images: Vec<Reference<'a>>,
             background: &'static str,
             model: &'a str,
-            quality: &'static str,
-            size: &'static str,
+            quality: ImageQuality,
+            size: ImageSize,
         }
         let body = Body {
             prompt: &self.prompt,
@@ -326,8 +328,8 @@ impl crate::llm::body::BodySource for ImageRequest {
                 "opaque"
             },
             model: &self.model,
-            quality: "auto",
-            size: "auto",
+            quality: self.defaults.quality,
+            size: self.defaults.size,
         };
         serde_json::to_writer(out, &body)
     }
@@ -1121,9 +1123,10 @@ fn finished(saved: &Saved, dir: &Path, attachment: Attachment, made: &Made) -> T
 /// turn abandons on Esc, and hand back the fact line, the model's note and
 /// the picture. `vision` is the model's image support — a model known not to
 /// see gets the file and no attachment.
-pub(crate) fn run_imagegen(
+pub(super) fn run_imagegen(
     arguments: &str,
     setup: &ImagegenSetup,
+    defaults: ImageDefaults,
     vision: Option<bool>,
     images: &ConversationImages,
     cancel: &CancelToken,
@@ -1170,6 +1173,7 @@ pub(crate) fn run_imagegen(
                 transparent_background: args.transparent_background,
                 images,
                 model,
+                defaults,
             };
             // A backend that refuses the newest model by name is asked once
             // more with the older one; each model's request has its retries.
@@ -1253,9 +1257,8 @@ mod tests {
             (&count["type"], &count["minimum"], &count["maximum"]),
             (&json!("integer"), &json!(1), &json!(5))
         );
-        // No size, quality, count, model or output format: the backend
-        // chooses the size and the quality, a call makes one image, and the
-        // model is the session's (docs/tools/imagegen.md).
+        // A call makes one image. The session supplies the model, size
+        // and quality (docs/tools/imagegen.md).
         let names: Vec<&str> = props
             .as_object()
             .unwrap()
@@ -1352,7 +1355,7 @@ mod tests {
         let error = ImagegenArgs::parse(r#"{"prompt": "x", "n": 2}"#).unwrap_err();
         assert!(error.contains("`n`"), "{error}");
         assert!(error.contains("`referenced_image_paths`"), "{error}");
-        // Nor a size or a quality: the backend chooses both.
+        // Size and quality are reserved for tools.toml.
         for (raw, field) in [
             (r#"{"prompt": "x", "size": "1536x1024"}"#, "`size`"),
             (r#"{"prompt": "x", "quality": "high"}"#, "`quality`"),
@@ -1512,7 +1515,7 @@ mod tests {
 
     #[test]
     fn a_new_image_is_a_generation_with_codexs_fields() {
-        // The backend chooses the size and the quality.
+        // The backend chooses the size and quality by default.
         let request = generation("paint a blue whale");
         assert_eq!(request.endpoint(), "images/generations");
         assert_eq!(
@@ -1527,6 +1530,18 @@ mod tests {
             ..generation("paint a blue whale")
         };
         assert_eq!(body(&request)["model"], "gpt-image-2.6-flare");
+    }
+
+    #[test]
+    fn configured_quality_and_size_apply_to_generations_and_edits() {
+        let mut request = generation("a blue whale");
+        request.defaults = toml::from_str("quality = 'high'\nsize = '1536x1024'").unwrap();
+        let generated = body(&request);
+        request.images.push(picture("Zm9v"));
+        for sent in [generated, body(&request)] {
+            assert_eq!(sent["quality"], "high");
+            assert_eq!(sent["size"], "1536x1024");
+        }
     }
 
     #[test]
@@ -1758,6 +1773,7 @@ mod tests {
             transparent_background: false,
             images: Vec::new(),
             model: IMAGE_MODEL.to_string(),
+            defaults: ImageDefaults::default(),
         }
     }
 
@@ -2348,6 +2364,7 @@ mod tests {
         let outcome = run_imagegen(
             r#"{"prompt": "x", "size": "4k"}"#,
             &setup(),
+            ImageDefaults::default(),
             None,
             &ConversationImages::default(),
             &CancelToken::new(),
@@ -2361,6 +2378,7 @@ mod tests {
         let outcome = run_imagegen(
             r#"{"prompt": "x"}"#,
             &setup(),
+            ImageDefaults::default(),
             None,
             &ConversationImages::default(),
             &CancelToken::new(),
@@ -2376,6 +2394,7 @@ mod tests {
             run_imagegen(
                 r#"{"prompt": "x", "num_last_images_to_include": 2}"#,
                 &setup(),
+                ImageDefaults::default(),
                 None,
                 images,
                 &CancelToken::new(),

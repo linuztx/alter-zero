@@ -92,7 +92,8 @@ pub struct RealToolExecutor {
     /// offers it (`docs/tools/imagegen.md`). `None` declines a call recoverably —
     /// a model can name a tool it was never offered.
     imagegen: Option<crate::llm::imagegen::ImagegenSetup>,
-    /// The switches and recipients used for approval (docs/tools/web.md).
+    /// Shared tools.toml defaults and the switches and recipients used for
+    /// web approval (docs/tools/web.md).
     web: Option<web::WebTools>,
     /// The images the conversation holds as of the round being answered,
     /// which the backend records each round (`docs/tools/imagegen.md`): what an
@@ -229,6 +230,10 @@ impl ToolExecutor for RealToolExecutor {
                 Some(setup) => crate::llm::imagegen::run_imagegen(
                     &call.arguments,
                     setup,
+                    self.web
+                        .as_ref()
+                        .map(|web| web.defaults().imagegen)
+                        .unwrap_or_default(),
                     self.vision,
                     &self.conversation_images,
                     cancel,

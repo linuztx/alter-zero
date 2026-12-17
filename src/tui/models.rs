@@ -2189,6 +2189,21 @@ fn session_backend(
 // ===== the loop's `/model`, `/login`, Ctrl+T and probe arms =====
 
 impl Session<'_> {
+    /// Both session views use the executor's tools.toml snapshot for the
+    /// running clock, even when the web tools themselves are switched off.
+    pub(super) fn apply_tool_wait(
+        &mut self,
+        agent: Option<&str>,
+        name: &str,
+        arguments: Option<&str>,
+    ) {
+        if let Some(web) = &self.models.web
+            && let Some(wait_ms) = web.live_wait_ms(name, arguments)
+        {
+            self.app.set_tool_wait(agent, wait_ms);
+        }
+    }
+
     /// Push the active backend's identity into `App`: the footer's model name,
     /// the system prompts the Ctrl+D view shows, and the context-window gauge.
     /// Run after any switch that changes which model answers.

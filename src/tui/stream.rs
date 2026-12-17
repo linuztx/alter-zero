@@ -166,6 +166,7 @@ impl Session<'_> {
                 self.flush_segment(committing, width);
                 self.render.reset();
                 self.app.start_tool(&name, &args, arguments.as_deref());
+                self.apply_tool_wait(None, &name, arguments.as_deref());
                 // A call that is no member closes the open group before it
                 // runs, so the group's line sits above its cell
                 // (docs/tools/tool-groups.md).

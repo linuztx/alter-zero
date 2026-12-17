@@ -21,7 +21,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 | --- | --- |
 | `.env` | Keys and sign-in tokens saved by `/login` |
 | `providers.toml` | Providers you've added yourself |
-| `tools.toml` | [Web search and page retrieval](#web-search-and-page-retrieval) providers and limits |
+| `tools.toml` | [Built-in tool defaults](#built-in-tool-defaults) and [web providers](#web-search-and-page-retrieval) |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |
 | `permissions.json` | The permission mode and "don't ask again" rules, per directory |
@@ -119,6 +119,40 @@ directory's choices. Edit the top-level keys by hand to change the defaults:
 }
 ```
 
+## Built-in tool defaults
+
+To change a default for all projects, create `~/.alter-zero/tools.toml`
+and restart Alter Zero. If you set `ALTER_ZERO_CONFIG_DIR`, put the file
+there instead. The main agent and its subagents share these defaults.
+Use `/settings` to control which tools are available in each directory.
+
+Copy just the sections and fields you want to change. For example, to
+read 500 lines at a time, you only need these two lines.
+
+```toml
+[read]
+max_lines = 500
+```
+
+| Section | Setting | Default | Accepted values |
+| --- | --- | --- | --- |
+| `[bash]`, `[powershell]` | `timeout_seconds` | `120` | 1–600 seconds to wait for a new command |
+| `[bashwait]`, `[powershellwait]` | `wait_seconds` | `120` | 0–600 seconds to wait for a running command |
+| `[read]` | `max_lines` | `2000` | Any positive integer, for text files |
+| `[agent]` | `run_in_background` | `true` | `true` to continue immediately or `false` to wait for the agent |
+| `[agentoutput]` | `wait_seconds` | `0` | 0–600 seconds to wait for an agent to finish |
+| `[imagegen]` | `quality` | `"auto"` | `"auto"`, `"low"`, `"medium"`, `"high"` |
+| `[imagegen]` | `size` | `"auto"` | `"auto"`, `"1024x1024"`, `"1024x1536"`, `"1536x1024"` |
+
+When a shell wait expires, the command keeps running. A `wait_seconds` of
+`0` checks for results and returns immediately. An explicit tool argument
+such as `wait` or a file read's `limit` overrides the default for that call.
+Image size and quality apply to both generation and editing.
+
+Alter Zero reads the file only from your configuration folder. If it
+can't read or validate the file, both web tools stay off and the other
+tools use their built-in defaults. Correct the file and restart.
+
 ## Web search and page retrieval
 
 Ask the agent to find the latest release of a library and check what changed.
@@ -127,37 +161,36 @@ agent selects. You can also give it a public URL directly. Use **Ctrl+O** to
 inspect the results and see which pages were cut short or failed.
 
 Both tools work without a key, Python, a skill or a configured MCP server.
-Each uses **Keenable alone** by default, even with a local language model.
+By default they try **Keenable** first. A temporary failure or rate limit
+can send the query or unresolved URLs to **Exa**. This also applies when
+your language model runs locally.
 Switch either tool off in `/settings` for this directory, or turn off
 **Tools** to withdraw both along with the other tools.
 
-To choose providers, create `~/.alter-zero/tools.toml` and restart Alter Zero.
-If you set `ALTER_ZERO_CONFIG_DIR`, put the file in that folder instead.
-Here is a configuration that tries Exa after Keenable for searches and
-sends page requests only to Tavily.
+**Review the recipients before sending.** When a tool lists more than one
+provider, Alter Zero needs [your approval](permissions-and-safety.md)
+before the first request, even in `auto` and `master`. One approval covers
+the query or URL list and every possible recipient in order. You can save
+that decision for the same tool and provider order in this directory.
+Headless runs need a saved approval for such calls.
+
+These are the web defaults in [`tools.toml`](#built-in-tool-defaults).
 
 ```toml
 [websearch]
 providers = ["keenable", "exa"]
-max_results = 5
-timeout_seconds = 30
+max_results = 10
 
 [webfetch]
-providers = ["tavily"]
-max_urls = 10
+providers = ["keenable", "exa"]
 max_chars = 20000
-timeout_seconds = 30
 ```
 
-All fields are optional. The numbers above are the defaults. To change only
-the result count, put `max_results = 8` on the line below `[websearch]`.
-The agent can request a different `max_results` (1–50) or `max_chars`
-(1–100,000) for one call. The limits on URLs (1–10) and seconds (1–300)
-apply to every call.
-
 A list replaces that tool's entire provider list. Use at least one provider
-and list each name only once. An invalid file leaves the web tools
-unavailable until you correct it and restart.
+and list each name only once. To restrict both tools to Keenable, set
+`providers = ["keenable"]` under **both** headings. If you change only
+`[websearch]`, page reads still use the full default list. A tool with one
+provider follows your ordinary permission mode.
 
 | Provider name | Operations | Optional key variable |
 | --- | --- | --- |
@@ -172,16 +205,17 @@ Keep keys out of `tools.toml` and prompts. Requests using a key count
 against that provider's account. Your model's `ALTER_ZERO_API_KEY` is
 never used for these requests.
 
-**Choose every recipient carefully.** A search sends its query to a
-provider. A fetch sends URLs, including their query strings. Keep private
-information and signed links out of both. One [approval](permissions-and-safety.md)
-covers all the listed providers in order. The next provider can receive the
-request after a temporary failure or rate limit. An empty search, denial or
-cancellation stops the call. The timeout covers all attempts together.
+Keep private information and signed links out of searches and URLs.
+Providers receive the full query string of each URL. An empty search,
+denial or cancellation stops the call.
 
-`max_chars` is a shared budget for page text across a call. It excludes
-titles, links and notices. The tool marks excerpts and cuts, and can return
-readable pages alongside errors for the others. See
+The agent can override `max_results` (1–50) or `max_chars` (1–100,000)
+for one call. WebFetch accepts any number of URLs that fit within 64 KiB
+of tool arguments, up to 4,096 bytes per URL. It removes duplicates and
+splits long lists into batches. All batches and attempts share one
+30-second deadline and one `max_chars` budget for page text.
+Titles, links and notices are outside that budget. The tool marks excerpts
+and cuts, and can return readable pages alongside errors for the others. See
 [native web tools](../tools/web.md) for provider and security details.
 
 ## Change how it looks
@@ -302,7 +336,7 @@ there when `/worktree` moves the session to another checkout.
 | Variable | Setting |
 | --- | --- |
 | `ALTER_ZERO_PERMISSION_MODE` | Permission mode: `manual`, `edit`, `auto` or `master` |
-| `ALTER_ZERO_PERMISSIONS=0` | Turns permission checks off entirely |
+| `ALTER_ZERO_PERMISSIONS=0` | [Disables the permission gate](permissions-and-safety.md#turning-the-gate-off) and refuses web calls with multiple providers |
 | `ALTER_ZERO_SHOW_THINKING=0` | Hide thinking |
 | `ALTER_ZERO_VERBOSE` | Verbose output |
 | `ALTER_ZERO_TOOLS` | Tools |

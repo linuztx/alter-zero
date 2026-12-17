@@ -10,7 +10,7 @@ cross-thread handshake in [`crate::permission::PermissionGate`].
 Which calls stop to ask depends on the session's **permission mode**
 (*Permission modes* below). A session starts in **auto**. File changes and
 read-only shell commands can run immediately. The classifier reviews
-other commands, web requests, MCP calls and session input unless a
+other commands, single-provider web requests, MCP calls and session input unless a
 standing rule already covers them. If the classifier cannot decide, the
 user gets the same prompt they would see in **manual** mode. A new file
 looks like this.
@@ -56,6 +56,19 @@ operation and *every* configured recipient, including possible fallbacks,
 above the exact query or URLs after a hook rewrite. The same validated
 arguments go to the executor. A missing provider list, an invalid request
 or a stored secret in the payload stops the call before the classifier.
+The 64 KiB argument limit bounds the web preview. Every URL stays in
+the prompt even when the list exceeds the ordinary body row ceiling.
+Scroll back in the terminal to read the rows above the choices.
+
+**Multiple recipients require the user's consent in every mode.** The
+default lists name Keenable and Exa. Before the first request, the gate
+checks for a saved approval for the exact operation and ordered list in
+this directory. Without one, it asks the user once for the whole
+payload, including every batch and potential fallback. The classifier,
+`master` and hook allow decisions cannot give this consent. A headless
+run without a matching rule refuses the call. A session without a gate
+cannot check a saved rule and also refuses the call. For a single
+provider, the ordinary mode and hook decisions apply.
 See [Native web search and page retrieval](web.md).
 
 On Windows, PowerShell scripts go through the same approval flow, but do
@@ -416,10 +429,9 @@ truncation budget so a long cwd's `…` cut can never eat it;
 `docs/screen/footer.md`) and **cycled** with **Shift+Tab** from the
 composer, one step per press in increasing autonomy. The label's colour
 warms the same way (`footer_mode_color`): `manual` dim with the rest of the
-row, `edit` blue, `auto` amber, and `master` red — Claude Code's
-bypass-permissions dress, so the one posture that asks nothing is the loudest
-thing on the row. Every mode, manual included, leads with `⏵⏵` in its own
-colour, the mark Claude Code puts before its permission modes, so the
+row, `edit` blue, `auto` amber, and `master` red. Every mode, manual
+included, leads with `⏵⏵` in its own colour, the mark Claude Code puts
+before its permission modes, so the
 segment reads as the mode whichever it is:
 
 - **manual** — every file change asks, as do commands, web requests, MCP
@@ -431,19 +443,20 @@ segment reads as the mode whichever it is:
   until allow-listed.
 - **auto** (the default) — Claude Code's auto mode: `write`/`edit` run like
   edit mode, a `bash` command that only reads runs unreviewed (*Read-only
-  commands skip the classifier*, below), and any other command, web request
-  or MCP tool call the allowlist doesn't already cover is
+  commands skip the classifier*, below), and any other command,
+  single-provider web request or MCP tool call the allowlist doesn't cover is
   reviewed by the **auto mode classifier** — a silent LLM safety check in
-  the user's stead (the next section). No prompt opens in auto mode unless
-  the classifier itself fails.
-- **master** — Claude Code's bypass-permissions posture: everything runs
-  unasked. No prompt, no classifier; the user has taken the seatbelt off.
+  the user's stead (the next section). Requests with multiple web providers
+  go straight to the user unless a saved approval covers them.
+- **master** — skip ordinary checks for file changes, commands, session
+  input, MCP calls and web requests to a single provider. Requests with
+  multiple web providers still need the user's consent.
 
 The cycle wraps (`master` → `manual`), so one key walks the whole ladder. A
 session starts in auto, so the first press lands on master and the second on
 manual.
 `PermissionRules::allows` encodes the standing coverage: file changes are
-covered by every mode above manual. Commands, web requests and MCP calls
+covered by every mode above manual. Commands, single-provider web requests and MCP calls
 need master mode or an allowlist entry for standing approval — auto mode's classifier is a **per-call consult in the
 approve seam**, never a standing rule, which is what lets a classifier
 failure fall back to the prompt.
@@ -453,9 +466,9 @@ is exactly the old "allow all edits during this session" flag, made visible
 and reversible — so choosing it (or pressing Shift+Tab on the prompt) approves
 the pending change, flips the footer segment, and raises the confirming toast
 (`Mode: edit — file edits run without asking (shift+tab to switch back)`).
-Shift+Tab on a **bash** prompt only steps the posture — a step onto a mode that
-covers the open request (master covers everything) resolves it through the
-ordinary sweep; otherwise the prompt stays open — and from the composer it
+Shift+Tab on a **bash** prompt changes the mode. A mode that covers the
+open request resolves it through the ordinary sweep. Otherwise the prompt
+stays open. From the composer Shift+Tab
 works idle or mid-turn (the gate's rules are shared state; the very next
 `approve` consult obeys the new posture). Cycling **back to manual makes file
 changes ask again**: the mode is the single source of truth the gate
@@ -463,8 +476,9 @@ consults, not a one-way latch. Every toggle path lands on
 `Action::SetPermissionMode` (or the `ResolvePermission` arm for option 2),
 where the loop mirrors the mode onto the gate, **sweeps** queued requests the
 new mode now covers (parallel agents' file changes waiting behind the open
-prompt approve at once — the option-2 sweep above; a switch to master sweeps
-every queued prompt), persists it (below), and toasts. With permissions
+prompt approve at once). Switching to master leaves requests with multiple
+web providers pending unless covered by a saved rule. The loop persists
+the mode (below) and toasts. With permissions
 disabled there is no mode: the footer segment is hidden and Shift+Tab raises a
 `Tool permissions are disabled` toast instead of silently doing nothing.
 
@@ -501,7 +515,7 @@ launches without it to cover the default.
 
 ## Auto mode: the classifier
 
-The **auto mode classifier** reviews commands, web requests
+The **auto mode classifier** reviews commands, single-provider web requests
 (`docs/tools/web.md`), MCP calls (`docs/extensions/mcp.md`) and session
 input (`docs/tools/interactive-shell.md`) that would otherwise prompt.
 It sees which program receives the keystrokes, because typing
@@ -560,7 +574,7 @@ on the first doubt rather than parsing harder:
 
 It is **auto mode's alone**: `manual` and `edit` still ask about every
 command (the allowlist answers a reading command exactly as before, and a
-rule the user saved still covers it), and `master` asks about nothing anyway.
+rule the user saved still covers it), and `master` lets commands through.
 A `PreToolUse` hook answering `ask` still asks — a forced ask means a human,
 `docs/extensions/hooks.md`. The same check decides which calls the collapsed tool view
 groups, a listing, a search or a read (`read_only::read_kind`,
@@ -604,8 +618,8 @@ for a command: the command and the model's stated `description` (labelled a
 claim, not proof); for an MCP call: the tool named `{server} - {tool}`, the
 server's own description of it, and the arguments in the cell's
 `key: "value"` form (`classifier_request_prompt`'s MCP arm — the wire name
-alone would hide where a remote call's risk actually lives). For a web
-request the reviewer sees the operation, provider order and complete
+alone would hide where a remote call's risk actually lives). For a
+single-provider web request the reviewer sees the operation, recipient and complete
 payload, including each URL's path and query string. The action is
 quoted as carefully as the context is, so that it cannot end its own block
 and write the lines after it (*The action is quoted*, below). Context makes
@@ -1438,7 +1452,8 @@ every refusal until the run takes them (`take_unattended_refusals`) for its
 `permission_denials` and its closing stderr line. Subagents share the gate,
 so their calls are refused the same way.
 
-So the mode is what decides a headless run: `master` runs everything,
+Web requests with multiple providers need an exact saved approval in
+every mode. For the remaining calls, `master` skips the ordinary checks,
 `auto` (unless the project saved another) lets file changes, read-only
 commands and classifier-allowed commands through, `edit` refuses what is not
 allow-listed among commands, `manual` refuses every change. A rule saved in
@@ -1448,9 +1463,9 @@ and then run unattended.
 ## Turning it off
 
 `ALTER_ZERO_PERMISSIONS=0` (or `false`/`no`/`off`) starts the session with no
-gate attached, and every tool runs as it did before this feature. The
-`LlmBackend` only asks when a gate was installed, so an embedder (and the live
-integration tests) that builds a backend directly is unaffected. With no gate
+gate attached. The backend refuses web requests with multiple providers
+because it cannot check consent. Other tools skip approval. This also
+applies to embedders that build a backend without a gate. With no gate
 there is no mode either: the footer's mode segment disappears, Shift+Tab
 explains itself with a toast instead of pretending to toggle anything, and
 `ALTER_ZERO_PERMISSION_MODE` has nothing to seed.
@@ -1465,8 +1480,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   saved rule), the auto default (the
   mode, the rules and a fresh gate all start there), the mode's
   label/parse round trip and the four-step Shift+Tab cycle, the rules' allow +
-  remember (mode gating file changes both ways; auto covering files but
-  never commands; master covering everything), the classifier vocabulary
+  remember (file changes in each mode, the scope of automatic approvals,
+  and consent for multiple web providers in master mode), the classifier
+  vocabulary
   (the allowed note, the denied display/result texts, the offline
   `auto_verdict` heuristic's allow/deny split), the `PermissionsFile` round
   trip (the documented shape, manual/master labels included, other projects
@@ -1481,7 +1497,7 @@ explains itself with a toast instead of pretending to toggle anything, and
 - `llm/approval.rs` — the auto-mode seam with scripted classifiers: an
   allowed verdict returns `AllowNoted` (no prompt), a denial the classifier
   texts, files and allow-listed commands never consult it, manual/edit modes
-  never consult it, master allows everything silently, a classifier failure
+  never consult it, master allows commands silently, a classifier failure
   falls back to the prompt **carrying what the check said** (and a prompt no
   check failed on carries nothing), a failure on a cancelled turn rejects
   without one, and auto mode with no classifier attached still asks.
@@ -1577,9 +1593,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   screen (the excess siblings collapse into `… +N more waiting`, the
   asked-about call survives at the top, the height contract holds), a tall
   body under the same batch flows whole with the ticking context dropped,
-  a small batch shows every sibling with no summary row, and a body past
-  the `PERMISSION_BODY_MAX_ROWS` ceiling still caps with the `… +N lines`
-  tail.
+  a small batch shows every sibling with no summary row, a large file
+  past the `PERMISSION_BODY_MAX_ROWS` ceiling ends with the `… +N lines`
+  tail, and a long web approval keeps the complete list of URLs.
 - `ui/tests/layout.rs` — `region_is_modal` is a prompt and nothing else (the
   predicate the boundary reads to note one-way moves for the close's purge);
   and `modal_needs_rebuild`, the draw tick's whole rebuild decision: it fires

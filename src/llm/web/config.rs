@@ -7,10 +7,10 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use crate::llm::hooks::ConversationCell;
+use crate::llm::tool_defaults::ToolDefaults;
 use crate::secrets::SecretValue;
 
 pub(super) const MAX_RESULTS: usize = 50;
-pub(super) const MAX_URLS: usize = 10;
 pub(super) const MAX_CHARS: usize = 100_000;
 const DEFAULTS: &str = include_str!("../../../tools.toml");
 
@@ -46,8 +46,9 @@ impl Provider {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Config {
+    #[serde(flatten)]
+    pub defaults: ToolDefaults,
     pub websearch: Search,
     pub webfetch: Fetch,
 }
@@ -57,16 +58,13 @@ pub(super) struct Config {
 pub(super) struct Search {
     pub providers: Vec<Provider>,
     pub max_results: usize,
-    pub timeout_seconds: u64,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Fetch {
     pub providers: Vec<Provider>,
-    pub max_urls: usize,
     pub max_chars: usize,
-    pub timeout_seconds: u64,
 }
 
 impl Config {
@@ -88,11 +86,19 @@ impl Config {
             let block = merged
                 .get_mut(&name)
                 .and_then(toml::Value::as_table_mut)
-                .ok_or("Expected [websearch] or [webfetch]")?;
+                .ok_or("Unknown tool section")?;
             let toml::Value::Table(fields) = fields else {
                 return Err(format!("Expected a table for {name}"));
             };
             for (field, value) in fields {
+                // Older overrides can still restrict the destinations. Ignore
+                // the retired limits without discarding that privacy choice.
+                if matches!(
+                    (name.as_str(), field.as_str()),
+                    ("websearch" | "webfetch", "timeout_seconds") | ("webfetch", "max_urls")
+                ) {
+                    continue;
+                }
                 let slot = block
                     .get_mut(&field)
                     .ok_or_else(|| format!("Unknown setting in [{name}]"))?;
@@ -101,12 +107,13 @@ impl Config {
         }
         let parsed: Self = toml::Value::Table(merged)
             .try_into()
-            .map_err(|_| "Expected integer limits and a list of known provider names")?;
+            .map_err(|_| "Invalid tool setting or provider name")?;
+        parsed.defaults.validate()?;
         let search = &parsed.websearch;
         let fetch = &parsed.webfetch;
-        for (name, providers, timeout) in [
-            ("websearch", &search.providers, search.timeout_seconds),
-            ("webfetch", &fetch.providers, fetch.timeout_seconds),
+        for (name, providers) in [
+            ("websearch", &search.providers),
+            ("webfetch", &fetch.providers),
         ] {
             if providers.is_empty()
                 || providers
@@ -118,16 +125,12 @@ impl Config {
                     "{name}.providers needs a non-empty list without duplicates"
                 ));
             }
-            if !(1..=300).contains(&timeout) {
-                return Err(format!("{name}.timeout_seconds must be between 1 and 300"));
-            }
         }
         if search.providers.contains(&Provider::Jina) {
             return Err("jina supports webfetch only".into());
         }
         for (field, value, cap) in [
             ("websearch.max_results", search.max_results, MAX_RESULTS),
-            ("webfetch.max_urls", fetch.max_urls, MAX_URLS),
             ("webfetch.max_chars", fetch.max_chars, MAX_CHARS),
         ] {
             if !(1..=cap).contains(&value) {
@@ -168,6 +171,12 @@ pub struct WebSetup {
     pub(super) config: Arc<Config>,
     pub(super) conversation: ConversationCell,
     pub(super) keys: Arc<[Option<SecretValue>; 5]>,
+}
+
+impl super::WebTools {
+    pub(in crate::llm) fn defaults(&self) -> &ToolDefaults {
+        &self.setup.config.defaults
+    }
 }
 
 impl WebSetup {

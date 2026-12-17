@@ -1,6 +1,6 @@
 //! Offline contracts for the two native tools (docs/tools/web.md).
 #[test]
-fn shipped_file_uses_one_provider_and_bounds_both_operations() {
+fn shipped_file_uses_keenable_then_exa_and_bounds_both_operations() {
     let path = std::path::Path::new(file!())
         .parent()
         .unwrap()
@@ -8,12 +8,17 @@ fn shipped_file_uses_one_provider_and_bounds_both_operations() {
     let text = std::fs::read_to_string(path).expect("shipped tools.toml");
     let defaults: toml::Value = toml::from_str(&text).unwrap();
     for tool in ["websearch", "webfetch"] {
-        assert_eq!(defaults[tool]["providers"].as_array().unwrap().len(), 1);
-        assert_eq!(defaults[tool]["providers"][0].as_str(), Some("keenable"));
-        assert_eq!(defaults[tool]["timeout_seconds"].as_integer(), Some(30));
+        let order = defaults[tool]["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(order, ["keenable", "exa"]);
+        assert!(defaults[tool].get("timeout_seconds").is_none());
     }
-    assert_eq!(defaults["websearch"]["max_results"].as_integer(), Some(5));
-    assert_eq!(defaults["webfetch"]["max_urls"].as_integer(), Some(10));
+    assert_eq!(defaults["websearch"]["max_results"].as_integer(), Some(10));
+    assert!(defaults["webfetch"].get("max_urls").is_none());
     assert_eq!(defaults["webfetch"]["max_chars"].as_integer(), Some(20_000));
 }
 
@@ -27,7 +32,10 @@ fn overrides_preserve_unspecified_fields_and_order() {
         "[webfetch]\nproviders=['tavily','keenable','jina']\n[websearch]\nmax_results=8",
     )
     .unwrap();
-    assert_eq!(config.websearch.providers, [Provider::Keenable]);
+    assert_eq!(
+        config.websearch.providers,
+        [Provider::Keenable, Provider::Exa]
+    );
     assert_eq!(config.websearch.max_results, 8);
     assert_eq!(config.webfetch.max_chars, 20000);
     assert_eq!(
@@ -42,11 +50,8 @@ fn overrides_preserve_unspecified_fields_and_order() {
         "[websearch]\nproviders=['typo']",
         "[webfetch]\nproviders=['exa','exa']",
         "[webfetch]\nproviders=[]",
-        "[webfetch]\nmax_urls=11",
         "[websearch]\nmax_results=0",
         "[webfetch]\nmax_chars=0",
-        "[websearch]\ntimeout_seconds=0",
-        "[webfetch]\ntimeout_seconds=301",
         "[websearch]\nmax_results=51",
     ] {
         assert!(Config::parse(bad).is_err(), "{bad}");
@@ -54,15 +59,28 @@ fn overrides_preserve_unspecified_fields_and_order() {
 }
 
 #[test]
+fn legacy_limits_do_not_disable_or_change_a_custom_provider_list() {
+    let web = tools(
+        "[websearch]\ntimeout_seconds=0\nproviders=['exa']\n[webfetch]\nmax_urls=1\ntimeout_seconds=301\nproviders=['jina']",
+    );
+    let args = r#"{"urls":["https://a.org","https://b.org"]}"#;
+    assert_eq!(web.describe(WEB_FETCH, args).as_deref(), Some("jina"));
+    assert_eq!(
+        web.describe(WEB_SEARCH, r#"{"query":"rust"}"#).as_deref(),
+        Some("exa")
+    );
+}
+
+#[test]
 fn only_the_config_home_is_read_and_errors_fail_closed() {
     let home = tempfile::tempdir().unwrap();
     let load = || WebSetup::load(Some(home.path()), Default::default(), |_| None);
     let file = home.path().join("tools.toml");
-    assert_eq!(load().unwrap().config.webfetch.max_urls, 10);
+    assert_eq!(load().unwrap().config.webfetch.max_chars, 20_000);
     std::fs::write(&file, "").unwrap();
-    assert_eq!(load().unwrap().config.websearch.max_results, 5);
-    std::fs::write(&file, "[webfetch]\nmax_urls=2").unwrap();
-    assert_eq!(load().unwrap().config.webfetch.max_urls, 2);
+    assert_eq!(load().unwrap().config.websearch.max_results, 10);
+    std::fs::write(&file, "[webfetch]\nmax_chars=200").unwrap();
+    assert_eq!(load().unwrap().config.webfetch.max_chars, 200);
     std::fs::write(&file, "[webfetch]\napi_key='forbidden'").unwrap();
     let error = load().unwrap_err();
     assert!(
@@ -74,8 +92,8 @@ fn only_the_config_home_is_read_and_errors_fail_closed() {
             .unwrap()
             .config
             .webfetch
-            .max_urls,
-        10
+            .max_chars,
+        20_000
     );
 }
 
@@ -92,6 +110,10 @@ fn web_schemas_and_permission_bodies_agree_on_exact_inputs() {
         assert_eq!(schema["additionalProperties"], false);
         assert_eq!(schema["properties"].as_object().unwrap().len(), 2);
         assert_eq!(schema["properties"][optional]["minimum"], 1);
+        if name == WEB_FETCH {
+            assert_eq!(schema["properties"]["urls"]["minItems"], 1);
+            assert!(schema["properties"]["urls"].get("maxItems").is_none());
+        }
     }
     assert_eq!(
         permission_body("websearch", r#"{"query":"rust docs","max_results":3}"#).unwrap(),
@@ -194,7 +216,7 @@ fn ordered_search_fallback_and_exact_recipient_list() {
         tools
             .describe("webfetch", r#"{"urls":["https://a.org"]}"#)
             .as_deref(),
-        Some("keenable")
+        Some("keenable → exa")
     );
     let mut attempts = Vec::new();
     let outcome = tools.execute(
@@ -268,7 +290,13 @@ fn no_fallback_for_empty_results_policy_failures_or_cancellation() {
             &CancelToken::new(),
             |provider, op, _| {
                 assert_eq!(provider, Provider::Keenable);
-                assert!(matches!(op, Operation::Search { max_results: 5, .. }));
+                assert!(matches!(
+                    op,
+                    Operation::Search {
+                        max_results: 10,
+                        ..
+                    }
+                ));
                 failure.map_or_else(|| Ok(Reply::default()), Err)
             },
         );
@@ -362,16 +390,13 @@ fn only_transiently_failed_pages_pass_to_next_provider() {
 
 #[test]
 fn switches_invalid_inputs_and_limits_precede_any_request() {
-    let mut tools = tools("[webfetch]\nmax_urls=1");
+    let mut tools = tools("");
     tools.search = false;
     assert!(tools.describe("websearch", r#"{"query":"rust"}"#).is_none());
     assert_eq!(tools.specs().len(), 1);
     for (name, args) in [
         ("websearch", json!({"query":"x"})),
-        (
-            "webfetch",
-            json!({"urls":["https://a.org","https://b.org"]}),
-        ),
+        ("webfetch", json!({"urls":vec!["https://a.org"; 5_000]})),
         ("webfetch", json!({"urls":["http://localhost"]})),
         (
             "webfetch",
@@ -458,6 +483,11 @@ fn clean_before_masking_and_bound_metadata_before_keeping_it() {
     tools("").clean(&mut result);
     assert!(!result.text.contains("secret-test-key"));
     assert!(result.title.as_ref().unwrap().capacity() <= 256);
+    let mut short = page("https://a.org", &format!("a{}", "\x1b".repeat(10_000)));
+    tools("").clean(&mut short);
+    output::limit(&mut short, 20_000);
+    assert_eq!(short.text, "a");
+    assert!(short.text.capacity() <= 1);
 }
 
 #[test]
@@ -538,13 +568,13 @@ fn a_restricted_agent_cannot_prompt_for_a_guessed_tool_or_enable_a_disabled_one(
     assert!(limited.specs().is_empty());
     assert_eq!(
         web.describe(WEB_SEARCH, r#"{"query":"rust"}"#).as_deref(),
-        Some("keenable")
+        Some("keenable → exa")
     );
 }
 
 #[test]
 fn only_runnable_web_calls_reach_hooks_and_the_classifier() {
-    let mut web = tools("[webfetch]\nmax_urls=1");
+    let mut web = tools("");
     web.fetch = false;
     let query = r#"{"query":"rust"}"#;
     assert_eq!(precheck(Some(&web), "bash", "{}"), None);
@@ -562,24 +592,196 @@ fn only_runnable_web_calls_reach_hooks_and_the_classifier() {
         Some(PRIVATE)
     );
     web.fetch = true;
-    assert!(
+    assert_eq!(
         precheck(
             Some(&web),
             WEB_FETCH,
             r#"{"urls":["https://a.org","https://b.org"]}"#
-        )
-        .unwrap()
-        .contains("at most 1")
+        ),
+        None
     );
 }
 
 #[test]
 fn a_hook_rewrite_cannot_get_provider_keys_into_an_approval_or_classifier() {
-    let web = tools("[webfetch]\nmax_urls=1");
+    let web = tools("");
     let original = r#"{"query":"rust"}"#;
     assert_eq!(precheck(Some(&web), WEB_SEARCH, original), None);
     let rewritten = r#"{"query":"secret-test-key"}"#;
     assert_eq!(web.describe(WEB_SEARCH, rewritten), None);
-    let extra_url = r#"{"urls":["https://a.org","https://b.org"]}"#;
-    assert_eq!(web.describe(WEB_FETCH, extra_url), None);
+    let mut urls = vec!["https://a.org"; 10];
+    urls.push("https://b.org/secret-test-key");
+    let rewritten = json!({"urls":urls}).to_string();
+    assert_eq!(
+        precheck(Some(&web), WEB_FETCH, &rewritten).as_deref(),
+        Some(PRIVATE)
+    );
+    assert_eq!(web.describe(WEB_FETCH, &rewritten), None);
+}
+
+#[test]
+fn a_rate_limit_skips_remaining_batches_and_retries_only_unresolved_pages() {
+    let urls: Vec<_> = (0..21)
+        .map(|i| format!("https://example.org/{i}"))
+        .collect();
+    let mut seen = Vec::new();
+    let result = fetch_pages(
+        &[
+            Provider::Keenable,
+            Provider::Exa,
+            Provider::Parallel,
+            Provider::Tavily,
+        ],
+        urls.clone(),
+        100,
+        |provider, batch| {
+            seen.push((provider, batch.to_vec()));
+            if provider != Provider::Tavily && batch[0] != urls[0] {
+                return Err(Failure::RateLimited(None));
+            }
+            Ok(Reply {
+                pages: batch
+                    .iter()
+                    .map(|url| page(&format!("{url}#extra"), "read"))
+                    .collect(),
+                ..Reply::default()
+            })
+        },
+    );
+    assert!(result.ok, "{result:?}");
+    assert_eq!(
+        seen,
+        [
+            (Provider::Keenable, urls[..10].to_vec()),
+            (Provider::Keenable, urls[10..20].to_vec()),
+            (Provider::Exa, urls[10..20].to_vec()),
+            (Provider::Parallel, urls[10..20].to_vec()),
+            (Provider::Tavily, urls[10..20].to_vec()),
+            (Provider::Tavily, urls[20..].to_vec()),
+        ]
+    );
+    assert!(!result.output.contains("#extra"));
+}
+
+#[test]
+fn fetch_batches_share_approval_order_deadline_and_budget() {
+    let mut input = (0..21)
+        .map(|i| format!("https://example.org/{i}"))
+        .collect::<Vec<_>>();
+    input.push("https://example.org/0#duplicate".to_string());
+    let args = json!({"urls":input,"max_chars":41}).to_string();
+    assert_eq!(permission_body(WEB_FETCH, &args).unwrap(), input.join("\n"));
+    let mut attempts = Vec::new();
+    let result = tools("").execute(
+        WEB_FETCH,
+        &args,
+        &CancelToken::new(),
+        |provider, op, deadline| {
+            let Operation::Fetch { urls, .. } = op else {
+                unreachable!()
+            };
+            attempts.push((provider, urls.to_vec(), deadline));
+            if provider == Provider::Keenable && urls.len() == 1 {
+                return Err(Failure::RateLimited(None));
+            }
+            Ok(Reply {
+                pages: urls
+                    .iter()
+                    .rev()
+                    .map(|url| {
+                        page(
+                            url,
+                            if url.ends_with("/0") {
+                                "a"
+                            } else {
+                                "🌊🌊🌊🌊🌊"
+                            },
+                        )
+                    })
+                    .collect(),
+                ..Reply::default()
+            })
+        },
+    );
+    assert!(result.ok, "{result:?}");
+    let deadline = attempts[0].2;
+    assert_eq!(
+        attempts,
+        [
+            (Provider::Keenable, input[..10].to_vec(), deadline),
+            (Provider::Keenable, input[10..20].to_vec(), deadline),
+            (Provider::Keenable, input[20..21].to_vec(), deadline),
+            (Provider::Exa, input[20..21].to_vec(), deadline),
+        ]
+    );
+    assert!(result.output.starts_with("Read 21 pages · 41 characters"));
+    assert_eq!(result.output.matches('🌊').count(), 40);
+    let urls = result
+        .output
+        .lines()
+        .filter_map(|line| line.strip_prefix("URL: "))
+        .collect::<Vec<_>>();
+    assert_eq!(urls, &input[..21]);
+}
+
+#[test]
+fn retained_page_text_stays_bounded_between_batches_without_losing_the_fair_split() {
+    for max in [1, 321] {
+        let mut slots: Vec<_> = (0..81)
+            .map(|i| ReadPage {
+                url: format!("https://example.org/{i}"),
+                provider: Provider::Keenable,
+                page: None,
+            })
+            .collect();
+        let mut budget = output::FetchBudget::new(max);
+        let long = "🌊".repeat(1_000);
+        for i in (0..slots.len()).rev() {
+            let body = if i == 0 { "a" } else { &long };
+            let result = page(&slots[i].url, body);
+            budget.keep(&mut slots, i, result);
+            let held: usize = slots
+                .iter()
+                .filter_map(|s| s.page.as_ref())
+                .map(|p| p.text.capacity())
+                .sum();
+            assert!(held <= 4 * (2 * max + slots.len()), "retained {held} bytes");
+        }
+        let result = output::fetch(&[Provider::Keenable], slots, budget);
+        assert_eq!(result.output.matches('🌊').count(), max - 1);
+    }
+}
+
+#[test]
+fn a_partial_tools_file_sets_other_defaults_without_changing_web_recipients() {
+    let cfg = Config::parse(
+        "[bash]\ntimeout_seconds=12\n[bashwait]\nwait_seconds=0\n[read]\nmax_lines=4\n[agent]\nrun_in_background=false\n[agentoutput]\nwait_seconds=1\n[imagegen]\nsize='1024x1536'\nquality='high'"
+    ).expect("built-in defaults");
+    let shipped = Config::parse("").unwrap();
+    assert_eq!(
+        shipped.defaults,
+        crate::llm::tool_defaults::ToolDefaults::default()
+    );
+    assert_eq!(cfg.websearch.providers, shipped.websearch.providers);
+    assert_eq!(cfg.defaults.bash.timeout_seconds, 12);
+    assert_eq!(cfg.defaults.powershell, shipped.defaults.powershell);
+    assert_eq!(cfg.defaults.bashwait.wait_seconds, 0);
+    assert_eq!(cfg.defaults.read.max_lines, 4);
+    assert!(!cfg.defaults.agent.run_in_background);
+    assert_eq!(cfg.defaults.agentoutput.wait_seconds, 1);
+    assert_eq!(json!(cfg.defaults.imagegen.quality), "high");
+    assert_eq!(json!(cfg.defaults.imagegen.size), "1024x1536");
+    for bad in [
+        "[bash]\ntimeout_seconds=0",
+        "[powershell]\ntimeout_seconds=601",
+        "[bashwait]\nwait_seconds=601",
+        "[powershellwait]\nwait_seconds=-1",
+        "[read]\nmax_lines=0",
+        "[agent]\nrun_in_background=1",
+        "[agentoutput]\nwait_seconds=601",
+        "[imagegen]\nquality='best'",
+        "[imagegen]\nsize='1x1'",
+    ] {
+        assert!(Config::parse(bad).is_err(), "{bad}");
+    }
 }
