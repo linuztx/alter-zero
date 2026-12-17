@@ -72,8 +72,9 @@ share `prev`: the two describe different screens at different areas, and the
 overlay entry/exit paths clear `prev` by design. It is dropped whenever the
 alternate screen stops being what it records:
 
-- `enter_overlay` — the queued `Clear(All)` blanks the screen;
-- `exit_overlay` — the screen is gone, and a re-entry clears it anyway;
+- `enter_overlay` — the next frame switches buffers and clears the screen;
+- `exit_overlay` — the next inline paint leaves the alternate screen,
+  and a re-entry clears it anyway;
 - `resized` — the emulator reflowed it out from under us;
 - a frame whose write failed part-way — the screen is then in a state no buffer
   describes, so repaint in full rather than diff against a fiction.
@@ -194,7 +195,9 @@ the page holds still.
 
 ## What Phase 94 checks
 
-Two different failures, neither of which subsumes the other:
+- **Did the switch expose an intermediate screen?** The raw recording must
+  show both the switch and the destination paint inside one synchronized
+  update, in each direction (`docs/architecture/flicker.md`).
 
 - **Did it actually go quiet?** `tmux pipe-pane` captures every byte the app
   writes to the pane over two seconds of a turn held active by a 30-second
@@ -205,7 +208,7 @@ Two different failures, neither of which subsumes the other:
 - **Did it paint the right cells?** Bytes say nothing about correctness. So a
   whole turn streams under the overlay (hundreds of diff frames), the view
   scrolls away from the tail and back, resizes away and straight back, and then
-  the overlay is closed and reopened — `enter_overlay` clears the alternate
+  the overlay is closed and reopened — the first paint clears the alternate
   screen, so that frame is a pure full repaint of the same content at the same
   seat. The two screens must be identical. A diff that dropped an update, or
   left a cell stale after a resize, fails here and nowhere else.

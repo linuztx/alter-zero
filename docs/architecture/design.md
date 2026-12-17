@@ -1370,10 +1370,10 @@ of each.
    and the render); it is **retained across overlay closes** and pre-warmed at
    the loop bottom (`TranscriptCache::warm` — a no-op when nothing committed,
    the whole loaded history on the iteration a `/resume` swaps it in), so
-   Ctrl+O never opens cold: the switch itself is atomic (`term::enter_overlay`
-   only *queues* hide+switch+clear; the first `draw_overlay` flush delivers
-   them **with** the painted frame as one write — no blank alt screen for a
-   kitty cursor-trail to streak across, `docs/rendering/tool-view-performance.md`).
+   Ctrl+O never opens cold. `term::enter_overlay` records a pending switch.
+   The first `draw_overlay` hides the cursor, switches screens, clears and
+   paints inside one synchronized update, even when that takes several
+   writes (`docs/rendering/tool-view-performance.md`).
    **The overlay paints diffed, like the inline region** — `draw_overlay`
    emits only `overlay_paint`'s cells and an unchanged frame emits *nothing*,
    which is what keeps a mouse selection alive there while a turn streams
@@ -2024,12 +2024,13 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   otherwise `insert_before` over-scrolls and the box rises off the bottom (see
   *Known limitations*).
 - `enter_overlay` / `draw_overlay` / `exit_overlay` — the Ctrl+O tool-output view.
-  `enter_overlay` switches to the terminal's **alternate screen** (so the inline
-  conversation — main screen + its real scrollback — is preserved untouched);
+  `enter_overlay` asks the first paint to switch to the **alternate screen**,
+  preserving the inline conversation and its scrollback.
   `draw_overlay` paints a full-screen buffer (`ui::render_tool_view`) every frame
   and **never flushes the pending queue**, so commits made while the overlay is
-  up simply wait; `exit_overlay` switches back, after which one ordinary draw
-  flushes that backlog above the live region and repaints the box — the return
+  up simply wait. After `exit_overlay`, one ordinary draw switches back,
+  flushes that backlog above the live region and repaints the box in one
+  synchronized update. The return
   costs O(what happened), keeps the terminal's own scrollback, and loses
   nothing however much streamed or finished under the overlay (a normal return
   *and* a quit-from-overlay both take it; a history-window rebuild here could

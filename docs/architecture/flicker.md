@@ -78,12 +78,14 @@ shape in `main.rs` barely changes.
 - **`restore` flushes leftovers.** A quit can land between queueing and the
   next tick (e.g. a notice, then an instant Ctrl+C); `restore` writes any
   pending lines before leaving raw mode so committed content is never lost.
-- **Ctrl+O enter paints immediately.** The `ToggleToolView` arm draws the
-  overlay right after `enter_overlay` instead of waiting for the tick, closing
-  the black-flash window. (Exit was already followed by `repaint_conversation`,
-  which now paints the box in the same frame via `reflow`.)
+- **Switch screens inside the destination frame.** `enter_overlay` and
+  `exit_overlay` record the direction. The first `draw_overlay` switches
+  and clears inside the synchronized update. The return's `draw` (or
+  `reflow` after a resize) switches back inside its own update. This keeps
+  an empty alternate screen and a stale inline screen out of view even
+  when the paint spans several writes.
 - `paint_frame` queues `Show` instead of ratatui's `show_cursor` (which
-  `execute!`s — an extra mid-frame flush), so a frame is one write.
+  `execute!`s — an extra mid-frame flush).
 
   That sentence was the intent for a long time before it was true. The
   cursor move right above that `Show` went through ratatui's
@@ -121,10 +123,9 @@ the cursor is only ever *shown* where it comes to rest:
   before any `flush_pending` / `write_above` scroll, `clear_scrollback_and_screen`
   home, or cell blit. `paint_frame` queues the matching `Show` after positioning
   the cursor, so it reappears only at the prompt, never mid-flight.
-- `enter_overlay` hides **before** the alt-screen switch (was after), and
-  `draw_overlay` re-asserts the hide, so the switch + full-screen paint can't
-  streak the cursor up into the overlay. The overlay never re-shows it; the
-  Ctrl+O return's `reflow` re-seats it on the prompt.
+- The first `draw_overlay` hides the cursor **before** the alt-screen switch
+  and hides it again after the switch in case the terminal reset visibility.
+  The overlay keeps it hidden until the inline paint puts it back on the prompt.
 - Hiding costs nothing on a plain terminal: the Hide + Show land in the same
   synchronized update, so the cursor simply reappears at the prompt with no
   visible flicker (the same hide-then-show-at-rest dance ratatui does per draw).
@@ -198,6 +199,11 @@ asserts at the **byte level** instead, where the property is exact:
   Deterministic in both directions: the pre-fix build recorded **0 hides** in
   the resize frame (`scripts/cursor_hide_check.sh` is the standalone Red→Green
   probe), the fix records the Hide before the first home/clear.
+- **Phase 94** captures both directions of Ctrl+O and checks for the screen
+  switch and the destination text in that order inside the same update.
+  In a Linux tmux run with frames up to 75 KB, all 24 entries and 24
+  returns originally fell outside synchronized updates. All 48 now fall
+  inside them.
 - All existing phases (streaming bottom-pin, resize, overlay round-trips,
   interrupt, queue flushes, `/clear`) exercise the deferred-flush ordering
   end to end — they prove the queued lines land, in order, with the box

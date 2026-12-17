@@ -37,6 +37,9 @@ release heading when a version is cut.
   no longer redraw the prompt or shell list on every line.
 - Long shell output containing multibyte characters no longer crashes
   the session when the output or completion notice is shortened.
+- Ctrl+O and Ctrl+D now switch screens and paint the new view together
+  on terminals that support synchronized updates. This prevents a flash
+  of an empty overlay or an outdated prompt.
 
 ## [0.23.0] - 2026-12-13
 
