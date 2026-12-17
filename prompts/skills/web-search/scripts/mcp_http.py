@@ -1,13 +1,13 @@
 """Shared core of the web-search skill's MCP scripts (`exa_search.py`,
-`parallel_search.py` and `tavily_search.py`, which import it from this
-directory): one JSON-RPC request to a hosted MCP server over streamable HTTP,
-and its answer decoded.
+`parallel_search.py`, `tavily_search.py` and `keenable_search.py`, which
+import it from this directory): one JSON-RPC request to a hosted MCP server
+over streamable HTTP, and its answer decoded.
 
 The hosted search servers these scripts reach answer a bare, stateless
 `tools/call` POST (no `initialize`, no session) in one of two shapes: a single
 SSE `event: message` whose `data:` is the JSON-RPC response (Exa), or the
-JSON-RPC response as plain JSON (Parallel). Standard library only; urllib
-honours HTTPS_PROXY by itself and OpenSSL's default trust store honours
+JSON-RPC response as plain JSON (Parallel, Keenable). Standard library only;
+urllib honours HTTPS_PROXY by itself and OpenSSL's default trust store honours
 SSL_CERT_FILE, so this works behind a proxy unchanged.
 
 Tests: `test_mcp_http.py` beside it in the repository (not seeded with the

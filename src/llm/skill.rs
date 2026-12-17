@@ -37,7 +37,7 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 22] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 23] = [
     (
         "alter-zero/SKILL.md",
         include_str!("../../prompts/skills/alter-zero/SKILL.md"),
@@ -111,12 +111,16 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 22] = [
         include_str!("../../prompts/skills/web-search/SKILL.md"),
     ),
     // The scripts its body runs. Seeded without the executable bit (a plain
-    // write), so the body runs each through `python3`. The three MCP clients
+    // write), so the body runs each through `python3`. The four MCP clients
     // import `mcp_http.py` from their own directory, and the unit tests stay
     // beside them in the repository, unseeded.
     (
         "web-search/scripts/exa_search.py",
         include_str!("../../prompts/skills/web-search/scripts/exa_search.py"),
+    ),
+    (
+        "web-search/scripts/keenable_search.py",
+        include_str!("../../prompts/skills/web-search/scripts/keenable_search.py"),
     ),
     (
         "web-search/scripts/parallel_search.py",
@@ -1545,10 +1549,14 @@ mod tests {
 
     /// `web-search`'s scripts as `scripts/<file>` → the bytes the repository
     /// holds, which are the bytes the seed has to write.
-    const WEB_SEARCH_SCRIPTS: [(&str, &str); 5] = [
+    const WEB_SEARCH_SCRIPTS: [(&str, &str); 6] = [
         (
             "scripts/exa_search.py",
             include_str!("../../prompts/skills/web-search/scripts/exa_search.py"),
+        ),
+        (
+            "scripts/keenable_search.py",
+            include_str!("../../prompts/skills/web-search/scripts/keenable_search.py"),
         ),
         (
             "scripts/parallel_search.py",
@@ -1600,6 +1608,7 @@ mod tests {
         }
         for key in [
             "EXA_API_KEY",
+            "KEENABLE_API_KEY",
             "PARALLEL_API_KEY",
             "TAVILY_API_KEY",
             "JINA_API_KEY",
@@ -1612,7 +1621,7 @@ mod tests {
 
     #[test]
     fn web_search_seeds_its_scripts_beside_the_skill() {
-        // The scripts are what the body runs, and three of them import
+        // The scripts are what the body runs, and four of them import
         // `mcp_http.py` from their own directory, so a seed that skipped any
         // one would ship a skill whose commands fail.
         let tmp = tempfile::tempdir().expect("tempdir");

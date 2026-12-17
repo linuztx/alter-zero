@@ -25,6 +25,12 @@ release heading when a version is cut.
   [Using goals](docs/guides/everyday-use.md#set-a-goal)
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
+- **The `web-search` skill searches Keenable too**, through its free hosted
+  search server, with no key. It can keep to one site or to recent pages,
+  and answer a question from a page it reads. It is tried second, after Exa,
+  when a search needs another source or a free tier runs out. Set
+  `KEENABLE_API_KEY` to use your own account.
+  [Using skills](docs/guides/using-skills.md)
 
 ## [0.23.0] - 2026-12-13
 

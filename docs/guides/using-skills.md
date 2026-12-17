@@ -13,15 +13,15 @@ Codex.
 | --- | --- | --- |
 | `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
 | `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
-| `web-search` | Searches the web through Exa, Parallel, Tavily or Jina Reader, with no key needed | `python3` |
+| `web-search` | Searches the web through Exa, Keenable, Parallel, Tavily or Jina Reader, with no key needed | `python3` |
 | `jina-reader` | Reads web pages and PDFs as Markdown through Jina Reader | `curl` |
 | `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
 
 `web-search` and `jina-reader` work without a key; set `EXA_API_KEY`,
-`PARALLEL_API_KEY`, `TAVILY_API_KEY` or `JINA_API_KEY` to use your own
-account. A skill that makes something public, such as `flaredantic`, does
+`KEENABLE_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY` or `JINA_API_KEY`
+to use your own account. A skill that makes something public, such as `flaredantic`, does
 exactly that, so check what you expose.
 
 Ask the agent about Alter Zero itself, such as which key cycles the

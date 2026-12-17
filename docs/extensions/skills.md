@@ -239,7 +239,7 @@ survive reseeding and deleted files are restored.
 #### `web-search`
 
 **`web-search`** gives the agent web search without a native search tool:
-four standard-library Python scripts in its `scripts/` directory, each
+five standard-library Python scripts in its `scripts/` directory, each
 reaching one provider's free tier, so no key is needed and nothing is
 installed. Mention `$web-search`, or ask to search the web and let the
 description select it. Where `jina-reader` reads a URL you already have, this
@@ -248,20 +248,23 @@ one finds the URLs (and can read them too).
 | Script | Reaches | Free tier | Optional key |
 | --- | --- | --- | --- |
 | `exa_search.py` | Exa's hosted MCP server, `https://mcp.exa.ai/mcp`: `web_search_exa`, `web_fetch_exa` | a daily quota per address; a shared cloud address may get none | `EXA_API_KEY` |
+| `keenable_search.py` | Keenable's hosted MCP, `https://api.keenable.ai/mcp`: `search_web_pages`, `fetch_page_content` | an hourly quota per address | `KEENABLE_API_KEY` |
 | `parallel_search.py` | Parallel's Search MCP, `https://search.parallel.ai/mcp`: `web_search`, `web_fetch` | rate limited per `session_id` | `PARALLEL_API_KEY` |
 | `tavily_search.py` | Tavily's hosted MCP, `https://mcp.tavily.com/mcp/`: `tavily_search`, `tavily_extract` | a monthly quota per address | `TAVILY_API_KEY` |
 | `jina_web_search.py` | Jina Reader (`r.jina.ai`) fetching a search engine's own results page | about 20 requests a minute | `JINA_API_KEY` |
 
 A key is read from its environment variable and sent only to its own
-provider, as a bearer token (`x-api-key` for Exa's REST API); the body asks
+provider, as a bearer token (`X-API-Key` for Keenable, `x-api-key` for Exa's
+REST API); the body asks
 for a `/secrets` placeholder in front of the command and forbids passing a
 key as an argument, printing it, or tracing with `set -x`.
 
-**The three MCP clients share `mcp_http.py`**: one bare, stateless JSON-RPC
+**The four MCP clients share `mcp_http.py`**: one bare, stateless JSON-RPC
 `tools/call` POST over streamable HTTP (no `initialize`, no session), the
 answer decoded whether it arrives as one SSE event (Exa, Tavily) or as plain
-JSON (Parallel), and a failure classified: a 429, a JSON-RPC error that says
-it is a rate limit (Parallel answers its free-tier limit with HTTP 200), Exa's
+JSON (Parallel, Keenable), and a failure classified: a 429, a JSON-RPC error
+that says it is a rate limit (Parallel answers its free-tier limit with HTTP
+200), Exa's
 `_meta["ai.exa/rateLimited"]` flag, Tavily's cap document or an `isError`
 tool result that says it is a rate limit (its wait read from a `Retry
 after: Ns` in the text when no header gives one) is **rate limited**,
@@ -338,9 +341,28 @@ excerpts (a documentation search ran to 39 KB of them), and Jina's DuckDuckGo
 page was 3 KB of one-line snippets. So the body sends most searches to Exa,
 research questions worth several phrasings to Parallel, link lists and
 Wikipedia, GitHub, arXiv or Hacker News to Jina, and names a fallback order
-(Exa, Parallel, Tavily, Jina) for when a free tier refuses: each quota is
+(Exa, Keenable, Parallel, Tavily, Jina) for when a free tier refuses: each quota is
 independent, and a shared address can spend one, as the development
 container's did Tavily's monthly cap.
+
+**Keenable was measured the same way when it joined** (2026-12): the same
+question's top `pro` result was the newest release's announcement, five
+results in 4.5 KB in about a second (`realtime` answered in a third of a
+second, its top hit the releases page), so it sits second, as an
+independent index with its own quota, a `--site` and `--after` filter none of
+the others offer, and page reads that answer a `--prompt` instead of
+returning the whole page.
+
+**Keenable puts a session notice ahead of every result**: `session_id: …
+(send this as session_id on your next Keenable search or fetch call)`. It
+accepts an id the client chose, so the script follows Parallel's pattern
+below (`KEENABLE_SESSION_ID`, else one minted per run) and drops the notice
+from its output, since the agent has no `session_id` argument to send it
+back in. A keyless client also names itself (`X-Keenable-Title:
+alter-zero`), as Keenable's keyless docs ask; a key rides in `X-API-Key`,
+since a bearer token there is read as an OAuth sign-in. Past the hourly
+quota a tool call is an `isError` result with `Retry after: Ns` in its text
+and no header, which the shared core reads as a rate limit.
 
 **Parallel asks for one `session_id` per conversation** ("Do NOT change it
 between turns"), because its free tier rate-limits on it. Nothing hands the

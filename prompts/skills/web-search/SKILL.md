@@ -1,22 +1,23 @@
 ---
 name: web-search
-description: Search the web with this skill's scripts through Exa, Parallel Search, Tavily or Jina Reader. Use when asked to search the web, look up current information, or find sources.
+description: Search the web with this skill's scripts through Exa, Keenable, Parallel Search, Tavily or Jina Reader. Use when asked to search the web, look up current information, or find sources.
 ---
 
 # Web search
 
-Four Python 3 scripts in this skill's `scripts/` directory search the web from the shell, each through a provider's free tier: no API key is needed, and they use the standard library only, so there is nothing to install.
+Five Python 3 scripts in this skill's `scripts/` directory search the web from the shell, each through a provider's free tier: no API key is needed, and they use the standard library only, so there is nothing to install.
 
 | Script | Searches through | Use it for |
 | --- | --- | --- |
 | `scripts/exa_search.py` | Exa | Most searches: current facts, documentation, code, papers. Each result carries highlights from the page and, when known, its publication date. |
+| `scripts/keenable_search.py` | Keenable | A second index that can keep to one site or to recent pages, and answer a question from a page it reads. Each result carries snippets and the date the page was read. |
 | `scripts/parallel_search.py` | Parallel | A research question asked several ways at once. Each result carries long excerpts, usually enough to answer without opening the page. |
 | `scripts/tavily_search.py` | Tavily | A second index, with a short snippet per result. |
 | `scripts/jina_web_search.py` | Jina Reader, reading DuckDuckGo, Yahoo, Wikipedia, GitHub, arXiv or Hacker News | A quick list of links, or one of those sites. |
 
-The first three call each provider's hosted MCP server through `scripts/mcp_http.py`, which has to stay beside them.
+The first four call each provider's hosted MCP server through `scripts/mcp_http.py`, which has to stay beside them.
 
-Search with one script first, and add another when the results are thin or a claim needs a second source. When a script fails or is rate limited, move on in this order: `exa_search.py`, `parallel_search.py`, `tavily_search.py`, `jina_web_search.py`.
+Search with one script first, and add another when the results are thin or a claim needs a second source. When a script fails or is rate limited, move on in this order: `exa_search.py`, `keenable_search.py`, `parallel_search.py`, `tavily_search.py`, `jina_web_search.py`.
 
 ## Run them
 
@@ -33,6 +34,25 @@ python3 <base directory>/scripts/exa_search.py --fetch "https://ratatui.rs/"
 - `-n N`: number of results (default 5).
 - `--objective TEXT`: what to rank first (default: the query).
 - `--fetch URL...`: read those pages instead, up to 3000 characters each.
+
+### `keenable_search.py`
+
+```bash
+python3 <base directory>/scripts/keenable_search.py "ratatui inline viewport example"
+python3 <base directory>/scripts/keenable_search.py -n 3 --site docs.rs --objective "The API docs for ratatui's inline viewport." "ratatui Viewport Inline"
+python3 <base directory>/scripts/keenable_search.py --after 30d "Rust release announcement"
+python3 <base directory>/scripts/keenable_search.py --fetch "https://nodejs.org/en/about/previous-releases" --prompt "Which versions are LTS?"
+```
+
+- `-n N`: number of results (default 5).
+- `--objective TEXT`: a sentence or two on what a useful page would state; it ranks better than the query alone.
+- `--site HOST`: only results from that site.
+- `--after WHEN`: only pages published after it: `7d`, `1mo`, `1y` or a date such as `2026-01-01`. It drops pages with no known date, so leave it off a search for documentation.
+- `--mode realtime`: faster, for a quick lookup; the default `pro` ranks better.
+- `--fetch URL...`: read up to 10 pages instead, as Markdown. `--prompt TEXT` returns only what it asks for from each page; `--max-chars N` caps each page.
+- `--json`: the raw result document.
+
+Keenable groups a conversation's calls by a session id. Pick 32 random hex characters once and put `KEENABLE_SESSION_ID=<them>` in front of every `keenable_search.py` command in this conversation.
 
 ### `parallel_search.py`
 
@@ -78,11 +98,12 @@ python3 <base directory>/scripts/jina_web_search.py --engine ddg,hn --time week 
 
 It searches only these engines; do not hand-build `r.jina.ai` search URLs for any other. Google, Bing, Brave and others were tested through Jina Reader and left out: they answer with bot checks or script-only pages, or Jina refuses them without a key.
 
-The three MCP scripts also take `--list`, which prints the provider's current tool arguments.
+The four MCP scripts also take `--list`, which prints the provider's current tool arguments.
 
 ## Read the output
 
 - `exa_search.py`: `Title:`, `URL:`, `Published:`, `Author:` and `Highlights:` per result, results separated by `---`.
+- `keenable_search.py`: `Title:`, `URL:`, `Published:` when known and `Acquired:` (when Keenable read the page) over `Snippets:`, the snippets separated by `[...]`, results separated by `---`. A page read gives the page, or the answer to `--prompt`, under its title and URL; one that failed is an `Error fetching` paragraph under a leading `Status: partial` line.
 - `parallel_search.py` and `tavily_search.py`: `Title:` and `URL:` (Parallel adds `Published:`) over the excerpts or snippet, results separated by `---`. Tavily leads with `Answer:` when it has one, and a page read lists the URLs it could not read last, as `Failed:` lines.
 - `jina_web_search.py`: up to four lines per result (the title, the URL, `Date: ...` when the engine dates it, and `details — snippet`), a blank line between results, under `## engine (N results)` when several engines run.
 
@@ -93,6 +114,7 @@ Errors and warnings go to stderr, and nothing else does. Exit status 0 means the
 | Script | Free tier | Optional key |
 | --- | --- | --- |
 | `exa_search.py` | A daily quota per network address; a shared cloud address may get none. | `EXA_API_KEY` |
+| `keenable_search.py` | An hourly quota per network address. | `KEENABLE_API_KEY` |
 | `parallel_search.py` | Rate limited per session id. | `PARALLEL_API_KEY` |
 | `tavily_search.py` | A monthly quota per network address. | `TAVILY_API_KEY` |
 | `jina_web_search.py` | About 20 requests a minute, one per page per engine. | `JINA_API_KEY` |
