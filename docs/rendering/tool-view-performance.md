@@ -21,23 +21,18 @@ ugly. Loading a real 146 KB rollout (a session whose `write` tools carried
 
 ## The fix, in two halves
 
-### 1. The switch is atomic (`term::enter_overlay` queues, never flushes)
+### 1. The first paint switches screens
 
-`enter_overlay` now only **queues** `Hide` + `EnterAlternateScreen` + `Clear`
-on the backend and returns without flushing. Every caller paints the overlay
-immediately after (`draw_tool_view` / `draw_context_view` /
-`draw_resume_picker`), and `draw_overlay`'s flush delivers the switch and the
-fully-painted first frame as **one write**: the terminal hops from the live
-inline frame straight to the finished overlay. There is no flushed
-blank-alt-screen state anymore — nothing for a cursor-trail animation to
-streak across, no black flash — and if the first frame is ever slow to build,
-the stall happens *before* any terminal write, with the inline view (composer,
-footer, cursor) still intact on screen.
+`enter_overlay` records a pending switch. Each caller builds the overlay
+immediately (`draw_tool_view`, `draw_context_view` or `draw_resume_picker`).
+The inline view stays visible throughout that work. `draw_overlay` emits
+`Hide`, `EnterAlternateScreen`, `Clear` and the painted cells inside one
+synchronized update. A large frame can spill the output buffer before
+the final flush, so putting the switch inside the update matters.
 
-The cursor `Hide` leads the queued switch, so no flushed state ever shows the
-cursor mid-hop (`draw_overlay` re-asserts the hide inside its synchronized
-update; the inline reflow re-seats and re-shows it on the prompt after
-`exit_overlay` — the term.rs module docs describe that discipline).
+`draw_overlay` hides the cursor again after the switch. On return,
+`exit_overlay` leaves the switch back for the inline draw or rebuild
+that also re-seats the cursor on the prompt (`docs/architecture/flicker.md`).
 
 Hidden is not enough on every terminal, though: some animate the cursor's
 **move** regardless of visibility, and a full-screen cell paint used to leave

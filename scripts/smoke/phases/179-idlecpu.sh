@@ -12,12 +12,12 @@
 # for as long as it ran; an open /model picker redrew every ten seconds for
 # an age note that changes by the minute; and while a subagent's permission
 # prompt waited, the lead's thread polled its agents thirty times a second.
-# This phase leaves eight sessions in those states, set up side by side, and
+# This phase leaves ten sessions in those states, set up side by side, and
 # watches all of them over one window:
 #   1. a still screen writes nothing to the terminal — after a turn, with
 #      finished agents on the roster, with a permission prompt waiting, with
-#      the /model picker open, with a silent shell in the background (the
-#      bytes `tmux pipe-pane` sees, on every platform);
+#      the /model picker open, with an empty spinner search or with a silent
+#      or noisy shell in the background (measured with `tmux pipe-pane`);
 #   2. a screen that moves with the clock draws a frame each time it changes,
 #      no fewer and not many more — a question's countdown, the ↓ details
 #      page's Runtime, the live agent tree blinking over a subagent's prompt
@@ -26,7 +26,8 @@
 #      blind pipe would pass every still screen above;
 #   3. and none of it wakes a thread more than it shows — the voluntary
 #      context switches of every thread of the process, read from /proc
-#      (Linux; skipped where there is none). None at all in the still states.
+#      (Linux; skipped where there is none). A busy log wakes its reader,
+#      so only check for terminal silence in that session.
 #      The shell's monitor backs off to a look a second, and a frame booked a
 #      second ahead costs two wakeups (the runtime's timer wheel takes two
 #      steps to a deadline that far), so each moving state gets a budget —
@@ -44,6 +45,8 @@ S179Q="${S}_idleask"
 S179M="${S}_idlemodel"
 S179G="${S}_idleagentperm"
 S179D="${S}_idledetails"
+S179N="${S}_noisy"
+S179F="${S}_filtered"
 I179_WINDOW=4
 I179_SYNC=$'\e[?2026h' # one frame: a synchronized update
 
@@ -55,6 +58,8 @@ launch "$S179Q" 100 40
 launch "$S179M" 100 30
 launch "$S179G" 100 40
 launch -c "$(work_dir)" "$S179D" 100 30 "$APP_ABS"
+launch -c "$(work_dir)" "$S179N" 100 30 "$APP_ABS"
+launch "$S179F" 100 30
 submit "$S179T" "$USER_MSG"
 submit "$S179A" "run some agents"
 submit "$S179P" "permission demo please"
@@ -63,13 +68,18 @@ submit "$S179Q" "ask me some questions"
 submit "$S179M" "/model"
 submit "$S179G" "subagent permission demo please"
 submit "$S179D" "!sleep 600"
+submit "$S179N" '!i=0; while true; do echo log-$i; i=$((i+1)); sleep 0.1; done'
+submit "$S179F" "/spinner"
+wait_for 5 "$S179F" -F "Select spinner" || fail "no spinner picker"
+type_text "$S179F" "zzzz"
+wait_for 5 "$S179F" -F "No matching spinners" || fail "the empty search still has a preview"
 
 wait_for 30 "$S179T" -E "^$SUMMARY_RE" || fail "the turn never settled"
 wait_for 30 "$S179P" -F "Do you want to create hello.py?" || fail "no permission prompt"
 wait_for 30 "$S179Q" -F "Timeout: " || fail "no question modal with its countdown"
 wait_for 10 "$S179M" -F "Select model" || fail "no /model picker"
 wait_for 30 "$S179G" -F "Do you want" || fail "no subagent permission prompt"
-for sess in "$S179S" "$S179D"; do
+for sess in "$S179S" "$S179D" "$S179N"; do
 	wait_for 10 "$sess" -F "(ctrl+b to run in background)" || fail "the command never offered ctrl+b"
 	keys "$sess" C-b
 	wait_for 10 "$sess" -F "· 1 shell" || fail "the command never moved to the background"
@@ -110,8 +120,8 @@ i179_wakeups() {
 }
 
 declare -A I179_PID I179_BEFORE I179_FROM I179_SEEN
-I179_SESSIONS=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179Q" "$S179G" "$S179D")
-I179_STILL=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S")
+I179_STILL=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179N" "$S179F")
+I179_SESSIONS=("${I179_STILL[@]}" "$S179Q" "$S179G" "$S179D")
 for sess in "${I179_SESSIONS[@]}"; do
 	: >"$SMOKE_TMP/$sess.bytes"
 	tmux pipe-pane -t "$sess" -o "cat >> $SMOKE_TMP/$sess.bytes"
@@ -183,7 +193,7 @@ i179_check() {
 	if [ -n "$min" ] && [ "$woke" = 0 ]; then
 		fail "$name: its screen moved but the process never woke — the wakeup meter is reading the wrong process"
 	fi
-	if [ -n "$woke" ] && [ "$woke" -gt "$budget" ]; then
+	if [ -n "$woke" ] && [ -n "$budget" ] && [ "$woke" -gt "$budget" ]; then
 		dump "$name" "$(pane "$sess")"
 		fail "$name: the process woke ${woke} times in ${I179_WINDOW}s (budget ${budget}) — something polls while the user is away"
 	fi
@@ -194,6 +204,12 @@ i179_check "finished agents lingering on the roster" "$S179A" 2
 i179_check "a permission prompt waiting" "$S179P" 2
 i179_check "the /model picker open" "$S179M" 2
 i179_check "a silent shell in the background" "$S179S" 20
+i179_check "a spinner search without matches" "$S179F" 2
+# The monitor and event loop must wake to read the log. Only the terminal
+# must stay silent until we actually look at the output.
+i179_check "a noisy shell behind the composer" "$S179N" ""
+keys "$S179N" Down Enter Enter
+wait_for 5 "$S179N" -E 'log-[0-9]+' || fail "the details page lost the hidden log"
 i179_check "a question waiting, its countdown running" "$S179Q" 16 3 7
 i179_check "the ↓ details page over a silent shell" "$S179D" 24 3 7
 i179_check "a subagent's permission prompt waiting, its agent tree blinking" "$S179G" 30 6 12

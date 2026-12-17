@@ -402,6 +402,22 @@ what arrived since (`app::LiveThought`, `ui::wrap`'s `output_tail` —
 `docs/rendering/thinking-stream.md` *A long thought costs what it adds*): half a
 millisecond, and 7% of a core.
 
+## 11. A key could wait indefinitely across a resize
+
+While repeatedly resizing and closing Ctrl+O on Linux, a `q` occasionally
+failed to close the transcript. The terminal still held the byte and
+the reader was asleep in `epoll_wait`. Typing one more character released
+both. The reverse order could strand the resize and leave the view at
+the old width.
+
+The Unix event source returns the first event it can parse. A poll
+that took several readiness notifications at once could discard the
+others. The vendored source asks for one at a time so the kernel keeps
+the rest pending (`vendor/README.md`). Phase 198 holds a large overlay
+paint in the terminal's output queue, resizes and sends `q`, then drains
+the paint. Both the screen switch and the resize rebuild must arrive
+without further input, in either order.
+
 ## What was measured and left alone
 
 - **One huge line.** A reply that is a single 60 KB line costs the loop 25%
@@ -446,5 +462,6 @@ millisecond, and 7% of a core.
   tests hold every frame of a hostile thought to the whole-paragraph wrap.
 - `term::output::tests` — a frame is one write.
 - `scripts/smoke.sh` Phase 161 — the typed burst.
+- `scripts/smoke.sh` Phase 198 — a resize and a key ready together.
 - `examples/latency_probe.rs` — the numbers above. It is not a gate: a
   latency in milliseconds measures the machine it runs on.

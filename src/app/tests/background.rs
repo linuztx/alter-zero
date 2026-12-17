@@ -111,6 +111,22 @@ fn bg_output_appends_and_caps_the_tail_on_line_boundaries() {
 }
 
 #[test]
+fn bg_output_keeps_whole_lines_when_the_byte_cap_splits_a_character() {
+    let mut app = app_with_shells(&["cmd"]);
+    // The 16 KiB cut falls inside a three-byte character on the first line.
+    app.bg_output("bash_1", &format!("{}\nlast\n", "界".repeat(6000)));
+    assert_eq!(app.background()[0].output, "last\n");
+}
+
+#[test]
+fn a_long_single_line_in_a_completion_keeps_only_whole_characters() {
+    let mut app = app_with_shells(&["cmd"]);
+    app.bg_output("bash_1", &"界".repeat(2000));
+    let completion = app.bg_exited("bash_1", Some(0), false).expect("completes");
+    assert_eq!(completion.output_tail, "界".repeat(4096 / "界".len()));
+}
+
+#[test]
 fn bg_screen_replaces_the_shells_output_with_the_screen_as_it_stands() {
     // A TTY session's screen is sent whole each time
     // (docs/tools/interactive-shell.md): the details box shows what a
@@ -126,6 +142,78 @@ fn bg_screen_replaces_the_shells_output_with_the_screen_as_it_stands() {
     assert_eq!(completion.output_tail, ">>> 1+1\n2\n>>>");
     // A screen for an unknown id is dropped, not panicking.
     app.bg_screen("nope", "zzz");
+}
+
+#[test]
+fn a_shells_output_is_on_screen_only_while_its_details_page_shows() {
+    // A shell's output is drawn in one place, its ↓ details page's output
+    // box, so a chunk arriving anywhere else changes nothing on screen and
+    // must not cost a frame: a chatty background shell kept an idle app
+    // drawing empty frames at the frame cap (docs/performance/idle-cpu.md).
+    let mut app = app_with_shells(&["tail -f a.log", "tail -f b.log"]);
+    assert!(
+        !app.bg_output_shown("bash_1"),
+        "the composer shows no shell's output"
+    );
+    app.open_background_view();
+    assert!(
+        !app.bg_output_shown("bash_1"),
+        "the list names the shells but shows none of their output"
+    );
+    app.on_key(key(KeyCode::Enter)); // details of bash_1
+    assert!(app.bg_output_shown("bash_1"), "its details page tails it");
+    assert!(
+        !app.bg_output_shown("bash_2"),
+        "another shell's output is not on this page"
+    );
+    assert!(!app.bg_output_shown("nope"), "an unknown id is never shown");
+    assert_eq!(
+        app.watched_background_shell()
+            .map(|shell| shell.id.as_str()),
+        Some("bash_1"),
+        "the page's runtime clock watches the same shell"
+    );
+
+    // An overlay on the alternate screen hides the page without closing
+    // it; its return repaints the region whole, so nothing is owed now.
+    app.view = View::ToolOutput;
+    assert!(!app.bg_output_shown("bash_1"), "under Ctrl+O");
+    app.view = View::Conversation;
+    assert!(app.bg_output_shown("bash_1"));
+
+    // A modal replaces the whole region, the page included.
+    app.open_permission(PermissionRequest {
+        id: "p1".to_string(),
+        kind: crate::permission::PermissionKind::Write,
+        target: "hello.py".to_string(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    });
+    assert!(
+        matches!(
+            app.background_view,
+            Some(BackgroundView::Details { ref id }) if id == "bash_1"
+        ),
+        "the prompt covers the details page without closing it"
+    );
+    assert!(
+        !app.bg_output_shown("bash_1"),
+        "under the permission prompt"
+    );
+    app.on_key(key(KeyCode::Esc)); // the prompt answers no and closes
+    assert!(!app.modal_open());
+    assert!(app.bg_output_shown("bash_1"), "the page is back");
+
+    app.on_key(key(KeyCode::Left)); // back to the list
+    assert!(!app.bg_output_shown("bash_1"));
+    assert!(app.watched_background_shell().is_none());
+    app.on_key(key(KeyCode::Enter));
+    app.close_background_view();
+    assert!(!app.bg_output_shown("bash_1"));
+    assert!(app.watched_background_shell().is_none());
 }
 
 #[test]

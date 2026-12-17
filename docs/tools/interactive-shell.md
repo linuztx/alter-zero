@@ -484,7 +484,9 @@ screen is shown under whatever the main screen printed before it took over
 (`git commit`'s hints before the editor), so nothing is lost at the switch. A
 delivery keeps the **tail** when it is over `SESSION_OUTPUT_MAX_BYTES` (32 KB),
 since the newest lines and the prompt are what an interactive step is about,
-and says how many lines it left out.
+and says how many lines it left out. Like the background shell's output
+and completion notice, the byte cut advances to a UTF-8 boundary before
+searching for a newline. A lone long line keeps its last whole characters.
 
 **What a full-screen program looks like** (`pty::screen`). Driving `htop`,
 `mc`, `dialog`, `whiptail` and `nano` through the tools showed the screen

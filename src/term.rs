@@ -30,6 +30,8 @@
 //!   the hardware cursor — all in **one synchronized update**, so scrollback
 //!   growth and the box repaint land as a single atomic frame (no flushed state
 //!   ever lacks the box — the streaming flicker; see `docs/architecture/flicker.md`).
+//!   A frame the screen already shows, with no line to commit, is not written
+//!   at all (`docs/performance/idle-cpu.md`).
 //!
 //! One block of committed rows is the exception to "written once": the
 //! startup banner, which the loop may [`anchor_above`] the live region and
@@ -98,6 +100,12 @@ pub mod query;
 
 use self::output::Output;
 
+/// The next paint switches buffers inside its synchronized update.
+enum ScreenSwitch {
+    Enter,
+    Leave,
+}
+
 /// A content-anchored inline viewport whose height can change between draws (its
 /// top stays put; it grows downward in place).
 pub struct InlineViewport {
@@ -126,6 +134,7 @@ pub struct InlineViewport {
     ///
     /// [`draw_overlay`]: InlineViewport::draw_overlay
     overlay_prev: Option<Buffer>,
+    pending_switch: Option<ScreenSwitch>,
     /// Lines queued by [`insert_before`] awaiting the next frame (codex's
     /// `pending_history_lines`): [`draw`] writes them above the viewport inside
     /// the same synchronized update as the live-region repaint, so scrollback
@@ -181,6 +190,18 @@ pub struct InlineViewport {
     /// [`set_view_height`]: InlineViewport::set_view_height
     /// [`painted_bottom`]: InlineViewport::painted_bottom
     painted_bottom: u16,
+    /// Where the last inline frame seated the hardware cursor, and whether it
+    /// showed it there ([`seat_cursor`] records it). With `prev`, this is what
+    /// lets [`draw`] tell a frame the screen already shows from one it must
+    /// write: the same cells under the cursor on the same seat are a frame
+    /// with nothing to say, and nothing of it is written
+    /// (`docs/performance/idle-cpu.md`). Trusted only beside `prev`: every
+    /// path that moves the cursor without seating it, or switches screens,
+    /// drops `prev` too.
+    ///
+    /// [`seat_cursor`]: InlineViewport::seat_cursor
+    /// [`draw`]: InlineViewport::draw
+    seat: Option<(u16, u16, bool)>,
     /// Whether [`init`] pushed the kitty keyboard-enhancement flags (so the
     /// terminal reports Shift+Enter distinctly from Enter — see
     /// `docs/input/shift-enter.md`). Recorded so [`restore`] and the panic hook only
@@ -242,7 +263,7 @@ pub struct InlineViewport {
     /// the startup banner while the conversation under it is empty
     /// ([`anchor_above`], `docs/screen/mascot-animation.md`). `None` nearly always:
     /// once a conversation starts, once any of the block has scrolled off
-    /// the top, and after every resize or purge rebuild until the loop
+    /// the top, and after a dimension change or purge rebuild until the loop
     /// declares the rebuilt banner again.
     ///
     /// [`anchor_above`]: InlineViewport::anchor_above
@@ -416,9 +437,11 @@ impl InlineViewport {
             view,
             prev: None,
             overlay_prev: None,
+            pending_switch: None,
             pending: Vec::new(),
             modal_scrolled: false,
             painted_bottom: top.saturating_add(height),
+            seat: None,
             keyboard_enhanced,
             hyperlinks: !links::hyperlinks_disabled(
                 std::env::var(links::HYPERLINKS_ENV).ok().as_deref(),
@@ -448,9 +471,11 @@ impl InlineViewport {
             view: Rect::new(0, 0, width, 1),
             prev: None,
             overlay_prev: None,
+            pending_switch: None,
             pending: Vec::new(),
             modal_scrolled: false,
             painted_bottom: 1,
+            seat: None,
             keyboard_enhanced: false,
             hyperlinks: false,
             images: ImageStore::disabled(),
@@ -670,8 +695,15 @@ impl InlineViewport {
     /// close can purge-rebuild instead of shrinking over the rows it can't
     /// refill (`docs/tools/permissions.md`).
     ///
+    /// A frame the screen already shows — no line to commit, the region where
+    /// it was, every cell the same, the cursor on the same seat — is
+    /// **silence on the wire**, as an unchanged [`draw_overlay`] frame is: not
+    /// a cell, not even the synchronized update or the cursor's hide and
+    /// move (`docs/performance/idle-cpu.md`).
+    ///
     /// [`enter_overlay`]: InlineViewport::enter_overlay
     /// [`insert_before`]: InlineViewport::insert_before
+    /// [`draw_overlay`]: InlineViewport::draw_overlay
     pub fn draw(
         &mut self,
         height: u16,
@@ -682,6 +714,26 @@ impl InlineViewport {
             return Ok(());
         }
         let height = height.clamp(1, self.screen.height.max(1));
+        // With no commit to flush, nothing moves the region before it is
+        // painted, so it is rendered before a byte is queued — and a frame
+        // the screen already shows is not written at all. Most frames booked
+        // while agents stream a reply in the background are such frames: a
+        // token count that still rounds to the same `4.4k` changes no cell.
+        let frame = if self.pending.is_empty() {
+            let repin = ui::repin(self.view.y, self.view.height, height, self.screen.height);
+            let area = Rect::new(0, repin.top, self.screen.width, height);
+            let buf = self.render_region(area, render);
+            if self.already_shows(&buf, &repin, app) {
+                // What the paint would have left, minus the writing: the
+                // region's place, and a block let go (or carried off the
+                // top) forgotten. Its pose is not due, so nothing is written.
+                self.view = area;
+                return self.paint_anchor();
+            }
+            LiveFrame::Rendered(buf)
+        } else {
+            LiveFrame::Pending(render)
+        };
         // Emit the whole frame inside a synchronized update (BSU/ESU, DEC mode 2026):
         // the terminal buffers everything between the markers and swaps it in one
         // atomic step, so neither a fast burst of keystrokes nor a scrollback commit
@@ -692,7 +744,7 @@ impl InlineViewport {
         // write fails mid-frame the ESU may go unflushed with the cursor still
         // hidden, but that error unwinds the loop and `restore()` flushes + shows
         // the cursor microseconds later, so the terminal is never left that way.
-        queue!(self.backend, BeginSynchronizedUpdate)?;
+        self.begin_frame()?;
         // Hide the hardware cursor for the duration of the frame, before any
         // scroll (`flush_pending`'s `write_above`) or cell blit moves it — the
         // frame's closing `paint_frame` re-seats it on the prompt row and shows
@@ -704,11 +756,43 @@ impl InlineViewport {
         // free on plain terminals — it lands in the same synchronized update, so
         // the cursor simply reappears at the prompt with no visible flicker.
         queue!(self.backend, Hide)?;
-        let painted = self.paint_live(height, render, app);
+        let painted = self.paint_live(height, frame, app);
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         self.prev = Some(painted?);
         ended?;
-        Backend::flush(&mut self.backend)
+        self.flush_frame()
+    }
+
+    /// Whether the screen already shows `buf`, the frame [`draw`] rendered at
+    /// `repin` with no line to flush: the region neither scrolls nor leaves a
+    /// row to blank, every cell is the last frame's, the anchored block has
+    /// no pose to paint, and the cursor already sits — shown or hidden — on
+    /// the seat this frame would give it. Painting such a frame writes
+    /// nothing a terminal could show. A screen switch waiting for the frame
+    /// ([`exit_overlay`]) has dropped `prev`, so it is always written.
+    ///
+    /// [`draw`]: InlineViewport::draw
+    /// [`exit_overlay`]: InlineViewport::exit_overlay
+    fn already_shows(&self, buf: &Buffer, repin: &ui::Repin, app: &App) -> bool {
+        let area = buf.area;
+        repin.scroll_up == 0
+            && repin.clear_below == 0
+            && self.painted_bottom == area.bottom()
+            && self.prev.as_ref() == Some(buf)
+            && !self
+                .anchor
+                .as_ref()
+                .is_some_and(|anchor| anchor.paints(area.y))
+            && self.seat == Some(Self::seat_for(area, app))
+    }
+
+    /// Render the live region into a buffer of its own at `area`, pictures
+    /// stamped in — what every inline paint writes from.
+    fn render_region(&mut self, area: Rect, render: impl FnOnce(Rect, &mut Buffer)) -> Buffer {
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf);
+        self.images.stamp(&mut buf);
+        buf
     }
 
     /// The body of one inline frame, bracketed by [`draw`]'s synchronized update:
@@ -716,10 +800,10 @@ impl InlineViewport {
     /// render and paint the live region. Returns the painted buffer for `prev`.
     ///
     /// [`draw`]: InlineViewport::draw
-    fn paint_live(
+    fn paint_live<R: FnOnce(Rect, &mut Buffer)>(
         &mut self,
         height: u16,
-        render: impl FnOnce(Rect, &mut Buffer),
+        frame: LiveFrame<R>,
         app: &App,
     ) -> io::Result<Buffer> {
         // The pending flush reserves `self.view.height` rows *below* the lines
@@ -763,9 +847,15 @@ impl InlineViewport {
             self.modal_scrolled = true;
         }
         self.view = Rect::new(0, repin.top, self.screen.width, height);
-        let mut buf = Buffer::empty(self.view);
-        render(self.view, &mut buf);
-        self.images.stamp(&mut buf);
+        let buf = match frame {
+            // Rendered by `draw` at this very place: with no line to flush,
+            // nothing has moved the region since.
+            LiveFrame::Rendered(buf) => {
+                debug_assert_eq!(buf.area, self.view, "rendered where it is painted");
+                buf
+            }
+            LiveFrame::Pending(render) => self.render_region(self.view, render),
+        };
         self.paint_frame(&buf, &repin, height, app)?;
         Ok(buf)
     }
@@ -838,7 +928,10 @@ impl InlineViewport {
     /// Close a frame's painting: put the hardware cursor on its seat in the
     /// live region and show it again.
     fn seat_cursor(&mut self, app: &App) -> io::Result<()> {
-        let (x, y) = ui::cursor_position(self.view, app);
+        let (x, y, shown) = Self::seat_for(self.view, app);
+        // Unknown until both escapes are queued: a frame that failed
+        // part-way left the cursor on no seat a later frame may trust.
+        self.seat = None;
         self.queue_cursor(x, y)?;
         // Re-show the cursor at its final prompt seat, undoing the frame-start
         // Hide ([`draw`]/[`reflow`]) now that every scroll and blit that would
@@ -852,10 +945,18 @@ impl InlineViewport {
         // the frame-start Hide simply stands, and the cursor stays away for as
         // long as the options do. It is still *seated* above, so its return
         // when the prompt closes starts from a sensible row.
-        if ui::cursor_visible(app) {
+        if shown {
             queue!(self.backend, Show)?;
         }
+        self.seat = Some((x, y, shown));
         Ok(())
+    }
+
+    /// The cursor's seat in a frame of the live region at `area` — its cell,
+    /// and whether the frame shows it there ([`ui::cursor_visible`]).
+    fn seat_for(area: Rect, app: &App) -> (u16, u16, bool) {
+        let (x, y) = ui::cursor_position(area, app);
+        (x, y, ui::cursor_visible(app))
     }
 
     /// A frame of the anchored block **alone**: repaint it in the pose the
@@ -1154,11 +1255,13 @@ impl InlineViewport {
         // re-records the real one).
         self.painted_bottom = self.painted_bottom.min(height);
         self.prev = None; // geometry moved under us; repaint in full next draw
-        // The emulator moved the rows above the region too — the anchored
-        // block is no longer where the note says, so the note goes; the
-        // purge rebuild every resize gets writes the banner again and the
-        // loop declares it again (`docs/screen/mascot-animation.md`).
-        self.anchor = None;
+        // Changed dimensions move the rows above the region too. The purge
+        // rebuild writes the banner and declares its anchor again. A same-size
+        // notification gets no rebuild, so keep its anchor or the greeting
+        // can freeze halfway through (`docs/screen/mascot-animation.md`).
+        if changed {
+            self.anchor = None;
+        }
         // …and the alt screen the emulator just reflowed under us. The area
         // check in `overlay_paint` is NOT enough on its own: a resize burst can
         // coalesce into one frame (`on_resize` asks for a frame, but the
@@ -1218,7 +1321,7 @@ impl InlineViewport {
         // keeps every rebuild source honest — the resize purge and the
         // Ctrl+O / Ctrl+D / agent-view returns alike (`docs/tools/permissions.md`).
         self.modal_scrolled |= ui::region_is_modal(app);
-        queue!(self.backend, BeginSynchronizedUpdate)?;
+        self.begin_frame()?;
         // Hide the cursor before the rebuild (see [`draw`]): a reflow homes the
         // cursor to the top (`clear_scrollback_and_screen`'s `ESC[H`, or
         // `write_above`'s scroll) before `paint_frame` re-seats it on the prompt.
@@ -1231,7 +1334,7 @@ impl InlineViewport {
         let ended = queue!(self.backend, EndSynchronizedUpdate);
         self.prev = Some(painted?);
         ended?;
-        Backend::flush(&mut self.backend)
+        self.flush_frame()
     }
 
     /// The body of one [`reflow`] frame, bracketed by its synchronized update:
@@ -1264,56 +1367,50 @@ impl InlineViewport {
             top: self.view.y,
             clear_below: 0,
         };
-        let mut buf = Buffer::empty(self.view);
-        render(self.view, &mut buf);
-        self.images.stamp(&mut buf);
+        let buf = self.render_region(self.view, render);
         self.paint_frame(&buf, &repin, height, app)?;
         Ok(buf)
     }
 
-    /// Switch to the alternate screen for the full-screen tool-output overlay,
-    /// preserving the inline conversation (the main screen + its scrollback) so
-    /// [`exit_overlay`] restores it untouched. The caller paints with
-    /// [`draw_overlay`] and must call [`exit_overlay`] to come back.
-    ///
-    /// [`exit_overlay`]: InlineViewport::exit_overlay
-    /// [`draw_overlay`]: InlineViewport::draw_overlay
+    /// Start the update before switching buffers. Even a frame that spills
+    /// the writer's buffer cannot present an empty overlay or a stale chat.
+    fn begin_frame(&mut self) -> io::Result<()> {
+        queue!(self.backend, BeginSynchronizedUpdate)?;
+        match self.pending_switch {
+            Some(ScreenSwitch::Enter) => {
+                // Arm the panic hook before a partial write can switch screens.
+                OVERLAY_ACTIVE.store(true, Ordering::SeqCst);
+                queue!(
+                    self.backend,
+                    Hide,
+                    EnterAlternateScreen,
+                    CrosstermClear(CrosstermClearType::All)
+                )?;
+            }
+            Some(ScreenSwitch::Leave) => queue!(self.backend, LeaveAlternateScreen)?,
+            None => {}
+        }
+        Ok(())
+    }
+
+    fn flush_frame(&mut self) -> io::Result<()> {
+        Backend::flush(&mut self.backend)?;
+        // A failed return still needs restore() or the panic hook to leave.
+        if let Some(ScreenSwitch::Leave) = self.pending_switch.take() {
+            OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    /// Prepare the alternate screen. The first [`draw_overlay`](Self::draw_overlay)
+    /// switches, clears and paints it in one frame. Until then the inline
+    /// conversation stays visible, however long the first render takes.
     pub fn enter_overlay(&mut self) -> io::Result<()> {
         if self.headless {
             return Ok(());
         }
-        // Record the switch BEFORE emitting it: if the write fails part-way,
-        // the exit paths still emit a LeaveAlternateScreen (harmless when the
-        // terminal never actually switched) rather than risk stranding it.
-        OVERLAY_ACTIVE.store(true, Ordering::SeqCst);
-        // QUEUE the whole switch — no flush: the caller paints the first
-        // overlay frame right after ([`draw_overlay`]), whose flush delivers
-        // the switch and the painted frame as one write, so the terminal hops
-        // from the live inline frame straight to the finished overlay. The old
-        // flush-then-build order parked the terminal on a blank alternate
-        // screen for as long as the first frame took to build — long enough on
-        // a big resumed session for kitty's cursor-trail animation to streak
-        // up the empty screen before the overlay appeared (and the build now
-        // stalls with the inline view still intact instead of a black hole).
-        // The cursor Hide leads the switch so no flushed state ever shows it
-        // mid-hop: the overlay never displays a cursor ([`draw_overlay`]
-        // re-asserts the hide), and the inline reflow re-seats it on the
-        // prompt after [`exit_overlay`].
-        //
-        // [`draw_overlay`]: InlineViewport::draw_overlay
-        // [`exit_overlay`]: InlineViewport::exit_overlay
-        queue!(
-            self.backend,
-            Hide,
-            EnterAlternateScreen,
-            CrosstermClear(CrosstermClearType::All)
-        )?;
-        self.prev = None; // the inline view isn't on screen now
-        // …and the Clear(All) queued above blanks the alternate screen, so the
-        // previous overlay frame no longer describes it: the next
-        // [`draw_overlay`] must paint every cell before it can diff again.
-        //
-        // [`draw_overlay`]: InlineViewport::draw_overlay
+        self.pending_switch = Some(ScreenSwitch::Enter);
+        self.prev = None;
         self.overlay_prev = None;
         // The pictures don't come along either (`docs/rendering/images.md`): kitty keeps
         // a *separate image store per screen buffer*, so one transmitted on
@@ -1325,27 +1422,25 @@ impl InlineViewport {
         Ok(())
     }
 
-    /// Leave the alternate screen, restoring the inline conversation exactly as it
-    /// was. The caller then repaints it (via [`reflow`]) to catch up on anything
-    /// that streamed while the overlay was showing.
-    ///
-    /// [`reflow`]: InlineViewport::reflow
+    /// The next inline draw or rebuild leaves the alternate screen inside
+    /// the update that catches up on everything that streamed under it.
     pub fn exit_overlay(&mut self) -> io::Result<()> {
         if self.headless {
             return Ok(());
         }
-        execute!(self.backend, LeaveAlternateScreen)?;
-        // Cleared only once the leave was actually written — on failure the
-        // flag stays set and restore()/the panic hook retry the leave.
-        OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
+        // A zero-sized terminal may have skipped the first overlay paint.
+        self.pending_switch = match self.pending_switch {
+            Some(ScreenSwitch::Enter) => None,
+            _ => Some(ScreenSwitch::Leave),
+        };
         self.prev = None; // returning to a screen the inline view will repaint
-        // The alternate screen is gone; a re-entry clears it and starts over.
+        // A re-entry clears the alternate screen and starts over.
         self.overlay_prev = None;
         // Back on the primary screen, whose image store the overlay never
         // touched — so its encodings are still good and the return costs no
         // upload at all (`docs/rendering/images.md`).
         self.images.enter_screen(false);
-        Backend::flush(&mut self.backend)
+        Ok(())
     }
 
     /// Paint a full-screen `render` onto the alternate screen (used for the
@@ -1361,7 +1456,7 @@ impl InlineViewport {
     /// re-serialize the whole screen on every one of up to 120 frames a second
     /// (`docs/architecture/overlay-repaint.md`).
     ///
-    /// With no baseline — the first frame after [`enter_overlay`]'s clear, a
+    /// With no baseline — the first frame after [`enter_overlay`], a
     /// resize, or a write that failed part-way — it falls back to painting
     /// every cell of the screen, so empty rows are blanked and no separate
     /// clear is needed between frames.
@@ -1393,12 +1488,11 @@ impl InlineViewport {
         let (seat_x, seat_y) = ui::overlay_cursor_seat(&buf);
         // Atomic frame (see `draw`): the overlay swaps in one shot, so scrolling it
         // never tears.
-        queue!(self.backend, BeginSynchronizedUpdate)?;
-        // Keep the cursor hidden while painting the overlay — [`enter_overlay`]
-        // already hid it, but re-assert here so a terminal that resets cursor
+        self.begin_frame()?;
+        // Re-assert the hide here so a terminal that resets cursor
         // visibility on the buffer switch can't leave it visible to trail across
-        // the full-screen redraw. The overlay never re-shows it; [`exit_overlay`]
-        // returns to the inline view, whose reflow re-seats it on the prompt.
+        // the full-screen redraw. Only the inline paint on return re-seats
+        // the cursor on the prompt and shows it again.
         queue!(self.backend, Hide)?;
         let drawn = match paint {
             OverlayPaint::Diff(updates) => self.draw_cells(updates.into_iter()),
@@ -1422,7 +1516,7 @@ impl InlineViewport {
         let painted = drawn
             .and(seated)
             .and(ended)
-            .and_then(|()| Backend::flush(&mut self.backend));
+            .and_then(|()| self.flush_frame());
         // Keep this frame as the next one's baseline — but only if it landed
         // whole. A write that failed part-way leaves the alternate screen in a
         // state no buffer describes, so drop the baseline and let the next
@@ -1452,7 +1546,7 @@ impl InlineViewport {
         // holds the inline conversation exactly as the overlay left it (the
         // overlay defers commits and never moves the viewport), so `self.view`
         // remains valid for the normal cursor-placement dance below. A no-op
-        // on the clean path, where exit_overlay already cleared the flag.
+        // on the clean path, where the return flush already cleared the flag.
         if OVERLAY_ACTIVE.swap(false, Ordering::SeqCst) {
             let _ = execute!(self.backend, LeaveAlternateScreen);
         }
@@ -1756,7 +1850,7 @@ impl InlineViewport {
 /// before it touches the backend at all: not one cell, and none of the
 /// synchronized-update or cursor-seat escapes either. A [`Full`] paint is the
 /// answer whenever no comparable frame is on screen — none recorded (the
-/// alternate screen was just cleared by [`InlineViewport::enter_overlay`]), or
+/// first paint after [`InlineViewport::enter_overlay`]), or
 /// a geometry that no longer matches (`Buffer::diff` needs equal areas).
 ///
 /// Pure, so the decision is unit-tested while the surrounding terminal I/O is
@@ -1779,6 +1873,16 @@ fn overlay_paint<'a>(prev: Option<&Buffer>, next: &'a Buffer) -> OverlayPaint<'a
         }
         _ => OverlayPaint::Full,
     }
+}
+
+/// What one inline frame paints ([`InlineViewport::draw`]).
+enum LiveFrame<R> {
+    /// The region as `draw` rendered it before it queued a byte — a frame
+    /// with no line to flush, so the region sits where it was rendered.
+    Rendered(Buffer),
+    /// The render to run once the frame's commit is written: a flush moves
+    /// the region, so it is rendered where the flush leaves it.
+    Pending(R),
 }
 
 /// The verdict of [`overlay_paint`]: how much of an overlay frame reaches the
@@ -1847,15 +1951,13 @@ fn visible_cells(
 /// Ctrl+O overlay). The runtime sibling of the `keyboard_enhanced` flag the
 /// panic hook captures — but overlay state changes after the hook is
 /// installed, so it lives in a process-wide atomic instead of a captured bool.
-/// Set by [`enter_overlay`], cleared by [`exit_overlay`]; the panic hook and
-/// [`restore`] emit a `LeaveAlternateScreen` when it is still set, so the exit
+/// Set before the first overlay paint, cleared after the return flush.
+/// The panic hook and [`restore`] emit a `LeaveAlternateScreen` while set, so the exit
 /// paths that never reach main's `exit_overlay` calls — a panic with the
 /// overlay up, or a loop error / stdin close breaking out of the event loop —
 /// can't strand the shell in the alt screen (scrollback invisible until
 /// `reset`).
 ///
-/// [`enter_overlay`]: InlineViewport::enter_overlay
-/// [`exit_overlay`]: InlineViewport::exit_overlay
 /// [`restore`]: InlineViewport::restore
 static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -2116,6 +2218,54 @@ mod tests {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
     }
 
+    #[test]
+    fn a_resize_without_a_geometry_change_keeps_the_banner_repaintable() {
+        let (mut term, _) = captured(80, 24);
+        let banner = vec!["banner".into()];
+        term.insert_before(banner.clone());
+        term.anchor_above(banner);
+        term.draw(5, |_, _| {}, &crate::app::App::new()).unwrap();
+        assert!(term.has_anchor());
+        assert!(!term.resized(80, 24));
+        assert!(term.has_anchor(), "no rebuild will replace this anchor");
+        assert!(term.resized(80, 25));
+        assert!(!term.has_anchor());
+    }
+
+    #[test]
+    fn closing_an_unpainted_overlay_never_switches_screens() {
+        let (mut term, capture) = captured(0, 0);
+        term.enter_overlay().unwrap();
+        term.draw_overlay(|_, _| panic!("zero area")).unwrap();
+        term.exit_overlay().unwrap();
+        term.resized(80, 24);
+        term.draw(5, |_, _| {}, &crate::app::App::new()).unwrap();
+
+        let bytes = String::from_utf8(written(&capture)).unwrap();
+        assert!(bytes.contains("\x1b[?2026h"));
+        assert!(!bytes.contains("\x1b[?1049"));
+    }
+
+    #[test]
+    fn resizing_under_an_overlay_switches_back_inside_the_rebuild() {
+        let (mut term, capture) = captured(80, 24);
+        let app = crate::app::App::new();
+        term.enter_overlay().unwrap();
+        term.draw_overlay(|_, _| {}).unwrap();
+        written(&capture);
+        term.resized(90, 30);
+        term.exit_overlay().unwrap();
+        term.reflow(vec!["history".into()], 5, |_, _| {}, &app)
+            .unwrap();
+
+        let bytes = String::from_utf8(written(&capture)).unwrap();
+        let start = bytes.find("\x1b[?2026h").expect("begin update");
+        let leave = bytes.find("\x1b[?1049l").expect("leave alternate screen");
+        let history = bytes.find("history").expect("rewritten history");
+        let end = bytes.find("\x1b[?2026l").expect("end update");
+        assert!(start < leave && leave < history && history < end);
+    }
+
     /// The cell a terminal shows for `cell`, in the emulator's terms: what
     /// it reads, its two colours and the attributes a row here can carry.
     fn shown_as(cell: &Cell) -> (String, vt100::Color, vt100::Color, bool, bool, bool) {
@@ -2214,6 +2364,111 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A live region's render that writes `text` on its first row.
+    fn region_reading(text: &'static str) -> impl FnOnce(Rect, &mut Buffer) {
+        move |area, buf| {
+            buf.set_string(area.x, area.y, text, Style::default());
+        }
+    }
+
+    #[test]
+    fn an_unchanged_inline_frame_writes_nothing() {
+        // docs/performance/idle-cpu.md: the overlay's rule
+        // (`an_unchanged_overlay_frame_writes_nothing`) for the inline region.
+        // A frame is booked for every delta of a reply an agent streams in
+        // the background, and most of those frames show exactly what the
+        // screen holds (a token count that still rounds to the same `4.4k`)
+        // — yet each one sent a synchronized update, a hidden cursor and a
+        // move back to the seat it already had, dozens of times a second.
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(40, 10);
+        term.draw(3, region_reading("hello"), &app)
+            .expect("the first frame");
+        assert!(
+            !written(&capture).is_empty(),
+            "the first frame paints the region"
+        );
+        term.draw(3, region_reading("hello"), &app)
+            .expect("the same frame again");
+        let bytes = written(&capture);
+        assert!(
+            bytes.is_empty(),
+            "a frame the screen already shows is silence on the wire, got {:?}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
+
+    #[test]
+    fn an_inline_frame_still_writes_whatever_changed() {
+        // The silence is for a frame with nothing to say. A changed cell
+        // goes out; so does the caret moving over cells that did not change
+        // (an arrow key in the composer), a commit, and the banner's pose.
+        let mut app = crate::app::App::new();
+        let (mut term, capture) = captured(40, 10);
+        let banner = vec!["banner".into()];
+        term.insert_before(banner.clone());
+        term.anchor_above(banner);
+        term.draw(3, region_reading("hello"), &app)
+            .expect("the first frame");
+        written(&capture);
+
+        term.draw(3, region_reading("hellO"), &app)
+            .expect("a changed cell");
+        let cell = String::from_utf8_lossy(&written(&capture)).into_owned();
+        assert!(cell.contains('O'), "the changed cell goes out: {cell:?}");
+
+        app.input.insert_str("ab");
+        term.draw(3, region_reading("hellO"), &app)
+            .expect("the caret moved");
+        let (x, y) = crate::ui::cursor_position(term.view, &app);
+        let caret = String::from_utf8_lossy(&written(&capture)).into_owned();
+        assert!(
+            caret.contains(&format!("\x1b[{};{}H", y + 1, x + 1)),
+            "the caret's move goes out: {caret:?}"
+        );
+
+        term.pose_anchor(vec!["BANNER".into()]);
+        term.draw(3, region_reading("hellO"), &app)
+            .expect("the banner posed");
+        let pose = String::from_utf8_lossy(&written(&capture)).into_owned();
+        assert!(pose.contains("BANNER"), "the pose goes out: {pose:?}");
+
+        term.insert_before(vec!["committed".into()]);
+        term.draw(3, region_reading("hellO"), &app)
+            .expect("a commit");
+        let commit = String::from_utf8_lossy(&written(&capture)).into_owned();
+        assert!(
+            commit.contains("committed"),
+            "the commit goes out: {commit:?}"
+        );
+    }
+
+    #[test]
+    fn the_return_from_an_overlay_is_written_though_its_cells_match() {
+        // The return switches screens inside the next inline frame
+        // (`resizing_under_an_overlay_switches_back_inside_the_rebuild`), so
+        // that frame must be written even when every cell and the caret match
+        // the frame before the overlay: skipping it would strand the terminal
+        // on the alternate screen.
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(40, 10);
+        term.draw(3, region_reading("hello"), &app)
+            .expect("the inline frame");
+        term.enter_overlay().expect("enter");
+        term.draw_overlay(region_reading("overlay"))
+            .expect("the overlay");
+        written(&capture);
+        term.exit_overlay().expect("exit");
+        term.draw(3, region_reading("hello"), &app)
+            .expect("the same inline frame");
+        let bytes = String::from_utf8(written(&capture)).expect("utf-8");
+        let start = bytes.find("\x1b[?2026h").expect("begin update");
+        let leave = bytes.find("\x1b[?1049l").expect("leave alternate screen");
+        let hello = bytes.find("hello").expect("the region, repainted");
+        let end = bytes.find("\x1b[?2026l").expect("end update");
+        assert!(start < leave && leave < hello && hello < end, "{bytes:?}");
     }
 
     /// Render `line` into a `width`-wide one-row buffer the way every full-cell
@@ -2389,7 +2644,7 @@ mod tests {
 
     #[test]
     fn the_first_overlay_frame_paints_in_full() {
-        // `enter_overlay` queues a Clear(All) and drops the baseline: there is
+        // `enter_overlay` requests a clear and drops the baseline: there is
         // nothing on the alternate screen to diff against.
         let (_, next) = frames(&[], &["hello"], 5);
         assert!(matches!(overlay_paint(None, &next), OverlayPaint::Full));
