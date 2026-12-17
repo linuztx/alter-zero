@@ -309,6 +309,29 @@ impl App {
         self.background.iter().find(|shell| shell.id == id)
     }
 
+    /// The shell the ↓ manager's details page is watching, if that page is
+    /// open: the one place a shell's output and runtime are drawn
+    /// ([`ui::background_view_lines`](crate::ui::background_view_lines)).
+    #[must_use]
+    pub fn watched_background_shell(&self) -> Option<&BackgroundShell> {
+        let Some(BackgroundView::Details { id }) = &self.background_view else {
+            return None;
+        };
+        self.background_shell(id)
+    }
+
+    /// Whether shell `id`'s output is on screen, which is to say its details
+    /// page is open. A chunk ([`bg_output`](App::bg_output)) or a screen
+    /// ([`bg_screen`](App::bg_screen)) for any other shell changes nothing a
+    /// frame would show, so the loop books no frame for it: a background
+    /// shell that keeps printing must not keep an idle app drawing
+    /// (`docs/performance/idle-cpu.md`).
+    #[must_use]
+    pub fn bg_output_shown(&self, id: &str) -> bool {
+        self.watched_background_shell()
+            .is_some_and(|shell| shell.id == id)
+    }
+
     /// Is the footer's shell indicator lit (↓ pressed, Enter pending)?
     /// [`ui::footer_model_line`] paints that segment on cyan while it is.
     ///

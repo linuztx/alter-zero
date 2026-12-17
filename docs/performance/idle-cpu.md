@@ -15,9 +15,10 @@ second. The thread waiting on a permission or a question looked at its cancel
 flag twenty times a second, a background shell's monitor looked at its child
 fifty times a second, however long it sat silent, the lead's thread looked at
 its agents thirty times a second while a subagent's prompt waited on the
-user, and an open `/model` picker redrew every ten seconds for a note that
-changes by the minute. This page is what was measured, what each cost, and
-what guards the fix.
+user, an open `/model` picker redrew every ten seconds for a note that
+changes by the minute, and a shell in the background that kept printing drew
+a frame for every chunk of its output, which nothing on screen showed. This
+page is what was measured, what each cost, and what guards the fix.
 
 ## How it is measured
 
@@ -30,7 +31,7 @@ the window, through `tmux pipe-pane`: a still screen writes none. `strace -tt
 -p PID` shows what one wakeup is, which is how the timer-wheel steps below
 were found.
 
-**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: eight
+**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: nine
 sessions left in the states below, one window over all of them. The window
 opens once every still screen has gone a second without writing, so the last
 frames a state's own arrival draws are waited out however long a loaded
@@ -41,7 +42,9 @@ tree blinking over a subagent's prompt — draws a frame each time it changes,
 counted as synchronized updates: too many is waste, and too few is a frame
 the app never booked, which is also the meter's own control (a blind pipe
 would pass every still screen). And, where there is a `/proc`, each state
-has a wakeup budget.
+has a wakeup budget, but for a shell in the background that keeps printing:
+its own output wakes the threads that read it, and the gate holds it to
+writing nothing.
 
 ## What it cost, and what it costs now
 
@@ -61,11 +64,12 @@ summed over every thread, then their CPU:
 | in the `/model` picker | 3 · 0.6 ms | 0 · 0 ms |
 | with a silent shell in the background, from a second after Ctrl+B | 497 · 33 ms | 20 · 1.7 ms |
 | …once it has been quiet ten seconds | 497 · 37 ms | 10 · 0.7 ms |
+| with a shell in the background printing twenty lines a second | 956 · 130 ms, 191 empty frames | 955 · 89 ms, no frame |
 | in the ↓ shell manager, over a silent shell | 947 · 153 ms | 18 · 1.4 ms |
 | as a toast fades, its one frame | 3 · 0.3 ms | 3 · 0.5 ms |
 | in the `/spinner` picker, which animates on purpose | 446 · 180 ms | the same |
 
-Four causes, four fixes.
+Five causes, five fixes.
 
 ### Frames are booked for the next change, not thirty times a second
 
@@ -182,6 +186,29 @@ over and the command runs on, its exit is polled the same way, the quiet
 counted from the close, so an exit right behind it is still seen within
 20 ms.
 
+### A shell's output draws only where it shows
+
+Every chunk of a background shell's output (`BgEvent::Output`), and every
+screen of a terminal session (`BgEvent::Screen`), booked a frame
+(`Session::on_bg_event`). The output is drawn in one place, the ↓ manager's
+details page for that shell, so with the page closed each of those frames
+rendered the live region, found no cell changed and still wrote its
+synchronized update, a cursor move and a show: an empty frame for every
+chunk, up to the frame cap. A log tailed in the background spent two thirds
+of the loop's CPU on those frames, and cost its terminal a write for every
+line, which is also what lights a tmux window's activity flag and scrolls a
+reader in xterm's scrollback back to the bottom
+(`docs/screen/mascot-animation.md`).
+
+The chunk is still folded into the shell's tail, which the details page and
+the completion notice read, but a frame is booked only while the page watches
+that shell (`App::bg_output_shown`, over `App::watched_background_shell`,
+which `ui::animation_frame_in` asks for the page's `Runtime` clock too).
+Started, exited and waiting events book theirs as before: they change the
+footer's count, the band and the transcript. Phase 179's chatty shell, twenty
+lines a second with its page closed, writes nothing; before, it wrote 2.7 KB
+over the window.
+
 ## What is left, and why
 
 - **A turn's status line**, and the `/spinner` picker's preview of it: 32 ms
@@ -200,7 +227,9 @@ counted from the close, so an exit right behind it is still seen within
   that page does over the network by design (`docs/slash-commands/usage.md`).
 - **A background shell**: a look a second once it has been quiet eight
   seconds — the price of noticing an exit that nothing announces, and a
-  terminal mode switched without a word, within a second.
+  terminal mode switched without a word, within a second. While it prints,
+  each chunk wakes its reader, its monitor and the loop, which keeps the
+  tail; no frame is drawn unless its details page is open.
 - **A subagent's permission prompt**: the lead's live agent tree stays on
   screen above it, and its bullet blinks — a frame at each turn of the
   blink, two a second. Its counters move only when the agent does, and the

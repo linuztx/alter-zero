@@ -10,14 +10,18 @@
 # permission or a question polled its cancel flag twenty times a second; and a
 # background shell's monitor looked at its silent child fifty times a second
 # for as long as it ran; an open /model picker redrew every ten seconds for
-# an age note that changes by the minute; and while a subagent's permission
-# prompt waited, the lead's thread polled its agents thirty times a second.
-# This phase leaves eight sessions in those states, set up side by side, and
-# watches all of them over one window:
+# an age note that changes by the minute; while a subagent's permission
+# prompt waited, the lead's thread polled its agents thirty times a second;
+# and a shell in the background that kept printing drew a frame for every
+# chunk of output, though only its closed ↓ details page shows it — an empty
+# frame, `ESC[?2026h ESC[?25l` and a cursor move, at up to the frame cap for
+# as long as the shell ran. This phase leaves nine sessions in those states,
+# set up side by side, and watches all of them over one window:
 #   1. a still screen writes nothing to the terminal — after a turn, with
 #      finished agents on the roster, with a permission prompt waiting, with
-#      the /model picker open, with a silent shell in the background (the
-#      bytes `tmux pipe-pane` sees, on every platform);
+#      the /model picker open, with a silent shell in the background, with a
+#      chatty one printing twenty lines a second (the bytes `tmux pipe-pane`
+#      sees, on every platform);
 #   2. a screen that moves with the clock draws a frame each time it changes,
 #      no fewer and not many more — a question's countdown, the ↓ details
 #      page's Runtime, the live agent tree blinking over a subagent's prompt
@@ -30,7 +34,9 @@
 #      The shell's monitor backs off to a look a second, and a frame booked a
 #      second ahead costs two wakeups (the runtime's timer wheel takes two
 #      steps to a deadline that far), so each moving state gets a budget —
-#      far below the hundreds a window cost before.
+#      far below the hundreds a window cost before. The chatty shell has no
+#      budget: its own output wakes the threads that read it and keep its
+#      tail, twenty times a second, by design.
 # Tagged serial: it measures over a window, so it runs alone.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -44,6 +50,7 @@ S179Q="${S}_idleask"
 S179M="${S}_idlemodel"
 S179G="${S}_idleagentperm"
 S179D="${S}_idledetails"
+S179C="${S}_idlechatty"
 I179_WINDOW=4
 I179_SYNC=$'\e[?2026h' # one frame: a synchronized update
 
@@ -55,6 +62,7 @@ launch "$S179Q" 100 40
 launch "$S179M" 100 30
 launch "$S179G" 100 40
 launch -c "$(work_dir)" "$S179D" 100 30 "$APP_ABS"
+launch -c "$(work_dir)" "$S179C" 100 30 "$APP_ABS"
 submit "$S179T" "$USER_MSG"
 submit "$S179A" "run some agents"
 submit "$S179P" "permission demo please"
@@ -63,13 +71,14 @@ submit "$S179Q" "ask me some questions"
 submit "$S179M" "/model"
 submit "$S179G" "subagent permission demo please"
 submit "$S179D" "!sleep 600"
+submit "$S179C" "!while :; do echo tick; sleep 0.05; done"
 
 wait_for 30 "$S179T" -E "^$SUMMARY_RE" || fail "the turn never settled"
 wait_for 30 "$S179P" -F "Do you want to create hello.py?" || fail "no permission prompt"
 wait_for 30 "$S179Q" -F "Timeout: " || fail "no question modal with its countdown"
 wait_for 10 "$S179M" -F "Select model" || fail "no /model picker"
 wait_for 30 "$S179G" -F "Do you want" || fail "no subagent permission prompt"
-for sess in "$S179S" "$S179D"; do
+for sess in "$S179S" "$S179D" "$S179C"; do
 	wait_for 10 "$sess" -F "(ctrl+b to run in background)" || fail "the command never offered ctrl+b"
 	keys "$sess" C-b
 	wait_for 10 "$sess" -F "· 1 shell" || fail "the command never moved to the background"
@@ -110,8 +119,8 @@ i179_wakeups() {
 }
 
 declare -A I179_PID I179_BEFORE I179_FROM I179_SEEN
-I179_SESSIONS=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179Q" "$S179G" "$S179D")
-I179_STILL=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S")
+I179_SESSIONS=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179C" "$S179Q" "$S179G" "$S179D")
+I179_STILL=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179C")
 for sess in "${I179_SESSIONS[@]}"; do
 	: >"$SMOKE_TMP/$sess.bytes"
 	tmux pipe-pane -t "$sess" -o "cat >> $SMOKE_TMP/$sess.bytes"
@@ -159,6 +168,7 @@ done
 
 # name SESSION WAKEUP-BUDGET [MIN-FRAMES MAX-FRAMES]
 # With no frame range the screen is still, and must write nothing at all.
+# A WAKEUP-BUDGET of - meters none: the state's own work wakes it.
 # With one it moves with the clock: it must draw at least MIN frames over
 # the window — proof its clock still books them, and the meter's own control
 # — and at most MAX, and (where /proc counts them) wake the process.
@@ -183,7 +193,7 @@ i179_check() {
 	if [ -n "$min" ] && [ "$woke" = 0 ]; then
 		fail "$name: its screen moved but the process never woke — the wakeup meter is reading the wrong process"
 	fi
-	if [ -n "$woke" ] && [ "$woke" -gt "$budget" ]; then
+	if [ -n "$woke" ] && [ "$budget" != - ] && [ "$woke" -gt "$budget" ]; then
 		dump "$name" "$(pane "$sess")"
 		fail "$name: the process woke ${woke} times in ${I179_WINDOW}s (budget ${budget}) — something polls while the user is away"
 	fi
@@ -194,6 +204,7 @@ i179_check "finished agents lingering on the roster" "$S179A" 2
 i179_check "a permission prompt waiting" "$S179P" 2
 i179_check "the /model picker open" "$S179M" 2
 i179_check "a silent shell in the background" "$S179S" 20
+i179_check "a chatty shell in the background, its page closed" "$S179C" -
 i179_check "a question waiting, its countdown running" "$S179Q" 16 3 7
 i179_check "the ↓ details page over a silent shell" "$S179D" 24 3 7
 i179_check "a subagent's permission prompt waiting, its agent tree blinking" "$S179G" 30 6 12

@@ -187,7 +187,9 @@ swapped on every interrupt/`/clear`, and these events must survive that.
   output buffer for the details view and the completion notice; `runtime` is
   boundary-injected per frame (the `set_status_times` pattern — the clocks
   live in `main.rs`).
-- `bg_started` / `bg_output` / `bg_exited` apply `BgEvent`s. `bg_exited`
+- `bg_started` / `bg_output` / `bg_screen` / `bg_exited` apply `BgEvent`s;
+  `App::watched_background_shell` names the shell the details page shows,
+  the only one whose output a frame draws. `bg_exited`
   returns a `BgCompletion`; the loop posts its `context_text()` onto the
   registry board at once and **holds** the completion with the note's number
   (`pending_bg: VecDeque<Held<BgCompletion>>`, `defer_bg_completion`) until
@@ -368,8 +370,12 @@ inside the band.
   height is width-dependent now) — an `Output:`
   box (rounded `╭─╮` border) tailing the last rows of the live output,
   `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
-  stop`. The shell keeps streaming into the box (the bg channel schedules
-  frames), and the draw tick books a frame for each second `Runtime` turns
+  stop`. The shell keeps streaming into the box: an output chunk or a
+  screen books a frame while this page watches its shell
+  (`App::bg_output_shown`), and only then, since the box is the one place a
+  shell's output is drawn — booking one for every chunk kept an idle app
+  drawing empty frames for as long as a shell in the background printed.
+  The draw tick books a frame for each second `Runtime` turns
   (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,

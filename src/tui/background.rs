@@ -48,6 +48,12 @@ impl Session<'_> {
     /// clock, append streamed output, or route a completion (see the module
     /// doc). An exit while nothing is in flight settles at once and may start the
     /// follow-up turn.
+    ///
+    /// Output and screens book a frame only while the shell's details page
+    /// is open ([`App::bg_output_shown`](alter_zero::app::App::bg_output_shown)),
+    /// the one place they are drawn. Booking one for every chunk kept an idle
+    /// app drawing empty frames at the frame cap for as long as a shell in
+    /// the background printed (`docs/performance/idle-cpu.md`).
     pub(crate) fn on_bg_event(&mut self, event: BgEvent) {
         match event {
             BgEvent::Started {
@@ -61,8 +67,18 @@ impl Session<'_> {
                 self.app
                     .bg_started(&id, &command, description, from_model, origin);
             }
-            BgEvent::Output { id, chunk } => self.app.bg_output(&id, &chunk),
-            BgEvent::Screen { id, text } => self.app.bg_screen(&id, &text),
+            BgEvent::Output { id, chunk } => {
+                self.app.bg_output(&id, &chunk);
+                if !self.app.bg_output_shown(&id) {
+                    return;
+                }
+            }
+            BgEvent::Screen { id, text } => {
+                self.app.bg_screen(&id, &text);
+                if !self.app.bg_output_shown(&id) {
+                    return;
+                }
+            }
             // An exit the model already read — a `bash_session` call reported
             // it (docs/tools/interactive-shell.md): the shell leaves the list, and
             // no notice is owed to anyone.

@@ -26,6 +26,17 @@ release heading when a version is cut.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 
+### Fixed
+
+- **A shell in the background that keeps printing no longer keeps the app
+  drawing.** A log tailed or a dev server moved to the background with
+  Ctrl+B made an idle app redraw its unchanged screen for every line the
+  shell printed, up to 120 times a second. Each redraw wrote to the terminal,
+  which kept a tmux window marked active and pulled xterm back to the bottom
+  while you read its scrollback. The shell's output is now drawn only while
+  its ↓ details page is open, and an idle screen writes nothing
+  (`docs/performance/idle-cpu.md`).
+
 ## [0.23.0] - 2026-12-13
 
 ### Added
