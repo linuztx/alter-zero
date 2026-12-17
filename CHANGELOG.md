@@ -36,6 +36,14 @@ release heading when a version is cut.
   while you read its scrollback. The shell's output is now drawn only while
   its ↓ details page is open, and an idle screen writes nothing
   (`docs/performance/idle-cpu.md`).
+- **A screen that did not change no longer writes to the terminal.** Agents
+  still streaming in the background after a turn, among other things, made
+  the app send a frame that changed nothing dozens of times a second: the
+  cursor hidden, moved back to where it was and shown again. That kept a
+  tmux window marked active and could pull xterm back to the bottom while
+  you read its scrollback. A frame the screen already shows is now not
+  written at all, as an unchanged Ctrl+O page already wasn't
+  (`docs/performance/idle-cpu.md`).
 - **A background agent or a running shell no longer breaks a conversation
   on Anthropic's API.** With an Anthropic API key and a Claude model from
   4.5 on, launching an agent, or leaving a shell session running, made the

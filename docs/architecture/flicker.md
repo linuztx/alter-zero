@@ -120,7 +120,9 @@ the cursor is only ever *shown* where it comes to rest:
 - `draw` and `reflow` queue `Hide` immediately after `BeginSynchronizedUpdate`,
   before any `flush_pending` / `write_above` scroll, `clear_scrollback_and_screen`
   home, or cell blit. `paint_frame` queues the matching `Show` after positioning
-  the cursor, so it reappears only at the prompt, never mid-flight.
+  the cursor, so it reappears only at the prompt, never mid-flight. A frame
+  the screen already shows queues none of it, since it is not written at all
+  (`docs/performance/idle-cpu.md`).
 - `enter_overlay` hides **before** the alt-screen switch (was after), and
   `draw_overlay` re-asserts the hide, so the switch + full-screen paint can't
   streak the cursor up into the overlay. The overlay never re-shows it; the

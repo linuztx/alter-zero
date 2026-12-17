@@ -65,7 +65,9 @@ alternate screen and the one being drawn into a verdict:
 `draw_overlay` returns on `Unchanged` **before it touches the backend at all**:
 no cells, and no `BeginSynchronizedUpdate` / `Hide` / cursor-move escapes
 either. A still page is silence on the wire, which is the whole point — a
-terminal holding a selection over it sees no write.
+terminal holding a selection over it sees no write. The inline region keeps
+the same rule: `draw` writes nothing for a frame the screen already shows,
+its cursor seat included (`docs/performance/idle-cpu.md`).
 
 The baseline lives in its own field, `InlineViewport::overlay_prev`. It cannot
 share `prev`: the two describe different screens at different areas, and the
