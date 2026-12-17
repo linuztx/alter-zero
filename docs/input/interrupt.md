@@ -68,7 +68,8 @@ Priority order, mirroring codex's "popup wins" rule:
 
 Esc inside the Ctrl+O overlay still just returns to the chat (the overlay is
 a read-only viewer). Ctrl+C clears a draft first. On an empty main composer
-during a running goal it interrupts and pauses that goal. Otherwise it
+during a running goal, including the wrap-up after its budget is spent,
+it interrupts and pauses that goal. Otherwise it
 quits and reaps the backend. Once the opening hooks have allowed a goal,
 an interruption preserves its first bubble even before output arrives.
 An interruption during approval restores the command as a draft, so

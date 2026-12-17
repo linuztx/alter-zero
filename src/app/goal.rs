@@ -93,12 +93,17 @@ impl App {
         self.goals.current.as_ref()
     }
 
-    /// Ctrl+C on an empty main composer interrupts active goal work.
+    /// Ctrl+C on an empty main composer interrupts goal work, including
+    /// the wrap-up of a turn that spent the budget. An active goal whose
+    /// continuation was declined does not own an unrelated turn.
     pub(crate) fn running_goal(&self) -> bool {
         self.view == View::Conversation
             && self.agent_view.is_none()
             && self.turn_active()
-            && self.goal().is_some_and(|g| g.status == GoalStatus::Active)
+            && !matches!(self.goals.run, GoalRun::Dormant)
+            && self
+                .goal()
+                .is_some_and(|g| matches!(g.status, GoalStatus::Active | GoalStatus::BudgetLimited))
     }
 
     /// Elapsed work on this objective across all its turns.

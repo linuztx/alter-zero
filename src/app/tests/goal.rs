@@ -1389,3 +1389,36 @@ fn rewinding_past_a_pause_still_tells_the_model_the_goal_stopped() {
         assert_eq!(text.matches(&expected).count(), 1, "{command}: {text}");
     }
 }
+
+#[test]
+fn ctrl_c_interrupts_a_budget_limited_wrap_up_but_not_an_ordinary_turn() {
+    use crate::goal::GoalStatus;
+    use crate::llm::GoalOp;
+    let mut app = App::new();
+    app.begin_stream();
+    app.handle_goal_request(&GoalOp::Create {
+        objective: "stay within budget".into(),
+        token_budget: Some(20),
+    })
+    .unwrap();
+    app.apply_usage(&crate::stream::TokenUsage {
+        input: 22,
+        ..Default::default()
+    });
+    assert_eq!(app.goal().unwrap().status, GoalStatus::BudgetLimited);
+    assert_eq!(app.on_key(ctrl('c')), Action::Interrupt);
+
+    // An unattended continuation the demo declined leaves the goal idle.
+    let mut app = App::new();
+    enter(&mut app, "/goal read the logs");
+    app.record_user_message("read the logs");
+    app.begin_stream();
+    app.include_goal_guidance();
+    app.push_chunk("Reading");
+    app.finish_stream();
+    app.end_turn(1);
+    assert!(app.take_goal_continuation(false).is_none());
+    app.record_user_message("an unrelated question");
+    app.begin_stream();
+    assert_eq!(app.on_key(ctrl('c')), Action::Quit);
+}
