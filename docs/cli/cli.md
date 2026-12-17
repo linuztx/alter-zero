@@ -441,7 +441,9 @@ the name the user typed is the one sure to be on their `PATH`.
   the working directory before `-C` applies, and passes the directory the
   session ended in when it differs: after `-C` or a `/worktree` switch the
   shell is still where it was, and `--resume` resumes where it is run. A run
-  that errored out surfaces its error instead (no hint).
+  that errored out surfaces its error instead (no hint). If a hangup
+  prevents the restore, the hint is skipped. A write failure while printing
+  the hint also returns an I/O error.
 
 ## Known divergences from Claude Code
 

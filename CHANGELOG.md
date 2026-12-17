@@ -44,6 +44,24 @@ release heading when a version is cut.
   on agents and shells now ride every request on Anthropic, and a session
   that meets this error still steps around it
   (`docs/tools/tool-search.md`).
+- Closing a terminal without sending SIGHUP no longer leaves Alter Zero
+  running at full CPU on Unix. If the terminal disappears during a redraw,
+  Alter Zero also stops shell commands before exiting.
+- On Unix, pressing a key while resizing the terminal no longer leaves
+  the key or the resize waiting for another input.
+- A `/spinner` search with no matches stops animating. Background logs
+  no longer redraw the prompt or shell list on every line.
+- A frame that changes nothing on screen is no longer written to the
+  terminal. Agents still streaming in the background after a turn sent
+  dozens of these a second, which kept a tmux window marked active and
+  could pull xterm back to the bottom while you read its scrollback.
+- Long shell output containing multibyte characters no longer crashes
+  the session when the output or completion notice is shortened.
+- Ctrl+O and Ctrl+D now switch screens and paint the new view together
+  on terminals that support synchronized updates. This prevents a flash
+  of an empty overlay or an outdated prompt.
+- A resize notification that leaves the terminal dimensions unchanged
+  no longer freezes the startup mascot mid-animation.
 
 ## [0.23.0] - 2026-12-13
 

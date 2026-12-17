@@ -3,6 +3,7 @@
 //! See `docs/tools/background.md`.
 
 use super::*;
+use crate::pty::report::tail_start;
 
 /// One background shell's completion, committed to history as a one-line
 /// notice cell (`● Background command "{description}" completed (exit code
@@ -276,24 +277,9 @@ fn notice_tail(output: &str) -> String {
     let lines: Vec<&str> = trimmed.split('\n').collect();
     let keep = lines.len().min(BG_NOTICE_TAIL_MAX_LINES);
     let mut tail = lines[lines.len() - keep..].join("\n");
-    if tail.len() > BG_NOTICE_TAIL_MAX_BYTES {
-        let cut = tail.len() - BG_NOTICE_TAIL_MAX_BYTES;
-        let boundary = tail[cut..]
-            .find('\n')
-            .map_or_else(|| ceil_char_boundary(&tail, cut), |nl| cut + nl + 1);
-        tail.drain(..boundary);
-    }
+    let start = tail_start(&tail, BG_NOTICE_TAIL_MAX_BYTES);
+    tail.drain(..start);
     tail
-}
-
-/// The smallest char boundary in `s` at or after `at` (a dependency-free
-/// `str::ceil_char_boundary`, which is still unstable).
-fn ceil_char_boundary(s: &str, at: usize) -> usize {
-    let mut at = at.min(s.len());
-    while at < s.len() && !s.is_char_boundary(at) {
-        at += 1;
-    }
-    at
 }
 
 impl App {
@@ -307,6 +293,35 @@ impl App {
     #[must_use]
     pub fn background_shell(&self, id: &str) -> Option<&BackgroundShell> {
         self.background.iter().find(|shell| shell.id == id)
+    }
+
+    /// The shell the ↓ manager's details page is watching, if that page is
+    /// open: the one place a shell's output and runtime are drawn
+    /// ([`ui::background_view_lines`](crate::ui::background_view_lines)).
+    #[must_use]
+    pub fn watched_background_shell(&self) -> Option<&BackgroundShell> {
+        let Some(BackgroundView::Details { id }) = &self.background_view else {
+            return None;
+        };
+        self.background_shell(id)
+    }
+
+    /// Whether shell `id`'s output is on screen: its details page is open
+    /// and neither an overlay nor a modal covers it. A chunk
+    /// ([`bg_output`](App::bg_output)) or a screen
+    /// ([`bg_screen`](App::bg_screen)) for a shell that isn't changes nothing
+    /// a frame would show, so the loop books no frame for it: a background
+    /// shell that keeps printing must not keep an idle app drawing
+    /// (`docs/performance/idle-cpu.md`). The chunk is still kept, for the
+    /// page and the completion notice, and an overlay's return repaints the
+    /// region whole.
+    #[must_use]
+    pub fn bg_output_shown(&self, id: &str) -> bool {
+        !self.view.is_overlay()
+            && !self.modal_open()
+            && self
+                .watched_background_shell()
+                .is_some_and(|shell| shell.id == id)
     }
 
     /// Is the footer's shell indicator lit (↓ pressed, Enter pending)?
@@ -351,15 +366,9 @@ impl App {
             return;
         };
         shell.output.push_str(chunk);
-        if shell.output.len() > BG_TAIL_MAX_BYTES {
-            let cut = shell.output.len() - BG_TAIL_MAX_BYTES;
-            // Trim to the next line boundary past the cut so the tail never
-            // opens mid-line (fall back to a char boundary when one line
-            // exceeds the whole cap).
-            let boundary = shell.output[cut..]
-                .find('\n')
-                .map_or_else(|| ceil_char_boundary(&shell.output, cut), |nl| cut + nl + 1);
-            shell.output.drain(..boundary);
+        let start = tail_start(&shell.output, BG_TAIL_MAX_BYTES);
+        if start > 0 {
+            shell.output.drain(..start);
         }
     }
 

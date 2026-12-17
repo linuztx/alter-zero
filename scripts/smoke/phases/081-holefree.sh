@@ -19,13 +19,14 @@ smoke_begin
 S81="${S}_holefree"
 launch "$S81" 80 24
 submit "$S81" "$USER_MSG"
-sleep 0.3 # the bubble commits; the reply has not started (startup delay)
-tmux send-keys -t "$S81" C-o
-sleep 0.3
-wait_for 15 "$S81" -F "$SETTLED_REPLY" # the turn finishes while the overlay is up
-sleep 0.8 # StreamDone + the Done-for summary land under the overlay
-tmux send-keys -t "$S81" C-o
-sleep 0.8
+wait_for 5 "$S81" -F "$VERB_TURN1…" || fail "the turn never started"
+keys "$S81" C-o
+wait_for 5 "$S81" -F "T R A N S C R I P T" || fail "the transcript never opened"
+# The closing paragraph can still be streaming when SETTLED_REPLY matches.
+# Only the summary proves the turn finished under the overlay (as in phase 7).
+wait_for 25 "$S81" -E "$SUMMARY_RE" || fail "the turn never finished in the transcript"
+keys "$S81" C-o
+wait_for 5 "$S81" -E "$FOOTER_RE" || fail "the overlay never returned to the composer"
 hole_free="$(tmux capture-pane -t "$S81" -p -S -)"
 echo "==== Phase 81: returned after the turn finished under the overlay ===="
 printf '%s\n' "$hole_free" | tail -60

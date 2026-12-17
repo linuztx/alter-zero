@@ -16,8 +16,10 @@ flag twenty times a second, a background shell's monitor looked at its child
 fifty times a second, however long it sat silent, the lead's thread looked at
 its agents thirty times a second while a subagent's prompt waited on the
 user, and an open `/model` picker redrew every ten seconds for a note that
-changes by the minute. This page is what was measured, what each cost, and
-what guards the fix.
+changes by the minute. And any frame that changed no cell was still written
+to the terminal: agents streaming in the background wrote dozens of those a
+second. This page is what was measured, what each cost, and what guards the
+fix.
 
 ## How it is measured
 
@@ -30,7 +32,7 @@ the window, through `tmux pipe-pane`: a still screen writes none. `strace -tt
 -p PID` shows what one wakeup is, which is how the timer-wheel steps below
 were found.
 
-**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: eight
+**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: ten
 sessions left in the states below, one window over all of them. The window
 opens once every still screen has gone a second without writing, so the last
 frames a state's own arrival draws are waited out however long a loaded
@@ -41,7 +43,12 @@ tree blinking over a subagent's prompt — draws a frame each time it changes,
 counted as synchronized updates: too many is waste, and too few is a frame
 the app never booked, which is also the meter's own control (a blind pipe
 would pass every still screen). And, where there is a `/proc`, each state
-has a wakeup budget.
+has a wakeup budget, except the shell continuously writing a log. Its
+reader and monitor must wake to process the output, but the terminal
+must stay silent while the log is hidden. The bytes see only a frame that
+changes something, since one that changes nothing is not written (*A frame
+that changes nothing is not written*, below): a state that books frames for
+nothing shows up in its wakeups, not its bytes.
 
 ## What it cost, and what it costs now
 
@@ -65,7 +72,20 @@ summed over every thread, then their CPU:
 | as a toast fades, its one frame | 3 · 0.3 ms | 3 · 0.5 ms |
 | in the `/spinner` picker, which animates on purpose | 446 · 180 ms | the same |
 
-Four causes, four fixes.
+In a separate ten-minute Linux release run, `tmux pipe-pane` recorded
+the following writes on three still screens. Each background command
+printed one line every 25 ms. Every frame in the before column only
+hid, moved or showed the cursor.
+
+| Screen | Frames before | Frames after |
+| --- | ---: | ---: |
+| `/spinner` with no matches | 14,572 | 0 |
+| Composer above a hidden log | 17,611 | 0 |
+| Shell list with that log running | 17,617 | 0 |
+
+An idle composer after a turn, a permission prompt and a stationary
+transcript wrote zero bytes throughout both runs. A matching spinner
+preview and a visible details page continued to update.
 
 ### Frames are booked for the next change, not thirty times a second
 
@@ -82,6 +102,7 @@ how long until the live region next changes with the clock alone.
 
 - **The status cadence**, `STATUS_FRAME_INTERVAL` (32 ms), while a turn's
   status line is on screen, and for the `/spinner` picker's preview of it.
+  A search with no matching spinners has no preview to animate.
 - **Otherwise the soonest change on screen**: a bullet's next blink edge
   (`tool_pulse_edge_in`, every half period), the next turn of a running
   command's `(Ns)`, of a running agent's roster counter or of the watched
@@ -182,6 +203,62 @@ over and the command runs on, its exit is polled the same way, the quiet
 counted from the close, so an exit right behind it is still seen within
 20 ms.
 
+### Hidden shell output
+
+The loop applies every `BgEvent::Output` and `BgEvent::Screen` so the
+details page and exit notice see current output. Only the visible details
+page for that shell needs a frame: `App::bg_output_shown` says when that
+is (the page open, no overlay or modal over it), and the page's `Runtime`
+clock watches the shell `App::watched_background_shell` names, so the
+two cannot disagree. A line arriving behind the composer
+used to send a cursor hide, move and show even though no cell changed.
+Phase 179 measures the still composer over a running log, then opens the
+details to check that the log arrived. Phase 42 checks it keeps advancing.
+
+### A frame that changes nothing is not written
+
+A frame is booked for a change of state, and not every change of state
+reaches a cell: a background agent's token count that still rounds to the
+same `4.4k`, a key that moves nothing, a footer fact that is what it was.
+Each such frame rendered the region, found every cell as the last frame
+left it, and still wrote a synchronized update, the cursor hidden, moved to
+the seat it already had and shown again. The overlay had stopped doing this
+long before (`docs/architecture/overlay-repaint.md`); the inline region had
+not. Against a live provider, two agents left streaming in the background
+after the lead's turn ended booked thirty-five to sixty frames a second, and
+two fifths to three quarters of them changed nothing: 76 to 145 empty
+frames in every five-second window, over two runs.
+
+`InlineViewport::draw` now renders a frame with no line to commit before it
+writes a byte, and writes nothing at all when the screen already shows it:
+the region neither scrolls nor leaves a row to blank, every cell is the
+last frame's, the banner has no pose due, and the cursor sits, shown or
+hidden, on the seat the frame would give it (the viewport records the seat
+each frame leaves). Run again on the same prompt, the agents wrote only
+frames that changed something, and not one empty frame in any window. A
+frame with a line to commit is drawn as before, since the commit moves the
+region it renders, and so is the first inline frame after an overlay, whose
+screen switch rides in it (`docs/architecture/flicker.md`).
+
+## When the terminal goes away
+
+A process can have a terminal on stdin without owning it as its controlling
+terminal. Closing the other end then leaves the process alive. On Linux the
+release binary consumed 4.89 CPU seconds in five seconds after that close,
+all on the input thread. The reader retried a zero-byte read indefinitely.
+
+The Unix event source remembers the hangup so both the blocking worker
+and the event loop's immediate poll can see it. The worker wakes the loop
+and the stream ends. A pending write to the lost terminal can fail
+before the reader reports EOF. The loop runs the same session cleanup
+in both cases, including the bounded wait for a foreground shell to stop,
+then propagates any I/O error.
+
+Phase 197 gives the binary a pseudo-terminal in a separate session and
+closes its master after a turn. The process must exit without a panic.
+It repeats the close during a large Ctrl+O paint with a command still
+running and checks that the command also exits (`vendor/README.md`).
+
 ## What is left, and why
 
 - **A turn's status line**, and the `/spinner` picker's preview of it: 32 ms
@@ -205,6 +282,10 @@ counted from the close, so an exit right behind it is still seen within
   screen above it, and its bullet blinks — a frame at each turn of the
   blink, two a second. Its counters move only when the agent does, and the
   threads under it sleep.
+- **A frame booked for a change no cell shows**: it still renders the
+  region and compares it with the last frame, which is how it learns there
+  is nothing to write. Its wakeup budget, not its bytes, is what catches a
+  state that books them.
 - **Each wakeup of the loop** also pays crossterm's `EventStream` a burst of
   `sched_yield`s: polled for input, it tries its global reader lock, which
   its own helper thread holds while it blocks on stdin, and spins on it

@@ -208,7 +208,9 @@ hint is hidden. The command keeps running, the agent carries on, and the
 footer counts it as `· 1 shell`.
 
 - **↓** on an empty composer highlights that count, and **Enter** opens the
-  list. Pick a shell to see its live output; **x** stops it.
+  list. Pick a shell to see its latest output as it arrives. Close the
+  details to keep typing without each new line redrawing the prompt.
+  Press **x** in the list or details to stop the shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,
   and the agent is told.
