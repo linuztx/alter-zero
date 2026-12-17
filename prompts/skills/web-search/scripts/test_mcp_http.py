@@ -123,6 +123,20 @@ class Decode(unittest.TestCase):
         self.assertIn("needs a key", str(caught.exception))
         self.assertIn(challenge, str(caught.exception))
 
+    def test_a_401_error_document_needs_a_key_and_names_the_servers_reason(self):
+        # Keenable's answer to a key it does not accept, live in shape: an
+        # error document (`error` is a string, not a JSON-RPC error object)
+        # whose `message` says what was wrong, under an OAuth challenge.
+        body = (
+            '{"error":"requires_auth","message":"Malformed API key.",'
+            '"type":"authentication_error","code":"invalid_api_key"}'
+        )
+        challenge = 'Bearer resource_metadata="https://api.keenable.ai/.well-known/x"'
+        with self.assertRaises(AuthRequired) as caught:
+            decode(401, "application/json", body, challenge)
+        self.assertIn("needs a key", str(caught.exception))
+        self.assertIn("Malformed API key.", str(caught.exception))
+
     def test_another_error_status_with_no_json_rpc_body_names_the_status(self):
         with self.assertRaises(ProtocolError) as caught:
             decode(502, "text/html", "<html>bad gateway</html>")
@@ -212,6 +226,27 @@ class ToolText(unittest.TestCase):
         self.assertEqual(caught.exception.message, "bad query")
 
 
+    def test_a_tool_result_flagged_is_error_that_is_a_rate_limit_is_rate_limited(self):
+        # Keenable over MCP: a tool call past a limit is an `isError` result,
+        # HTTP 200 with no Retry-After header, the wait in its text.
+        text = (
+            "Error: Rate limit exceeded (public_rate_limit_hourly) Fix: Wait, or"
+            " send an API key. Retry after: 1520s"
+        )
+        msg = {"result": {"isError": True, "content": [{"type": "text", "text": text}]}}
+        with self.assertRaises(RateLimited) as caught:
+            tool_text(msg, 200)
+        self.assertEqual(caught.exception.retry_after, 1520)
+        self.assertEqual(caught.exception.message, text)
+
+    def test_a_retry_after_header_wins_over_the_texts_wait(self):
+        text = "Rate limit exceeded. Retry after: 9s"
+        msg = {"result": {"isError": True, "content": [{"type": "text", "text": text}]}}
+        with self.assertRaises(RateLimited) as caught:
+            tool_text(msg, 200, 30)
+        self.assertEqual(caught.exception.retry_after, 30)
+
+
 class Helpers(unittest.TestCase):
     def test_a_tools_list_body_is_a_bare_json_rpc_request(self):
         self.assertEqual(
@@ -299,7 +334,7 @@ class Quiet(unittest.TestCase):
         self.assertEqual(result, (1, "", f"rate limited: {message}\n"))
 
     def test_each_script_prints_its_results_and_nothing_on_stderr(self):
-        for name in ("exa_search", "parallel_search", "tavily_search"):
+        for name in ("exa_search", "parallel_search", "tavily_search", "keenable_search"):
             with self.subTest(script=name):
                 with answered(SSE_RESULT):
                     code, out, err = captured(importlib.import_module(name).main, ["a query"])
@@ -313,7 +348,7 @@ class SiblingImport(unittest.TestCase):
         # mode (-I, which also implies PYTHONSAFEPATH's -P) leaves that
         # directory off sys.path, and an agent may well run a script that way.
         here = os.path.dirname(os.path.abspath(__file__))
-        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py"):
+        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py", "keenable_search.py"):
             with self.subTest(script=script):
                 done = subprocess.run(
                     [sys.executable, "-I", os.path.join(here, script), "--help"],
@@ -333,7 +368,7 @@ class SiblingImport(unittest.TestCase):
             for k, v in os.environ.items()
             if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")
         }
-        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py"):
+        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py", "keenable_search.py"):
             with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp:
                 for name in (script, "mcp_http.py"):
                     shutil.copy(os.path.join(here, name), tmp)

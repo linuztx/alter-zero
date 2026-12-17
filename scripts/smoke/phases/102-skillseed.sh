@@ -79,13 +79,13 @@ for seeded in SKILL.md reference.md; do
 	fi
 done
 # web-search's body runs the scripts seeded beside it, so they have to land
-# too, and as programs that start from there: three of them import
+# too, and as programs that start from there: the MCP clients import
 # mcp_http.py from their own directory. `--help` touches no network.
 SK_WEB="$SK_CFG/skills/web-search"
 if ! grep -q "^name: web-search" "$SK_WEB/SKILL.md" 2>/dev/null; then
 	fail "the first launch did not seed web-search/SKILL.md"
 fi
-for seeded in exa_search.py parallel_search.py tavily_search.py mcp_http.py jina_web_search.py; do
+for seeded in keenable_search.py exa_search.py parallel_search.py tavily_search.py mcp_http.py jina_web_search.py; do
 	if [ ! -f "$SK_WEB/scripts/$seeded" ]; then
 		fail "the first launch did not seed web-search/scripts/$seeded"
 	fi
@@ -93,7 +93,7 @@ done
 if command -v python3 >/dev/null 2>&1; then
 	# Run the way an agent would, bytecode writes allowed: importing
 	# mcp_http.py must not leave a __pycache__ folder in the user's skill.
-	for script in exa_search.py parallel_search.py tavily_search.py jina_web_search.py; do
+	for script in keenable_search.py exa_search.py parallel_search.py tavily_search.py jina_web_search.py; do
 		sk_help="$(env -u PYTHONDONTWRITEBYTECODE -u PYTHONPYCACHEPREFIX python3 "$SK_WEB/scripts/$script" --help 2>&1)" ||
 			fail "the seeded web-search/scripts/$script --help failed: $sk_help"
 		expect_has "$sk_help" -F "usage:" "the seeded web-search/scripts/$script --help printed no usage"

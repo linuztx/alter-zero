@@ -1,26 +1,51 @@
 ---
 name: web-search
-description: Search the web with this skill's scripts through Exa, Parallel Search, Tavily or Jina Reader. Use when asked to search the web, look up current information, or find sources.
+description: Search the web and read pages with keyless Keenable MCP, with Exa, Parallel Search, Tavily and Jina Reader as fallbacks. Use when asked to search the web, look up current information, or find sources.
 ---
 
 # Web search
 
-Four Python 3 scripts in this skill's `scripts/` directory search the web from the shell, each through a provider's free tier: no API key is needed, and they use the standard library only, so there is nothing to install.
+Start with Keenable. Use `mcp__keenable__search_web_pages` to find sources and `mcp__keenable__fetch_page_content` to read them as Markdown. If those names are listed as deferred, load the one you need with `toolsearch` (`select:<tool name>`). If the tools aren't available, use `scripts/keenable_search.py` against the same hosted MCP endpoint, no key or setup required. Do not use a script or another provider to bypass a denied tool call.
+
+For Keenable search, send a specific natural-language query, a small result count, and an objective of two or three sentences about what a useful source should say and which sources count. Use fetch when you have a URL or the snippets aren't enough. With the native tools, reuse the latest `session_id` Keenable returns on follow-up search and fetch calls in this conversation; omit it on the first call. The script handles it through `KEENABLE_SESSION_ID` instead (below).
+
+The bundled Python 3 scripts use the standard library only and work without API keys; each takes an optional key for its provider (*Limits and keys*).
 
 | Script | Searches through | Use it for |
 | --- | --- | --- |
-| `scripts/exa_search.py` | Exa | Most searches: current facts, documentation, code, papers. Each result carries highlights from the page and, when known, its publication date. |
+| `scripts/keenable_search.py` | Keenable | First choice for live search and Markdown page reads when the native tools aren't available. It can keep to one site or to recent pages. |
+| `scripts/exa_search.py` | Exa | Current facts, documentation, code and papers. Each result carries highlights from the page and, when known, its publication date. |
 | `scripts/parallel_search.py` | Parallel | A research question asked several ways at once. Each result carries long excerpts, usually enough to answer without opening the page. |
 | `scripts/tavily_search.py` | Tavily | A second index, with a short snippet per result. |
 | `scripts/jina_web_search.py` | Jina Reader, reading DuckDuckGo, Yahoo, Wikipedia, GitHub, arXiv or Hacker News | A quick list of links, or one of those sites. |
 
-The first three call each provider's hosted MCP server through `scripts/mcp_http.py`, which has to stay beside them.
+The MCP scripts share `scripts/mcp_http.py`, which has to stay beside them.
 
-Search with one script first, and add another when the results are thin or a claim needs a second source. When a script fails or is rate limited, move on in this order: `exa_search.py`, `parallel_search.py`, `tavily_search.py`, `jina_web_search.py`.
+If Keenable fails or is rate limited, move on to `exa_search.py`, `parallel_search.py`, `tavily_search.py`, then `jina_web_search.py`. When results are thin or a claim needs a second source, try a more focused query or another index.
 
 ## Run them
 
 Build the script's absolute path from the `Base directory` line above, quote the query, and run it with `python3`.
+
+### `keenable_search.py`
+
+```bash
+python3 "<base directory>/scripts/keenable_search.py" -n 3 --objective "Find official Ratatui documentation. It should explain inline viewports and show a Rust example." "ratatui inline viewport example"
+python3 "<base directory>/scripts/keenable_search.py" -n 3 --site docs.rs "ratatui Viewport Inline"
+python3 "<base directory>/scripts/keenable_search.py" --after 30d "Rust release announcement"
+python3 "<base directory>/scripts/keenable_search.py" --max-chars 3000 --fetch 'https://ratatui.rs/'
+python3 "<base directory>/scripts/keenable_search.py" --fetch 'https://nodejs.org/en/about/previous-releases' --prompt 'Which versions are LTS?'
+```
+
+- `-n N`: number of search results (default 5).
+- `--objective TEXT`: what a useful search result should say.
+- `--fetch URL...`: read up to 10 distinct public URLs as Markdown. Use `--prompt TEXT` to extract specific information and `--max-chars N` to bound each page.
+- `--site HOST`: only results from that site.
+- `--after WHEN`: only pages published after it: `7d`, `1mo`, `1y` or a date such as `2026-01-01`. It drops pages with no known date, so leave it off a search for documentation.
+- `--mode realtime`: faster, for a quick lookup; the default `pro` ranks better.
+- `--json`: the raw result document.
+
+Keenable groups a conversation's calls by a session id. Pick 32 random hex characters once and put `KEENABLE_SESSION_ID=<them>` in front of every `keenable_search.py` command in this conversation.
 
 ### `exa_search.py`
 
@@ -78,10 +103,11 @@ python3 <base directory>/scripts/jina_web_search.py --engine ddg,hn --time week 
 
 It searches only these engines; do not hand-build `r.jina.ai` search URLs for any other. Google, Bing, Brave and others were tested through Jina Reader and left out: they answer with bot checks or script-only pages, or Jina refuses them without a key.
 
-The three MCP scripts also take `--list`, which prints the provider's current tool arguments.
+The MCP scripts also take `--list`, which prints the provider's current tool arguments.
 
 ## Read the output
 
+- `keenable_search.py`: `Title:`, `URL:`, `Published:` when known and `Acquired:` (when Keenable read the page) over `Snippets:`, results separated by `---`. A page read gives the page as Markdown, or the answer to `--prompt`, under its title and URL; one that failed is an `Error fetching` paragraph under a leading `Status: partial` line.
 - `exa_search.py`: `Title:`, `URL:`, `Published:`, `Author:` and `Highlights:` per result, results separated by `---`.
 - `parallel_search.py` and `tavily_search.py`: `Title:` and `URL:` (Parallel adds `Published:`) over the excerpts or snippet, results separated by `---`. Tavily leads with `Answer:` when it has one, and a page read lists the URLs it could not read last, as `Failed:` lines.
 - `jina_web_search.py`: up to four lines per result (the title, the URL, `Date: ...` when the engine dates it, and `details — snippet`), a blank line between results, under `## engine (N results)` when several engines run.
@@ -92,6 +118,7 @@ Errors and warnings go to stderr, and nothing else does. Exit status 0 means the
 
 | Script | Free tier | Optional key |
 | --- | --- | --- |
+| `keenable_search.py` | An hourly quota per network address, shared by search and fetch. | `KEENABLE_API_KEY` |
 | `exa_search.py` | A daily quota per network address; a shared cloud address may get none. | `EXA_API_KEY` |
 | `parallel_search.py` | Rate limited per session id. | `PARALLEL_API_KEY` |
 | `tavily_search.py` | A monthly quota per network address. | `TAVILY_API_KEY` |

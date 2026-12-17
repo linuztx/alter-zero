@@ -13,16 +13,23 @@ Codex.
 | --- | --- | --- |
 | `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
 | `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
-| `web-search` | Searches the web through Exa, Parallel, Tavily or Jina Reader, with no key needed | `python3` |
+| `web-search` | Searches the web and reads pages through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3` for the bundled clients; no API key |
 | `jina-reader` | Reads web pages and PDFs as Markdown through Jina Reader | `curl` |
 | `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
 
-`web-search` and `jina-reader` work without a key; set `EXA_API_KEY`,
-`PARALLEL_API_KEY`, `TAVILY_API_KEY` or `JINA_API_KEY` to use your own
-account. A skill that makes something public, such as `flaredantic`, does
-exactly that, so check what you expose.
+`$web-search` uses Keenable without a key. Its bundled client needs no MCP
+setup and connects only when a search or page read runs. To use Keenable's
+[native MCP tools](using-mcp-servers.md#use-keenable-for-web-search) instead,
+add the server once; those tools don't need Python.
+
+The fallback providers and `jina-reader` also work without a key. Set
+`KEENABLE_API_KEY`, `EXA_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY` or
+`JINA_API_KEY` for the corresponding provider if you want to use your own
+account. A skill that
+makes something public, such as `flaredantic`, does exactly that, so check
+what you expose.
 
 Ask the agent about Alter Zero itself, such as which key cycles the
 permission mode, how to update or how to report a bug, and `alter-zero`

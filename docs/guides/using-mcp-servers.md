@@ -34,6 +34,19 @@ Servers are read when Alter Zero starts, so restart it to connect a server you
 just added. They're yours, in `~/.alter-zero/mcp.json`, and available in every
 project.
 
+### Use Keenable for web search
+
+The [`web-search` skill](using-skills.md) already includes a keyless Keenable
+client. To use the same service as native MCP tools instead, run:
+
+```bash
+az mcp add keenable --url https://api.keenable.ai/mcp --transport http
+```
+
+No key or sign-in is needed. Restart Alter Zero and check that `keenable` is
+connected in `/mcp`. The skill then prefers its native search and page-fetch
+tools; these go through your ordinary MCP permissions and don't need Python.
+
 ### Edit the file directly
 
 `~/.alter-zero/mcp.json` uses the same `mcpServers` layout as Claude Code, so a

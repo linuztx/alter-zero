@@ -686,10 +686,11 @@ an installer.
   told from an edit, `docs/extensions/builtin-updates.md` — project skills keep
   precedence, and `ALTER_ZERO_SKILLS_DIR` is never seeded.
   Jina Reader adds curl-based public web/PDF retrieval instructions;
-  `web-search` seeds four standard-library Python scripts beside its
-  `SKILL.md`, searching keyless through Exa's, Parallel's and Tavily's hosted
-  MCP servers and through Jina Reader on DuckDuckGo, Yahoo, Wikipedia,
-  GitHub, arXiv and Hacker News; `yt-dlp` guides the external media CLI (not
+  `web-search` prefers Keenable's native MCP tools when configured, otherwise
+  it uses a bundled keyless MCP client for search and Markdown page reads.
+  Its standard-library Python fallbacks use Exa's, Parallel's and Tavily's
+  hosted MCP servers and Jina Reader on DuckDuckGo, Yahoo, Wikipedia, GitHub,
+  arXiv and Hacker News; `yt-dlp` guides the external media CLI (not
   bundled); `flaredantic` guides public tunnels through the external `flare`
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification

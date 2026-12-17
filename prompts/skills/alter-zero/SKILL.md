@@ -93,10 +93,10 @@ guide that covers it, never from memory.
 | `/resume`, rewinding, `/fork`, `/worktree`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
 | `alter-zero -p` in scripts and CI | `docs/guides/scripting-and-ci.md` |
 | Every command, key and option, by context | `docs/guides/commands-and-keys.md` |
-| Skills | `docs/guides/using-skills.md` |
+| Skills, built-in keyless web search | `docs/guides/using-skills.md` |
 | Subagents | `docs/guides/using-subagents.md` |
 | Hooks | `docs/guides/using-hooks.md` |
-| MCP servers | `docs/guides/using-mcp-servers.md` |
+| MCP servers, optional native Keenable setup | `docs/guides/using-mcp-servers.md` |
 | Plugins | `docs/guides/using-plugins.md` |
 | An error message and its fix | `docs/guides/troubleshooting.md` |
 | Which guide covers what | `docs/guides/README.md` |
