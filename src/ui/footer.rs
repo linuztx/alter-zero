@@ -1,12 +1,15 @@
 //! The live region's last rows: the session footer — the model row over the
 //! workspace row — and everything that takes the model row's place (the
 //! Ctrl+R search line, the `!` shell hint, the backtrack hint, the roster's
-//! hints), plus the toast above the box and the queued-message rows.
+//! hints and the goal editor), plus the toast above the box and the
+//! queued-message rows.
 //! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
+//! Goal controls and status follow `docs/slash-commands/goal.md`.
 
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, truncate_cols};
 use super::*;
+use crate::goal::{Goal, GoalStatus};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -217,12 +220,13 @@ fn indent_queued_line(line: Line<'static>) -> Line<'static> {
 
 /// What takes the model row's place under the box, in the order they win.
 /// Each holds the slot even with no session info injected, and no band can
-/// be open beside any of them: the Ctrl+R search line
+/// be open beside any of them: the goal editor's hint, the Ctrl+R search line
 /// (`docs/input/history-search.md`), the `!` shell-mode hint
 /// (`docs/input/shell-command.md`), a primed backtrack's hint — priming
 /// requires an empty composer (`docs/input/backtrack.md`) — and the roster
 /// selection's hints (`docs/agents/agent-tool.md`).
 enum Occupant<'a> {
+    GoalEditor,
     Search(&'a HistorySearch),
     Shell,
     Backtrack,
@@ -232,7 +236,9 @@ enum Occupant<'a> {
 impl Occupant<'_> {
     /// Whoever holds the model row's place now, if anyone.
     fn of(app: &App) -> Option<Occupant<'_>> {
-        if let Some(search) = &app.history_search {
+        if super::goal_view::editing(app) {
+            Some(Occupant::GoalEditor)
+        } else if let Some(search) = &app.history_search {
             Some(Occupant::Search(search))
         } else if app.shell_mode {
             Some(Occupant::Shell)
@@ -245,8 +251,9 @@ impl Occupant<'_> {
         }
     }
 
-    fn line(&self, app: &App) -> Line<'static> {
+    fn line(&self, app: &App, width: u16) -> Line<'static> {
         match self {
+            Occupant::GoalEditor => super::goal_view::editor_hint(width),
             Occupant::Search(search) => search_line(search),
             Occupant::Shell => shell_mode_line(),
             Occupant::Backtrack => backtrack_hint_line(),
@@ -276,14 +283,15 @@ pub fn footer_rows(app: &App, band_rows: u16) -> u16 {
 /// The footer slot's rows, top to bottom — as many as [`footer_rows`]
 /// reserves while no band is open: the occupant's line ([`search_line`],
 /// [`shell_mode_line`], [`backtrack_hint_line`], the roster's
-/// [`agent_hint_line`]) or else the [`footer_model_line`], then the
-/// [`footer_workspace_line`]. The session's rows need its info injected; an
-/// occupant shows whenever it is up. See `docs/screen/footer.md`.
+/// [`agent_hint_line`] or the goal editor's hint) or else the
+/// [`footer_model_line`], then the [`footer_workspace_line`]. The session's
+/// rows need its info injected. An occupant shows whenever it is up.
+/// See `docs/screen/footer.md`.
 #[must_use]
 pub fn footer_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let mut lines = Vec::with_capacity(usize::from(FOOTER_ROWS));
     if let Some(occupant) = Occupant::of(app) {
-        lines.push(occupant.line(app));
+        lines.push(occupant.line(app, width));
     } else if app.session.is_some() {
         lines.push(footer_model_line(app, width));
     }
@@ -388,16 +396,13 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     seat(left, form, width)
 }
 
-/// The footer's workspace row — where the work happens: the
-/// `FOOTER_INDENT`, `▸` (`FOOTER_CWD_MARK`) and the cwd in green, then
-/// ` ⎇ {branch}` while it is a checkout on a branch ([`App::git_branch`]) —
-/// and the permission mode pinned at the right edge, under the gauge. Too
-/// narrow, the path and the branch share what room the mark and the mode
-/// leave (`workspace_chain`); the mode is never cut
-/// (`docs/tools/permissions.md`). Absent while permissions are disabled:
-/// nothing asks, and a mode would be a lie. An agent's session view keeps
-/// this row: the agent works in the session's checkout. Empty when no
-/// session info has been injected.
+/// The footer's workspace row shows `▸` (`FOOTER_CWD_MARK`) and the cwd,
+/// then ` ⎇ {branch}` on a branch ([`App::git_branch`]). The goal's status
+/// sits before the permission mode pinned at the right edge, under the
+/// gauge. The mode keeps its room on narrow rows and disappears when
+/// permissions are disabled (`docs/tools/permissions.md`). A child agent
+/// shares the checkout and permission mode but has no goal of its own.
+/// Empty when no session info has been injected.
 #[must_use]
 pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
     let Some(session) = &app.session else {
@@ -409,14 +414,13 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
     // `⏵⏵` and the mode's name, in a colour that warms with what the mode
     // runs unasked — manual dim, edit blue, auto amber, master red
     // (`footer_mode_color`). Pinned whole, mark and all.
-    let mode = app.permission_mode().map(|mode| {
+    let mut pinned = app.permission_mode().map(|mode| {
         let style = Style::new().fg(footer_mode_color(mode));
         [vec![
             Span::styled(format!("{FOOTER_MODE_MARK} "), style),
             Span::styled(mode.label().to_string(), style),
         ]]
     });
-    let forms = mode.as_ref().map_or(&[][..], |forms| &forms[..]);
     // `▸` leads the row in the colour of the cwd's name, as `◆` leads the
     // model row: never shed or cut, so the path and branch share what it
     // leaves.
@@ -425,6 +429,25 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
         Span::raw(" "),
     ];
     let mark_cols = spans_cols(&left);
+    // The mode keeps its place. Split the rest between the goal and the
+    // path/branch, giving the goal any columns a short checkout leaves free.
+    if let Some(goal) = app.goal().filter(|_| app.viewed_agent().is_none()) {
+        let mode_cols = pinned
+            .as_ref()
+            .map_or(0, |[spans]| spans_cols(spans) + cols(FOOTER_SEPARATOR));
+        let room = usize::from(width)
+            .saturating_sub(cols(FOOTER_INDENT) + mark_cols + FOOTER_EDGE_GAP + mode_cols);
+        if let Some(label) = goal_label(app, goal, room - chain_cols.min(room / 2)) {
+            let dim = Style::new().fg(footer_color());
+            let mut spans = vec![Span::styled(label, dim)];
+            if let Some([mode]) = pinned {
+                spans.push(Span::styled(FOOTER_SEPARATOR, dim));
+                spans.extend(mode);
+            }
+            pinned = Some([spans]);
+        }
+    }
+    let forms = pinned.as_ref().map_or(&[][..], |forms| &forms[..]);
     let (form, budget) = pin(mark_cols + chain_cols, forms, width);
     left.extend(workspace_chain(
         &session.cwd,
@@ -432,6 +455,40 @@ pub fn footer_workspace_line(app: &App, width: u16) -> Line<'static> {
         budget.saturating_sub(mark_cols),
     ));
     seat(left, form, width)
+}
+
+/// The goal's status is useful even when the usage or recovery hint won't
+/// fit. Never cut the command or a count in half.
+fn goal_label(app: &App, goal: &Goal, room: usize) -> Option<String> {
+    let elapsed = || crate::goal::format_elapsed(app.goal_elapsed().as_secs());
+    let tokens = |n| format_token_count(usize::try_from(n).unwrap_or(usize::MAX));
+    let budget = |limit| format!("{} / {}", tokens(goal.tokens_used), tokens(limit));
+    let (label, detail) = match goal.status {
+        GoalStatus::Active => (
+            "Pursuing goal",
+            goal.token_budget.map_or_else(elapsed, budget),
+        ),
+        GoalStatus::Paused => ("Goal paused", GOAL_RESUME_HINT.to_owned()),
+        GoalStatus::Blocked => ("Goal stalled", GOAL_RESUME_HINT.to_owned()),
+        GoalStatus::UsageLimited => ("Goal hit usage limits", GOAL_RESUME_HINT.to_owned()),
+        GoalStatus::BudgetLimited => match goal.token_budget {
+            Some(limit) => ("Goal unmet", format!("{} tokens", budget(limit))),
+            None => ("Goal abandoned", String::new()),
+        },
+        GoalStatus::Complete => (
+            "Goal achieved",
+            goal.token_budget
+                .map_or_else(elapsed, |_| format!("{} tokens", tokens(goal.tokens_used))),
+        ),
+    };
+    if cols(label) > room {
+        return None;
+    }
+    if !detail.is_empty() && cols(label) + cols(&detail) + cols(" ()") <= room {
+        Some(format!("{label} ({detail})"))
+    } else {
+        Some(label.to_owned())
+    }
 }
 
 /// The context gauge's forms, widest first, for `used` of a `window`-token

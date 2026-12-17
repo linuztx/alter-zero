@@ -1,7 +1,7 @@
 //! The conversation's shared vocabulary: roles, messages, and the history items
 //! they are recorded into.
 //!
-//! Pure data with no behaviour beyond derives — the state machine that drives
+//! Shared data and role predicates — the state machine that drives
 //! them lives in [`App`](super::App) and its sibling modules (`docs/architecture/design.md`).
 //! A type that belongs to one feature lives with it instead: `ToolCall` in
 //! [`tools`](super::tools), `Compaction` in [`compact`](super::compact),
@@ -13,6 +13,9 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     User,
+    /// A user prompt submitted with /goal. The objective is the prompt,
+    /// and its heading belongs only to the TUI (docs/slash-commands/goal.md).
+    UserGoal,
     Assistant,
     /// A backend error notice (e.g. a real model failed mid-reply). Rendered like
     /// a message so it flows into scrollback and repaints on resize uniformly.
@@ -21,6 +24,9 @@ pub enum Role {
     /// Rendered like a message — a distinct bullet colour — so it flows into
     /// scrollback and repaints uniformly.
     System,
+    /// A display-only notice such as a `/goal` summary. Repaints with the
+    /// conversation but never enters the model context.
+    Local,
     /// A `!` shell command the user ran — the header line of its cell, rendered
     /// like a user message but with a `! ` bullet (`! pwd` on the dark
     /// user-style background). Its tool's `⎿` output sits **flush** below it
@@ -28,6 +34,14 @@ pub enum Role {
     /// [`App::begin_shell`] when the command starts, so a mid-run resize
     /// repaints it. See `docs/input/shell-command.md`.
     Shell,
+}
+
+impl Role {
+    /// A user prompt, including one submitted as the conversation goal.
+    #[must_use]
+    pub const fn is_user(self) -> bool {
+        matches!(self, Self::User | Self::UserGoal)
+    }
 }
 
 /// One finished message in the conversation.

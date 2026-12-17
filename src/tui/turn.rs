@@ -2,7 +2,7 @@
 //!
 //! Every way a turn can begin funnels through this module, and they all do the
 //! same four things: record what caused it, reset the per-turn clocks and the
-//! renderer, derive the context, and spawn the backend on it. The four kinds:
+//! renderer, derive the context, and spawn the backend on it.
 //!
 //! - [`Session::start_turn`] — the user's message(s). A `Submit` is a batch of
 //!   one; a queue flush sends one batch as a single turn (`docs/input/queue.md`).
@@ -11,6 +11,8 @@
 //!   with no special cases (`docs/input/shell-command.md`).
 //! - [`Session::start_background_turn`] — the automatic follow-up that tells the
 //!   model a background shell or agent finished (`docs/tools/background.md`).
+//! - [`Session::start_goal_if_due`] — resume work on an active conversation
+//!   goal once higher-priority input is settled (`docs/slash-commands/goal.md`).
 //! - [`Session::start_compact_turn`] — codex's summarization turn, whose reply is
 //!   diverted into the compact buffer instead of the transcript
 //!   (`docs/context/compact.md`).
@@ -31,8 +33,6 @@
 
 use std::path::PathBuf;
 use std::time::Instant;
-
-use ratatui::text::Line;
 
 use alter_zero::app::{QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
@@ -84,19 +84,21 @@ impl Session<'_> {
         for (text, attached) in texts.iter().zip(&mut per_text) {
             self.app
                 .record_user_message_with_images(text, std::mem::take(attached));
-            if committing {
-                self.term
-                    .insert_before(ui::message_lines(Role::User, text, width));
-                // A Ctrl+V-pasted screenshot draws under its own bubble, the
-                // rows taken from the item just recorded so the commit and the
-                // rebuild agree (`docs/rendering/images.md`).
-                if let Some(item) = self.app.history.last() {
-                    self.term.insert_before(ui::image_block_lines(item, width));
-                }
-                self.term.insert_before(vec![Line::default()]);
+            // Render the recorded item just as a resize would. This keeps
+            // the goal heading, attached images and spacer in one place.
+            if committing && let Some(item) = self.app.history.last() {
+                self.term.insert_before(ui::conversation_lines(
+                    std::slice::from_ref(item),
+                    width,
+                    self.app.path_display(),
+                    self.app.settings().verbose,
+                ));
             }
         }
         self.app.begin_stream();
+        if !self.headless && self.models.is_real() && self.app.settings().tools {
+            self.app.include_goal_guidance();
+        }
         // Count the user's uploaded input into the tally (arrow ↑) so the status
         // shows `↑ N tokens` during the backend's pre-stream pause, before its
         // first chunk flips the arrow back to ↓. Any Ctrl+V-attached images add
@@ -108,24 +110,7 @@ impl Session<'_> {
         // Start the turn clock; the draw branch keeps the status animated from
         // here.
         self.clocks.start_turn();
-        // Refresh the project's AGENTS.md instructions right before the context
-        // derives (docs/context/project-doc.md): the turn that just ended may have
-        // written the guide (`/init`'s whole point), and this turn must already
-        // carry it. The TUI process never chdirs, so this is the loop's cwd; on
-        // the odd read failure the startup seed stands. The `/settings`
-        // **Project docs** knob can withhold them entirely — `apply_setting`
-        // already cleared them, so there is simply nothing to refresh
-        // (docs/config/settings.md).
-        if self.app.settings().project_docs
-            && let Ok(cwd) = std::env::current_dir()
-        {
-            self.app
-                .set_user_instructions(project_doc::load_user_instructions(&cwd));
-        }
-        // The branch may have moved while the app idled — another terminal's
-        // `git switch` — and the footer names it under this turn
-        // (docs/screen/footer.md).
-        self.sync_git_branch();
+        self.refresh_project();
         // …and re-walk the skill roots for the same reason (docs/extensions/skills.md):
         // the turn that just ended may have written a `SKILL.md`, and a skill
         // the user drops in mid-session must not need a restart to be seen.
@@ -156,11 +141,19 @@ impl Session<'_> {
         // `UserPromptSubmit` — already names the transcript instead of racing
         // the loop-bottom sync that would otherwise create it, which then has
         // nothing left to write (docs/extensions/hooks.md).
-        self.sync_rollout();
+        let submitting_goal = self.app.submitting_goal() && self.models.is_real();
+        if submitting_goal {
+            self.recorder.prepare_goal_submission();
+        } else {
+            self.sync_rollout();
+        }
         // A real prompt is the user's, whatever a loop-initiated turn left
         // marked (docs/extensions/hooks.md).
         self.models.clear_synthetic_turn();
         self.spawn_reply(prompt, paths, context);
+        if submitting_goal {
+            self.goal_clearance = self.models.backend().prompt_clearance();
+        }
         // The conversation's title, asked beside the turn the moment it
         // starts — after the spawn, so the backend's request waits on this
         // turn's opening hooks (docs/screen/thread-title.md).
@@ -235,6 +228,52 @@ impl Session<'_> {
         self.inflight = Some((cancel, handle));
     }
 
+    /// An automatic goal turn can follow a change of branch or an edit to
+    /// the project's instructions just as a typed follow-up can.
+    fn refresh_project(&mut self) {
+        // Refresh the project's AGENTS.md instructions right before the context
+        // derives (docs/context/project-doc.md): the turn that just ended may have
+        // written the guide (`/init`'s whole point), and this turn must already
+        // carry it. The TUI process never chdirs, so this is the loop's cwd; on
+        // the odd read failure the startup seed stands. The `/settings`
+        // **Project docs** knob can withhold them entirely — `apply_setting`
+        // already cleared them, so there is simply nothing to refresh
+        // (docs/config/settings.md).
+        if self.app.settings().project_docs
+            && let Ok(cwd) = std::env::current_dir()
+        {
+            self.app
+                .set_user_instructions(project_doc::load_user_instructions(&cwd));
+        }
+        // The branch may have moved while the app idled — another terminal's
+        // `git switch` — and the footer names it under this turn
+        // (docs/screen/footer.md).
+        self.sync_git_branch();
+    }
+
+    /// If a prompt hook has yet to allow this objective, an interruption
+    /// undoes it. Resuming a goal deliberately skips UserPromptSubmit.
+    pub(super) fn withdraw_unapproved_goal(&mut self) -> bool {
+        self.goal_clearance
+            .take()
+            .is_some_and(|gate| !gate.is_cleared())
+            && self.app.withdraw_goal_submission()
+    }
+
+    /// A usage report from the lead or a child can supersede a pending
+    /// edit. Publish the new limit before the next model round.
+    pub(super) fn steer_goal_budget(&self) {
+        if self
+            .app
+            .goal()
+            .is_some_and(|g| g.status == alter_zero::goal::GoalStatus::BudgetLimited)
+            && let Some(note) = self.app.goal_update()
+            && self.app.turn_steerable()
+        {
+            self.models.backend().steer_goal(Some(note.to_owned()));
+        }
+    }
+
     /// Start the automatic follow-up turn for background completions the model
     /// has not heard about: like [`Session::start_turn`] but with **no new user
     /// message** — the just-settled notices are the turn's cause and already sit
@@ -243,19 +282,38 @@ impl Session<'_> {
     /// reports the result, exactly like the user's example transcript. See
     /// `docs/tools/background.md`.
     fn start_background_turn(&mut self, notices: &[PendingNotice]) {
-        // A loop-initiated turn: its prompt is synthesized from the notice
-        // board, so the UserPromptSubmit hook must not fire for it
-        // (docs/extensions/hooks.md).
-        self.models.mark_synthetic_turn();
-        self.app.begin_stream();
         let prompt = notices
             .iter()
             .map(|note| note.context.as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
+        self.start_synthetic_turn(prompt);
+    }
+
+    /// The offline demo can illustrate a goal or an explicit resume. Only a
+    /// tool-capable provider can finish the goal and request another turn.
+    pub(super) fn start_goal_if_due(&mut self) {
+        if self.headless || self.app.open_elsewhere.is_some() || self.inflight.is_some() {
+            return;
+        }
+        let real = self.models.is_real();
+        let Some(prompt) = self.app.take_goal_continuation(real) else {
+            return;
+        };
+        self.refresh_project();
+        self.app
+            .record_hook_note("Goal continuation", &prompt, None);
+        self.start_synthetic_turn(prompt);
+    }
+
+    /// The cause is already in history. A loop-initiated turn must never
+    /// fabricate a user message or fire UserPromptSubmit (docs/extensions/hooks.md).
+    fn start_synthetic_turn(&mut self, prompt: String) {
+        self.models.mark_synthetic_turn();
+        self.app.begin_stream();
         self.app.count_user_input(&prompt);
         self.render.reset();
-        // A follow-up turn about background completions — text, no command yet.
+        // A follow-up turn begins with text and no running command.
         self.clocks.start_turn();
         // The agent that just finished in the background may have written a
         // skill; this turn is a real model turn, so it re-walks like any other
@@ -267,7 +325,14 @@ impl Session<'_> {
             self.app.listings.as_deref(),
             &self.app.history,
         );
-        self.spawn_reply(prompt, Vec::new(), context);
+        // The classifier logs the plain prompt as a request from the user.
+        // Only the demo needs a fallback string to select a scenario.
+        let fallback = if self.models.is_real() {
+            String::new()
+        } else {
+            prompt
+        };
+        self.spawn_reply(fallback, Vec::new(), context);
     }
 
     /// Start the `/compact` summarization turn (`docs/context/compact.md`,
@@ -398,8 +463,14 @@ impl Session<'_> {
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
         self.inflight = None;
-        if !self.flush_next_queued() && unheard.iter().any(|note| note.from_model) {
+        self.goal_clearance = None;
+        if self.flush_next_queued() {
+            return;
+        }
+        if unheard.iter().any(|note| note.from_model) {
             self.start_background_turn(&unheard);
+        } else {
+            self.start_goal_if_due();
         }
     }
 

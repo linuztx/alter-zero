@@ -537,7 +537,7 @@ fn numeric_dirs_desc(dir: &Path) -> Vec<PathBuf> {
 /// What a resume found to say once the screen is repainted: whether the
 /// working tree went back to the conversation's final checkpoint, and why
 /// its model could not be restored.
-struct Resumed {
+pub(crate) struct Resumed {
     restored: bool,
     failure: Option<String>,
 }
@@ -924,7 +924,7 @@ impl Session<'_> {
         let resumed = match lock {
             Ok(lock) => Some(self.take_conversation(path, rollout, lock)),
             Err(OpenElsewhere) => {
-                self.show_read_only(path, rollout.items, rollout.title);
+                self.show_read_only(path, rollout);
                 None
             }
         };
@@ -958,33 +958,35 @@ impl Session<'_> {
         rollout: Rollout,
         lock: Option<SessionLock>,
     ) -> Resumed {
-        // One pass over the file read it, a line at a time: the transcript and
-        // every sidecar came out of it together, and the file was never held
-        // whole (docs/performance/memory.md).
-        let Rollout {
-            meta,
-            items,
-            checkpoints: session_checkpoints,
-            usage,
-            model: recorded_model,
-            title,
-            title_reach,
-            torn,
-        } = rollout;
-        let count = items.len();
         // The conversation being replaced ends for the hooks — SessionEnd
         // (resume), Claude Code's reason for a switch — before anything of it
         // is swapped out, so the event names it (docs/extensions/hooks.md).
         self.end_shown_conversation("resume");
-        // The code-reset side of resume (docs/sessions/checkpoint.md): restore the cwd to
-        // the session's *final* checkpoint so the files match the transcript
-        // being loaded. Back up the current tree first (recoverable via the
-        // store's reflog); an unknown commit (a session from a different cwd) or
-        // no checkpoints leave the code untouched.
-        let restored = self.restore_final_checkpoint(&session_checkpoints);
-        self.app.load_session(items);
-        // …under the name its file records (docs/screen/thread-title.md).
-        self.app.restore_thread_title(title.clone());
+        let resumed = self.install_rollout(path, rollout, lock, true);
+        // The recorder now names the resumed conversation for SessionStart.
+        self.models.begin_conversation("resume");
+        resumed
+    }
+
+    /// Install the same transcript and sidecars for a picker choice and
+    /// for a CLI resume. Only an interactive resume with no startup prompt
+    /// may offer to continue a saved goal (`docs/slash-commands/goal.md`).
+    pub(crate) fn install_rollout(
+        &mut self,
+        path: PathBuf,
+        mut rollout: Rollout,
+        lock: Option<SessionLock>,
+        offer_goal_resume: bool,
+    ) -> Resumed {
+        // The final checkpoint brings the tree back to the conversation
+        // (docs/sessions/checkpoint.md). A headless pipeline owns its tree
+        // and must keep the changes it made (docs/cli/headless.md).
+        let restored = !self.headless && self.restore_final_checkpoint(&rollout.checkpoints);
+        let count = rollout.items.len();
+        self.app.load_session(std::mem::take(&mut rollout.items));
+        self.app.restore_thread_title(rollout.title.clone());
+        self.app
+            .restore_goal(rollout.goal.clone(), offer_goal_resume);
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
@@ -993,7 +995,7 @@ impl Session<'_> {
         // conversation comes back on the model its file records — before the
         // recorder adopts the file, which is told whether that record is
         // what the session now runs.
-        let model = self.restore_session_model(recorded_model.as_ref());
+        let model = self.restore_session_model(rollout.model.as_ref());
         // A file whose last line lost its newline (a torn write) must not have
         // the next append glued onto it — the recorder prefixes the repair. The
         // parsed checkpoints are adopted too so later turns extend the same chain
@@ -1001,24 +1003,13 @@ impl Session<'_> {
         // conversation left is let go only now (docs/sessions/session-lock.md).
         self.recorder.adopt(
             path,
-            meta,
+            rollout,
             count,
-            torn,
-            session_checkpoints,
-            // Each request's usage line stays where it sat
-            // (docs/sessions/rollout-records.md).
-            usage,
             self.app.history_generation(),
-            recorded_model,
             model.honoured,
-            title,
-            title_reach,
             lock,
         );
         self.record_session_model(false);
-        // …and the resumed one begins: SessionStart(resume), in the background
-        // now that the recorder names its id (docs/extensions/hooks.md).
-        self.models.begin_conversation("resume");
         Resumed {
             restored,
             failure: model.failure,
@@ -1026,7 +1017,7 @@ impl Session<'_> {
     }
 
     /// What a resume found to say, raised once the screen is repainted.
-    fn toast_resumed(&mut self, resumed: Resumed) {
+    pub(crate) fn toast_resumed(&mut self, resumed: Resumed) {
         if resumed.restored {
             self.toast(CHECKPOINT_RESTORED_NOTICE, ToastKind::Info);
         }
@@ -1036,25 +1027,21 @@ impl Session<'_> {
         }
     }
 
-    /// Show `items` — the conversation at `path`, which another alter-zero
+    /// Show `rollout` — the conversation at `path`, which another alter-zero
     /// holds — read-only under the open-elsewhere notice
     /// (`docs/sessions/session-lock.md`): loaded the way any resume loads a
     /// transcript, but with nothing restored (the working tree and the model
     /// are the other process's), nothing written, and nothing begun for the
-    /// hooks — under the `title` its file records. The caller paints.
-    pub(crate) fn show_read_only(
-        &mut self,
-        path: PathBuf,
-        items: Vec<HistoryItem>,
-        title: Option<String>,
-    ) {
+    /// hooks. Its title and goal can be shown. The caller paints.
+    pub(crate) fn show_read_only(&mut self, path: PathBuf, rollout: Rollout) {
         // The conversation it replaces ends for the hooks; the one shown has
         // not begun in this process, so none begins.
         self.end_shown_conversation("resume");
-        self.app.load_session(items);
+        self.app.load_session(rollout.items);
         // Shown under its own name, which nothing here asks again
         // (docs/screen/thread-title.md).
-        self.app.restore_thread_title(title);
+        self.app.restore_thread_title(rollout.title);
+        self.app.show_goal_snapshot(rollout.goal);
         self.sync_task_registry();
         self.recorder.open_read_only(path);
         self.app.show_open_elsewhere();
@@ -1091,7 +1078,7 @@ impl Session<'_> {
                 self.toast_resumed(resumed);
             }
             Err(OpenElsewhere) => {
-                self.show_read_only(path, rollout.items, rollout.title);
+                self.show_read_only(path, rollout);
                 self.repaint_conversation()?;
                 self.toast(STILL_OPEN_ELSEWHERE_NOTICE, ToastKind::Info);
             }
@@ -1120,6 +1107,7 @@ impl Session<'_> {
             mut items,
             model: recorded_model,
             title,
+            goal,
             ..
         } = rollout;
         // The original keeps its pictures, and the fork gets its own: either
@@ -1129,6 +1117,7 @@ impl Session<'_> {
         // The copy goes by the original's name, which the fork's file takes
         // at its first sync (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
+        self.app.restore_goal(goal, false);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
         // The fork's file names the conversation it copies

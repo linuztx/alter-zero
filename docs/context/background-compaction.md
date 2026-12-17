@@ -179,6 +179,14 @@ no index in the turn's own list has to be mapped onto history.
   marker keeps all of it.
 - **`background: bool`** — the cell's `· background` tag in place of `· auto`.
 
+For a conversation with goal instructions, `App::commit_compaction` also
+places a cell-less `Goal state` note after the marker. A summary can miss
+a recent edit or suggest continuing work the user cleared. Both the
+swapping agent and later requests read the current state at the end of
+the compacted context. The summarizer skips that note. A pending edit
+still needs the running agent's own acknowledgement
+(`docs/slash-commands/goal.md`).
+
 What a compaction keeps of what its summary covers is one walk, codex's: the
 user's own messages and **the hooks' added context** — every hook note wrapped
 in a `<system-reminder>`, the SessionStart and UserPromptSubmit

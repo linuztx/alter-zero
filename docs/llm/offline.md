@@ -236,9 +236,11 @@ first byte arrives.
     dropped, never settled into a `Thought for …` cell — a call it was
     generating (the `write` preview), what it added to the `/compact`
     summary, and the history items the attempt recorded: a run of its text
-    finalised when a phase or a preview opened, and a thought it settled. An
-    attempt records nothing else, and the withdrawal never pops an item of
-    any other kind, so a wrong mark could only ever take back too little.
+    finalised when a phase or a preview opened, and a thought it settled.
+    Display-only messages such as a `/goal` summary can land between these
+    items. Withdrawal keeps the messages in order and removes the attempt's
+    output on either side. Any other kind of item still stops the withdrawal
+    so a stale mark can only take back too little.
     `history_generation` moves with it (the Ctrl+O cache, the rollout's
     truncation rewrite). The summary is cut back to its length where the
     attempt began (the mark records it), never emptied, because it runs on

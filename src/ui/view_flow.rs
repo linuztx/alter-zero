@@ -287,6 +287,9 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if let Some(lines) = super::goal_view::goal_view_lines(app, width, term_height) {
+        return Some(FlowPage::framed(lines, term_height));
+    }
     if app.worktree_page.is_some() {
         // The `/worktree` page is still too — it changes on a keystroke or
         // when git answers (docs/sessions/worktree.md).

@@ -58,6 +58,7 @@ mod export_view;
 mod file_cell;
 mod footer;
 mod frame_memo;
+mod goal_view;
 mod header;
 mod hook_cell;
 mod hooks_view;
@@ -134,6 +135,7 @@ pub use self::footer::{
     toast_rows,
 };
 pub use self::frame_memo::frame;
+pub use self::goal_view::goal_confirm_height;
 pub use self::header::{
     banner_block_lines, banner_frame_lines, banner_shows_art, header_lines, notice_card_lines,
     startup_notice_lines, startup_paragraph_lines, telemetry_notice_lines, update_notice_lines,

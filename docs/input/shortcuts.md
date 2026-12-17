@@ -48,6 +48,9 @@ One flag — our footer has exactly two modes (closed/open), so codex's
 - `?` (`Char('?')`, no CTRL/ALT — SHIFT allowed, codex's dual binding) with an
   **empty input** toggles the flag and consumes the key. Works mid-turn too
   (the band is below the box; the streaming strip above is untouched).
+  During a running goal the Ctrl+C hint follows the Esc interrupt hint.
+  Both interrupt and pause the goal with an empty composer
+  (`docs/slash-commands/goal.md`).
 - `?` with a non-empty input falls through to the ordinary character arm.
 - **Any other key while the band is open closes it first** (codex's
   reset-after-activity), then acts normally — typing types, ↑ recalls, `/`

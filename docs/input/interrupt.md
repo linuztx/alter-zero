@@ -67,10 +67,14 @@ Priority order, mirroring codex's "popup wins" rule:
 3. `Esc` otherwise → `Action::Quit` (unchanged).
 
 Esc inside the Ctrl+O overlay still just returns to the chat (the overlay is
-a read-only viewer; interrupt from the conversation). Ctrl+C still quits with
-an empty input (after codex's composer-clear step — a first Ctrl+C with text
-in the input only clears the draft, see `docs/architecture/design.md`); a quit mid-stream
-already cancels and reaps the backend.
+a read-only viewer). Ctrl+C clears a draft first. On an empty main composer
+during a running goal, including the wrap-up after its budget is spent,
+it interrupts and pauses that goal. Otherwise it
+quits and reaps the backend. Once the opening hooks have allowed a goal,
+an interruption preserves its first bubble even before output arrives.
+An interruption during approval restores the command as a draft, so
+`/goal resume` cannot bypass a prompt hook. See `docs/slash-commands/goal.md` and
+`docs/architecture/design.md`.
 
 ### Pure state (`App::interrupt_turn`)
 

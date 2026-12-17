@@ -28,6 +28,8 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | --- | --- |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
+| `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
 | `src/llm/tool_search.rs` | Tool search's pure core: the deferred tools' catalog, the `toolsearch` query (`select:`, keywords ranked by BM25, `+word`), the reminder's listing, its budget and its reading back for `/context` (`listed_groups`), the threshold past which MCP tools defer, the `toolsearch` and `toolcall` specs and the `toolcall` unwrap, and native loading's pure half: which wires load a deferred tool themselves (`native_wire`), the built-in companion families that defer there (`FAMILIES`, `defer_companions`), the level a refusal steps down to, and what each result loads, derived from the conversation at render time (`NativeRender`) (`docs/tools/tool-search.md`). |
@@ -50,8 +52,9 @@ widened for the split.
 | `action.rs` | `Action`: what a key press asks the loop to do. |
 | `keys.rs` | `on_key` (dispatch by `View`) and the conversation view's key map. |
 | `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
-| `commands.rs` | The `COMMANDS` registry, the `/token` filter, and running the highlighted command. |
+| `commands.rs` | The `COMMANDS` registry, the `/token` filter, running the highlighted command and `/goal` argument completion. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
+| `goal.rs` | `/goal` commands, the editor, confirmations, accounting and turn decisions (`docs/slash-commands/goal.md`). |
 | `skill_picker.rs` | The `$` skill picker's query and the Tab/Enter accept that completes a mention in place (`docs/input/skill-mentions.md`). |
 | `input_history.rs` | `InputHistory` (↑/↓ recall) and `HistorySearch` (Ctrl+R). |
 | `queue.rs` | `QueuedTurn`, the mid-turn queue, and the messages handed to the running turn (`docs/input/queue.md`). |
@@ -135,6 +138,7 @@ widened for the split.
 | `discord_view.rs` | The read-only `/discord` page — `/sponsor`'s frame over the one invite (`docs/slash-commands/discord.md`). |
 | `export_view.rs` | The read-only `/export` page — two target rows over the highlighted one's description — and `export_text`, the transcript as plain text (`docs/slash-commands/export.md`). |
 | `archive_view.rs` | The `/archive` confirmation — the question, the warning derived from the turn state, the two answers over the highlighted one's description (`docs/sessions/archive.md`). |
+| `goal_view.rs` | The goal replacement and resume confirmations (`docs/slash-commands/goal.md`). |
 | `worktree_view.rs` | The `/worktree` page — the menu, the checkout list over the highlighted one's details, a checkout's actions, the removal's question, the waits between — and its shedding ladder (`docs/sessions/worktree.md`). |
 | `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
@@ -179,7 +183,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
-| `turn.rs` | Turn lifecycle: `start_turn`, `run_shell`, the background follow-up, `/compact`, `dispatch_after_turn`, `abandon_inflight`. |
+| `turn.rs` | Turn lifecycle including `start_turn`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
@@ -202,7 +206,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution (the conversation's lock taken before its file is read, a held one refused under `-p`), `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
-| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the usage, the checkpoints and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
+| `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the goal, the usage, the checkpoints and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
 | `resume.rs` | Finding recorded sessions on disk, archiving and restoring them, the reads behind the `/resume` picker's row names (each file's thread title, from its tail: `docs/screen/thread-title.md`), expanded row and transcript preview, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), `/fork` (`docs/sessions/fork.md`), and `/archive`'s move under the lock the recorder holds (`docs/sessions/archive.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |

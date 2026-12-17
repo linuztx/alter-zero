@@ -199,6 +199,33 @@ pub fn format_elapsed(secs: u64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// Humanize a token count for the status line and the turn summary: bare under
+/// a thousand (`842`), one-decimal thousands up to a million (`8.1k`, a
+/// trailing `.0` dropped — `15k`), one-decimal millions past that (`1.2M`).
+/// Real provider usage counts the whole re-sent context per round, so an
+/// agentic turn's tally runs to six digits — unreadable raw in a one-line
+/// status (`docs/llm/prompt-caching.md`).
+#[must_use]
+pub fn format_token_count(tokens: usize) -> String {
+    /// One-decimal `value/scale` with a trailing `.0` dropped (`8.1`, `15`).
+    fn scaled(tokens: usize, scale: f64, suffix: &str) -> String {
+        #[allow(clippy::cast_precision_loss)] // display only — 1dp anyway
+        let value = (tokens as f64 / scale * 10.0).round() / 10.0;
+        if value.fract() == 0.0 {
+            format!("{value:.0}{suffix}")
+        } else {
+            format!("{value:.1}{suffix}")
+        }
+    }
+    if tokens < 1_000 {
+        tokens.to_string()
+    } else if tokens < 1_000_000 {
+        scaled(tokens, 1_000.0, "k")
+    } else {
+        scaled(tokens, 1_000_000.0, "M")
+    }
+}
+
 /// How long after `elapsed` its [`format_elapsed`] reading next changes: the
 /// next whole second while it shows seconds, the next whole minute once it
 /// reads `{h}h {m}m`. The frame a region that is otherwise still books for a
@@ -277,6 +304,9 @@ impl App {
         text: &str,
         report: Option<crate::hooks::HookReport>,
     ) {
+        if label == crate::goal::GOAL_UPDATE_LABEL {
+            self.acknowledge_goal_update(text);
+        }
         // A note only ever comes between rounds — at the turn's start, after
         // a round that called nothing, or at its end — so a preview still up
         // is a call its round never announced: one the output cap cut off
@@ -319,6 +349,7 @@ impl App {
     /// tally).
     pub fn begin_stream(&mut self) {
         self.streaming = Some(String::new());
+        self.begin_goal_turn();
         // A fresh turn has been handed nothing yet (docs/input/queue.md).
         self.steered_this_turn = false;
         // A round announced in the previous turn stamps nothing in this one.
@@ -492,8 +523,10 @@ impl App {
         // auto-compact trigger work either way (docs/context/token-estimate.md).
         self.refresh_context_used();
         if status.shell {
+            self.flush_goal_update();
             return None;
         }
+        self.finish_goal_turn(status.elapsed.max(Duration::from_secs(elapsed_secs)));
         // A finished turn's tokens are its frames' alone: the receipt is
         // never a guess (docs/llm/prompt-caching.md).
         Some(self.turn_summary(&status, elapsed_secs, 0))
@@ -553,6 +586,7 @@ impl App {
     pub fn fail_stream(&mut self, error: &str) -> Option<StreamError> {
         self.tool_drafts.clear();
         let streamed = self.streaming.take()?;
+        self.fail_goal_turn(error);
         // A /compact turn's half summary dies with the request — the marker
         // lands only at StreamDone, so the old context stands (docs/context/compact.md).
         self.compact_buffer = None;
@@ -574,6 +608,7 @@ impl App {
         // `docs/agents/agent-tool.md`.
         let agents = self.resolve_live_agent_group();
         self.record_message(Role::Error, error);
+        self.flush_goal_update();
         // An error is the turn's terminal state — clear the live status without a
         // "Done" summary; the red error notice is the summary.
         self.status = None;
@@ -649,20 +684,29 @@ impl App {
         self.reasoning = None;
         self.tool_drafts.clear();
         let mut records = 0;
+        let mut start = self.history.len();
         if let Some(floor) = self.attempt_floor.take() {
             if let Some(summary) = self.compact_buffer.as_mut() {
                 summary.truncate(floor.summary);
             }
-            while self.history.len() > floor.history
-                && self.history.last().is_some_and(|item| match item {
-                    HistoryItem::Reasoning(_) => true,
-                    HistoryItem::Message(message) => message.role == Role::Assistant,
-                    _ => false,
-                })
-            {
-                self.history.pop();
-                records += 1;
+            // A /goal notice can land between parts of a failed attempt.
+            // Walk past those notices, stopping at any other boundary even
+            // if the mark is stale, then keep the notices in their order.
+            while start > floor.history {
+                match &self.history[start - 1] {
+                    HistoryItem::Reasoning(_) => {}
+                    HistoryItem::Message(m) if matches!(m.role, Role::Assistant | Role::Local) => {}
+                    _ => break,
+                }
+                start -= 1;
             }
+            records = self
+                .history
+                .extract_if(
+                    start..,
+                    |item| !matches!(item, HistoryItem::Message(m) if m.role == Role::Local),
+                )
+                .count();
         }
         if records > 0 {
             // A non-append mutation: the Ctrl+O cache's frozen prefix and the
@@ -671,8 +715,8 @@ impl App {
             self.history_generation += 1;
             // A withdrawn thought is no snap target for the round's usage
             // frame — that count belongs to the attempt that gets through.
-            let len = self.history.len();
-            self.round_reasoning.retain(|&index| index < len);
+            // A kept local notice may now occupy the old thought's index.
+            self.round_reasoning.retain(|&index| index < start);
         }
         Withdrawn { records, live }
     }
@@ -718,6 +762,7 @@ impl App {
         // unrelated user message (the marker was never appended), and pulling
         // it into the composer would undo a submission this turn never made.
         // See docs/context/compact.md.
+        let goal_submission = self.interrupt_goal(elapsed_secs);
         let compacting = self.compact_buffer.take().is_some();
         // Take the partial first (empties the streaming buffer either way).
         let partial = self.streaming.take().filter(|text| !text.is_empty());
@@ -749,8 +794,9 @@ impl App {
         // right call; otherwise this turn already produced output and the Kept
         // path below records the notice. See `docs/tools/tools.md` / `docs/input/interrupt.md`.
         let submission_is_intact =
-            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role == Role::User);
+            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         if !compacting
+            && !goal_submission
             && submission_is_intact
             && partial.is_none()
             && !previewed
@@ -790,6 +836,7 @@ impl App {
             self.discarded_images
                 .extend(stale.into_iter().map(|(_, path)| path));
             self.images = pairs;
+            self.flush_goal_update();
             return Some(InterruptedTurn::Undone);
         }
 
@@ -826,6 +873,7 @@ impl App {
             Some(INTERRUPT_NOTICE)
         };
         self.status = None;
+        self.flush_goal_update();
         Some(InterruptedTurn::Kept {
             partial,
             tools,
@@ -855,7 +903,7 @@ impl App {
     }
 
     /// Remove and return the turn's just-submitted user message(s) — the
-    /// maximal run of trailing [`Role::User`] messages in [`history`] — joined
+    /// maximal run of trailing user prompts in [`history`] — joined
     /// with newlines (a batch flushed as one turn records several; codex's
     /// Alt+Up joins them the same way), plus their image attachments rebuilt
     /// as `(placeholder, path)` pairs: each message's paths are recorded in
@@ -874,7 +922,7 @@ impl App {
     fn take_trailing_user_messages(&mut self) -> (String, Vec<(String, PathBuf)>) {
         let mut messages = Vec::new();
         while self.history.len() > self.undo_floor
-            && matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role == Role::User)
+            && matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user())
         {
             if let Some(HistoryItem::Message(m)) = self.history.pop() {
                 messages.push(m);
@@ -914,40 +962,78 @@ impl App {
     /// even when the prompt is refused, both references' rule. Returns
     /// whether a submission was rolled back (a stale event rolls nothing).
     pub fn block_prompt(&mut self, reason: &str) -> bool {
+        self.rollback_prompt(Some(reason))
+    }
+
+    /// The user stopped a new goal before its opening hooks approved it.
+    /// Restore the command as a draft so a resume cannot bypass those hooks.
+    pub fn withdraw_goal_submission(&mut self) -> bool {
+        self.submitting_goal() && self.rollback_prompt(None)
+    }
+
+    fn rollback_prompt(&mut self, reason: Option<&str>) -> bool {
         self.tool_drafts.clear();
         if self.streaming.take().is_none() {
             return false;
         }
+        let goal_submission = self.reject_goal_submission();
         self.status = None;
-        // The session-start notes recorded after the submission stay: lift
-        // them off, take the user messages beneath, put them back.
+        // A summary shown while the hook was deciding can contain the
+        // refused objective. Remove that echo and its guidance with the
+        // submission. Session-start notes and unrelated local notices stay.
         let mut kept: Vec<HistoryItem> = Vec::new();
-        while matches!(self.history.last(), Some(HistoryItem::HookNote(_))) {
-            kept.extend(self.history.pop());
+        loop {
+            let remove = match self.history.last() {
+                Some(HistoryItem::HookNote(note)) => goal_submission && note.label == "Goal",
+                Some(HistoryItem::Message(message)) if message.role == Role::Local => {
+                    goal_submission
+                }
+                _ => break,
+            };
+            let item = self.history.pop();
+            if !remove {
+                kept.extend(item);
+            }
         }
         let rolled =
-            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role == Role::User);
+            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         let restored = rolled.then(|| self.take_trailing_user_messages());
         kept.reverse();
         self.history.append(&mut kept);
         if let Some((text, pairs)) = restored {
+            // A slow hook may answer over a newer draft or a goal page.
+            // Retire the page before restoring a chat prompt into its field.
+            // Like Ctrl+C, preserve the displaced draft only for local recall,
+            // expanding pastes, masking secrets and dropping its attachments.
+            let (draft, _) = self.take_draft();
+            let draft = match self.goal_page.take() {
+                Some(GoalPage::Edit) if !draft.is_empty() => format!("/goal {draft}"),
+                Some(GoalPage::Replace { objective, .. }) => format!("/goal {objective}"),
+                _ if self.shell_mode => format!("!{draft}"),
+                _ => draft,
+            };
+            if !draft.is_empty() {
+                self.input_history.record_ephemeral(&draft);
+            }
             // The /init special case, the interrupt-undo's rule: the user
             // typed "/init", not the canned prompt (docs/slash-commands/init.md).
-            let text = if text == INIT_PROMPT.trim_end() {
+            let text = if goal_submission {
+                format!("/goal {text}")
+            } else if text == INIT_PROMPT.trim_end() {
                 "/init".to_string()
             } else {
                 text
             };
             self.recall_input(&text);
-            let stale = std::mem::take(&mut self.images);
-            self.discarded_images
-                .extend(stale.into_iter().map(|(_, path)| path));
             self.images = pairs;
         }
-        self.record_message(
-            Role::Error,
-            format!("Prompt blocked by UserPromptSubmit hook: {reason}"),
-        );
+        if let Some(reason) = reason {
+            self.record_message(
+                Role::Error,
+                format!("Prompt blocked by UserPromptSubmit hook: {reason}"),
+            );
+        }
+        self.flush_goal_update();
         // The pop was a non-append mutation even when the take bumped
         // already — cheap insurance for the transcript cache's frozen
         // prefix (docs/rendering/tool-view-performance.md).

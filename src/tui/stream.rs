@@ -52,6 +52,22 @@ impl Session<'_> {
         let width = self.term.screen().width;
         let committing = self.commits_allowed();
         match event {
+            StreamEvent::GoalRequest(request) => {
+                // Only the main session owns a mutable conversation goal.
+                let answer = self.app.handle_goal_request(&request.op);
+                // A completion issued by the very round which spent the
+                // budget makes its still-queued warning obsolete.
+                if answer.is_ok()
+                    && matches!(
+                        request.op,
+                        alter_zero::llm::GoalOp::Update(alter_zero::goal::GoalStatus::Complete)
+                    )
+                {
+                    self.models.backend().steer_goal(None);
+                }
+                request.respond(answer.map(|goal| (self.recorder.conversation_id(), goal)));
+                false
+            }
             StreamEvent::AgentBatch { background, agents } => {
                 // The model launched a group of subagents: finalise the text
                 // before them (the ToolBatch dance), then seed the roster + the
@@ -553,6 +569,7 @@ impl Session<'_> {
                 // request's own `usage` line, where it finished, among the
                 // items recorded so far (docs/sessions/rollout-records.md).
                 self.app.apply_usage(&usage);
+                self.steer_goal_budget();
                 self.recorder.record_usage(RequestUsage {
                     after: self.app.history.len(),
                     usage,

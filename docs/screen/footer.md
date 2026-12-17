@@ -16,8 +16,8 @@ model, its thinking mode and speed tier, the running background shells, and
 pinned flush at its **right edge** the **context gauge**, a bar of how full
 the window is beside the counts and the percent. The **workspace row** under
 it, behind its `▸`, names where the work happens: the working directory, the
-git branch checked out there, and pinned under the gauge the session's
-**permission mode** (`auto` until a project saves another, the posture
+git branch checked out there, the current goal's status and the session's
+**permission mode** pinned under the gauge (`auto` until a project saves another, the posture
 Shift+Tab cycles — `docs/tools/permissions.md`; hidden when permissions are
 disabled), behind `⏵⏵`. The right column pairs the two states a glance looks
 for: how full, and how much runs unasked. See `docs/architecture/design.md`
@@ -59,13 +59,14 @@ Two always-on context rows in the live region, **below the box, below where
 the band opens** — present from startup, while idle *and* while a turn
 streams — that yield to any open band: the palette, the `?` shortcuts band,
 the `@` file picker or the `$` skills (our equivalents of codex's popups and
-shortcut overlay). Four occupants **take the model row's place** instead,
+shortcut overlay). Five occupants **take the model row's place** instead,
 codex's footer-mode multiplexing, and leave the workspace row under them:
 the Ctrl+R `reverse-i-search: {query}` line (`docs/input/history-search.md`),
 the `!` shell mode's red `Shell mode` hint (`docs/input/shell-command.md`),
 the primed backtrack's `esc again to edit previous message`
-(`docs/input/backtrack.md`) and the roster selection's hints
-(`docs/agents/agent-tool.md`). Opening one never changes the region's
+(`docs/input/backtrack.md`), the roster selection's hints
+(`docs/agents/agent-tool.md`) and the goal editor's save, newline and
+cancel hint (`docs/slash-commands/goal.md`). Opening one never changes the region's
 height, and the cwd a `!` command runs in stays in sight under its hint.
 
 Why two rows: the one-row chain — model, modes, cwd, gauge, shell count, and
@@ -140,7 +141,7 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   both wide alike; `▸` is narrow everywhere.
 - The marks belong to the session's rows: an occupant that takes the model
   row (the Ctrl+R search line, the `!` shell hint, the Esc-Esc hint, the
-  roster's hints) keeps its own lead.
+  roster's hints, the goal editor's hint) keeps its own lead.
 
 ### The model row
 
@@ -222,6 +223,22 @@ The row takes the widest form beside which the mark and the chain fit whole.
   manual included, and the colour says how much runs unasked. The mark is
   part of what is pinned: it is never shed or cut, and the path and branch
   give way to it like the name.
+
+### The goal
+
+The main conversation's goal (`docs/slash-commands/goal.md`) shares the
+workspace row. Its dim status sits just before the permission mode or at
+the right edge if permissions are off. A band displaces the whole footer
+and an agent session view hides the main conversation's goal.
+
+An active goal reads `Pursuing goal (1m)`, a completed one `Goal achieved
+(1m)`. A budgeted goal shows tokens in place of elapsed time. The active
+clock uses the same injected time as the turn, so an idle goal books no
+animation frame. Paused, stalled and usage-limited goals point to
+`/goal resume`. Declining the resume prompt keeps the prior status,
+including a stall or usage limit. A narrow row drops the parenthesized
+detail first, then the status, preserving the permission mode and room
+for the path.
 
 ### The branch
 
@@ -329,7 +346,7 @@ accounts for both rows.
   neither half cuts the other (*What we build*).
 - **Not configurable.** Codex's `/statusline` lets users pick items and turn
   its theme colours off; ours is a fixed set — model, modes, shells and gauge
-  over cwd, branch and mode — always in theme colour, painted from the active
+  over cwd, branch, goal and mode — always in theme colour, painted from the active
   `/theme` palette.
 - **A mark on each row.** Codex's items stand bare; each of our rows leads
   with a mark, `◆` before the model and `▸` before the path (*The marks*).
@@ -345,8 +362,8 @@ accounts for both rows.
   bold in the link blue, since green here says how something ended
   (*Colour*).
 - **Fewer footer modes.** Codex multiplexes quit reminders, Esc hints, and
-  queue hints through the same row; our model row has exactly four
-  occupants (*What we build*), plus the bands that displace the whole slot.
+  queue hints through the same row. Five occupants can take the model row
+  (*What we build*), plus the bands that displace the whole slot.
   In particular the footer stays visible while a turn streams (codex hides it
   for the queue hint when the composer has a draft mid-run — we have no such
   hint).
@@ -366,6 +383,8 @@ accounts for both rows.
   each of `check-ref-format`'s rules — while non-ASCII names git allows
   stay.
 - `ui::meter`: the whole percent and the bar's cells at their edges.
+- `ui` (`src/ui/tests/goal_view.rs`) checks the goal indicator, its fit
+  beside the mode and the editor's replacement hint.
 - `ui` (`src/ui/tests/footer.rs`): `footer_rows` is 0 without session info,
   `FOOTER_ROWS` with it, 0 when a band is open, and an occupant's row (plus
   the workspace row with session info); `footer_lines` is as long as

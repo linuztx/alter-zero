@@ -172,8 +172,9 @@ The port keeps the project's pure-core / boundary split.
   the footer gauge counts what the request really carries).
 
 - **The boundary (`tui::bootstrap`, `tui::turn`, `tui::settings`)** loads
-  once at startup, **refreshes at every `start_turn`** — a re-render from
-  disk right before the context derives — and reloads on the **Project
+  once at startup, **refreshes at every `start_turn` and automatic goal
+  turn** (`docs/slash-commands/goal.md`) — a re-render from disk right
+  before the context derives — and reloads on the **Project
   docs** toggle. That per-turn refresh is what makes `/init` land: the turn
   that *writes* `AGENTS.md` ends, and the very next user message already
   carries the new guide (current codex re-reads per turn snapshot the same

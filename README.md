@@ -297,6 +297,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/copy` | Copy the last response to the clipboard |
 | `/export` | Copy or save the conversation as plain text |
 | `/diff` | Review staged, unstaged, and untracked Git changes in a full-screen viewer |
+| `/goal` | [Set or inspect a goal](docs/guides/everyday-use.md#set-a-goal). Type a space to choose clear, edit, pause or resume |
 | `/init` | Create an `AGENTS.md` contributor guide |
 | `/compact` | Summarise the conversation to free up context |
 | `/context` | See what fills the context window: tokens per category, the free space and the cache hit rate |

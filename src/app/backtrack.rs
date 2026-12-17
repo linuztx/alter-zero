@@ -36,15 +36,15 @@ pub struct Backtrack {
 }
 
 impl App {
-    /// The history indices of the conversation's user messages ([`Role::User`]
-    /// prompts, oldest first) — the backtrack gesture's target list (codex's
+    /// The history indices of user prompts (including goals, oldest
+    /// first) — the backtrack gesture's target list (codex's
     /// `user_positions_iter`). A `!` shell header is user-*typed* but not a
     /// user *prompt*, so it is never a target (codex only walks user cells).
     fn user_message_positions(&self) -> Vec<usize> {
         self.history
             .iter()
             .enumerate()
-            .filter(|(_, item)| matches!(item, HistoryItem::Message(m) if m.role == Role::User))
+            .filter(|(_, item)| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
             .map(|(index, _)| index)
             .collect()
     }
@@ -56,7 +56,7 @@ impl App {
     pub fn has_backtrack_target(&self) -> bool {
         self.history
             .iter()
-            .any(|item| matches!(item, HistoryItem::Message(m) if m.role == Role::User))
+            .any(|item| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
     }
 
     /// Would Esc in the Ctrl+O transcript overlay **begin** the backtrack
@@ -163,17 +163,26 @@ impl App {
         let HistoryItem::Message(message) = &self.history[position] else {
             return;
         };
-        let text = message.text.clone();
+        // A goal's objective is data: recalled bare, `/clear` would be a
+        // command. A resubmission stays a goal, as a refused one does.
+        let text = if message.role == Role::UserGoal {
+            format!("/goal {}", message.text)
+        } else {
+            message.text.clone()
+        };
         let images = message.images.clone();
         // Attachments of user messages *after* the rewound one leave the
         // conversation entirely — orphaned temp files, queued for deletion.
         for item in &self.history[position + 1..] {
             if let HistoryItem::Message(m) = item
-                && m.role == Role::User
+                && m.role.is_user()
             {
                 self.discarded_images.extend(m.images.iter().cloned());
             }
         }
+        let cut_goal_record = self.history[position..]
+            .iter()
+            .any(super::goal::is_goal_record);
         self.history.truncate(position);
         self.history_generation += 1;
         self.history_epoch += 1;
@@ -184,6 +193,7 @@ impl App {
         // before the cut holds the state it had there (docs/tools/task-tools.md);
         // the boundary syncs the shared registry after the rewind.
         self.reset_tasks_from_history();
+        self.repair_rewound_goal(cut_goal_record);
         // The rewound history's tail can be an older batch-sibling user
         // message — fence it off from the interrupt-undo like a resumed tail.
         self.undo_floor = self.history.len();

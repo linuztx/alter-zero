@@ -253,6 +253,9 @@ impl Session<'_> {
         let mut settled =
             self.app
                 .apply_agent_settled(id, &event, matches!(settle, Some((true, _))));
+        if matches!(event, StreamEvent::Usage(_)) {
+            self.steer_goal_budget();
+        }
         if viewing {
             self.commit_agent_view_event(&event, width, recorded);
         }
@@ -547,8 +550,8 @@ impl Session<'_> {
                 // A message the user queued into this agent, now that its loop
                 // has read it (`docs/input/queue.md`) — the bubble lands where the
                 // agent saw it, not where it was typed.
-                HistoryItem::Message(message) if message.role == Role::User => {
-                    Some(ui::message_lines(Role::User, &message.text, width))
+                HistoryItem::Message(message) if message.role.is_user() => {
+                    Some(ui::message_lines(message.role, &message.text, width))
                 }
                 // What the agent's SubagentStop hooks said — its `● Ran 1
                 // SubagentStop hook` cell (docs/extensions/hooks.md *The hook-run

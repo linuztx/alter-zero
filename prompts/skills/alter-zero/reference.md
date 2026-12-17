@@ -26,6 +26,7 @@ context.
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
 | `/diff` | Review the git changes in a full-screen viewer |
+| `/goal` | Show the saved conversation goal. `/goal <objective>` sends the objective and its active status together. Ctrl+D shows the message sent to the model. Type a space after `/goal` for `clear`, `edit`, `pause` and `resume`. Tab completes and Enter submits the literal text. Ctrl+O shows the original objective under **Goal set** and each later change |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/settings` | Open the settings menu |
 | `/theme` | Choose the colour theme |
@@ -64,7 +65,7 @@ that starts with `!` runs a shell command.
 | ↓ in an empty composer | Manage background shells and agents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
-| Ctrl+C | Clear the draft; on an empty composer, quit |
+| Ctrl+C | Clear the draft. With an empty composer, interrupt a running goal or otherwise quit |
 
 ## Permission modes
 

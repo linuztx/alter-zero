@@ -291,9 +291,25 @@ never existed:
   can reach a later turn), returns the text to the composer, purge-repaints
   the echo away, and commits a red one-line notice, `Prompt blocked by
   UserPromptSubmit hook: {reason}`. `additionalContext`
-  injects even on a block — both references' rule. A loop-initiated turn (a
-  background completion's follow-up) is marked synthetic and skips the
-  event: its prompt is not the user's. Only a sink running the turn's hooks
+  injects even on a block — both references' rule. An initial `/goal`
+  submission sends the objective through this hook. The file is created
+  before the hook starts. The recorder waits for the opening-hook verdict
+  before writing the objective and its user message. A refusal or an
+  interruption before approval rolls back the goal and leaves the
+  command in the composer. Clearing a pending replacement also clears
+  the previous goal, so a later refusal cannot bring it back.
+
+  A slow hook can finish while the user is typing another draft. The
+  refused prompt returns with its attachments. An open goal editor or
+  replacement confirmation closes first. The newer draft stays available
+  through ↑ and Ctrl+R for this session, with a goal draft recalled as
+  `/goal <objective>`. As with Ctrl+C, recall keeps the text with large
+  pastes expanded and stored secrets masked. See
+  `docs/input/history-persistence.md`.
+
+  A background completion's follow-up and a goal continuation are synthetic
+  turns, so they skip the event (`docs/slash-commands/goal.md`). Only a
+  sink running the turn's hooks
   consumes the mark, so every **user** turn clears it before it spawns — a
   mark set while hooks were off, or on the offline demo, used to outlive
   its turn and silence the user's next real prompt. The rollout is synced
@@ -439,6 +455,8 @@ existing could express them:
   4's flush-before-you-interleave), records a **`HistoryItem::HookNote`** and
   commits the report's cell; a note with no report stays cell-less inline
   and shows in the Ctrl+O transcript under its dim `● {label}` heading. The
+  goal change note uses the display label `Goal instructions` so it stays
+  distinct from the edit confirmation (`docs/slash-commands/goal.md`). The
   text is replayed **verbatim**
   by `context_messages` as the user-role message the model actually read,
   and round-tripped through the rollout so a `/resume` keeps it. Context

@@ -571,6 +571,11 @@ vocabulary (`Read(/path)`, `Bash(cargo test)`,
 the turn in the same words), a refused call marked `— denied, not run` (an
 agent re-trying a variant of a denied command should be *seen* doing so).
 
+A user-submitted goal contributes the actual request. Automatic
+continuations and background-completion messages supply no plain prompt
+to the classifier. A model-created objective therefore never becomes a
+user authorization through a later continuation (`docs/slash-commands/goal.md`).
+
 Both halves are **rolling windows over the conversation**, not one turn. A
 turn boundary is the wrong reset point for either: the request that explains
 a command is often two turns back — "set up the project" → … → an `rm -rf`

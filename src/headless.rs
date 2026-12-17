@@ -810,8 +810,8 @@ impl Reporter {
             HistoryItem::HookNote(note) => vec![format!("● {}", note.label)],
             HistoryItem::Message(message) => match message.role {
                 Role::Error => vec![format!("Error: {}", message.text.trim())],
-                Role::System => vec![message.text.trim().to_string()],
-                Role::User | Role::Shell | Role::Assistant => Vec::new(),
+                Role::System | Role::Local => vec![message.text.trim().to_string()],
+                Role::User | Role::UserGoal | Role::Shell | Role::Assistant => Vec::new(),
             },
             HistoryItem::Summary(_)
             | HistoryItem::Background(_)
@@ -887,13 +887,13 @@ fn wire_name(label: &str) -> std::borrow::Cow<'static, str> {
 fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
     Some(match item {
         HistoryItem::Message(message) => match message.role {
-            Role::User => ItemBody::UserMessage {
+            Role::User | Role::UserGoal => ItemBody::UserMessage {
                 text: &message.text,
             },
             Role::Assistant => ItemBody::AgentMessage {
                 text: &message.text,
             },
-            Role::System => ItemBody::Notice {
+            Role::System | Role::Local => ItemBody::Notice {
                 text: &message.text,
             },
             Role::Error | Role::Shell => return None,

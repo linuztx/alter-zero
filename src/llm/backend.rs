@@ -158,6 +158,9 @@ pub struct LlmBackend {
     /// offered the tools in the lead's set, and its calls are refused
     /// (`docs/agents/fork-agent.md`).
     tasks: Option<crate::tasks::TaskRegistry>,
+    /// The interactive lead can send goal requests back to the session
+    /// (`docs/slash-commands/goal.md`). No goal state is cached here.
+    goals: bool,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
     /// `SKILL.md` body into the conversation on demand. Attached only when
@@ -242,10 +245,10 @@ pub struct LlmBackend {
     compaction: Option<CompactionSlot>,
     /// The user's lifecycle hooks (`docs/extensions/hooks.md`): consulted before and
     /// after every tool call, and in the user's stead at the permission gate.
-    /// [`NoHooks`] until the boundary attaches a loaded `hooks.json`, so a
+    /// `None` until the boundary attaches a loaded `hooks.json`, so a
     /// session without one pays a vtable dispatch and nothing else. Subagents
     /// carry it too — re-tagged with their own id, so a hook can tell.
-    hooks: Arc<dyn HookSink>,
+    hooks: Option<Arc<dyn HookSink>>,
     /// The user's secrets (`docs/slash-commands/secrets.md`), when the boundary attached
     /// them: every tool call this backend and its subagents run goes through
     /// `secret_exec::run_with_secrets` — the placeholders in an acting
@@ -335,6 +338,7 @@ impl LlmBackend {
             permissions: None,
             ask: None,
             tasks: None,
+            goals: false,
             skills: None,
             mcp: None,
             imagegen: None,
@@ -347,7 +351,7 @@ impl LlmBackend {
             round_budget: None,
             steer: SteerQueue::new(),
             compaction: None,
-            hooks: Arc::new(NoHooks),
+            hooks: None,
             secrets: None,
         }
     }
@@ -424,8 +428,23 @@ impl LlmBackend {
     /// and behaves exactly as it did before the feature.
     #[must_use]
     pub fn with_hooks(mut self, hooks: Arc<dyn HookSink>) -> Self {
-        self.hooks = hooks;
+        self.hooks = Some(hooks);
         self
+    }
+
+    /// The no-op sink is stateless, so every backend can share it.
+    fn hook_sink(&self) -> Arc<dyn HookSink> {
+        static EMPTY: OnceLock<Arc<dyn HookSink>> = OnceLock::new();
+        self.hooks
+            .clone()
+            .unwrap_or_else(|| Arc::clone(EMPTY.get_or_init(|| Arc::new(NoHooks))))
+    }
+
+    fn latest_clearance(&self) -> PromptClearance {
+        self.clearance
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Attach the shared ask gate, **enabling the `askuserquestion` tool**
@@ -451,6 +470,17 @@ impl LlmBackend {
     pub fn with_tasks(mut self, registry: crate::tasks::TaskRegistry) -> Self {
         if self.tools_enabled {
             self.tasks = Some(registry);
+            self.tools_changed();
+        }
+        self
+    }
+
+    /// Offer conversation goal tools to an interactive main session that
+    /// can answer [`StreamEvent::GoalRequest`]. No effect when tools are off.
+    #[must_use]
+    pub fn with_goals(mut self) -> Self {
+        if self.tools_enabled {
+            self.goals = true;
             self.tools_changed();
         }
         self
@@ -573,7 +603,8 @@ impl LlmBackend {
 
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
-    /// when a task registry is, the MCP specs when a manager is — in one
+    /// when a task registry is, goal specs for the interactive session,
+    /// the MCP specs when a manager is — in one
     /// fixed order, so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
     /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
     /// in any order. The schemas carry the whole capability story — no prose
@@ -598,6 +629,9 @@ impl LlmBackend {
         }
         if self.tasks.is_some() {
             specs.extend(tools::task_specs());
+        }
+        if self.goals {
+            specs.extend(super::goal::specs());
         }
         if self.skills.is_some() {
             specs.push(tools::skill_spec());
@@ -1077,6 +1111,7 @@ impl ReplySource for LlmBackend {
         let permissions = self.permissions.clone();
         let ask = self.ask.clone();
         let task_list = self.tasks.clone();
+        let goal_slot = self.goals.then(|| self.steer.goal_turn(&cancel));
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
@@ -1086,7 +1121,7 @@ impl ReplySource for LlmBackend {
         let max_tool_calls = self.max_tool_calls;
         // The run's reply budget, when it has one (docs/cli/headless.md).
         let round_budget = self.round_budget.clone();
-        let hooks = Arc::clone(&self.hooks);
+        let hooks = self.hook_sink();
         let secrets = self.secrets.clone();
         // Background compaction's slot (docs/context/background-compaction.md).
         let compaction = self.compaction.clone();
@@ -1317,6 +1352,9 @@ impl ReplySource for LlmBackend {
                         call,
                         on_output,
                         |call, on_output| {
+                            if goal_slot.is_some() && tools::is_goal_tool(&call.name) {
+                                return super::goal::run_goal_tool(&tx, &cancel, call);
+                            }
                             if let Some(registry) = task_list
                                 .as_ref()
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
@@ -1408,6 +1446,9 @@ impl ReplySource for LlmBackend {
                             text: note.context,
                         })
                         .collect();
+                    if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
+                        pending.push(agent::PendingInput::Goal(note));
+                    }
                     pending.extend(steer.take().into_iter().map(agent::PendingInput::User));
                     pending
                 },
@@ -1522,6 +1563,14 @@ impl ReplySource for LlmBackend {
         })
     }
 
+    fn steer_goal(&self, note: Option<String>) {
+        self.steer.steer_goal(note);
+    }
+
+    fn prompt_clearance(&self) -> Option<PromptClearance> {
+        self.hooks.as_ref().map(|_| self.latest_clearance())
+    }
+
     fn model_name(&self) -> String {
         self.model.clone()
     }
@@ -1555,11 +1604,7 @@ impl ReplySource for LlmBackend {
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let titler = self.titler.clone();
-        let clearance = self
-            .clearance
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let clearance = self.latest_clearance();
         Some(thread::spawn(move || {
             if !clearance.wait(&cancel) {
                 return;
@@ -1862,7 +1907,7 @@ impl LlmBackend {
             imagegen: self.imagegen.clone(),
             max_retries: self.max_retries,
             max_tool_calls: self.max_tool_calls,
-            hooks: Arc::clone(&self.hooks),
+            hooks: self.hook_sink(),
             secrets: self.secrets.clone(),
             compaction: self.compaction.clone(),
         }
@@ -2160,14 +2205,16 @@ fn fork_messages(parent: &[ChatMessage], note: &str, directive: &str) -> Vec<Cha
 
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
-/// requests share the lead's cached prefix, but the user's attention and the
-/// task list are the lead's. `None` for every other tool.
+/// requests share the lead's cached prefix, but the user's attention, task
+/// list and goal are the lead's. `None` for every other tool.
 fn fork_refusal(name: &str) -> Option<&'static str> {
     if name == tools::ASK_TOOL_NAME {
         Some(
             "A fork cannot ask the user. Decide what you can, and say in your \
              report what needs the user's decision.",
         )
+    } else if tools::is_goal_tool(name) {
+        Some("A fork cannot access the session goal. Report progress to the agent that forked you.")
     } else if crate::tasks::is_task_tool(name) {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
@@ -3795,8 +3842,8 @@ mod tests {
         assert_eq!(ReplySource::agent_model(&backend, fork), None);
     }
 
-    /// A backend with the lead's whole tool set — agents, tasks, the ask
-    /// tool — talking to the loopback server on `port`.
+    /// A backend with the lead's whole tool set — agents, tasks, goals
+    /// and the ask tool — talking to the loopback server on `port`.
     fn forking_backend(port: u16) -> LlmBackend {
         let mut cfg = ModelConfig::fallback();
         cfg.api_base = format!("http://127.0.0.1:{port}/v1");
@@ -3805,6 +3852,7 @@ mod tests {
         LlmBackend::configure(cfg, Some("lead prompt".into()), true)
             .with_agents(AgentRegistry::new(events))
             .with_tasks(crate::tasks::TaskRegistry::new())
+            .with_goals()
             .with_ask(AskGate::new())
     }
 
@@ -3876,14 +3924,16 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_is_refused_the_user_and_the_task_list_which_are_the_leads() {
+    fn a_fork_is_refused_the_user_task_list_and_goal_which_are_the_leads() {
         // Offered the lead's whole tool set for its cached prefix, a fork may
-        // still not stop to ask the user or change the lead's checklist.
+        // still not ask the user or change the lead's checklist or goal.
         let calls = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
             {"index": 0, "id": "q1", "type": "function",
              "function": {"name": tools::ASK_TOOL_NAME, "arguments": "{}"}},
             {"index": 1, "id": "t1", "type": "function",
-             "function": {"name": "taskcreate", "arguments": "{\"subject\":\"s\"}"}}
+             "function": {"name": "taskcreate", "arguments": "{\"subject\":\"s\"}"}},
+            {"index": 2, "id": "g1", "type": "function",
+             "function": {"name": "update_goal", "arguments": "{\"status\":\"complete\"}"}}
         ]}}]})
         .to_string();
         let finished = serde_json::json!({
@@ -3935,6 +3985,7 @@ mod tests {
             answer("q1")
         );
         assert!(answer("t1").contains("task list"), "{}", answer("t1"));
+        assert!(answer("g1").contains("session goal"), "{}", answer("g1"));
     }
 
     #[test]
@@ -4388,6 +4439,178 @@ mod tests {
             .iter()
             .map(|definition| definition.name.clone())
             .collect()
+    }
+
+    #[test]
+    fn only_an_interactive_lead_can_act_on_the_session_goal() {
+        let lead = forking_backend(1);
+        let interactive = tool_names(&lead);
+        let headless = tool_names(&LlmBackend::configure(ModelConfig::fallback(), None, true));
+        let child = ReplySource::agent_tool_definitions(&lead, "explore");
+        let off = LlmBackend::configure(ModelConfig::fallback(), None, false).with_goals();
+        assert!(tool_names(&off).is_empty());
+        let cached = LlmBackend::configure(ModelConfig::fallback(), None, true);
+        assert_eq!(tool_names(&cached), headless);
+        let attached = tool_names(&cached.with_goals());
+        for name in ["get_goal", "create_goal", "update_goal"] {
+            assert!(
+                interactive.iter().any(|tool| tool == name),
+                "{name} missing"
+            );
+            assert!(
+                attached.iter().any(|tool| tool == name),
+                "{name} missing after rebind"
+            );
+            assert!(!headless.iter().any(|tool| tool == name));
+            assert!(!child.iter().any(|tool| tool.name == name));
+            // Forks inherit the lead's tool specs for prefix caching. They
+            // must be refused at execution time.
+            assert!(fork_refusal(name).is_some_and(|reason| reason.contains("goal")));
+        }
+    }
+
+    #[test]
+    fn a_goal_call_cannot_resume_or_rewrite_the_users_objective() {
+        let (port, bodies) = sse_server_recording(vec![
+            calling("resume", "update_goal", r#"{"status":"active"}"#),
+            calling(
+                "rewrite",
+                "update_goal",
+                r#"{"status":"complete","objective":"other"}"#,
+            ),
+            calling("empty", "create_goal", r#"{"objective":" \t "}"#),
+            calling(
+                "budget",
+                "create_goal",
+                r#"{"objective":"Test","token_budget":0}"#,
+            ),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Finished.")],
+                cut: false,
+            },
+        ]);
+        let backend = forking_backend(port).with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn("go".into(), Vec::new(), Vec::new(), tx, CancelToken::new());
+        while let Some(event) = events.blocking_recv() {
+            assert!(!matches!(event, StreamEvent::Permission(_)));
+        }
+        turn.join().expect("the turn");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 5);
+        for (round, call, expected) in [
+            (1, "resume", "complete"),
+            (2, "rewrite", "objective"),
+            (3, "empty", "objective"),
+            (4, "budget", "positive"),
+        ] {
+            let result = answered(&requests[round], call);
+            assert!(result.contains(expected), "{call}: {result}");
+        }
+    }
+
+    #[test]
+    fn goals_reply_with_structured_context_and_deliver_the_latest_edit_between_rounds() {
+        use crate::goal::{Goal, GoalStatus};
+        use crate::llm::GoalOp;
+
+        let (port, bodies) = sse_server_recording(vec![
+            calling("get", "get_goal", "{}"),
+            calling(
+                "create",
+                "create_goal",
+                r#"{"objective":" Test ","token_budget":50}"#,
+            ),
+            calling("update", "update_goal", r#"{"status":"complete"}"#),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Finished.")],
+                cut: false,
+            },
+        ]);
+        let backend = forking_backend(port).with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn("go".into(), Vec::new(), Vec::new(), tx, CancelToken::new());
+        let mut results = Vec::new();
+        let mut notes = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::GoalRequest(request) => match &request.op {
+                    GoalOp::Get => request.respond(Ok(("test", None))),
+                    GoalOp::Create {
+                        objective,
+                        token_budget,
+                    } => {
+                        assert_eq!(objective, "Test");
+                        assert_eq!(*token_budget, Some(50));
+                        backend.steer_goal(Some("Old objective".into()));
+                        backend.steer_goal(Some("Verify all tests".into()));
+                        let mut goal = Goal::new(objective.clone());
+                        goal.token_budget = *token_budget;
+                        request.respond(Ok(("test", Some(goal))));
+                    }
+                    GoalOp::Update(status) => {
+                        assert_eq!(*status, GoalStatus::Complete);
+                        request.respond(Ok((
+                            "test",
+                            Some(Goal {
+                                objective: "Verify all tests".into(),
+                                status: *status,
+                                token_budget: Some(50),
+                                tokens_used: 30,
+                                time_used_ms: 1_900,
+                                created_at: Some(10),
+                                updated_at: Some(12),
+                            }),
+                        )));
+                    }
+                },
+                StreamEvent::ToolAnswered {
+                    display, result, ..
+                } => results.push((display, result)),
+                StreamEvent::HookNote {
+                    label,
+                    text,
+                    report: None,
+                } => notes.push((label, text)),
+                StreamEvent::Permission(_) | StreamEvent::Steered { .. } => panic!("{event:?}"),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(results.len(), 3);
+        assert_eq!(notes, [("Goal updated".into(), "Verify all tests".into())]);
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 4);
+        let last = requests[2]["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["role"], "user");
+        assert_eq!(body_text(last), "Verify all tests");
+        for (index, id) in ["get", "create", "update"].into_iter().enumerate() {
+            assert_eq!(answered(&requests[index + 1], id), results[index].1);
+        }
+        assert_eq!(results[0].0, "No goal set");
+        let empty: serde_json::Value = serde_json::from_str(&results[0].1).unwrap();
+        assert_eq!(
+            empty,
+            serde_json::json!({
+                "goal": null, "remainingTokens": null, "completionBudgetReport": null
+            })
+        );
+        assert_eq!(results[1].0, "Goal created");
+        assert_eq!(results[2].0, "Goal complete");
+        let result: serde_json::Value = serde_json::from_str(&results[2].1).unwrap();
+        assert_eq!(result["goal"]["status"], "complete");
+        assert_eq!(result["goal"]["objective"], "Verify all tests");
+        assert_eq!(result["goal"]["timeUsedSeconds"], 1);
+        assert_eq!(result["goal"]["tokenBudget"], 50);
+        assert_eq!(result["goal"]["tokensUsed"], 30);
+        assert_eq!(result["remainingTokens"], 20);
+        assert!(result["completionBudgetReport"].is_string());
     }
 
     #[test]
@@ -6108,6 +6331,24 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn prompt_clearance_only_tracks_the_hooked_turn_it_was_captured_for() {
+        let backend = titling_backend(1);
+        assert!(backend.prompt_clearance().is_none());
+        let backend = backend.with_hooks(Arc::new(RefusingPrompts));
+        let (pending, verdict) = PromptClearance::pending();
+        *backend.clearance.lock().unwrap() = pending;
+        let captured = backend.prompt_clearance().expect("hooks attached");
+        assert!(!captured.is_cleared());
+        verdict.clear();
+        assert!(captured.is_cleared());
+        let (next, refused) = PromptClearance::pending();
+        *backend.clearance.lock().unwrap() = next;
+        drop(refused);
+        assert!(!backend.prompt_clearance().unwrap().is_cleared());
+        assert!(captured.is_cleared(), "the first turn retains its decision");
+    }
+
+    #[test]
     fn a_prompt_a_hook_refused_is_never_sent_for_a_title() {
         // The title is asked beside the turn, but its request waits for the
         // turn's opening hooks: a refused prompt never leaves the machine
@@ -6129,6 +6370,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             tx,
             CancelToken::new(),
         );
+        let clearance = backend.prompt_clearance().expect("hooks attached");
         let request = TitleRequest::new(1, None, [prompt]).expect("a request");
         let (title_tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
         let title = backend
@@ -6141,6 +6383,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             blocked |= matches!(event, StreamEvent::PromptBlocked { .. });
         }
         assert!(blocked, "the hook refused the prompt");
+        assert!(!clearance.is_cleared());
         assert!(answers.try_recv().is_err(), "no title for a refused prompt");
         assert!(bodies.try_recv().is_err(), "nothing was sent anywhere");
     }

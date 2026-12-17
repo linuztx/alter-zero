@@ -21,7 +21,7 @@ use super::conversation::is_shell_header;
 use super::file_cell::draft_cell;
 use super::hook_cell::hook_report_full_cell;
 use super::message::{
-    assistant_message_rows, compaction_full_lines, hook_note_lines, user_stamp_lines,
+    assistant_message_rows, compaction_full_lines, hook_note_lines, message_cell, user_stamp_lines,
 };
 use super::reasoning::{reasoning_full_lines, reasoning_live_full_lines};
 use super::stream_render::StreamRender;
@@ -267,7 +267,7 @@ enum ItemCells {
     /// No entry — a turn's receipt, a fact about the turn rather than a cell.
     None,
     /// One cell, every row but the spacer, its first `header` rows its
-    /// header (0 for a message, which has none).
+    /// header (0 for a plain message).
     One { header: usize },
     /// A `!` command's header: one cell with the output under it
     /// ([`EntryWalk::shell_header`]).
@@ -308,18 +308,18 @@ fn transcript_item_into<R: RowSink>(
             ItemCells::One { header: 0 }
         }
         HistoryItem::Message(m) => {
-            let message = message_lines(m.role, &m.text, width);
-            if m.role == Role::User {
+            let (message, header) = message_cell(m.role, &m.text, width);
+            if m.role.is_user() {
                 user_rows = Some(message.len());
             }
             page.push_rows(message);
-            if m.role == Role::User {
+            if m.role.is_user() {
                 page.push_rows(user_stamp_lines(&m.timestamp, width));
             }
             if m.role == Role::Shell {
                 ItemCells::ShellHeader
             } else {
-                ItemCells::One { header: 0 }
+                ItemCells::One { header }
             }
         }
         HistoryItem::Tool(t) => {

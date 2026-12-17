@@ -45,7 +45,8 @@ wall-clock can't live there. So:
    `flush_streaming_segment`, `finish_stream`, `fail_stream`, `end_tool`) —
    i.e. completion time. `ui` stays dumb: it just renders the stored string.
 3. **The stamp is added in `transcript_lines` only**, and only for
-   `Role::User` messages (`ui::user_stamp_lines`: a blank row + the dim stamp
+   user messages, including `Role::UserGoal` cells
+   (`ui::user_stamp_lines`: a blank row + the dim stamp
    right-aligned to the view width). The shared line-builders
    (`message_lines`, `tool_lines`, `tool_full_lines`, `summary_lines`) are
    untouched, so the inline view (`render_live`, `conversation_lines`) can

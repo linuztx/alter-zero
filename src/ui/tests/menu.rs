@@ -10,6 +10,7 @@ use crate::ui::theme::{
     shortcuts_text_color,
 };
 use crate::ui::wrap::cols;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[test]
 fn menu_window_keeps_the_selection_visible() {
@@ -83,6 +84,66 @@ fn command_rows(lines: &[Line<'_>]) -> Vec<String> {
 #[test]
 fn menu_rows_is_zero_when_the_palette_is_closed() {
     assert_eq!(menu_rows(&App::new(), 60), 0);
+}
+
+#[test]
+fn goal_space_offers_four_controls_in_the_palette_band() {
+    let mut app = App::new();
+    app.on_paste("/goal ");
+    let lines = command_menu_lines(&app, 80);
+    assert_eq!(
+        lines.iter().map(plain).collect::<Vec<_>>(),
+        ["→ clear", "  edit", "  pause", "  resume", "  (1/4)"]
+    );
+    assert_eq!(highlighted_row(&lines), 0);
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    let lines = command_menu_lines(&app, 80);
+    assert_eq!(highlighted_row(&lines), 3);
+    assert_eq!(plain(&lines[3]), "→ resume");
+    assert_eq!(plain(&lines[4]), counter_text(3, 4));
+    for width in [1, 3, 7, 8, 40, 80] {
+        let lines = command_menu_lines(&app, width);
+        assert_eq!(usize::from(band_rows(&app, width)), lines.len());
+        assert!(
+            lines
+                .iter()
+                .all(|line| cols(&plain(line)) <= usize::from(width))
+        );
+    }
+}
+
+#[test]
+fn goal_suggestions_filter_and_give_way_to_free_text_and_mentions() {
+    let mut app = App::new();
+    app.on_paste("/goal P");
+    let matches = |app: &App| {
+        command_menu_lines(app, 80)
+            .iter()
+            .map(plain)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(matches(&app), ["→ pause", "  (1/1)"]);
+    app.on_paste("aint the room");
+    assert!(matches(&app).is_empty());
+    app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    app.on_paste("/goal res");
+    app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(matches(&app).is_empty(), "Tab dismissed the suggestions");
+    app.on_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(matches(&app), ["→ resume", "  (1/1)"]);
+    app.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    assert!(matches(&app).is_empty(), "history search owns the composer");
+    for literal in [
+        "!/goal ",
+        " /goal ",
+        "/goal @file",
+        "/goal e more",
+        "/goal \ne",
+    ] {
+        let mut app = App::new();
+        app.on_paste(literal);
+        assert!(matches(&app).is_empty(), "{literal:?}");
+    }
 }
 
 /// The palette's `(n/total)` counter row as plain text, the way it reads
@@ -2189,5 +2250,24 @@ fn the_skill_entry_is_an_ordinary_grid_slot() {
             .filter(|text| text.starts_with("$ "))
             .count();
         assert_eq!(listed, 1, "listed once at {width} columns");
+    }
+}
+
+#[test]
+fn the_shortcut_band_names_the_ctrl_c_action_during_goal_work() {
+    let mut app = App::new();
+    app.on_paste("/goal inspect");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    app.begin_stream();
+    app.shortcuts_open = true;
+    for width in [40, 54, 100] {
+        let mut buf = buffer(width, 30);
+        render_live(buf.area, &mut buf, &app);
+        let screen = (0..30).map(|y| row(&buf, y, width)).collect::<String>();
+        assert!(
+            screen.contains("ctrl+c to interrupt") || screen.contains("ctrl+c interrupt"),
+            "{screen}"
+        );
+        assert!(!screen.contains("ctrl+c to quit"));
     }
 }

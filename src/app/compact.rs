@@ -89,7 +89,7 @@ impl App {
         self.streaming = None;
         self.tool_drafts.clear();
         self.status = None;
-        let mut compaction = Compaction {
+        Some(self.commit_compaction(Compaction {
             // A model reply often ends with a trailing newline; the bridge
             // adds its own separators, so store the summary trimmed.
             summary: summary.trim().to_string(),
@@ -100,9 +100,16 @@ impl App {
             secs: elapsed_secs,
             kept: 0,
             background: false,
-        };
+        }))
+    }
+
+    /// Both kinds of compaction place the current goal after the summary.
+    /// Count that note in the new window and keep the marker's own index.
+    fn commit_compaction(&mut self, mut compaction: Compaction) -> Compaction {
+        let marker = self.history.len();
         self.history
             .push(HistoryItem::Compaction(compaction.clone()));
+        self.record_compacted_goal(compaction.background);
         // The gauge drops by the estimate of what the summary replaced
         // (codex's recompute_token_usage) — what the provider counts beyond
         // the estimate, its framing and its own rendering of the tool
@@ -112,10 +119,10 @@ impl App {
         // conversation the marker just replaced (`docs/context/context-usage.md`).
         self.last_usage = None;
         compaction.after = self.context_used;
-        if let Some(HistoryItem::Compaction(recorded)) = self.history.last_mut() {
+        if let HistoryItem::Compaction(recorded) = &mut self.history[marker] {
             recorded.after = self.context_used;
         }
-        Some(compaction)
+        compaction
     }
 
     /// Inject the active model's context window in tokens (the boundary's
@@ -377,7 +384,7 @@ impl App {
         // What the summary replaces is the context at the swap: the turn kept
         // working while it was written.
         self.sync_context_used();
-        let mut compaction = Compaction {
+        Some(self.commit_compaction(Compaction {
             summary,
             timestamp: self.now_stamp(),
             before: self.context_used,
@@ -386,19 +393,7 @@ impl App {
             secs: job.secs,
             kept: self.history.len() - job.start,
             background: true,
-        };
-        self.history
-            .push(HistoryItem::Compaction(compaction.clone()));
-        // The gauge re-reads the compacted derivation, and the newest frame
-        // described the conversation the marker just replaced
-        // (`docs/context/context-usage.md`) — `finish_compact`'s rule.
-        self.refresh_context_used();
-        self.last_usage = None;
-        compaction.after = self.context_used;
-        if let Some(HistoryItem::Compaction(recorded)) = self.history.last_mut() {
-            recorded.after = self.context_used;
-        }
-        Some(compaction)
+        }))
     }
 
     /// Forget the background summary — its history moved, or it failed —

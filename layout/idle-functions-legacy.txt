@@ -197,13 +197,14 @@ _ZN10alter_zero2ui6layout23stream_preview_max_rows17h*
 _ZN10alter_zero2ui6layout5repin17h*
 _ZN10alter_zero2ui6layout9hang_rows17h*
 _ZN10alter_zero2ui6layout9input_box17h*
-_ZN10alter_zero2ui6status18format_token_count17h*
 _ZN10alter_zero2ui7offline12offline_rows17h*
 _ZN10alter_zero2ui7offline20status_offline_lines17h*
 _ZN10alter_zero2ui7palette14activate_theme17h*
 _ZN10alter_zero2ui8ask_view10ask_height17h*
 _ZN10alter_zero2ui8mcp_view15mcp_menu_height17h*
 _ZN10alter_zero2ui9animation18animation_frame_in17h*
+_ZN10alter_zero2ui9goal_view15goal_view_lines17h*
+_ZN10alter_zero2ui9goal_view19goal_confirm_height17h*
 _ZN10alter_zero2ui9view_flow18render_framed_tail17h*
 _ZN10alter_zero2ui9view_flow19view_flow_signature17h*
 _ZN10alter_zero2ui9view_flow9view_flow17h*
@@ -262,11 +263,14 @@ _ZN10alter_zero3app3ask38_$LT$impl$u20$alter_zero..app..App$GT$16has_pending_ask
 _ZN10alter_zero3app3ask38_$LT$impl$u20$alter_zero..app..App$GT$17set_ask_remaining17h*
 _ZN10alter_zero3app3ask38_$LT$impl$u20$alter_zero..app..App$GT$19take_abandoned_asks17h*
 _ZN10alter_zero3app3ask38_$LT$impl$u20$alter_zero..app..App$GT$3ask17h*
+_ZN10alter_zero3app4goal38_$LT$impl$u20$alter_zero..app..App$GT$14set_goal_clock17h*
+_ZN10alter_zero3app4goal38_$LT$impl$u20$alter_zero..app..App$GT$4goal17h*
 _ZN10alter_zero3app4look17LookFile$LT$T$GT$5adopt17h*
 _ZN10alter_zero3app4tips38_$LT$impl$u20$alter_zero..app..App$GT$10tip_cursor17h*
 _ZN10alter_zero3app4tips38_$LT$impl$u20$alter_zero..app..App$GT$3tip17h*
 _ZN10alter_zero3app4tips38_$LT$impl$u20$alter_zero..app..App$GT$9seed_tips17h*
 _ZN10alter_zero3app4turn10StatusVerb13opening_index17h*
+_ZN10alter_zero3app4turn18format_token_count17h*
 _ZN10alter_zero3app4turn38_$LT$impl$u20$alter_zero..app..App$GT$14streaming_text17h*
 _ZN10alter_zero3app4turn38_$LT$impl$u20$alter_zero..app..App$GT$17seed_status_verbs17h*
 _ZN10alter_zero3app5agent38_$LT$impl$u20$alter_zero..app..App$GT$12viewed_agent17h*
@@ -303,6 +307,7 @@ _ZN10alter_zero3app7compact38_$LT$impl$u20$alter_zero..app..App$GT$22compaction_
 _ZN10alter_zero3app7compact38_$LT$impl$u20$alter_zero..app..App$GT$22set_compaction_elapsed17h*
 _ZN10alter_zero3app7secrets38_$LT$impl$u20$alter_zero..app..App$GT$16set_secret_metas17h*
 _ZN10alter_zero3app7secrets38_$LT$impl$u20$alter_zero..app..App$GT$19set_secret_redactor17h*
+_ZN10alter_zero3app8commands38_$LT$impl$u20$alter_zero..app..App$GT$16goal_completions17h*
 _ZN10alter_zero3app8settings38_$LT$impl$u20$alter_zero..app..App$GT$12settings_mut17h*
 _ZN10alter_zero3app8settings38_$LT$impl$u20$alter_zero..app..App$GT$24set_setting_availability17h*
 _ZN10alter_zero3app8settings38_$LT$impl$u20$alter_zero..app..App$GT$8settings17h*
@@ -335,6 +340,7 @@ _ZN10alter_zero3llm3mcp7manager10McpManager3new17h*
 _ZN10alter_zero3llm3mcp7manager10McpManager9is_active17h*
 _ZN10alter_zero3llm3xai10store_path17h*
 _ZN10alter_zero3llm3xai14set_store_path17h*
+_ZN10alter_zero3llm4goal5specs17h*
 _ZN10alter_zero3llm5cline10store_path17h*
 _ZN10alter_zero3llm5cline14set_store_path17h*
 _ZN10alter_zero3llm5hooks12CommandHooks3new17h*
@@ -376,6 +382,7 @@ _ZN10alter_zero3llm6openai12OpenAiClient15native_wire_for17h*
 _ZN10alter_zero3llm6openai12OpenAiClient18with_native_levels17h*
 _ZN10alter_zero3llm6openai12OpenAiClient25loads_companions_natively17h*
 _ZN10alter_zero3llm6openai12OpenAiClient3new17h*
+_ZN10alter_zero3llm7backend10LlmBackend10with_goals17h*
 _ZN10alter_zero3llm7backend10LlmBackend10with_steer17h*
 _ZN10alter_zero3llm7backend10LlmBackend10with_tasks17h*
 _ZN10alter_zero3llm7backend10LlmBackend11with_agents17h*
@@ -562,6 +569,7 @@ _ZN10alter_zero3tui8recorder15SessionRecorder17selection_pending17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder20publish_conversation17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder3new17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder4sync17h*
+_ZN10alter_zero3tui8recorder15SessionRecorder8set_goal17h*
 _ZN10alter_zero3tui8recorder15SessionRecorder9set_title17h*
 _ZN10alter_zero3tui8settings42_$LT$impl$u20$alter_zero..tui..Session$GT$25sync_setting_availability17h*
 _ZN10alter_zero3tui9bootstrap42_$LT$impl$u20$alter_zero..tui..Session$GT$15after_iteration17h*
@@ -609,7 +617,6 @@ _ZN10alter_zero4term6anchor10row_buffer17h*
 _ZN10alter_zero4term6anchor11changed_row17h*
 _ZN10alter_zero4term6anchor12changed_rows28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero4term6anchor13changed_cells17h*
-_ZN10alter_zero4term6anchor6Anchor6paints17h*
 _ZN10alter_zero4term6anchor6Anchor7painted17h*
 _ZN10alter_zero4term6anchor6Anchor8take_due17h*
 _ZN10alter_zero4term6anchor9span_cols17h*
@@ -1210,7 +1217,6 @@ _ZN5tokio4sync4mpsc4chan7channel17h*
 _ZN5tokio4sync4mpsc4list11Rx$LT$T$GT$3pop17h*
 _ZN5tokio4sync4mpsc4list11Tx$LT$T$GT$10find_block17h*
 _ZN5tokio4sync4mpsc4list11Tx$LT$T$GT$4push17h*
-_ZN5tokio4sync4mpsc9unbounded17unbounded_channel17h*
 _ZN5tokio4sync4mpsc9unbounded26UnboundedReceiver$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN5tokio4sync4mpsc9unbounded26UnboundedReceiver$LT$T$GT$8try_recv17h*
 _ZN5tokio4sync4task12atomic_waker11AtomicWaker15register_by_ref17h*
@@ -1390,6 +1396,7 @@ _ZN82_$LT$serde_json..value..ser..Serializer$u20$as$u20$serde_core..ser..Seriali
 _ZN82_$LT$std..io..Split$LT$B$GT$$u20$as$u20$core..iter..traits..iterator..Iterator$GT$4next17h*
 _ZN82_$LT$toml_edit..de..table..TableMapAccess$u20$as$u20$serde_core..de..MapAccess$GT$13next_key_seed17h*
 _ZN82_$LT$toml_edit..de..table..TableMapAccess$u20$as$u20$serde_core..de..MapAccess$GT$15next_value_seed17h*
+_ZN83_$LT$alter_zero..llm..thread_title..Clearance$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN83_$LT$mio..net..tcp..listener..TcpListener$u20$as$u20$mio..event..source..Source$GT$8register17h*
 _ZN83_$LT$std..sync..poison..mutex..Mutex$LT$T$GT$$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN84_$LT$alter_zero..llm..classifier..SafetyClassifier$u20$as$u20$core..clone..Clone$GT$5clone17h*
@@ -1516,15 +1523,10 @@ _ZN9toml_edit6parser7strings12basic_string17h*
 _ZN9toml_edit6parser7strings6string17h*
 _ZN9toml_edit6parser7strings7escaped17h*
 _ZN9toml_edit6parser8document12parse_keyval17h*
-ceil
-ceilf
-floor
-floorf
 main
 round
 roundf
 trunc
-truncf
 [a first run]
 _ZN104_$LT$rustls..crypto..ring..tls12..GcmAlgorithm$u20$as$u20$rustls..crypto..cipher..Tls12AeadAlgorithm$GT$4fips17h*
 _ZN10alter_zero3app10tool_group12group_counts17h*
@@ -1550,7 +1552,6 @@ _ZN10alter_zero6stream6source11ReplySource20loads_tools_natively17h*
 _ZN10alter_zero6stream6source11ReplySource21agent_system_reminder17h*
 _ZN10alter_zero6stream6source11ReplySource21deferred_tool_listing17h*
 _ZN10alter_zero6stream6source11ReplySource24classifier_system_prompt17h*
-_ZN11parking_lot9raw_mutex8RawMutex11unlock_slow17h*
 _ZN80_$LT$alter_zero..settings..SessionSettings$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN94_$LT$alter_zero..stream..dummy..DummyAi$u20$as$u20$alter_zero..stream..source..ReplySource$GT$10model_name17h*
 [with plugins]

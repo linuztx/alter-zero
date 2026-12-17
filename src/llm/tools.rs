@@ -87,7 +87,8 @@ pub struct ToolOutcome {
     /// `None` for every other tool.
     pub tasks: Option<crate::tasks::TaskStore>,
     /// `Some(text)` when the **model-facing result differs from the displayed
-    /// cell text**. Three tools split this way: `write`/`edit`, whose cell
+    /// cell text**. The goal tools return JSON under a short status
+    /// (`docs/slash-commands/goal.md`). Other examples are `write`/`edit`, whose cell
     /// keeps the numbered content or diff hunks while the model reads a
     /// one-line ack ([`write_ack`]/[`edit_ack`], `docs/tools/tools.md`); `skill`,
     /// whose cell is one green line over the rendered body
@@ -537,6 +538,19 @@ pub const ASK_TOOL_NAME: &str = "askuserquestion";
 /// resolved cell replaces the whole header with the outcome headline
 /// (`docs/tools/ask.md`).
 pub const ASK_TOOL_DISPLAY: &str = "AskUserQuestion";
+
+// Conversation goals keep the Codex wire names. The underscores are
+// restored by context::wire_tool_name when replaying the recorded cell.
+pub(crate) const GET_GOAL_TOOL: &str = "get_goal";
+pub(crate) const CREATE_GOAL_TOOL: &str = "create_goal";
+pub(crate) const UPDATE_GOAL_TOOL: &str = "update_goal";
+pub(crate) const GET_GOAL_DISPLAY: &str = "GetGoal";
+pub(crate) const CREATE_GOAL_DISPLAY: &str = "CreateGoal";
+pub(crate) const UPDATE_GOAL_DISPLAY: &str = "UpdateGoal";
+
+pub(crate) fn is_goal_tool(name: &str) -> bool {
+    matches!(name, GET_GOAL_TOOL | CREATE_GOAL_TOOL | UPDATE_GOAL_TOOL)
+}
 
 /// The `AskUserQuestion` tool definition (`docs/tools/ask.md`) — offered only when
 /// an [`crate::ask::AskGate`] is attached (`LlmBackend::with_ask`): without
@@ -1730,6 +1744,9 @@ pub fn display_name(name: &str) -> String {
         "edit" => "Edit".to_string(),
         AGENT_TOOL_NAME => "Agent".to_string(),
         ASK_TOOL_NAME => ASK_TOOL_DISPLAY.to_string(),
+        GET_GOAL_TOOL => GET_GOAL_DISPLAY.to_string(),
+        CREATE_GOAL_TOOL => CREATE_GOAL_DISPLAY.to_string(),
+        UPDATE_GOAL_TOOL => UPDATE_GOAL_DISPLAY.to_string(),
         crate::skills::SKILL_TOOL_NAME => crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
@@ -1850,6 +1867,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
             None => Some(partial_file_path(arguments).unwrap_or_default()),
         },
         AGENT_TOOL_NAME => field("description"),
+        GET_GOAL_TOOL => Some(String::new()),
+        CREATE_GOAL_TOOL => field("objective"),
+        UPDATE_GOAL_TOOL => field("status"),
         // `● Skill(dataviz)` — the name alone, the reference's header. The
         // optional `args` stay out of it: they are prose, and the cell has
         // one line (`docs/extensions/skills.md`).
@@ -3003,6 +3023,25 @@ pub fn truncate_output(s: String, max_bytes: usize) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_tool_headers_name_the_action_and_only_its_main_argument() {
+        assert_eq!(display_name("get_goal"), "GetGoal");
+        assert_eq!(display_name("create_goal"), "CreateGoal");
+        assert_eq!(display_name("update_goal"), "UpdateGoal");
+        assert_eq!(summarize_call("get_goal", "{}"), "");
+        assert_eq!(
+            summarize_call(
+                "create_goal",
+                r#"{"objective":"Fix\ntests","token_budget":42}"#
+            ),
+            "Fix tests"
+        );
+        assert_eq!(
+            summarize_call("update_goal", r#"{"status":"blocked"}"#),
+            "blocked"
+        );
+    }
 
     #[test]
     fn read_window_is_format_read_over_the_whole_file() {

@@ -3,7 +3,7 @@
 //! running the highlighted command.
 //!
 //! Each command's behaviour is documented where the feature lives —
-//! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`,
+//! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`, `docs/slash-commands/goal.md`,
 //! `docs/context/compact.md`, `docs/sessions/resume.md`,
 //! `docs/sessions/fork.md` — and a mid-turn rejection surfaces as a toast
 //! rather than a scrollback bullet (`docs/screen/toast.md`).
@@ -137,6 +137,9 @@ pub enum CommandEffect {
     Worktree,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
+    /// View or set the conversation's goal. Tab offers its control words
+    /// in the palette band. See `docs/slash-commands/goal.md`.
+    Goal,
     /// Open the inline `/model` picker. Works **mid-turn** — it only replaces the
     /// composer, never the running turn (which streams on its own thread); a
     /// switch only rebinds the *next* turn's backend. See `docs/llm/llm.md` /
@@ -358,6 +361,11 @@ pub const COMMANDS: &[SlashCommand] = &[
     ),
     SlashCommand::builtin("diff", "Review Git changes", CommandEffect::Diff),
     SlashCommand::builtin(
+        "goal",
+        "Set or view the goal for a long-running task",
+        CommandEffect::Goal,
+    ),
+    SlashCommand::builtin(
         "login",
         "Sign in, add an API key, or connect a local model",
         CommandEffect::Login,
@@ -423,15 +431,75 @@ pub struct CommandMenu {
 /// The slash-command query in `input`, if it is a **bare command token**: a
 /// leading `/` followed by no whitespace (so `/`, `/cl`, `/clear` qualify, but
 /// `ask /clear`, `/clear me`, and `/a\nb` do not — a space or newline ends it).
-/// `Some("")` for a lone `/` (lists everything).
+/// `Some("")` for a lone `/` (lists everything). Codex's repeated-o
+/// spelling of `/goal` highlights the same row as the short spelling.
 #[must_use]
 pub fn command_query(input: &str) -> Option<&str> {
     let rest = input.strip_prefix('/')?;
     if rest.chars().any(char::is_whitespace) {
         None
+    } else if rest.len() > "goal".len() && goal_suffix(input) == Some("") {
+        Some("goal")
     } else {
         Some(rest)
     }
+}
+
+/// Enter and Tab share the same vocabulary. The order is the one displayed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GoalControl {
+    Clear,
+    Edit,
+    Pause,
+    Resume,
+}
+
+impl GoalControl {
+    const ALL: &[Self] = &[Self::Clear, Self::Edit, Self::Pause, Self::Resume];
+
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Edit => "edit",
+            Self::Pause => "pause",
+            Self::Resume => "resume",
+        }
+    }
+
+    pub(super) fn parse(argument: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|c| c.word().eq_ignore_ascii_case(argument))
+    }
+}
+
+/// Only a leading command accepts arguments. Like Codex, accept one or
+/// more o's in goal. Preserve whitespace and byte positions for Tab.
+fn goal_suffix(input: &str) -> Option<&str> {
+    let (start, tail) = input.split_at_checked("/go".len())?;
+    if !start.eq_ignore_ascii_case("/go") {
+        return None;
+    }
+    let (end, rest) = tail
+        .trim_start_matches(['o', 'O'])
+        .split_at_checked("al".len())?;
+    (end.eq_ignore_ascii_case("al") && (rest.is_empty() || rest.starts_with(char::is_whitespace)))
+        .then_some(rest)
+}
+
+/// The command's byte length and literal argument on submission.
+pub(super) fn goal_args(input: &str) -> Option<(usize, &str)> {
+    let suffix = goal_suffix(input)?;
+    Some((input.len() - suffix.len(), suffix.trim()))
+}
+
+/// The same live matches drive the palette, navigation and Tab. The prefix
+/// for filtering stops at the caret, but Tab replaces the entire word.
+pub(crate) struct GoalCompletions {
+    pub(crate) choices: &'static [GoalControl],
+    pub(crate) selected: usize,
+    range: Range<usize>,
 }
 
 /// The rows of `commands` whose name starts with `query` (case-insensitive),
@@ -463,6 +531,9 @@ impl App {
             .map_or(&[][..], |speed| speed.tiers.as_slice());
         let mut commands: Vec<SlashCommand> = Vec::with_capacity(COMMANDS.len() + tiers.len());
         for command in COMMANDS {
+            if command.effect == CommandEffect::Goal && self.agent_view.is_some() {
+                continue;
+            }
             commands.push(command.clone());
             if command.effect != CommandEffect::Model {
                 continue;
@@ -484,15 +555,22 @@ impl App {
     /// token won't reopen the palette — only leaving and re-entering command mode
     /// (a None→Some transition) does.
     pub(super) fn refresh_command_menu(&mut self, had_query: bool) {
+        self.goal_selection = None;
         // In shell mode the whole draft is a literal command — a leading `/`
-        // there (e.g. `!/usr/bin/env`) is a path, never the palette.
-        if self.shell_mode {
+        // there (e.g. `!/usr/bin/env`) is a path, never the palette. In an
+        // agent chat even bare `/goal` belongs to the agent as a message.
+        if self.shell_mode
+            || (self.agent_view.is_some() && goal_suffix(self.input.text()) == Some(""))
+        {
             self.command_menu = None;
             return;
         }
 
         match command_query(self.input.text()) {
-            None => self.command_menu = None,
+            None => {
+                self.command_menu = None;
+                self.goal_selection = self.is_goal_command().then_some(0);
+            }
             Some(query) => {
                 let matches = matching_commands(&self.commands(), query).len();
                 match &mut self.command_menu {
@@ -504,6 +582,75 @@ impl App {
                 }
             }
         }
+    }
+
+    pub(super) fn is_goal_command(&self) -> bool {
+        !self.shell_mode && self.agent_view.is_none() && goal_suffix(self.input.text()).is_some()
+    }
+
+    /// Codex limits positional completion to the first argument on line one.
+    /// Recheck the caret even on a bare cursor move. History browsing and
+    /// mention pickers keep their own keys.
+    pub(crate) fn goal_completions(&self) -> Option<GoalCompletions> {
+        let selected = self.goal_selection?;
+        if self.shell_mode
+            || self.agent_view.is_some()
+            || self.history_search.is_some()
+            || self.should_browse_history()
+            || self.file_search.is_some()
+            || self.skill_band_active()
+        {
+            return None;
+        }
+        let line = self.input.text().split('\n').next()?;
+        let suffix = goal_suffix(line)?;
+        let args = suffix.trim_start();
+        let start = line.len() - args.len();
+        let end = start + args.find(char::is_whitespace).unwrap_or(args.len());
+        let cursor = self.input.cursor();
+        if suffix.is_empty() || !(start..=end).contains(&cursor) {
+            return None;
+        }
+        let range = start..end;
+        if (!self.pasted.is_empty() || !self.images.is_empty())
+            && self.widen_over_placeholders(range.clone()) != range
+        {
+            return None;
+        }
+        let prefix = &line[start..cursor];
+        // The control words are ordered, so matching prefixes form a
+        // single slice. Rendering the band needs no new list of words.
+        let matches = |control: &GoalControl| {
+            control
+                .word()
+                .get(..prefix.len())
+                .is_some_and(|word| word.eq_ignore_ascii_case(prefix))
+        };
+        let start = GoalControl::ALL.iter().position(matches)?;
+        let end = GoalControl::ALL.iter().rposition(matches)?;
+        let choices = &GoalControl::ALL[start..=end];
+        Some(GoalCompletions {
+            selected: selected.min(choices.len() - 1),
+            choices,
+            range,
+        })
+    }
+
+    pub(super) fn move_goal_selection(&mut self, delta: isize) -> bool {
+        let Some(menu) = self.goal_completions() else {
+            return false;
+        };
+        self.goal_selection = Some(wrap_step(menu.selected, menu.choices.len(), delta));
+        true
+    }
+
+    pub(super) fn complete_goal_control(&mut self) -> Action {
+        if let Some(menu) = self.goal_completions() {
+            self.input
+                .replace_range(menu.range, menu.choices[menu.selected].word());
+            self.goal_selection = None;
+        }
+        Action::None
     }
 
     /// Move the palette highlight one step over the current matches, wrapping
@@ -534,14 +681,20 @@ impl App {
     /// Run the highlighted command: consume the input, close the palette, and
     /// dispatch its effect as an [`Action`] for the loop. `Action::None` if no
     /// command is highlighted (an empty query).
-    pub(super) fn run_selected_command(&mut self) -> Action {
+    pub(super) fn run_selected_command(&mut self, key: KeyCode) -> Action {
         let Some(cmd) = self.highlighted_command() else {
             return Action::None;
         };
         let effect = cmd.effect;
+        if key == KeyCode::Tab && effect == CommandEffect::Goal {
+            self.input.set_text("/goal ");
+            self.refresh_command_menu(true);
+            return Action::None;
+        }
         self.input.clear();
         self.command_menu = None;
         match effect {
+            CommandEffect::Goal => self.goal_summary(),
             CommandEffect::Diff => Action::OpenDiffReview,
             CommandEffect::Clear => {
                 self.clear_conversation();

@@ -749,3 +749,26 @@ fn a_question_that_times_out_announces_nothing() {
     assert_eq!(expired.len(), 1);
     assert!(app.take_masked_secrets().is_empty());
 }
+
+#[test]
+fn goal_objectives_mask_stored_values_at_creation_and_on_edit() {
+    let mut app = root_app();
+    type_str(&mut app, &format!("/goal use {VALUE}"));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Submit(format!("use {MASKED}"))
+    );
+    assert_eq!(app.take_masked_secrets(), ["ROOT_PASSWORD"]);
+    type_str(&mut app, "/goal pause");
+    app.on_key(key(KeyCode::Enter));
+    type_str(&mut app, "/goal edit");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.input.text(), format!("use {MASKED}"));
+    app.on_key(ctrl('u'));
+    app.on_paste(&format!("updated {VALUE}"));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.take_masked_secrets(), ["ROOT_PASSWORD"]);
+    type_str(&mut app, "/goal edit");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.input.text(), format!("updated {MASKED}"));
+}

@@ -2248,7 +2248,44 @@ pub(super) const ARCHIVE_DESC: &str =
     "Archive it now and start a new one; /resume lists it under Archived.";
 
 /// The dim key hint — the `/export` page's grammar.
-pub(super) const ARCHIVE_HINT: &str = "↑↓ navigate  enter select  esc close";
+pub(super) const ARCHIVE_HINT: &str = EXPORT_HINT;
+
+// --- The /goal confirmations and editor (docs/slash-commands/goal.md).
+// Each confirmation uses the /archive frame, with the safer answer first.
+
+/// Cap an objective's preview without splitting a grapheme.
+pub(super) const GOAL_PREVIEW_GRAPHEMES: usize = 200;
+pub(super) const GOAL_REPLACE_TITLE: &str = "Replace goal?";
+pub(super) const GOAL_REPLACE_ANSWERS: [(&str, &str); 2] = [
+    (ASK_CANCEL_LABEL, "Keep the current goal."),
+    (
+        "Replace current goal",
+        "Set the new objective and start it now.",
+    ),
+];
+pub(super) const GOAL_RESUME_TITLE: &str = "Resume paused goal?";
+pub(super) const GOAL_RESUME_ANSWERS: [(&str, &str); 2] = [
+    ("Leave paused", "Continue later with /goal resume."),
+    ("Resume goal", "Mark it active and continue when idle."),
+];
+
+/// A stall or usage limit remains in effect until the user resumes.
+pub(super) const GOAL_STOPPED_TITLE: &str = "Resume goal?";
+pub(super) const GOAL_STOPPED_ANSWERS: [(&str, &str); 2] = [
+    ("Leave stopped", GOAL_RESUME_ANSWERS[0].1),
+    GOAL_RESUME_ANSWERS[1],
+];
+
+/// The editor takes the composer's label and the model row.
+pub(super) const GOAL_EDIT_LABEL: &str = "Edit goal";
+pub(super) const GOAL_EDIT_HINTS: [&str; 2] = [
+    "Enter to save · Ctrl+J for newline · Esc to cancel",
+    "Enter to save · Esc to cancel",
+];
+pub(super) const GOAL_EDIT_CANCEL: &str = "Esc to cancel";
+
+/// The workspace row points paused and stalled goals back to the composer.
+pub(super) const GOAL_RESUME_HINT: &str = "/goal resume";
 
 // --- the /worktree page (docs/sessions/worktree.md). The /export page's
 // frame — the family's indent, its `❯` marker, the dim meta ink — over each

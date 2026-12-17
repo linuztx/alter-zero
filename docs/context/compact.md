@@ -25,7 +25,9 @@ A `/compact` turn is **not steerable** (`docs/input/queue.md`): its request is t
 fixed handoff prompt over the context being summarized, not a conversation, so
 a draft submitted while it runs queues as a follow-up turn — which is what it
 was always going to be — instead of being folded into the summarization
-request.
+request. When the conversation has had a `/goal`, the latest decision
+follows the summary, including any changes made while it was being
+written. The gauge includes that note (`docs/slash-commands/goal.md`).
 
 ## The append-only design (why history is never rewritten)
 

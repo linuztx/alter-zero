@@ -289,12 +289,24 @@ an installer.
   screen returns to chat with an explanatory toast; no repository is initialized.
   `q`, Esc, or Ctrl+C return to the preserved conversation. See `docs/slash-commands/diff.md`;
   `smoke.sh` Phase 120 covers the complete review flow in temporary repos.
+- **Conversation goals.** `/goal <objective>` starts work on a goal saved
+  with this conversation. The model sees the objective and its initial
+  `active` status in one `user_goal` block. Later instructions use `goal_update` blocks.
+  Follow-ups ask for `get_goal`
+  only if they cannot include the full objective. The submitted message
+  appears once in a `● Goal set` cell. An edit records the revised
+  objective and each successful control leaves a local confirmation.
+  A tool-capable main agent may automatically take
+  another turn after the queue drains. Completion, a blocker, interruption,
+  `/goal pause` or `/goal clear` stops continuation. `/goal edit` opens the
+  objective in the composer. `/goal resume` continues it. Bare `/goal` gives
+  a local summary. See `docs/slash-commands/goal.md`.
 - **Slash-command palette (Claude-Code style).** When the input is a **bare
   command token** — `/`, `/cl`, `/clear`, but *not* `ask /clear` or anything past
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -303,7 +315,7 @@ an installer.
   (`docs/architecture/view-flow.md` *A picker's page*), left out only on a terminal too narrow
   to hold it whole, since a count cut at the edge would misread. The registry
   has outgrown the window, so a bare `/` shows `/clear` through `/compact` over
-  `(1/26)`, and the window keeps the highlight **centered** the way the `/model` and
+  the count, and the window keeps the highlight **centered** the way the `/model` and
   `/resume` lists do (`centered_window`): ↓ walks it down to the middle row, then
   the list scrolls under it, so the commands above *and* below it stay in view
   and each step scrolls the next one in, sliding to an edge only where the list
@@ -336,7 +348,8 @@ an installer.
   terminal or a plain capture of the screen cannot see: the marker says which
   row Enter runs in either. A miss's
   `No matching commands` placeholder sits in the names' column too.
-  **Tab/Enter run** the highlighted command; **Esc** dismisses the palette (instead
+  **Tab/Enter run** the highlighted command, except Tab on `/goal` fills
+  `/goal ` and opens its argument band. **Esc** dismisses the palette (instead
   of quitting) and stays dismissed within the same token (delete the `/` and retype
   to reopen). The box's top is unchanged when the palette opens — it's reserved
   *below* the box — so the cursor never jumps. Running a command **consumes the
@@ -902,8 +915,9 @@ an installer.
   input** (codex's composer-clear step: a first press with a typed draft only
   empties the box — recording the draft so ↑ can bring it back — and closes
   the palette, since the emptied input is no longer a `/token`; the overlay
-  has no input box, so Ctrl+C there always quits); with an empty input it
-  quits from anywhere, even mid-stream. In the tool-output view Esc (or `q`,
+  has no input box, so Ctrl+C there always quits). With an empty composer
+  during a running goal, Ctrl+C interrupts the turn and pauses the goal.
+  Otherwise an empty composer lets Ctrl+C quit, even mid-stream. In the tool-output view Esc (or `q`,
   codex's pager close key) returns to the chat instead of quitting — unless
   idle with a backtrack target, when Esc begins the preview in place. Sending
   is disabled while a reply is streaming. A quit that recorded a conversation
@@ -1564,8 +1578,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (Ctrl+O toggles the transcript; `/resume` opens the picker —
   `docs/sessions/resume.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Goal, Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,
@@ -1722,7 +1736,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   the palette and filters/clamps the selection; ↑/↓ move, wrapping at the ends
   (`wrap_step` — the shared step of every selection list); Backspace
   past the slash closes it; Esc dismisses (not quits) and is **sticky** within the
-  same token (re-entering command mode reopens it); Enter/Tab run the highlighted
+  same token (re-entering command mode reopens it). On `/goal `, Tab fills
+  a control and Enter reads the literal input. Elsewhere Enter/Tab run the highlighted
   command, returning the right `Action` (`/clear`→`Clear` + history emptied,
   `/copy`→`Copy` with the last assistant text, `/quit`→`Quit`) and consuming
   the input; `/help` is no command (typing it matches nothing); an
@@ -2213,8 +2228,8 @@ stream for their own reasons).
   with every tool expanded (by design — keeps the inline chat compact). Reads,
   searches and shell commands go further by default and fold into one line per
   run (`docs/tools/tool-groups.md`); an agent's session view keeps a cell per call.
-- The slash-command palette only matches a **bare** `/token` (a leading slash, no
-  whitespace); there's no argument parsing yet. Adding a command is a one-line
+- The slash-command palette matches a **bare** `/token` (a leading slash, no
+  whitespace). Only `/goal` has an argument band. Adding a command is a one-line
   `COMMANDS` entry plus an effect arm in `run_selected_command`. Esc's
   dismissal reopens on the next keystroke only if you leave and re-enter
   command mode. There is no `/help`: the palette itself lists every command

@@ -28,6 +28,9 @@
 //!   ends with it, and the write that would leave it further than
 //!   `session::TITLE_REACH` from the end writes it again: the `/resume`
 //!   listing reads only a file's tail for it (`docs/screen/thread-title.md`).
+//! - **Goals belong to the conversation.** A changed goal appends a snapshot
+//!   or a clear even when the transcript stays still. A rewrite keeps only
+//!   the current goal (`docs/slash-commands/goal.md`).
 
 use std::borrow::{Borrow, Cow};
 use std::io::{BufWriter, Write};
@@ -35,6 +38,7 @@ use std::path::{Path, PathBuf};
 
 use alter_zero::app::HistoryItem;
 use alter_zero::checkpoint;
+use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
 use alter_zero::session::{self, RequestUsage, SessionMeta};
 
@@ -136,6 +140,10 @@ pub(crate) struct SessionRecorder {
     /// so the `/resume` listing finds the name in the file's tail
     /// (`docs/screen/thread-title.md`). 0 while the file has no title.
     title_reach: u64,
+    /// The current goal, kept for rewrites and forks.
+    goal: Option<Goal>,
+    /// The next append must record a change, including a clear.
+    goal_pending: bool,
     /// The id the next file is created with — the conversation's own, held
     /// from the moment the conversation begins rather than minted at the
     /// create, so a hook fired before the first item already names the id
@@ -197,6 +205,8 @@ impl SessionRecorder {
             title: None,
             title_written: None,
             title_reach: 0,
+            goal: None,
+            goal_pending: false,
             next_id: id,
             conversation: alter_zero::llm::hooks::ConversationCell::default(),
             generation: 0,
@@ -257,6 +267,15 @@ impl SessionRecorder {
     /// gone to none waits for the rewrite that takes its message away.
     fn title_pending(&self) -> bool {
         self.title.is_some() && self.title != self.title_written
+    }
+
+    /// Mirror the conversation's goal at each sync. An unchanged goal costs
+    /// just a comparison. A clear before the first write needs no record.
+    pub(crate) fn set_goal(&mut self, goal: Option<&Goal>) {
+        if self.goal.as_ref() != goal && goal.is_none_or(Goal::is_valid) {
+            self.goal = goal.cloned();
+            self.goal_pending = goal.is_some() || self.active.is_some();
+        }
     }
 
     /// Share the conversation with the hook sink (`docs/extensions/hooks.md`): the cell
@@ -380,13 +399,14 @@ impl SessionRecorder {
         let usage_pending = self.usage.len() > self.usage_written;
         // Nothing new to write — neither items, checkpoints, a request's
         // usage (docs/sessions/rollout-records.md), a changed model selection
-        // (docs/sessions/session-model.md) nor a changed title
-        // (docs/screen/thread-title.md).
+        // (docs/sessions/session-model.md), title (docs/screen/thread-title.md)
+        // or goal (docs/slash-commands/goal.md).
         if !items_grew
             && !checkpoints_pending
             && !usage_pending
             && !self.selection_pending()
             && !self.title_pending()
+            && !self.goal_pending
         {
             return;
         }
@@ -432,6 +452,8 @@ impl SessionRecorder {
         self.title = None;
         self.title_written = None;
         self.title_reach = 0;
+        self.goal = None;
+        self.goal_pending = false;
         // It is no copy of anything, unless the fork starting it says so.
         self.forked_from = None;
         self.opened_through = None;
@@ -528,25 +550,29 @@ impl SessionRecorder {
     /// (`docs/screen/thread-title.md`), the conversation's name already, not
     /// written again until it changes — or until the file's next write would
     /// leave it out of the listing's reach, which `title_reach` says how
-    /// near it is to (`session::Rollout::title_reach`). `lock` is the
-    /// conversation's, taken before its file was read
+    /// near it is to (`session::Rollout::title_reach`). The file's goal is
+    /// already recorded. `lock` is the conversation's, taken before its file was read
     /// (`docs/sessions/session-lock.md`).
-    #[allow(clippy::too_many_arguments)] // everything one adopted file carries
     pub(crate) fn adopt(
         &mut self,
         path: PathBuf,
-        meta: SessionMeta,
+        rollout: session::Rollout,
         recorded: usize,
-        torn: bool,
-        checkpoints: Vec<checkpoint::Checkpoint>,
-        usage: Vec<RequestUsage>,
         generation: u64,
-        model: Option<ModelSelection>,
         honoured: bool,
-        title: Option<String>,
-        title_reach: u64,
         lock: Option<SessionLock>,
     ) {
+        let session::Rollout {
+            meta,
+            checkpoints,
+            usage,
+            model,
+            title,
+            title_reach,
+            goal,
+            torn,
+            ..
+        } = rollout;
         // The file the lock guards, never a symlink to it: a rewrite renames
         // over the path it writes (docs/sessions/session-lock.md).
         let file = session_lock::rollout_file(&path);
@@ -567,11 +593,22 @@ impl SessionRecorder {
         self.title.clone_from(&title);
         self.title_written = title;
         self.title_reach = title_reach;
+        self.goal = goal;
+        self.goal_pending = false;
         // The load that adopted this file bumped the generation; swallowing
         // it here keeps the next sync on the append path instead of
         // pointlessly rewriting the file that was just read.
         self.generation = generation;
         self.publish_conversation();
+    }
+
+    /// A newly submitted goal needs a transcript path for its opening hook.
+    /// Leave the message and goal off disk until the hook allows them, even
+    /// if the session is closed mid-hook (docs/slash-commands/goal.md).
+    pub(crate) fn prepare_goal_submission(&mut self) {
+        if self.active.is_none() && self.read_only.is_none() {
+            self.append(&[]);
+        }
     }
 
     /// Append `items` as rollout lines, materializing the file (date dirs +
@@ -626,6 +663,10 @@ impl SessionRecorder {
             push_line(&mut text, &session::checkpoint_line(checkpoint, &stamp));
         }
         self.checkpoints_written = self.checkpoints.len();
+        if self.goal_pending {
+            push_line(&mut text, &session::goal_line(self.goal.as_ref(), &stamp));
+            self.goal_pending = false;
+        }
         // A changed title last, after the message that asked for it — or the
         // same one again, when this write would leave it out of the
         // listing's reach (docs/screen/thread-title.md).
@@ -738,12 +779,17 @@ impl SessionRecorder {
             None
         };
         let title = self.title.take();
+        let goal = self.goal.take();
         self.start_fork(original);
         self.checkpoints = checkpoints;
         self.keep_record = kept.is_some();
         self.written = kept;
         // The copy goes by the same name (docs/screen/thread-title.md).
         self.title = title;
+        // Its goal counters come with it even though the original keeps
+        // the per-request usage records (docs/sessions/rollout-records.md).
+        self.goal = goal;
+        self.goal_pending = self.goal.is_some();
         self.sync(history, generation);
     }
 
@@ -845,12 +891,16 @@ impl SessionRecorder {
             for checkpoint in &self.checkpoints {
                 write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
             }
+            if self.goal.is_some() {
+                write_line(out, &session::goal_line(self.goal.as_ref(), &stamp))?;
+            }
             if let Some(line) = &title_line {
                 write_line(out, line)?;
             }
             Ok(())
         });
         self.written = selection;
+        self.goal_pending = false;
         self.title_reach = title_line.map_or(0, |line| line.len() as u64 + 1);
         self.title_written.clone_from(&self.title);
     }
@@ -916,6 +966,13 @@ mod tests {
             timestamp: String::new(),
             images: Vec::new(),
         })
+    }
+
+    fn empty_rollout(id: &str) -> session::Rollout {
+        let line = session::meta_line(&meta(id), "t");
+        session::parse_rollout(format!("{line}\n").as_bytes())
+            .expect("read")
+            .expect("a rollout")
     }
 
     fn meta(id: &str) -> SessionMeta {
@@ -1027,21 +1084,7 @@ mod tests {
         for (path, id) in [(&a, "a"), (&b, "b")] {
             let lock = session_lock::acquire(path).expect("free");
             assert!(lock.is_some(), "this filesystem locks");
-            let meta = meta(id);
-            recorder.adopt(
-                path.clone(),
-                meta,
-                0,
-                false,
-                Vec::new(),
-                Vec::new(),
-                0,
-                None,
-                true,
-                None,
-                0,
-                lock,
-            );
+            recorder.adopt(path.clone(), empty_rollout(id), 0, 0, true, lock);
             assert!(held(path), "{id} is held");
         }
         assert!(!held(&a), "the conversation it left is let go");
@@ -1063,20 +1106,7 @@ mod tests {
         let lock = session_lock::acquire(&link).expect("free");
         assert!(lock.is_some(), "this filesystem locks");
         let mut recorder = recorder(dir.path());
-        recorder.adopt(
-            link.clone(),
-            meta("x"),
-            0,
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            None,
-            true,
-            None,
-            0,
-            lock,
-        );
+        recorder.adopt(link.clone(), empty_rollout("x"), 0, 0, true, lock);
         recorder.sync(&[message("one"), message("two")], 0);
         // A backtrack: the history shrinks, and the file is rewritten.
         recorder.sync(&[message("one")], 1);
@@ -1219,20 +1249,7 @@ mod tests {
         std::os::unix::fs::symlink(&up, &link).expect("symlink");
         let lock = session_lock::acquire(&link).expect("free");
         let mut recorder = recorder(&root);
-        recorder.adopt(
-            link.clone(),
-            meta("x"),
-            0,
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            None,
-            true,
-            None,
-            0,
-            lock,
-        );
+        recorder.adopt(link.clone(), empty_rollout("x"), 0, 0, true, lock);
         let refused = recorder.archive().expect_err("a relative link");
         assert!(refused.contains("relative link"), "{refused}");
         assert!(file.exists(), "the file stays where it is");
@@ -1267,20 +1284,7 @@ mod tests {
         let opened = alias.join(&rel);
         let lock = session_lock::acquire(&opened).expect("free");
         let mut recorder = recorder(&root);
-        recorder.adopt(
-            opened,
-            meta("x"),
-            0,
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            None,
-            true,
-            None,
-            0,
-            lock,
-        );
+        recorder.adopt(opened, empty_rollout("x"), 0, 0, true, lock);
         let to = recorder.archive().expect("archived");
         assert_eq!(to, root.join("archived").join(name));
         let moved = std::fs::symlink_metadata(&to).expect("moved");
@@ -1304,20 +1308,7 @@ mod tests {
         std::os::unix::fs::symlink(&file, &pin).expect("symlink");
         let lock = session_lock::acquire(&pin).expect("free");
         let mut recorder = recorder(&root);
-        recorder.adopt(
-            pin.clone(),
-            meta("x"),
-            0,
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            None,
-            true,
-            None,
-            0,
-            lock,
-        );
+        recorder.adopt(pin.clone(), empty_rollout("x"), 0, 0, true, lock);
         let to = recorder.archive().expect("archived");
         assert_eq!(
             to,
@@ -1485,20 +1476,8 @@ mod tests {
         let rollout = read_back(&path);
         assert!(rollout.title_reach > session::TITLE_REACH, "out of reach");
         let mut recorder = recorder(dir.path());
-        recorder.adopt(
-            path.clone(),
-            rollout.meta,
-            rollout.items.len(),
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            None,
-            true,
-            rollout.title,
-            rollout.title_reach,
-            None,
-        );
+        let count = rollout.items.len();
+        recorder.adopt(path.clone(), rollout, count, 0, true, None);
         recorder.set_title(Some("Say hello"));
         let history = [message("one"), message(&far), message("two")];
         recorder.sync(&history, 0);
@@ -1639,20 +1618,8 @@ mod tests {
         std::fs::write(&path, format!("{text}\n")).expect("write");
         let rollout = read_back(&path);
         let mut recorder = recorder(dir.path());
-        recorder.adopt(
-            path.clone(),
-            rollout.meta,
-            rollout.items.len(),
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            None,
-            true,
-            rollout.title,
-            rollout.title_reach,
-            None,
-        );
+        let count = rollout.items.len();
+        recorder.adopt(path.clone(), rollout, count, 0, true, None);
         recorder.set_title(Some("Say hello"));
         let history = [message("one"), message("two")];
         recorder.sync(&history, 0);
@@ -1683,6 +1650,90 @@ mod tests {
         assert_eq!(title_lines(&fork), 1);
         assert!(names(&last_line(&fork), "Say hello"), "after the history");
         assert_eq!(read_back(&original).title.as_deref(), Some("Say hello"));
+    }
+
+    #[test]
+    fn goal_changes_append_once_even_with_no_new_history() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let mut goal = Goal::new("Review the patch".into());
+        recorder.set_goal(Some(&goal));
+        recorder.sync(&[], 0);
+        assert!(recorder.active_path().is_none(), "deferred create");
+
+        let history = [message("Review")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(read_back(&path).goal.as_ref(), Some(&goal));
+        let original = std::fs::read(&path).expect("read");
+        recorder.set_goal(Some(&goal));
+        recorder.sync(&history, 0);
+        recorder.set_goal(Some(&Goal::new(" ".into())));
+        recorder.sync(&history, 0);
+        assert_eq!(std::fs::read(&path).expect("read"), original);
+
+        goal.status = alter_zero::goal::GoalStatus::Paused;
+        goal.objective = "Review the final patch".into();
+        goal.tokens_used = 42;
+        recorder.set_goal(Some(&goal));
+        recorder.sync(&history, 0);
+        assert_eq!(read_back(&path).goal, Some(goal));
+        recorder.set_goal(None);
+        recorder.sync(&history, 0);
+        let cleared = std::fs::read(&path).expect("read");
+        assert!(cleared.starts_with(&original), "appended to the same file");
+        assert!(last_line(&path).contains("\"type\":\"goal_cleared\""));
+        assert_eq!(read_back(&path).goal, None);
+        recorder.set_goal(None);
+        recorder.sync(&history, 0);
+        assert_eq!(std::fs::read(&path).expect("read"), cleared);
+        recorder.sync(&history, 1);
+        assert_eq!(read_back(&path).goal, None, "a rewrite cannot undo a clear");
+    }
+
+    #[test]
+    fn a_resumed_goal_survives_rewrites_and_forks_independently() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut goal = Goal::new("Review".into());
+        goal.tokens_used = 95;
+        goal.time_used_ms = 814;
+        goal.token_budget = Some(500);
+        let history = [message("Review"), message("also check docs")];
+        let mut first = recorder(dir.path());
+        first.set_goal(Some(&goal));
+        first.set_title(Some("Review"));
+        first.sync(&history, 0);
+        let path = first.active_path().expect("created").to_path_buf();
+        drop(first);
+
+        let mut resumed = recorder(dir.path());
+        let lock = session_lock::acquire(&path).expect("free");
+        let rollout = read_back(&path);
+        let saved = std::fs::read(&path).expect("read");
+        resumed.adopt(path.clone(), rollout, history.len(), 1, true, lock);
+        resumed.set_goal(Some(&goal));
+        resumed.sync(&history, 1);
+        assert_eq!(std::fs::read(&path).expect("read"), saved);
+
+        let kept = &history[..1];
+        resumed.sync(kept, 2);
+        assert_eq!(read_back(&path).goal.as_ref(), Some(&goal));
+        assert!(names(&last_line(&path), "Review"));
+        resumed.fork(kept, 2, |_| None);
+        let fork = resumed.active_path().expect("fork").to_path_buf();
+        assert_ne!(path, fork);
+        assert_eq!(read_back(&fork).goal.as_ref(), Some(&goal));
+        assert!(names(&last_line(&fork), "Review"));
+        let mut edited = goal.clone();
+        edited.objective = "Review docs".into();
+        resumed.set_goal(Some(&edited));
+        resumed.sync(kept, 2);
+        assert_eq!(read_back(&fork).goal, Some(edited));
+        assert_eq!(read_back(&path).goal, Some(goal));
+
+        resumed.start_new();
+        resumed.sync(&[message("new")], 3);
+        assert_eq!(read_back(resumed.active_path().expect("new")).goal, None);
     }
 
     /// Read the rollout at `path` back as a resume would.
@@ -1850,20 +1901,9 @@ mod tests {
         let mut recorder = recorder(dir.path());
         recorder.set_model("fallback", Some(fallback));
         let lock = session_lock::acquire(&path).expect("free");
-        recorder.adopt(
-            path,
-            meta("a"),
-            0,
-            false,
-            Vec::new(),
-            Vec::new(),
-            0,
-            Some(chosen.clone()),
-            false,
-            None,
-            0,
-            lock,
-        );
+        let mut rollout = empty_rollout("a");
+        rollout.model = Some(chosen.clone());
+        recorder.adopt(path, rollout, 0, 0, false, lock);
         recorder.fork(&[message("one")], 0, |_| None);
         let fork = recorder.active_path().expect("the fork").to_path_buf();
         assert_eq!(read_back(&fork).model, Some(chosen));

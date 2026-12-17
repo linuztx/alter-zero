@@ -35,9 +35,17 @@ there" and fades it after a few seconds.
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
 | `/login` write fails | `Couldn't write {path}: {e}` | error |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
+| `/goal clear` with no goal | `No goal to clear` | info |
+| Start or resume a goal with Tools off | `Goals need tools. Turn on Tools in /settings` | info |
+| Resume a goal whose budget ran out | `Goal token budget spent. Use /goal <objective> to start a new goal` | info |
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+
+Successful goal changes have their own transcript cells
+(`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
+change dismisses a stale goal refusal immediately. Other toasts keep
+their normal lifetime.
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the
@@ -46,8 +54,9 @@ as toasts and leave no trace in `history` (so they never appear in the Ctrl+O
 transcript or a `/resume` rollout). Idle `/help` was the one exception: its
 multi-line command list committed as a `Role::System` message, since it was
 content to scroll. `/help` has since been removed — the palette lists every
-command and what it does, with a `(n/total)` count — so no slash command
-commits a message any more.
+command and what it does, with a `(n/total)` count. The multiline summary
+from bare `/goal` uses `Role::Local` so the user can scroll back to it
+without changing the next request (`docs/slash-commands/goal.md`).
 
 ## `/model` and `/login` now work mid-turn
 

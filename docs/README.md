@@ -42,7 +42,7 @@ use and extending the agent. Every other folder here is design notes.
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
-| [slash-commands/](slash-commands/) | Slash commands that are a page of their own: `/copy`, `/export`, `/diff`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor`, `/discord` |
+| [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
@@ -99,7 +99,7 @@ For a whole area:
 | `src/tui/session_lock.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` | [sessions/session-lock](sessions/session-lock.md) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
-| `src/secrets.rs`, `src/git_diff.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md) |
+| `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
@@ -132,6 +132,7 @@ For a whole area:
 | `/fork` | [sessions/fork](sessions/fork.md) |
 | `/worktree` | [sessions/worktree](sessions/worktree.md) |
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
+| `/goal` | [slash-commands/goal](slash-commands/goal.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
 | `/settings` | [config/settings](config/settings.md) |
 | `/theme` | [rendering/theme](rendering/theme.md) |
@@ -224,6 +225,7 @@ message — is the page of that name below.
 | [footer](screen/footer.md) | screen |
 | [fork](sessions/fork.md) | sessions |
 | [fork-agent](agents/fork-agent.md) | agents |
+| [goal](slash-commands/goal.md) | slash-commands |
 | [header](screen/header.md) | screen |
 | [headless](cli/headless.md) | cli |
 | [herdr](cli/herdr.md) | cli |

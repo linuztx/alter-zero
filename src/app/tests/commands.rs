@@ -192,6 +192,243 @@ fn leaving_and_re_entering_command_mode_reopens_the_palette() {
     );
 }
 
+// --- /goal arguments (docs/slash-commands/goal.md) ---
+
+#[test]
+fn tab_on_goal_completes_the_command_then_the_selected_control() {
+    for query in ["/go", "/goal", "/GOAL"] {
+        let mut app = App::new();
+        type_chars(&mut app, query);
+        assert_eq!(app.highlighted_command().unwrap().name, "goal");
+        assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+        assert_eq!(app.input.text(), "/goal ");
+        assert_eq!(app.input.cursor(), "/goal ".len());
+        app.on_key(key(KeyCode::Down));
+        app.on_key(ctrl('n'));
+        assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+        assert_eq!(app.input.text(), "/goal pause");
+        assert_eq!(app.input.cursor(), "/goal pause".len());
+    }
+}
+
+#[test]
+fn codex_repeated_o_spelling_uses_the_same_goal_and_controls() {
+    let mut app = App::new();
+    type_chars(&mut app, "/goooal");
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::LocalNotice(_)
+    ));
+    type_chars(&mut app, "/gOoOal review the release");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Submit("review the release".into())
+    );
+    type_chars(&mut app, "/gooooal p");
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), "/gooooal pause");
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::GoalChanged(_)
+    ));
+    assert_eq!(app.goal().unwrap().status, crate::goal::GoalStatus::Paused);
+}
+
+#[test]
+fn goal_controls_wrap_and_tab_never_queues_or_steers_them() {
+    for (keys, expected) in [
+        (vec![], "clear"),
+        (vec![key(KeyCode::Down)], "edit"),
+        (vec![ctrl('p'), key(KeyCode::Up)], "pause"),
+        (vec![key(KeyCode::Up)], "resume"),
+        (vec![ctrl('p'), ctrl('n')], "clear"),
+    ] {
+        let mut app = App::new();
+        app.begin_stream();
+        app.on_paste("/goal ");
+        for event in keys {
+            app.on_key(event);
+        }
+        assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+        assert_eq!(app.input.text(), format!("/goal {expected}"));
+        assert!(app.queued.is_empty() && app.steered.is_empty());
+        let action = app.on_key(key(KeyCode::Enter));
+        assert!(!matches!(action, Action::Submit(_) | Action::Steer(_)));
+        assert!(app.input.is_empty() && app.queued.is_empty() && app.steered.is_empty());
+        assert!(app.turn_active());
+    }
+}
+
+#[test]
+fn goal_tab_replaces_the_first_argument_at_the_caret_preserving_the_tail() {
+    let mut app = App::new();
+    app.on_paste("/goal   PA例 details\nnext line");
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), "/goal   PA例 details\nnext line");
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Home));
+    for _ in 0.."/goal   PA".len() {
+        app.on_key(key(KeyCode::Right));
+    }
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), "/goal   pause details\nnext line");
+    assert_eq!(app.input.cursor(), "/goal   pause".len());
+}
+
+#[test]
+fn goal_escape_dismisses_a_completion_before_interrupt_and_an_edit_reopens_it() {
+    let mut app = App::new();
+    app.begin_stream();
+    type_chars(&mut app, "/goal r");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+    assert_eq!(app.input.text(), "/goal r");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::Interrupt);
+    type_chars(&mut app, "E");
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), "/goal resume");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::Interrupt);
+}
+
+#[test]
+fn ctrl_c_interrupts_running_goals_only_after_clearing_the_draft() {
+    let mut app = App::new();
+    type_chars(&mut app, "/goal inspect the release");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.on_key(ctrl('c')), Action::Quit, "idle");
+    app.begin_stream();
+    type_chars(&mut app, "/goal r");
+    assert_eq!(app.on_key(ctrl('c')), Action::None, "clear the draft first");
+    assert!(app.input.is_empty());
+    assert_eq!(app.on_key(ctrl('c')), Action::Interrupt);
+    type_chars(&mut app, "/goal pause");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.on_key(ctrl('c')), Action::Quit, "paused");
+
+    let mut app = App::new();
+    app.begin_stream();
+    assert_eq!(app.on_key(ctrl('c')), Action::Quit, "ordinary turn");
+}
+
+#[test]
+fn recalling_an_abandoned_goal_does_not_trap_history_navigation() {
+    let mut app = App::new();
+    app.input_history.record("earlier message");
+    type_chars(&mut app, "/goal p");
+    app.on_key(ctrl('c'));
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "/goal p");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "earlier message");
+    app.on_key(key(KeyCode::Down));
+    type_chars(&mut app, "a");
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), "/goal pause");
+}
+
+#[test]
+fn bare_goal_and_goal_space_submit_the_same_literal_command() {
+    let mut app = App::new();
+    type_chars(&mut app, "/goal");
+    let summary = app.on_key(key(KeyCode::Enter));
+    assert!(app.input.is_empty());
+    type_chars(&mut app, "/goal ");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.on_key(key(KeyCode::Enter)), summary);
+    assert!(app.input.is_empty());
+}
+
+#[test]
+fn goal_enter_submits_a_partial_or_multiline_objective_literally() {
+    for objective in ["c", "clear the backlog", "edit\nmy plan", "pause for a day"] {
+        let mut app = App::new();
+        app.on_paste(&format!("/goal {objective}"));
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::Submit(objective.into())
+        );
+    }
+    let mut app = App::new();
+    app.begin_stream();
+    type_chars(&mut app, "/goal test every command");
+    assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+    assert!(app.queued.is_empty(), "Tab never queues raw slash text");
+    assert_eq!(app.input.text(), "/goal test every command");
+}
+
+#[test]
+fn goal_tab_never_cuts_through_a_paste_placeholder() {
+    let mut app = App::new();
+    type_chars(&mut app, "/goal pa");
+    app.on_paste(&"x".repeat(crate::paste::LARGE_PASTE_CHAR_THRESHOLD + 1));
+    let draft = app.input.text().to_owned();
+    app.on_key(key(KeyCode::Home));
+    for _ in 0.."/goal pa".len() {
+        app.on_key(key(KeyCode::Right));
+    }
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), draft);
+    assert_eq!(app.pasted.len(), 1);
+}
+
+#[test]
+fn goal_mentions_and_multiline_input_keep_their_own_keys() {
+    let mut app = App::new();
+    type_chars(&mut app, "/goal @s");
+    app.set_file_matches("s", vec![fm("src/main.rs")], false);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.input.text(), "/goal src/main.rs ");
+    for newline in [
+        ctrl('j'),
+        alt(KeyCode::Enter),
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT),
+    ] {
+        let mut app = App::new();
+        type_chars(&mut app, "/goal");
+        assert_eq!(app.on_key(newline), Action::None);
+        assert!(app.command_menu.is_none());
+        type_chars(&mut app, "re");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.input.text(), "/goal\nre");
+    }
+}
+
+#[test]
+fn only_a_leading_goal_in_the_main_composer_is_a_command() {
+    for draft in [
+        " /goal clear",
+        "try /goal clear",
+        "/goals pause",
+        "/gal pause",
+        "/goalo pause",
+        "/clear me",
+    ] {
+        let mut app = App::new();
+        type_chars(&mut app, draft);
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::Submit(draft.into())
+        );
+    }
+    let mut app = App::new();
+    type_chars(&mut app, "!/goal pause");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::RunShell("/goal pause".into())
+    );
+    app.agent_view = Some("child".into());
+    assert!(matching_commands(&app.commands(), "goal").is_empty());
+    for draft in ["/goal", "/goal clear"] {
+        type_chars(&mut app, draft);
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::AgentChat {
+                id: "child".into(),
+                text: draft.into()
+            }
+        );
+    }
+}
+
 // --- /init (docs/slash-commands/init.md) ---
 
 #[test]

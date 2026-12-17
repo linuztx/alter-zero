@@ -4,7 +4,8 @@
 //! line 1 is a `session_meta` record, then one line per finished
 //! [`HistoryItem`] as it lands in [`App::history`] — completed items only,
 //! never streaming deltas (codex's persistence policy, `rollout/src/policy.rs`).
-//! The `/resume` picker lists those files and loads one back.
+//! The `/resume` picker lists those files and loads one back, including
+//! the conversation's current goal (`docs/slash-commands/goal.md`).
 //!
 //! This module owns the on-disk format (serde on its **own** record types —
 //! the app types stay serde-free), the parse-back (malformed/unknown lines are
@@ -30,6 +31,7 @@ use crate::app::{
     ToolStatus, TurnSummary,
 };
 use crate::checkpoint::Checkpoint;
+use crate::goal::Goal;
 use crate::llm::ModelSelection;
 
 /// The `session_meta` payload — the first line of every rollout file (codex's
@@ -218,6 +220,17 @@ enum ItemRecord {
     /// wins), skipped by [`parse_session`], and skipped as an unknown record
     /// type by a build from before it.
     ThreadTitle(ThreadTitleRecord),
+    /// A snapshot of this conversation's objective, status and cumulative
+    /// progress (`docs/slash-commands/goal.md`).
+    Goal(Goal),
+    /// Only this explicit record clears a saved goal. A damaged snapshot
+    /// leaves the last valid one in effect.
+    GoalCleared,
+    /// A bounded prefix for the picker when a user message could exceed
+    /// the head scan. Older readers skip it and read the full message.
+    MessagePreview {
+        text: String,
+    },
 }
 
 /// A thread title on disk (`docs/screen/thread-title.md`).
@@ -621,6 +634,10 @@ struct MessageRecord {
     /// surfaces as the backend's `[image unavailable]` note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<String>,
+    /// Display this user prompt as a goal cell. Older readers still see
+    /// an ordinary user message (docs/slash-commands/goal.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    goal: bool,
 }
 
 /// A finished [`ToolCall`] on disk. Only finished statuses exist in history,
@@ -778,10 +795,11 @@ fn write_line(out: &mut impl io::Write, stamp: &str, item: ItemRecord) -> io::Re
 /// The lowercase on-disk name of `role`.
 const fn role_name(role: Role) -> &'static str {
     match role {
-        Role::User => "user",
+        Role::User | Role::UserGoal => "user",
         Role::Assistant => "assistant",
         Role::Error => "error",
         Role::System => "system",
+        Role::Local => "local",
         Role::Shell => "shell",
     }
 }
@@ -794,6 +812,7 @@ fn role_from(name: &str) -> Option<Role> {
         "assistant" => Some(Role::Assistant),
         "error" => Some(Role::Error),
         "system" => Some(Role::System),
+        "local" => Some(Role::Local),
         "shell" => Some(Role::Shell),
         _ => None,
     }
@@ -883,6 +902,17 @@ pub fn parse_thread_title(text: &str) -> Option<String> {
     Records::of(text).title
 }
 
+/// Serialize the conversation's goal as a rollout line. `None` records
+/// an explicit clear (`docs/slash-commands/goal.md`).
+#[must_use]
+pub fn goal_line(goal: Option<&Goal>, stamp: &str) -> String {
+    line(
+        stamp,
+        goal.cloned()
+            .map_or(ItemRecord::GoalCleared, ItemRecord::Goal),
+    )
+}
+
 /// Serialize one finished history item as a rollout line. `stamp` is the
 /// write-time line stamp (UTC, boundary-supplied).
 #[must_use]
@@ -895,6 +925,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
     match item {
         HistoryItem::Message(message) => ItemRecord::Message(MessageRecord {
             role: role_name(message.role).to_string(),
+            goal: message.role == Role::UserGoal,
             text: message.text.clone(),
             timestamp: message.timestamp.clone(),
             images: message
@@ -1087,6 +1118,37 @@ pub fn history_lines(
     String::from_utf8(text).expect("serde_json writes UTF-8")
 }
 
+/// One eighth of the picker's 2 MiB head window. A control character can
+/// take six bytes in JSON, and the meta and model need room too.
+const LARGE_MESSAGE_BYTES: usize = 256 * 1024;
+
+/// A large paste, including a first `/goal` objective, must remain
+/// discoverable even if its JSON line spans the whole head scan. The first
+/// user message may arrive after earlier appends of local notices, so each
+/// large input carries its own prefix. The scan only takes the first one.
+fn large_message_preview(item: &HistoryItem) -> Option<ItemRecord> {
+    let HistoryItem::Message(message) = item else {
+        return None;
+    };
+    if !message.role.is_user() || message.text.len() < LARGE_MESSAGE_BYTES {
+        return None;
+    }
+    let text = message.text.trim_start();
+    if text.is_empty() {
+        return None;
+    }
+    // Inspect at most the title's input budget plus one character to know
+    // whether to close the prefix with an ellipsis.
+    let limit = crate::thread_title::TITLE_MESSAGE_MAX_CHARS;
+    let prefix = text
+        .char_indices()
+        .nth(limit + 1)
+        .map_or(text, |(end, _)| &text[..end]);
+    Some(ItemRecord::MessagePreview {
+        text: crate::frontmatter::truncate_chars(prefix, limit),
+    })
+}
+
 /// [`history_lines`] written straight into `out` as each line is serialized —
 /// the recorder's writer, so neither a rewrite of the whole file nor an
 /// append builds its text whole first (`docs/performance/memory.md`). The same bytes.
@@ -1113,7 +1175,11 @@ where
         while let Some(record) = usage.next_if(|record| record.after <= first + offset) {
             write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
         }
-        write_line(out, stamp, item_record(item.borrow()))?;
+        let item = item.borrow();
+        if let Some(preview) = large_message_preview(item) {
+            write_line(out, stamp, preview)?;
+        }
+        write_line(out, stamp, item_record(item))?;
     }
     for record in usage {
         write_line(out, stamp, ItemRecord::Usage(UsageRecord::from(record)))?;
@@ -1140,12 +1206,12 @@ pub fn retain_usage(usage: &mut Vec<RequestUsage>, len: usize) {
 
 /// Everything a resume reads out of a rollout file, gathered in **one pass**
 /// over it ([`parse_rollout`], `docs/sessions/resume.md`): the meta line, the history
-/// items, the four sidecars — the filesystem checkpoints
+/// items, the sidecars — the filesystem checkpoints
 /// (`docs/sessions/checkpoint.md`), each request's usage where it finished
 /// (`docs/sessions/rollout-records.md`), the newest model selection
-/// (`docs/sessions/session-model.md`) and the newest thread title
-/// (`docs/screen/thread-title.md`) — and whether the file's last line lost its
-/// newline.
+/// (`docs/sessions/session-model.md`), the newest thread title
+/// (`docs/screen/thread-title.md`) and the goal (`docs/slash-commands/goal.md`)
+/// — and whether the file's last line lost its newline.
 #[derive(Debug, PartialEq)]
 pub struct Rollout {
     /// The file's first parseable `session_meta` record (codex: the file's
@@ -1167,6 +1233,8 @@ pub struct Rollout {
     /// recorder keeps it within [`TITLE_REACH`], and takes this over from
     /// the file it adopts (`docs/screen/thread-title.md`).
     pub title_reach: u64,
+    /// The last valid `goal` after the most recent `goal_cleared` record.
+    pub goal: Option<Goal>,
     /// The file's last line lost its newline (a torn write): the recorder
     /// terminates it before its first append, rather than gluing the next
     /// item onto it.
@@ -1184,6 +1252,7 @@ struct Records {
     usage: Vec<RequestUsage>,
     model: Option<ModelSelection>,
     title: Option<String>,
+    goal: Option<Goal>,
     /// Where the newest `thread_title` line starts, in bytes from the
     /// start of the read.
     title_start: Option<u64>,
@@ -1238,6 +1307,8 @@ impl Records {
                     records.title = Some(record.title);
                     records.title_start = Some(start);
                 }
+                Some(ItemRecord::Goal(goal)) if goal.is_valid() => records.goal = Some(goal),
+                Some(ItemRecord::GoalCleared) => records.goal = None,
                 Some(record) => push_history_item(&mut records.items, record),
                 None => {} // malformed or unknown-type line: skip, don't fail
             }
@@ -1257,7 +1328,7 @@ impl Records {
 }
 
 /// Read a rollout file back in **one pass**: its meta, history items,
-/// checkpoints, usage and model selection, and its torn tail (`docs/sessions/resume.md`,
+/// checkpoints, usage, model selection, title, goal and torn tail (`docs/sessions/resume.md`,
 /// `docs/performance/memory.md`) — what the `/resume` picker's load and `--resume` /
 /// `--continue` hand the conversation and the recorder. `reader` is read a
 /// line at a time, so the file is never held whole. `Ok(None)` when no valid
@@ -1274,6 +1345,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         usage,
         model,
         title,
+        goal,
         torn,
         ..
     } = records;
@@ -1285,6 +1357,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         model,
         title,
         title_reach,
+        goal,
         torn,
     }))
 }
@@ -1348,7 +1421,8 @@ fn parse_line(line: &str) -> Option<ItemRecord> {
 /// still answer is parsed — a line whose type a cheap peek reads as any
 /// other (a tool's output, a thought, a sidecar) is stepped over without
 /// building it — and the scan returns the moment it has both, so the usual
-/// head (the meta, the model, the first message) is all it reads of a file.
+/// head (the meta, the model, the first message or its bounded preview) is
+/// all it reads of a file.
 #[must_use]
 pub fn scan_head(
     reader: impl BufRead,
@@ -1371,7 +1445,7 @@ pub fn scan_head(
         if let Some(kind) = record_kind(line.trim()) {
             let wanted = match kind.as_str() {
                 "session_meta" => meta.is_none(),
-                "message" => preview.is_none(),
+                "message" | "message_preview" => preview.is_none(),
                 _ => false,
             };
             if !wanted {
@@ -1385,6 +1459,9 @@ pub fn scan_head(
             Some(ItemRecord::Message(message)) if preview.is_none() => {
                 preview =
                     role_from(&message.role).and_then(|role| message_preview(role, &message.text));
+            }
+            Some(ItemRecord::MessagePreview { text }) if preview.is_none() => {
+                preview = message_preview(Role::User, &text);
             }
             _ => {}
         }
@@ -1570,6 +1647,11 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
     match record {
         ItemRecord::Message(message) => {
             if let Some(role) = role_from(&message.role) {
+                let role = if role == Role::User && message.goal {
+                    Role::UserGoal
+                } else {
+                    role
+                };
                 items.push(HistoryItem::Message(Message {
                     role,
                     text: message.text,
@@ -1732,18 +1814,21 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         // the loaded history matches what the user actually said. The
         // session's model record is the same kind of sidecar
         // (`parse_model`, docs/sessions/session-model.md), and so are a request's usage
-        // (`parse_usage`, docs/sessions/rollout-records.md) and the thread title
-        // (`parse_thread_title`, docs/screen/thread-title.md). The meta is the
-        // caller's.
+        // (`parse_usage`, docs/sessions/rollout-records.md), the thread title
+        // (`parse_thread_title`, docs/screen/thread-title.md) and the goal
+        // (docs/slash-commands/goal.md). The meta is the caller's.
         ItemRecord::SessionMeta(_)
         | ItemRecord::Checkpoint(_)
         | ItemRecord::Model(_)
         | ItemRecord::Usage(_)
-        | ItemRecord::ThreadTitle(_) => {}
+        | ItemRecord::ThreadTitle(_)
+        | ItemRecord::Goal(_)
+        | ItemRecord::GoalCleared
+        | ItemRecord::MessagePreview { .. } => {}
     }
 }
 
-/// The picker preview: the first user input in `items` — a [`Role::User`]
+/// The picker preview: the first user input in `items` — a user
 /// message, or a [`Role::Shell`] header shown as `! {command}` (our `!` cells
 /// are user input too; see `docs/sessions/resume.md`'s divergences) — with all
 /// whitespace runs flattened to single spaces so a multiline message stays one
@@ -1767,9 +1852,9 @@ pub fn preview_of(items: &[HistoryItem]) -> Option<String> {
 /// them.
 fn message_preview(role: Role, text: &str) -> Option<String> {
     let prefix = match role {
-        Role::User => "",
+        Role::User | Role::UserGoal => "",
         Role::Shell => "! ",
-        Role::Assistant | Role::Error | Role::System => return None,
+        Role::Assistant | Role::Error | Role::System | Role::Local => return None,
     };
     let words = text.split_whitespace();
     // Each word and the space after it, less the last one's: nothing at all
@@ -2030,6 +2115,46 @@ mod tests {
         assert_eq!(value["payload"]["role"], "user");
         assert_eq!(value["payload"]["text"], "hello there");
         assert_eq!(value["payload"]["timestamp"], "03:20 PM");
+    }
+
+    #[test]
+    fn goal_cell_preserves_user_text_and_images_across_a_rollout() {
+        let raw = r#"{"timestamp":"t","type":"message","payload":{"role":"user","text":"Review [Image #1]","timestamp":"03:20 PM","images":["shot.png"],"goal":true}}"#;
+        let file = format!("{}\n{raw}\n", meta_line(&meta(), "t"));
+        let (_, items) = parse_session(&file).unwrap();
+        let encoded = item_line(&items[0], "t");
+        assert!(encoded.contains(r#""goal":true"#), "{encoded}");
+        assert!(encoded.contains(r#""role":"user""#));
+        assert_eq!(preview_of(&items).as_deref(), Some("Review [Image #1]"));
+        assert_eq!(recent(file.as_bytes(), false, 10)[0].0, Role::User);
+        let messages = crate::context::context_messages(&items);
+        assert_eq!(messages.len(), 1);
+        assert!(
+            messages[0]
+                .text
+                .contains(r#"User set the goal: "Review [Image #1: shot.png]""#)
+        );
+        assert_eq!(messages[0].images, [PathBuf::from("shot.png")]);
+        assert_eq!(crate::ui::item_image_paths(&items[0]), ["shot.png"]);
+        let HistoryItem::Message(m) = &items[0] else {
+            panic!("lost goal message")
+        };
+        assert_eq!(
+            crate::ui::message_lines(m.role, &m.text, 80)[0].to_string(),
+            "● Goal set"
+        );
+    }
+
+    #[test]
+    fn local_goal_notices_round_trip_without_becoming_session_previews() {
+        let raw = r#"{"timestamp":"t","type":"message","payload":{"role":"local","text":"Goal paused","timestamp":"03:20 PM"}}"#;
+        let file = format!("{}\n{raw}\n", meta_line(&meta(), "t"));
+        let (_, items) = parse_session(&file).expect("parses");
+        assert_eq!(items.len(), 1, "the local notice belongs to the transcript");
+        assert_eq!(item_line(&items[0], "t"), raw);
+        assert_eq!(preview_of(&items), None);
+        assert!(scan_head(file.as_bytes(), 10, 1024).is_none());
+        assert!(recent(file.as_bytes(), false, 10).is_empty());
     }
 
     #[test]
@@ -2910,6 +3035,7 @@ mod tests {
             message(Role::User, "hi"),
             message(Role::Assistant, "hello"),
             message(Role::System, "notice"),
+            message(Role::Local, "Goal paused"),
             message(Role::Error, "boom"),
             message(Role::Shell, "pwd"),
         ];
@@ -4039,6 +4165,72 @@ mod tests {
         assert!(parse_checkpoints(&text).is_empty());
     }
 
+    // ===== the conversation's goal (docs/slash-commands/goal.md) =====
+
+    #[test]
+    fn the_goal_and_its_clear_are_distinct_rollout_records() {
+        // A clear needs its own tag. A missing or malformed goal payload
+        // must never look like a request to erase a good snapshot.
+        for record in [
+            r#"{"timestamp":"t","type":"goal","payload":{"objective":"Read\nand report","status":"paused","tokens_used":17,"time_used_ms":1200,"token_budget":42}}"#,
+            r#"{"timestamp":"t","type":"goal_cleared"}"#,
+        ] {
+            let item = parse_line(record).expect("a goal change must survive the rollout reader");
+            let written = line("t", item);
+            assert!(!written.contains('\n'));
+            let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).expect("JSON");
+            assert_eq!(json(&written), json(record));
+        }
+        assert!(parse_line(r#"{"timestamp":"t","type":"goal"}"#).is_none());
+    }
+
+    #[test]
+    fn a_rollout_keeps_the_last_valid_goal_without_shifting_history_or_usage() {
+        let read = |text: &str| {
+            parse_rollout(text.as_bytes())
+                .expect("read")
+                .expect("a rollout")
+        };
+        let items = vec![message(Role::User, "Audit")];
+        let mut text = file_of(&items);
+        assert_eq!(read(&text).goal, None, "an older file");
+
+        let mut goal = Goal::new("Read the report".into());
+        text.push_str(&goal_line(Some(&goal), "t"));
+        text.push('\n');
+        goal.objective = "Check \"éxample\"\nand report".into();
+        goal.status = crate::goal::GoalStatus::Paused;
+        goal.tokens_used = 17;
+        goal.time_used_ms = 1200;
+        goal.token_budget = Some(42);
+        let valid = goal_line(Some(&goal), "t");
+        let usage = request(1, 15, 2);
+        for line in [
+            valid.clone(),
+            usage_line(&usage, "t"),
+            valid.replace("paused", "unknown"),
+            valid.replace("\"token_budget\":42", "\"token_budget\":0"),
+            goal_line(Some(&Goal::new("  ".into())), "t"),
+            r#"{"timestamp":"t","type":"goal"}"#.into(),
+        ] {
+            text.push_str(&line);
+            text.push('\n');
+        }
+        text.push_str(r#"{"timestamp":"t","type":"goal","payload":"#);
+        let rollout = read(&text);
+        assert!(rollout.torn);
+        assert_eq!(rollout.goal.as_ref(), Some(&goal));
+        assert_eq!(rollout.items, items);
+        assert_eq!(rollout.usage, vec![usage]);
+
+        text.push('\n');
+        text.push_str(&goal_line(None, "t"));
+        assert_eq!(read(&text).goal, None, "the clear wins");
+        text.push('\n');
+        text.push_str(&valid);
+        assert_eq!(read(&text).goal, Some(goal), "set again after clearing");
+    }
+
     // ===== the thread title (docs/screen/thread-title.md) =====
 
     #[test]
@@ -4324,6 +4516,7 @@ mod tests {
         let mut items = tool_round();
         items.extend([
             message(Role::System, "notice"),
+            message(Role::Local, "Goal paused"),
             message(Role::Error, "boom"),
             message(Role::Shell, "pwd"),
             message(Role::User, "line one\nline \"two\" — emoji 🎉, CJK 汉字"),
@@ -4449,6 +4642,8 @@ mod tests {
             model_line(&selection(), "t").replace("\"openrouter\"", "\"openai_chatgpt\""),
             thread_title_line("World chess champion", "t"),
             thread_title_line("Fix the login timeout", "t"),
+            goal_line(Some(&Goal::new("Check timeouts".into())), "t"),
+            goal_line(None, "t"),
             checkpoint_line(
                 &Checkpoint {
                     after: 0,
@@ -4702,6 +4897,52 @@ mod tests {
 
     // ===== the picker's head scan (docs/sessions/resume.md) =====
 
+    #[test]
+    fn an_oversized_first_goal_lists_without_reading_the_whole_message() {
+        let goal = Goal::new(format!(
+            "  Review\n  this {} at the end",
+            "界".repeat(700_000)
+        ));
+        let item = message(Role::User, &goal.objective);
+        let mut bytes = format!("{}\n", meta_line(&meta(), "t")).into_bytes();
+        write_history_lines(&mut bytes, [&item], 0, &[], "t").expect("write");
+        bytes.extend_from_slice(goal_line(Some(&goal), "t").as_bytes());
+        let (_, preview) = scan_head(bytes.as_slice(), 210, 2 * 1024 * 1024)
+            .expect("a multi-megabyte first goal must still list");
+        assert!(preview.starts_with("Review this 界"));
+        assert!(preview.ends_with('…'));
+        assert!(preview.chars().count() <= crate::thread_title::TITLE_MESSAGE_MAX_CHARS);
+        assert_eq!(
+            scan_head(bytes.as_slice(), 2, 4096),
+            Some((meta(), preview)),
+            "the preview fits in the head, before the full message"
+        );
+        let rollout = parse_rollout(bytes.as_slice())
+            .expect("read")
+            .expect("a rollout");
+        assert_eq!(rollout.items, [item], "one complete user message");
+        assert_eq!(rollout.goal, Some(goal), "the complete objective");
+    }
+
+    #[test]
+    fn an_oversized_user_preview_works_after_notices_and_json_escaping() {
+        let mut bytes = format!("{}\n", meta_line(&meta(), "t")).into_bytes();
+        let earlier = [
+            message(Role::Local, &"Goal status ".repeat(25_000)),
+            message(Role::User, &" ".repeat(300_000)),
+        ];
+        write_history_lines(&mut bytes, &earlier, 0, &[], "t").expect("write");
+        assert!(scan_head(bytes.as_slice(), 210, 2 * 1024 * 1024).is_none());
+        let item = message(
+            Role::User,
+            &format!("Inspect this {}", "\u{1}".repeat(400_000)),
+        );
+        write_history_lines(&mut bytes, [&item], earlier.len(), &[], "t").expect("append");
+        let (_, preview) = scan_head(bytes.as_slice(), 210, 2 * 1024 * 1024)
+            .expect("a large first input can arrive in a later append");
+        assert!(preview.starts_with("Inspect this "));
+    }
+
     /// The picker preview as it was before [`message_preview`], verbatim.
     fn preview_before(items: &[HistoryItem]) -> Option<String> {
         items.iter().find_map(|item| {
@@ -4717,9 +4958,9 @@ mod tests {
                 return None;
             }
             match message.role {
-                Role::User => Some(flat),
+                Role::User | Role::UserGoal => Some(flat),
                 Role::Shell => Some(format!("! {flat}")),
-                Role::Assistant | Role::Error | Role::System => None,
+                Role::Assistant | Role::Error | Role::System | Role::Local => None,
             }
         })
     }

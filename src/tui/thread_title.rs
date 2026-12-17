@@ -53,14 +53,22 @@ impl Session<'_> {
         }
     }
 
-    /// Mirror the conversation to its rollout (`docs/sessions/resume.md`):
-    /// the title it has now, then its history. The title is read off `App`
-    /// at every sync, never kept in step by hand, so one taken back with its
-    /// message is gone from the rewrite that erases the message, and a
-    /// resume brings back the name the conversation last had. A compare
-    /// when nothing changed.
+    /// Mirror the conversation to its rollout (`docs/sessions/resume.md`).
+    /// Read the title and goal (`docs/slash-commands/goal.md`) off `App`
+    /// at every sync so a rewrite takes the latest state, including a
+    /// title taken back with its message. Just a comparison when unchanged.
     pub(crate) fn sync_rollout(&mut self) {
+        // Do not publish an objective while an opening hook can still
+        // reject it. The recorder already created the file for the hook.
+        if self
+            .goal_clearance
+            .as_ref()
+            .is_some_and(|gate| !gate.is_cleared())
+        {
+            return;
+        }
         self.recorder.set_title(self.app.recorded_thread_title());
+        self.recorder.set_goal(self.app.goal());
         self.recorder
             .sync(&self.app.history, self.app.history_generation());
     }

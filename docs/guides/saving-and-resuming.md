@@ -97,6 +97,13 @@ What a resumed conversation brings back:
 
 - The whole conversation, on screen and in the model's context. New turns are
   added to the same file.
+- The conversation's [goal](everyday-use.md#set-a-goal), including its
+  time and token counts. Reopening a conversation never starts work by
+  itself. For active, paused, stalled or usage-limited goals, choose
+  **Resume goal** to continue or press **Esc** to leave work stopped.
+  If you supply a new prompt on the command line, work stays paused
+  and your prompt runs without that question. You can run `/goal resume`
+  later. A fork gets an independent copy.
 - The model, thinking level and speed tier it was using, even if this
   directory now uses another. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
   the environment win over it. If its provider is no longer signed in, you're

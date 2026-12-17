@@ -99,6 +99,17 @@ impl App {
             self.edit_search_query(|query| query.push_str(&sanitised));
             return;
         }
+        // Goal edits are literal multiline input, like an amend field. A
+        // permission prompt over the page owns the paste, as it owns keys.
+        if self.view == View::Conversation
+            && self.permission.is_none()
+            && let Some(page) = &self.goal_page
+        {
+            if matches!(page, GoalPage::Edit) {
+                self.insert_paste_at_cursor(pasted);
+            }
+            return;
+        }
         // The `/secrets` page owns a paste the way it owns every key: into
         // its focused field, never the draft underneath — a pasted value
         // must not land in a message (`docs/slash-commands/secrets.md`).
@@ -277,7 +288,7 @@ impl App {
     /// Grow `span` to fully cover every placeholder occurrence it intersects.
     /// Placeholder spans are disjoint, so one ordered pass suffices: covering
     /// one can never reach back over an earlier, already-checked span.
-    fn widen_over_placeholders(&self, mut span: Range<usize>) -> Range<usize> {
+    pub(super) fn widen_over_placeholders(&self, mut span: Range<usize>) -> Range<usize> {
         let text = self.input.text();
         let mut spans = crate::paste::placeholder_spans(text, &self.pasted);
         spans.extend(crate::paste::placeholder_spans(text, &self.images));

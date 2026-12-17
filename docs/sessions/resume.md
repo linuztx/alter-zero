@@ -115,8 +115,13 @@ overlay machinery.
   only: `docs/sessions/fork.md`, and `git`, the checkout the session began
   in, below); then one
   line per finished [`HistoryItem`] as it lands in `App::history`:
-  - `"message"` → `{role: "user"|"assistant"|"system"|"error"|"shell", text,
-    timestamp}` (the display stamp the item already carries),
+  - `"message"` → `{role: "user"|"assistant"|"system"|"local"|"error"|"shell",
+    text, timestamp}` (the display stamp the item already carries). A user
+    message submitted as an objective includes `"goal":true` to restore
+    the `Goal set` cell. Older messages keep their original appearance.
+    A `"local"` notice, such as a `/goal` summary or confirmation, appears in the
+    transcript and stays out of the model context and the picker's message
+    preview and excerpt.
   - `"tool"` → `{name, args, ok: bool, output, timestamp, shell, truncated}`
     (a running tool is never in `history`, so only finished statuses exist),
     plus how the call ran — `exit_code`, `duration_ms` and, on a failure,
@@ -130,11 +135,10 @@ overlay machinery.
     phase, so a resumed session keeps its `Thought for …` cells *and* the
     chain-of-thought their Ctrl+O expansion shows (`docs/rendering/thinking-stream.md`);
     the counts are `serde(default)`ed, so a record without them loads with 0s.
-  Streaming deltas, the status line, and token tallies are never recorded —
-  codex's persistence policy. (A *settled* thinking phase is an ordinary
-  history item and does get its line; the raw deltas do not.)
-  Four **sidecar** records ride the same file without being history items:
-  `"checkpoint"` (`docs/sessions/checkpoint.md`), `"model"` — the session's own
+  Streaming deltas and the live status line stay out of the file. A
+  *settled* thinking phase is an ordinary history item and gets its line.
+  The **sidecar** records share the file without adding history items.
+  They include `"checkpoint"` (`docs/sessions/checkpoint.md`), `"model"` — the session's own
   model selection (`docs/sessions/session-model.md`: `llm::settings::ModelSelection`,
   the `config.json` entry's shape, written right after the meta line and
   again on every `/model` pick, Ctrl+T cycle and probe answer; the newest
@@ -151,7 +155,10 @@ overlay machinery.
   again before more than `session::TITLE_REACH` (32 KiB) would lie past it,
   so the listing finds it in the file's tail; the newest wins,
   `Rollout::title`, and `Rollout::title_reach` says how far from the end it
-  starts).
+  starts). A `"goal"` holds the conversation's objective, status, counters,
+  optional timestamps and optional budget (`docs/slash-commands/goal.md`). The last valid
+  snapshot wins. A `"goal_cleared"` removes it. Old files start with no
+  goal, and a malformed record leaves the previous state intact.
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the
@@ -171,7 +178,7 @@ overlay machinery.
   on-disk format is decoupled from `app/` and the app types stay
   serde-free. Parsing skips malformed/unknown lines (forward compatibility).
   A load reads the file **once, a line at a time** (`session::parse_rollout`,
-  over any `BufRead`): the meta, the items, the four sidecars and whether
+  over any `BufRead`): the meta, the items, the sidecars and whether
   the last line lost its newline, from one pass that holds the history it
   builds and one line of the file — never the whole file, and never a second
   copy of the history (`docs/performance/memory.md`); `None` for a file with no valid
@@ -253,6 +260,13 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   same way, and the adopted file's newest one comes with how far from the
   end it starts (`Rollout::title_reach`), so the recorder writes it again
   before it leaves the listing's reach (`docs/screen/thread-title.md`).
+  The recorder also adopts the file's goal. A change appends a snapshot
+  or a clear even when the history length holds still. A rewrite keeps
+  just the current goal. Loading never starts goal work on its own.
+  A writable resume pauses an active goal and records the stop in the
+  model context before a new prompt can run. An interactive resume can
+  offer to continue the goal once this process owns the session. A
+  startup prompt, a worktree switch and a headless run skip that offer.
 - The scan for the picker also lives here: walk `{root}` year/month/day dirs
   descending collecting candidates (bounded by `RESUME_WALK_CAP`), sort by
   mtime descending (codex's Updated sort) **before** capping the expensive
@@ -261,15 +275,23 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   a large pasted first message still yields its preview), keep files with a
   meta line + a preview, exclude the recorder's active file, and hand
   `Vec<SessionSummary>` (ages computed here, frozen at open) to the pure core.
-  The head is **scanned**, not parsed (`session::scan_head`): a line at a time
-  under those two bounds, as before — a line the ceiling cuts is skipped and
-  the first line that isn't UTF-8 ends the head — but only the `session_meta`
-  and `message` records that can still answer are built (a cheap peek at each
-  line's `type` steps over a tool's output, a thought or a sidecar unbuilt),
-  and the scan stops once it has the meta and a preview, usually at line 3.
+  `session::scan_head` reads one line at a time under both bounds. A line
+  cut at the ceiling is skipped and the first invalid UTF-8 line ends the
+  scan. A peek at each line's `type` lets it build only the `session_meta`,
+  `message_preview` and `message` records that can still answer. The scan
+  stops once it has the meta and a preview, usually at line 3.
   It used to read the whole window — up to 210 lines or 2 MiB — and parse every
   record in it into history, tool outputs included, for each of up to 200
   files, to find one message.
+- JSON escaping can increase a message's byte count sixfold. The writer
+  places a short `message_preview` record ahead of each nonblank user input
+  of 256 KiB or more, including a pasted `/goal` objective, so a large first
+  prompt still lists under the same 2 MiB ceiling. Earlier notices may
+  already have created the file. The first preview wins, with the title
+  generator's 500-character limit and an ellipsis when cut. The picker
+  can search that prefix. Loading reads the full message once, ignoring
+  the preview just as older builds do. Rewrites regenerate previews from
+  the remaining messages, so a refused prompt leaves none.
 - Each listed session is named in the same pass, while the **Thread title**
   row is on (`Titles::Read`): its file's last `session::TITLE_REACH` bytes
   are read for its newest title, through the file the head scan opened and

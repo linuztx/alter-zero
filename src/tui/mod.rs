@@ -499,6 +499,8 @@ pub(crate) struct Session<'t> {
     // ----- the in-flight turn -----
     /// The streaming reply's cancel token + thread handle; `None` when idle.
     inflight: Option<(CancelToken, JoinHandle<()>)>,
+    /// Opening hooks for the submitted prompt (docs/slash-commands/goal.md).
+    goal_clearance: Option<alter_zero::llm::PromptClearance>,
     /// Backend threads whose turn was interrupted or `/clear`ed: cancelled and
     /// **detached**, swept here when finished. Never joined on the loop — that
     /// was the interrupt-lag freeze (`docs/input/interrupt.md`).
