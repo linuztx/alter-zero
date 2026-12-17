@@ -248,18 +248,28 @@ Mention `$web-search`, or ask to search the web and let the description
 select it.
 
 **Keenable runs on demand.** The bundled client uses the existing stateless
-MCP HTTP helper at `https://api.keenable.ai/mcp`, with no credentials. It
-prints the provider's search results or Markdown, preserving the returned
-`session_id`; `--session-id` passes it back as a tool argument on the next
-search or fetch in the same conversation, not as an MCP transport session.
-No server is registered or contacted when the skill loads. A user can
+MCP HTTP helper at `https://api.keenable.ai/mcp`, with no credentials
+unless `KEENABLE_API_KEY` is set (sent as `X-API-Key`, since a bearer token
+there is read as an OAuth sign-in). A keyless call names the app in
+`X-Keenable-Title`, as Keenable's keyless docs ask. It prints the provider's
+search results or Markdown. Keenable opens every result with `session_id: …
+(send this as session_id on your next … call)` and accepts an id the client
+chose, so the script sends one as a tool argument itself (not an MCP
+transport session): `KEENABLE_SESSION_ID`, which the body asks the agent to
+pick once per conversation as it does for Parallel, else one minted per run.
+It drops the notice from its output, since there is nothing for the agent to
+pass back. `--site`, `--after` (`published_after`) and `--mode realtime`
+reach the filters only Keenable offers among these providers. Past the
+keyless hourly quota a tool call is an `isError` result with `Retry after:
+Ns` in its text and no header; the shared helper reads it as a rate limit,
+where a plain error would tell the agent the tool had changed. No server is registered or contacted when the skill loads. A user can
 optionally configure the native HTTP server; that path uses the normal MCP
 permission flow and needs no Python. The shell path must not be used to
 retry a native call the user or a policy denied.
 
 | Script | Reaches | Free tier | Optional key |
 | --- | --- | --- | --- |
-| `keenable_search.py` | Keenable's hosted MCP, `https://api.keenable.ai/mcp`: `search_web_pages`, `fetch_page_content` | per-address limits shared by search and fetch | none |
+| `keenable_search.py` | Keenable's hosted MCP, `https://api.keenable.ai/mcp`: `search_web_pages`, `fetch_page_content` | an hourly quota per address, shared by search and fetch | `KEENABLE_API_KEY` |
 | `exa_search.py` | Exa's hosted MCP server, `https://mcp.exa.ai/mcp`: `web_search_exa`, `web_fetch_exa` | a daily quota per address; a shared cloud address may get none | `EXA_API_KEY` |
 | `parallel_search.py` | Parallel's Search MCP, `https://search.parallel.ai/mcp`: `web_search`, `web_fetch` | rate limited per `session_id` | `PARALLEL_API_KEY` |
 | `tavily_search.py` | Tavily's hosted MCP, `https://mcp.tavily.com/mcp/`: `tavily_search`, `tavily_extract` | a monthly quota per address | `TAVILY_API_KEY` |

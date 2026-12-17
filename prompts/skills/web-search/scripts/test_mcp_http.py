@@ -334,7 +334,7 @@ class Quiet(unittest.TestCase):
         self.assertEqual(result, (1, "", f"rate limited: {message}\n"))
 
     def test_each_script_prints_its_results_and_nothing_on_stderr(self):
-        for name in ("exa_search", "parallel_search", "tavily_search"):
+        for name in ("exa_search", "parallel_search", "tavily_search", "keenable_search"):
             with self.subTest(script=name):
                 with answered(SSE_RESULT):
                     code, out, err = captured(importlib.import_module(name).main, ["a query"])
@@ -348,7 +348,7 @@ class SiblingImport(unittest.TestCase):
         # mode (-I, which also implies PYTHONSAFEPATH's -P) leaves that
         # directory off sys.path, and an agent may well run a script that way.
         here = os.path.dirname(os.path.abspath(__file__))
-        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py"):
+        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py", "keenable_search.py"):
             with self.subTest(script=script):
                 done = subprocess.run(
                     [sys.executable, "-I", os.path.join(here, script), "--help"],
@@ -368,7 +368,7 @@ class SiblingImport(unittest.TestCase):
             for k, v in os.environ.items()
             if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")
         }
-        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py"):
+        for script in ("exa_search.py", "parallel_search.py", "tavily_search.py", "keenable_search.py"):
             with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp:
                 for name in (script, "mcp_http.py"):
                     shutil.copy(os.path.join(here, name), tmp)

@@ -16,7 +16,9 @@ release heading when a version is cut.
 
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the
-  skill prefers the native MCP tools if you configure them. Exa, Parallel,
+  skill prefers the native MCP tools if you configure them. It can keep to
+  one site or to recent pages, and answer a question from a page it reads.
+  Set `KEENABLE_API_KEY` to lift the keyless hourly limit. Exa, Parallel,
   Tavily and Jina Reader remain available as fallbacks.
   [Using skills](docs/guides/using-skills.md)
 

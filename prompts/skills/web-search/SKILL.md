@@ -7,13 +7,13 @@ description: Search the web and read pages with keyless Keenable MCP, with Exa, 
 
 Start with Keenable. Use `mcp__keenable__search_web_pages` to find sources and `mcp__keenable__fetch_page_content` to read them as Markdown. If those names are listed as deferred, load the one you need with `toolsearch` (`select:<tool name>`). If the tools aren't available, use `scripts/keenable_search.py` against the same hosted MCP endpoint, no key or setup required. Do not use a script or another provider to bypass a denied tool call.
 
-For Keenable search, send a specific natural-language query, a small result count, and an objective of two or three sentences about what a useful source should say and which sources count. Use fetch when you have a URL or the snippets aren't enough. Reuse the latest `session_id` Keenable returns on follow-up search and fetch calls in this conversation; omit it on the first call.
+For Keenable search, send a specific natural-language query, a small result count, and an objective of two or three sentences about what a useful source should say and which sources count. Use fetch when you have a URL or the snippets aren't enough. With the native tools, reuse the latest `session_id` Keenable returns on follow-up search and fetch calls in this conversation; omit it on the first call. The script handles it through `KEENABLE_SESSION_ID` instead (below).
 
-The bundled Python 3 scripts use the standard library only and work without API keys.
+The bundled Python 3 scripts use the standard library only and work without API keys; each takes an optional key for its provider (*Limits and keys*).
 
 | Script | Searches through | Use it for |
 | --- | --- | --- |
-| `scripts/keenable_search.py` | Keenable | First choice for live search and Markdown page reads when the native tools aren't available. |
+| `scripts/keenable_search.py` | Keenable | First choice for live search and Markdown page reads when the native tools aren't available. It can keep to one site or to recent pages. |
 | `scripts/exa_search.py` | Exa | Current facts, documentation, code and papers. Each result carries highlights from the page and, when known, its publication date. |
 | `scripts/parallel_search.py` | Parallel | A research question asked several ways at once. Each result carries long excerpts, usually enough to answer without opening the page. |
 | `scripts/tavily_search.py` | Tavily | A second index, with a short snippet per result. |
@@ -31,13 +31,21 @@ Build the script's absolute path from the `Base directory` line above, quote the
 
 ```bash
 python3 "<base directory>/scripts/keenable_search.py" -n 3 --objective "Find official Ratatui documentation. It should explain inline viewports and show a Rust example." "ratatui inline viewport example"
-python3 "<base directory>/scripts/keenable_search.py" --session-id '<returned session_id>' --max-chars 3000 --fetch 'https://ratatui.rs/'
+python3 "<base directory>/scripts/keenable_search.py" -n 3 --site docs.rs "ratatui Viewport Inline"
+python3 "<base directory>/scripts/keenable_search.py" --after 30d "Rust release announcement"
+python3 "<base directory>/scripts/keenable_search.py" --max-chars 3000 --fetch 'https://ratatui.rs/'
+python3 "<base directory>/scripts/keenable_search.py" --fetch 'https://nodejs.org/en/about/previous-releases' --prompt 'Which versions are LTS?'
 ```
 
 - `-n N`: number of search results (default 5).
 - `--objective TEXT`: what a useful search result should say.
 - `--fetch URL...`: read up to 10 distinct public URLs as Markdown. Use `--prompt TEXT` to extract specific information and `--max-chars N` to bound each page.
-- `--session-id ID`: reuse the session ID from the last Keenable result.
+- `--site HOST`: only results from that site.
+- `--after WHEN`: only pages published after it: `7d`, `1mo`, `1y` or a date such as `2026-01-01`. It drops pages with no known date, so leave it off a search for documentation.
+- `--mode realtime`: faster, for a quick lookup; the default `pro` ranks better.
+- `--json`: the raw result document.
+
+Keenable groups a conversation's calls by a session id. Pick 32 random hex characters once and put `KEENABLE_SESSION_ID=<them>` in front of every `keenable_search.py` command in this conversation.
 
 ### `exa_search.py`
 
@@ -99,7 +107,7 @@ The MCP scripts also take `--list`, which prints the provider's current tool arg
 
 ## Read the output
 
-- `keenable_search.py`: titles, URLs and snippets for search; Markdown or per-page errors for fetch. Keep the returned `session_id` for the next call.
+- `keenable_search.py`: `Title:`, `URL:`, `Published:` when known and `Acquired:` (when Keenable read the page) over `Snippets:`, results separated by `---`. A page read gives the page as Markdown, or the answer to `--prompt`, under its title and URL; one that failed is an `Error fetching` paragraph under a leading `Status: partial` line.
 - `exa_search.py`: `Title:`, `URL:`, `Published:`, `Author:` and `Highlights:` per result, results separated by `---`.
 - `parallel_search.py` and `tavily_search.py`: `Title:` and `URL:` (Parallel adds `Published:`) over the excerpts or snippet, results separated by `---`. Tavily leads with `Answer:` when it has one, and a page read lists the URLs it could not read last, as `Failed:` lines.
 - `jina_web_search.py`: up to four lines per result (the title, the URL, `Date: ...` when the engine dates it, and `details — snippet`), a blank line between results, under `## engine (N results)` when several engines run.
@@ -110,7 +118,7 @@ Errors and warnings go to stderr, and nothing else does. Exit status 0 means the
 
 | Script | Free tier | Optional key |
 | --- | --- | --- |
-| `keenable_search.py` | Per-IP limits shared by search and fetch; use a fallback when limited. | None (the script is keyless). |
+| `keenable_search.py` | An hourly quota per network address, shared by search and fetch. | `KEENABLE_API_KEY` |
 | `exa_search.py` | A daily quota per network address; a shared cloud address may get none. | `EXA_API_KEY` |
 | `parallel_search.py` | Rate limited per session id. | `PARALLEL_API_KEY` |
 | `tavily_search.py` | A monthly quota per network address. | `TAVILY_API_KEY` |

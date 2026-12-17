@@ -25,8 +25,9 @@ setup and connects only when a search or page read runs. To use Keenable's
 add the server once; those tools don't need Python.
 
 The fallback providers and `jina-reader` also work without a key. Set
-`EXA_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY` or `JINA_API_KEY` for the
-corresponding provider if you want to use your own account. A skill that
+`KEENABLE_API_KEY`, `EXA_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY` or
+`JINA_API_KEY` for the corresponding provider if you want to use your own
+account. A skill that
 makes something public, such as `flaredantic`, does exactly that, so check
 what you expose.
 

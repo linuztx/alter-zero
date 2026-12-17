@@ -1607,6 +1607,7 @@ mod tests {
             assert!(body.contains(script), "the body names {script}");
         }
         for key in [
+            "KEENABLE_API_KEY",
             "EXA_API_KEY",
             "PARALLEL_API_KEY",
             "TAVILY_API_KEY",
