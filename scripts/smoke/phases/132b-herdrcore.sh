@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 132b — herdr-core terminal state: OSC 7501 idle, working, blocked with its need and message, done, an interrupt's idle, the clear on quit
+# Phase 132b — herdr-core terminal state: OSC 7501 idle, working, blocked with its need and message, done, the idle of an interrupt or a /clear, the clear on quit
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -10,11 +10,11 @@ smoke_begin
 # OSC 7501, `app=alter-zero` on every report: `idle` at launch, `working`
 # for a turn, `blocked` with `kind=permission` and the prompt's message in
 # base64 while a permission prompt waits, `done` when a turn ends on its
-# own, `idle` when Esc interrupted it, and `state=clear` as a quit's last
-# word. `tmux pipe-pane` records the bytes the app writes before tmux
-# interprets them, attached before the app starts so the launch's escape is
-# in the record too. A `!` command keeps the terminal's id, which `hc`
-# needs. With ALTER_ZERO_HERDR=0 nothing is written, and in a herdr pane
+# own, `idle` when Esc or `/clear` cancelled it, and `state=clear` as a
+# quit's last word, every one between frames. `tmux pipe-pane` records the
+# bytes the app writes before tmux interprets them, attached before the app
+# starts so the launch's escape is in the record too. A `!` command keeps
+# the terminal's id, which `hc` needs. With ALTER_ZERO_HERDR=0 nothing is written, and in a herdr pane
 # the socket's reports win. The fixture unsets HC_TERMINAL_ID, so only
 # these launches report.
 S132B="${S}_herdrcore"
@@ -56,6 +56,16 @@ hc_states() {
 # Predicates `poll` re-runs, so each re-reads the record.
 hc_last_is() { [ "$(hc_states "$1" | awk '{ print $NF }')" = "$2" ]; }
 hc_has() { hc_states "$1" | grep -qw "$2"; }
+# hc_frames RAW — how many synchronized frames RAW holds, and how many of
+# them hold an escape: the loop writes escapes between frames, never inside
+# one.
+hc_frames() {
+	python3 - "$1" <<'PY'
+import re, sys
+frames = re.findall(rb"\x1b\[\?2026h(.*?)\x1b\[\?2026l", open(sys.argv[1], "rb").read(), re.S)
+print(len(frames), sum(b"\x1b]7501;" in frame for frame in frames))
+PY
+}
 
 # (a) The launch: one `idle`, naming the app, which herdr-core shows as the
 # terminal's agent and its template's `ready` waits for.
@@ -99,15 +109,24 @@ note "a ! command's view of HC_TERMINAL_ID"
 printf '%s\n' "$hc_env" | grep -F "hc=" | tail -1
 poll 10 hc_last_is "$HC_RAW" done || fail "the ! command's end never wrote done"
 
+# /clear in the middle of a turn cancels it too: `idle`, not `done`.
+submit "$S132B" "hello there"
+poll 5 hc_last_is "$HC_RAW" working || fail "the turn before /clear never wrote working"
+submit "$S132B" "/clear"
+poll 5 hc_last_is "$HC_RAW" idle || fail "/clear in the middle of a turn did not write idle"
+
 # (d) The quit clears the terminal's record, last.
 submit "$S132B" "/quit"
 wait_gone 5 "$S132B" || fail "the app did not exit on /quit"
 poll 5 hc_last_is "$HC_RAW" clear || fail "the quit wrote no clear"
 note "every escape the session wrote"
 hc_escapes "$HC_RAW"
-expect_eq "$(hc_states "$HC_RAW")" "idle working blocked working done working idle working done clear" \
+expect_eq "$(hc_states "$HC_RAW")" "idle working blocked working done working idle working done working idle clear" \
 	"the session's states, from launch to quit"
-expect_eq "$(hc_escapes "$HC_RAW" | grep -c ' app=alter-zero')" "9" "every report names the app"
+expect_eq "$(hc_escapes "$HC_RAW" | grep -c ' app=alter-zero')" "11" "every report names the app"
+read -r hc_frame_count hc_framed <<<"$(hc_frames "$HC_RAW")"
+[ "$hc_frame_count" -gt 0 ] || fail "the record holds no synchronized frame, so the next check proves nothing"
+expect_eq "$hc_framed" "0" "frames holding an escape (of $hc_frame_count)"
 
 # (e) ALTER_ZERO_HERDR=0 turns it off: a launch and a quit write no escape —
 # while the record still holds the composer, so the capture was live.

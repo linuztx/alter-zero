@@ -241,7 +241,7 @@ The state is derived as above (`herdr::activity`, then `herdr::Tracker`), and
 | `working` | A turn runs, or a subagent is at work. |
 | `error` | The last turn failed, held exactly as the socket's `blocked` is. |
 | `done` | A turn, or the subagents' work, ended on its own: the protocol's "finished a task, the result is waiting". |
-| `idle` | Anything else at rest: at launch, after an interrupt (the protocol asks for idle when the user cancels), and when `/clear` or `/resume` puts another conversation on screen. |
+| `idle` | Anything else at rest: at launch, after a turn is stopped before it finishes — Esc, or `/clear` or `/archive` in the middle of it, since the protocol asks for idle when the user cancels — and when `/clear` or `/resume` puts another conversation on screen. |
 
 ```
 ESC ] 7501 ; state=blocked:kind=permission:app=alter-zero:msg=QmFzaCBjb21tYW5kOiBjYXJnbyB0ZXN0 ESC \
@@ -256,7 +256,8 @@ ESC ] 7501 ; state=blocked:kind=permission:app=alter-zero:msg=QmFzaCBjb21tYW5kOi
 - **`done` comes once.** herdr-core keeps a `done` until the program reports
   again (hc's picker: "Done stays done after you looked"), and counts a turn
   each time the state leaves `working`. So a turn's end is `done` only when
-  the report before it was `working` and no interrupt ended it.
+  the report before it was `working` and nothing stopped it: every way of
+  stopping a turn goes through `Session::abandon_inflight`, which marks it.
 - **Nothing is sent twice.** The escape goes to the terminal itself, so it
   cannot be lost the way a socket request can: there is no `seq`, no
   keepalive and no retry, and an identical report is never written again.
@@ -416,10 +417,11 @@ headless. `smoke.sh` Phase 132b drives the real binary in a pane whose raw
 bytes `tmux pipe-pane` records from before the app starts: the launch's
 `idle`, a turn's `working blocked working done` with
 `kind=permission:msg=` decoding to `Create file: hello.py`, Esc's `idle`, a
-`!` command seeing `HC_TERMINAL_ID`, `clear` as the quit's last escape and
-`app=alter-zero` on every report, then nothing at all with
-`ALTER_ZERO_HERDR=0` or in a herdr pane. Removing the interrupt's hint makes
-the phase fail on the interrupted turn's `done`.
+`!` command seeing `HC_TERMINAL_ID`, a mid-turn `/clear`'s `idle`, `clear`
+as the quit's last escape, `app=alter-zero` on every report and no escape
+inside a synchronized frame, then nothing at all with `ALTER_ZERO_HERDR=0`
+or in a herdr pane. Removing the mark `abandon_inflight` leaves makes the
+phase fail on the interrupted turn's `done`.
 
 ## Limits
 

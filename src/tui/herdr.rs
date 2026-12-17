@@ -30,8 +30,8 @@ enum Line {
 pub(crate) struct HerdrReporter {
     tracker: Tracker,
     line: Line,
-    /// The user interrupted the turn since the last sync, so its end is
-    /// idle rather than herdr-core's done.
+    /// A turn was stopped since the last sync — Esc, `/clear`, `/archive` —
+    /// so its end is idle rather than herdr-core's done.
     interrupted: bool,
 }
 
@@ -78,7 +78,7 @@ impl Session<'_> {
         let Some(herdr) = self.herdr.as_mut() else {
             return;
         };
-        // An interrupt ends its turn at once, so this sync is the one that
+        // Stopping a turn ends it at once, so this sync is the one that
         // reports the end, or a queued message's turn already under way.
         let interrupted = std::mem::take(&mut herdr.interrupted);
         let activity = herdr::activity(&self.app);
@@ -107,8 +107,8 @@ impl Session<'_> {
         }
     }
 
-    /// The user interrupted the turn: the protocol herdr-core speaks asks
-    /// for idle on a cancel, not done.
+    /// The turn was stopped before it finished (`Session::abandon_inflight`):
+    /// the protocol herdr-core speaks asks for idle on a cancel, not done.
     pub(crate) fn herdr_interrupted(&mut self) {
         if let Some(herdr) = self.herdr.as_mut() {
             herdr.interrupted = true;

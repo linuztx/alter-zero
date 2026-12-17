@@ -478,9 +478,6 @@ impl Session<'_> {
     /// ToolStart that would otherwise wedge a phantom running tool) lands on the
     /// dropped receiver and can't reach the next turn. See `docs/input/interrupt.md`.
     fn interrupt_turn(&mut self) -> std::io::Result<()> {
-        // A turn the user stopped did not finish: herdr-core is told idle
-        // when it ends, not done (docs/cli/herdr.md).
-        self.herdr_interrupted();
         // The turn's clock, read before `abandon_inflight` stops it: a kept
         // turn's receipt says how long the turn ran (docs/input/interrupt.md).
         let elapsed = self

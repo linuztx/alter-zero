@@ -39,7 +39,8 @@ release heading when a version is cut.
   herdr-core reads, so `hc` lists it as `alter-zero` rather than the shell.
   It shows working while a turn or a subagent runs, blocked on a permission
   prompt or a question with what it asks, done when a turn finishes, idle
-  after you interrupt one, and an error with the reason when a turn fails.
+  after you interrupt or `/clear` one, and an error with the reason when a
+  turn fails.
   The status is cleared when you quit. There is nothing to set up, and
   `ALTER_ZERO_HERDR=0` turns it off (`docs/cli/herdr.md`).
 
