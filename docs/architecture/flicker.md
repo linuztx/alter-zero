@@ -81,7 +81,9 @@ shape in `main.rs` barely changes.
 - **Switch screens inside the destination frame.** `enter_overlay` and
   `exit_overlay` record the direction. The first `draw_overlay` switches
   and clears inside the synchronized update. The return's `draw` (or
-  `reflow` after a resize) switches back inside its own update. This keeps
+  `reflow` after a resize) switches back inside its own update, which is
+  always written: the switch drops `prev`, so that frame never reads as one
+  the screen already shows (`docs/performance/idle-cpu.md`). This keeps
   an empty alternate screen and a stale inline screen out of view even
   when the paint spans several writes.
 - `paint_frame` queues `Show` instead of ratatui's `show_cursor` (which
@@ -122,7 +124,9 @@ the cursor is only ever *shown* where it comes to rest:
 - `draw` and `reflow` queue `Hide` immediately after `BeginSynchronizedUpdate`,
   before any `flush_pending` / `write_above` scroll, `clear_scrollback_and_screen`
   home, or cell blit. `paint_frame` queues the matching `Show` after positioning
-  the cursor, so it reappears only at the prompt, never mid-flight.
+  the cursor, so it reappears only at the prompt, never mid-flight. A frame
+  the screen already shows queues none of it, since it is not written at all
+  (`docs/performance/idle-cpu.md`).
 - The first `draw_overlay` hides the cursor **before** the alt-screen switch
   and hides it again after the switch in case the terminal reset visibility.
   The overlay keeps it hidden until the inline paint puts it back on the prompt.

@@ -35,6 +35,10 @@ release heading when a version is cut.
   the key or the resize waiting for another input.
 - A `/spinner` search with no matches stops animating. Background logs
   no longer redraw the prompt or shell list on every line.
+- A frame that changes nothing on screen is no longer written to the
+  terminal. Agents still streaming in the background after a turn sent
+  dozens of these a second, which kept a tmux window marked active and
+  could pull xterm back to the bottom while you read its scrollback.
 - Long shell output containing multibyte characters no longer crashes
   the session when the output or completion notice is shortened.
 - Ctrl+O and Ctrl+D now switch screens and paint the new view together
