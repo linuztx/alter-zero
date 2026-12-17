@@ -148,7 +148,8 @@ and compaction do not charge the goal. At the optional budget the agent
 gets a warning to wrap up. The remaining usage of that turn still counts.
 A verified completion can be reported even by the request that used
 the last tokens. It withdraws the outstanding budget warning. An edit
-that the model has yet to read still takes precedence over a completion.
+that the model has yet to read still takes precedence over a completion,
+even after the budget note that displaced it has been read.
 Further automatic turns stop.
 
 A provider error stalls work or records a usage limit. Three consecutive

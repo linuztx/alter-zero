@@ -733,14 +733,21 @@ fn a_spent_budget_wins_over_a_pending_edit_and_later_reactivation() {
     });
     let note = app
         .goal_update()
-        .expect("the budget warning replaces the unconsumed edit");
-    assert_goal_update(note);
+        .expect("the budget warning replaces the unconsumed edit")
+        .to_owned();
+    assert_goal_update(&note);
     assert!(note.contains("budget"));
     assert!(!note.contains("Continue working"));
     assert!(
         app.handle_goal_request(&GoalOp::Update(GoalStatus::Complete))
             .is_err(),
         "spending the last tokens cannot approve an unseen edit"
+    );
+    app.record_hook_note("Goal updated", &note, None);
+    assert!(
+        app.handle_goal_request(&GoalOp::Update(GoalStatus::Complete))
+            .is_err(),
+        "the budget note carries no objective, so the edit is still unseen"
     );
     app.finish_stream();
     app.end_turn(1);

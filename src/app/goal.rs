@@ -51,6 +51,9 @@ pub(super) struct GoalState {
     // A user change takes effect immediately. An older tool call may not
     // act on it until the model has read the matching round-boundary note.
     pending: Option<GoalUpdate>,
+    // A budget stop can displace an edit the model never read. Its note
+    // carries no objective, so acknowledging it must not approve the edit.
+    unseen_edit: bool,
     revision: u64,
     // Index the previous answer in history rather than retaining its text.
     last_answer: Option<usize>,
@@ -446,6 +449,7 @@ impl App {
         }
         self.goals.last_answer = None;
         self.goals.repeats = 0;
+        self.goals.unseen_edit = false;
         let active = self.goal().is_some_and(|g| g.status == GoalStatus::Active);
         self.goals.run = if !active {
             GoalRun::Dormant
@@ -583,6 +587,7 @@ impl App {
             // report its final progress. Account for it until it ends.
             goal.status = GoalStatus::BudgetLimited;
             if self.goals.pending.is_some() {
+                self.goals.unseen_edit = true;
                 self.note_goal_stopped();
             } else {
                 self.goals.pending =
@@ -597,7 +602,9 @@ impl App {
         if !self.turn_steerable() {
             return Err("No active agent turn".into());
         }
-        if !matches!(op, GoalOp::Get) && matches!(self.goals.pending, Some(GoalUpdate::Changed(_)))
+        if !matches!(op, GoalOp::Get)
+            && (self.goals.unseen_edit
+                || matches!(self.goals.pending, Some(GoalUpdate::Changed(_))))
         {
             return Err("The user changed the goal during this request. Read the latest goal before continuing.".into());
         }
@@ -665,6 +672,7 @@ impl App {
         }
         self.goals.run = GoalRun::Dormant;
         self.goals.pending = None;
+        self.goals.unseen_edit = false;
     }
 
     pub(super) fn finish_goal_turn(&mut self, elapsed: Duration) {
