@@ -183,10 +183,11 @@ swapped on every interrupt/`/clear`, and these events must survive that.
 ### Pure state (`app`)
 
 - `App::background: Vec<BackgroundShell>` — the **running** shells (an exited
-  shell leaves the list; its notice is the record). Each keeps a tail-capped
-  output buffer for the details view and the completion notice; `runtime` is
-  boundary-injected per frame (the `set_status_times` pattern — the clocks
-  live in `main.rs`).
+  shell leaves the list; its notice is the record). Each keeps up to 16 KiB
+  of piped output for the details view. A completion takes up to 30 lines
+  and 4 KiB. Both caps move forward to a UTF-8 boundary before looking for
+  the next newline (`pty::report::tail_start`). The boundary injects
+  `runtime` before each draw.
 - `bg_started` / `bg_output` / `bg_exited` apply `BgEvent`s. `bg_exited`
   returns a `BgCompletion`; the loop posts its `context_text()` onto the
   registry board at once and **holds** the completion with the note's number

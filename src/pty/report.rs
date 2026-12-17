@@ -339,20 +339,21 @@ fn highlights_note(highlights: &[(u16, String)]) -> String {
     format!("[Highlighted: {}]", named.join("; "))
 }
 
-/// The last whole lines of `text` that fit in `max_bytes`, and how many lines
-/// were left out in front of them. A single last line longer than the cap
-/// keeps its own tail from a character boundary.
-fn keep_tail(text: &str, max_bytes: usize) -> (&str, usize) {
+/// Where a byte-capped shell output tail begins, in reports, the background
+/// manager and completion notices. Round up to a character boundary before
+/// looking for a whole line. If the last line alone is too long, keep its end.
+pub(crate) fn tail_start(text: &str, max_bytes: usize) -> usize {
     if text.len() <= max_bytes {
-        return (text, 0);
+        return 0;
     }
-    let cut = text.len() - max_bytes;
-    let start = match text[cut..].find('\n') {
-        Some(newline) => cut + newline + 1,
-        None => (cut..text.len())
-            .find(|&at| text.is_char_boundary(at))
-            .unwrap_or(text.len()),
-    };
+    let cut = text.ceil_char_boundary(text.len() - max_bytes);
+    text[cut..].find('\n').map_or(cut, |nl| cut + nl + 1)
+}
+
+/// The tail of `text` that fits in `max_bytes`, and how many lines were
+/// left out in front of it.
+fn keep_tail(text: &str, max_bytes: usize) -> (&str, usize) {
+    let start = tail_start(text, max_bytes);
     let dropped = text[..start].matches('\n').count();
     (&text[start..], dropped)
 }
@@ -572,6 +573,12 @@ mod tests {
             ),
             "Running (session s1)\n[… 1500 earlier lines not shown]\ntail"
         );
+    }
+
+    #[test]
+    fn a_tail_cut_inside_a_character_preserves_the_next_line_or_the_last_line_end() {
+        assert_eq!(keep_tail("界界\nok", 4), ("ok", 1));
+        assert_eq!(keep_tail("界界", 4), ("界", 0));
     }
 
     #[test]

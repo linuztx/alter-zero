@@ -111,6 +111,22 @@ fn bg_output_appends_and_caps_the_tail_on_line_boundaries() {
 }
 
 #[test]
+fn bg_output_keeps_whole_lines_when_the_byte_cap_splits_a_character() {
+    let mut app = app_with_shells(&["cmd"]);
+    // The 16 KiB cut falls inside a three-byte character on the first line.
+    app.bg_output("bash_1", &format!("{}\nlast\n", "界".repeat(6000)));
+    assert_eq!(app.background()[0].output, "last\n");
+}
+
+#[test]
+fn a_long_single_line_in_a_completion_keeps_only_whole_characters() {
+    let mut app = app_with_shells(&["cmd"]);
+    app.bg_output("bash_1", &"界".repeat(2000));
+    let completion = app.bg_exited("bash_1", Some(0), false).expect("completes");
+    assert_eq!(completion.output_tail, "界".repeat(4096 / "界".len()));
+}
+
+#[test]
 fn bg_screen_replaces_the_shells_output_with_the_screen_as_it_stands() {
     // A TTY session's screen is sent whole each time
     // (docs/tools/interactive-shell.md): the details box shows what a

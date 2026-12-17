@@ -35,6 +35,8 @@ release heading when a version is cut.
   the key or the resize waiting for another input.
 - A `/spinner` search with no matches stops animating. Background logs
   no longer redraw the prompt or shell list on every line.
+- Long shell output containing multibyte characters no longer crashes
+  the session when the output or completion notice is shortened.
 
 ## [0.23.0] - 2026-12-13
 
