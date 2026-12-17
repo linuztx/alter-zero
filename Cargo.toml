@@ -295,9 +295,9 @@ codegen-units = 1
 # readiness poll that fires when input arrives, not while input remains, and
 # hands back the first key of each read without reading on — so the rest of a
 # typed burst longer than that waits, unread, for the next key.
-# `vendor/crossterm` is 0.29.0 with those bytes read before it waits again
-# (`vendor/README.md`, `docs/performance/input-latency.md`). Drop it and its override
-# above once a crossterm release reads a burst whole.
+# The vendored reader drains those bytes and ends the stream on a terminal
+# hangup, which otherwise spins the reader at full CPU without SIGHUP.
+# Drop the override once a release handles both cases (`vendor/README.md`).
 [patch.crates-io]
 syntect = { path = "vendor/syntect" }
 crossterm = { path = "vendor/crossterm" }

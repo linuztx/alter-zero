@@ -30,6 +30,9 @@ pub(crate) struct UnixInternalEventSource {
     // alter-zero patch (`vendor/README.md`): the last read of the terminal
     // filled the buffer, so it may have left input behind.
     tty_unread: bool,
+    // alter-zero patch: the stream's blocking worker may consume the only
+    // hangup edge. Its next, nonblocking poll must see the same failure.
+    tty_error: Option<io::ErrorKind>,
     signals: Signals,
     #[cfg(feature = "event-stream")]
     waker: Waker,
@@ -61,6 +64,7 @@ impl UnixInternalEventSource {
             tty_buffer: [0u8; TTY_BUFFER_SIZE],
             tty_fd: input_fd,
             tty_unread: false,
+            tty_error: None,
             signals,
             #[cfg(feature = "event-stream")]
             waker,
@@ -105,6 +109,9 @@ impl EventSource for UnixInternalEventSource {
         if let Some(event) = self.parser.next() {
             return Ok(Some(event));
         }
+        if let Some(kind) = self.tty_error {
+            return Err(kind.into());
+        }
 
         // alter-zero patch: what the last full read left in the terminal
         // comes before any wait on it.
@@ -136,26 +143,27 @@ impl EventSource for UnixInternalEventSource {
                     TTY_TOKEN => {
                         loop {
                             match self.tty_fd.read(&mut self.tty_buffer) {
+                                // alter-zero patch: in blocking raw mode a
+                                // zero-byte read is EOF. Retrying it spins
+                                // forever when no SIGHUP killed the process.
+                                Ok(0) => {
+                                    self.tty_error = Some(io::ErrorKind::UnexpectedEof);
+                                    return Err(io::ErrorKind::UnexpectedEof.into());
+                                }
                                 Ok(read_count) => {
                                     // alter-zero patch: note a read that may
                                     // have left input behind (`read_unread`).
                                     self.tty_unread = read_count == TTY_BUFFER_SIZE;
-                                    if read_count > 0 {
-                                        self.parser.advance(
-                                            &self.tty_buffer[..read_count],
-                                            read_count == TTY_BUFFER_SIZE,
-                                        );
-                                    }
+                                    self.parser.advance(
+                                        &self.tty_buffer[..read_count],
+                                        self.tty_unread,
+                                    );
                                 }
+                                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                                 Err(e) => {
-                                    // No more data to read at the moment. We will receive another event
-                                    if e.kind() == io::ErrorKind::WouldBlock {
-                                        break;
-                                    }
-                                    // once more data is available to read.
-                                    else if e.kind() == io::ErrorKind::Interrupted {
-                                        continue;
-                                    }
+                                    self.tty_error = Some(e.kind());
+                                    return Err(e);
                                 }
                             };
 

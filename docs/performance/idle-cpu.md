@@ -182,6 +182,25 @@ over and the command runs on, its exit is polled the same way, the quiet
 counted from the close, so an exit right behind it is still seen within
 20 ms.
 
+## When the terminal goes away
+
+A process can have a terminal on stdin without owning it as its controlling
+terminal. Closing the other end then leaves the process alive. On Linux the
+release binary consumed 4.89 CPU seconds in five seconds after that close,
+all on the input thread. The reader retried a zero-byte read indefinitely.
+
+The Unix event source remembers the hangup so both the blocking worker
+and the event loop's immediate poll can see it. The worker wakes the loop
+and the stream ends. A pending write to the lost terminal can fail
+before the reader reports EOF. The loop runs the same session cleanup
+in both cases, including the bounded wait for a foreground shell to stop,
+then propagates any I/O error.
+
+Phase 197 gives the binary a pseudo-terminal in a separate session and
+closes its master after a turn. The process must exit without a panic.
+It repeats the close during a large Ctrl+O paint with a command still
+running and checks that the command also exits (`vendor/README.md`).
+
 ## What is left, and why
 
 - **A turn's status line**, and the `/spinner` picker's preview of it: 32 ms

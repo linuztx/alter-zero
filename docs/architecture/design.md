@@ -1451,6 +1451,10 @@ replayed before the loop's first `select!` — `docs/rendering/images.md`). The 
 runs on a background thread that only *sends* on its channel — it never reads stdin.
 A `/worktree` switch hands the `EventStream` to the next session rather than
 making another (`docs/sessions/worktree.md`).
+On Unix, EOF on that reader ends the stream even when a terminal hangup
+sends no SIGHUP. The loop shuts down the session both on EOF and when
+an I/O error gets there first. This stops child processes before the
+error reaches `main` (`docs/performance/idle-cpu.md`).
 A second stdin reader would steal the cursor-position (DSR) reply — the cause of the
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)

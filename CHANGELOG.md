@@ -26,6 +26,12 @@ release heading when a version is cut.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 
+### Fixed
+
+- Closing a terminal without sending SIGHUP no longer leaves Alter Zero
+  running at full CPU on Unix. If the terminal disappears during a redraw,
+  Alter Zero also stops shell commands before exiting.
+
 ## [0.23.0] - 2026-12-13
 
 ### Added

@@ -96,8 +96,15 @@ pub(crate) async fn run(
     let mut carried = None;
     loop {
         let mut session = Session::bootstrap(&mut *term, startup, carried.take(), launch_dir)?;
-        let Some(next) = drive(&mut session).await? else {
-            return Ok(session.shutdown());
+        let next = match drive(&mut session).await {
+            Ok(Some(next)) => next,
+            Ok(None) => return Ok(session.shutdown()),
+            Err(error) => {
+                // A write to a vanished terminal can fail before the reader
+                // sees EOF. Stop shell children on either path (phase 197).
+                session.shutdown();
+                return Err(error);
+            }
         };
         let (next_startup, next_carried) = session.hand_over(next, system_prompt.clone());
         startup = next_startup;

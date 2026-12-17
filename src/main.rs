@@ -26,7 +26,7 @@
 //!
 //! [`InlineViewport::init`]: alter_zero::term::InlineViewport::init
 
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use alter_zero::cli;
@@ -85,22 +85,25 @@ async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<(
     // Always restore the terminal (raw mode off, cursor below the box), even if
     // the loop bailed out with an I/O error — then surface the first error.
     let restored = term.restore();
+    let session_id = result?;
+    restored?;
     // The exit hint (docs/cli/cli.md): printed AFTER restore so its two lines land
     // below the box in normal terminal flow — only when the session recorded a
     // conversation (`run` returns the active rollout's id then), echoing the
     // bin name the user actually invoked (`argv[0]`'s basename) — and the
     // session's directory when the shell is not in it, after `-C` or a
     // `/worktree` switch (docs/sessions/worktree.md).
-    if let Ok(Some(session_id)) = &result {
+    if let Some(session_id) = session_id {
         let dir = tui::startup::dir_if_moved(launch_dir.as_deref());
-        println!(
+        writeln!(
+            io::stdout(),
             "\n{}",
             cli::resume_hint(
                 &tui::startup::bin_name(),
-                session_id,
+                &session_id,
                 dir.as_deref().and_then(std::path::Path::to_str),
             )
-        );
+        )?;
     }
-    result.map(|_| ()).and(restored)
+    Ok(())
 }
