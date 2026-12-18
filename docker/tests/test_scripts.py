@@ -155,6 +155,7 @@ class BuildTests(ScriptCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual([c["name"] for c in calls], ["curl", "docker"])
             args = self.one(calls, "build")["args"]
+            self.assertIn("BINARY_FROM=archive", value_of(args, "--build-arg"))
             self.assertIn(f"ALTER_ZERO_VERSION={tag}", value_of(args, "--build-arg"))
             self.assertIn(tag, result.stdout)
 

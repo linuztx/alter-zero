@@ -1,14 +1,9 @@
 # docker/Dockerfile — Alter Zero on headless Kali Linux (docs/distribution/docker.md).
 #
-# Build it with docker/build.sh, which resolves the latest release first:
-#
-#   docker/build.sh                      # Docker
-#   docker/build.sh --engine podman      # Podman
-#
-# Nothing is compiled here. The binary is the published release, downloaded and
-# SHA-256-verified by the repository's own install.sh, so the image carries no
-# Rust toolchain and no source tree. The build context is the repository root,
-# cut down to three files by the allowlist in /.dockerignore.
+# A release compiles the checked-out source on Kali. For local custom
+# images docker/build.sh can instead install a verified GitHub archive.
+# Both paths produce /opt/release/alter-zero in a throwaway stage.
+ARG BINARY_FROM=compile
 ARG KALI_IMAGE=docker.io/kalilinux/kali-rolling:latest
 
 # ---------------------------------------------------------------------------
@@ -159,16 +154,27 @@ RUN if [ -n "$EXTRA_PACKAGES" ]; then \
     fi
 
 # ---------------------------------------------------------------------------
-# release — fetch the published binary. A stage of its own, so the installer
-# and its temporary files never reach the final image.
+# Build the checkout with the repository's pinned toolchain. Rustup reads
+# the pin before the rest of the source changes invalidate the build layer.
 # ---------------------------------------------------------------------------
-FROM tools AS release
+FROM tools AS compile
+WORKDIR /build
+ENV PATH=/root/.cargo/bin:${PATH}
+COPY rust-toolchain.toml ./
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential \
+    && curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh \
+    && sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain none \
+    && rustup toolchain install
+# /.dockerignore admits the Cargo inputs, including the vendored patches,
+# layout profiles and files embedded with include_str! and include_bytes!.
+COPY . .
+RUN cargo build --profile dist --locked --bin alter-zero \
+    && install -Dm755 target/dist/alter-zero /opt/release/alter-zero
 
-# docker/build.sh passes the tag it resolved, which is what makes this layer
-# rebuild exactly when a new release exists. Left empty (a bare `docker
-# build`), install.sh resolves "latest" itself — and the layer cache then keeps
-# serving that answer until you pass --no-cache. An empty base URL is
-# install.sh's own default, github.com; a fork points it at its own releases.
+# docker/build.sh resolves a tag before the build so the archive layer's
+# cache key changes with the release. A fork can supply its own base URL.
+FROM tools AS archive
 ARG ALTER_ZERO_VERSION=""
 ARG ALTER_ZERO_INSTALL_BASE_URL=""
 COPY install.sh /tmp/install.sh
@@ -178,13 +184,18 @@ RUN ALTER_ZERO_INSTALL_DIR=/opt/release \
     sh /tmp/install.sh
 
 # ---------------------------------------------------------------------------
+# Select a stage by name so BuildKit can skip the unused path.
+# ---------------------------------------------------------------------------
+FROM ${BINARY_FROM} AS release
+
+# ---------------------------------------------------------------------------
 # The image.
 # ---------------------------------------------------------------------------
 FROM tools
 
 ARG ALTER_ZERO_VERSION=""
 LABEL org.opencontainers.image.title="Alter Zero · headless Kali" \
-      org.opencontainers.image.description="Alter Zero's published release on Kali Rolling, with a small set of command-line tools" \
+      org.opencontainers.image.description="Alter Zero on Kali Rolling, with a small set of command-line tools" \
       org.opencontainers.image.source="https://github.com/linuztx/alter-zero" \
       org.opencontainers.image.documentation="https://github.com/linuztx/alter-zero/blob/main/docker/README.md" \
       org.opencontainers.image.licenses="Apache-2.0" \

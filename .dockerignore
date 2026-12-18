@@ -1,11 +1,22 @@
-# The container build (docker/Dockerfile) uses the repository root as its
-# context, and this is an ALLOWLIST: everything is excluded, then the three
-# files the Dockerfile COPYs are let back in. So a build can never sweep up
-# .git, target/, a local .env holding API keys, or anything else in a working
-# checkout — and the context the engine uploads is a few kilobytes.
-#
-# Docker and Podman both read this file from the context root.
+# The repository root is the context for both builds (docs/distribution/docker.md).
+# Admit the crate, its path dependencies and compile-time inputs. Keep local
+# tool state, credentials and generated files out, even inside a source tree.
 **
+!Cargo.toml
+!Cargo.lock
+!.cargo/config.toml
+!rust-toolchain.toml
+!build.rs
+!src/**
+!vendor/**
+!layout/**
+!prompts/**
+!providers.toml
+!assets/crest.svg
 !install.sh
 !LICENSE
 !TELEMETRY.md
+**/.env*
+**/.git
+**/target
+**/__pycache__

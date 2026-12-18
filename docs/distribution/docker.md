@@ -8,7 +8,7 @@ it is [`docker/README.md`](../../docker/README.md) (and the plain-text
 `docker/build.txt`).
 
 ```
-docker/Dockerfile      the image
+docker/Dockerfile      compile from source or install an archive, then copy the binary
 docker/build.sh        resolve the latest release, build          [WORKSPACE_DIR]
 docker/run.sh          create the container: workspace, ports, clipboard
 docker/lib.sh          the names and engine choice both scripts share
@@ -17,15 +17,30 @@ docker/tests/          the scripts under a stub engine; the image under a real o
 /.dockerignore         the build context, as an allowlist
 ```
 
-## The release is downloaded, never built
+## Compile the tag on Kali
 
-The image installs the binary with the repository's own `install.sh`: the
-archive for the image's architecture, its SHA-256 checked against the published
-`SHA256SUMS`, refused on a mismatch. No Rust toolchain and no source enter the
-image, and a build is one `apt-get install` plus one 9 MB download — about a
-minute, against the several a release compile takes.
+A Docker Hub release must contain the commit that passed the gate, even
+before the corresponding GitHub archive exists. The Dockerfile defaults to
+a `compile` stage based on the same Kali `tools` stage as the final image.
+It installs the C build tools and rustup there, takes the channel from
+`rust-toolchain.toml`, and runs `cargo build --profile dist --locked --bin
+alter-zero`. Each Linux architecture builds natively. The release workflow
+checks the installed binary's `--version` against the checked tag and runs
+the image smoke suite before publishing ([release.md](release.md)).
 
-`install.sh` runs in a **stage of its own** (`release`), and the final stage
+The runtime starts over from `tools`. Only the executable crosses from the
+selected stage, so the source tree, registry cache, compiler and intermediate
+objects stay out of the distributed image. The `az` link, init process,
+workspace and home volume work the same for both build paths.
+
+### Custom builds from a published archive
+
+`docker/build.sh` selects `BINARY_FROM=archive` for quick local rebuilds
+with extra packages or an older release. The repository's `install.sh`
+downloads the archive for the requested architecture and verifies it
+against the published `SHA256SUMS`. This path needs no compiler.
+
+`install.sh` runs in a **stage of its own** (`archive`), and the final stage
 `COPY --from`s the one binary out of it, so neither the script nor its
 temporary files reach the image. The final stage then links
 `/usr/local/bin/az` to it, the short command `install.sh` adds beside the
@@ -57,16 +72,12 @@ one, and nothing about a new Alter Zero release should reinstall it.
 
 ### The build context is an allowlist
 
-The context is the repository root, because the Dockerfile `COPY`s
-`install.sh`, `LICENSE` and `TELEMETRY.md` from it. `/.dockerignore` is
-therefore `**` followed by three `!` lines. Measured, the context sent to the
-engine is **those three files and nothing else** — 39,574 bytes, which
-buildkit reports as `transferring context: 39.75kB` — from a checkout holding
-`.git`, a multi-gigabyte `target/`, and quite possibly a local `.env` of API
-keys. (The `519B` that buildkit prints a step earlier is the `.dockerignore`
-itself being loaded, not the context; they are separate `[internal] load`
-steps and it is an easy number to quote by mistake.) A denylist would have to
-be kept right forever; an allowlist is right by construction.
+The repository root is the context. `/.dockerignore` starts with `**` and
+admits the Cargo manifests, pinned toolchain and flags, Rust sources,
+vendored patches, linker layout, embedded prompts, provider defaults and
+crest, plus the installer and runtime notices. This keeps `.git`, `target/`,
+local credentials and unrelated files out of the build. Keep the list in
+sync when adding a compile-time input.
 
 ## What is in it, by measurement
 
@@ -593,9 +604,6 @@ it, then ask Alter Zero to read its path.
 It names both variables because forwarding one is the fix, and the sentence is
 pinned to `APP_NAME`. A display that is named but unreachable — a forwarded
 socket gone stale — keeps arboard's cause whole and gains the same way around.
-The image installs a *published* binary, so the container sees this wording
-from the first release that carries it; the forwarding itself needs nothing
-new.
 
 ## Telemetry is left alone
 
@@ -622,24 +630,19 @@ home) without one test run landing in the production numbers.
 | | Needs | Covers |
 | --- | --- | --- |
 | `docker/tests/test_scripts.py` | nothing | `build.sh` and `run.sh` under a `PATH` holding only symlinked coreutils and recording stubs named `docker`, `podman`, `curl`, `wget`, `xauth` — the exact argv the engine would get; a bug can never reach a real engine or the network |
-| `docker/tests/test_dockerfile.py` | nothing | the Dockerfile itself: the default packages, the exposed ports, and the mirror list — its order, its tab, and that it is in place before the build's own `apt-get update` |
+| `docker/tests/test_dockerfile.py` | nothing | the compile stage and context, the default packages, the exposed ports, and the mirror list — its order, its tab, and that it is in place before the build's own `apt-get update` |
 | `docker/tests/smoke_image.py` | the image | run inside it, no network: root and no added user, tools, terminfo, the scanner and its dpkg hook, the mirrors apt tries and their order, no listeners, telemetry on |
 | `docker/tests/smoke.sh` | an engine | the above, then `run.sh` for real: files cross the mount both ways, a server inside answers on the published port, everything it made is removed |
 
-They run in **`container.yml`**, a workflow of their own: the stub suite and
-`shellcheck` first, then the image built and smoked on **both engines**. Its
-trigger is the point — every push to `main` (the image comes from a *rolling*
-base and the newest release, so that is the canary for upstream drift), but a
-pull request only when it touches the packaging (`docker/**`, `install.sh`,
-the allowlist, the two COPYed files). Nothing in `src/` can break it — it
-installs a *published* release — so charging every unrelated pull request two
-full Kali builds, against Docker Hub, a Kali mirror and github.com's release
-redirect, would buy flake and nothing else.
+The `container.yml` workflow runs the offline suite and ShellCheck, then
+builds the archive path and runs the smoke tests on Docker and Podman.
+It runs on every push to `main`, on packaging pull requests and on demand.
+The release workflow tests the source path on both published architectures,
+including during a rehearsal. Its publisher tests use stand-ins for Docker
+and GitHub in `scripts/release.sh selftest`.
 
 ## Refused
 
-- **Compiling in the image.** Minutes per build and a toolchain in the image,
-  to produce the binary the release workflow already published and checksummed.
 - **A `latest` resolved inside a `RUN`.** Cached forever; see above.
 - **A non-root user.** Asked for root, and a Kali user expects it. The
   ownership cost is real only under rootful Docker and is documented.

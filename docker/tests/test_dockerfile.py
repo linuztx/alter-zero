@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import smoke_image
 
 
 DOCKERFILE = Path(__file__).resolve().parents[1] / "Dockerfile"
@@ -46,6 +49,41 @@ def written(steps, path):
 
 
 class ImageDefaults(unittest.TestCase):
+    def test_smoke_accepts_a_prerelease_with_build_metadata(self):
+        version = "0.5.0-rc.1+build.2"
+        with patch.object(smoke_image.shutil, "which", return_value="/usr/local/bin/az"), \
+                patch.object(smoke_image, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, f"alter-zero {version}\n")
+            self.assertEqual(smoke_image.check_tools(), version)
+
+    def test_source_build_uses_kali_and_only_the_binary_reaches_the_runtime(self):
+        source = DOCKERFILE.read_text().replace("\\\n", " ")
+        self.assertRegex(source, r"(?m)^ARG BINARY_FROM=compile$")
+        builder = source.split("FROM tools AS compile\n", 1)[1].split("\nFROM ", 1)[0]
+        self.assertIn("rust-toolchain.toml", builder)
+        self.assertIn("rustup toolchain install", builder)
+        self.assertIn("cargo build --profile dist --locked --bin alter-zero", builder)
+        self.assertIn("target/dist/alter-zero /opt/release/alter-zero", builder)
+        self.assertNotIn("sh /tmp/install.sh", builder)
+        self.assertIn("FROM ${BINARY_FROM} AS release", source)
+        runtime = source.rsplit("\nFROM ", 1)[1]
+        self.assertTrue(runtime.startswith("tools\n"))
+        self.assertEqual(re.findall(r"^COPY --from=.+$", runtime, re.M), [
+            "COPY --from=release /opt/release/alter-zero /usr/local/bin/alter-zero"
+        ])
+
+    def test_context_includes_embedded_files_and_local_patches_but_no_secrets(self):
+        rules = (DOCKERFILE.parents[1] / ".dockerignore").read_text().splitlines()
+        rules = [rule for rule in rules if rule and not rule.startswith("#")]
+        self.assertEqual(rules[0], "**")
+        for path in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml",
+                     "build.rs", "assets/crest.svg", "providers.toml", "src/**", "layout/**",
+                     "vendor/**", "prompts/**", "install.sh", "LICENSE", "TELEMETRY.md"):
+            self.assertIn("!" + path, rules)
+        self.assertIn("**/.env*", rules)
+        self.assertIn("**/__pycache__", rules)
+        self.assertNotIn("!**", rules)
+
     def test_nodejs_and_npm_are_default_packages(self):
         source = DOCKERFILE.read_text().replace("\\\n", " ")
         install = re.search(r"apt-get install -y --no-install-recommends\s+(.*?)\s*&&", source)
