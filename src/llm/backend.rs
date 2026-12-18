@@ -1620,6 +1620,43 @@ impl ReplySource for LlmBackend {
         }))
     }
 
+    /// A single side request, separate from the turn's tools, history and
+    /// retry policy. Only a complete, validated answer goes back to the TUI
+    /// (`docs/slash-commands/recap.md`).
+    fn spawn_recap(
+        &self,
+        history: String,
+        tx: tokio::sync::oneshot::Sender<crate::recap::Recap>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        use crate::recap::{MAX_RESPONSE_BYTES, RECAP_SYSTEM_PROMPT, parse_recap};
+
+        let client = self.client.for_recap();
+        Some(thread::spawn(move || {
+            let messages = vec![
+                ChatMessage::system(RECAP_SYSTEM_PROMPT.trim()),
+                ChatMessage::user(history),
+            ];
+            let mut bytes = 0;
+            let Ok(reply) = client.stream_chat(messages, &cancel, |delta| {
+                bytes += delta.response.len();
+                if bytes > MAX_RESPONSE_BYTES || !delta.tool_calls.is_empty() {
+                    cancel.cancel();
+                }
+            }) else {
+                return;
+            };
+            if !cancel.is_cancelled()
+                && reply.stop_reason() == super::openai::StopReason::Finished
+                && reply.tool_calls.is_empty()
+                && reply.unfinished_call.is_none()
+                && let Some(recap) = parse_recap(&reply.text.response)
+            {
+                let _ = tx.send(recap);
+            }
+        }))
+    }
+
     fn system_prompt(&self) -> Option<String> {
         self.system_prompt.clone()
     }
@@ -6311,6 +6348,131 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 .contains("<message>who is the current world chess champ</message>"),
             "{body}"
         );
+    }
+
+    #[test]
+    fn a_recap_asks_once_with_only_the_history_and_its_own_instructions() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![
+                delta_frame("reasoning", "private"),
+                delta_frame("content", r#"{"summary":"Fixed login","#),
+                delta_frame("content", r#""next_action":"Check redirects"}"#),
+            ],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let history = "User: Fix login\n\nAssistant: Fixed it";
+        backend
+            .spawn_recap(history.into(), tx, CancelToken::new())
+            .expect("a recap worker")
+            .join()
+            .unwrap();
+        let recap = rx.blocking_recv().expect("a recap");
+        assert_eq!(recap.summary, "Fixed login");
+        assert_eq!(recap.next_action.as_deref(), Some("Check redirects"));
+        let body: serde_json::Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
+        assert!(body.get("tools").is_none());
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::recap::RECAP_SYSTEM_PROMPT.trim()
+        );
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(body_text(&messages[1]), history);
+    }
+
+    #[test]
+    fn a_recap_rejects_invalid_incomplete_and_tool_call_replies() {
+        let answer = delta_frame("content", r#"{"summary":"Done","next_action":null}"#);
+        let mut tool = calling("1", "read", "{}");
+        tool.frames.insert(0, answer.clone());
+        for reply in [
+            tool,
+            SseAnswer {
+                frames: vec![delta_frame("content", "No summary")],
+                cut: false,
+            },
+            SseAnswer {
+                frames: vec![
+                    answer,
+                    r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#.into(),
+                ],
+                cut: false,
+            },
+        ] {
+            let backend = titling_backend(sse_server(vec![reply]));
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            backend
+                .spawn_recap("User: hi".into(), tx, CancelToken::new())
+                .expect("a recap worker")
+                .join()
+                .unwrap();
+            assert!(rx.blocking_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn an_oversized_recap_stops_the_stream() {
+        // The wire discards leading whitespace. Pad inside a valid JSON
+        // object so these bytes count toward the visible response limit.
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![
+                delta_frame("content", r#"{"summary":"Done","#),
+                delta_frame("content", &" ".repeat(crate::recap::MAX_RESPONSE_BYTES)),
+                delta_frame("content", r#""next_action":null}"#),
+            ],
+            cut: false,
+        }]);
+        let cancel = CancelToken::new();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        titling_backend(port)
+            .spawn_recap("User: hi".into(), tx, cancel.clone())
+            .expect("a recap worker")
+            .join()
+            .unwrap();
+        assert!(rx.blocking_recv().is_err());
+        assert!(cancel.is_cancelled());
+    }
+
+    #[test]
+    fn a_recap_cancelled_while_waiting_for_headers_closes_its_channel() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let backend = titling_backend(listener.local_addr().unwrap().port());
+        let cancel = CancelToken::new();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let worker = backend
+            .spawn_recap("User: hi".into(), tx, cancel.clone())
+            .expect("a recap worker");
+        // Leave the socket open without sending any headers. The worker
+        // must release its sender before the transport finishes.
+        let (_connection, _) = listener.accept().unwrap();
+        cancel.cancel();
+        worker.join().unwrap();
+        assert!(rx.blocking_recv().is_err());
+    }
+
+    #[test]
+    fn a_cancelled_recap_never_sends_the_conversation() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"summary":"Done","next_action":null}"#,
+            )],
+            cut: false,
+        }]);
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        titling_backend(port)
+            .spawn_recap("User: hi".into(), tx, cancel)
+            .expect("a recap worker")
+            .join()
+            .unwrap();
+        assert!(rx.blocking_recv().is_err());
+        assert!(bodies.try_recv().is_err());
     }
 
     /// A `UserPromptSubmit` hook refusing every prompt.

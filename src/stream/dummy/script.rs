@@ -136,6 +136,46 @@ pub fn dummy_response(prompt: &str) -> String {
     DEMO_REPLIES[index].to_string()
 }
 
+/// Quote the newest exchange, keeping a pending correction as the next
+/// step. Like the demo title, run it through the real response parser
+/// (`docs/slash-commands/recap.md`).
+pub(super) fn demo_recap(history: &str) -> Option<crate::recap::Recap> {
+    use crate::frontmatter::truncate_chars;
+    use crate::recap::{ASSISTANT, GAP, PENDING, USER, parse_recap};
+
+    let mut request = None;
+    let mut reply = None;
+    let mut pending = None;
+    for paragraph in history.split(GAP) {
+        if let Some(text) = paragraph.strip_prefix(USER) {
+            request = Some(text);
+            reply = None;
+        } else if let Some(text) = paragraph.strip_prefix(ASSISTANT) {
+            reply = Some(text);
+        } else if let Some(text) = paragraph.strip_prefix(PENDING) {
+            pending = Some(text);
+        }
+    }
+    let (summary, next_action) = match (request, reply) {
+        (Some(request), Some(reply)) => (
+            format!(
+                "You asked “{}”. The reply began “{}”",
+                truncate_chars(request, 120),
+                truncate_chars(reply, 220)
+            ),
+            pending.map(|text| truncate_chars(text, 200)),
+        ),
+        _ => (
+            format!(
+                "You asked “{}” and are waiting for a reply",
+                truncate_chars(pending?, 200)
+            ),
+            None,
+        ),
+    };
+    parse_recap(&serde_json::json!({ "summary": summary, "next_action": next_action }).to_string())
+}
+
 /// Split a canned reply into the two parts a tool turn streams around its work:
 /// everything up to and including the **first blank line**, then the rest.
 ///

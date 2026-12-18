@@ -379,6 +379,25 @@ impl ReplySource for DummyAi {
         }))
     }
 
+    /// Pace the local recap like the demo title, on its own channel
+    /// (`docs/slash-commands/recap.md`).
+    fn spawn_recap(
+        &self,
+        history: String,
+        tx: tokio::sync::oneshot::Sender<crate::recap::Recap>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let pace = self.pace;
+        Some(thread::spawn(move || {
+            pace.nap(title::TITLE_DELAY, &cancel);
+            if !cancel.is_cancelled()
+                && let Some(recap) = script::demo_recap(&history)
+            {
+                let _ = tx.send(recap);
+            }
+        }))
+    }
+
     /// A message sent into the demo subagent's session (`docs/input/queue.md`). The
     /// **registry** decides, exactly as it does for a real backend: a running
     /// agent takes it onto its queue for the next round boundary, a settled

@@ -201,6 +201,19 @@ pub trait ReplySource {
         None
     }
 
+    /// Summarize recent user and assistant text on a dedicated worker
+    /// (`docs/slash-commands/recap.md`). Send one validated recap or close
+    /// the channel on failure or cancellation. Like the thread title, this
+    /// never emits turn events. A backend without recap support declines.
+    fn spawn_recap(
+        &self,
+        _history: String,
+        _tx: tokio::sync::oneshot::Sender<crate::recap::Recap>,
+        _cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        None
+    }
+
     /// Send a chat message into a running/settled subagent's session
     /// (`docs/agents/agent-tool.md`, `docs/input/queue.md`). The backend's registry — the
     /// only thing that knows whether the loop is still running — decides

@@ -16,6 +16,55 @@ fn dummy_ai_reports_its_model_name() {
 }
 
 #[test]
+fn a_demo_recap_uses_the_latest_exchange_and_keeps_a_pending_request() {
+    let dummy = DummyAi::new().unpaced();
+    let latest = "User: Old task\n\nAssistant: Done\n\nUser: Fix login\n\nAssistant: Tests passed";
+    for pending in [None, Some("Check redirects")] {
+        let mut history = latest.to_string();
+        if let Some(request) = pending {
+            history.push_str(&format!("\n\nPending user request: {request}"));
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        dummy
+            .spawn_recap(history, tx, CancelToken::new())
+            .expect("the demo supports recaps")
+            .join()
+            .unwrap();
+        let recap = rx.blocking_recv().unwrap();
+        assert!(recap.summary.contains("Fix login"));
+        assert!(recap.summary.contains("Tests passed"));
+        assert!(!recap.summary.contains("Old task"));
+        assert_eq!(recap.next_action.as_deref(), pending);
+    }
+}
+
+#[test]
+fn a_demo_recap_can_show_an_unanswered_request_and_honors_cancellation() {
+    for cancelled in [false, true] {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let cancel = CancelToken::new();
+        if cancelled {
+            cancel.cancel();
+        }
+        let history = format!("Pending user request: {}", "界".repeat(1_000));
+        DummyAi::new()
+            .unpaced()
+            .spawn_recap(history, tx, cancel)
+            .expect("a worker")
+            .join()
+            .unwrap();
+        if cancelled {
+            assert!(rx.blocking_recv().is_err());
+        } else {
+            let recap = rx.blocking_recv().unwrap();
+            assert!(recap.summary.chars().count() <= 700);
+            assert!(recap.summary.contains('界'));
+            assert!(recap.next_action.is_none());
+        }
+    }
+}
+
+#[test]
 fn an_unpaced_demo_takes_none_of_its_pauses() {
     // A test that asserts what a demo does plays it unpaced, so its outcome
     // never waits on how loaded the machine is: a pause is not taken at all,

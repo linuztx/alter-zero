@@ -191,6 +191,53 @@ impl OpenAiClient {
         self
     }
 
+    /// A separate, tools-free request on this model, with the classifier's
+    /// standard speed and default reasoning (`docs/slash-commands/recap.md`).
+    /// Provider kwargs merge into the payload last. Preserve routing and
+    /// provider settings while keeping the prompt and conversation isolated.
+    pub(super) fn for_recap(&self) -> Self {
+        let mut cfg = super::classifier::verdict_config(&self.cfg, None);
+        for key in [
+            "model",
+            "service_tier",
+            // Responses can resume or store a conversation on the server.
+            "conversation",
+            "conversation_id",
+            "previous_response_id",
+            "store",
+            "prompt",
+            "instructions",
+            "input",
+            "inputs",
+            // The other wires' messages, system instructions and context.
+            "messages",
+            "system",
+            "context",
+            "contents",
+            "systemInstruction",
+            "system_instruction",
+            "cachedContent",
+            "cached_content",
+            // Tools can also be supplied outside the client's own registry.
+            "tools",
+            "tool_choice",
+            "parallel_tool_calls",
+            "functions",
+            "function_call",
+            "web_search_options",
+        ] {
+            cfg.extra_body.remove(key);
+        }
+        if let Some(venice) = cfg
+            .extra_body
+            .get_mut("venice_parameters")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            venice.remove("enable_web_search");
+        }
+        Self::new(cfg).as_side_request()
+    }
+
     /// Whether this client's requests are the app's own
     /// ([`as_side_request`](Self::as_side_request)).
     #[cfg(test)]
@@ -2347,6 +2394,97 @@ mod tests {
             .get("x-initiator")
             .and_then(|value| value.to_str().ok())
             .map(str::to_string)
+    }
+
+    #[test]
+    fn a_recap_uses_the_current_model_without_tools_or_priority_processing() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.model = "current-model".into();
+        cfg.service_tier = Some("priority".into());
+        cfg.extra_body.insert("model".into(), json!("override"));
+        cfg.extra_body
+            .insert("tools".into(), json!([{"type":"web_search"}]));
+        cfg.extra_body
+            .insert("tool_choice".into(), json!("required"));
+        cfg.extra_body.insert(
+            "venice_parameters".into(),
+            json!({"enable_web_search":"auto","include_venice_system_prompt":false}),
+        );
+        let client = OpenAiClient::new(cfg).with_tools(vec![json!({})]);
+        let recap = client.for_recap();
+        let body = recap.build_payload(&[ChatMessage::user("User: hello")]);
+        assert!(recap.is_side_request());
+        assert_eq!(body["model"], "current-model");
+        for key in ["tools", "tool_choice", "service_tier"] {
+            assert!(body.get(key).is_none(), "{body}");
+        }
+        assert_eq!(
+            body["venice_parameters"],
+            json!({"include_venice_system_prompt":false})
+        );
+        assert!(!client.is_side_request(), "normal turns remain unchanged");
+    }
+
+    #[test]
+    fn a_recap_rejects_provider_overrides_of_the_prompt_or_history() {
+        let mut cfg = ModelConfig::fallback();
+        for key in [
+            "prompt",
+            "input",
+            "inputs",
+            "messages",
+            "system",
+            "instructions",
+            "conversation",
+            "conversation_id",
+            "previous_response_id",
+            "context",
+            "contents",
+            "systemInstruction",
+            "system_instruction",
+            "cachedContent",
+            "cached_content",
+        ] {
+            cfg.extra_body.insert(key.into(), json!("other chat"));
+        }
+        cfg.extra_body.insert("store".into(), json!(true));
+        let recap = OpenAiClient::new(cfg).for_recap();
+        assert!(
+            recap.cfg.extra_body.is_empty(),
+            "{:?}",
+            recap.cfg.extra_body
+        );
+    }
+
+    #[test]
+    fn a_recap_responses_request_is_stateless_with_only_its_own_input() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = crate::llm::WireApi::Responses;
+        cfg.extra_body.insert("store".into(), json!(true));
+        cfg.extra_body
+            .insert("instructions".into(), json!("other task"));
+        cfg.extra_body
+            .insert("conversation".into(), json!("conv_old"));
+        cfg.extra_body
+            .insert("previous_response_id".into(), json!("resp_old"));
+        cfg.extra_body
+            .insert("input".into(), json!("other messages"));
+        let recap = OpenAiClient::new(cfg).for_recap();
+        let body = crate::llm::responses::build_payload(
+            &recap.cfg,
+            &recap.tools,
+            &[
+                ChatMessage::system("recap task"),
+                ChatMessage::user("recent text"),
+            ],
+        );
+        assert_eq!(body["instructions"], "recap task");
+        assert_eq!(body["input"].as_array().unwrap().len(), 1);
+        assert_eq!(body["input"][0]["content"][0]["text"], "recent text");
+        assert_eq!(body["store"], false);
+        for key in ["conversation", "previous_response_id", "tools"] {
+            assert!(body.get(key).is_none(), "{body}");
+        }
     }
 
     #[test]
