@@ -44,6 +44,14 @@ release heading when a version is cut.
   The status is cleared when you quit. There is nothing to set up, and
   `ALTER_ZERO_HERDR=0` turns it off (`docs/cli/herdr.md`).
 
+### Changed
+
+- **A narrow footer cuts the path and branch in the middle.** The working
+  directory keeps its root and its own name (`~/C…/alter-zero`), and the
+  branch keeps its prefix and the suffix that tells it from its siblings
+  (`feat/…footer`), where before the path lost its start and the branch its
+  end. [The footer](docs/screen/footer.md)
+
 ### Fixed
 
 - **A background agent or a running shell no longer breaks a conversation

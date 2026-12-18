@@ -200,9 +200,12 @@ The row takes the widest form beside which the mark and the chain fit whole.
 `▸ {cwd} ⎇ {branch}` on the left, the mode at the right edge:
 
 - The **cwd** is `display_cwd`'s form, its folders dim and its name bold in
-  the link blue (*Colour*); cut, it gives way from its start
-  (`…ust/alter-zero` — `wrap::ellipsize_start`), since its last components say
-  the most.
+  the link blue (*Colour*); cut, it gives way in its middle
+  (`~/C…/alter-zero` — `wrap::ellipsize_path`): its root says where it lives
+  (`~`, `/tmp`, a worktree under `~/.alter-zero`) and its name which
+  directory it is, so the folders between them go first. Where the name, its
+  `…` and one column of the root don't fit, it gives way from its start
+  (`…-zero`), keeping as much of the name as fits.
 - The **branch** follows `FOOTER_BRANCH_SEPARATOR` (` ⎇ `): the alternative
   key symbol, the branch mark of shell prompts and editors, in a font every
   terminal has. No branch — outside a checkout, a detached `HEAD`, a name
@@ -210,9 +213,11 @@ The row takes the widest form beside which the mark and the chain fit whole.
   dangling mark.
 - When `{cwd} ⎇ {branch}` overflows, neither name eats the other: each may
   take half of what `▸` and ` ⎇ ` leave, and the shorter keeps all of itself
-  and hands the rest to the other — the path cut from its start, the branch
-  from its end (`feat/two-row-f…`). Where there is no room for a `…` of
-  each, the path goes alone.
+  and hands the rest to the other — the path cut in its middle, the branch
+  too (`feat/…footer`, `wrap::ellipsize_middle`): its head says what kind of
+  work it is and its tail what sets it apart from its siblings, often an
+  issue number, which an end cut lost first. Where there is no room for a
+  `…` of each, the path goes alone.
 - The **permission mode** (`auto`/`manual`/`edit`/`master` —
   `App::permission_mode`, injected by the boundary and `None` while
   permissions are disabled, which drops it; `docs/tools/permissions.md`) is
@@ -367,9 +372,9 @@ accounts for both rows.
   In particular the footer stays visible while a turn streams (codex hides it
   for the queue hint when the composer has a draft mid-run — we have no such
   hint).
-- **Paths cut from their start.** Codex's footer cuts the assembled line at
-  its end; ours cuts the path from its start and the branch from its end,
-  sharing the row between them.
+- **Names cut in their middle.** Codex's footer cuts the assembled line at
+  its end; ours cuts the path and the branch each in its middle, sharing the
+  row between them.
 
 ## Testing
 

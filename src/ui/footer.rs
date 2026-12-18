@@ -7,7 +7,7 @@
 //! Goal controls and status follow `docs/slash-commands/goal.md`.
 
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, truncate_cols};
+use super::wrap::{clamp_spans, cols, ellipsize_middle, ellipsize_path, truncate_cols};
 use super::*;
 use crate::goal::{Goal, GoalStatus};
 use std::cell::{Cell, RefCell};
@@ -532,9 +532,10 @@ fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'sta
 /// ([`cwd_spans`]) and, behind a dim `⎇`, the branch, dim too. When the two
 /// don't both fit they share the room: each may take half of what the mark
 /// leaves, and the shorter keeps all of itself and hands the rest to the
-/// other — the path cut from its start (its last components say the most),
-/// the branch from its end. Where there is no room for a `…` of each, the
-/// path goes alone.
+/// other. Both are cut in the middle: the path keeps its root and its name
+/// ([`ellipsize_path`]), the branch its kind of work and the suffix that
+/// sets it apart ([`ellipsize_middle`]). Where there is no room for a `…` of
+/// each, the path goes alone.
 fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'static>> {
     let Some(branch) = branch else {
         return cwd_spans(cwd, budget);
@@ -563,7 +564,7 @@ fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'
         Style::new().fg(footer_color()),
     ));
     chain.push(Span::styled(
-        ellipsize(branch, branch_room),
+        ellipsize_middle(branch, branch_room),
         Style::new().fg(footer_branch_color()),
     ));
     chain
@@ -572,12 +573,14 @@ fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'
 /// The working directory as both ends of the screen dress it — the
 /// footer's workspace row and the banner's cwd row: the folders above it dim
 /// ([`footer_cwd_parent_color`]), context the eye skips, and its own name,
-/// the part the eye looks for, bold in [`footer_cwd_color`]. Cut from its
-/// start to `room` columns ([`ellipsize_start`]), a cut's `…` goes with the
+/// the part the eye looks for, bold in [`footer_cwd_color`]. Cut in its
+/// middle to `room` columns ([`ellipsize_path`]), a cut's `…` goes with the
 /// folders, even when it reaches into the name; a path with no folder above
 /// it (`~`, `/`) is all name.
 pub(super) fn cwd_spans(cwd: &str, room: usize) -> Vec<Span<'static>> {
-    let shown = ellipsize_start(cwd, room);
+    let shown = ellipsize_path(cwd, room);
+    // A path cut into its name starts on the `…`, which goes with the
+    // folders; one cut in its middle splits at its last separator below.
     let cut = if shown == cwd {
         0
     } else {
