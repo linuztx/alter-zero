@@ -14,6 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
+- **Herdr Desktop shows the conversation title** in its Agents list and
+  unnamed tabs. The title follows the session through a rename, resume
+  or `/clear`. Turn off **Thread title** to keep just the status updates.
+  [Working inside Herdr](docs/guides/configuration.md#working-inside-herdr)
+
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the
   skill uses a connected Keenable, Exa, Parallel or Tavily MCP server instead

@@ -9,8 +9,8 @@
 //! the tracker says something changed — a compare on the common path, no
 //! I/O — and the worker writes it, retries a failed one, keeps a delivered
 //! one alive and releases the pane last, under bounded waits throughout.
-//! herdr-core's escape is the one write the loop makes itself: a few dozen
-//! bytes to the terminal, between frames, and only when the state changed.
+//! The loop writes herdr-core's status and Herdr Desktop's window title
+//! between frames, each only when it changes.
 
 use std::path::{Path, PathBuf};
 
@@ -23,7 +23,7 @@ enum Line {
     /// A herdr pane's socket, through the worker.
     Socket(Reporter),
     /// A herdr-core terminal: escapes the loop writes to it.
-    Terminal(Escapes),
+    Terminal { escapes: Escapes, titles: bool },
 }
 
 /// The session's line to herdr: what to tell it, and where that goes.
@@ -50,7 +50,16 @@ impl HerdrReporter {
             }
             // The escape carries no resume command, so there is no name to
             // look up on `PATH`.
-            Host::Terminal => (Tracker::new(None), Line::Terminal(Escapes::default())),
+            Host::Terminal => (
+                Tracker::new(None),
+                Line::Terminal {
+                    escapes: Escapes::default(),
+                    // GNU Screen truncates Unicode titles to bytes, which
+                    // can turn ordinary text into terminal controls. TERM
+                    // alone is ambiguous because tmux also uses "screen".
+                    titles: std::env::var_os("STY").is_none(),
+                },
+            ),
         };
         Some(Self {
             tracker,
@@ -78,6 +87,15 @@ impl Session<'_> {
         let Some(herdr) = self.herdr.as_mut() else {
             return;
         };
+        // A title can arrive without a change of activity or session id.
+        if let Line::Terminal {
+            escapes,
+            titles: true,
+        } = &mut herdr.line
+            && let Some(title) = escapes.title(self.app.thread_title())
+        {
+            let _ = self.term.write_escape(&title);
+        }
         // Stopping a turn ends it at once, so this sync is the one that
         // reports the end, or a queued message's turn already under way.
         let interrupted = std::mem::take(&mut herdr.interrupted);
@@ -87,7 +105,7 @@ impl Session<'_> {
         };
         match &mut herdr.line {
             Line::Socket(reporter) => reporter.post(report),
-            Line::Terminal(escapes) => {
+            Line::Terminal { escapes, .. } => {
                 if let Some(escape) = escapes.update(&report.status, interrupted) {
                     // A write that fails is the terminal gone, which the
                     // next paint reports.
@@ -126,7 +144,10 @@ impl Session<'_> {
         };
         match &mut herdr.line {
             Line::Socket(reporter) => reporter.release(herdr::RELEASE_WAIT),
-            Line::Terminal(escapes) => {
+            Line::Terminal { escapes, .. } => {
+                if let Some(title) = escapes.title(None) {
+                    let _ = self.term.write_escape(&title);
+                }
                 if let Some(clear) = escapes.clear() {
                     let _ = self.term.write_escape(clear);
                 }

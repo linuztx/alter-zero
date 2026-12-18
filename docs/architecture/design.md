@@ -1133,7 +1133,11 @@ an installer.
   `blocked` with `kind=permission` or `kind=question`, a failed turn as
   `error`, a turn that ended on its own as `done` once (an interrupted one
   as `idle`), `app=alter-zero` on every report, and `state=clear` on quit.
-  `ALTER_ZERO_HERDR=0` turns both off.
+  Herdr Desktop also reads the terminal title. The same sync checks
+  `App::thread_title()` and writes OSC 0 only when the title changes. A
+  late title leaves the turn's status alone. The session clears its title
+  when the name disappears and on quit. `ALTER_ZERO_HERDR=0` disables
+  both hosts' reports, including the title.
 
 ## Architecture
 

@@ -272,7 +272,8 @@ ESC ] 7501 ; state=blocked:kind=permission:app=alter-zero:msg=QmFzaCBjb21tYW5kOi
   forgets a terminal's status by itself when the terminal's program ends, and
   within half a second of the terminal's own shell coming back to the
   foreground on Unix, but not under a nested shell, which the clear covers.
-  A loop that bails out on an error writes no clear.
+  The loop also attempts to clear on an I/O error, if the terminal
+  is still writable.
 - **Nested agents keep `HC_TERMINAL_ID`.** Unlike herdr's pane id, it opens
   no channel to the status: a program the session starts writes into the
   pipe or the terminal the session gave it, never into this one, and `hc` in
@@ -284,6 +285,32 @@ protocol revision 0.4): `state` is required, `kind` is read only with
 `blocked`, `app` is at most 32 characters of `[A-Za-z0-9_.+-]`, `msg` is
 standard base64 of at most 2048 decoded bytes, and the whole escape stays
 under 4096 bytes, which the 80-character message keeps it far below.
+
+## Herdr Desktop
+
+The [desktop app](https://github.com/herdrdev/herdr-app) looks up the
+program by the status report's `app=alter-zero`. Its
+[Agents list](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/defaults/mods/sheet-side/agents.js)
+and [tabs](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/defaults/mods/sheet-tabs/main.js)
+read the terminal's **window title**. The optional `title` inside an OSC
+7501 status record is a separate field. As in
+[Codex CLI](https://github.com/openai/codex/blob/df8bea042f372c600550eeb2bb1485c6f5cc5c4a/codex-rs/tui/src/terminal_title.rs),
+the program sets the window title with OSC 0, terminated by BEL. Herdr
+keeps a tab name you chose and filters out shell-like titles such as paths
+and names containing `@`.
+
+Only the herdr-core branch of `Session::sync_herdr` writes the title. At
+each sync it checks `App::thread_title()` independently of the status
+tracker. A name can arrive while a turn is working or after it finishes.
+Changing it must leave a pending `done` alone. The name is the main
+conversation's full [thread title](../screen/thread-title.md), before the
+composer clips it. No prompt, account or model name stands in for a missing
+title. A resumed conversation starts with its saved name. Losing the title
+or turning **Thread title** off clears a title we set, as does quitting.
+An untitled session leaves the terminal's existing title alone.
+Under GNU Screen (`STY` set), the session only emits status. Screen can
+truncate Unicode title characters to control bytes, even with another
+multiplexer nested inside it.
 
 ## Nested agents stay out of the pane
 
@@ -421,7 +448,10 @@ bytes `tmux pipe-pane` records from before the app starts: the launch's
 as the quit's last escape, `app=alter-zero` on every report and no escape
 inside a synchronized frame, then nothing at all with `ALTER_ZERO_HERDR=0`
 or in a herdr pane. Removing the mark `abandon_inflight` leaves makes the
-phase fail on the interrupted turn's `done`.
+phase fail on the interrupted turn's `done`. It also checks that a title
+arrives during work, stays through the status changes and clears on
+`/clear`, comes back on `--continue` and clears on quit. A hidden title
+never reaches the terminal.
 
 ## Limits
 
@@ -435,10 +465,10 @@ phase fail on the interrupted turn's `done`.
 - **herdr-core gets no resume command.** herdr-core's own resume protocol
   (OSC 7577, with its `OSC7577_TOKEN`) is not spoken yet, so a restored
   herdr-core terminal does not bring the conversation back.
-- **An error exit writes no clear.** herdr-core forgets the status once the
-  terminal's own shell is back in the foreground; under a nested shell, or
-  off Unix where herdr-core does not watch the foreground, the last state
-  stays until another program reports or the terminal ends.
+- **A process killed without shutdown cannot clear its title or status.**
+  A shell can replace the title. On Unix, herdr-core also forgets status
+  once the terminal's own shell is back in the foreground.
 - **The variable is the only test.** A leftover `HC_TERMINAL_ID` in another
-  terminal (a tmux started inside herdr-core) costs an escape per change,
-  which a terminal that does not know OSC 7501 drops unseen.
+  terminal (a tmux started inside herdr-core) enables reports there too.
+  Even a terminal that ignores OSC 7501 may display the OSC 0 title.
+  Set `ALTER_ZERO_HERDR=0` to suppress both.
