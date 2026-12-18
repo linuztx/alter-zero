@@ -2780,6 +2780,15 @@ Print mode:
         ));
     }
 
+    #[test]
+    fn herdr_is_a_prompt_and_registration_has_no_command() {
+        assert!(matches!(
+            parsed(&["herdr"]),
+            Ok(Cli::Session(SessionArgs { prompt: Some(p), .. })) if p == "herdr"
+        ));
+        assert!(parsed(&["herdr", "install"]).is_err());
+    }
+
     // ===== the plugin subcommand (docs/extensions/plugins.md *From a shell*) =====
 
     /// `parse` expecting the `plugin` route.

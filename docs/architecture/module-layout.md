@@ -30,12 +30,15 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
+| `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
+| `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
 | `src/llm/tool_search.rs` | Tool search's pure core: the deferred tools' catalog, the `toolsearch` query (`select:`, keywords ranked by BM25, `+word`), the reminder's listing, its budget and its reading back for `/context` (`listed_groups`), the threshold past which MCP tools defer, the `toolsearch` and `toolcall` specs and the `toolcall` unwrap, and native loading's pure half: which wires load a deferred tool themselves (`native_wire`), the built-in companion families that defer there (`FAMILIES`, `defer_companions`), the level a refusal steps down to, and what each result loads, derived from the conversation at render time (`NativeRender`) (`docs/tools/tool-search.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 | `src/worktree.rs` | `/worktree`'s pure core: the repository's checkouts as `git worktree list --porcelain` reports them (`docs/sessions/worktree.md`). |
-| `src/herdr.rs` | herdr's pure half and its socket worker: where the session reports (`host`: a herdr pane or a herdr-core terminal), what it is doing (`activity`), what herdr is told (`Tracker`), the same as herdr-core's OSC 7501 escapes (`Escapes`), and the `Reporter` thread that writes the socket's requests (`docs/cli/herdr.md`). |
+| `src/herdr.rs` | herdr's pure half and its socket worker: where the session reports (`host`: a herdr pane or a herdr-core terminal), what it is doing (`activity`), what herdr is told (`Tracker`), herdr-core's OSC 7501 status (`Escapes`), and the `Reporter` thread that writes the socket's requests (`docs/cli/herdr.md`). |
+| `src/herdr/profile.rs` | Automatic Herdr Desktop program registration and the bundled Crest SVG (`docs/cli/herdr.md`). |
 
 ### `src/app/` — conversation state and the pure update logic
 
@@ -185,6 +188,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
 | `turn.rs` | Turn lifecycle including `start_turn`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
+| `terminal_title.rs` | Writing a changed title between frames and restoring the terminal title at shutdown (`docs/screen/terminal-title.md`). |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
@@ -226,7 +230,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `telemetry.rs` | The once-a-day anonymous usage ping (once more on the day of an update): the install id's mint, the one-time notice under the banner, the detached send, the record of the delivered day and version (`docs/distribution/telemetry.md`). |
 | `update.rs` | The once-a-day update check: the detached `HEAD` of the repository's latest release, the `Update available` card under the banner (held back while a turn streams), the attempt's and the notice's day in `update.json` (`docs/distribution/update.md`). |
 | `update_cli.rs` | The `alter-zero update` subcommand: the same check, then the one-line installer fetched to a temp file and run over this binary's own directory (`docs/distribution/update.md`). |
-| `herdr.rs` | Reporting the session's state to the herdr pane or herdr-core terminal it runs in: the loop-bottom sync into the library's `herdr::Tracker`, then the `herdr::Reporter` worker or the `herdr::Escapes` written between frames, the failed-turn hold, the interrupt that makes a turn's end idle, the resume command's `PATH`-checked first word, the release or clear on quit (`docs/cli/herdr.md`). |
+| `herdr.rs` | Reporting the session's state to the herdr pane or herdr-core terminal it runs in, including automatic Herdr Desktop profile registration. The loop feeds the library's `herdr::Tracker`, then the `herdr::Reporter` worker or the `herdr::Escapes` written between frames. Also the failed-turn hold, the interrupt that makes a turn's end idle, the resume command's `PATH`-checked first word and the release or clear on quit (`docs/cli/herdr.md`). |
 | `shell.rs` | The `!` command runner and its drain/cap unit tests (`docs/input/shell-command.md`). |
 | `workers.rs` | The off-thread file-search / clipboard / model-list / device-sign-in / usage / telemetry-ping / update-check jobs, and the Ctrl+O transcript's render worker. |
 | `host.rs` | Clocks, dates, the OS string, the uid, ids — the raw impurities. |

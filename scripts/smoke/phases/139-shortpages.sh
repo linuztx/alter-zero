@@ -39,14 +39,14 @@ expect_has "$short_settings" -E '^  ↓ [0-9]+ more below$' "/settings does not 
 expect_lacks "$short_settings" -E '\([0-9]+/[0-9]+\)' "/settings still shows its counter on 12 rows"
 expect_lacks "$short_settings" -F "chain-of-thought" "/settings still shows its description on 12 rows"
 # ↓ walks the window down the list: it rides the selection, and both slots
-# name what they hide.
+# name what they hide. With three rows visible the middle selection
+# after nine moves leaves eight hidden, whatever the tenth row is called.
 tmux send-keys -t "$S139" Down Down Down Down Down Down Down Down Down
-sleep 0.4
-short_settings_walk="$(pane "$S139")"
+short_settings_walk="$(wait_pane 5 "$S139" -F "↑ 8 more above")"
 echo "==== Phase 139: /settings after nine ↓ ===="
 printf '%s\n' "$short_settings_walk"
-expect_has "$short_settings_walk" -E '^  → Permission mode +' "the /settings window did not follow the selection"
-expect_has "$short_settings_walk" -E '^  ↑ [0-9]+ more above$' "/settings does not name the rows over its window"
+expect_has "$short_settings_walk" -E '^  → .+' "the /settings window lost the highlighted row"
+expect_has "$short_settings_walk" -E '^  ↑ 8 more above$' "the /settings window did not follow the selection"
 expect_has "$short_settings_walk" -E '^  ↓ [0-9]+ more below$' "/settings lost the row naming what is under its window"
 tmux send-keys -t "$S139" Escape
 sleep 0.4

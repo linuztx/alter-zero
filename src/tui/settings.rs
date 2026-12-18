@@ -7,8 +7,8 @@
 //! file write, the confirming toast. `App` stays free of I/O, and every knob
 //! has exactly one place its effect is spelled out.
 //!
-//! Two settings deliberately need nothing here: **Hide thinking** and **Auto
-//! compact** are read straight off `App` where they are used
+//! Some settings deliberately need nothing here. **Hide thinking** and **Auto
+//! compact**, for example, are read straight off `App` where they are used
 //! (`tui::stream`'s `ThinkingStart` arm, and `App::compaction_window`, which
 //! the loop bottom configures the turn's compaction slot from), so there is
 //! no second copy to keep in step.
@@ -224,6 +224,9 @@ impl Session<'_> {
             imagegen: self.models.chatgpt_signed_in(),
             // Whether this terminal can draw a picture (`docs/rendering/images.md`).
             images: self.term.image_capability().0,
+            // The title writer is absent under GNU Screen and in Herdr
+            // sessions with reporting disabled.
+            terminal_title: self.titles.is_some(),
             // Nowhere to keep an install id without a config home — and
             // nothing to turn on when the environment forbade it, which is
             // what stops `DO_NOT_TRACK=1` being cycled around from inside
@@ -380,13 +383,15 @@ impl Session<'_> {
             // `never` stops a running wait at once (docs/tools/ask.md); the mascot
             // row is read by the frame that poses the banner, so off puts it
             // back to rest on the very next draw (docs/screen/mascot-animation.md);
-            // the title row is read by the frame that draws the composer's
+            // Thread title is read by the frame that draws the composer's
             // rule and by the next message's request (docs/screen/thread-title.md).
+            // The loop reads Terminal title between frames (docs/screen/terminal-title.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
             | SettingKey::AskTimeout
             | SettingKey::AnimateMascot
-            | SettingKey::ThreadTitle => {}
+            | SettingKey::ThreadTitle
+            | SettingKey::TerminalTitle => {}
             // Shift+Tab's path owns this one; the menu never routes it here.
             SettingKey::PermissionMode => {}
             // The one per-user row: its file is telemetry.json, and turning

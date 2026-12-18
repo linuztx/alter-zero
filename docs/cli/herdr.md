@@ -219,6 +219,15 @@ built to it:
   to write it before the process exits regardless. Against a socket nobody
   listens on, the connect fails at once and the quit is not delayed at all.
 
+### Terminal titles in classic panes
+
+The [terminal title writer](../screen/terminal-title.md) sends OSC 0
+in a classic pane. Herdr's [optional sidebar fields](https://github.com/herdrdev/herdr/blob/v0.9.3/docs/next/website/src/content/docs/agents.mdx#L150)
+`terminal_title` and `terminal_title_stripped` read this title independently
+of agent status. The socket still carries status, even if the pane inherits
+`HC_TERMINAL_ID`. The pane never sends OSC 7501 or registers a Desktop
+profile. `ALTER_ZERO_HERDR=0` suppresses both the title and the reports.
+
 ## herdr-core: the state as an escape
 
 herdr-core replaces herdr's panes with terminals, and its socket takes no
@@ -272,7 +281,8 @@ ESC ] 7501 ; state=blocked:kind=permission:app=alter-zero:msg=QmFzaCBjb21tYW5kOi
   forgets a terminal's status by itself when the terminal's program ends, and
   within half a second of the terminal's own shell coming back to the
   foreground on Unix, but not under a nested shell, which the clear covers.
-  A loop that bails out on an error writes no clear.
+  The loop also attempts to clear on an I/O error, if the terminal
+  is still writable.
 - **Nested agents keep `HC_TERMINAL_ID`.** Unlike herdr's pane id, it opens
   no channel to the status: a program the session starts writes into the
   pipe or the terminal the session gave it, never into this one, and `hc` in
@@ -284,6 +294,81 @@ protocol revision 0.4): `state` is required, `kind` is read only with
 `blocked`, `app` is at most 32 characters of `[A-Za-z0-9_.+-]`, `msg` is
 standard base64 of at most 2048 decoded bytes, and the whole escape stays
 under 4096 bytes, which the 80-character message keeps it far below.
+
+## Herdr Desktop
+
+The [desktop app](https://github.com/herdrdev/herdr-app) looks up the
+program by the status report's `app=alter-zero`. Its
+[Agents list](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/defaults/mods/sheet-side/agents.js)
+and [tabs](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/defaults/mods/sheet-tabs/main.js)
+read the terminal's **window title**. The optional `title` inside an OSC
+7501 status record is a separate field. As in
+[Codex CLI](https://github.com/openai/codex/blob/df8bea042f372c600550eeb2bb1485c6f5cc5c4a/codex-rs/tui/src/terminal_title.rs),
+the program sets the window title with OSC 0, terminated by BEL. Herdr
+keeps a tab name you chose and filters out shell-like titles such as paths
+and names containing `@`.
+
+The [terminal title writer](../screen/terminal-title.md) handles OSC 0
+separately from `Session::sync_herdr`. An answer arriving after a turn
+finishes must leave its `done` status alone. A resumed conversation
+starts with its saved name. By default the project appears alongside
+that name, or alone when **Thread title** is off. **Terminal title** can
+also show just the thread or leave the terminal's title alone. Neither
+choice affects status. Under GNU Screen (`STY` set), the session skips
+OSC 0 because Screen can truncate Unicode to terminal control bytes.
+
+### Installing the desktop profile
+
+Herdr resolves the name, icon and launch command from its local
+[program table](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/src/programs.rs).
+It falls back to a generic agent icon for an unknown `app`. The
+[profile format](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/defaults/AGENTS.md#programs-programsjson)
+belongs to the desktop viewing the session, which may be on a different
+machine from the agent.
+
+On the first interactive herdr-core launch, `src/tui/herdr.rs` starts a
+worker to add a missing `alter-zero` profile. It checks `HERDR_APP_HOME`,
+then `$XDG_CONFIG_HOME/herdr-app`, falling back to `~/.config/herdr-app`.
+Only an existing, absolute directory qualifies. A standalone core should
+never acquire a desktop configuration. A failure leaves status and title
+updates running. Classic panes, headless runs and `ALTER_ZERO_HERDR=0`
+skip registration. A worktree switch keeps the existing reporter.
+
+`src/herdr/profile.rs` validates the table and respects program keys
+regardless of case, including partial entries. A conflicting `match`
+alias, a malformed or read-only table, or a symlink at the table or icon
+path prevents a new entry. The worker writes `assets/crest.svg` under
+`my-icons/` before atomically replacing `programs.json` so Herdr's file
+watch sees a usable profile. The worker rechecks the original file before
+the rename and defers the update if it detects an edit. Herdr refreshes
+only its bundled files in `icons/`. The Crest follows Herdr's example
+for custom artwork in `my-icons/`. The first addition can reformat JSON.
+Later starts can restore a missing bundled icon but never replace
+existing artwork. The launcher uses the full binary name because `az`
+could belong to Azure CLI.
+
+For a desktop viewing a remote session, start one local session first
+or copy [Crest](../../assets/crest.svg) to `my-icons/alter-zero.svg` on
+the desktop. Merge the following entry into its `programs.json`, keeping
+any existing programs.
+
+```json
+{
+  "programs": {
+    "alter-zero": {
+      "name": "Alter Zero",
+      "run": ["alter-zero"],
+      "icon": "my-icons/alter-zero.svg",
+      "tint": false,
+      "tile": "#1c1d21",
+      "color": "#ffffff"
+    }
+  }
+}
+```
+
+The module tests cover repeat launches and user-owned files. Smoke phase
+132b checks registration in a local desktop home and the opt-outs.
 
 ## Nested agents stay out of the pane
 
@@ -420,8 +505,13 @@ bytes `tmux pipe-pane` records from before the app starts: the launch's
 `!` command seeing `HC_TERMINAL_ID`, a mid-turn `/clear`'s `idle`, `clear`
 as the quit's last escape, `app=alter-zero` on every report and no escape
 inside a synchronized frame, then nothing at all with `ALTER_ZERO_HERDR=0`
-or in a herdr pane. Removing the mark `abandon_inflight` leaves makes the
-phase fail on the interrupted turn's `done`.
+in either host. In a classic pane, with or without an inherited core id,
+the capture holds only the resumed title and its clear. Removing the mark
+`abandon_inflight` leaves makes the phase fail on the interrupted turn's
+`done`. It also checks that a title
+arrives during work, stays through the status changes and clears on
+`/clear`, comes back on `--continue` and clears on quit. A hidden title
+never reaches the terminal.
 
 ## Limits
 
@@ -435,10 +525,10 @@ phase fail on the interrupted turn's `done`.
 - **herdr-core gets no resume command.** herdr-core's own resume protocol
   (OSC 7577, with its `OSC7577_TOKEN`) is not spoken yet, so a restored
   herdr-core terminal does not bring the conversation back.
-- **An error exit writes no clear.** herdr-core forgets the status once the
-  terminal's own shell is back in the foreground; under a nested shell, or
-  off Unix where herdr-core does not watch the foreground, the last state
-  stays until another program reports or the terminal ends.
+- **A process killed without shutdown cannot clear its title or status.**
+  A shell can replace the title. On Unix, herdr-core also forgets status
+  once the terminal's own shell is back in the foreground.
 - **The variable is the only test.** A leftover `HC_TERMINAL_ID` in another
-  terminal (a tmux started inside herdr-core) costs an escape per change,
-  which a terminal that does not know OSC 7501 drops unseen.
+  terminal (a tmux started inside herdr-core) enables reports there too.
+  Even a terminal that ignores OSC 7501 may display the OSC 0 title.
+  Set `ALTER_ZERO_HERDR=0` to suppress both.

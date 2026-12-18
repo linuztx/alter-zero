@@ -11,7 +11,8 @@ smoke_begin
 # (`stty -g` before and after); and the raw byte stream (pipe-pane) holds
 # none of the escapes the TUI's viewport writes — no cursor query (DSR), no
 # alternate screen, no hidden cursor, no bracketed paste, no synchronized
-# update. The pane outlives the run so its last lines can be read. Then the
+# update, title or herdr-core status. A local desktop home stays untouched.
+# The pane outlives the run so its last lines can be read. Then the
 # two flags `-p` shares with the TUI, on the TUI: `--permission-mode` and
 # `-C` show in its footer. Last, the TUI launched where its terminal can
 # never answer says so and names `-p`, instead of ending on the io::Error's
@@ -19,10 +20,14 @@ smoke_begin
 S153="${S}_headless"
 HL_WORK="$(work_dir headless)"
 HL_RAW="$SMOKE_TMP/raw153.txt"
-HL_APP="env $CFG_ENV_NOHIST ALTER_ZERO_DUMMY=1 ALTER_ZERO_STARTUP_DELAY_MS=0 ALTER_ZERO_CHUNK_DELAY_MS=0 $BIN_ABS"
+HL_ENV="env $CFG_ENV_NOHIST ALTER_ZERO_DUMMY=1 ALTER_ZERO_STARTUP_DELAY_MS=0 ALTER_ZERO_CHUNK_DELAY_MS=0"
+HL_APP="$HL_ENV $BIN_ABS"
+HL_DESKTOP="$SMOKE_TMP/herdr-app"
+mkdir -p "$HL_DESKTOP"
+HL_PRINT="$HL_ENV HC_TERMINAL_ID=t1 HERDR_APP_HOME=$HL_DESKTOP ALTER_ZERO_TERMINAL_TITLE=1 $BIN_ABS -p"
 # The half-second lets pipe-pane attach before the run writes anything.
 tmux new-session -d -s "$S153" -c "$HL_WORK" -x 100 -y 40 \
-	"sleep 0.5; before=\$(stty -g); $HL_APP -p --verbose \"$USER_MSG\"; code=\$?; after=\$(stty -g); \
+	"sleep 0.5; before=\$(stty -g); $HL_PRINT --verbose \"$USER_MSG\"; code=\$?; after=\$(stty -g); \
 	if [ \"\$before\" = \"\$after\" ]; then echo HL_TTY_KEPT; else echo HL_TTY_CHANGED; fi; \
 	echo HL_EXIT=\$code; sleep 60"
 tmux pipe-pane -t "$S153" -o "cat > $HL_RAW"
@@ -65,7 +70,8 @@ expect_has "$hl_pane" -F "● Read(about.py)" "the run's log does not name its t
 expect_has "$hl_pane" -F "Done in " "the run's log does not close on its footer"
 expect_has "$hl_pane" -F "/login" "the answer never reached the terminal"
 expect_lacks "$hl_pane" -F "────" "the headless run drew the TUI's input box"
-for hl_esc in '[6n' '[?1049h' '[?25l' '[?2004h' '[?2026h'; do
+[ ! -e "$HL_DESKTOP/programs.json" ] && [ ! -e "$HL_DESKTOP/my-icons" ] || fail "print mode registered a desktop profile"
+for hl_esc in '[6n' '[?1049h' '[?25l' '[?2004h' '[?2026h' ']0;' ']7501;' '[22;0t' '[23;0t'; do
 	if grep -qF "$(printf '\033')$hl_esc" "$HL_RAW"; then
 		fail "the headless run wrote the terminal escape ESC$hl_esc"
 	fi

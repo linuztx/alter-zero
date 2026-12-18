@@ -9,7 +9,7 @@
 //! the tracker says something changed — a compare on the common path, no
 //! I/O — and the worker writes it, retries a failed one, keeps a delivered
 //! one alive and releases the pane last, under bounded waits throughout.
-//! herdr-core's escape is the one write the loop makes itself: a few dozen
+//! The loop writes herdr-core's status directly, a few dozen
 //! bytes to the terminal, between frames, and only when the state changed.
 
 use std::path::{Path, PathBuf};
@@ -17,6 +17,33 @@ use std::path::{Path, PathBuf};
 use alter_zero::herdr::{self, Escapes, Host, Reporter, Tracker};
 
 use super::Session;
+
+/// The desktop app's own lookup order, including its overrides on Windows.
+fn desktop_home() -> Option<PathBuf> {
+    let path = |key: &str| {
+        std::env::var_os(key)
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+    };
+    path("HERDR_APP_HOME").or_else(|| {
+        path("XDG_CONFIG_HOME")
+            .or_else(|| super::host::home_dir().map(|home| home.join(".config")))
+            .map(|config| config.join("herdr-app"))
+    })
+}
+
+/// Register once per local herdr-core session. An unavailable or remote
+/// desktop must never delay the first frame or stop live reporting.
+fn register_profile() {
+    let Some(home) = desktop_home().filter(|path| path.is_absolute()) else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("herdr-profile".into())
+        .spawn(move || {
+            let _ = herdr::profile::install(&home);
+        });
+}
 
 /// Where the session's reports go.
 enum Line {
@@ -50,13 +77,30 @@ impl HerdrReporter {
             }
             // The escape carries no resume command, so there is no name to
             // look up on `PATH`.
-            Host::Terminal => (Tracker::new(None), Line::Terminal(Escapes::default())),
+            Host::Terminal => {
+                register_profile();
+                (Tracker::new(None), Line::Terminal(Escapes::default()))
+            }
         };
         Some(Self {
             tracker,
             line,
             interrupted: false,
         })
+    }
+
+    /// Both Herdr hosts read OSC 0 independently of their status reports.
+    /// An opted-out session must stay silent on both channels.
+    pub(crate) fn allows_title(reporter: Option<&Self>) -> bool {
+        if reporter.is_some() {
+            return true;
+        }
+        if std::env::var(herdr::HERDR_ENV).is_ok_and(|flag| flag.trim() == "1") {
+            // A pane can use the title even without a Unix socket worker.
+            // Respect the opt-out and the missing pane id in nested agents.
+            return herdr::pane(|key| std::env::var(key).ok()).is_some();
+        }
+        !std::env::var(herdr::TERMINAL_ID_ENV).is_ok_and(|id| !id.trim().is_empty())
     }
 
     /// The session works in `dir` when the pane's shell is not in it, after

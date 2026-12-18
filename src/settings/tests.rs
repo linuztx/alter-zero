@@ -441,6 +441,7 @@ fn an_unavailable_checkpoint_row_shows_its_effective_value_not_the_stored_one() 
             native_tools: true,
             imagegen: true,
             images: true,
+            terminal_title: true,
             telemetry: true,
             update_check: true,
         },
@@ -467,6 +468,7 @@ fn an_unavailable_setting_says_so_and_refuses_to_cycle() {
             native_tools: true,
             imagegen: true,
             images: true,
+            terminal_title: true,
             telemetry: true,
             update_check: true,
         },
@@ -598,6 +600,7 @@ fn availability_is_never_persisted() {
             native_tools: true,
             imagegen: true,
             images: true,
+            terminal_title: true,
             telemetry: true,
             update_check: true,
         },
@@ -627,6 +630,7 @@ fn skills_are_not_offered_with_tools_off() {
             native_tools: true,
             imagegen: true,
             images: true,
+            terminal_title: true,
             telemetry: true,
             update_check: true,
         },
@@ -1124,14 +1128,6 @@ fn a_conversation_is_titled_until_a_directory_turns_it_off() {
 }
 
 #[test]
-fn the_thread_title_row_closes_the_rows_about_what_is_drawn() {
-    // The title is drawn on the input box's rule: the last of the rows that
-    // decide what the screen shows, ahead of the ones about requests.
-    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
-    assert_eq!(at(SettingKey::ErrorRetry), at(SettingKey::ThreadTitle) + 1);
-}
-
-#[test]
 fn the_thread_title_description_says_what_names_the_conversation() {
     // The search matches descriptions, so the row is found by what it does —
     // and its description stays clear of the words other rows are found by.
@@ -1162,6 +1158,70 @@ fn a_cycled_thread_title_row_is_what_the_directory_records() {
         file.settings_for("/b").thread_title,
         "another directory keeps the default"
     );
+}
+
+// ===== the Terminal title row (docs/screen/terminal-title.md) =====
+
+#[test]
+fn the_terminal_title_row_follows_thread_title_and_cycles_through_three_modes() {
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    let key = SettingKey::TerminalTitle;
+    assert_eq!(at(key), at(SettingKey::ThreadTitle) + 1);
+    assert_eq!(key.label(), "Terminal title");
+    assert_eq!(at(SettingKey::ErrorRetry), at(key) + 1);
+    assert_eq!(
+        cycle_values(SessionSettings::default(), key, 3),
+        ["thread + project", "thread only", "off", "thread + project"]
+    );
+}
+
+#[test]
+fn a_terminal_without_a_title_writer_keeps_its_saved_preference() {
+    let mut s = SessionSettings {
+        availability: SettingAvailability {
+            terminal_title: false,
+            ..SettingAvailability::default()
+        },
+        terminal_title: TerminalTitleMode::Thread,
+        ..SessionSettings::default()
+    };
+    let key = SettingKey::TerminalTitle;
+    assert!(!s.is_available(key, MANUAL));
+    assert_eq!(
+        s.value_text(key, MANUAL),
+        format!("off{UNAVAILABLE_SUFFIX}")
+    );
+    assert!(!s.cycle(key));
+    assert_eq!(s.terminal_title, TerminalTitleMode::Thread);
+    assert!(s.is_available(SettingKey::ThreadTitle, MANUAL));
+    let next = SessionSettings::parse(&s.to_json());
+    assert_eq!(next.value_text(key, MANUAL), "thread only");
+}
+
+#[test]
+fn the_terminal_title_mode_stays_local_to_the_directory_that_cycled_it() {
+    // Changing Thread title must not save a run's Terminal title override.
+    let key = SettingKey::TerminalTitle;
+    let mut file = SettingsFile::default();
+    let mut live = SessionSettings {
+        terminal_title: TerminalTitleMode::Thread,
+        ..SessionSettings::default()
+    };
+    assert!(live.cycle(SettingKey::ThreadTitle));
+    file.record_value("/a", SettingKey::ThreadTitle, &live);
+    assert!(!file.to_json().contains("terminal_title"));
+    for saved in [Some("off"), None, Some("thread")] {
+        assert!(live.cycle(key));
+        file.record_value("/a", key, &live);
+        let json = file.to_json();
+        match saved {
+            Some(value) => assert!(json.contains(&format!(r#""terminal_title": "{value}""#))),
+            None => assert!(!json.contains("terminal_title")),
+        }
+        let parsed = SettingsFile::parse(&json);
+        assert_eq!(parsed.settings_for("/a"), live);
+        assert_eq!(parsed.settings_for("/b"), SessionSettings::default());
+    }
 }
 
 // ===== image generation (docs/tools/imagegen.md) =====

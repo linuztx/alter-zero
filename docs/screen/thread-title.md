@@ -216,6 +216,12 @@ Inside an agent session view the label names that agent instead; going back
 to the main conversation brings the title back. A composer-replacing page —
 a picker, a menu, a permission prompt — has no rule to carry it.
 
+The [terminal title](terminal-title.md) follows the main conversation
+even when the rule is hidden or names a subagent. It uses the full name
+before clipping. Turning **Thread title** off removes that part from
+the terminal and [Herdr Desktop](../cli/herdr.md#herdr-desktop), leaving
+the project in the default mode.
+
 ## In `/resume`
 
 The picker lists each saved conversation under its title, so the name a

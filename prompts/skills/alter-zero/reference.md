@@ -114,6 +114,20 @@ commands. `alter-zero update` updates a Linux or macOS install made by the
 script or from an archive; every other install updates the way it was made
 (`docs/guides/updating.md`).
 
+Terminal title in `/settings` controls the tab or window title. Set
+`ALTER_ZERO_TERMINAL_TITLE=1` for thread and project (default), `thread`
+for the thread alone or `0` to leave the terminal title alone.
+The terminal shows up to 48 characters of the thread and 24 of the project.
+`ALTER_ZERO_THREAD_TITLE=0` stops naming conversations. The default terminal
+title then shows only the project.
+
+Herdr Desktop uses the terminal title alongside the agent's status. A local
+Desktop session adds the launcher, name and Crest SVG to its existing
+configuration. Classic Herdr panes can show the title in the optional
+`terminal_title` or `terminal_title_stripped` sidebar fields.
+`ALTER_ZERO_HERDR=0` disables registration, titles and status reporting
+in Herdr (`docs/guides/configuration.md`).
+
 ## Where things live
 
 For each user, in `~/.alter-zero/` (under `%USERPROFILE%` on Windows), or

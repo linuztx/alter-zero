@@ -14,6 +14,18 @@ release heading when a version is cut.
 
 ### Added
 
+- **Terminal titles follow your conversation.** Tabs and windows show
+  the thread and project, for example `Fix wrap bug | alter-zero`. The
+  terminal shows up to 48 characters of the thread and 24 of the project. In
+  `/settings`, choose **Terminal title** to show just the thread or leave
+  the terminal title alone. [Settings](docs/guides/configuration.md#change-settings)
+- **Herdr Desktop** shows the title in the Agents list and unnamed tabs.
+  Starting a local session automatically adds the Crest SVG icon and
+  an Alter Zero launcher to Herdr's **+** menu.
+  Classic Herdr panes can show the same title in the optional
+  `terminal_title` or `terminal_title_stripped` sidebar fields.
+  [Working inside Herdr](docs/guides/configuration.md#working-inside-herdr)
+
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the
   skill uses a connected Keenable, Exa, Parallel or Tavily MCP server instead

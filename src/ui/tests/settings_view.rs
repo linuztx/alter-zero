@@ -349,6 +349,7 @@ fn an_unavailable_row_is_labelled_and_dimmed() {
         native_tools: true,
         imagegen: true,
         images: true,
+        terminal_title: true,
         telemetry: true,
         update_check: true,
     });

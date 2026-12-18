@@ -93,14 +93,16 @@ impl<'t> Session<'t> {
             print,
             system_prompt,
         } = startup;
-        let (carried_events, carried_herdr, landing, carried_start) = match carried {
+        let (carried_events, carried_herdr, carried_titles, landing, carried_start) = match carried
+        {
             Some(carried) => (
                 Some(carried.events),
                 carried.herdr,
+                carried.titles,
                 Some(carried.landing),
                 Some(carried.started_in),
             ),
-            None => (None, None, None, None),
+            None => (None, None, None, None, None),
         };
         let switched = landing.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
@@ -793,6 +795,7 @@ impl<'t> Session<'t> {
                 .flat_map(|sync| sync.offered.iter().cloned())
                 .collect(),
             herdr: None,
+            titles: carried_titles,
             _file_worker: file_worker,
             registry,
             agent_registry,
@@ -948,6 +951,12 @@ impl<'t> Session<'t> {
             herdr.set_dir(super::startup::dir_if_moved(launch_dir).as_deref());
         }
         session.sync_herdr();
+        // The terminal's title (docs/screen/terminal-title.md): the project's
+        // name from the first frame on, or a resumed conversation's title.
+        if !switched {
+            session.titles = super::terminal_title::start(session.herdr.as_ref());
+        }
+        session.sync_terminal_title();
 
         Ok(session)
     }
@@ -1316,6 +1325,8 @@ impl<'t> Session<'t> {
         } else {
             "prompt_input_exit"
         });
+        // Give the terminal its own title back (docs/screen/terminal-title.md).
+        self.restore_terminal_title();
         // Hand the herdr pane back, or clear the herdr-core terminal's status
         // (docs/cli/herdr.md) — last, once nothing of the session is left
         // running: the release replaces any report not yet written, and the
@@ -1478,6 +1489,9 @@ impl<'t> Session<'t> {
         // the session id its file was just created under. A compare when
         // nothing changed; the socket write is the worker's.
         self.sync_herdr();
+        // Name the terminal after the conversation and the project
+        // (docs/screen/terminal-title.md): a compare when nothing changed.
+        self.sync_terminal_title();
         // Flush any inputs recorded this iteration to the persistent history file
         // (docs/input/history-persistence.md) — the drain is empty on iterations that
         // recorded nothing, so streaming ticks cost no I/O.
