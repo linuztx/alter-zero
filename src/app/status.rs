@@ -183,6 +183,14 @@ pub struct TurnSummary {
     /// parenthetical when non-zero, so the turn that *primed* the cache
     /// shows it did. See `docs/llm/prompt-caching.md`.
     pub cache_write: usize,
+    /// When the turn finished, in Unix seconds, from the injected clock
+    /// ([`App::set_unix_clock`]). While it is known, [`timestamp`](Self::timestamp)
+    /// is that instant on the local clock and the receipt shows it
+    /// (`Hatched for 3s · 11:14 PM`). `None` without a clock, for a
+    /// subagent's view, and for a turn recorded before the field existed,
+    /// whose receipt shows no time. Persisted. See
+    /// `docs/screen/status-indicator.md` *The finish time*.
+    pub finished_at: Option<i64>,
 }
 
 /// The active model's reasoning state: what the `/v1/models` record said it

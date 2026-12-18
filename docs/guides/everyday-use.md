@@ -233,6 +233,11 @@ work gets a checklist under it: `◼` marks the step in progress, `◻` the step
 waiting, and `✔` the finished ones. A tip may appear after a few seconds; turn
 those off with **Show tips** in `/settings`.
 
+When the turn ends, the status line leaves a dim summary in the conversation:
+how long the turn took, when it finished on your clock, and the tokens it
+used, as in `Glimmered for 3s · 11:14 PM · 1.2k tokens`. A conversation you
+resume on a later day names the day as well (`Dec 17 at 11:58 PM`).
+
 ## The conversation's title
 
 After each message you send, the model is asked for a short title, beside the

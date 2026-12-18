@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, FixedOffset};
+use crate::app::{CLOCK_TIME_FORMAT, local_datetime};
 
 use super::header::page_title_line;
 use super::menu::centered_window_rows;
@@ -369,9 +369,12 @@ fn local_stamp(app: &App, picker: &ResumePicker, secs: u64) -> Option<String> {
         return None;
     }
     let at = picker.now.checked_sub(i64::try_from(secs).ok()?)?;
-    let zone = FixedOffset::east_opt(app.local_offset(at)).or_else(|| FixedOffset::east_opt(0))?;
-    let local = DateTime::from_timestamp(at, 0)?.with_timezone(&zone);
-    Some(local.format("%Y-%m-%d %-I:%M %p").to_string())
+    let local = local_datetime(at, app.local_offset(at))?;
+    Some(format!(
+        "{} {}",
+        local.format("%Y-%m-%d"),
+        local.format(CLOCK_TIME_FORMAT)
+    ))
 }
 
 /// The expanded session's lines under its title, at most `room` of them:

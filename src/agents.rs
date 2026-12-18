@@ -973,6 +973,7 @@ impl AgentRun {
                     estimated: 0,
                     cached: usize::try_from(self.turn_usage_cached).unwrap_or(usize::MAX),
                     cache_write: usize::try_from(self.turn_usage_cache_write).unwrap_or(usize::MAX),
+                    finished_at: None,
                 }));
                 return true;
             }

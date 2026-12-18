@@ -83,11 +83,6 @@ struct GoalSubmission {
 }
 
 impl App {
-    /// Inject the host's Unix clock for creation and update timestamps.
-    pub fn set_goal_clock(&mut self, clock: fn() -> i64) {
-        self.goal_clock = Some(clock);
-    }
-
     /// Current snapshot for the recorder, tools and footer.
     #[must_use]
     pub fn goal(&self) -> Option<&Goal> {
@@ -145,7 +140,7 @@ impl App {
         if let Some(goal) = &mut self.goals.current {
             if was_active {
                 goal.status = GoalStatus::Paused;
-                goal.mark_updated(self.goal_clock);
+                goal.mark_updated(self.unix_clock);
             }
             if offer_resume
                 && matches!(
@@ -328,7 +323,7 @@ impl App {
 
     fn set_goal(&mut self, objective: String) -> Action {
         let mut goal = Goal::new(objective.clone());
-        goal.mark_updated(self.goal_clock);
+        goal.mark_updated(self.unix_clock);
         let previous = self.goals.current.replace(goal);
         self.input_history.record(&format!("/goal {objective}"));
         self.goals.run = GoalRun::Starting;
@@ -460,7 +455,7 @@ impl App {
                 .time_used_ms
                 .saturating_add(delta.try_into().unwrap_or(u64::MAX));
             if delta > 0 {
-                goal.mark_updated(self.goal_clock);
+                goal.mark_updated(self.unix_clock);
             }
             *since = (*since).max(elapsed);
         }
@@ -491,7 +486,7 @@ impl App {
         let elapsed = self.turn_elapsed();
         self.settle_goal_time(elapsed);
         if let Some(goal) = &mut self.goals.current {
-            goal.mark_updated(self.goal_clock);
+            goal.mark_updated(self.unix_clock);
         }
         self.goals.last_answer = None;
         self.goals.repeats = 0;
@@ -626,7 +621,7 @@ impl App {
             .saturating_add(usage.output);
         goal.tokens_used = goal.tokens_used.saturating_add(billed);
         if billed > 0 {
-            goal.mark_updated(self.goal_clock);
+            goal.mark_updated(self.unix_clock);
         }
         if goal.status == GoalStatus::Active && goal.budget_exhausted() {
             // No new turn may start, but the current one still has to
@@ -668,7 +663,7 @@ impl App {
                 }
                 let mut goal = Goal::new(self.redact_typed(objective.trim().to_owned()));
                 goal.token_budget = *token_budget;
-                goal.mark_updated(self.goal_clock);
+                goal.mark_updated(self.unix_clock);
                 if !goal.is_valid() {
                     return Err(
                         "A goal needs an objective and any token budget must be positive".into(),
@@ -714,7 +709,7 @@ impl App {
             && (goal.status == GoalStatus::Active || status == GoalStatus::Complete)
         {
             goal.status = status;
-            goal.mark_updated(self.goal_clock);
+            goal.mark_updated(self.unix_clock);
         }
         self.goals.run = GoalRun::Dormant;
         self.goals.pending = None;
