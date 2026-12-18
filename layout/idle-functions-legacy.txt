@@ -795,6 +795,7 @@ _ZN118_$LT$crossterm..event..source..unix..mio..UnixInternalEventSource$u20$as$u
 _ZN118_$LT$crossterm..event..source..unix..mio..UnixInternalEventSource$u20$as$u20$crossterm..event..source..EventSource$GT$8try_read17h*
 _ZN11parking_lot4once4Once14call_once_slow17h*
 _ZN11parking_lot4once4Once9call_once28_$u7b$$u7b$closure$u7d$$u7d$17h*
+_ZN11parking_lot9raw_mutex8RawMutex11unlock_slow17h*
 _ZN11parking_lot9raw_mutex8RawMutex9lock_slow17h*
 _ZN11signal_hook8iterator7backend13DeliveryState3new17h*
 _ZN11signal_hook8iterator7backend27SignalDelivery$LT$R$C$E$GT$9with_pipe17h*
@@ -911,7 +912,6 @@ _ZN3std3sys3pal4unix14stack_overflow3imp12drop_handler17h*
 _ZN3std3sys3pal4unix14stack_overflow3imp12make_handler17h*
 _ZN3std3sys3pal4unix4time8Timespec12sub_timespec17h*
 _ZN3std3sys3pal4unix4time8Timespec3now17h*
-_ZN3std3sys3pal4unix5futex10futex_wake17h*
 _ZN3std3sys4args4unix3imp15ARGV_INIT_ARRAY12init_wrapper17h*
 _ZN3std3sys4path4unix8absolute17h*
 _ZN3std3sys4sync4once5futex4Once4call17h*
@@ -942,7 +942,6 @@ _ZN3std4sync4mpmc4list16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4send17h*
-_ZN3std4sync4mpmc5waker5Waker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker8register17h*
 _ZN3std4sync4mpmc7context7Context3new17h*
@@ -1384,7 +1383,6 @@ _ZN76_$LT$std..thread..spawnhook..SpawnHooks$u20$as$u20$core..ops..drop..Drop$GT
 _ZN77_$LT$alter_zero..subagents..AgentDefinition$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN77_$LT$tokio..task..coop..RestoreOnPending$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN78_$LT$chrono..offset..local..inner..Cache$u20$as$u20$core..default..Default$GT$7default17h*
-_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN79_$LT$indexmap..map..IndexMap$LT$K$C$V$C$S$GT$$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN79_$LT$ratatui_crossterm..CrosstermBackend$LT$W$GT$$u20$as$u20$std..io..Write$GT$5flush17h*
 _ZN79_$LT$std..env..SplitPaths$u20$as$u20$core..iter..traits..iterator..Iterator$GT$4next17h*
@@ -1533,10 +1531,15 @@ _ZN9toml_edit6parser7strings12basic_string17h*
 _ZN9toml_edit6parser7strings6string17h*
 _ZN9toml_edit6parser7strings7escaped17h*
 _ZN9toml_edit6parser8document12parse_keyval17h*
+ceil
+ceilf
+floor
+floorf
 main
 round
 roundf
 trunc
+truncf
 [a first run]
 _ZN104_$LT$rustls..crypto..ring..tls12..GcmAlgorithm$u20$as$u20$rustls..crypto..cipher..Tls12AeadAlgorithm$GT$4fips17h*
 _ZN10alter_zero3app10tool_group12group_counts17h*
@@ -1562,6 +1565,9 @@ _ZN10alter_zero6stream6source11ReplySource20loads_tools_natively17h*
 _ZN10alter_zero6stream6source11ReplySource21agent_system_reminder17h*
 _ZN10alter_zero6stream6source11ReplySource21deferred_tool_listing17h*
 _ZN10alter_zero6stream6source11ReplySource24classifier_system_prompt17h*
+_ZN3std3sys3pal4unix5futex10futex_wake17h*
+_ZN3std4sync4mpmc5waker5Waker6notify17h*
+_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN80_$LT$alter_zero..settings..SessionSettings$u20$as$u20$core..default..Default$GT$7default17h*
 _ZN94_$LT$alter_zero..stream..dummy..DummyAi$u20$as$u20$alter_zero..stream..source..ReplySource$GT$10model_name17h*
 [with plugins]

@@ -12,7 +12,28 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-18
+
 ### Added
+
+- **Set a goal for the conversation** with `/goal <objective>`. The agent
+  receives the objective and its active status together, so it can start
+  without a lookup and keep working across replies until it finishes or
+  needs help. Type `/goal` and a space to see **clear**, **edit**, **pause**
+  and **resume**. Tab fills the selected word. Enter runs what you typed.
+  The transcript shows the objective under **Goal set** and records each
+  successful change. **Goal instructions** now shows follow-up prompts in
+  `goal_update` blocks, separate from the original objective.
+  [Using goals](docs/guides/everyday-use.md#set-a-goal)
+
+- **`$web-search` uses Keenable** for web search and Markdown page reads
+  without an API key. The bundled Python client needs no MCP setup, and the
+  skill uses a connected Keenable, Exa, Parallel or Tavily MCP server instead
+  of its scripts. It can keep to
+  one site or to recent pages, and answer a question from a page it reads.
+  Set `KEENABLE_API_KEY` to lift the keyless hourly limit. Exa, Parallel,
+  Tavily and Jina Reader remain available as fallbacks.
+  [Using skills](docs/guides/using-skills.md)
 
 - **Run Alter Zero from Docker Hub** on Linux AMD64 and ARM64. The
   [Kali image](docs/guides/installation.md#run-it-in-a-kali-linux-container)
@@ -33,25 +54,6 @@ release heading when a version is cut.
   Classic Herdr panes can show the same title in the optional
   `terminal_title` or `terminal_title_stripped` sidebar fields.
   [Working inside Herdr](docs/guides/configuration.md#working-inside-herdr)
-
-- **`$web-search` uses Keenable** for web search and Markdown page reads
-  without an API key. The bundled Python client needs no MCP setup, and the
-  skill uses a connected Keenable, Exa, Parallel or Tavily MCP server instead
-  of its scripts. It can keep to
-  one site or to recent pages, and answer a question from a page it reads.
-  Set `KEENABLE_API_KEY` to lift the keyless hourly limit. Exa, Parallel,
-  Tavily and Jina Reader remain available as fallbacks.
-  [Using skills](docs/guides/using-skills.md)
-
-- **Set a goal for the conversation** with `/goal <objective>`. The agent
-  receives the objective and its active status together, so it can start
-  without a lookup and keep working across replies until it finishes or
-  needs help. Type `/goal` and a space to see **clear**, **edit**, **pause**
-  and **resume**. Tab fills the selected word. Enter runs what you typed.
-  The transcript shows the objective under **Goal set** and records each
-  successful change. **Goal instructions** now shows follow-up prompts in
-  `goal_update` blocks, separate from the original objective.
-  [Using goals](docs/guides/everyday-use.md#set-a-goal)
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 - **herdr-core shows what alter-zero is doing.** In a
@@ -3652,7 +3654,8 @@ release heading when a version is cut.
   release whose notes come from this file — driven end to end by
   `scripts/release.sh`, which also rehearses a release locally.
 
-[Unreleased]: https://github.com/linuztx/alter-zero/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/linuztx/alter-zero/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/linuztx/alter-zero/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/linuztx/alter-zero/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/linuztx/alter-zero/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/linuztx/alter-zero/compare/v0.20.0...v0.21.0

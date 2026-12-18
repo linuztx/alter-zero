@@ -965,6 +965,7 @@ _RNvMs1_NtCs*_10alter_zero8settingsNtB*_15SessionSettings14skills_offered*
 _RNvMs1_NtCs*_10alter_zero8settingsNtB*_15SessionSettings16telemetry_active*
 _RNvMs1_NtCs*_10alter_zero8settingsNtB*_15SessionSettings18checkpoints_active*
 _RNvMs1_NtCs*_10alter_zero8settingsNtB*_15SessionSettings19update_check_active*
+_RNvMs1_NtCs*_11parking_lot9raw_mutexNtB*_8RawMutex11unlock_slow*
 _RNvMs1_NtCs*_11parking_lot9raw_mutexNtB*_8RawMutex9lock_slow*
 _RNvMs1_NtCs*_15ratatui_widgets5blockNtB*_5Block21render_title_position*
 _RNvMs1_NtCs*_16parking_lot_core11parking_lotNtB*_10ThreadData3new*
@@ -2188,10 +2189,15 @@ _ZN88_$LT$core..str..pattern..CharSearcher$u20$as$u20$core..str..pattern..Revers
 _ZN88_$LT$std..time..Instant$u20$as$u20$core..ops..arith..Add$LT$core..time..Duration$GT$$GT$3add17h*
 _ZN91_$LT$core..str..iter..SplitWhitespace$u20$as$u20$core..iter..traits..iterator..Iterator$GT$4next17h*
 _ZN95_$LT$std..path..Components$u20$as$u20$core..iter..traits..double_ended..DoubleEndedIterator$GT$9next_back17h*
+ceil
+ceilf
+floor
+floorf
 main
 round
 roundf
 trunc
+truncf
 [a first run]
 _RINvNtNtCs*_10alter_zero3app10tool_group12group_countsINtNtNtNtCs*_4core4iter8adapters6copied6CopiedINtNtB*_5chain5ChainINtNtNtB*_5slice4iter4IterRNtNtB*_5tools8ToolCallEB*_EEEB*_*
 _RNvMs0_NtNtCs*_10alter_zero3llm6configNtB*_13ProvidersFile16default_provider*
