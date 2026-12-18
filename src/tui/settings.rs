@@ -381,12 +381,15 @@ impl Session<'_> {
             // row is read by the frame that poses the banner, so off puts it
             // back to rest on the very next draw (docs/screen/mascot-animation.md);
             // the title row is read by the frame that draws the composer's
-            // rule and by the next message's request (docs/screen/thread-title.md).
+            // rule and by the next message's request (docs/screen/thread-title.md);
+            // the terminal title row by the loop bottom's sync, which writes
+            // or takes back the title at once (docs/screen/terminal-title.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
             | SettingKey::AskTimeout
             | SettingKey::AnimateMascot
-            | SettingKey::ThreadTitle => {}
+            | SettingKey::ThreadTitle
+            | SettingKey::TerminalTitle => {}
             // Shift+Tab's path owns this one; the menu never routes it here.
             SettingKey::PermissionMode => {}
             // The one per-user row: its file is telemetry.json, and turning

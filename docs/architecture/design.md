@@ -2104,14 +2104,16 @@ a phase run on its own is as hermetic as one run by the suite):
   developer's real multiplexer — `docs/cli/herdr.md`) before its first
   launch, then spells out per launch the ones
   it wants —
-  exporting five switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
+  exporting six switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
   `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's
   status line would otherwise land in every strip a phase holds past three
   seconds, `ALTER_ZERO_MASCOT_ANIMATION`, whose blinks would put whatever
-  pose the lot fell on in a capture of a fresh screen, and
+  pose the lot fell on in a capture of a fresh screen,
   `ALTER_ZERO_THREAD_TITLE`, whose title on the box's top rule would change
   the composer row of every phase that sends a message —
-  `docs/screen/thread-title.md`; the phases that test each feature turn it
+  `docs/screen/thread-title.md` — and `ALTER_ZERO_TERMINAL_TITLE`, whose
+  title escapes would land in every raw capture — `docs/screen/terminal-title.md`;
+  the phases that test each feature turn it
   back on for themselves). Each
   is load-bearing: a resolvable key reaches a live provider instead of the
   dummy; `NO_COLOR` makes crossterm emit no SGR at all, so every colour

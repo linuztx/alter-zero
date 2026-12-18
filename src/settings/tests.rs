@@ -1124,11 +1124,15 @@ fn a_conversation_is_titled_until_a_directory_turns_it_off() {
 }
 
 #[test]
-fn the_thread_title_row_closes_the_rows_about_what_is_drawn() {
-    // The title is drawn on the input box's rule: the last of the rows that
-    // decide what the screen shows, ahead of the ones about requests.
+fn the_thread_title_row_comes_before_the_terminal_title_row() {
+    // The title is drawn on the input box's rule, then given to the terminal
+    // (docs/screen/terminal-title.md): the two rows about naming the
+    // conversation read together.
     let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
-    assert_eq!(at(SettingKey::ErrorRetry), at(SettingKey::ThreadTitle) + 1);
+    assert_eq!(
+        at(SettingKey::TerminalTitle),
+        at(SettingKey::ThreadTitle) + 1
+    );
 }
 
 #[test]
@@ -1162,6 +1166,69 @@ fn a_cycled_thread_title_row_is_what_the_directory_records() {
         file.settings_for("/b").thread_title,
         "another directory keeps the default"
     );
+}
+
+// ===== the Terminal title row (docs/screen/terminal-title.md) =====
+
+#[test]
+fn the_terminal_is_titled_until_a_directory_turns_it_off() {
+    // The terminal's own title names the conversation and the project, for
+    // a tab, a window switcher or herdr's agents list. It costs no request,
+    // so it is on by default, needs nothing from the host and stays off the
+    // wire until it changes.
+    let s = SessionSettings::default();
+    assert!(s.terminal_title, "on by default");
+    assert_eq!(SettingKey::TerminalTitle.label(), "Terminal title");
+    assert_eq!(s.value_text(SettingKey::TerminalTitle, MANUAL), "true");
+    assert!(s.is_available(SettingKey::TerminalTitle, MANUAL));
+    assert!(s.is_available(SettingKey::TerminalTitle, None));
+    assert_eq!(s.to_json().trim(), "{}");
+    let mut off = s;
+    assert!(off.cycle(SettingKey::TerminalTitle));
+    assert!(!off.terminal_title);
+    assert_eq!(off.value_text(SettingKey::TerminalTitle, MANUAL), "false");
+    let json = off.to_json();
+    assert!(json.contains("\"terminal_title\": false"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), off);
+    assert!(off.cycle(SettingKey::TerminalTitle));
+    assert!(off.terminal_title, "a boolean: back on");
+}
+
+#[test]
+fn the_terminal_title_row_closes_the_rows_about_what_is_drawn() {
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(
+        at(SettingKey::ErrorRetry),
+        at(SettingKey::TerminalTitle) + 1
+    );
+}
+
+#[test]
+fn the_terminal_title_description_says_where_the_name_goes() {
+    // Found by what it does, and clear of the words other rows are found by
+    // ("conversation" and "message" find the Thread title row).
+    let description = SettingKey::TerminalTitle.description().to_lowercase();
+    for word in ["terminal", "tab", "window", "project"] {
+        assert!(description.contains(word), "{word:?} in {description:?}");
+    }
+    for taken in [
+        "image", "retry", "hook", "telem", "update", "tip", "mcp", "tool", "skill", "banner",
+        "message",
+    ] {
+        assert!(!description.contains(taken), "{taken:?} in {description:?}");
+    }
+}
+
+#[test]
+fn a_cycled_terminal_title_row_is_what_the_directory_records() {
+    let mut file = SettingsFile::default();
+    let live = SessionSettings {
+        terminal_title: false,
+        ..SessionSettings::default()
+    };
+    file.record_value("/a", SettingKey::TerminalTitle, &live);
+    assert!(!file.settings_for("/a").terminal_title);
+    assert!(file.settings_for("/b").terminal_title);
 }
 
 // ===== image generation (docs/tools/imagegen.md) =====

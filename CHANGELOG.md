@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **The terminal's title names the session**: the conversation's title and
+  the project, `Fix the wrap bug | alter-zero`, so terminal tabs, window
+  switchers, tmux and the Herdr app's agents list, tabs and pane headers
+  show which conversation each Alter Zero is on, as they do for Codex and
+  Claude Code. Your terminal's own title comes back when you quit. Turn it
+  off with **Terminal title** in `/settings` or `ALTER_ZERO_TERMINAL_TITLE=0`.
+  A `programs.json` entry shows Alter Zero by name, with its icon, in the
+  Herdr app. [herdr support](docs/cli/herdr.md)
+
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the
   skill uses a connected Keenable, Exa, Parallel or Tavily MCP server instead

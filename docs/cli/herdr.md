@@ -285,6 +285,51 @@ protocol revision 0.4): `state` is required, `kind` is read only with
 standard base64 of at most 2048 decoded bytes, and the whole escape stays
 under 4096 bytes, which the 80-character message keeps it far below.
 
+## The session's title and the agent's name in the Herdr app
+
+The Herdr desktop app shows a terminal's **title** beside its agent: in the
+agents list, on the tab bar and in the pane header. The title is the
+terminal's own, set with OSC 0 or 2 (herdr-core records it per terminal and
+sends a `title` event when it changes), so alter-zero's is the conversation's
+title and the project's name, `Fix the wrap bug | alter-zero`, written on
+every platform and in every terminal (`docs/screen/terminal-title.md`). Herdr
+drops a title that is only the program's name, a path or the terminal's
+address, so before the conversation is titled, a tab keeps its own name.
+The **Terminal title** row in `/settings` turns it off.
+
+The agent's **program** — the name and icon a row and a pane header show it
+under — is not something an agent can send: no OSC 7501 key carries a name
+or an icon. Herdr looks the report's `app` up in its program table
+(`programs.json`, built in and the person's own on top of it), and an `app`
+it does not list shows as itself with the generic agent icon: `alter-zero`.
+Until Herdr ships an entry for alter-zero, adding one to
+`~/.config/herdr-app/programs.json` (or `$HERDR_APP_HOME/programs.json`)
+shows it as **Alter Zero** with its Crest mascot, and offers it in Herdr's
+menu of agents to start:
+
+```json
+{ "programs": {
+    "alter-zero": { "name": "Alter Zero", "icon": "icons/alter-zero.png", "tint": false,
+                    "tile": "#1c1d21", "color": "#ffffff",
+                    "run": ["alter-zero"], "match": ["az"] } } }
+```
+
+with the icon copied beside Herdr's own:
+
+```bash
+curl -fsSL -o ~/.config/herdr-app/icons/alter-zero.png https://raw.githubusercontent.com/linuztx/alter-zero/main/assets/crest.png
+```
+
+`tint: false` draws the icon as a picture, which is what a PNG needs; Herdr
+reads the file live. The key matches the `app=alter-zero` every report
+carries, and `match` adds the short name, so a session started as `az`
+outside herdr-core is named too. The same entry is what an upstream change to
+Herdr's built-in table would add (with an SVG icon beside the others in its
+`defaults/icons/`), which is the maintainers' call. Neither the escape nor
+the socket report changes: the app's name on the wire stays `alter-zero`,
+the one spelling herdr's and herdr-core's rules accept (`[A-Za-z0-9_.+-]`,
+no space).
+
 ## Nested agents stay out of the pane
 
 Every process in a herdr pane inherits its variables. An agent run *by* the

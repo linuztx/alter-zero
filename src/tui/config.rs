@@ -1548,6 +1548,12 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     if let Some(on) = env_flag_set(THREAD_TITLE_ENV) {
         settings.thread_title = on;
     }
+    // The Terminal title row: `ALTER_ZERO_TERMINAL_TITLE` seeds it for the
+    // run, never saved — the smoke suite exports it falsy so its panes keep
+    // the titles its phases set (docs/screen/terminal-title.md).
+    if let Some(on) = env_flag_set(alter_zero::terminal_title::TERMINAL_TITLE_ENV) {
+        settings.terminal_title = on;
+    }
     settings
 }
 

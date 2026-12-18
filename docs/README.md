@@ -102,6 +102,7 @@ For a whole area:
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
+| `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md), [cli/herdr](cli/herdr.md) |
 | `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
@@ -300,6 +301,7 @@ message — is the page of that name below.
 | [table-streaming](rendering/table-streaming.md) | rendering |
 | [task-tools](tools/task-tools.md) | tools |
 | [telemetry](distribution/telemetry.md) | distribution |
+| [terminal-title](screen/terminal-title.md) | screen |
 | [text-layout](performance/text-layout.md) | performance |
 | [textarea](input/textarea.md) | input |
 | [theme](rendering/theme.md) | rendering |

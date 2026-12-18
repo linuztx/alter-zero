@@ -78,6 +78,7 @@ under `"projects"` in the files above.
 | Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them |
 | Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
 | Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
+| Terminal title | `true` | `false` | Name the terminal's tab or window after the conversation and the project, as the Herdr app's agents list shows it; your terminal's own title comes back when you quit |
 | Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
 | Tools | `true` | `false` | Offer the agent its tools. Off, it can only talk |
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
@@ -246,6 +247,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
+| `ALTER_ZERO_TERMINAL_TITLE` | Terminal title |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
 **Features and limits**
@@ -298,6 +300,12 @@ restarts reopens the conversation. In a [herdr-core](https://herdr.dev/core)
 terminal, the runtime under the Herdr app, it reports the same states, and
 what a prompt is waiting on, so `hc` shows Alter Zero by name. There is
 nothing to set up for either. Set `ALTER_ZERO_HERDR=0` to stop it.
+
+The Herdr app names each agent's row, tab and pane after the terminal's
+title, which Alter Zero sets to the conversation's title and the project
+(the **Terminal title** setting). To show it as **Alter Zero** with its icon
+rather than `alter-zero`, add the `programs.json` entry in
+[herdr support](../cli/herdr.md#the-sessions-title-and-the-agents-name-in-the-herdr-app).
 
 ## Related
 

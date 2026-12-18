@@ -158,6 +158,10 @@ pub(crate) struct Carried {
     /// The herdr pane, kept rather than released and claimed again
     /// (`docs/cli/herdr.md`).
     pub(crate) herdr: Option<HerdrReporter>,
+    /// The terminal's title as last written, so the next session neither
+    /// saves the session's own title as the terminal's nor writes it again
+    /// (`docs/screen/terminal-title.md`).
+    pub(crate) titles: alter_zero::terminal_title::Titles,
     /// The directory the run started in, which per-directory state stays
     /// keyed on (`Session::started_in`).
     pub(crate) started_in: PathBuf,
@@ -447,6 +451,7 @@ impl Session<'_> {
         let carried = Carried {
             events: self.events.take(),
             herdr: self.herdr.take(),
+            titles: std::mem::take(&mut self.titles),
             started_in: self.started_in.clone(),
             landing: Landing {
                 conversation,

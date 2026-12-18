@@ -2,7 +2,8 @@
 
 The furniture around the conversation: the startup banner and its mascot, the
 status line and its spinner, the tip under it, the toast above the box, the
-conversation's title on the box's top rule, and the footer under it. None of it
+conversation's title on the box's top rule and in the terminal's own title,
+and the footer under it. None of it
 enters the conversation's history.
 
 | Page | What it covers | Code |
@@ -15,6 +16,7 @@ enters the conversation's history.
 | [tips.md](tips.md) | The `⎿ Tip:` row under the status line on longer turns, and the per-user tips cursor | `src/tips.rs`, `src/app/tips.rs`, `src/ui/tips.rs` |
 | [toast.md](toast.md) | One-row, self-clearing confirmations and soft errors above the box | `src/ui/footer.rs`, `src/tui/commit.rs` |
 | [thread-title.md](thread-title.md) | The conversation's title on the box's top rule: asked of the model beside every message, kept while the subject holds, the demo's own | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs`, `src/ui/live.rs`, `prompts/thread_title.md` |
+| [terminal-title.md](terminal-title.md) | The terminal's own title, `{thread} \| {project}`, for a tab, a window switcher and the Herdr app; saved before the first and given back on quit | `src/terminal_title.rs`, `src/tui/terminal_title.rs` |
 | [footer.md](footer.md) | The two rows under the box: the model and its context gauge's bar over the cwd, its git branch and the permission mode | `src/ui/footer.rs`, `src/tui/git_info.rs` |
 
 Related: colours come from [rendering/theme.md](../rendering/theme.md); the
