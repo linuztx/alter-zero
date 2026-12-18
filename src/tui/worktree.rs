@@ -518,6 +518,10 @@ impl Session<'_> {
         // The copy goes by the conversation's title, which its file takes at
         // the sync below (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
+        // A recap of the conversation before is no longer wanted, and the
+        // automatic one's wait starts over (docs/sessions/recap.md).
+        self.stop_recap_job();
+        self.note_recap_activity();
         self.app.show_goal_snapshot(goal);
         self.sync_task_registry();
         let restored = self.restore_session_model(model.as_ref());

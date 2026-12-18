@@ -13,6 +13,7 @@ mod cancel;
 mod dummy;
 mod event;
 mod gated;
+mod recap;
 mod scenario;
 mod script;
 mod source;

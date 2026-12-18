@@ -259,6 +259,31 @@ not bill as a premium request. Turn titles off with
 with `ALTER_ZERO_THREAD_TITLE_MODEL`. While titles are off, `/resume` lists
 conversations by their first message.
 
+## Catch up with `/recap`
+
+Coming back to a long conversation, type `/recap`. The model writes a short
+catch-up — what you are working on, what is done, what is still open — and
+it lands in the conversation, with the next step when there is one:
+
+```
+● Recap
+  ⎿  The login redirect loop is fixed and its unit tests pass; the fix is not
+     deployed yet.
+     Next: Deploy the fix to staging.
+```
+
+The recap is for you: it is saved with the conversation, but the model never
+reads it back. `/recap` waits for a running turn to finish, and a recap that
+is still being written when you send a message is dropped.
+
+When you leave the terminal for half an hour after a few turns of work, a
+recap is written on its own, so it is waiting when you come back. That needs
+a terminal that reports focus (most do, and tmux does with
+`set -g focus-events on`). Turn it off with **Automatic recap** in
+`/settings`; `/recap` works either way. Each recap is one small request to
+your model, or to a cheaper one from the same provider named in
+`ALTER_ZERO_RECAP_MODEL` ([Recap](../sessions/recap.md)).
+
 ## Review and share the work
 
 - `/diff` opens your Git changes, staged, unstaged and untracked, in a

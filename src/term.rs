@@ -71,7 +71,9 @@ use ratatui::backend::{Backend, ClearType, CrosstermBackend};
 use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::crossterm::cursor::{Hide, MoveTo, Show};
 #[cfg(unix)]
-use ratatui::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
+};
 use ratatui::crossterm::event::{
     Event, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
@@ -349,7 +351,7 @@ impl InlineViewport {
                 let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
             }
             #[cfg(unix)]
-            let _ = execute!(io::stdout(), DisableBracketedPaste);
+            let _ = execute!(io::stdout(), DisableBracketedPaste, DisableFocusChange);
             let _ = disable_raw_mode();
             let _ = execute!(io::stdout(), Show);
         })
@@ -403,6 +405,12 @@ impl InlineViewport {
         // event source does not parse paste brackets.
         #[cfg(unix)]
         let _ = execute!(backend, EnableBracketedPaste);
+        // Focus reports (`CSI I` / `CSI O`), for the automatic recap's wait
+        // (docs/sessions/recap.md): another mode-set with no reply, parsed by
+        // the one EventStream (invariant 1 holds). A terminal without them
+        // never reports, and the automatic recap never comes.
+        #[cfg(unix)]
+        let _ = execute!(backend, EnableFocusChange);
         // Push the kitty keyboard-enhancement flags *after* the cursor query (a
         // push gets no reply, so it adds no stdin reader — invariant 1 holds) and
         // before the EventStream exists. DISAMBIGUATE_ESCAPE_CODES is what makes a
@@ -1587,10 +1595,10 @@ impl InlineViewport {
         if self.keyboard_enhanced {
             let _ = execute!(self.backend, PopKeyboardEnhancementFlags);
         }
-        // Turn bracketed paste back off (while still in raw mode) so the parent
-        // shell doesn't inherit it.
+        // Turn bracketed paste and focus reports back off (while still in raw
+        // mode) so the parent shell doesn't inherit them.
         #[cfg(unix)]
-        let _ = execute!(self.backend, DisableBracketedPaste);
+        let _ = execute!(self.backend, DisableBracketedPaste, DisableFocusChange);
         match ui::restore_cursor_row(self.view.y, self.view.height, self.screen.height) {
             // Room below the box: land there and wipe anything beneath it (there
             // shouldn't be any — the box is the bottom-most content) so the prompt
@@ -1997,7 +2005,7 @@ fn install_panic_hook(keyboard_enhanced: bool) {
             let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
         }
         #[cfg(unix)]
-        let _ = execute!(io::stdout(), DisableBracketedPaste);
+        let _ = execute!(io::stdout(), DisableBracketedPaste, DisableFocusChange);
         let _ = disable_raw_mode();
         let _ = execute!(io::stdout(), Show);
         previous(info);

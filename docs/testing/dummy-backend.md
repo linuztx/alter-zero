@@ -334,6 +334,18 @@ scenario refuses is never titled (`scenario::blocks_prompt`, the same test
 the registry selects it by), as a real backend never sends a refused prompt
 for a title. `stream::tests::title` pins all of it.
 
+## Beside the turn: the recap
+
+`/recap` reaches the demo the same way, on the recap's own channel
+(`docs/sessions/recap.md`): `DummyAi::spawn_recap` answers 800 ms after the
+request (`dummy::recap::RECAP_DELAY`), long enough for the strip's
+`● Recapping…` row to be seen. The recap is built from the request itself
+(`demo_recap`): how many requests the conversation held, the latest one
+quoted, that the demo's replies are scripted, and — when the latest request
+rode as `<pending_request>` — a next step to send it again; the answer is
+read back through the real `parse_recap`. `stream::tests::recap` pins it,
+and smoke phase `200-recap` drives it.
+
 ## What did not change
 
 The event *shape*. Every scenario still emits the same sequence it did: the

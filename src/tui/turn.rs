@@ -64,6 +64,9 @@ impl Session<'_> {
     /// job to skip. See `docs/input/queue.md`.
     pub(crate) fn start_turn(&mut self, input: TurnInput) {
         let TurnInput { texts, images } = input;
+        // A recap still being written is of the conversation this turn
+        // moves on from (docs/sessions/recap.md).
+        self.stop_recap_job();
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
         // placeholder, in text-occurrence order — a merged batch's duplicate
@@ -464,6 +467,9 @@ impl Session<'_> {
         // its place (and nothing dispatching leaves the loop idle).
         self.inflight = None;
         self.goal_clearance = None;
+        // The conversation moved: the automatic recap's wait starts over
+        // (docs/sessions/recap.md).
+        self.note_recap_activity();
         if self.flush_next_queued() {
             return;
         }

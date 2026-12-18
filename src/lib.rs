@@ -205,6 +205,7 @@ pub mod plugins;
 pub mod project_doc;
 pub mod pty;
 pub mod read_only;
+pub mod recap;
 pub mod reminder;
 pub mod scratchpad;
 pub mod secrets;

@@ -24,6 +24,7 @@ use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
+use super::recap::Recapper;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::thread_title::{PromptClearance, ThreadTitler};
 use super::tools::{self, AgentArgs, ToolCallRequest};
@@ -35,6 +36,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
 use crate::stream::{
     AgentCallDone, AgentChatDelivery, AgentSpec, CancelToken, ReplySource, StreamEvent,
@@ -202,6 +204,11 @@ pub struct LlmBackend {
     /// [`spawn_thread_title`](ReplySource::spawn_thread_title) after every
     /// user message, on a thread beside the turn.
     titler: ThreadTitler,
+    /// The conversation recap's writer, bound to this backend's provider
+    /// like the titler (`docs/sessions/recap.md`): asked by
+    /// [`spawn_recap`](ReplySource::spawn_recap) for `/recap` and the
+    /// automatic recap.
+    recapper: Recapper,
     /// Whether the newest turn's prompt has cleared its opening hooks —
     /// replaced by every [`spawn`](ReplySource::spawn), resolved on its
     /// thread once `SessionStart` and `UserPromptSubmit` have ruled — which
@@ -307,6 +314,7 @@ impl LlmBackend {
         let context_window = cfg.context.and_then(|window| usize::try_from(window).ok());
         let classifier = SafetyClassifier::new(&cfg);
         let titler = ThreadTitler::new(&cfg);
+        let recapper = Recapper::new(&cfg);
         let client = OpenAiClient::new(cfg);
         // Trim so the prompt-file trailing newline (or a whitespace-only
         // override) normalizes away; a now-empty prompt sends no system message.
@@ -345,6 +353,7 @@ impl LlmBackend {
             classifier,
             turn_context: Arc::new(Mutex::new(ClassifierContext::new())),
             titler,
+            recapper,
             clearance: Arc::default(),
             max_retries: MAX_RETRIES,
             max_tool_calls: agent::MAX_TOOL_ITERATIONS,
@@ -671,6 +680,7 @@ impl LlmBackend {
         self.max_retries = max_retries;
         self.classifier = self.classifier.with_max_retries(max_retries);
         self.titler = self.titler.with_max_retries(max_retries);
+        self.recapper = self.recapper.with_max_retries(max_retries);
         self
     }
 
@@ -1616,6 +1626,32 @@ impl ReplySource for LlmBackend {
             let _ = tx.send(TitleAnswer {
                 round: request.round(),
                 title,
+            });
+        }))
+    }
+
+    /// Ask the session's provider for a recap on a thread of its own
+    /// (`docs/sessions/recap.md`). The conversation it carries is already
+    /// recorded, so there is no opening hook to wait on. A failure answers
+    /// its reason; a cancelled request answers nothing.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let recapper = self.recapper.clone();
+        Some(thread::spawn(move || {
+            if cancel.is_cancelled() {
+                return;
+            }
+            let recap = recapper.recap(&request, &cancel);
+            if cancel.is_cancelled() {
+                return;
+            }
+            let _ = tx.send(RecapAnswer {
+                round: request.round(),
+                recap,
             });
         }))
     }
@@ -4366,11 +4402,14 @@ mod tests {
 
         // …and so does the thread title (docs/screen/thread-title.md).
         assert_eq!(plain.titler.max_retries(), MAX_RETRIES);
+        // …and the recap (docs/sessions/recap.md).
+        assert_eq!(plain.recapper.max_retries(), MAX_RETRIES);
 
         let tuned = plain.with_max_retries(0).with_max_tool_calls(0);
         assert_eq!(tuned.max_retries, 0, "never retry");
         assert_eq!(tuned.classifier.max_retries(), 0, "nor a verdict");
         assert_eq!(tuned.titler.max_retries(), 0, "nor a title");
+        assert_eq!(tuned.recapper.max_retries(), 0, "nor a recap");
         assert_eq!(tuned.max_tool_calls(), 0, "no tool-round limit");
         // …and a subagent runs under the same budgets, so a long side-task
         // isn't cut off by a ceiling the main turn doesn't have.
@@ -6310,6 +6349,93 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             body_text(&messages[1])
                 .contains("<message>who is the current world chess champ</message>"),
             "{body}"
+        );
+    }
+
+    #[test]
+    fn a_recap_is_asked_on_a_thread_and_a_channel_of_its_own() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"summary": "CI is green again.", "next_action": "Merge the fix."}"#,
+            )],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let request = crate::recap::RecapRequest::new(
+            5,
+            [
+                (crate::recap::Speaker::User, "fix CI"),
+                (crate::recap::Speaker::Assistant, "Fixed; all green."),
+            ],
+        )
+        .expect("a request");
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        let handle = backend
+            .spawn_recap(request, tx, CancelToken::new())
+            .expect("a real backend recaps");
+        handle.join().expect("the recap thread");
+        assert_eq!(
+            answers.try_recv().expect("an answer"),
+            crate::recap::RecapAnswer {
+                round: 5,
+                recap: Ok(crate::recap::Recap {
+                    summary: "CI is green again.".into(),
+                    next_action: Some("Merge the fix.".into()),
+                }),
+            }
+        );
+        assert!(answers.try_recv().is_err(), "one answer per request");
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::recap::RECAP_SYSTEM_PROMPT.trim(),
+            "the recap's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1]).contains("<assistant>Fixed; all green.</assistant>"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_failed_recap_answers_its_reason_and_a_cancelled_one_nothing() {
+        let (port, _bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame("content", "I cannot help with that.")],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let request = || {
+            crate::recap::RecapRequest::new(2, [(crate::recap::Speaker::User, "fix CI")])
+                .expect("a request")
+        };
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_recap(request(), tx.clone(), CancelToken::new())
+            .expect("a thread")
+            .join()
+            .expect("the recap thread");
+        let answer = answers.try_recv().expect("an answer");
+        assert_eq!(answer.round, 2);
+        assert_eq!(
+            answer.recap,
+            Err(crate::llm::recap::NO_RECAP_IN_REPLY.to_string())
+        );
+
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        backend
+            .spawn_recap(request(), tx, cancel)
+            .expect("a thread")
+            .join()
+            .expect("the recap thread");
+        assert!(
+            answers.try_recv().is_err(),
+            "a cancelled recap says nothing"
         );
     }
 

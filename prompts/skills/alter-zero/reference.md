@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/recap` | Summarize where the work stands and what comes next |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -120,6 +121,13 @@ for the thread alone or `0` to leave the terminal title alone.
 The terminal shows up to 48 characters of the thread and 24 of the project.
 `ALTER_ZERO_THREAD_TITLE=0` stops naming conversations. The default terminal
 title then shows only the project.
+
+`/recap` commits a short recap of the conversation, which the model never
+reads back. One is also written on its own once the terminal has been
+unfocused for 30 minutes after a few turns: **Automatic recap** in
+`/settings`, or `ALTER_ZERO_AUTO_RECAP=0` for one run, turns that off.
+`ALTER_ZERO_RECAP_MODEL` names a cheaper model on the same provider to
+write them (`docs/guides/everyday-use.md`).
 
 Herdr Desktop uses the terminal title alongside the agent's status. A local
 Desktop session adds the launcher, name and Crest SVG to its existing

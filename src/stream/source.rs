@@ -9,6 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use super::{CancelToken, StreamEvent};
@@ -195,6 +196,21 @@ pub trait ReplySource {
         &self,
         request: TitleRequest,
         tx: UnboundedSender<TitleAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let _ = (request, tx, cancel);
+        None
+    }
+
+    /// Ask for a recap of the conversation (`docs/sessions/recap.md`) on a
+    /// thread of its own and send the one answer on `tx` — a channel of its
+    /// own, as a title's is. A failed request answers its reason; a cancelled
+    /// one answers nothing. Returns the thread's handle, or `None` from a
+    /// backend that cannot recap — the default.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let _ = (request, tx, cancel);

@@ -57,6 +57,7 @@ mod permission;
 mod plugins_menu;
 mod queue;
 mod reasoning;
+mod recap;
 mod resume;
 mod secrets;
 mod settings;
@@ -125,6 +126,10 @@ pub use self::open_elsewhere::{
 pub use self::permission::PermissionPrompt;
 pub use self::queue::QueuedTurn;
 pub use self::reasoning::{LiveThought, Reasoning};
+pub use self::recap::{
+    RECAP_BUSY_NOTICE, RECAP_EMPTY_NOTICE, RECAP_OFF_NOTICE, RECAP_RUNNING_NOTICE, RecapOutcome,
+    RecapTrigger,
+};
 // Crate-internal: `agents::AgentRun` runs the same reasoning-token snap over
 // its own transcript (`docs/agents/agent-view-streaming.md`).
 pub use self::config_review::{
@@ -444,6 +449,9 @@ pub struct App {
     /// request's round (`docs/screen/thread-title.md`); read through
     /// [`thread_title`](Self::thread_title).
     thread_title: thread_title::ThreadTitleState,
+    /// The conversation recap: the request in flight and the automatic
+    /// recap's clock (`docs/sessions/recap.md`).
+    recap: recap::RecapState,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,
     /// The Git review snapshot and navigation state, released on close.

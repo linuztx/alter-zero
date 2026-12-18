@@ -50,6 +50,9 @@ impl Session<'_> {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
                 self.note_user_activity();
+                // …and that the terminal has focus, whether or not it said so
+                // (docs/sessions/recap.md).
+                self.on_focus_gained();
                 let goal_page_open = self.app.goal_page.is_some();
                 let action = self.app.on_key(key);
                 // A send that masked a typed secret's value says so — first,
@@ -77,7 +80,19 @@ impl Session<'_> {
             // composer, expanded back on send — docs/input/paste.md.
             Event::Paste(pasted) => {
                 self.note_user_activity();
+                self.on_focus_gained();
                 self.on_paste(&pasted);
+                Ok(Flow::Continue)
+            }
+            // The terminal's focus reports (term::init enables them): the
+            // automatic recap waits on how long it has been unfocused
+            // (docs/sessions/recap.md).
+            Event::FocusLost => {
+                self.on_focus_lost();
+                Ok(Flow::Continue)
+            }
+            Event::FocusGained => {
+                self.on_focus_gained();
                 Ok(Flow::Continue)
             }
             _ => Ok(Flow::Continue),
@@ -170,6 +185,9 @@ impl Session<'_> {
                 // it like any other turn.
                 self.start_compact_turn();
             }
+            // /recap (docs/sessions/recap.md): asked on a thread of its own,
+            // answered on `Wake::Recap`.
+            Action::Recap => self.start_recap(alter_zero::app::RecapTrigger::Manual),
             Action::Clear => self.clear_conversation()?,
             Action::KillBackground(id) => self.kill_background(&id),
             Action::MoveToBackground => self.move_to_background(),
@@ -524,6 +542,7 @@ impl Session<'_> {
                 // The title asked after the undone message goes with it
                 // (docs/screen/thread-title.md).
                 self.stop_title_job();
+                self.stop_recap_job();
                 // Nothing had streamed and nothing was queued: the submission is
                 // undone — interrupt_turn put the message back in the composer
                 // and dropped it from history. Repaint scrollback without it (a
@@ -633,6 +652,8 @@ impl Session<'_> {
         self.goal_clearance = None;
         // …and the title asked for the wiped conversation (docs/screen/thread-title.md).
         self.stop_title_job();
+        // …and its recap (docs/sessions/recap.md).
+        self.stop_recap_job();
         self.render.reset();
         // …and the pictures the wiped conversation kept encoded for the wire
         // (`docs/performance/memory.md`): nothing re-sends them now.

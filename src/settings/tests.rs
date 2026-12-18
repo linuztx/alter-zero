@@ -301,6 +301,7 @@ fn booleans_cycle_between_true_and_false() {
         SettingKey::Tools,
         SettingKey::Checkpoints,
         SettingKey::AutoCompact,
+        SettingKey::AutoRecap,
         SettingKey::ProjectDocs,
         SettingKey::Mcp,
     ] {
@@ -1311,4 +1312,36 @@ fn a_cycled_image_generation_row_is_what_the_directory_records() {
     file.record_value("/a", SettingKey::ImageGen, &live);
     assert!(!file.settings_for("/a").imagegen, "the cycled key is saved");
     assert!(file.settings_for("/b").imagegen);
+}
+
+// ===== the Automatic recap row (docs/sessions/recap.md) =====
+
+#[test]
+fn the_automatic_recap_row_follows_auto_compact_and_defaults_on() {
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::AutoRecap), at(SettingKey::AutoCompact) + 1);
+    assert_eq!(SettingKey::AutoRecap.label(), "Automatic recap");
+    assert!(SessionSettings::default().auto_recap);
+    let description = SettingKey::AutoRecap.description().to_lowercase();
+    for word in ["recap", "unfocused", "/recap"] {
+        assert!(description.contains(word), "{word:?} in {description:?}");
+    }
+}
+
+#[test]
+fn a_cycled_automatic_recap_row_is_what_the_directory_records() {
+    let mut file = SettingsFile::default();
+    let live = SessionSettings {
+        auto_recap: false,
+        ..SessionSettings::default()
+    };
+    file.record_value("/a", SettingKey::AutoRecap, &live);
+    assert!(
+        !file.settings_for("/a").auto_recap,
+        "the cycled key is saved"
+    );
+    assert!(
+        file.settings_for("/b").auto_recap,
+        "another directory keeps the default"
+    );
 }

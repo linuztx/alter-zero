@@ -84,6 +84,7 @@ under `"projects"` in the files above.
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
 | Checkpoints | `false` | `true` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `true` | `false` | Summarize the conversation as the context window fills |
+| Automatic recap | `true` | `false` | Write a recap of where the work stands once the terminal has been unfocused for 30 minutes ([Everyday use](everyday-use.md#catch-up-with-recap)) |
 | Project docs | `true` | `false` | Send the project's `AGENTS.md` with every request |
 | Hooks | `true` | `false` | Run your trusted hooks |
 | Skills | `true` | `false` | Offer the agent your skills |
@@ -226,6 +227,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |
 | `ALTER_ZERO_CLASSIFIER_MODEL` | The model `auto` mode's reviewer uses, from the same provider |
 | `ALTER_ZERO_THREAD_TITLE_MODEL` | The model that names the conversation, from the same provider |
+| `ALTER_ZERO_RECAP_MODEL` | The model that writes recaps, from the same provider |
 | `ALTER_ZERO_SYSTEM_PROMPT` | A system prompt replacing the built-in one |
 | `ALTER_ZERO_CA_FILE` | Extra certificate authorities, as a PEM file |
 | `ALTER_ZERO_DUMMY=1` | Run the offline demo |
@@ -248,6 +250,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
 | `ALTER_ZERO_TERMINAL_TITLE` | Terminal title for this run. Use `1` for thread and project, `thread` for the thread alone or `0` for off |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
+| `ALTER_ZERO_AUTO_RECAP` | Automatic recap |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
 **Features and limits**

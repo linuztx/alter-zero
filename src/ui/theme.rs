@@ -3152,6 +3152,10 @@ pub(super) const COMPACTION_WRITING_ROW: &str = "Compacting in the background";
 /// The background compaction row once its summary is written and held — the
 /// ceiling's share of the window follows, with its `%`.
 pub(super) const COMPACTION_HELD_ROW: &str = "Summary ready · swaps in at ";
+
+/// The strip's row while `/recap` is written (`docs/sessions/recap.md` *While
+/// it is written*), after the running bullet that `● Thinking…` wears.
+pub(super) const RECAP_RUNNING: &str = "Recapping…";
 pub(super) const OFFLINE_ROW_TAIL: &str = " — trying again · ";
 
 /// Dim grey — the committed `"{done verb} for {n}"` turn summary.

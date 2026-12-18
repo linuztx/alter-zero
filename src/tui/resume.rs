@@ -985,6 +985,10 @@ impl Session<'_> {
         let count = rollout.items.len();
         self.app.load_session(std::mem::take(&mut rollout.items));
         self.app.restore_thread_title(rollout.title.clone());
+        // A recap of the conversation before is no longer wanted, and the
+        // automatic one's wait starts over (docs/sessions/recap.md).
+        self.stop_recap_job();
+        self.note_recap_activity();
         self.app
             .restore_goal(rollout.goal.clone(), offer_goal_resume);
         // The checklist came back with the conversation (the last task
@@ -1041,6 +1045,10 @@ impl Session<'_> {
         // Shown under its own name, which nothing here asks again
         // (docs/screen/thread-title.md).
         self.app.restore_thread_title(rollout.title);
+        // A recap of the conversation before is no longer wanted, and the
+        // automatic one's wait starts over (docs/sessions/recap.md).
+        self.stop_recap_job();
+        self.note_recap_activity();
         self.app.show_goal_snapshot(rollout.goal);
         self.sync_task_registry();
         self.recorder.open_read_only(path);
@@ -1117,6 +1125,10 @@ impl Session<'_> {
         // The copy goes by the original's name, which the fork's file takes
         // at its first sync (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
+        // A recap of the conversation before is no longer wanted, and the
+        // automatic one's wait starts over (docs/sessions/recap.md).
+        self.stop_recap_job();
+        self.note_recap_activity();
         self.app.restore_goal(goal, false);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());

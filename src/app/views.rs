@@ -373,6 +373,7 @@ impl App {
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()
+                || self.recap_pending()
                 || !self.agents().is_empty())
     }
 

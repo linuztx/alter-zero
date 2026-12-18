@@ -251,6 +251,7 @@ pub fn hang_rows(app: &App, width: u16) -> u16 {
         .saturating_add(super::tips::tip_rows(app, width))
         .saturating_add(super::offline::offline_rows(app, width))
         .saturating_add(super::compaction_row::compaction_rows(app, width))
+        .saturating_add(super::recap_row::recap_rows(app, width))
 }
 
 /// Columns the input field's text occupies: the box spans the full width (no side

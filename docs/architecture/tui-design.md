@@ -395,6 +395,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `Goal instructions` in the usual dim style, showing the `goal_update`
   block verbatim. The opening `user_goal`
   block appears in Ctrl+D, not as a second transcript entry.
+- **A recap** (`docs/sessions/recap.md`) is a local notice in the goal
+  cells' shape: the accent `●` and a bold `Recap` heading over the summary
+  in the `⎿` gutter, `Next: ` and the next step on a line of its own.
+  While `/recap` writes it, a blinking `● Recapping…` row
+  (`RECAP_RUNNING`) holds the strip in the status line's place.
 - **A tool cell** is a bold `● Name(args)` over a `⎿` result
   (`ui::tool_header_lines`). The bullet is its state: dim while it waits
   (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path

@@ -12,6 +12,20 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Catch up with `/recap`.** The model writes a short recap of the
+  conversation — what you are working on, what is done, what is still open
+  — and, when there is one, the next step. It lands in the transcript under
+  **Recap**, is saved with the conversation, and is never sent back to the
+  model. `/recap` waits for a running turn to finish.
+- **An automatic recap when you come back.** Once the terminal has been
+  unfocused for 30 minutes after a few turns of work, a recap is written on
+  its own, so it is waiting for you. It needs a terminal that reports
+  focus. Turn it off with **Automatic recap** in `/settings`, or for one
+  run with `ALTER_ZERO_AUTO_RECAP=0`; `ALTER_ZERO_RECAP_MODEL` names a
+  cheaper model on the same provider to write recaps.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

@@ -112,6 +112,7 @@ pub(crate) mod models;
 pub(crate) mod permission;
 pub(crate) mod plugin_cli;
 pub(crate) mod plugins;
+pub(crate) mod recap;
 pub(crate) mod recorder;
 pub(crate) mod resume;
 pub(crate) mod secrets;
@@ -414,6 +415,10 @@ pub(crate) struct Session<'t> {
     /// the turn's.
     title_tx: tokio::sync::mpsc::UnboundedSender<alter_zero::thread_title::TitleAnswer>,
     title_rx: tokio::sync::mpsc::UnboundedReceiver<alter_zero::thread_title::TitleAnswer>,
+    /// The recap's answers (`docs/sessions/recap.md`), on a channel of their
+    /// own like the title's.
+    recap_tx: tokio::sync::mpsc::UnboundedSender<alter_zero::recap::RecapAnswer>,
+    recap_rx: tokio::sync::mpsc::UnboundedReceiver<alter_zero::recap::RecapAnswer>,
     /// The tool-permission gate and this project's saved rules
     /// (`docs/tools/permissions.md`).
     permissions: PermissionStore,
@@ -513,6 +518,9 @@ pub(crate) struct Session<'t> {
     /// The thread title's request in flight — its cancel token and thread —
     /// replaced by the next message's (`docs/screen/thread-title.md`).
     title_job: Option<(CancelToken, JoinHandle<()>)>,
+    /// The recap's request in flight — its cancel token and thread
+    /// (`docs/sessions/recap.md`).
+    recap_job: Option<(CancelToken, JoinHandle<()>)>,
 
     // ----- odds and ends the boundary has to remember -----
     /// Keeps the last native clipboard selection a copy made alive

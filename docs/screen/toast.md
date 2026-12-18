@@ -41,6 +41,11 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
+| `/recap` with nothing said yet | `Nothing to recap` | info |
+| `/recap` while one is written | `A recap is already being written` | info |
+| `/recap` on a backend with no model | `Can't recap: this backend has no model to ask` | error |
+| `/recap` request fails | `Recap failed: {reason}` | error |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
@@ -107,7 +112,7 @@ after the wipe, so that toast is the one its new slate shows
 (`docs/sessions/archive.md`).
 
 The slash-command dispatch returns `Action::Toast(String)` for the palette's
-soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
+soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`, `/recap`)
 and the commands that find nothing to act on yet: `/compact`'s
 `Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
 `Nothing to archive` and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an

@@ -1,0 +1,327 @@
+//! The conversation recap's model call (`docs/sessions/recap.md`): one
+//! silent, tools-free request for a catch-up on the conversation, shaped
+//! like the thread title's (`llm::thread_title`) — the app's own side call,
+//! never seen in the conversation it serves.
+//!
+//! The request and the reading of its answer are `crate::recap`'s; this is
+//! the network half: the config a recap is asked with, the client bound to
+//! it, and the retries ([`reach_recap`], pure but for the closures it is
+//! handed, and unit-tested with scripts).
+
+use std::time::{Duration, Instant};
+
+use super::ChatMessage;
+use super::classifier::{RETRY_WINDOW, verdict_config, worth_retrying};
+use super::config::ModelConfig;
+use super::openai::OpenAiClient;
+use super::{LlmError, retry};
+use crate::recap::{RECAP_SYSTEM_PROMPT, Recap, RecapRequest, parse_recap};
+use crate::stream::CancelToken;
+
+/// The variable naming another model on the same provider to write recaps,
+/// the way `ALTER_ZERO_THREAD_TITLE_MODEL` names one for titles.
+pub const RECAP_MODEL_ENV: &str = "ALTER_ZERO_RECAP_MODEL";
+
+/// What a failed recap says when the model answered with no recap in it.
+pub const NO_RECAP_IN_REPLY: &str = "the reply held no recap";
+
+/// The config a recap is asked with, from the session's: the classifier's
+/// ([`verdict_config`]) — no thinking mode, the standard speed tier, the
+/// session's model or `model_override`. Pure — unit-tested.
+#[must_use]
+pub fn recap_config(session: &ModelConfig, model_override: Option<&str>) -> ModelConfig {
+    verdict_config(session, model_override)
+}
+
+/// Reach one recap for the request whose user message is `prompt`
+/// ([`RecapRequest::prompt`]): `send` makes one request and returns the
+/// reply's text, `sleep` waits out a backoff, `elapsed` reads how long the
+/// recap has taken. Pure but for what those do.
+///
+/// One `[system, user]` request under [`RECAP_SYSTEM_PROMPT`], retried as a
+/// title is: up to `max_retries` times, inside [`RETRY_WINDOW`], and never
+/// for a host that cannot be reached. The reply is read by [`parse_recap`].
+///
+/// # Errors
+/// The request failed for good, was cancelled, or its reply held no recap
+/// ([`NO_RECAP_IN_REPLY`]).
+pub fn reach_recap(
+    prompt: String,
+    max_retries: u32,
+    cancel: &CancelToken,
+    mut send: impl FnMut(Vec<ChatMessage>) -> super::Result<String>,
+    sleep: impl Fn(Duration, &CancelToken),
+    elapsed: impl Fn() -> Duration,
+) -> Result<Recap, String> {
+    let ask = vec![
+        ChatMessage::system(RECAP_SYSTEM_PROMPT.trim()),
+        ChatMessage::user(prompt),
+    ];
+    let mut retried = 0;
+    loop {
+        let error = match send(ask.clone()) {
+            Ok(reply) => return parse_recap(&reply).ok_or_else(|| NO_RECAP_IN_REPLY.to_string()),
+            Err(error) => error,
+        };
+        if retried >= max_retries || !worth_retrying(&error) || elapsed() >= RETRY_WINDOW {
+            return Err(error.to_string());
+        }
+        retried += 1;
+        sleep(retry::retry_backoff(retried), cancel);
+        if cancel.is_cancelled() {
+            return Err(LlmError::Cancelled.to_string());
+        }
+    }
+}
+
+/// The recap's writer bound to one provider: a tools-free side-request
+/// client on the session's model (or the [`RECAP_MODEL_ENV`] override) and
+/// the session's retry budget.
+#[derive(Debug, Clone)]
+pub struct Recapper {
+    client: OpenAiClient,
+    max_retries: u32,
+}
+
+impl Recapper {
+    /// Build the writer for the backend's resolved config ([`recap_config`]),
+    /// reading [`RECAP_MODEL_ENV`]. Boundary code (an env read).
+    #[must_use]
+    pub fn new(cfg: &ModelConfig) -> Self {
+        let model = std::env::var(RECAP_MODEL_ENV).ok();
+        Self {
+            // The app's own request: never billed as the user's
+            // (`docs/providers/copilot.md`).
+            client: OpenAiClient::new(recap_config(cfg, model.as_deref())).as_side_request(),
+            max_retries: retry::MAX_RETRIES,
+        }
+    }
+
+    /// Set how many times a recap's failed request is asked again — the
+    /// `/settings` **Error retry** knob, handed on by the backend.
+    #[must_use]
+    pub const fn with_max_retries(mut self, max_retries: u32) -> Self {
+        self.max_retries = max_retries;
+        self
+    }
+
+    /// How many times a recap's failed request is asked again.
+    #[must_use]
+    pub const fn max_retries(&self) -> u32 {
+        self.max_retries
+    }
+
+    /// Ask for the recap `request` names ([`reach_recap`]): a silent
+    /// streaming completion. Blocking; polls `cancel` like every request.
+    ///
+    /// # Errors
+    /// The request failed for good, was cancelled, or held no recap.
+    pub fn recap(&self, request: &RecapRequest, cancel: &CancelToken) -> Result<Recap, String> {
+        let started = Instant::now();
+        reach_recap(
+            request.prompt(),
+            self.max_retries,
+            cancel,
+            |messages| {
+                self.client
+                    .stream_chat(messages, cancel, |_delta| {})
+                    .map(|outcome| outcome.text.response)
+            },
+            retry::sleep_cancellable,
+            || started.elapsed(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+    use crate::llm::MessageContent;
+    use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+    use crate::llm::retry::retry_backoff;
+
+    const PROMPT: &str = "<conversation>\n<user>fix CI</user>\n</conversation>";
+    const REPLY: &str = r#"{"summary": "CI is fixed.", "next_action": null}"#;
+
+    fn text(message: &ChatMessage) -> &str {
+        match &message.content {
+            MessageContent::Text(text) => text.as_str(),
+            MessageContent::Parts(_) => panic!("a text message"),
+        }
+    }
+
+    /// A scripted run of [`reach_recap`]: the replies its requests get, in
+    /// order, and what it asked and slept.
+    #[derive(Default)]
+    struct Script {
+        asked: RefCell<Vec<Vec<ChatMessage>>>,
+        slept: RefCell<Vec<Duration>>,
+    }
+
+    impl Script {
+        fn run(
+            &self,
+            max_retries: u32,
+            elapsed: Duration,
+            replies: Vec<crate::llm::Result<String>>,
+        ) -> Result<Recap, String> {
+            let mut replies = replies.into_iter();
+            reach_recap(
+                PROMPT.to_string(),
+                max_retries,
+                &CancelToken::new(),
+                |messages| {
+                    self.asked.borrow_mut().push(messages);
+                    replies.next().expect("no more requests were expected")
+                },
+                |wait, _cancel| self.slept.borrow_mut().push(wait),
+                || elapsed,
+            )
+        }
+
+        fn requests(&self) -> usize {
+            self.asked.borrow().len()
+        }
+    }
+
+    fn busy() -> LlmError {
+        LlmError::Api {
+            status: 429,
+            body: "Rate limited. Resets in 0s.".to_string(),
+        }
+    }
+
+    fn ok(reply: &str) -> crate::llm::Result<String> {
+        Ok(reply.to_string())
+    }
+
+    #[test]
+    fn a_recap_is_one_request_under_the_recap_prompt() {
+        let script = Script::default();
+        let recap = script
+            .run(3, Duration::ZERO, vec![ok(REPLY)])
+            .expect("a recap");
+        assert_eq!(recap.summary, "CI is fixed.");
+        assert_eq!(recap.next_action, None);
+        let asked = script.asked.borrow();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].len(), 2, "the prompt and the request");
+        assert_eq!(asked[0][0].role, "system");
+        assert_eq!(text(&asked[0][0]), RECAP_SYSTEM_PROMPT.trim());
+        assert_eq!(asked[0][1].role, "user");
+        assert_eq!(text(&asked[0][1]), PROMPT);
+        assert!(script.slept.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_reply_with_no_recap_fails_without_asking_again() {
+        let script = Script::default();
+        let error = script
+            .run(3, Duration::ZERO, vec![ok("I cannot help with that.")])
+            .expect_err("no recap");
+        assert_eq!(error, NO_RECAP_IN_REPLY);
+        assert_eq!(script.requests(), 1);
+    }
+
+    #[test]
+    fn a_busy_provider_is_asked_again_after_a_backoff() {
+        let script = Script::default();
+        let recap = script
+            .run(
+                3,
+                Duration::ZERO,
+                vec![
+                    Err(busy()),
+                    Err(LlmError::Http("the stream ended early".to_string())),
+                    ok(REPLY),
+                ],
+            )
+            .expect("a recap");
+        assert_eq!(recap.summary, "CI is fixed.");
+        assert_eq!(script.requests(), 3);
+        assert_eq!(
+            *script.slept.borrow(),
+            vec![retry_backoff(1), retry_backoff(2)]
+        );
+    }
+
+    #[test]
+    fn the_retries_are_bounded_by_the_budget_and_the_window() {
+        let script = Script::default();
+        let error = script
+            .run(
+                2,
+                Duration::ZERO,
+                vec![Err(busy()), Err(busy()), Err(busy())],
+            )
+            .expect_err("the budget ran out");
+        assert!(error.contains("429"), "{error}");
+        assert_eq!(script.requests(), 3, "one request and two retries");
+        let script = Script::default();
+        assert!(script.run(3, RETRY_WINDOW, vec![Err(busy())]).is_err());
+        assert_eq!(script.requests(), 1, "too slow to ask again");
+    }
+
+    #[test]
+    fn a_failure_asking_again_cannot_fix_is_not_retried() {
+        for error in [
+            LlmError::Api {
+                status: 401,
+                body: "bad key".to_string(),
+            },
+            LlmError::Unreachable {
+                host: "example.invalid".to_string(),
+                message: "dns error".to_string(),
+            },
+            LlmError::Cancelled,
+        ] {
+            let script = Script::default();
+            assert!(script.run(3, Duration::ZERO, vec![Err(error)]).is_err());
+            assert_eq!(script.requests(), 1);
+            assert!(script.slept.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_cancel_during_the_backoff_ends_the_recap() {
+        let cancel = CancelToken::new();
+        let mut asked = 0;
+        let outcome = reach_recap(
+            PROMPT.to_string(),
+            3,
+            &cancel,
+            |_messages| {
+                asked += 1;
+                Err(busy())
+            },
+            |_wait, cancel| cancel.cancel(),
+            || Duration::ZERO,
+        );
+        assert!(outcome.is_err());
+        assert_eq!(asked, 1, "nothing is asked after the cancel");
+    }
+
+    #[test]
+    fn a_recap_is_the_apps_own_request_at_the_models_default() {
+        let recapper = Recapper::new(&ModelConfig::fallback());
+        assert!(recapper.client.is_side_request());
+        assert_eq!(recapper.max_retries(), retry::MAX_RETRIES);
+        assert_eq!(recapper.with_max_retries(0).max_retries(), 0);
+
+        let mut session = ModelConfig::fallback();
+        session.model = "kimi-k3".to_string();
+        session.thinking = Some(ThinkingMode::Effort(ReasoningEffort::High));
+        session.service_tier = Some("priority".to_string());
+        let cfg = recap_config(&session, None);
+        assert_eq!(cfg.model, "kimi-k3");
+        assert_eq!(cfg.thinking, None);
+        assert_eq!(cfg.service_tier, None);
+        assert_eq!(
+            recap_config(&session, Some(" kimi-mini ")).model,
+            "kimi-mini"
+        );
+        assert_eq!(RECAP_MODEL_ENV, "ALTER_ZERO_RECAP_MODEL");
+    }
+}

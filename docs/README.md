@@ -50,7 +50,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
+| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/recap`, `/worktree` |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr or herdr-core |
 | [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -101,13 +101,14 @@ For a whole area:
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
+| `src/recap.rs`, `src/llm/recap.rs`, `src/app/recap.rs`, `src/ui/recap_row.rs`, `src/tui/recap.rs`, `src/stream/dummy/recap.rs` | [sessions/recap](sessions/recap.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
 | `src/herdr.rs`, `src/herdr/profile.rs`, `src/tui/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
-| `prompts/` (persona, environment, classifier, compaction, the thread title, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
+| `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [sessions/recap](sessions/recap.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md), [distribution/installer-hatching](distribution/installer-hatching.md) for what `install.sh` draws, [distribution/command-name](distribution/command-name.md), [architecture/windows](architecture/windows.md) for native Windows |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
@@ -127,6 +128,7 @@ For a whole area:
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
+| `/recap` | [sessions/recap](sessions/recap.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
@@ -274,6 +276,7 @@ message — is the page of that name below.
 | [queue](input/queue.md) | input |
 | [quickstart](guides/quickstart.md) | guides |
 | [reasoning](llm/reasoning.md) | llm |
+| [recap](sessions/recap.md) | sessions |
 | [release](distribution/release.md) | distribution |
 | [resume](sessions/resume.md) | sessions |
 | [rollout-records](sessions/rollout-records.md) | sessions |

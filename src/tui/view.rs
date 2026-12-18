@@ -1060,6 +1060,8 @@ impl Session<'_> {
         // Before the paint: a question whose idle clock ran out closes in
         // this very frame (docs/tools/ask.md).
         self.tick_ask_clock();
+        // The automatic recap's timer (docs/sessions/recap.md).
+        self.tick_recap_clock();
         // …and an open `/usage` page due its minute refresh starts it, the
         // page keeping its own slow frame (docs/slash-commands/usage.md).
         self.tick_usage_page();

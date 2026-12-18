@@ -26,6 +26,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use self::scenario::{Cue, Play, Stage};
@@ -33,6 +34,7 @@ use super::{CancelToken, ReplySource, StreamEvent};
 
 pub(super) mod agent;
 mod gated;
+pub(super) mod recap;
 pub(super) mod scenario;
 pub(super) mod script;
 pub(super) mod title;
@@ -375,6 +377,28 @@ impl ReplySource for DummyAi {
             let _ = tx.send(TitleAnswer {
                 round: request.round(),
                 title: title::demo_title(&request),
+            });
+        }))
+    }
+
+    /// Recaps the demo's conversation `recap::RECAP_DELAY` after the request
+    /// (`recap::demo_recap`), read back through the real parse.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let pace = self.pace;
+        Some(thread::spawn(move || {
+            pace.nap(recap::RECAP_DELAY, &cancel);
+            if cancel.is_cancelled() {
+                return;
+            }
+            let _ = tx.send(RecapAnswer {
+                round: request.round(),
+                recap: recap::demo_recap(&request)
+                    .ok_or_else(|| crate::llm::recap::NO_RECAP_IN_REPLY.to_string()),
             });
         }))
     }

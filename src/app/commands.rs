@@ -101,6 +101,9 @@ pub enum CommandEffect {
     /// it mid-task) / a [`COMPACT_EMPTY_NOTICE`] toast when the derived
     /// context is empty.
     Compact,
+    /// Ask the model for a short catch-up on the conversation (`/recap`,
+    /// `docs/sessions/recap.md`); refused while a turn runs.
+    Recap,
     /// Open the read-only `/context` page: what fills the context window,
     /// by category, and what the provider said about the last request and
     /// the cache. Works **mid-turn** like `/donate` — it only replaces the
@@ -337,6 +340,12 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    // After /resume, so `/re` and Enter still resumes (docs/sessions/recap.md).
+    SlashCommand::builtin(
+        "recap",
+        "Summarize where the work stands and what comes next",
+        CommandEffect::Recap,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -764,6 +773,17 @@ impl App {
                     Action::Toast(COMPACT_EMPTY_NOTICE.to_string())
                 } else {
                     Action::Compact
+                }
+            }
+            CommandEffect::Recap => {
+                // Like /compact: a recap of a turn still running would
+                // describe a conversation that is still moving. Whether
+                // there is anything to recap is asked when the request is
+                // built (`App::recap_request`).
+                if self.turn_active() {
+                    Action::Toast(RECAP_BUSY_NOTICE.to_string())
+                } else {
+                    Action::Recap
                 }
             }
             CommandEffect::Archive => {

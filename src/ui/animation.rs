@@ -102,6 +102,7 @@ fn strip_blinks(app: &App) -> bool {
             || run.live_thought().is_some();
     }
     live_agent_group_shown(app)
+        || app.recap_pending()
         || running(app.tool_queue().iter())
         || app.tool_drafts().previews().next().is_some()
         || app.tool_group_range().is_some()

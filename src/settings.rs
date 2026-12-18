@@ -89,6 +89,10 @@ pub enum SettingKey {
     Checkpoints,
     /// Auto-run `/compact` past the context threshold (`docs/context/compact.md`).
     AutoCompact,
+    /// Recap the conversation on its own after the terminal has been left
+    /// unfocused for a while (`docs/sessions/recap.md`); `/recap` works
+    /// either way.
+    AutoRecap,
     /// Re-read the project's `AGENTS.md` each turn (`docs/context/project-doc.md`).
     ProjectDocs,
     /// Run the user's `hooks.json` lifecycle hooks (`docs/extensions/hooks.md`).
@@ -141,6 +145,7 @@ impl SettingKey {
         Self::PermissionMode,
         Self::Checkpoints,
         Self::AutoCompact,
+        Self::AutoRecap,
         Self::ProjectDocs,
         Self::Hooks,
         Self::Skills,
@@ -172,6 +177,7 @@ impl SettingKey {
             Self::PermissionMode => "Permission mode",
             Self::Checkpoints => "Checkpoints",
             Self::AutoCompact => "Auto compact",
+            Self::AutoRecap => "Automatic recap",
             Self::ProjectDocs => "Project docs",
             Self::Hooks => "Hooks",
             Self::Skills => "Skills",
@@ -225,6 +231,9 @@ impl SettingKey {
             }
             Self::AutoCompact => {
                 "Summarize the conversation on its own once the context window fills up"
+            }
+            Self::AutoRecap => {
+                "Recap where the work stands once the terminal has been unfocused for 30 minutes; /recap works either way"
             }
             Self::ProjectDocs => "Load the project's AGENTS.md instructions into every request",
             Self::Hooks => {
@@ -409,6 +418,10 @@ pub struct SessionSettings {
     /// Auto-compaction past the context threshold (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub auto_compact: bool,
+    /// The automatic recap after the terminal is left unfocused (default
+    /// `true`, `docs/sessions/recap.md`).
+    #[serde(skip_serializing_if = "is_true")]
+    pub auto_recap: bool,
     /// Load `AGENTS.md` into the context (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub project_docs: bool,
@@ -493,6 +506,7 @@ impl Default for SessionSettings {
             tools: true,
             checkpoints: false,
             auto_compact: true,
+            auto_recap: true,
             project_docs: true,
             hooks: true,
             skills: true,
@@ -669,6 +683,7 @@ impl SessionSettings {
             ),
             SettingKey::Checkpoints => bool_text(self.checkpoints_active()),
             SettingKey::AutoCompact => bool_text(self.auto_compact),
+            SettingKey::AutoRecap => bool_text(self.auto_recap),
             SettingKey::ProjectDocs => bool_text(self.project_docs),
             SettingKey::Hooks => bool_text(self.hooks_active()),
             SettingKey::Skills => bool_text(self.skills_active()),
@@ -713,6 +728,7 @@ impl SessionSettings {
             SettingKey::PermissionMode => return false,
             SettingKey::Checkpoints => self.checkpoints = !self.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = !self.auto_compact,
+            SettingKey::AutoRecap => self.auto_recap = !self.auto_recap,
             SettingKey::ProjectDocs => self.project_docs = !self.project_docs,
             SettingKey::Hooks => self.hooks = !self.hooks,
             SettingKey::Skills => self.skills = !self.skills,
@@ -760,6 +776,7 @@ impl SessionSettings {
             SettingKey::Tools => self.tools = live.tools,
             SettingKey::Checkpoints => self.checkpoints = live.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = live.auto_compact,
+            SettingKey::AutoRecap => self.auto_recap = live.auto_recap,
             SettingKey::ProjectDocs => self.project_docs = live.project_docs,
             SettingKey::Hooks => self.hooks = live.hooks,
             SettingKey::Skills => self.skills = live.skills,

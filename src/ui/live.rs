@@ -534,13 +534,19 @@ pub(super) fn strip_lines(
         lines.extend(tasks);
         lines.extend(super::tips::status_tip_lines(app, width));
         lines.push(Line::default()); // STATUS_GAP_ROWS
-    } else if !tasks.is_empty() {
+    } else {
         // No status line to hang from (the turn is over, or a `!` shell run
         // owns the strip): the standalone block — its count line over the
         // rows — sits at the strip top instead, so a plan with work left
         // stays visible while the user reads and types (docs/tools/task-tools.md).
-        lines.extend(tasks);
-        lines.push(Line::default());
+        // A `/recap` being written leads it (docs/sessions/recap.md); both
+        // are in `hang_rows`' sum and share the slot's trailing gap.
+        let recap = super::recap_row::recap_row_lines(app, width);
+        if !recap.is_empty() || !tasks.is_empty() {
+            lines.extend(recap);
+            lines.extend(tasks);
+            lines.push(Line::default());
+        }
     }
     // The queued messages, styled like sent user messages (❯ bullet, dark
     // background, wrapped), stacked below the status's gap and just above the

@@ -643,6 +643,8 @@ impl<'t> Session<'t> {
         // The thread title's answers arrive here, beside the turn's
         // (docs/screen/thread-title.md).
         let (title_tx, title_rx) = tokio::sync::mpsc::unbounded_channel();
+        // …and the recap's (docs/sessions/recap.md).
+        let (recap_tx, recap_rx) = tokio::sync::mpsc::unbounded_channel();
         // The capability probe's own channel, so a concurrently-open `/model`
         // picker can't confuse the results (docs/llm/reasoning.md).
         // Spawned once the startup directive is applied (`spawn_pending_probe`
@@ -808,6 +810,8 @@ impl<'t> Session<'t> {
             compaction_epoch: 0,
             title_tx,
             title_rx,
+            recap_tx,
+            recap_rx,
             permissions,
             ask,
             task_registry,
@@ -837,6 +841,7 @@ impl<'t> Session<'t> {
             goal_clearance: None,
             reaping: Vec::new(),
             title_job: None,
+            recap_job: None,
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1401,6 +1406,8 @@ impl<'t> Session<'t> {
         self.let_go_of_compaction();
         // …and the thread title's request, likewise (docs/screen/thread-title.md).
         self.stop_title_job();
+        // …and the recap's (docs/sessions/recap.md).
+        self.stop_recap_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).

@@ -26,7 +26,7 @@ per change.
   Permission mode         auto
   ...
   Max tool calls          0
-  (1/25)
+  (1/26)
 
   Hide the model's chain-of-thought…
 
@@ -36,7 +36,7 @@ per change.
 
 ## The settings
 
-Twenty-five rows, each one a knob the running session actually reads. Every value
+Twenty-six rows, each one a knob the running session actually reads. Every value
 **cycles** — there is no free-text field anywhere, so Enter and Space mean the
 same thing on every row and the menu never needs an edit mode.
 
@@ -55,6 +55,7 @@ same thing on every row and the menu never needs an edit mode.
 | **Permission mode** | `manual` / `edit` / **`auto`** / `master` | The same posture Shift+Tab cycles (`docs/tools/permissions.md`) — the row is a second door onto one state, not a copy of it. **`auto` until a project saves another mode**, which it keeps per project in `permissions.json` rather than `settings.json`; seeded for a run, and never saved, from `ALTER_ZERO_PERMISSION_MODE`. |
 | **Checkpoints** | **`false`** / `true` | Per-turn working-directory snapshots (`docs/sessions/checkpoint.md`). **Off until a directory turns it on** (`docs/config/per-directory-state.md`); seeded from `ALTER_ZERO_CHECKPOINTS`; forced to `false`, unchangeably, when the store can't run at all (no git, no config home, or a cwd the feature refuses — see *Unavailable settings*). |
 | **Auto compact** | `true` / `false` | Whether the loop runs the summarization turn on its own past 90 % of the context window (`docs/context/compact.md`). `/compact` by hand is unaffected. |
+| **Automatic recap** | **`true`** / `false` | Whether a recap of where the work stands is asked for on its own once the terminal has reported losing focus and 30 minutes have passed since then and since the last turn ended, in a conversation of at least three turns and two since the last recap (`docs/sessions/recap.md`). `/recap` by hand is unaffected. Read by the draw tick that would ask, so nothing is rebuilt; off also stops one from being asked mid-wait. Seeded from `ALTER_ZERO_AUTO_RECAP`, which the smoke suite sets to `0`. Needs nothing from the host — a terminal with no focus reports simply never gets one — so it is never unavailable. |
 | **Project docs** | `true` / `false` | Whether the project's `AGENTS.md` files are re-read each turn into the context's leading user entry (`docs/context/project-doc.md`). Seeded from `ALTER_ZERO_PROJECT_DOC_MAX_BYTES=0`. |
 | **Hooks** | **`true`** / `false` | Whether the lifecycle hooks the user trusted run — the user's `~/.alter-zero/hooks.json` and a project's — around tool calls, turns, and the session boundaries (`docs/extensions/hooks.md`). **On until a directory turns it off** (`docs/config/per-directory-state.md`); each hook runs once it is trusted in the startup review (`docs/config/config-review.md`); seeded from `ALTER_ZERO_HOOKS`; **unavailable** when no hooks file resolved or it had nothing runnable in it. |
 | **Skills** | `true` / `false` | Whether the `skill` tool is offered and the `<system-reminder>` listing rides the context (`docs/extensions/skills.md`). Seeded from `ALTER_ZERO_SKILLS`; **unavailable** when no `SKILL.md` loaded — there is nothing to turn on. |
@@ -180,7 +181,7 @@ page (`docs/architecture/view-flow.md` *A picker's page*):
     Show images          true
     Image width          120
     Auto-resize images   true
-    (1/25)
+    (1/26)
 
     Hide the model's chain-of-thought instead of streaming it above the composer
 

@@ -42,6 +42,38 @@ fn a_backend_that_cannot_name_a_conversation_shows_no_title() {
 }
 
 #[test]
+fn a_backend_that_cannot_recap_answers_nothing() {
+    // The default: the boundary hears there is no request in flight and
+    // says so, rather than waiting on an answer that never comes.
+    struct Silent;
+    impl ReplySource for Silent {
+        fn spawn(
+            &self,
+            _prompt: String,
+            _images: Vec<PathBuf>,
+            _context: Vec<ContextMessage>,
+            _tx: UnboundedSender<StreamEvent>,
+            _cancel: CancelToken,
+        ) -> JoinHandle<()> {
+            thread::spawn(|| {})
+        }
+        fn model_name(&self) -> String {
+            "silent".to_string()
+        }
+    }
+    let request =
+        crate::recap::RecapRequest::new(1, [(crate::recap::Speaker::User, "fix the build")])
+            .unwrap();
+    let (tx, mut answers) = unbounded_channel();
+    assert!(
+        Silent
+            .spawn_recap(request, tx, CancelToken::new())
+            .is_none()
+    );
+    assert!(answers.try_recv().is_err());
+}
+
+#[test]
 fn agent_system_prompt_defaults_to_the_backends_own_prompt() {
     // A backend without a distinct subagent prompt would send a launched
     // agent its own prompt — the trait default says so honestly (the
