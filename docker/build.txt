@@ -1,28 +1,24 @@
 ALTER ZERO ON HEADLESS KALI LINUX - QUICK REFERENCE
 ====================================================
-The full guide is docker/README.md. Run everything from the repository root.
-With Podman, add "--engine podman" to the scripts and type "podman" where
-this says "docker". Nothing else changes.
+The full guide is docker/README.md. For Podman, replace docker with podman
+in engine commands and pass --engine podman to the optional scripts.
 
 
-1. BUILD   (about a minute; nothing is compiled)
+1. RUN FROM YOUR PROJECT FOLDER   (Docker Hub, Linux AMD64 and ARM64)
 
-   docker/build.sh                          build the image  alter-zero:kali
-   docker/build.sh --engine podman          ...with Podman
-   docker/build.sh ~/projects/site          build, then create the container
-                                            on that folder (step 2 included)
-   docker/build.sh --version v0.4.0         pin a release (default: latest)
-   docker/build.sh --with "binutils tcpdump"    bake in extra apt packages
-   docker/build.sh --no-pull                do not refresh the Kali base
-   docker/build.sh --no-cache               rebuild every layer
+   docker run --rm -it --security-opt no-new-privileges \
+     -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
+     -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
+     docker.io/linuztx/alter-zero-kali:latest alter-zero
 
-   The image downloads the published Alter Zero release, SHA-256-verified by
-   install.sh. "latest" is looked up on every build, so a rebuild picks up a
-   new release. A bare "docker build" would keep the one it first cached.
+   Quit to remove the container. Edits go straight to your folder.
+   Sign-ins and sessions stay in alter-zero-home. No ports are published.
+   Use a published :vX.Y.Z tag in place of :latest to pin a version.
 
 
-2. CREATE THE CONTAINER
+2. OPTIONAL PERSISTENT CONTAINER   (from a checkout)
 
+   The launcher pulls the default image if needed. Steps 2-5 cover this mode.
    Container name: alter-zero-kali. Linux hostname (in the prompt): az-kali.
    --name changes only the container name.
 
@@ -85,8 +81,11 @@ this says "docker". Nothing else changes.
 
 6. UPDATE
 
-   docker/build.sh
-   docker/run.sh --replace
+   docker pull docker.io/linuztx/alter-zero-kali:latest
+
+   Run step 1 again. For a container created by the launcher, use
+
+   docker/run.sh --replace --image docker.io/linuztx/alter-zero-kali:latest
 
    Replacement keeps the existing workspace/home mounts, image name, ports,
    clipboard setting and NET_RAW choice. Supplied options override them.
@@ -107,9 +106,9 @@ this says "docker". Nothing else changes.
      in your shell and the agent's commands. `pip install X` just works.
      Kali's system Python refuses pip
      (PEP 668) and ships no pip, which is why. Packages are lost when the
-     container is replaced; bake them in with --with, or a Dockerfile
-     FROM alter-zero:kali.
-   - Never --privileged, never host networking. The engine's default
+     container is replaced. To keep them, use a Dockerfile starting with
+     FROM docker.io/linuztx/alter-zero-kali:latest.
+   - The optional launcher uses the engine's default
      capabilities plus NET_RAW (Docker grants that one already; Podman does
      not, and without it `nmap localhost` cannot open a raw socket), and
      no-new-privileges. Drop it with --no-net-raw.
@@ -126,7 +125,10 @@ this says "docker". Nothing else changes.
    - Only scan machines you are authorised to test.
 
 
-8. TEST
+8. CUSTOM BUILDS AND TESTS   (from a checkout)
+
+   docker/build.sh --with "binutils tcpdump"    build with a GitHub archive
+   docker/run.sh --image alter-zero:kali        use that local image
 
    python3 -m unittest discover -s docker/tests -p 'test_*.py' -v
    docker/tests/smoke.sh [--engine podman]

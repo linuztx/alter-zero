@@ -293,7 +293,19 @@ closes by granting `NET_RAW` itself:
 | either, through `run.sh` | yes | works | works | works |
 | either, `run.sh --no-net-raw` | no | works | works | `Couldn't open a raw socket` |
 
-## The container idles
+## Start a session or keep the container running
+
+The quick start passes `alter-zero` to `docker run --rm -it`. That replaces
+the default command and keeps the init process. Only the project folder and
+named home volume persist on exit. It publishes no ports.
+
+Compose and `docker/run.sh` use the same Docker Hub image for new containers.
+The launcher pulls the default tag only if it is missing locally and
+checks that an explicit custom image exists before replacing a container.
+`docker/build.sh` still tags local builds as `alter-zero:kali` and passes
+that name to the launcher explicitly, keeping custom builds separate.
+
+### The container idles by default
 
 `ENTRYPOINT ["tini","--"]`, `CMD ["sleep","infinity"]`. The container is a
 place to `exec` into — once for `alter-zero`, again for a shell, in as many
@@ -432,7 +444,7 @@ runtime `pip install` writes to the container's writable layer. It survives
 `run.sh --replace`, exactly like an `apt install` at runtime. Making it a
 third volume was refused — it would mask the built venv on first run under
 some engines, and the honest fix for a package you want permanently is to bake
-it in with `RUN pip install ...` in a Dockerfile `FROM alter-zero:kali`.
+it in with `RUN pip install ...` in a Dockerfile `FROM docker.io/linuztx/alter-zero-kali:latest`.
 `--with python3-...` installs distribution packages for the system interpreter,
 not the virtualenv. The README says so where someone would hit it.
 

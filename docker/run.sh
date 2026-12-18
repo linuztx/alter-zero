@@ -20,7 +20,8 @@
 #   -e, --engine docker|podman   the container engine (default: $CONTAINER_ENGINE,
 #                                else docker when installed, else podman)
 #   -n, --name NAME              the container's name (default: alter-zero-kali)
-#   -t, --image NAME             the image to start (default: alter-zero:kali)
+#   -t, --image NAME             the image to start (default: Docker Hub's
+#                                linuztx/alter-zero-kali:latest, pulled if missing)
 #   -p, --port SPEC              publish a port; repeat for more. Replaces the
 #                                default pair, 8080 and 8888. SPEC is PORT,
 #                                HOST:CONTAINER, either with /udp, or the
@@ -472,8 +473,13 @@ for volume_name in "$home_volume" "$workspace_volume"; do
 	case "$volume_name" in '' | [!A-Za-z0-9]* | *[!A-Za-z0-9_.-]*) fail "not a volume name: $volume_name" ;; esac
 done
 case "$image" in '' | -*) fail "not an image name: $image" ;; esac
-"$engine" image inspect "$image" >/dev/null 2>&1 ||
-	fail "there is no image called $image" "Build it first: docker/build.sh --engine $engine"
+# Resolve a missing public image before --replace can remove anything.
+# Local build names and inherited custom images must never trigger a pull.
+if ! "$engine" image inspect "$image" >/dev/null 2>&1; then
+	[ "$image" = "$DEFAULT_IMAGE" ] ||
+		fail "there is no local image called $image" "Pull or build that image first."
+	"$engine" pull "$image" || fail "could not pull $image"
+fi
 
 # ---------------------------------------------------------------------------
 # /workspace: a folder of yours, or a named volume.

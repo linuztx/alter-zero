@@ -1,5 +1,5 @@
 # docker/compose.yml — the container docker/run.sh creates, for those who
-# prefer Compose (docker/README.md). Build the image first: docker/build.sh
+# prefer Compose (docker/README.md). Set ALTER_ZERO_IMAGE to override the tag.
 #
 #   docker compose -f docker/compose.yml up -d
 #   ALTER_ZERO_WORKSPACE=~/projects/site docker compose -f docker/compose.yml up -d
@@ -14,12 +14,9 @@ name: alter-zero
 
 services:
   alter-zero:
-    image: ${ALTER_ZERO_IMAGE:-alter-zero:kali}
+    image: ${ALTER_ZERO_IMAGE:-docker.io/linuztx/alter-zero-kali:latest}
     container_name: alter-zero-kali
     hostname: az-kali
-    # Built by docker/build.sh, which resolves the latest release first; a
-    # `build:` section here would let a cached layer pin an old one.
-    pull_policy: never
     volumes:
       - alter-zero-home:/root
       # A folder of yours when ALTER_ZERO_WORKSPACE names one (an absolute

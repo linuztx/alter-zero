@@ -19,7 +19,7 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=docker/lib.sh
 . "$here/../lib.sh"
 
-want_engine="" image="$DEFAULT_IMAGE"
+want_engine="" image="$LOCAL_IMAGE"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-e | --engine) need_value "$1" $#; want_engine=$2; shift 2 ;;

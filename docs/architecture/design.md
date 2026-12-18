@@ -23,13 +23,11 @@ nothing asked ([`headless.md`](../cli/headless.md)). It is the TUI's own `Sessio
 over a viewport that paints nowhere, so the conversation it records is the
 one the TUI would have.
 
-The same binary also ships as a **headless Kali Linux container**
-([`docker.md`](../distribution/docker.md)): the published release on Kali Rolling with a small
-set of command-line tools, for Docker and Podman. It changes nothing about the
-app — the container is somewhere to `exec` into — but it is where two things
-the app takes from its surroundings have to be handed over on purpose: the
-terminal's identity, which picks the image protocol, and the display server,
-which Ctrl+V reads the clipboard from.
+The release workflow also compiles the same source on **Kali Rolling**
+for the [Docker Hub image](../distribution/docker.md). Docker and Podman
+can start a session directly with `docker run` or keep a container running
+for `exec` sessions. The terminal's identity selects the image protocol.
+The optional launcher can also forward the display server for Ctrl+V.
 
 A [native Windows build](windows.md) runs the same inline and headless
 sessions. Its console reads the startup cursor position without consuming

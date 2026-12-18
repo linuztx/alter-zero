@@ -59,7 +59,7 @@ latest_url() {
 	fi
 }
 
-want_engine="" want_version="" image="$DEFAULT_IMAGE" extra="" pull=1 no_cache=0
+want_engine="" want_version="" image="$LOCAL_IMAGE" extra="" pull=1 no_cache=0
 workspace="" name="" replace=0
 while [ $# -gt 0 ]; do
 	case "$1" in

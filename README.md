@@ -119,23 +119,20 @@ For a manual install, each release publishes a `SHA256SUMS` file beside its arch
 <details>
 <summary><strong>Run it in a Kali Linux container</strong></summary>
 
-`docker/` builds a small headless Kali Rolling image around the latest release, with a working set of command-line tools, for Docker or Podman. One command builds it and starts a container on a folder of yours:
+From your project folder, run the Kali Rolling image from [Docker Hub](https://hub.docker.com/r/linuztx/alter-zero-kali)
+with Docker or Podman. It supports Linux AMD64 and ARM64.
 
 ```bash
-docker/build.sh ~/projects/site              # add --engine podman for Podman
-docker exec -it -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
-  alter-zero-kali alter-zero
+docker run --rm -it --security-opt no-new-privileges \
+  -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
+  -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
+  docker.io/linuztx/alter-zero-kali:latest alter-zero
 ```
 
-Outside a multiplexer, the `-e` flags hand over your terminal's identity so
-pictures render as real images rather than half-blocks. The
-[container guide](docker/README.md) covers workspaces, the published ports,
-pasting images, and adding tools.
-
-Inside tmux, enable `allow-passthrough` on the host and explicitly select the
-outer terminal's image protocol for that `docker exec`; the
-[tmux instructions](docker/README.md#pictures-in-your-terminal) include a
-ready-to-run Podman example.
+Edits in `/workspace` change files in the current folder. The named volume
+keeps sign-ins and sessions when you quit. With rootful Docker on Linux,
+new files can belong to root. See the [container guide](docker/README.md)
+for version tags, ports, the clipboard and [pictures inside tmux](docker/README.md#pictures-in-your-terminal).
 
 </details>
 

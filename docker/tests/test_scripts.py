@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "docker" / "build.sh"
 RUN = ROOT / "docker" / "run.sh"
+HUB_IMAGE = "docker.io/linuztx/alter-zero-kali:latest"
 
 # Everything the two scripts and lib.sh call that is not a shell builtin.
 COREUTILS = ("dirname", "sed", "awk", "grep", "mkdir", "tr", "cut", "cat", "rm", "chmod")
@@ -70,6 +71,8 @@ if args[:2] == ["container", "inspect"]:
     sys.exit(0 if env("STUB_CONTAINER", "0") == "1" else 1)
 if args[:1] == ["run"]:
     sys.exit(int(env("STUB_RUN_EXIT", "0")))
+if args[:1] == ["pull"]:
+    sys.exit(int(env("STUB_PULL_EXIT", "0")))
 if args[:1] == ["build"]:
     sys.exit(int(env("STUB_BUILD_EXIT", "0")))
 sys.exit(0)
@@ -380,8 +383,9 @@ class RunTests(ScriptCase):
             "--volume", "alter-zero-home:/root", "--volume", "alter-zero-workspace:/workspace",
             "--publish", "127.0.0.1:8080:8080", "--publish", "127.0.0.1:8888:8888",
             "--restart", "unless-stopped",
-            "alter-zero:kali",
+            HUB_IMAGE,
         ])
+        self.assertEqual(self.engine_calls(calls, "pull"), [], "reuse the cached image")
 
     def test_net_raw_is_granted_so_the_scanner_the_image_ships_can_run(self):
         # As root, nmap defaults to a SYN scan, which needs a raw socket.
@@ -612,9 +616,22 @@ class RunTests(ScriptCase):
                 result, calls = self.run_sh(*args)
                 self.assertRefused(result, calls)
 
-    def test_a_missing_image_points_at_the_build(self):
-        result, calls = self.run_sh("--engine", "podman", STUB_IMAGE="0")
-        self.assertRefused(result, calls, saying="docker/build.sh --engine podman")
+    def test_missing_default_image_is_pulled_from_docker_hub(self):
+        for engine in ("podman", "docker"):
+            result, calls = self.run_sh("--engine", engine, STUB_IMAGE="0")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.one(calls, "pull")["args"], ["pull", HUB_IMAGE])
+            self.assertEqual(self.one(calls, "run")["args"][-1], HUB_IMAGE)
+
+    def test_failed_pull_never_removes_the_existing_container(self):
+        result, calls = self.run_sh("--replace", "--reset-config", STUB_CONTAINER="1",
+                                   STUB_IMAGE="0", STUB_PULL_EXIT="1")
+        self.one(calls, "pull")
+        self.assertRefused(result, calls, "rm", "run", saying=HUB_IMAGE)
+
+    def test_missing_custom_image_is_never_pulled_automatically(self):
+        result, calls = self.run_sh("--image", "local:test", STUB_IMAGE="0")
+        self.assertRefused(result, calls, "run", "pull", saying="local:test")
 
     def test_an_existing_container_is_never_touched_without_replace(self):
         result, calls = self.run_sh(STUB_CONTAINER="1")
@@ -833,7 +850,7 @@ class RunTests(ScriptCase):
         self.assertFalse([c for c in calls if "--format" in c["args"]])
         args = self.one(calls, "run")["args"]
         self.assertEqual(value_of(args, "--volume"), ["alter-zero-home:/root", "alter-zero-workspace:/workspace"])
-        self.assertEqual(args[-1], "alter-zero:kali")
+        self.assertEqual(args[-1], HUB_IMAGE)
         result, calls = self.run_sh("--reset-config")
         self.assertRefused(result, calls, "run", "rm", saying="requires --replace")
 
@@ -1032,6 +1049,11 @@ class ComposeParity(ScriptCase):
     grant too. Read as text: this suite is standard library only."""
 
     stubs = ("docker",)
+
+    def test_compose_can_pull_the_default_image(self):
+        compose = (ROOT / "docker" / "compose.yml").read_text()
+        self.assertIn("image: ${ALTER_ZERO_IMAGE:-" + HUB_IMAGE + "}", compose)
+        self.assertNotIn("pull_policy: never", compose)
 
     def compose_list(self, key):
         lines = (ROOT / "docker" / "compose.yml").read_text().splitlines()
