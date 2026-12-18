@@ -15,7 +15,8 @@ release heading when a version is cut.
 ### Added
 
 - **Terminal titles follow your conversation.** Tabs and windows show
-  the thread and project, for example `Fix wrap bug | alter-zero`. In
+  the thread and project, for example `Fix wrap bug | alter-zero`. The
+  terminal shows up to 48 characters of the thread and 24 of the project. In
   `/settings`, choose **Terminal title** to show just the thread or leave
   the terminal title alone. [Settings](docs/guides/configuration.md#change-settings)
 - **Herdr Desktop** shows the title in the Agents list and unnamed tabs.

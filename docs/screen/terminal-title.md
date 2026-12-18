@@ -16,9 +16,11 @@ It always names the main conversation. Turning off **Thread title** hides
 that part and stops the [naming request](thread-title.md). No raw message
 stands in for a missing name. The project comes from the last component of
 the displayed working directory. A component containing `@` could make
-Herdr discard the entire title, so it is omitted. Keep up to 80 characters
-of the thread and 24 of the project. Both parts lose control and directional
-formatting characters before entering a terminal escape.
+Herdr discard the entire title, so it is omitted. The terminal shows up to
+48 characters of the thread and 24 of the project, including any trailing
+`…`. The saved conversation title keeps its 80-character limit. Both parts
+lose control and directional formatting characters before entering a
+terminal escape.
 
 ## One writer
 

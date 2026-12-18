@@ -301,7 +301,9 @@ terminal, the runtime under the Herdr app, it reports the same states, and
 what a prompt is waiting on, so `hc` shows Alter Zero by name.
 
 Herdr Desktop's Agents list and unnamed tabs use the terminal title,
-for example `Fix wrap bug | alter-zero`. Resuming brings back the
+for example `Fix wrap bug | alter-zero`. The terminal shows up to 48
+characters of the thread and 24 of the project. Longer names end in
+`…` and the saved conversation title stays intact. Resuming brings back the
 [conversation's title](everyday-use.md#the-conversations-title). Herdr
 keeps tab names you set yourself. Choose **Terminal title** in `/settings`
 to hide the project name or turn off the whole title while keeping

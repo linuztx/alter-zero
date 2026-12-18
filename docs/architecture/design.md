@@ -1144,7 +1144,9 @@ an installer.
 
 - **Terminal titles** (`docs/screen/terminal-title.md`). The interactive
   session writes a changed thread and project name to OSC 0 between
-  frames. **Terminal title** also supports the thread alone or no title.
+  frames. The terminal clips the thread to 48 characters and the project
+  to 24, independently of the saved conversation title. **Terminal title**
+  also supports the thread alone or no title.
   The project alone names an untitled conversation in the default mode.
   One writer spans `/worktree` switches, saves the shell's title on the
   first write and restores it on disable or quit. Headless runs, classic

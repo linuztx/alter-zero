@@ -71,18 +71,39 @@ fn neither_part_can_terminate_the_escape_or_reorder_the_text() {
 }
 
 #[test]
+fn the_terminal_clips_only_after_48_characters_and_counts_the_ellipsis() {
+    let mut titles = Titles::default();
+    let exact = "界".repeat(48);
+    assert_eq!(
+        titles.update(Mode::Thread, Some(&exact), None),
+        Some(format!("\x1b[22;0t\x1b]0;{exact}\x07"))
+    );
+    let longer = format!("{exact}a");
+    assert_eq!(
+        titles.update(Mode::Thread, Some(&longer), None),
+        Some(format!("\x1b]0;{}…\x07", "界".repeat(47)))
+    );
+    // A change beyond the visible prefix leaves the terminal alone.
+    assert_eq!(
+        titles.update(Mode::Thread, Some(&format!("{exact}b")), None),
+        None
+    );
+}
+
+#[test]
 fn a_project_cannot_hide_a_thread_or_expose_its_parent_path() {
     let mut titles = Titles::default();
     let long = "界".repeat(80);
+    let thread = format!("{}…", "界".repeat(47));
     let mode = Mode::default();
     assert_eq!(
         titles.update(mode, Some(&long), Some("/private/user@host")),
-        Some(format!("\x1b[22;0t\x1b]0;{long}\x07"))
+        Some(format!("\x1b[22;0t\x1b]0;{thread}\x07"))
     );
     assert_eq!(titles.update(mode, Some(&long), Some("/")), None);
     assert_eq!(
         titles.update(mode, Some(&long), Some(&format!("/secret/{long}"))),
-        Some(format!("\x1b]0;{long} | {}…\x07", "界".repeat(23)))
+        Some(format!("\x1b]0;{thread} | {}…\x07", "界".repeat(23)))
     );
 }
 

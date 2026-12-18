@@ -4,7 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::thread_title::TITLE_MAX_CHARS;
+/// Keep tab labels compact without shortening the saved conversation title.
+const THREAD_MAX_CHARS: usize = 48;
+const PROJECT_MAX_CHARS: usize = 24;
 
 /// Seed the directory's Terminal title setting for one run.
 pub const TERMINAL_TITLE_ENV: &str = "ALTER_ZERO_TERMINAL_TITLE";
@@ -131,8 +133,10 @@ impl Titles {
         }
         self.thread = thread.map(str::to_owned);
         self.cwd = cwd.map(str::to_owned);
-        let thread = thread.and_then(|s| part(s, TITLE_MAX_CHARS));
-        let project = cwd.and_then(project).and_then(|s| part(s, 24));
+        let thread = thread.and_then(|s| part(s, THREAD_MAX_CHARS));
+        let project = cwd
+            .and_then(project)
+            .and_then(|s| part(s, PROJECT_MAX_CHARS));
         let wanted = match (thread, project) {
             (Some(t), Some(p)) => Some(format!("{t} | {p}")),
             (t, p) => t.or(p),
