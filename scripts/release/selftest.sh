@@ -317,6 +317,65 @@ if is_prerelease 0.2.0-rc.1; then pass "0.2.0-rc.1 is a pre-release"; else flunk
 if is_prerelease 0.2.0; then flunk "0.2.0 seen as a pre-release"; else pass "0.2.0 is not a pre-release"; fi
 
 # ---------------------------------------------------------------------------
+section "Kali images and Docker Hub tags"
+# Isolate the publisher completely. Neither a real engine nor gh is on PATH.
+mkdir -p "$T/docker-bin"
+for tool in dirname sed bash; do ln -s "$(command -v "$tool")" "$T/docker-bin/$tool"; done
+cat >"$T/docker-bin/docker" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+"image inspect")
+	for image do :; done
+	arch=${image##*:}
+	if [ "$arch" = arm64 ]; then arch=${SECOND_ARCH:-arm64}; fi
+	printf 'linux/%s v%s\n' "$arch" "$IMAGE_VERSION" ;;
+*)
+	echo "docker $*"
+	[ "$1" != push ] || [ -z "${FAIL_PUSH:-}" ] ;;
+esac
+EOF
+cat >"$T/docker-bin/gh" <<'EOF'
+#!/bin/sh
+echo "called gh" >&2
+echo "$LATEST"
+EOF
+chmod +x "$T/docker-bin/docker" "$T/docker-bin/gh"
+docker_fixture() {
+	PATH="$T/docker-bin" IMAGE_VERSION="${IMAGE_VERSION:-$1}" LATEST="${LATEST:-v$1}" \
+		"$BASH" "$CHECKOUT/scripts/release.sh" docker "$@"
+}
+hub=docker.io/linuztx/alter-zero-kali
+expect_ok "a stable tag publishes a multi-platform index" docker_fixture 0.4.2
+expect_contains "…after pushing both images" "$OUT" "docker push $hub:arm64-v0.4.2"
+expect_contains "…with both version spellings and latest" "$OUT" \
+	"docker buildx imagetools create --tag $hub:v0.4.2 --tag $hub:0.4.2 --tag $hub:latest $hub:amd64-v0.4.2 $hub:arm64-v0.4.2"
+expect_ok "a pre-release publishes a Docker-safe version" docker_fixture 0.5.0-rc.1+build.2
+expect_contains "…with build metadata" "$OUT" "--tag $hub:v0.5.0-rc.1_build.2"
+expect_lacks "…without latest" "$OUT" ":latest"
+LATEST=v0.5.0 expect_ok "a late retry can publish its own version" docker_fixture 0.4.2
+expect_lacks "…without rolling back latest" "$OUT" ":latest"
+SECOND_ARCH=amd64 expect_fail "a duplicate architecture is refused" docker_fixture 0.4.2
+expect_lacks "…before either push" "$OUT" "docker push"
+IMAGE_VERSION=0.4.1 expect_fail "a stale image is refused" docker_fixture 0.4.2
+expect_lacks "…before either push" "$OUT" "docker push"
+FAIL_PUSH=1 expect_fail "a failed upload fails publication" docker_fixture 0.4.2
+expect_lacks "…without creating the public tags" "$OUT" "imagetools create"
+FAIL_PUSH=1 expect_ok "a Docker rehearsal never pushes" docker_fixture 0.4.2 --dry-run
+expect_lacks "…or contacts GitHub" "$OUT" "called gh"
+expect_contains "…and prints the planned tags" "$OUT" "imagetools create"
+expect_fail "a malformed version is refused" docker_fixture "0.4.2/../"
+expect_lacks "…before either push" "$OUT" "docker push"
+release_workflow="$CHECKOUT/.github/workflows/release.yml"
+publisher="$(sed -n '/^  docker-publish:/,/^  [a-z].*:$/p' "$release_workflow")"
+expect_contains "Docker Hub needs both images and a published release" "$publisher" "needs: [check, publish, docker-build]"
+expect_contains "Docker Hub login runs only for a publishing tag" "$publisher" \
+	"github.ref_type == 'tag' && needs.check.outputs.publish == 'true'"
+expect_contains "only the Docker Hub environment can publish images" "$publisher" "environment: dockerhub"
+expect_contains "the Docker Hub job calls the tested publisher" "$publisher" "scripts/release.sh docker \"\$VERSION\""
+expect_eq "the Kali build matrix runs ARM64 natively" "ubuntu-24.04-arm" \
+	"$(awk '/- arch: arm64$/ { getline; print $2 }' "$release_workflow")"
+
+# ---------------------------------------------------------------------------
 section "readers"
 fixture "$T/fx"
 export RELEASE_ROOT="$T/fx"

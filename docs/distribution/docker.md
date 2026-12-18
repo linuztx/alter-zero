@@ -1,6 +1,6 @@
 # The headless Kali container
 
-`docker/` packages the published Alter Zero release on
+The release workflow publishes `docker.io/linuztx/alter-zero-kali` on
 [Kali Rolling](https://www.kali.org/docs/containers/official-kalilinux-docker-images/),
 for Docker and Podman alike. This is the design: what was decided, the
 measurement behind each decision, and what was tried and refused. How to *use*
