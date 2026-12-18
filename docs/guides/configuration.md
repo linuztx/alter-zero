@@ -306,19 +306,21 @@ keeping status updates, or set `ALTER_ZERO_HERDR=0` to stop sharing both.
 Inside GNU Screen, Alter Zero skips the terminal title because Screen can
 misread Unicode characters as terminal controls.
 
-For the **Alter Zero** name, Crest icon and a launcher in Herdr's **+**
-menu, run `az herdr install` once on the computer running Herdr Desktop.
-Use `alter-zero herdr install` if your installation has no `az` command.
-The launcher looks for `alter-zero` on the target machine's `PATH`.
-Titles and status work without this step.
+Start Alter Zero once in a **local Herdr Desktop terminal** to add the
+Crest SVG and an **Alter Zero** launcher to Herdr's **+** menu. The
+launcher looks for `alter-zero` on the target machine's `PATH`. For a
+remote session, the icon and launcher live on the computer displaying it.
+You can also [add the entry by hand](../cli/herdr.md#installing-the-desktop-profile).
 
-The command adds missing fields to `programs.alter-zero` in
-`~/.config/herdr-app/programs.json` and supplies `my-icons/alter-zero.png`.
-Herdr's folder follows `HERDR_APP_HOME`, then `$XDG_CONFIG_HOME/herdr-app`
-when set. Your existing choices take priority. If another program already
-claims `alter-zero` as an alias, the installer reports the conflict and
-leaves the file alone. To undo a fresh install, remove the `alter-zero`
-entry and its icon from that folder.
+Alter Zero adds a missing entry to `~/.config/herdr-app/programs.json`
+and writes `my-icons/alter-zero.svg` in that folder. It checks
+`HERDR_APP_HOME` first, then `$XDG_CONFIG_HOME/herdr-app`. The directory
+must already exist and use an absolute path. Existing profiles, aliases
+and artwork take priority. If you already have a PNG profile, change its
+`icon` to `my-icons/alter-zero.svg` and set `tint` to `false`. The next
+local session supplies the SVG. To remove the profile, set
+`ALTER_ZERO_HERDR=0` to prevent registration, then remove the
+`alter-zero` entry and its icon.
 
 ## Related
 

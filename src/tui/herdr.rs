@@ -32,32 +32,17 @@ fn desktop_home() -> Option<PathBuf> {
     })
 }
 
-/// The explicit `herdr install` command. The desktop may be on a different
-/// machine, so the running session never tries to install there itself.
-pub(crate) fn install_profile() -> i32 {
-    let bin = super::startup::bin_name();
-    let Some(home) = desktop_home() else {
-        eprintln!("{bin} herdr install: cannot find the home directory. Set HERDR_APP_HOME");
-        return 1;
+/// Register once per local herdr-core session. An unavailable or remote
+/// desktop must never delay the first frame or stop live reporting.
+fn register_profile() {
+    let Some(home) = desktop_home().filter(|path| path.is_absolute()) else {
+        return;
     };
-    let path = home.join("programs.json");
-    match herdr::profile::install(&home) {
-        Ok(()) => {
-            println!(
-                "{} profile ready in {}",
-                alter_zero::APP_NAME,
-                path.display()
-            );
-            0
-        }
-        Err(error) => {
-            eprintln!(
-                "{bin} herdr install: cannot install the profile in {}: {error}",
-                path.display()
-            );
-            1
-        }
-    }
+    let _ = std::thread::Builder::new()
+        .name("herdr-profile".into())
+        .spawn(move || {
+            let _ = herdr::profile::install(&home);
+        });
 }
 
 /// Where the session's reports go.
@@ -92,16 +77,19 @@ impl HerdrReporter {
             }
             // The escape carries no resume command, so there is no name to
             // look up on `PATH`.
-            Host::Terminal => (
-                Tracker::new(None),
-                Line::Terminal {
-                    escapes: Escapes::default(),
-                    // GNU Screen truncates Unicode titles to bytes, which
-                    // can turn ordinary text into terminal controls. TERM
-                    // alone is ambiguous because tmux also uses "screen".
-                    titles: std::env::var_os("STY").is_none(),
-                },
-            ),
+            Host::Terminal => {
+                register_profile();
+                (
+                    Tracker::new(None),
+                    Line::Terminal {
+                        escapes: Escapes::default(),
+                        // GNU Screen truncates Unicode titles to bytes, which
+                        // can turn ordinary text into terminal controls. TERM
+                        // alone is ambiguous because tmux also uses "screen".
+                        titles: std::env::var_os("STY").is_none(),
+                    },
+                )
+            }
         };
         Some(Self {
             tracker,

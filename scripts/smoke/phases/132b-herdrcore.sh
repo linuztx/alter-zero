@@ -21,7 +21,8 @@ smoke_begin
 # launches report.
 S132B="${S}_herdrcore"
 HC_GO="$SMOKE_TMP/herdr-core.go"
-HC_TERMINAL="HC_TERMINAL_ID=t1 HC_TERMINAL_SOCKET=$SMOKE_TMP/hc.sock"
+HC_APP="$SMOKE_TMP/herdr-app"
+HC_TERMINAL="HC_TERMINAL_ID=t1 HC_TERMINAL_SOCKET=$SMOKE_TMP/hc.sock HERDR_APP_HOME=$HC_APP"
 
 # hc_launch [--continue] SESSION RAW ENV… — run the app under ENV once
 # pipe-pane records the pane's bytes into RAW, and wait for its composer.
@@ -81,11 +82,28 @@ PY
 # (a) The launch: one `idle`, naming the app, which herdr-core shows as the
 # terminal's agent and its template's `ready` waits for.
 HC_RAW="$SMOKE_TMP/herdr-core.raw"
+mkdir -p "$HC_APP"
+printf '%s\n' '{"programs":{"lazygit":{"name":"Git"}}}' >"$HC_APP/programs.json"
 hc_launch "$S132B" "$HC_RAW" "$HC_TERMINAL" ALTER_ZERO_THREAD_TITLE=1
 poll 10 hc_last_is "$HC_RAW" idle || fail "the launch wrote no idle escape"
 note "the launch's escapes"
 hc_escapes "$HC_RAW"
 expect_eq "$(hc_escapes "$HC_RAW")" "state=idle app=alter-zero" "the launch's one escape"
+
+# Herdr Desktop watches the program table. Wait for its update, then check
+# that the entry matches the reported app and the bundled icon is in place.
+wait_file 5 "$HC_APP/programs.json" -F '"alter-zero"' || fail "the launch did not register Alter Zero"
+dump "Herdr Desktop's program table" "$(cat "$HC_APP/programs.json")"
+python3 - "$HC_APP/programs.json" <<'PY' || fail "the program table lost an entry or has a wrong profile"
+import json, sys
+programs = json.load(open(sys.argv[1]))["programs"]
+assert programs["lazygit"] == {"name": "Git"}
+profile = programs["alter-zero"]
+assert profile["name"] == "Alter Zero" and profile["run"] == ["alter-zero"]
+assert profile["icon"] == "my-icons/alter-zero.svg" and profile["tint"] is False
+assert "az" not in profile.get("match", [])
+PY
+cmp -s "$HC_APP/my-icons/alter-zero.svg" "$SMOKE_ROOT/assets/crest.svg" || fail "the desktop icon is not Crest"
 
 # (b) A turn whose write waits on a permission prompt: `working`, `blocked`
 # on a permission naming the file, `working` again once answered, and
@@ -151,11 +169,13 @@ wait_gone 5 "${S132B}_back" || fail "the resumed session did not quit"
 poll 5 hc_last_is "$HC_BACK" clear || fail "the resumed session did not clear its status"
 expect_eq "$(hc_titles "$HC_BACK")" $'title=Permission demo\ntitle=' "the resumed title and the quit's clear"
 HC_HIDDEN="$SMOKE_TMP/herdr-core-hidden.raw"
-hc_launch --continue "${S132B}_hidden" "$HC_HIDDEN" "$HC_TERMINAL"
+# A machine running herdr-core alone has no desktop config home.
+hc_launch --continue "${S132B}_hidden" "$HC_HIDDEN" "$HC_TERMINAL" "HERDR_APP_HOME=$SMOKE_TMP/no-herdr-app"
 submit "${S132B}_hidden" "/quit"
 wait_gone 5 "${S132B}_hidden" || fail "the session with Thread title off did not quit"
 poll 5 hc_last_is "$HC_HIDDEN" clear || fail "Thread title off hid the status too"
 expect_eq "$(hc_titles "$HC_HIDDEN")" "" "Thread title off hides a saved title"
+[ ! -e "$SMOKE_TMP/no-herdr-app" ] || fail "the launch created a missing desktop config home"
 
 # GNU Screen can turn Unicode title text into control bytes. An inherited
 # HC_TERMINAL_ID there should still permit the ASCII status reports.
@@ -170,18 +190,23 @@ expect_eq "$(hc_titles "$HC_SCREEN")" "" "no OSC title through GNU Screen"
 # (e) ALTER_ZERO_HERDR=0 turns it off: a launch and a quit write no escape —
 # while the record still holds the composer, so the capture was live.
 HC_OFF="$SMOKE_TMP/herdr-core-off.raw"
-hc_launch --continue "${S132B}_off" "$HC_OFF" "$HC_TERMINAL" ALTER_ZERO_THREAD_TITLE=1 ALTER_ZERO_HERDR=0
+mkdir -p "$HC_APP-off"
+hc_launch --continue "${S132B}_off" "$HC_OFF" "$HC_TERMINAL" ALTER_ZERO_THREAD_TITLE=1 ALTER_ZERO_HERDR=0 \
+	"HERDR_APP_HOME=$HC_APP-off"
 submit "${S132B}_off" "/quit"
 wait_gone 5 "${S132B}_off" || fail "the app did not exit on /quit with ALTER_ZERO_HERDR=0"
 grep -qF '❯' "$HC_OFF" || fail "the capture recorded no frame, so its silence proves nothing"
 expect_eq "$(hc_escapes "$HC_OFF")" "" "ALTER_ZERO_HERDR=0 writes no escape"
+[ ! -e "$HC_APP-off/programs.json" ] && [ ! -e "$HC_APP-off/my-icons" ] || fail "ALTER_ZERO_HERDR=0 wrote a profile"
 
 # (f) In a herdr pane the socket's reports win, though the id is set too
 # (a dead socket: the reports fail quietly, and the quit is not delayed).
 HC_PANE="$SMOKE_TMP/herdr-core-pane.raw"
+mkdir -p "$HC_APP-pane"
 hc_launch --continue "${S132B}_pane" "$HC_PANE" "$HC_TERMINAL" ALTER_ZERO_THREAD_TITLE=1 HERDR_ENV=1 HERDR_PANE_ID=w1:p3 \
-	"HERDR_SOCKET_PATH=$SMOKE_TMP/no-herdr.sock"
+	"HERDR_SOCKET_PATH=$SMOKE_TMP/no-herdr.sock" "HERDR_APP_HOME=$HC_APP-pane"
 submit "${S132B}_pane" "/quit"
 wait_gone 5 "${S132B}_pane" || fail "the app did not exit on /quit in a herdr pane"
 grep -qF '❯' "$HC_PANE" || fail "the capture recorded no frame, so its silence proves nothing"
 expect_eq "$(hc_escapes "$HC_PANE")" "" "a herdr pane writes no herdr-core escape"
+[ ! -e "$HC_APP-pane/programs.json" ] && [ ! -e "$HC_APP-pane/my-icons" ] || fail "a herdr pane wrote a profile"

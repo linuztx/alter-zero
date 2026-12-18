@@ -321,28 +321,48 @@ It falls back to a generic agent icon for an unknown `app`. The
 belongs to the desktop viewing the session, which may be on a different
 machine from the agent.
 
-`alter-zero herdr install` runs before the TUI opens. It adds missing
-fields to the `alter-zero` entry in `programs.json` and supplies the bundled
-`assets/crest.png` at `my-icons/alter-zero.png`. Herdr owns `icons/` and
-rewrites its contents. The launcher uses `alter-zero`, available under
-every install method. Matching `az` would also label Azure CLI sessions.
-A normal session never edits desktop settings.
+On the first interactive herdr-core launch, `src/tui/herdr.rs` starts a
+worker to add a missing `alter-zero` profile. It checks `HERDR_APP_HOME`,
+then `$XDG_CONFIG_HOME/herdr-app`, falling back to `~/.config/herdr-app`.
+Only an existing, absolute directory qualifies. A standalone core should
+never acquire a desktop configuration. A failure leaves status and title
+updates running. Classic panes, headless runs and `ALTER_ZERO_HERDR=0`
+skip registration. A worktree switch keeps the existing reporter.
 
-The installer keeps other programs, custom fields and existing artwork.
-Herdr looks up program keys without regard to case, then tries each
-program's `match` list. The installer reuses an existing key such as
-`Alter-Zero`. If only an alias matches, it reports the conflict and leaves
-the table alone so the new key cannot take over the alias. It also refuses
-ambiguous keys that differ only in case. For optional fields, Herdr treats
-`null` as absent and the installer supplies the same defaults as for a
-missing field.
+`src/herdr/profile.rs` validates the table and respects program keys
+regardless of case, including partial entries. A conflicting `match`
+alias, a malformed or read-only table, or a symlink at the table or icon
+path prevents a new entry. The worker writes `assets/crest.svg` under
+`my-icons/` before atomically replacing `programs.json` so Herdr's file
+watch sees a usable profile. The worker rechecks the original file before
+the rename and defers the update if it detects an edit. Herdr rewrites
+its own `icons/` directory. The first addition can reformat JSON.
+Later starts can restore a missing bundled icon but never replace
+existing artwork. The launcher uses the full binary name because `az`
+could belong to Azure CLI.
 
-`src/herdr/profile.rs` validates the table before writing either file,
-installs the icon before referring to it and replaces a changed table
-atomically. The first merge can reformat JSON. A repeat install leaves a
-complete table untouched. The binary tests in `tests/herdr_cli.rs` use
-isolated homes for a fresh install, existing customizations, path selection
-and refusal to rewrite an invalid or symlinked table.
+For a desktop viewing a remote session, start one local session first
+or copy [Crest](../../assets/crest.svg) to `my-icons/alter-zero.svg` on
+the desktop. Merge the following entry into its `programs.json`, keeping
+any existing programs.
+
+```json
+{
+  "programs": {
+    "alter-zero": {
+      "name": "Alter Zero",
+      "run": ["alter-zero"],
+      "icon": "my-icons/alter-zero.svg",
+      "tint": false,
+      "tile": "#1c1d21",
+      "color": "#ffffff"
+    }
+  }
+}
+```
+
+The module tests cover repeat launches and user-owned files. Smoke phase
+132b checks registration in a local desktop home and the opt-outs.
 
 ## Nested agents stay out of the pane
 

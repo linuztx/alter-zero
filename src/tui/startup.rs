@@ -110,7 +110,6 @@ pub(crate) fn resolve_cli() -> Result<Startup, i32> {
         Cli::Plugin(cmd) => Err(super::plugin_cli::run(&cmd)),
         // `alter-zero update` (docs/distribution/update.md): the same print-and-exit path.
         Cli::Update => Err(super::update_cli::run()),
-        Cli::HerdrInstall => Err(super::herdr::install_profile()),
         Cli::Version => {
             println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
             Err(0)

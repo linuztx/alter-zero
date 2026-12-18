@@ -32,7 +32,6 @@ Usage: alter-zero [OPTIONS] [PROMPT]
        alter-zero mcp <COMMAND>
        alter-zero plugin <COMMAND>
        alter-zero update
-       alter-zero herdr install
 
 Commands:
   mcp                            Manage MCP servers in the user config file —
@@ -41,7 +40,6 @@ Commands:
                                  see alter-zero plugin --help
   update                         Install the newest release over this binary,
                                  if one is out (the checksum-verified installer)
-  herdr install                  Add the agent profile to Herdr Desktop
 
 Arguments:
   [PROMPT]                       First message of a new conversation, or the
@@ -246,7 +244,6 @@ Usage: alter-zero [OPTIONS] [PROMPT]
        alter-zero mcp <COMMAND>
        alter-zero plugin <COMMAND>
        alter-zero update
-       alter-zero herdr install
 
 For more information, try '--help'.
 ```
@@ -299,8 +296,7 @@ the name the user typed is the one sure to be on their `PATH`.
   `Mcp(McpCli)`, `Plugin(PluginCli)` (the `plugin` subcommands —
   `tui::plugin_cli::run` does the work, `docs/extensions/plugins.md`), `Update` (the
   `update` subcommand — `tui::update_cli::run` does the work,
-  `docs/distribution/update.md`) and `HerdrInstall` (the desktop profile
-  installer, `docs/cli/herdr.md`).
+  `docs/distribution/update.md`).
   `SessionArgs { start, prompt, cwd, permission_mode, system_prompt,
   append_system_prompt, print }` with
   `SessionStart::{Fresh, Continue, Resume(Option<String>)}`, `cwd` the
@@ -310,9 +306,8 @@ the name the user typed is the one sure to be on their `PATH`.
   and `print: Option<PrintOptions { output_format, max_turns }>` — `Some`
   for a headless run (`docs/cli/headless.md`), `None` for the TUI.
 - `parse(args)` — over `std::env::args().skip(1)`: a first argument of
-  `mcp`, `plugin`, `herdr` or `update` routes to that subcommand. Both
-  `herdr install` and `update` reject trailing arguments. Otherwise it takes
-  `--continue`/`-c`,
+  `mcp` or `update` routes to that subcommand (`update` takes nothing — a
+  trailing argument is a usage error, never a guess); else `--continue`/`-c`,
   `--resume [id]`/`-r [id]` (also `--resume=id`), `--help`/`-h`,
   `--version`/`-V`, one positional `[PROMPT]`, `--` before it. Anything
   else — unknown flags, a second positional, `--continue --resume`

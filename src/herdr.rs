@@ -11,7 +11,7 @@
 //! takes no socket reports: a program there writes its state to the
 //! terminal as an OSC 7501 escape.
 //!
-//! - [`profile`] — the desktop profile installed on explicit request.
+//! - [`profile`] — automatic registration in an existing Herdr Desktop home.
 //! - [`host`] — what this process reports to, if anything: a herdr pane
 //!   ([`pane`], from the variables herdr sets on a pane's processes) or a
 //!   herdr-core terminal.

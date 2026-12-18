@@ -36,7 +36,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 | `src/worktree.rs` | `/worktree`'s pure core: the repository's checkouts as `git worktree list --porcelain` reports them (`docs/sessions/worktree.md`). |
 | `src/herdr.rs` | herdr's pure half and its socket worker: where the session reports (`host`: a herdr pane or a herdr-core terminal), what it is doing (`activity`), what herdr is told (`Tracker`), herdr-core's OSC 7501 status and OSC 0 title (`Escapes`), and the `Reporter` thread that writes the socket's requests (`docs/cli/herdr.md`). |
-| `src/herdr/profile.rs` | The optional Herdr Desktop program table entry and bundled Crest icon, installed with `herdr install` (`docs/cli/herdr.md`). |
+| `src/herdr/profile.rs` | Automatic Herdr Desktop program registration and the bundled Crest SVG (`docs/cli/herdr.md`). |
 
 ### `src/app/` — conversation state and the pure update logic
 
