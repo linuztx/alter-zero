@@ -34,6 +34,12 @@ release heading when a version is cut.
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
 
+### Changed
+
+- The footer now shortens long paths and branch names in the middle.
+  It keeps the directory name whole when it fits and shows branch endings
+  so you can tell branches with the same prefix apart.
+
 ### Fixed
 
 - **A background agent or a running shell no longer breaks a conversation

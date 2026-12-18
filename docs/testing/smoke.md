@@ -236,8 +236,8 @@ wait_for 3 "$S116" -E "$FOOTER_RE" || fail "Esc did not close the page"
   only in such a cwd (docs/sessions/checkpoint.md — a restore runs `git clean`).
 - **A phase that reads the footer's path or branch launches in `work_dir`.**
   Each phase's HOME is its own temp tree, so the repo cwd no longer
-  abbreviates to `~/…`: it renders absolute, and the workspace row cuts it
-  from its start to keep the permission mode whole. An assertion on the path,
+  abbreviates to `~/…`. The workspace row can cut the middle of that absolute
+  path to keep the permission mode whole. An assertion on the path,
   or on the branch that shares its row, would then pass or fail on how deep
   the developer happened to clone. `~/work` is six columns wherever the repo
   lives. It cost more when the footer was one row: a 43-character checkout

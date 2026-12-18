@@ -135,7 +135,7 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
 - A mark is never shed or cut. Its two columns count toward the room the
   gauge's form is chosen in, so a narrow row sheds the gauge's clauses and
   then cuts the names behind the mark (`◆ dummy_mod…`,
-  `▸ …alter-zero ⎇ main`), never the mark.
+  `▸ ~/…/alter-zero ⎇ main`), never the mark.
 - Both are one column in `wrap::cols`. `◆` is East Asian *ambiguous* width,
   like the cells' `●`, so a terminal that draws ambiguous glyphs wide draws
   both wide alike; `▸` is narrow everywhere.
@@ -200,19 +200,21 @@ The row takes the widest form beside which the mark and the chain fit whole.
 `▸ {cwd} ⎇ {branch}` on the left, the mode at the right edge:
 
 - The **cwd** is `display_cwd`'s form, its folders dim and its name bold in
-  the link blue (*Colour*); cut, it gives way from its start
-  (`…ust/alter-zero` — `wrap::ellipsize_start`), since its last components say
-  the most.
+  the link blue (*Colour*). A middle `…` keeps the start of the path in
+  sight and favours the full directory name (`~/…/alter-zero`). If only
+  `…alter-zero` fits, the name gets that space. If the name itself is too
+  long, the two ends of the path share the remaining columns.
 - The **branch** follows `FOOTER_BRANCH_SEPARATOR` (` ⎇ `): the alternative
   key symbol, the branch mark of shell prompts and editors, in a font every
   terminal has. No branch — outside a checkout, a detached `HEAD`, a name
   git never allows a branch (*The branch*) — leaves the cwd alone, with no
-  dangling mark.
+  dangling mark. A long branch loses its middle (`feat/tw…-footer`) so
+  branches with a common prefix still show their distinguishing endings.
 - When `{cwd} ⎇ {branch}` overflows, neither name eats the other: each may
   take half of what `▸` and ` ⎇ ` leave, and the shorter keeps all of itself
-  and hands the rest to the other — the path cut from its start, the branch
-  from its end (`feat/two-row-f…`). Where there is no room for a `…` of
-  each, the path goes alone.
+  and hands the rest to the other. Both cuts keep whole graphemes and cost
+  one column each. Where there is no room for a `…` of each, the path goes
+  alone.
 - The **permission mode** (`auto`/`manual`/`edit`/`master` —
   `App::permission_mode`, injected by the boundary and `None` while
   permissions are disabled, which drops it; `docs/tools/permissions.md`) is
@@ -295,8 +297,8 @@ the names stays dim:
   gradient. The `▸` before it wears the blue without the bold. Not codex's
   green: green says how something ended — a finished tool's `●`, a diff's
   `+` — and once a diff was on screen a green path read as one more line of
-  it. A cut path keeps its dress: the `…` goes with the dim folders, even
-  where the cut reaches into the name (`▸ …-zero`), and a path with no
+  it. A cut path keeps its dress. The inserted `…` stays dim, even
+  between two bold pieces of a name (`▸ ~/al…zero`), and a path with no
   folder above it (`~`, `/`) is all name. The banner's cwd row is built by
   the same helper (`docs/screen/header.md`), so the path reads the same at
   both ends of the screen.
@@ -367,9 +369,9 @@ accounts for both rows.
   In particular the footer stays visible while a turn streams (codex hides it
   for the queue hint when the composer has a draft mid-run — we have no such
   hint).
-- **Paths cut from their start.** Codex's footer cuts the assembled line at
-  its end; ours cuts the path from its start and the branch from its end,
-  sharing the row between them.
+- **Separate cuts for the path and branch.** Codex's footer cuts the assembled
+  line at its end. Our workspace row divides the space between the two names
+  and shortens each in the middle.
 
 ## Testing
 
@@ -400,7 +402,8 @@ accounts for both rows.
   blue in every theme, cut or whole, a path with no folder all name, split
   at the platform's separator and never inside a grapheme, the branch after
   it dim, no mark without a branch,
-  the path and branch sharing a narrow row; the mode pinned at the workspace
+  middle cuts on a narrow row with the directory name kept whole when
+  possible and both ends of the branch visible; the mode pinned at the workspace
   row's right edge, whole beside a long path or branch, in its four colours,
   `⏵⏵` before every mode, manual included, in the mode's colour; a ↓-focused
   shell count lights up on cyan while every other segment keeps its text and
@@ -414,5 +417,5 @@ accounts for both rows.
   workspace row under the box; opening the palette (`/`) hides them;
   dismissing brings them back, each behind its mark; phase 111 opens a
   subagent's session view under a forced window and reads that agent's
-  gauge, not the lead's; phase 192 names the branch and follows a
-  `!git switch -c`.
+  gauge, not the lead's. Phase 192 follows a branch change and a detached
+  HEAD, then checks both names in a narrow checkout and after widening it.

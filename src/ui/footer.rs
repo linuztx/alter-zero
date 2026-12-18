@@ -7,7 +7,7 @@
 //! Goal controls and status follow `docs/slash-commands/goal.md`.
 
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_start, truncate_cols};
+use super::wrap::{clamp_spans, cols, truncate_cols};
 use super::*;
 use crate::goal::{Goal, GoalStatus};
 use std::cell::{Cell, RefCell};
@@ -532,9 +532,9 @@ fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'sta
 /// ([`cwd_spans`]) and, behind a dim `⎇`, the branch, dim too. When the two
 /// don't both fit they share the room: each may take half of what the mark
 /// leaves, and the shorter keeps all of itself and hands the rest to the
-/// other — the path cut from its start (its last components say the most),
-/// the branch from its end. Where there is no room for a `…` of each, the
-/// path goes alone.
+/// other. Each loses its middle, so branches with a common prefix still
+/// show their endings. Where there is no room for a `…` of each, the path
+/// goes alone.
 fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'static>> {
     let Some(branch) = branch else {
         return cwd_spans(cwd, budget);
@@ -562,50 +562,113 @@ fn workspace_chain(cwd: &str, branch: Option<&str>, budget: usize) -> Vec<Span<'
         FOOTER_BRANCH_SEPARATOR,
         Style::new().fg(footer_color()),
     ));
-    chain.push(Span::styled(
-        ellipsize(branch, branch_room),
-        Style::new().fg(footer_branch_color()),
-    ));
+    let shown = if branch_cols <= branch_room {
+        branch.to_string()
+    } else {
+        let keep = branch_room - cols(STATUS_ELLIPSIS);
+        let (head, tail) = visible_ends(branch, keep, keep / 2);
+        format!("{head}{STATUS_ELLIPSIS}{tail}")
+    };
+    chain.push(Span::styled(shown, Style::new().fg(footer_branch_color())));
     chain
+}
+
+/// Grow the two ends of a clipped name in display columns. Balance them
+/// until one reaches its share, then give the other the remaining space.
+/// Return slices so the path can style the inserted mark separately.
+fn visible_ends(text: &str, keep: usize, tail_cols: usize) -> (&str, &str) {
+    let mut graphemes = text.grapheme_indices(true);
+    let (mut head, mut tail) = (0, text.len());
+    let (mut left, mut right) = (0, 0);
+    let head_cols = keep - tail_cols;
+    let mut forced_end = None;
+    while left + right < keep {
+        let from_end =
+            forced_end.unwrap_or(right < tail_cols && (right <= left || left >= head_cols));
+        let next = if from_end {
+            graphemes.next_back()
+        } else {
+            graphemes.next()
+        };
+        let Some((i, g)) = next else { break };
+        let width = cols(g);
+        if left + right + width > keep {
+            // A wide cluster blocks this side. Only the other end can
+            // still use the space without skipping over that cluster.
+            if forced_end.is_some() {
+                break;
+            }
+            forced_end = Some(!from_end);
+            continue;
+        }
+        if from_end {
+            tail = i;
+            right += width;
+        } else {
+            head = i + g.len();
+            left += width;
+        }
+    }
+    (&text[..head], &text[tail..])
 }
 
 /// The working directory as both ends of the screen dress it — the
 /// footer's workspace row and the banner's cwd row: the folders above it dim
 /// ([`footer_cwd_parent_color`]), context the eye skips, and its own name,
-/// the part the eye looks for, bold in [`footer_cwd_color`]. Cut from its
-/// start to `room` columns ([`ellipsize_start`]), a cut's `…` goes with the
-/// folders, even when it reaches into the name; a path with no folder above
-/// it (`~`, `/`) is all name.
+/// the part the eye looks for, bold in [`footer_cwd_color`]. A middle cut
+/// keeps the name whole when possible. Only the inserted `…` is dim when
+/// the cut falls inside the name.
 pub(super) fn cwd_spans(cwd: &str, room: usize) -> Vec<Span<'static>> {
-    let shown = ellipsize_start(cwd, room);
-    let cut = if shown == cwd {
-        0
-    } else {
-        shown.chars().next().map_or(0, char::len_utf8)
-    };
+    if room == 0 {
+        return Vec::new();
+    }
     // After the last separator (`\` as well as `/` on Windows), and after
-    // any mark that combines with it, so the split never parts a grapheme.
-    let split = shown
+    // any mark that combines with it. Find it before the cut can hide it.
+    let split = cwd
         .grapheme_indices(true)
         .rfind(|(_, grapheme)| grapheme.starts_with(std::path::is_separator))
         .map(|(start, grapheme)| start + grapheme.len())
-        .filter(|&end| end < shown.len())
-        .unwrap_or(cut);
-    let (folders, name) = shown.split_at(split);
+        .filter(|&end| end < cwd.len())
+        .unwrap_or(0);
+    let (folders, name) = cwd.split_at(split);
+    let dim = Style::new().fg(footer_cwd_parent_color());
+    let bold = Style::new()
+        .fg(footer_cwd_color())
+        .add_modifier(Modifier::BOLD);
     let mut spans = Vec::with_capacity(2);
-    if !folders.is_empty() {
-        spans.push(Span::styled(
-            folders.to_string(),
-            Style::new().fg(footer_cwd_parent_color()),
-        ));
+    let mut push = |text: &str, style| {
+        if !text.is_empty() {
+            spans.push(Span::styled(text.to_string(), style));
+        }
+    };
+    if cols(cwd) <= room {
+        push(folders, dim);
+        push(name, bold);
+        return spans;
     }
-    if !name.is_empty() {
+
+    let keep = room - cols(STATUS_ELLIPSIS);
+    let name_cols = cols(name);
+    // Keep the separator too if that still leaves room for a prefix.
+    let mut tail_cols = keep.div_ceil(2);
+    if name_cols <= keep {
+        tail_cols = tail_cols.max(name_cols + usize::from(name_cols + 1 < keep));
+    }
+    let (head, tail) = visible_ends(cwd, keep, tail_cols);
+    if head.len() > split {
+        push(folders, dim);
+        push(&head[split..], bold);
+        push(STATUS_ELLIPSIS, dim);
+        push(tail, bold);
+    } else {
+        let (parents, end) = tail.split_at(tail.len().saturating_sub(name.len()));
         spans.push(Span::styled(
-            name.to_string(),
-            Style::new()
-                .fg(footer_cwd_color())
-                .add_modifier(Modifier::BOLD),
+            format!("{head}{STATUS_ELLIPSIS}{parents}"),
+            dim,
         ));
+        if !end.is_empty() {
+            spans.push(Span::styled(end.to_string(), bold));
+        }
     }
     spans
 }

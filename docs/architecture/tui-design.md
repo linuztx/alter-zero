@@ -183,8 +183,8 @@ tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
   (`docs/rendering/table-streaming.md`).
 - **Text a user must read whole wraps** (`model_view::model_wrapped_rows`,
   titles and subtitles too); a one-row element is cut with a `…`
-  (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its start,
-  `wrap::ellipsize_start`), never silently (`truncate_cols`), the `…` against
+  (`wrap::ellipsize`, `wrap::clamp_spans`, `wrap::ellipsize_start` for a path
+  in `/resume`), never silently (`truncate_cols`), the `…` against
   its word. A row too narrow gives up whole clauses in a fixed order.
 - Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
   invariant 2); what a user or a command typed keeps its spaces
@@ -451,8 +451,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   same), and pinned right the permission mode, warming with its autonomy,
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
   its counts, then its bar, and the path and branch share their row
-  (`docs/screen/footer.md`). A goal adds a dim status before the permission
-  mode. Narrow rows shed the detail in parentheses, then the whole status.
+  (`docs/screen/footer.md`). A dim `…` shortens each in the middle, keeping
+  the directory name whole when it fits and both ends of a long branch.
+  A goal adds a dim status before the permission mode. Narrow rows shed the
+  detail in parentheses, then the whole status.
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
   (`docs/tools/background.md`).
