@@ -444,43 +444,30 @@ fn a_scripted_run_settles_with_its_end_unless_a_stop_came_first() {
 
 #[test]
 fn dummy_ai_paces_its_chunks_by_the_configured_chunk_delay() {
-    // A slow model streams a few tokens a second, and the whole point of
-    // `ALTER_ZERO_CHUNK_DELAY_MS` is to make the dummy do the same, so the
-    // TUI can be watched — and smoke-tested — at that pace
-    // (`docs/architecture/slow-stream.md`). Play a text-only turn with a deliberate
-    // per-chunk pause and assert successive chunks are at least that far
-    // apart; cancel after a few so the test stays short.
+    // A delayed receiver can read two buffered chunks back to back. Observe
+    // the sender at each pause instead, before it can send the next event.
     let delay = Duration::from_millis(60);
     let (tx, mut rx) = unbounded_channel();
-    let cancel = CancelToken::new();
-    let handle = DummyAi::with_startup_delay(Duration::ZERO)
-        .with_chunk_delay(delay)
-        .spawn(
-            "stream some markdown".to_string(),
-            vec![],
-            vec![],
-            tx,
-            cancel.clone(),
-        );
-    let mut stamps = Vec::new();
-    while stamps.len() < 4 {
-        match rx.blocking_recv() {
-            Some(StreamEvent::Chunk(_)) => stamps.push(std::time::Instant::now()),
-            Some(_) => {}
-            None => break,
-        }
-    }
-    cancel.cancel();
-    while rx.blocking_recv().is_some() {}
-    handle.join().unwrap();
-    assert_eq!(stamps.len(), 4, "four chunks arrived before the cancel");
-    for pair in stamps.windows(2) {
-        let gap = pair[1].duration_since(pair[0]);
-        assert!(
-            gap >= delay,
-            "chunks arrived {gap:?} apart, under the {delay:?} chunk delay"
-        );
-    }
+    let mut pauses = Vec::new();
+    let events = vec![
+        StreamEvent::Chunk("first".into()),
+        StreamEvent::Chunk("second".into()),
+        StreamEvent::StreamDone,
+    ];
+    DummyAi::default().with_chunk_delay(delay).replay(
+        events,
+        &tx,
+        &CancelToken::new(),
+        |duration| {
+            let Ok(StreamEvent::Chunk(text)) = rx.try_recv() else {
+                panic!("expected a chunk before each pause");
+            };
+            assert!(rx.is_empty(), "the next event must wait for the pause");
+            pauses.push((text, duration));
+        },
+    );
+    assert_eq!(pauses, [("first".into(), delay), ("second".into(), delay)]);
+    assert!(matches!(rx.try_recv(), Ok(StreamEvent::StreamDone)));
 }
 
 #[test]
