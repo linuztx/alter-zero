@@ -1137,7 +1137,9 @@ an installer.
   `App::thread_title()` and writes OSC 0 only when the title changes. A
   late title leaves the turn's status alone. The session clears its title
   when the name disappears and on quit. `ALTER_ZERO_HERDR=0` disables
-  both hosts' reports, including the title.
+  both hosts' reports, including the title. Only the explicit
+  `alter-zero herdr install` command adds the matching desktop profile
+  and Crest icon to Herdr's local configuration.
 
 ## Architecture
 

@@ -51,7 +51,7 @@ use and extending the agent. Every other folder here is design notes.
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
-| [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr or herdr-core |
+| [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` and `herdr install` subcommands, running inside herdr or herdr-core |
 | [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
@@ -102,7 +102,7 @@ For a whole area:
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
-| `src/herdr.rs` | [cli/herdr](cli/herdr.md) |
+| `src/herdr.rs`, `src/herdr/profile.rs`, `src/tui/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |

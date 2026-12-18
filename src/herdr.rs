@@ -11,6 +11,7 @@
 //! takes no socket reports: a program there writes its state to the
 //! terminal as an OSC 7501 escape.
 //!
+//! - [`profile`] — the desktop profile installed on explicit request.
 //! - [`host`] — what this process reports to, if anything: a herdr pane
 //!   ([`pane`], from the variables herdr sets on a pane's processes) or a
 //!   herdr-core terminal.
@@ -32,6 +33,8 @@
 //! holds one [`Tracker`] and, in a herdr pane, one [`Reporter`] it feeds,
 //! or, in a herdr-core terminal, one [`Escapes`] whose escapes it writes to
 //! the terminal between frames.
+
+pub mod profile;
 
 use std::io;
 use std::path::{Path, PathBuf};

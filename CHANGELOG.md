@@ -17,6 +17,8 @@ release heading when a version is cut.
 - **Herdr Desktop shows the conversation title** in its Agents list and
   unnamed tabs. The title follows the session through a rename, resume
   or `/clear`. Turn off **Thread title** to keep just the status updates.
+  Run `alter-zero herdr install` once to add the Crest icon and an
+  Alter Zero launcher to Herdr's **+** menu.
   [Working inside Herdr](docs/guides/configuration.md#working-inside-herdr)
 
 - **`$web-search` uses Keenable** for web search and Markdown page reads

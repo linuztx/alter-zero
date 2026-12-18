@@ -60,6 +60,9 @@ pub enum Cli {
     /// `update` as the first argument: install the newest release over this
     /// binary when one is out (`docs/distribution/update.md`). Takes nothing.
     Update,
+    /// `herdr install` adds this agent to Herdr Desktop's local program
+    /// table without starting a session (`docs/cli/herdr.md`).
+    HerdrInstall,
 }
 
 /// A session run's arguments (`docs/cli/cli.md`): which conversation to open,
@@ -365,6 +368,7 @@ const MAIN_DOC: HelpDoc = HelpDoc {
         ("{bin} mcp", " <COMMAND>"),
         ("{bin} plugin", " <COMMAND>"),
         ("{bin} update", ""),
+        ("{bin} herdr install", ""),
     ],
     sections: &[
         Section {
@@ -387,6 +391,11 @@ const MAIN_DOC: HelpDoc = HelpDoc {
                     placeholder: "",
                     description: "Install the newest release over this binary,\n\
                                   if one is out (the checksum-verified installer)",
+                },
+                Row {
+                    literal: "herdr install",
+                    placeholder: "",
+                    description: "Add the agent profile to Herdr Desktop",
                 },
             ],
         },
@@ -786,6 +795,15 @@ where
         return match args.next() {
             None => Ok(Cli::Update),
             Some(extra) => Err(format!("update takes no arguments (got '{extra}')")),
+        };
+    }
+    // Only the explicit install command writes Herdr Desktop's profile.
+    if args.peek().is_some_and(|first| first == "herdr") {
+        args.next();
+        return match (args.next().as_deref(), args.next()) {
+            (Some("install"), None) => Ok(Cli::HerdrInstall),
+            (None | Some("-h" | "--help"), None) => Ok(Cli::Help),
+            _ => Err("expected 'herdr install' with no further arguments".into()),
         };
     }
     while let Some(arg) = args.next() {
@@ -2406,6 +2424,7 @@ Usage: alter-zero [OPTIONS] [PROMPT]
        alter-zero mcp <COMMAND>
        alter-zero plugin <COMMAND>
        alter-zero update
+       alter-zero herdr install
 
 Commands:
   mcp                            Manage MCP servers in the user config file —
@@ -2414,6 +2433,7 @@ Commands:
                                  see alter-zero plugin --help
   update                         Install the newest release over this binary,
                                  if one is out (the checksum-verified installer)
+  herdr install                  Add the agent profile to Herdr Desktop
 
 Arguments:
   [PROMPT]                       First message of a new conversation, or the
@@ -2634,7 +2654,7 @@ Print mode:
             "error: unrecognized argument: --frob\n\n\
              Usage: alter-zero [OPTIONS] [PROMPT]\n       alter-zero -p [OPTIONS] [PROMPT]\n       \
              alter-zero mcp <COMMAND>\n       alter-zero plugin <COMMAND>\n       \
-             alter-zero update\n\n\
+             alter-zero update\n       alter-zero herdr install\n\n\
              For more information, try '--help'."
         );
         let styled = usage_error(HelpPage::Main, "x", HelpStyle::Ansi, "alter-zero");
@@ -2777,6 +2797,21 @@ Print mode:
         assert!(matches!(
             parsed(&["-c", "update"]),
             Ok(Cli::Session(SessionArgs { prompt: Some(p), .. })) if p == "update"
+        ));
+    }
+
+    // ===== Herdr Desktop (docs/cli/herdr.md) =====
+
+    #[test]
+    fn only_an_explicit_herdr_install_can_write_a_profile() {
+        assert_eq!(parsed(&["herdr", "install"]), Ok(Cli::HerdrInstall));
+        assert_eq!(parsed(&["herdr", "--help"]), Ok(Cli::Help));
+        for args in [&["herdr", "other"][..], &["herdr", "install", "extra"]] {
+            assert!(parsed(args).is_err(), "{args:?}");
+        }
+        assert!(matches!(
+            parsed(&["--", "herdr"]),
+            Ok(Cli::Session(SessionArgs { prompt: Some(p), .. })) if p == "herdr"
         ));
     }
 

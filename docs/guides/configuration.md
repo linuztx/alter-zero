@@ -306,6 +306,20 @@ keeping status updates, or set `ALTER_ZERO_HERDR=0` to stop sharing both.
 Inside GNU Screen, Alter Zero skips the terminal title because Screen can
 misread Unicode characters as terminal controls.
 
+For the **Alter Zero** name, Crest icon and a launcher in Herdr's **+**
+menu, run `az herdr install` once on the computer running Herdr Desktop.
+Use `alter-zero herdr install` if your installation has no `az` command.
+The launcher looks for `alter-zero` on the target machine's `PATH`.
+Titles and status work without this step.
+
+The command adds missing fields to `programs.alter-zero` in
+`~/.config/herdr-app/programs.json` and supplies `my-icons/alter-zero.png`.
+Herdr's folder follows `HERDR_APP_HOME`, then `$XDG_CONFIG_HOME/herdr-app`
+when set. Your existing choices take priority. If another program already
+claims `alter-zero` as an alias, the installer reports the conflict and
+leaves the file alone. To undo a fresh install, remove the `alter-zero`
+entry and its icon from that folder.
+
 ## Related
 
 - [Permissions and safety](permissions-and-safety.md): the permission mode,

@@ -18,6 +18,48 @@ use alter_zero::herdr::{self, Escapes, Host, Reporter, Tracker};
 
 use super::Session;
 
+/// The desktop app's own lookup order, including its overrides on Windows.
+fn desktop_home() -> Option<PathBuf> {
+    let path = |key: &str| {
+        std::env::var_os(key)
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+    };
+    path("HERDR_APP_HOME").or_else(|| {
+        path("XDG_CONFIG_HOME")
+            .or_else(|| super::host::home_dir().map(|home| home.join(".config")))
+            .map(|config| config.join("herdr-app"))
+    })
+}
+
+/// The explicit `herdr install` command. The desktop may be on a different
+/// machine, so the running session never tries to install there itself.
+pub(crate) fn install_profile() -> i32 {
+    let bin = super::startup::bin_name();
+    let Some(home) = desktop_home() else {
+        eprintln!("{bin} herdr install: cannot find the home directory. Set HERDR_APP_HOME");
+        return 1;
+    };
+    let path = home.join("programs.json");
+    match herdr::profile::install(&home) {
+        Ok(()) => {
+            println!(
+                "{} profile ready in {}",
+                alter_zero::APP_NAME,
+                path.display()
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!(
+                "{bin} herdr install: cannot install the profile in {}: {error}",
+                path.display()
+            );
+            1
+        }
+    }
+}
+
 /// Where the session's reports go.
 enum Line {
     /// A herdr pane's socket, through the worker.

@@ -312,6 +312,38 @@ Under GNU Screen (`STY` set), the session only emits status. Screen can
 truncate Unicode title characters to control bytes, even with another
 multiplexer nested inside it.
 
+### Installing the desktop profile
+
+Herdr resolves the name, icon and launch command from its local
+[program table](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/src/programs.rs).
+It falls back to a generic agent icon for an unknown `app`. The
+[profile format](https://github.com/herdrdev/herdr-app/blob/11ca88ff7f968cf7bb6503b9707893ebb7b53bef/defaults/AGENTS.md#programs-programsjson)
+belongs to the desktop viewing the session, which may be on a different
+machine from the agent.
+
+`alter-zero herdr install` runs before the TUI opens. It adds missing
+fields to the `alter-zero` entry in `programs.json` and supplies the bundled
+`assets/crest.png` at `my-icons/alter-zero.png`. Herdr owns `icons/` and
+rewrites its contents. The launcher uses `alter-zero`, available under
+every install method. Matching `az` would also label Azure CLI sessions.
+A normal session never edits desktop settings.
+
+The installer keeps other programs, custom fields and existing artwork.
+Herdr looks up program keys without regard to case, then tries each
+program's `match` list. The installer reuses an existing key such as
+`Alter-Zero`. If only an alias matches, it reports the conflict and leaves
+the table alone so the new key cannot take over the alias. It also refuses
+ambiguous keys that differ only in case. For optional fields, Herdr treats
+`null` as absent and the installer supplies the same defaults as for a
+missing field.
+
+`src/herdr/profile.rs` validates the table before writing either file,
+installs the icon before referring to it and replaces a changed table
+atomically. The first merge can reformat JSON. A repeat install leaves a
+complete table untouched. The binary tests in `tests/herdr_cli.rs` use
+isolated homes for a fresh install, existing customizations, path selection
+and refusal to rewrite an invalid or symlinked table.
+
 ## Nested agents stay out of the pane
 
 Every process in a herdr pane inherits its variables. An agent run *by* the

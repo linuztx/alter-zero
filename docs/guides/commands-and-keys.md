@@ -258,6 +258,7 @@ Usage: az [OPTIONS] [PROMPT]
        az mcp <COMMAND>
        az plugin <COMMAND>
        az update
+       az herdr install
 
 Commands:
   mcp                            Manage MCP servers in the user config file —
@@ -266,6 +267,7 @@ Commands:
                                  see az plugin --help
   update                         Install the newest release over this binary,
                                  if one is out (the checksum-verified installer)
+  herdr install                  Add the agent profile to Herdr Desktop
 
 Arguments:
   [PROMPT]                       First message of a new conversation, or the
@@ -317,6 +319,8 @@ The subcommands have their own pages:
 - `az plugin` installs and manages plugins and marketplaces:
   [Plugins](using-plugins.md#manage-plugins-from-the-command-line).
 - `az update` installs the newest release on Linux and macOS. On Windows it gives manual update instructions: [Update Alter Zero](updating.md).
+- `az herdr install` adds the name, Crest icon and launcher to
+  [Herdr Desktop](configuration.md#working-inside-herdr).
 - `alter-zero -p` answers one prompt with no screen, for a script or a CI job:
   [Scripting and CI](scripting-and-ci.md).
 

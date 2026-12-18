@@ -92,6 +92,7 @@ alter-zero -p [OPTIONS] [PROMPT]    answer once with no screen, then exit
 alter-zero mcp <COMMAND>            manage MCP servers from a shell
 alter-zero plugin <COMMAND>         install and manage plugins from a shell
 alter-zero update                   install the newest release over this one
+alter-zero herdr install            add the Herdr Desktop profile and Crest icon
 ```
 
 | Option | What it does |
@@ -113,6 +114,12 @@ alter-zero update                   install the newest release over this one
 commands. `alter-zero update` updates a Linux or macOS install made by the
 script or from an archive; every other install updates the way it was made
 (`docs/guides/updating.md`).
+
+In Herdr Desktop the agent shares its status and thread title automatically.
+Run `alter-zero herdr install` once on the desktop computer for its launcher,
+name and icon in Herdr's `programs.json` (`docs/guides/configuration.md`).
+`ALTER_ZERO_HERDR=0` disables reporting. `ALTER_ZERO_THREAD_TITLE=0` hides the
+title and keeps status updates.
 
 ## Where things live
 
