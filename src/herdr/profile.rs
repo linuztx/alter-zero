@@ -12,7 +12,7 @@ use tempfile::NamedTempFile;
 
 use super::AGENT;
 
-/// Herdr reserves `icons/` for its own shipped artwork.
+/// Follow Herdr's custom icon example and keep the Crest separate from bundled artwork.
 const ICON: &str = "my-icons/alter-zero.svg";
 const CREST: &[u8] = include_bytes!("../../assets/crest.svg");
 

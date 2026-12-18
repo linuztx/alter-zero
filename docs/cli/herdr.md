@@ -331,8 +331,9 @@ alias, a malformed or read-only table, or a symlink at the table or icon
 path prevents a new entry. The worker writes `assets/crest.svg` under
 `my-icons/` before atomically replacing `programs.json` so Herdr's file
 watch sees a usable profile. The worker rechecks the original file before
-the rename and defers the update if it detects an edit. Herdr rewrites
-its own `icons/` directory. The first addition can reformat JSON.
+the rename and defers the update if it detects an edit. Herdr refreshes
+only its bundled files in `icons/`. The Crest follows Herdr's example
+for custom artwork in `my-icons/`. The first addition can reformat JSON.
 Later starts can restore a missing bundled icon but never replace
 existing artwork. The launcher uses the full binary name because `az`
 could belong to Azure CLI.
