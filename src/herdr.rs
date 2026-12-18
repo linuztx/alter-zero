@@ -21,8 +21,7 @@
 //!   held as blocked), the command that resumes the session, and nothing at
 //!   all while nothing changed.
 //! - [`Escapes`] — the same reports as herdr-core's escapes: `done` for a
-//!   finished turn, once, the independent window title Herdr Desktop reads,
-//!   and the clear that ends them.
+//!   finished turn, once, and the clear that ends them.
 //! - [`Reporter`] — the worker thread that writes the reports: one request at
 //!   a time and only the newest, each under a fresh [`next_seq`], re-sent on a
 //!   backoff after a failure and on a keepalive after a success, and the
@@ -643,8 +642,6 @@ pub struct Escapes {
     last: Option<String>,
     /// The state that escape reported.
     last_state: Option<EscapeState>,
-    /// The window title we set. A session without one leaves the shell's alone.
-    last_title: Option<String>,
     /// The quit's clear was given: nothing is reported after it.
     cleared: bool,
 }
@@ -673,24 +670,6 @@ impl Escapes {
         }
         self.last = Some(escape.clone());
         self.last_state = Some(state);
-        Some(escape)
-    }
-
-    /// Herdr Desktop reads the terminal title independently of OSC 7501.
-    /// A late title must leave a completed turn marked done. Pass `None` to
-    /// clear our title when the conversation loses it or the session quits.
-    pub fn title(&mut self, title: Option<&str>) -> Option<String> {
-        if self.cleared || self.last_title.as_deref() == title {
-            return None;
-        }
-        // OSC 0 carries literal text. Keep the same control, bidi and length
-        // guards as the composer even for a caller supplying an untrusted name.
-        let title = title.and_then(crate::thread_title::clean_title);
-        if self.last_title == title {
-            return None;
-        }
-        let escape = format!("\x1b]0;{}\x07", title.as_deref().unwrap_or_default());
-        self.last_title = title;
         Some(escape)
     }
 
@@ -2342,42 +2321,6 @@ mod tests {
         let mut escapes = Escapes::default();
         escapes.update(&status(State::Idle, None), false);
         assert_eq!(escapes.update(&status(State::Idle, None), false), None);
-    }
-
-    #[test]
-    fn desktop_titles_change_independently_of_the_turn() {
-        let mut escapes = Escapes::default();
-        assert_eq!(escapes.title(None), None, "leave the shell title alone");
-        escapes.update(&status(State::Working, None), false);
-        assert_eq!(
-            escapes.title(Some("Fix café receipts")).as_deref(),
-            Some("\x1b]0;Fix café receipts\x07")
-        );
-        assert_eq!(escapes.title(Some("Fix café receipts")), None);
-        assert_eq!(
-            escapes.update(&status(State::Idle, None), false),
-            bare(EscapeState::Done)
-        );
-        assert_eq!(
-            escapes.title(Some("Review receipts")).as_deref(),
-            Some("\x1b]0;Review receipts\x07")
-        );
-        assert_eq!(escapes.last_state, Some(EscapeState::Done));
-        assert_eq!(escapes.title(None).as_deref(), Some("\x1b]0;\x07"));
-        assert_eq!(escapes.title(None), None);
-        escapes.clear();
-        assert_eq!(escapes.title(Some("Late title")), None);
-    }
-
-    #[test]
-    fn a_desktop_title_cannot_end_its_escape_or_write_another() {
-        let mut escapes = Escapes::default();
-        assert_eq!(
-            escapes
-                .title(Some("Test\x07\x1b]52;c;bad\u{9c}\n\u{202e}done"))
-                .as_deref(),
-            Some("\x1b]0;Test ]52;c;bad done\x07")
-        );
     }
 
     #[test]

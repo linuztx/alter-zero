@@ -123,6 +123,7 @@ pub(crate) mod sponsor;
 pub(crate) mod startup;
 pub(crate) mod stream;
 pub(crate) mod telemetry;
+pub(crate) mod terminal_title;
 pub(crate) mod theme;
 pub(crate) mod thread_title;
 pub(crate) mod trust;
@@ -368,6 +369,10 @@ pub(crate) struct Session<'t> {
     /// socket. `None` outside herdr — and until bootstrap starts it after
     /// the first frame, so a slow socket can never delay that frame.
     herdr: Option<herdr::HerdrReporter>,
+    /// The terminal's title as the session last wrote it
+    /// (`docs/screen/terminal-title.md`): carried across a `/worktree`
+    /// switch, so the terminal's own title is saved once and restored once.
+    titles: Option<alter_zero::terminal_title::Titles>,
     /// The `@` file-search worker's handle, kept so the thread's lifetime is
     /// tied to the session's. Never joined.
     _file_worker: JoinHandle<()>,

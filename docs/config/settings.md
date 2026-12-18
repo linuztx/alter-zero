@@ -19,12 +19,14 @@ per change.
   Image width             120
   Auto-resize images      true
   Animate mascot          true
+  Thread title            true
+  Terminal title          thread + project
   Error retry             3
   Tools                   true
   Permission mode         auto
   ...
   Max tool calls          0
-  (1/21)
+  (1/25)
 
   Hide the model's chain-of-thought…
 
@@ -34,7 +36,7 @@ per change.
 
 ## The settings
 
-Twenty-three rows, each one a knob the running session actually reads. Every value
+Twenty-five rows, each one a knob the running session actually reads. Every value
 **cycles** — there is no free-text field anywhere, so Enter and Space mean the
 same thing on every row and the menu never needs an edit mode.
 
@@ -47,6 +49,7 @@ same thing on every row and the menu never needs an edit mode.
 | **Auto-resize images** | `true` / `false` | Whether a large picture is downscaled to 2000×2000 before it is **sent to the model** (`docs/rendering/images.md`). Nothing to do with the display, so the row stays available even on a terminal that can't draw. |
 | **Animate mascot** | **`true`** / `false` | Whether the banner mascot blinks, glances and plays its own move while the conversation under it is empty — watching what is typed, napping when it is left alone, starting awake at a key — and in the `/mascot` picker's preview (`docs/screen/mascot-animation.md`). Read by the frame that poses the banner, so `false` puts it back to rest on the very next draw and schedules nothing: an idle session writes nothing to the terminal. Seeded from `ALTER_ZERO_MASCOT_ANIMATION`. Needs nothing from the host, so it is never unavailable. |
 | **Thread title** | **`true`** / `false` | Whether the main conversation is named on the input box's top rule — a few words the model writes after every message you send, answering with the same title while the conversation stays on one subject (`docs/screen/thread-title.md`). Each message costs one small side request on the session's model (or `ALTER_ZERO_THREAD_TITLE_MODEL`), which runs beside the turn and never enters the conversation. `false` sends no request and shows no title, on the rule or in `/resume`, which lists conversations by their first message instead; on again, the title is back if it is still the same conversation. Read by the frame that draws the rule, so nothing is rebuilt, and by `/resume` and `/worktree`'s browser as they list. Seeded from `ALTER_ZERO_THREAD_TITLE`. Needs nothing from the host — the offline demo titles too — so it is never unavailable. |
+| **Terminal title** | **`thread + project`** / `thread only` / `off` | Name the terminal tab or window with the visible thread title and the project, the thread alone or neither (`docs/screen/terminal-title.md`). The default shows the project until a thread title is available. Seeded by `ALTER_ZERO_TERMINAL_TITLE` (`1`, `thread`, `0`). |
 | **Error retry** | `0` / `1` / `2` / `3` / `5` / `10` | How many times a request the provider **answers badly** (a `5xx`, a reset, a stall) is retried before the error surfaces (`llm::retry`, the `retrying n/N` status). A connection that cannot be made at all is not counted: it is **waited for**, every few seconds for as long as it takes, under the `Waiting for internet…` status (`docs/llm/offline.md`). `0` means never retry, the wait included. Was the fixed `MAX_RETRIES = 3`. Auto mode's safety check retries on the same budget (`docs/tools/permissions.md` *Reaching a verdict*) — silently, and without the wait: a verdict whose host cannot be reached asks the user instead. |
 | **Tools** | `true` / `false` | Whether `bash`/`read`/`write`/`edit`/`agent` are offered to the model at all (`docs/tools/tools.md`). Seeded from `ALTER_ZERO_TOOLS`. Off also withdraws both halves of the `<system-reminder>` — the skills listing and the agent-type listing (`docs/agents/subagents.md`): a roster for a tool the request never carries is a dead end. |
 | **Permission mode** | `manual` / `edit` / **`auto`** / `master` | The same posture Shift+Tab cycles (`docs/tools/permissions.md`) — the row is a second door onto one state, not a copy of it. **`auto` until a project saves another mode**, which it keeps per project in `permissions.json` rather than `settings.json`; seeded for a run, and never saved, from `ALTER_ZERO_PERMISSION_MODE`. |
@@ -149,6 +152,11 @@ so a session in `~` doesn't persist "checkpoints off" into every later project.
 [`SessionSettings::availability`] carries the boundary's verdict, injected at
 bootstrap like the clock.
 
+**Terminal title** shows `off (unavailable)` under GNU Screen, in classic
+Herdr panes and in Herdr with reporting disabled. The session checks for
+a title writer when the menu opens. It leaves the directory's saved
+preference alone.
+
 ## The shape
 
 `SettingsPicker` is `ModelPicker`'s sibling: it lives in `App` as an
@@ -173,7 +181,7 @@ page (`docs/architecture/view-flow.md` *A picker's page*):
     Show images          true
     Image width          120
     Auto-resize images   true
-    (1/21)
+    (1/25)
 
     Hide the model's chain-of-thought instead of streaming it above the composer
 

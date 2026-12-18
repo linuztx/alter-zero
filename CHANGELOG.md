@@ -14,9 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
-- **Herdr Desktop shows the conversation title** in its Agents list and
-  unnamed tabs. The title follows the session through a rename, resume
-  or `/clear`. Turn off **Thread title** to keep just the status updates.
+- **Terminal titles follow your conversation.** Tabs and windows show
+  the thread and project, for example `Fix wrap bug | alter-zero`. In
+  `/settings`, choose **Terminal title** to show just the thread or leave
+  the terminal title alone. [Settings](docs/guides/configuration.md#change-settings)
+- **Herdr Desktop** shows the title in the Agents list and unnamed tabs.
   Starting a local session automatically adds the Crest SVG icon and
   an Alter Zero launcher to Herdr's **+** menu.
   [Working inside Herdr](docs/guides/configuration.md#working-inside-herdr)

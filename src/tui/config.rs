@@ -37,6 +37,7 @@ use alter_zero::permission::{PermissionMode, PermissionRules, PermissionsFile};
 use alter_zero::scratchpad;
 use alter_zero::settings::{SessionSettings, SettingKey, SettingsFile};
 use alter_zero::stream;
+use alter_zero::terminal_title;
 use alter_zero::ui;
 
 use super::host::{self, local_date, os_context, user_context};
@@ -1547,6 +1548,13 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // the composer rule its phases read (docs/screen/thread-title.md).
     if let Some(on) = env_flag_set(THREAD_TITLE_ENV) {
         settings.thread_title = on;
+    }
+    // The Terminal title mode is independent of whether the model names
+    // the thread. An unrecognised value leaves the directory's choice alone.
+    if let Ok(value) = std::env::var(terminal_title::TERMINAL_TITLE_ENV)
+        && let Some(mode) = terminal_title::Mode::from_env(&value)
+    {
+        settings.terminal_title = mode;
     }
     settings
 }

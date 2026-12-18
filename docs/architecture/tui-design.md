@@ -206,7 +206,7 @@ page — is drawn in the composer's place.
 
   → Hide thinking        false                 the window: `→` under the `❯`
     Verbose output       false
-    (1/24)                                     the counter, under the names
+    (1/25)                                     the counter, under the names
 
     Hide the model's chain-of-thought …        the highlighted row's detail
 
@@ -270,7 +270,11 @@ Reach for these before writing a builder.
   lists, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
-  filters; `/settings` and `/skills` match a row's description too.
+  filters. `/settings` and `/skills` match a row's description too.
+  **Terminal title** follows **Thread title** in `/settings`. It cycles
+  through `thread + project`, `thread only` and `off` without changing
+  the label on the composer. Hosts without a title writer show
+  `off (unavailable)` (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).

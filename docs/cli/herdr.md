@@ -299,18 +299,14 @@ the program sets the window title with OSC 0, terminated by BEL. Herdr
 keeps a tab name you chose and filters out shell-like titles such as paths
 and names containing `@`.
 
-Only the herdr-core branch of `Session::sync_herdr` writes the title. At
-each sync it checks `App::thread_title()` independently of the status
-tracker. A name can arrive while a turn is working or after it finishes.
-Changing it must leave a pending `done` alone. The name is the main
-conversation's full [thread title](../screen/thread-title.md), before the
-composer clips it. No prompt, account or model name stands in for a missing
-title. A resumed conversation starts with its saved name. Losing the title
-or turning **Thread title** off clears a title we set, as does quitting.
-An untitled session leaves the terminal's existing title alone.
-Under GNU Screen (`STY` set), the session only emits status. Screen can
-truncate Unicode title characters to control bytes, even with another
-multiplexer nested inside it.
+The [terminal title writer](../screen/terminal-title.md) handles OSC 0
+separately from `Session::sync_herdr`. An answer arriving after a turn
+finishes must leave its `done` status alone. A resumed conversation
+starts with its saved name. By default the project appears alongside
+that name, or alone when **Thread title** is off. **Terminal title** can
+also show just the thread or leave the terminal's title alone. Neither
+choice affects status. Under GNU Screen (`STY` set), the session skips
+OSC 0 because Screen can truncate Unicode to terminal control bytes.
 
 ### Installing the desktop profile
 

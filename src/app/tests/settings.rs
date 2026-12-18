@@ -172,6 +172,7 @@ fn cycling_an_unavailable_setting_explains_itself_instead() {
         native_tools: true,
         imagegen: true,
         images: true,
+        terminal_title: true,
         telemetry: true,
         update_check: true,
     });

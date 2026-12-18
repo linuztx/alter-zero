@@ -78,6 +78,7 @@ under `"projects"` in the files above.
 | Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them |
 | Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
 | Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
+| Terminal title | `thread + project` | `thread only`, `off` | Name the terminal tab or window. The default shows just the project until the conversation has a title or while **Thread title** is off |
 | Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
 | Tools | `true` | `false` | Offer the agent its tools. Off, it can only talk |
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
@@ -245,6 +246,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` | The `AGENTS.md` budget; `0` turns Project docs off |
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
+| `ALTER_ZERO_TERMINAL_TITLE` | Terminal title for this run. Use `1` for thread and project, `thread` for the thread alone or `0` for off |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
@@ -255,7 +257,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_PROJECT_CONFIG=0` | Ignore the project's hooks and MCP servers |
 | `ALTER_ZERO_PLUGINS=0` | Load no plugins |
 | `ALTER_ZERO_SCRATCHPAD=0` | No session scratch folder |
-| `ALTER_ZERO_HERDR=0` | Don't share status or the thread title with Herdr |
+| `ALTER_ZERO_HERDR=0` | Skip profile registration, status and terminal titles inside Herdr |
 | `ALTER_ZERO_CHECKPOINT_MAX_FILES`, `ALTER_ZERO_CHECKPOINT_MAX_BYTES` | Size limits for checkpoints; `0` means none |
 | `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS`, `ALTER_ZERO_MCP_TOOL_TIMEOUT_MS` | MCP timeouts |
 | `ALTER_ZERO_IMAGE_CACHE_MAX_BYTES` | The pasted-image cap, 512 MiB by default; `0` means none |
@@ -298,13 +300,13 @@ restarts reopens the conversation. In a [herdr-core](https://herdr.dev/core)
 terminal, the runtime under the Herdr app, it reports the same states, and
 what a prompt is waiting on, so `hc` shows Alter Zero by name.
 
-Herdr Desktop's Agents list and unnamed tabs also follow the
-[conversation's title](everyday-use.md#the-conversations-title). Resuming
-a conversation brings its title back. Herdr keeps tab names you set
-yourself. Turn off **Thread title** in `/settings` to hide the title while
-keeping status updates, or set `ALTER_ZERO_HERDR=0` to stop sharing both.
-Inside GNU Screen, Alter Zero skips the terminal title because Screen can
-misread Unicode characters as terminal controls.
+Herdr Desktop's Agents list and unnamed tabs use the terminal title,
+for example `Fix wrap bug | alter-zero`. Resuming brings back the
+[conversation's title](everyday-use.md#the-conversations-title). Herdr
+keeps tab names you set yourself. Choose **Terminal title** in `/settings`
+to hide the project name or turn off the whole title while keeping
+status updates. GNU Screen can misread Unicode as terminal controls, so
+Alter Zero skips titles there.
 
 Start Alter Zero once in a **local Herdr Desktop terminal** to add the
 Crest SVG and an **Alter Zero** launcher to Herdr's **+** menu. The

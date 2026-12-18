@@ -9,8 +9,8 @@
 //! the tracker says something changed — a compare on the common path, no
 //! I/O — and the worker writes it, retries a failed one, keeps a delivered
 //! one alive and releases the pane last, under bounded waits throughout.
-//! The loop writes herdr-core's status and Herdr Desktop's window title
-//! between frames, each only when it changes.
+//! The loop writes herdr-core's status directly, a few dozen
+//! bytes to the terminal, between frames, and only when the state changed.
 
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,7 @@ enum Line {
     /// A herdr pane's socket, through the worker.
     Socket(Reporter),
     /// A herdr-core terminal: escapes the loop writes to it.
-    Terminal { escapes: Escapes, titles: bool },
+    Terminal(Escapes),
 }
 
 /// The session's line to herdr: what to tell it, and where that goes.
@@ -79,16 +79,7 @@ impl HerdrReporter {
             // look up on `PATH`.
             Host::Terminal => {
                 register_profile();
-                (
-                    Tracker::new(None),
-                    Line::Terminal {
-                        escapes: Escapes::default(),
-                        // GNU Screen truncates Unicode titles to bytes, which
-                        // can turn ordinary text into terminal controls. TERM
-                        // alone is ambiguous because tmux also uses "screen".
-                        titles: std::env::var_os("STY").is_none(),
-                    },
-                )
+                (Tracker::new(None), Line::Terminal(Escapes::default()))
             }
         };
         Some(Self {
@@ -96,6 +87,18 @@ impl HerdrReporter {
             line,
             interrupted: false,
         })
+    }
+
+    /// Classic panes use only the socket. An opted-out Herdr session
+    /// must also stay silent when the ordinary terminal writer starts.
+    pub(crate) fn allows_title(reporter: Option<&Self>) -> bool {
+        match reporter {
+            Some(reporter) => matches!(reporter.line, Line::Terminal(_)),
+            None => {
+                !std::env::var(herdr::TERMINAL_ID_ENV).is_ok_and(|id| !id.trim().is_empty())
+                    && !std::env::var(herdr::HERDR_ENV).is_ok_and(|flag| flag.trim() == "1")
+            }
+        }
     }
 
     /// The session works in `dir` when the pane's shell is not in it, after
@@ -117,15 +120,6 @@ impl Session<'_> {
         let Some(herdr) = self.herdr.as_mut() else {
             return;
         };
-        // A title can arrive without a change of activity or session id.
-        if let Line::Terminal {
-            escapes,
-            titles: true,
-        } = &mut herdr.line
-            && let Some(title) = escapes.title(self.app.thread_title())
-        {
-            let _ = self.term.write_escape(&title);
-        }
         // Stopping a turn ends it at once, so this sync is the one that
         // reports the end, or a queued message's turn already under way.
         let interrupted = std::mem::take(&mut herdr.interrupted);
@@ -135,7 +129,7 @@ impl Session<'_> {
         };
         match &mut herdr.line {
             Line::Socket(reporter) => reporter.post(report),
-            Line::Terminal { escapes, .. } => {
+            Line::Terminal(escapes) => {
                 if let Some(escape) = escapes.update(&report.status, interrupted) {
                     // A write that fails is the terminal gone, which the
                     // next paint reports.
@@ -174,10 +168,7 @@ impl Session<'_> {
         };
         match &mut herdr.line {
             Line::Socket(reporter) => reporter.release(herdr::RELEASE_WAIT),
-            Line::Terminal { escapes, .. } => {
-                if let Some(title) = escapes.title(None) {
-                    let _ = self.term.write_escape(&title);
-                }
+            Line::Terminal(escapes) => {
                 if let Some(clear) = escapes.clear() {
                     let _ = self.term.write_escape(clear);
                 }

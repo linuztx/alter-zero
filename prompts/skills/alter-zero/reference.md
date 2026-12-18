@@ -114,11 +114,16 @@ commands. `alter-zero update` updates a Linux or macOS install made by the
 script or from an archive; every other install updates the way it was made
 (`docs/guides/updating.md`).
 
-In Herdr Desktop the agent shares its status and thread title automatically.
-A local session adds the launcher, name and Crest SVG to the desktop's
-existing configuration (`docs/guides/configuration.md`).
-`ALTER_ZERO_HERDR=0` disables registration and reporting. `ALTER_ZERO_THREAD_TITLE=0` hides the
-title and keeps status updates.
+Terminal title in `/settings` controls the tab or window title. Set
+`ALTER_ZERO_TERMINAL_TITLE=1` for thread and project (default), `thread`
+for the thread alone or `0` to leave the terminal title alone.
+`ALTER_ZERO_THREAD_TITLE=0` stops naming conversations. The default terminal
+title then shows only the project.
+
+Herdr Desktop uses the terminal title alongside the agent's status. A local
+session adds the launcher, name and Crest SVG to its existing configuration
+(`docs/guides/configuration.md`). `ALTER_ZERO_HERDR=0` disables registration,
+title and status reporting in Herdr.
 
 ## Where things live
 

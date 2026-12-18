@@ -36,7 +36,8 @@ hc_launch() {
 	shift 2
 	rm -f "$HC_GO"
 	: >"$raw"
-	launch -n "$sess" 100 30 "until [ -e $HC_GO ]; do sleep 0.05; done; exec env $CFG_ENV_NOHIST $* $BIN $resume"
+	# Track the thread alone so losing it clears the terminal title.
+	launch -n "$sess" 100 30 "until [ -e $HC_GO ]; do sleep 0.05; done; exec env $CFG_ENV_NOHIST ALTER_ZERO_TERMINAL_TITLE=thread $* $BIN $resume"
 	tmux pipe-pane -t "$sess" -o "cat >> $raw"
 	touch "$HC_GO"
 	wait_for 10 "$sess" -E '^❯' || fail "the app never came up in $sess"
@@ -182,6 +183,12 @@ expect_eq "$(hc_titles "$HC_HIDDEN")" "" "Thread title off hides a saved title"
 HC_SCREEN="$SMOKE_TMP/herdr-core-screen.raw"
 hc_launch --continue "${S132B}_screen" "$HC_SCREEN" "$HC_TERMINAL" ALTER_ZERO_THREAD_TITLE=1 STY=123.pts-0.host
 wait_for 5 "${S132B}_screen" -F "─ Permission demo ─" || fail "Screen hid the composer's title"
+submit "${S132B}_screen" "/settings"
+wait_for 5 "${S132B}_screen" -F "Enter/Space to change" || fail "Screen hid the settings menu"
+tmux send-keys -t "${S132B}_screen" -l "title"
+wait_for 5 "${S132B}_screen" -E "Terminal title +off \(unavailable\)" || fail "Screen offered a terminal title"
+tmux send-keys -t "${S132B}_screen" C-c
+wait_for 5 "${S132B}_screen" -F "─ Permission demo ─" || fail "the settings menu did not close"
 submit "${S132B}_screen" "/quit"
 wait_gone 5 "${S132B}_screen" || fail "the session inside Screen did not quit"
 poll 5 hc_last_is "$HC_SCREEN" clear || fail "Screen hid the status too"

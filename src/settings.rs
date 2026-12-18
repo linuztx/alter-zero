@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::images::{DEFAULT_IMAGE_WIDTH, IMAGE_WIDTH_CHOICES};
 use crate::llm::tool_search::ToolSearchMode;
 use crate::permission::PermissionMode;
+use crate::terminal_title::Mode as TerminalTitleMode;
 
 /// The retry counts **Error retry** cycles through — 0 (never retry) up to a
 /// stubborn 10, with the historical [`crate::llm::retry::MAX_RETRIES`] default
@@ -74,6 +75,8 @@ pub enum SettingKey {
     /// Name the main conversation on the input box's rule, asking the model
     /// after every message (`docs/screen/thread-title.md`).
     ThreadTitle,
+    /// Choose what names the terminal tab or window (`docs/screen/terminal-title.md`).
+    TerminalTitle,
     /// How many times a failed request is retried (`llm::retry`); a lost
     /// connection is waited for instead, and `0` turns both off
     /// (`docs/llm/offline.md`).
@@ -132,6 +135,7 @@ impl SettingKey {
         Self::AutoResizeImages,
         Self::AnimateMascot,
         Self::ThreadTitle,
+        Self::TerminalTitle,
         Self::ErrorRetry,
         Self::Tools,
         Self::PermissionMode,
@@ -162,6 +166,7 @@ impl SettingKey {
             Self::AutoResizeImages => "Auto-resize images",
             Self::AnimateMascot => "Animate mascot",
             Self::ThreadTitle => "Thread title",
+            Self::TerminalTitle => "Terminal title",
             Self::ErrorRetry => "Error retry",
             Self::Tools => "Tools",
             Self::PermissionMode => "Permission mode",
@@ -204,6 +209,9 @@ impl SettingKey {
             }
             Self::ThreadTitle => {
                 "Name the conversation above the input box, asking the model after each message"
+            }
+            Self::TerminalTitle => {
+                "Name the terminal tab or window after the thread, with or without the project"
             }
             Self::ErrorRetry => {
                 "Retries before a failed request gives up — a lost connection is waited for"
@@ -304,6 +312,9 @@ pub struct SettingAvailability {
     /// `false (unavailable)`; **Auto-resize images** stays available either
     /// way, since it is about the request, not the screen.
     pub images: bool,
+    /// Whether the session can write a terminal title
+    /// (`docs/screen/terminal-title.md`). The composer can still show its own.
+    pub terminal_title: bool,
     /// Whether there is a config home to keep an install id in
     /// (`docs/distribution/telemetry.md`). Without one a fresh random id per launch would
     /// count one person as many, so the row reports `false (unavailable)`
@@ -326,6 +337,7 @@ impl Default for SettingAvailability {
             native_tools: true,
             imagegen: true,
             images: true,
+            terminal_title: true,
             telemetry: true,
             update_check: true,
         }
@@ -379,6 +391,10 @@ pub struct SessionSettings {
     /// turning it off is what its entry records, `docs/screen/thread-title.md`).
     #[serde(skip_serializing_if = "is_true")]
     pub thread_title: bool,
+    /// What the terminal title shows (the thread and project by default,
+    /// `docs/screen/terminal-title.md`).
+    #[serde(skip_serializing_if = "TerminalTitleMode::is_default")]
+    pub terminal_title: TerminalTitleMode,
     /// Retries per failed request (default 3).
     #[serde(skip_serializing_if = "is_default_retry")]
     pub error_retry: u32,
@@ -472,6 +488,7 @@ impl Default for SessionSettings {
             auto_resize_images: true,
             animate_mascot: true,
             thread_title: true,
+            terminal_title: TerminalTitleMode::default(),
             error_retry: crate::llm::retry::MAX_RETRIES,
             tools: true,
             checkpoints: false,
@@ -615,6 +632,7 @@ impl SessionSettings {
             // The two display rows need a terminal that can draw; the payload
             // row does not (`docs/rendering/images.md`).
             SettingKey::ShowImages | SettingKey::ImageWidth => self.availability.images,
+            SettingKey::TerminalTitle => self.availability.terminal_title,
             SettingKey::PermissionMode => mode.is_some(),
             // Nowhere to keep an install id = nothing to turn on.
             SettingKey::Telemetry => self.availability.telemetry,
@@ -639,6 +657,10 @@ impl SessionSettings {
             SettingKey::AutoResizeImages => bool_text(self.auto_resize_images),
             SettingKey::AnimateMascot => bool_text(self.animate_mascot),
             SettingKey::ThreadTitle => bool_text(self.thread_title),
+            SettingKey::TerminalTitle if !self.availability.terminal_title => {
+                TerminalTitleMode::Off.label().to_string()
+            }
+            SettingKey::TerminalTitle => self.terminal_title.label().to_string(),
             SettingKey::ErrorRetry => self.error_retry.to_string(),
             SettingKey::Tools => bool_text(self.tools),
             SettingKey::PermissionMode => mode.map_or_else(
@@ -685,6 +707,7 @@ impl SessionSettings {
             SettingKey::AutoResizeImages => self.auto_resize_images = !self.auto_resize_images,
             SettingKey::AnimateMascot => self.animate_mascot = !self.animate_mascot,
             SettingKey::ThreadTitle => self.thread_title = !self.thread_title,
+            SettingKey::TerminalTitle => self.terminal_title = self.terminal_title.next(),
             SettingKey::ErrorRetry => self.error_retry = next_in(RETRY_CHOICES, &self.error_retry),
             SettingKey::Tools => self.tools = !self.tools,
             SettingKey::PermissionMode => return false,
@@ -732,6 +755,7 @@ impl SessionSettings {
             SettingKey::AutoResizeImages => self.auto_resize_images = live.auto_resize_images,
             SettingKey::AnimateMascot => self.animate_mascot = live.animate_mascot,
             SettingKey::ThreadTitle => self.thread_title = live.thread_title,
+            SettingKey::TerminalTitle => self.terminal_title = live.terminal_title,
             SettingKey::ErrorRetry => self.error_retry = live.error_retry,
             SettingKey::Tools => self.tools = live.tools,
             SettingKey::Checkpoints => self.checkpoints = live.checkpoints,

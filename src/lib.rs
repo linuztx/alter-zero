@@ -218,6 +218,7 @@ pub mod subprocess;
 pub mod tasks;
 pub mod telemetry;
 pub mod term;
+pub mod terminal_title;
 pub mod textarea;
 pub mod thread_title;
 pub mod tips;

@@ -1133,15 +1133,22 @@ an installer.
   `blocked` with `kind=permission` or `kind=question`, a failed turn as
   `error`, a turn that ended on its own as `done` once (an interrupted one
   as `idle`), `app=alter-zero` on every report, and `state=clear` on quit.
-  Herdr Desktop also reads the terminal title. The same sync checks
-  `App::thread_title()` and writes OSC 0 only when the title changes. A
-  late title leaves the turn's status alone. The session clears its title
-  when the name disappears and on quit. `ALTER_ZERO_HERDR=0` disables
-  both hosts' reports, including the title. At the first herdr-core
-  launch a worker adds a missing Alter Zero profile and the transparent
-  Crest SVG to the desktop's existing configuration directory. It leaves
-  personal profiles, aliases and artwork alone. A remote desktop needs
-  the same entry on the computer displaying the session.
+  Herdr Desktop reads the terminal's window title separately. A late
+  title leaves the turn's status alone. `ALTER_ZERO_HERDR=0` disables
+  reporting, terminal titles and profile registration inside Herdr.
+  On the first herdr-core launch a worker adds a missing Alter Zero
+  profile and the transparent Crest SVG to the desktop's existing
+  configuration directory. It leaves personal profiles, aliases and
+  artwork alone. A remote desktop needs the same entry on the computer
+  displaying the session.
+
+- **Terminal titles** (`docs/screen/terminal-title.md`). The interactive
+  session writes a changed thread and project name to OSC 0 between
+  frames. **Terminal title** also supports the thread alone or no title.
+  The project alone names an untitled conversation in the default mode.
+  One writer spans `/worktree` switches, saves the shell's title on the
+  first write and restores it on disable or quit. Headless runs, classic
+  Herdr panes and GNU Screen leave the terminal title alone.
 
 ## Architecture
 
@@ -2115,15 +2122,15 @@ a phase run on its own is as hermetic as one run by the suite):
   developer's real multiplexer — `docs/cli/herdr.md`) before its first
   launch, then spells out per launch the ones
   it wants —
-  exporting five switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
+  exporting six switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
   `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's
   status line would otherwise land in every strip a phase holds past three
   seconds, `ALTER_ZERO_MASCOT_ANIMATION`, whose blinks would put whatever
-  pose the lot fell on in a capture of a fresh screen, and
+  pose the lot fell on in a capture of a fresh screen,
   `ALTER_ZERO_THREAD_TITLE`, whose title on the box's top rule would change
-  the composer row of every phase that sends a message —
-  `docs/screen/thread-title.md`; the phases that test each feature turn it
-  back on for themselves). Each
+  the composer row of every phase that sends a message, and
+  `ALTER_ZERO_TERMINAL_TITLE`, which would add OSC 0 to raw captures).
+  The phases that test each feature turn it back on for themselves. Each
   is load-bearing: a resolvable key reaches a live provider instead of the
   dummy; `NO_COLOR` makes crossterm emit no SGR at all, so every colour
   assertion (the `/theme` banner accent, the focused shell indicator, the
