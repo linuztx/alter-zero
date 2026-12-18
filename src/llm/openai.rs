@@ -5,7 +5,8 @@
 //! SSE frame parse are pure and unit-tested; [`OpenAiClient::stream_chat`] is the
 //! boundary that opens the blocking request and drains it. See `docs/llm/llm.md`,
 //! and `docs/tools/tool-search.md` *When a wire refuses* for the request a
-//! wire refused for its tool search, sent again one step down.
+//! wire refused for its tool search, sent again one step down. OpenCode
+//! Go's assistant echoes are described in `docs/providers/opencode.md`.
 
 use std::borrow::Cow;
 use std::io::Read;
@@ -19,6 +20,7 @@ use serde_json::json;
 
 use super::body::{BodyReader, BodySource, streamed_request};
 use super::config::ModelConfig;
+use super::opencode;
 use super::thinking::ThinkingSplitter;
 use super::tool_search::{self, NativeLevel, NativeLevels, NativeRender, NativeWire};
 use super::tools::ToolCallRequest;
@@ -545,9 +547,17 @@ impl OpenAiClient {
         self.cfg.drop_refused(&mut fields);
         ChatRequest {
             model: Cow::Borrowed(&self.cfg.model),
-            messages,
+            messages: ChatMessages {
+                items: messages,
+                go: self.is_opencode_go(),
+            },
             fields,
         }
+    }
+
+    fn is_opencode_go(&self) -> bool {
+        self.cfg.provider_id == super::config::OPENCODE_GO
+            && self.cfg.wire_api == super::WireApi::Chat
     }
 
     /// This request's body **as a stream**, in whichever wire format the
@@ -707,8 +717,20 @@ impl OpenAiClient {
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
-        mut on_delta: impl FnMut(Delta),
+        on_delta: impl FnMut(Delta),
     ) -> Result<StreamOutcome> {
+        self.stream_round(messages, cancel, on_delta)
+            .map(|(outcome, _)| outcome)
+    }
+
+    /// Keep the provider's tool echo local to this attempt. A failed stream
+    /// or a retry must never leave it behind for another request.
+    pub(super) fn stream_round(
+        &self,
+        messages: Vec<ChatMessage>,
+        cancel: &CancelToken,
+        mut on_delta: impl FnMut(Delta),
+    ) -> Result<(StreamOutcome, Option<opencode::Details>)> {
         if cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
         }
@@ -754,6 +776,7 @@ impl OpenAiClient {
             // docs/input/interrupt.md).
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || run_transport(req, &tx, &reach));
+            let mut details = self.is_opencode_go().then(opencode::Details::default);
             let outcome = match self.cfg.wire_api {
                 super::WireApi::Responses => drain_responses(&rx, cancel, &mut on_delta),
                 super::WireApi::Anthropic => drain_anthropic(&rx, cancel, &mut on_delta),
@@ -761,7 +784,7 @@ impl OpenAiClient {
                 super::WireApi::CloudCode => {
                     drain_cloud_code(&rx, cancel, &mut on_delta, &self.cfg.model)
                 }
-                super::WireApi::Chat => drain_stream(&rx, cancel, &mut on_delta),
+                super::WireApi::Chat => drain_stream(&rx, cancel, details.as_mut(), &mut on_delta),
             };
             match (outcome, kept) {
                 (Err(LlmError::Api { status, body }), Some(kept))
@@ -775,7 +798,11 @@ impl OpenAiClient {
                     native = self.native_render(&kept, level);
                     messages = kept;
                 }
-                (outcome, _) => return outcome.map_err(|e| self.explain(e)),
+                (outcome, _) => {
+                    return outcome
+                        .map(|outcome| (outcome, details))
+                        .map_err(|e| self.explain(e));
+                }
             }
         }
     }
@@ -949,9 +976,27 @@ impl OpenAiClient {
 #[derive(serde::Serialize)]
 struct ChatRequest<'a> {
     model: Cow<'a, str>,
-    messages: Cow<'a, [ChatMessage]>,
+    messages: ChatMessages<'a>,
     #[serde(flatten)]
     fields: serde_json::Map<String, serde_json::Value>,
+}
+
+struct ChatMessages<'a> {
+    items: Cow<'a, [ChatMessage]>,
+    go: bool,
+}
+
+impl serde::Serialize for ChatMessages<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        if self.go {
+            serializer.collect_seq(self.items.iter().map(opencode::Message::from))
+        } else {
+            self.items.serialize(serializer)
+        }
+    }
 }
 
 impl ChatRequest<'_> {
@@ -960,7 +1005,10 @@ impl ChatRequest<'_> {
     fn into_owned(self) -> ChatRequest<'static> {
         ChatRequest {
             model: Cow::Owned(self.model.into_owned()),
-            messages: Cow::Owned(self.messages.into_owned()),
+            messages: ChatMessages {
+                items: Cow::Owned(self.messages.items.into_owned()),
+                go: self.messages.go,
+            },
             fields: self.fields,
         }
     }
@@ -1419,6 +1467,7 @@ fn pump_lines(
 fn drain_stream(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
+    mut details: Option<&mut opencode::Details>,
     mut on_delta: impl FnMut(Delta),
 ) -> Result<StreamOutcome> {
     let mut splitter = ThinkingSplitter::new();
@@ -1446,6 +1495,7 @@ fn drain_stream(
             &mut tools,
             &mut finish_reason,
             &mut usage,
+            details.as_deref_mut(),
             &mut on_delta,
         )
     })?;
@@ -1464,6 +1514,7 @@ fn drain_stream(
                 &mut tools,
                 &mut finish_reason,
                 &mut usage,
+                details,
                 &mut |d| {
                     yielded = true;
                     on_delta(d);
@@ -1621,6 +1672,7 @@ fn process_sse_line(
     tools: &mut ToolCallAccumulator,
     finish_reason: &mut Option<String>,
     usage: &mut Option<TokenUsage>,
+    details: Option<&mut opencode::Details>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
     let Ok(text) = std::str::from_utf8(line) else {
@@ -1632,7 +1684,15 @@ fn process_sse_line(
     if data == "[DONE]" {
         return SseStep::Done;
     }
-    process_payload(data, splitter, tools, finish_reason, usage, on_delta)
+    process_payload(
+        data,
+        splitter,
+        tools,
+        finish_reason,
+        usage,
+        details,
+        on_delta,
+    )
 }
 
 /// Parse and dispatch one JSON payload (the body of a `data:` frame — or, at
@@ -1645,6 +1705,7 @@ fn process_payload(
     tools: &mut ToolCallAccumulator,
     finish_reason: &mut Option<String>,
     usage: &mut Option<TokenUsage>,
+    details: Option<&mut opencode::Details>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
     if let Some(err) = parse_sse_error(data) {
@@ -1682,7 +1743,7 @@ fn process_payload(
     if let Some(reason) = reason {
         *finish_reason = Some(reason);
     }
-    let (content, reasoning) = parse_sse_data(data);
+    let (content, reasoning) = parse_sse_data(data, details);
     // Nothing to surface this frame (a keep-alive, or a finish_reason-only frame).
     if content.is_empty() && reasoning.is_empty() && pieces.is_empty() {
         return SseStep::Continue;
@@ -1783,23 +1844,27 @@ fn sse_data(line: &str) -> Option<&str> {
 /// The wire shape of one streamed chunk. `choices[].delta` carries the
 /// incremental text; a non-streaming server may put it under `message` instead.
 #[derive(Debug, Deserialize)]
-struct StreamPayload {
-    #[serde(default)]
-    choices: Vec<StreamChoice>,
+struct StreamPayload<'a> {
+    #[serde(default, borrow)]
+    choices: Vec<StreamChoice<'a>>,
 }
 
 #[derive(Debug, Deserialize)]
-struct StreamChoice {
-    #[serde(default)]
-    delta: Option<StreamDelta>,
-    #[serde(default)]
-    message: Option<StreamDelta>,
+struct StreamChoice<'a> {
+    #[serde(default, borrow)]
+    delta: Option<StreamDelta<'a>>,
+    #[serde(default, borrow)]
+    message: Option<StreamDelta<'a>>,
     #[serde(default)]
     finish_reason: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct StreamDelta {
+struct StreamDelta<'a> {
+    // Borrow this extension so other providers and the tool-fragment
+    // parse never allocate a second copy of structured reasoning.
+    #[serde(default, borrow)]
+    reasoning_details: Option<&'a serde_json::value::RawValue>,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
@@ -1958,7 +2023,7 @@ fn parse_sse_usage(data: &str) -> Option<TokenUsage> {
 /// across choices (chat completions almost always have exactly one). Unparseable
 /// payloads yield empty deltas (skipped by the caller), never an error — a
 /// provider's keep-alive or non-delta frames shouldn't kill the stream.
-fn parse_sse_data(data: &str) -> (String, String) {
+fn parse_sse_data(data: &str, mut details: Option<&mut opencode::Details>) -> (String, String) {
     let Ok(payload) = serde_json::from_str::<StreamPayload>(data) else {
         return (String::new(), String::new());
     };
@@ -1971,6 +2036,9 @@ fn parse_sse_data(data: &str) -> (String, String) {
         }
         if let Some(r) = delta.reasoning_content.or(delta.reasoning) {
             reasoning.push_str(&r);
+        }
+        if let (Some(out), Some(raw)) = (details.as_deref_mut(), delta.reasoning_details) {
+            out.capture(raw);
         }
     }
     (content, reasoning)
@@ -2815,35 +2883,73 @@ mod tests {
     }
 
     #[test]
+    fn opencode_go_replays_signed_details_but_prefers_full_text_to_a_summary() {
+        for (kind, expected) in [
+            ("reasoning.text", "reasoning_details"),
+            ("summary", "reasoning_content"),
+        ] {
+            let frame = json!({"choices":[{"delta":{
+                "reasoning_content":"thinking",
+                "reasoning_details":[{"type":kind,"signature":"signed","text":"thinking"}]
+            }}]});
+            let mut details = opencode::Details::default();
+            let (_, text) = parse_sse_data(&frame.to_string(), Some(&mut details));
+            let replay = opencode::Replay::from_stream(text, details).unwrap();
+            let sent = serde_json::to_value(&replay).unwrap();
+            assert!(sent.get(expected).is_some(), "{sent}");
+            assert_eq!(sent.as_object().unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn opencode_go_rejects_an_oversize_series_of_details_as_a_whole() {
+        let mut details = opencode::Details::default();
+        let frame = json!({"choices":[{"delta":{
+            "reasoning_details":[{"type":"reasoning.encrypted","data":"x".repeat(128 * 1024)}]
+        }}]})
+        .to_string();
+        for _ in 0..65 {
+            parse_sse_data(&frame, Some(&mut details));
+        }
+        assert!(opencode::Replay::from_stream(String::new(), details).is_none());
+    }
+
+    #[test]
     fn parse_sse_data_reads_content_delta() {
-        let (c, r) = parse_sse_data(r#"{"choices":[{"delta":{"content":"Hi"}}]}"#);
+        let (c, r) = parse_sse_data(r#"{"choices":[{"delta":{"content":"Hi"}}]}"#, None);
         assert_eq!(c, "Hi");
         assert!(r.is_empty());
     }
 
     #[test]
     fn parse_sse_data_reads_native_reasoning() {
-        let (c, r) = parse_sse_data(r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#);
+        let (c, r) = parse_sse_data(
+            r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#,
+            None,
+        );
         assert!(c.is_empty());
         assert_eq!(r, "hmm");
     }
 
     #[test]
     fn parse_sse_data_reads_the_reasoning_alias() {
-        let (_c, r) = parse_sse_data(r#"{"choices":[{"delta":{"reasoning":"why"}}]}"#);
+        let (_c, r) = parse_sse_data(r#"{"choices":[{"delta":{"reasoning":"why"}}]}"#, None);
         assert_eq!(r, "why");
     }
 
     #[test]
     fn parse_sse_data_falls_back_to_message_for_non_streaming() {
-        let (c, _r) = parse_sse_data(r#"{"choices":[{"message":{"content":"full"}}]}"#);
+        let (c, _r) = parse_sse_data(r#"{"choices":[{"message":{"content":"full"}}]}"#, None);
         assert_eq!(c, "full");
     }
 
     #[test]
     fn parse_sse_data_of_garbage_is_empty_not_a_panic() {
-        assert_eq!(parse_sse_data("not json"), (String::new(), String::new()));
-        assert_eq!(parse_sse_data("{}"), (String::new(), String::new()));
+        assert_eq!(
+            parse_sse_data("not json", None),
+            (String::new(), String::new())
+        );
+        assert_eq!(parse_sse_data("{}", None), (String::new(), String::new()));
     }
 
     /// Run a line's bytes through `process_sse_line`, collecting emitted deltas.
@@ -2868,6 +2974,7 @@ mod tests {
             &mut tools,
             &mut finish,
             &mut usage,
+            None,
             &mut |d| out.push(d),
         );
         (step, out)
@@ -2976,6 +3083,7 @@ mod tests {
             &mut tools,
             &mut finish,
             &mut usage,
+            None,
             &mut |_| {
                 emitted = true;
             },
@@ -3149,6 +3257,7 @@ data: [DONE]
                 &mut tools,
                 &mut finish,
                 &mut usage,
+                None,
                 &mut |_| {},
             );
         }
@@ -3246,7 +3355,7 @@ data: [DONE]
         }
         drop(tx);
         let mut deltas = Vec::new();
-        let out = drain_stream(&rx, &CancelToken::new(), |d| deltas.push(d));
+        let out = drain_stream(&rx, &CancelToken::new(), None, |d| deltas.push(d));
         (out, deltas)
     }
 
@@ -3484,7 +3593,7 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
         let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<u8>>>();
         let cancel = CancelToken::new();
         cancel.cancel();
-        let out = drain_stream(&rx, &cancel, |_| {});
+        let out = drain_stream(&rx, &cancel, None, |_| {});
         drop(tx);
         assert!(matches!(out, Err(LlmError::Cancelled)));
     }
@@ -3505,7 +3614,7 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
             })
         };
         let started = std::time::Instant::now();
-        let out = drain_stream(&rx, &cancel, |_| {});
+        let out = drain_stream(&rx, &cancel, None, |_| {});
         let waited = started.elapsed();
         canceller.join().unwrap();
         drop(tx);

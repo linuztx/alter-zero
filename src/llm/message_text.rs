@@ -1,9 +1,12 @@
 //! Share a message's text between the request snapshots a turn makes
-//! (`docs/performance/memory.md`).
+//! (`docs/performance/memory.md`), including a provider's wire-only tool
+//! reasoning when present (`docs/providers/opencode.md`).
 
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
+
+use super::opencode::Replay;
 
 /// A chat message's text, shared rather than copied.
 ///
@@ -15,30 +18,54 @@ use std::sync::Arc;
 /// (`docs/performance/memory.md`, *A turn copied the conversation every round*); cloning
 /// this handle keeps one allocation alive instead — the
 /// [`ToolArguments`](super::ToolArguments) rule for the rest of the text.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct MessageText(Arc<String>);
+#[derive(Clone, Default)]
+pub struct MessageText {
+    text: Arc<String>,
+    replay: Option<Arc<Replay>>,
+}
+
+// Wire history compares reconstructed messages by their visible content.
+// Only after a match can it restore fields the rollout never recorded.
+impl PartialEq for MessageText {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for MessageText {}
 
 impl MessageText {
     /// The text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
+        self.text.as_str()
     }
 
     /// The text to change in place — copied first when another snapshot
     /// still shares it, so a change never reaches a copy it was not made on.
     pub fn make_mut(&mut self) -> &mut String {
-        Arc::make_mut(&mut self.0)
+        self.replay = None;
+        Arc::make_mut(&mut self.text)
+    }
+
+    pub(super) fn with_replay(mut self, replay: Replay) -> Self {
+        self.replay = Some(Arc::new(replay));
+        self
+    }
+
+    pub(super) fn replay(&self) -> Option<&Replay> {
+        self.replay.as_deref()
     }
 
     /// Buffer capacity and shared-allocation metadata a handle keeps alive,
     /// charged to the retained prefix's budget like
     /// [`ToolArguments`](super::ToolArguments)'.
     pub(crate) fn retained_bytes(&self) -> usize {
-        self.0
+        self.text
             .capacity()
             .saturating_add(std::mem::size_of::<String>())
             .saturating_add(std::mem::size_of::<[usize; 2]>())
+            .saturating_add(self.replay().map_or(0, Replay::retained_bytes))
     }
 }
 
@@ -71,7 +98,10 @@ impl fmt::Display for MessageText {
 impl From<String> for MessageText {
     /// Takes the string's own buffer: no copy.
     fn from(text: String) -> Self {
-        Self(Arc::new(text))
+        Self {
+            text: Arc::new(text),
+            replay: None,
+        }
     }
 }
 

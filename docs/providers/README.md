@@ -13,7 +13,7 @@ key store. The backend these feed is in [llm/](../llm/).
 | [antigravity.md](antigravity.md) | Google Antigravity: Google sign-in, project onboarding, the Cloud Code wire | `src/llm/antigravity.rs`, `src/llm/cloud_code.rs` |
 | [xai.md](xai.md) | xAI Grok on SuperGrok: device sign-in, single-use refresh tokens shared across sessions | `src/llm/xai.rs`, `src/llm/keystore.rs` |
 | [venice.md](venice.md) | Venice.ai over Chat Completions | `providers.toml`, `src/llm/openai.rs` |
-| [opencode.md](opencode.md) | OpenCode Go, its session header and searchable free models | `providers.toml`, `src/llm/models.rs`, `src/llm/auth.rs` |
+| [opencode.md](opencode.md) | OpenCode Go, its session header, searchable free models and tool follow-ups | `providers.toml`, `src/llm/models.rs`, `src/llm/auth.rs`, `src/llm/opencode.rs` |
 | [ollama.md](ollama.md) | Ollama's native `/api/chat` wire and the `num_ctx` it carries | `src/llm/ollama.rs` |
 | [local-models.md](local-models.md) | Signing in to a local model server: the address test, LM Studio, keyless servers | `src/llm/local.rs`, `src/tui/login.rs` |
 | [user-providers.md](user-providers.md) | Your own `~/.alter-zero/providers.toml`, laid over the shipped table | `src/llm/config.rs`, `providers.toml` |

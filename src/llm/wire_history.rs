@@ -13,7 +13,7 @@ use std::borrow::Cow;
 
 /// One request, never a growing collection of past requests. Text is capped;
 /// image encodings remain shared through `AttachmentUrl`.
-const MAX_RETAINED_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_RETAINED_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Default)]
 pub(super) struct WireHistory {

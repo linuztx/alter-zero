@@ -299,11 +299,11 @@ interrupted turn's receipt (`docs/input/interrupt.md`, `smoke.sh` Phase 66).
 
 - **Rollout** — `session::ItemRecord::Reasoning`, so `/resume` restores the
   cells and their text. Old rollouts (no such record) parse unchanged.
-- **Derived context** — a reasoning item is **skipped** by
-  `context::context_messages`. Chat Completions has no place to put a previous
-  round's raw chain-of-thought, and re-sending it would burn context for
-  nothing. Ctrl+D therefore shows no trace of it, which is the truth about what
-  the model receives.
+- **Derived context** — `context::context_messages` skips reasoning items,
+  so Ctrl+D leaves them out. For OpenCode Go, the live request separately
+  echoes `reasoning_content` or `reasoning_details` with assistant tool calls. This comes from
+  the stream and is never reconstructed from a displayed thought
+  (`docs/providers/opencode.md`).
 - **Checkpoints / backtrack** — nothing special: the item is an ordinary
   append, so the conversation-length keys and the Esc-Esc truncation work as
   they always did.

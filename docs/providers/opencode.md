@@ -49,3 +49,22 @@ metadata is unavailable. The smaller positive input or context limit drives
 the gauge. Input modalities tell the client whether to send pictures.
 The reasoning levels advertised in the listing drive Ctrl+T and
 `/effort` through the top-level `reasoning_effort` field.
+
+## Tool follow-ups
+
+Some Go models require `reasoning_content` when the client sends an
+assistant tool call back with its results. The Chat Completions client
+echoes the streamed reasoning on that assistant message. When a model
+sends structured `reasoning_details`, it replays those records in arrival
+order, preserving signatures and opaque data. If both forms arrive, a
+`reasoning.*` record takes precedence over the scalar. A separate summary
+leaves the scalar in place. Reconstructed assistant messages without an
+original value carry an empty string in `reasoning_content`. These fields
+are specific to Go and never appear on user or tool messages.
+
+The echo shares the tool call's lifetime in the active request and counts
+toward the retained prefix's 8 MiB limit. A stream of structured records
+over that budget is discarded in full to avoid replaying a partial signature.
+Rebuilding context from a rollout doesn't copy the displayed thoughts into
+the request. See `docs/llm/prompt-caching.md` and
+`docs/rendering/thinking-stream.md`.

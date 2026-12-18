@@ -9,7 +9,8 @@
 //! (`docs/agents/agent-tool.md`), a fork from the lead's own conversation and
 //! tool set (`docs/agents/fork-agent.md`). MCP schemas past the window's
 //! budget are left out of that set for `toolsearch` to load
-//! (`docs/tools/tool-search.md`).
+//! (`docs/tools/tool-search.md`). Tool-call echoes for OpenCode Go are
+//! described in `docs/providers/opencode.md`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -3068,7 +3069,7 @@ fn stream_round_measured(
         // ThinkingStart and the first response text after it closes with a
         // ThinkingEnd — the pairing the status line expects.
         let mut thinking = false;
-        let result = client.stream_chat(messages.to_vec(), cancel, |delta: Delta| {
+        let result = client.stream_round(messages.to_vec(), cancel, |delta: Delta| {
             if !delta.reasoning.is_empty() {
                 emitted = true;
                 if !thinking {
@@ -3111,12 +3112,12 @@ fn stream_round_measured(
             let _ = tx.send(StreamEvent::ThinkingEnd);
         }
         match result {
-            Ok(outcome) => {
+            Ok((outcome, details)) => {
                 // A tool-calling round emits no visible reply text, so treat it
                 // as "emitted" too — a retry would re-run tools, which we never
                 // want (it can never duplicate here since Ok isn't retried).
                 let had_tools = !outcome.tool_calls.is_empty();
-                captured = Some(outcome);
+                captured = Some((outcome, details));
                 (AttemptResult::Ok, emitted || had_tools)
             }
             Err(LlmError::Cancelled) => (AttemptResult::Cancelled, emitted),
@@ -3125,7 +3126,7 @@ fn stream_round_measured(
     };
     match retry::run_attempts(tx, cancel, max_retries, attempt, retry::sleep_cancellable) {
         AttemptResult::Ok => {
-            let outcome = captured.unwrap_or_default();
+            let (outcome, details) = captured.unwrap_or_default();
             // The round's real usage frame (stream_options.include_usage):
             // forward it so the app snaps its tally to the provider's own
             // accounting — one report per round, so an agentic turn
@@ -3134,7 +3135,7 @@ fn stream_round_measured(
             if let Some(usage) = usage {
                 let _ = tx.send(StreamEvent::Usage(usage));
             }
-            (round_outcome(outcome), usage)
+            (round_outcome(outcome, details), usage)
         }
         AttemptResult::Cancelled => (RoundOutcome::Cancelled, None),
         AttemptResult::Failed(e) => (RoundOutcome::Failed(e), None),
@@ -3211,7 +3212,9 @@ fn estimate_wire(messages: &[ChatMessage]) -> u64 {
         .iter()
         .map(|message| {
             let content = match &message.content {
-                super::MessageContent::Text(text) => count(text),
+                super::MessageContent::Text(text) => {
+                    count(text) + text.replay().map_or(0, super::opencode::Replay::tokens)
+                }
                 super::MessageContent::Parts(parts) => parts
                     .iter()
                     .map(|part| match part {
@@ -3247,17 +3250,25 @@ const CONTEXT_WINDOW_NOTICE: &str = "the reply filled the model's context window
 /// the output cap is [`RoundOutcome::CutOff`], which the loop continues; and
 /// anything else is the model's answer. Whether an *empty* answer may end the
 /// turn is the loop's question, not the wire's.
-fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
+fn round_outcome(
+    outcome: super::openai::StreamOutcome,
+    details: Option<super::opencode::Details>,
+) -> RoundOutcome {
     use super::openai::StopReason;
     if !outcome.tool_calls.is_empty() {
         // A finished call runs whatever the stop reason; one the output cap
         // cut off, its arguments half an object, is the loop's to answer
         // (docs/llm/unfinished-replies.md).
         let cut_off = outcome.stop_reason() == StopReason::OutputCap;
-        let assistant = ChatMessage::assistant_tool_calls(
-            outcome.text.response,
-            to_tool_call_specs(&outcome.tool_calls),
-        );
+        let mut text = super::MessageText::from(outcome.text.response);
+        if let Some(details) = details
+            && let Some(replay) =
+                super::opencode::Replay::from_stream(outcome.text.reasoning, details)
+        {
+            text = text.with_replay(replay);
+        }
+        let assistant =
+            ChatMessage::assistant_tool_calls(text, to_tool_call_specs(&outcome.tool_calls));
         return RoundOutcome::ToolCalls {
             assistant,
             calls: outcome.tool_calls,
@@ -6504,7 +6515,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         // nothing was said, and the turn ended as though the model had
         // answered (docs/llm/unfinished-replies.md).
         let RoundOutcome::CutOff { text, call } =
-            round_outcome(ended_stream("", "Weighing the options", "length"))
+            round_outcome(ended_stream("", "Weighing the options", "length"), None)
         else {
             panic!("a reply stopped at the cap is not the model's answer");
         };
@@ -6512,7 +6523,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(call, None, "no call was being written");
         // Half a reply is kept, so the continuation picks up after it.
         let RoundOutcome::CutOff { text, .. } =
-            round_outcome(ended_stream("The plan: first", "", "max_tokens"))
+            round_outcome(ended_stream("The plan: first", "", "max_tokens"), None)
         else {
             panic!("a reply stopped at the cap is not the model's answer");
         };
@@ -6531,7 +6542,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             assistant,
             calls,
             cut_off,
-        } = round_outcome(outcome)
+        } = round_outcome(outcome, None)
         else {
             panic!("the round's finished call must run");
         };
@@ -6551,7 +6562,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             name: "read".into(),
             arguments: r#"{"file_path":"a.rs"}"#.into(),
         }];
-        let RoundOutcome::ToolCalls { cut_off, .. } = round_outcome(outcome) else {
+        let RoundOutcome::ToolCalls { cut_off, .. } = round_outcome(outcome, None) else {
             panic!("the round's call must run");
         };
         assert!(!cut_off);
@@ -6565,7 +6576,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         // (docs/llm/unfinished-replies.md).
         let mut outcome = ended_stream("", "", "max_output_tokens");
         outcome.unfinished_call = Some("write".to_string());
-        let RoundOutcome::CutOff { text, call } = round_outcome(outcome) else {
+        let RoundOutcome::CutOff { text, call } = round_outcome(outcome, None) else {
             panic!("a reply stopped at the cap is not the model's answer");
         };
         assert_eq!(text, "");
@@ -6578,7 +6589,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         // had shown — asking again would only meet the same filter.
         for reply in ["", "Partly said"] {
             let RoundOutcome::Failed(error) =
-                round_outcome(ended_stream(reply, "", "content_filter"))
+                round_outcome(ended_stream(reply, "", "content_filter"), None)
             else {
                 panic!("a filtered reply must not end the turn as an answer");
             };
@@ -6590,11 +6601,10 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     fn a_reply_that_filled_the_context_window_fails_pointing_at_compact() {
         // A continuation could not fit either: the room it needs is the room
         // the conversation took, which only compacting gives back.
-        let RoundOutcome::Failed(error) = round_outcome(ended_stream(
-            "",
-            "Weighing it",
-            "model_context_window_exceeded",
-        )) else {
+        let RoundOutcome::Failed(error) = round_outcome(
+            ended_stream("", "Weighing it", "model_context_window_exceeded"),
+            None,
+        ) else {
             panic!("a reply stopped by the context window is no answer");
         };
         let error = error.to_string();
@@ -6607,7 +6617,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         // Whether an empty answer may end the turn is the loop's question
         // (`agent::run_agent` continues it), not the wire's.
         for reply in ["Done.", ""] {
-            let RoundOutcome::Complete { text } = round_outcome(ended_stream(reply, "", "stop"))
+            let RoundOutcome::Complete { text } =
+                round_outcome(ended_stream(reply, "", "stop"), None)
             else {
                 panic!("a stop is the model's answer");
             };
@@ -6617,9 +6628,109 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let mut outcome = ended_stream("Hi", "", "stop");
         outcome.finish_reason = None;
         assert!(matches!(
-            round_outcome(outcome),
+            round_outcome(outcome, None),
             RoundOutcome::Complete { .. }
         ));
+    }
+
+    #[test]
+    fn opencode_go_replays_tool_reasoning_only_on_its_own_assistant_messages() {
+        // Go's native Chat models can require reasoning_content even for a
+        // reconstructed assistant message without an original thought.
+        let mut call = calling("call_1", "read", r#"{"path":"a.rs"}"#);
+        call.frames
+            .insert(0, delta_frame("reasoning_content", "First"));
+        call.frames
+            .insert(1, delta_frame("reasoning_content", " step"));
+        let port = sse_server(vec![call]);
+        let mut cfg = ModelConfig::fallback();
+        cfg.provider_id = "opencode-go".into();
+        cfg.model = "beam-contributor".into();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.cache_key = Some("alter-zero-42".into());
+        let client = OpenAiClient::new(cfg);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut messages = vec![
+            ChatMessage::assistant("Earlier"),
+            ChatMessage::user("read it"),
+        ];
+        let RoundOutcome::ToolCalls { assistant, .. } =
+            stream_round(&client, &messages, &tx, &CancelToken::new(), 0)
+        else {
+            panic!("expected the read call");
+        };
+        messages.push(assistant);
+        messages.push(ChatMessage::tool_result("call_1", "file contents"));
+        let body = client.build_payload(&messages);
+        let sent = &body["messages"];
+        assert_eq!(sent[2]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(sent[2]["content"], "");
+        assert_eq!(sent[2]["reasoning_content"], "First step");
+        assert_eq!(sent[0]["reasoning_content"], "");
+        assert!(sent[1].get("reasoning_content").is_none());
+        assert!(sent[3].get("reasoning_content").is_none());
+        let ordinary = OpenAiClient::new(ModelConfig::fallback()).build_payload(&messages);
+        assert!(ordinary["messages"][2].get("reasoning_content").is_none());
+
+        // The provider's echo counts toward both the next request's size
+        // and the retained prefix budget, without changing visible history.
+        let plain = ChatMessage::assistant_tool_calls("", messages[2].tool_calls.clone());
+        assert_eq!(messages[2], plain);
+        assert_eq!(
+            estimate_wire(&messages[2..3]),
+            estimate_wire(&[plain]) + crate::tokens::estimate("First step") as u64
+        );
+        let MessageContent::Text(text) = &messages[2].content else {
+            panic!("expected a plain assistant message");
+        };
+        assert!(
+            text.retained_bytes()
+                >= crate::llm::MessageText::default().retained_bytes() + "First step".len()
+        );
+    }
+
+    #[test]
+    fn opencode_go_keeps_structured_tool_reasoning_separate_from_scalar_text() {
+        // Some Go models return signed or opaque details instead of text.
+        let details = serde_json::json!([
+            {"type":"reasoning.text","text":"checking","signature":"abc","index":0},
+            {"type":"reasoning.encrypted","data":"opaque","index":1}
+        ]);
+        let mut call = calling("call_1", "read", r#"{"path":"a.rs"}"#);
+        for detail in details.as_array().unwrap().iter().rev() {
+            call.frames.insert(
+                0,
+                serde_json::json!({
+                    "choices":[{"delta":{"reasoning_details":[detail]}}]
+                })
+                .to_string(),
+            );
+        }
+        let port = sse_server(vec![call]);
+        let mut cfg = ModelConfig::fallback();
+        cfg.provider_id = "opencode-go".into();
+        cfg.model = "iceman-contributor-free".into();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        let client = OpenAiClient::new(cfg);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let RoundOutcome::ToolCalls { assistant, .. } = stream_round(
+            &client,
+            &[ChatMessage::user("read it")],
+            &tx,
+            &CancelToken::new(),
+            0,
+        ) else {
+            panic!("expected the read call");
+        };
+        let messages = [assistant];
+        let body = client.build_payload(&messages);
+        let sent = &body["messages"][0];
+        assert_eq!(sent["reasoning_details"], details);
+        assert!(sent.get("reasoning_content").is_none());
+        assert!(!format!("{messages:?}").contains("opaque"));
+        let ordinary = OpenAiClient::new(ModelConfig::fallback()).build_payload(&messages);
+        assert!(ordinary["messages"][0].get("reasoning_details").is_none());
     }
 
     #[test]

@@ -87,7 +87,7 @@ session back restores its history, and therefore its context, in one move.
 | `Message(System)` | `user`, `[system] {text}` (slash-command notices) |
 | `Message(Local)` | Display only. Goal summaries and control confirmations stay out of the request, including tool call batches |
 | `Summary` | skipped — `Done for Ns` is TUI chrome, not conversation |
-| `Reasoning` | skipped — Chat Completions has nowhere to put a previous round's raw chain-of-thought, and re-sending it would burn context for nothing (`docs/rendering/thinking-stream.md`) |
+| `Reasoning` | skipped — the displayed thought stays out of derived context. OpenCode Go retains its own tool-call echo on the wire (`docs/providers/opencode.md`, `docs/rendering/thinking-stream.md`) |
 
 A model tool call maps to the **provider-native** Chat Completions shape — the
 exact protocol the live agent loop already streams within a turn (`docs/tools/tools.md`),
