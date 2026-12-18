@@ -2,8 +2,8 @@
 
 `install.sh`, the npm platform packages and `alter-zero-bin` unpack the
 release archive `scripts/release.sh build` makes ([release](../distribution/release.md)).
-The [Docker Hub image](../distribution/docker.md) compiles the same source
-on Kali with the same `dist` profile. The archive size affects download time
+The [Docker Hub image](../distribution/docker.md) uses the executable from
+the same Linux archive for each CPU. The archive size affects download time
 and the binary size affects disk usage. This page records the measurements
 behind the profile and the runtime cost of each option.
 

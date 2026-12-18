@@ -322,7 +322,8 @@ CI runs the gate on Linux, with native Clippy, tests and rustdoc on macOS and
 on Windows x64 and ARM64. It also runs the tmux smoke suite, release-tooling
 checks and the subtree tests ([`docs/distribution/release.md`](docs/distribution/release.md)).
 The container workflow tests local archive builds on Docker and Podman.
-The release workflow compiles and tests the Kali image on AMD64 and ARM64.
+The release workflow packages the verified Linux binaries in Kali and
+tests each image on its native CPU (AMD64 or ARM64).
 See [Docker Hub setup](docs/distribution/release.md#docker-hub-setup) for
 the credentials needed only when publishing.
 A smoke failure uploads every phase's log as an artifact — start there rather

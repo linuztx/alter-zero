@@ -56,6 +56,13 @@ class ImageDefaults(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess([], 0, f"alter-zero {version}\n")
             self.assertEqual(smoke_image.check_tools(), version)
 
+    def test_release_artifact_is_copied_without_building_or_downloading(self):
+        source = DOCKERFILE.read_text()
+        self.assertIn("FROM scratch AS artifact\n", source)
+        stage = source.split("FROM scratch AS artifact\n", 1)[1].split("\nFROM ", 1)[0]
+        instructions = [line for line in stage.splitlines() if line and not line.startswith("#")]
+        self.assertEqual(instructions, ["COPY alter-zero /opt/release/alter-zero"])
+
     def test_source_build_uses_kali_and_only_the_binary_reaches_the_runtime(self):
         source = DOCKERFILE.read_text().replace("\\\n", " ")
         self.assertRegex(source, r"(?m)^ARG BINARY_FROM=compile$")

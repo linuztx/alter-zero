@@ -367,6 +367,17 @@ expect_contains "…and prints the planned tags" "$OUT" "imagetools create"
 expect_fail "a malformed version is refused" docker_fixture "0.4.2/../"
 expect_lacks "…before either push" "$OUT" "docker push"
 release_workflow="$CHECKOUT/.github/workflows/release.yml"
+builder="$(sed -n '/^  docker-build:/,/^  docker-publish:/p' "$release_workflow")"
+expect_contains "Kali waits for the verified release artifacts" "$builder" 'needs: [check, verify-release]'
+expect_eq "each native Kali runner selects its Linux archive" \
+	"amd64 x86_64-unknown-linux-gnu
+arm64 aarch64-unknown-linux-gnu" \
+	"$(awk '/- arch:/ { arch=$3 } / target:/ { print arch, $2 }' <<<"$builder")"
+expect_contains "Kali downloads just that target from this run" "$builder" "name: dist-\${{ matrix.target }}"
+expect_contains "Kali stages only verified inputs" "$builder" 'scripts/release.sh docker-context dist kali-context'
+expect_contains "Kali selects the prebuilt binary stage" "$builder" '--build-arg BINARY_FROM=artifact'
+expect_contains "Kali builds from the isolated context" "$builder" '--file docker/Dockerfile kali-context'
+expect_contains "the installed executable must equal the release binary" "$builder" 'cmp - kali-context/alter-zero'
 publisher="$(sed -n '/^  docker-publish:/,/^  [a-z].*:$/p' "$release_workflow")"
 expect_contains "Docker Hub needs both images and a published release" "$publisher" "needs: [check, publish, docker-build]"
 expect_contains "Docker Hub login runs only for a publishing tag" "$publisher" \

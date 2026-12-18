@@ -20,9 +20,12 @@ scripts/release.sh prepare X.Y.Z     # bump + roll the changelog (a commit's wor
 git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HEAD vX.Y.Z
         │
         ▼  .github/workflows/release.yml
-   check ──► gate ─┬─► build ×6 ─┬─► verify-release ─► publish ─┬─► npm-publish
-                   │             └─► npm ───────────────────────┘
-                   └─► docker-build ×2 ──► docker-publish (also needs publish)
+   check ─► gate ─► build ×6 ─┬─► verify-release ─┬─► publish
+                              │                   └─► docker-build ×2
+                              └─► npm
+
+   publish + docker-build ×2 ─► docker-publish
+   publish + npm             ─► npm-publish
 ```
 
 1. **`check`** — the tag names Cargo.toml's version, and Cargo.lock, the
@@ -51,10 +54,11 @@ git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HE
    publishes them: only on a published tag, only once the repository opts
    in with the `NPM_PUBLISH` variable, and only in the `npm` environment,
    whose rules admit release tags alone.
-7. **`docker-build`** compiles the checked-out commit on native Linux
-   AMD64 and ARM64 runners in parallel with the six archives. Each runner
-   tests its Kali image. Publishing runs save the tested images as separate
-   workflow artifacts.
+7. **`docker-build`** waits for `verify-release`. Native AMD64 and ARM64
+   runners each download their matching Linux archive and checksum from
+   the same run. Each runner verifies the archive again, packages its
+   executable in Kali and tests the image. Publishing runs save the tested
+   images as separate workflow artifacts.
 8. **`docker-publish`** waits for the GitHub release and both images.
    Only this tag-only job enters the `dockerhub` environment. A Docker Hub
    outage leaves the GitHub release and npm jobs independent.
@@ -467,8 +471,9 @@ allow only release tags matching `v*`, and add two environment secrets.
 `DOCKERHUB_TOKEN` is its read/write access token. The job runs automatically
 for every published tag. A missing credential fails that job visibly.
 
-The [Kali Dockerfile](docker.md) builds the tagged source. Each runner
-checks the installed `alter-zero --version` and drives the real container.
+The [Kali Dockerfile](docker.md) copies the verified executable from the
+Linux release archive. Each runner compares the installed binary with the
+staged file, checks `alter-zero --version` and drives the real container.
 The publisher loads both saved images and checks the architecture and
 version of each before pushing either. It combines the `amd64-vX.Y.Z` and
 `arm64-vX.Y.Z` images into one index tagged `vX.Y.Z` and `X.Y.Z`. Docker

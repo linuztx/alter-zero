@@ -284,19 +284,21 @@ jobs:
           NPM_CONFIG_PROVENANCE: "true"
         run: scripts/release.sh npm "$VERSION" dist
 
-  # Build from the same checkout as the archives. In particular, don't use
-  # docker/build.sh here, since the GitHub release may not even exist yet.
+  # Reuse this run's Linux archives, including during a rehearsal when
+  # there is no public release to download. Test each image on its own CPU.
   docker-build:
     name: build and test Kali (linux/${{ matrix.arch }})
-    needs: [check, gate]
+    needs: [check, verify-release]
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: amd64
             os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
           - arch: arm64
             os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -306,14 +308,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Compile the checkout inside Kali
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist
+      - name: Verify and stage the native Linux release
+        run: scripts/release.sh docker-context dist kali-context
+      - name: Package the verified executable in Kali
         run: |
           docker buildx build --pull --load --provenance=false --platform "linux/$ARCH" \
+            --build-arg BINARY_FROM=artifact \
             --build-arg "ALTER_ZERO_VERSION=v$VERSION" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE" --file docker/Dockerfile .
-      - name: Check the tagged version and smoke-test the runtime
+            --tag "$IMAGE" --file docker/Dockerfile kali-context
+      - name: Compare the installed binary and smoke-test the runtime
+        shell: bash
         run: |
+          docker run --rm --network=none "$IMAGE" cat /usr/local/bin/alter-zero | cmp - kali-context/alter-zero
           actual=$(docker run --rm --network=none "$IMAGE" alter-zero --version)
           echo "$actual"
           test "$actual" = "alter-zero $VERSION"

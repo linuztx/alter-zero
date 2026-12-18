@@ -1,7 +1,7 @@
 # .github/workflows/container.yml — the headless Kali container (docs/distribution/docker.md).
 #
 # Exercise the optional archive build and launcher on both engines.
-# release.yml separately compiles the checkout on Kali for Docker Hub.
+# release.yml packages the verified Linux artifacts for Docker Hub.
 # Limit these extra builds to packaging changes, main and manual runs.
 name: container
 

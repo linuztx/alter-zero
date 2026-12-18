@@ -23,8 +23,8 @@ nothing asked ([`headless.md`](../cli/headless.md)). It is the TUI's own `Sessio
 over a viewport that paints nowhere, so the conversation it records is the
 one the TUI would have.
 
-The release workflow also compiles the same source on **Kali Rolling**
-for the [Docker Hub image](../distribution/docker.md). Docker and Podman
+The [Docker Hub image](../distribution/docker.md) runs the same Linux
+executable as the matching release archive on **Kali Rolling**. Docker and Podman
 can start a session directly with `docker run` or keep a container running
 for `exec` sessions. The [host networking examples](../../docker/README.md#ports)
 let users open development servers on `localhost` without preselecting ports.

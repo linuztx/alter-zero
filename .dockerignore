@@ -1,4 +1,4 @@
-# The repository root is the context for both builds (docs/distribution/docker.md).
+# Both local builds use the repository root (docs/distribution/docker.md).
 # Admit the crate, its path dependencies and compile-time inputs. Keep local
 # tool state, credentials and generated files out, even inside a source tree.
 **

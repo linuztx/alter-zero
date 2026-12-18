@@ -8,7 +8,7 @@ it is [`docker/README.md`](../../docker/README.md) (and the plain-text
 `docker/build.txt`).
 
 ```
-docker/Dockerfile      compile from source or install an archive, then copy the binary
+docker/Dockerfile      package a release artifact, local build or published archive
 docker/build.sh        resolve the latest release, build          [WORKSPACE_DIR]
 docker/run.sh          create the container: workspace, ports, clipboard
 docker/lib.sh          the names and engine choice both scripts share
@@ -18,21 +18,33 @@ docker/tests/          the scripts under a stub engine; the image under a real o
 /.dockerignore         the build context, as an allowlist
 ```
 
-## Compile the tag on Kali
+## Package the verified Linux binary
 
-A Docker Hub release must contain the commit that passed the gate, even
-before the corresponding GitHub archive exists. The Dockerfile defaults to
-a `compile` stage based on the same Kali `tools` stage as the final image.
-It installs the C build tools and rustup there, takes the channel from
-`rust-toolchain.toml`, and runs `cargo build --profile dist --locked --bin
-alter-zero`. Each Linux architecture builds natively. The release workflow
-checks the installed binary's `--version` against the checked tag and runs
-the image smoke suite before publishing ([release.md](release.md)).
+Each [release](release.md) builds the Linux executable once per CPU. After
+archive verification, the native AMD64 and ARM64 runners each download
+their own `dist-<target>` artifact from the current run. This also works
+in a pull request rehearsal, before a GitHub release exists.
+
+`scripts/release.sh docker-context dist kali-context` checks the version,
+SHA-256, archive layout and CPU with the release verifier. It also runs
+the cross-compiled ARM64 executable on ARM64. The new build context holds
+only `alter-zero`, `LICENSE` and `TELEMETRY.md`. With `BINARY_FROM=artifact`,
+BuildKit skips both the compiler and the public archive installer. The
+runner compares the installed executable byte for byte with the staged
+file, checks its version and smoke-tests the image before publication.
 
 The runtime starts over from `tools`. Only the executable crosses from the
 selected stage, so the source tree, registry cache, compiler and intermediate
 objects stay out of the distributed image. The `az` link, init process,
-workspace and home volume work the same for both build paths.
+workspace and home volume work the same for all three paths.
+
+### Local source builds
+
+With the repository root as the context, the Dockerfile defaults to
+`BINARY_FROM=compile`. This stage installs the C build tools and rustup
+on Kali, takes the channel from `rust-toolchain.toml` and runs
+`cargo build --profile dist --locked --bin alter-zero`. This lets a
+contributor try uncommitted changes without waiting for a release.
 
 ### Custom builds from a published archive
 
@@ -73,7 +85,7 @@ one, and nothing about a new Alter Zero release should reinstall it.
 
 ### The build context is an allowlist
 
-The repository root is the context. `/.dockerignore` starts with `**` and
+Both local builds use the repository root. `/.dockerignore` starts with `**` and
 admits the Cargo manifests, pinned toolchain and flags, Rust sources,
 vendored patches, linker layout, embedded prompts, provider defaults and
 crest, plus the installer and runtime notices. This keeps `.git`, `target/`,
@@ -656,16 +668,17 @@ home) without one test run landing in the production numbers.
 | | Needs | Covers |
 | --- | --- | --- |
 | `docker/tests/test_scripts.py` | nothing | `build.sh` and `run.sh` under a `PATH` holding only symlinked coreutils and recording stubs named `docker`, `podman`, `curl`, `wget`, `xauth` — the exact argv the engine would get; a bug can never reach a real engine or the network |
-| `docker/tests/test_dockerfile.py` | nothing | the compile stage and context, the default packages, the exposed ports, and the mirror list — its order, its tab, and that it is in place before the build's own `apt-get update` |
+| `docker/tests/test_dockerfile.py` | nothing | the release artifact and local compile stages, build context, default packages, exposed ports and mirror list |
 | `docker/tests/smoke_image.py` | the image | run inside it, no network: root and no added user, tools, terminfo, the scanner and its dpkg hook, the mirrors apt tries and their order, no listeners, telemetry on |
 | `docker/tests/smoke.sh` | an engine | the above, then `run.sh` for real: files cross the mount both ways, a server inside answers on the published port, everything it made is removed |
 
 The `container.yml` workflow runs the offline suite and ShellCheck, then
 builds the archive path and runs the smoke tests on Docker and Podman.
 It runs on every push to `main`, on packaging pull requests and on demand.
-The release workflow tests the source path on both published architectures,
-including during a rehearsal. Its publisher tests use stand-ins for Docker
-and GitHub in `scripts/release.sh selftest`.
+The release workflow tests the artifact path on both architectures,
+including during a rehearsal. `scripts/release.sh selftest` exercises the
+context with a packaged fixture and uses stand-ins for Docker and GitHub
+to test publishing.
 
 ## Refused
 

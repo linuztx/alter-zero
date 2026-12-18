@@ -9,7 +9,7 @@
 # built-in web-search skill seeds.
 # The release workflow re-runs the gate and the tooling tests before it builds
 # anything. container.yml tests the optional local Kali archive builds,
-# and release.yml tests the source builds for Docker Hub.
+# and release.yml tests the Kali images made from the Linux artifacts.
 name: CI
 
 on:

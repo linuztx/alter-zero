@@ -1,8 +1,8 @@
 # docker/Dockerfile — Alter Zero on headless Kali Linux (docs/distribution/docker.md).
 #
-# A release compiles the checked-out source on Kali. For local custom
-# images docker/build.sh can instead install a verified GitHub archive.
-# Both paths produce /opt/release/alter-zero in a throwaway stage.
+# Release CI selects the verified Linux artifact. Local builds compile the
+# checkout by default, or docker/build.sh installs a published archive.
+# Each path stages one executable at /opt/release/alter-zero.
 ARG BINARY_FROM=compile
 ARG KALI_IMAGE=docker.io/kalilinux/kali-rolling:latest
 
@@ -154,7 +154,7 @@ RUN if [ -n "$EXTRA_PACKAGES" ]; then \
     fi
 
 # ---------------------------------------------------------------------------
-# Build the checkout with the repository's pinned toolchain. Rustup reads
+# Local source build with the repository's pinned toolchain. Rustup reads
 # the pin before the rest of the source changes invalidate the build layer.
 # ---------------------------------------------------------------------------
 FROM tools AS compile
@@ -184,7 +184,14 @@ RUN ALTER_ZERO_INSTALL_DIR=/opt/release \
     sh /tmp/install.sh
 
 # ---------------------------------------------------------------------------
-# Select a stage by name so BuildKit can skip the unused path.
+# Release CI supplies a fresh context from scripts/release.sh docker-context.
+# The archive has already been verified on the target architecture.
+# ---------------------------------------------------------------------------
+FROM scratch AS artifact
+COPY alter-zero /opt/release/alter-zero
+
+# ---------------------------------------------------------------------------
+# Select a stage by name so BuildKit skips both unused paths.
 # ---------------------------------------------------------------------------
 FROM ${BINARY_FROM} AS release
 
