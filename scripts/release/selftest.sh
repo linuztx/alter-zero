@@ -291,6 +291,7 @@ EOF
 [0.4.1]: https://github.com/example/alter-zero/releases/tag/v0.4.1
 EOF
 	printf 'Apache License\n' >"$root/LICENSE"
+	printf 'Telemetry notice\n' >"$root/TELEMETRY.md"
 	# The npm launcher package: the checkout's own, renamed and at the
 	# fixture's version — derived rather than written out, so the readers
 	# are proven against the real file's layout and a reformat fails here.
@@ -659,6 +660,25 @@ EOF
 		package_dist "$T/fake-bin" 0.4.2 "$other" "$T/dist-cpu" >/dev/null
 		expect_fail "a host binary labelled as $other fails the CPU check" bash "$STEPS/verify.sh" "$T/dist-cpu"
 		expect_contains "…quoting file(1)" "$OUT" "file says"
+
+		case "$host" in
+		x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu)
+			section "Kali release context"
+			context="$T/kali context"
+			expect_ok "stage the native Linux release for Docker" "$CHECKOUT/scripts/release.sh" docker-context "$T/dist" "$context"
+			if [ -d "$context" ]; then
+				expect_eq "only the binary and notices enter the build" "$(printf 'LICENSE\nTELEMETRY.md\nalter-zero')" "$(LC_ALL=C ls -A1 "$context")"
+				expect_ok "the executable is byte-identical to the packaged one" cmp "$T/fake-bin" "$context/alter-zero"
+				expect_ok "the staged binary runs" "$context/alter-zero" --version
+				expect_ok "the notice comes from this checkout" cmp "$T/fx/TELEMETRY.md" "$context/TELEMETRY.md"
+				expect_fail "a context cannot silently reuse stale files" "$CHECKOUT/scripts/release.sh" docker-context "$T/dist" "$context"
+			fi
+			for invalid in dist-badsum dist-layout dist-cpu dist-as-published; do
+				expect_fail "reject $invalid before staging" "$CHECKOUT/scripts/release.sh" docker-context "$T/$invalid" "$T/kali-$invalid"
+				expect_ok "…without leaving a build context" test ! -e "$T/kali-$invalid"
+			done
+			;;
+		esac
 
 		section "publish --dry-run"
 		expect_ok "a dry run needs no gh" env PATH="/nonexistent:$PATH" bash "$STEPS/publish.sh" 0.4.2 "$T/dist" --dry-run

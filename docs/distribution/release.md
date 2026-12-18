@@ -328,6 +328,7 @@ profile and artifact naming. The workflow calls these same scripts.
 | `publish VERSION [DIST] [--notes FILE] [--dry-run]` | `verify`, assemble `SHA256SUMS`, then `gh release create` **as a draft** with notes and every asset, then `gh release edit --draft=false` (`--latest` unless a pre-release). |
 | `download VERSION [DIST] [--from URL]` | A published release back into an empty `dist/`: its `SHA256SUMS`, then every asset it lists, with curl or wget (no `gh`), each beside its `.sha256` as `build` leaves it, then `verify`. `--from` names another repository root. |
 | `npm VERSION [DIST] [--out DIR] [--dry-run]` | `verify`, stage the four platform packages and the launcher under `target/npm`, then `npm publish` each not yet on the registry, the launcher last ([`docs/distribution/npm.md`](npm.md)). |
+| `docker-context DIST OUT` | On a native Linux runner, verify the release archive for the host CPU and stage its executable, `LICENSE` and `TELEMETRY.md` in a new directory for the Kali image. |
 | `docker VERSION [--dry-run]` | Verify the two loaded Kali images, push each architecture and create the Docker Hub tags. The dry run checks the images and prints the commands offline. |
 | `prepare VERSION` | The version bump and changelog roll, then `check`, then the commit/tag/push to run. |
 | `selftest` | Offline checks for the release commands, including Docker Hub publication with stub clients. |
