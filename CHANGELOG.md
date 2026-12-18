@@ -23,7 +23,7 @@ release heading when a version is cut.
   In the Herdr app, Alter Zero now shows by name with its Crest icon, a
   transparent SVG that stays sharp on Herdr's tile: it adds its own entry to
   Herdr's `programs.json` the first time it runs there, and never changes
-  one you wrote. [herdr support](docs/cli/herdr.md)
+  one you wrote, a file Herdr couldn't read, or a symlinked one. [herdr support](docs/cli/herdr.md)
 
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the

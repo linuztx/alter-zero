@@ -312,7 +312,7 @@ written by `src/tui/herdr.rs`), once at launch, on a thread of its own:
 { "programs": {
     "alter-zero": { "name": "Alter Zero", "icon": "icons/alter-zero.svg", "tint": false,
                     "tile": "#1c1d21", "color": "#ffffff",
-                    "run": ["alter-zero"], "match": ["az"] } } }
+                    "run": ["alter-zero"] } } }
 ```
 
 with the Crest mascot (`assets/crest.svg`, built into the binary) written to
@@ -331,10 +331,19 @@ entry's `run` puts alter-zero in Herdr's menu of agents to start.
   every other key kept in its order. A file that already has an
   `alter-zero` entry — in any case, as Herdr matches keys — is never
   touched, so a name or icon of their own wins and deleting a field of ours
-  sticks. A file Herdr cannot read (bad JSON, `programs` not an object) is
-  left for them to fix, and an unreadable one is never written over. Every
-  write goes through a temp file renamed into place, so Herdr never reads
-  half a file.
+  sticks. Nor is one where another program's `match` already names
+  `alter-zero`: Herdr matches a key before a `match` name, so adding ours
+  would take the name from theirs. A file Herdr would not read is left for
+  them to fix: bad JSON, `programs` not an object, or any field of the wrong
+  type (`name`, `icon`, `tile`, `color` not a string, `tint` not a boolean,
+  `run`, `match`, `shells` or `interpreters` not a list of strings — null
+  optional fields are fine), for which Herdr drops the whole table. An
+  unreadable file is never written over.
+- **Only a regular file is replaced.** A `programs.json` or icon that is a
+  symlink (a dotfiles manager's) or anything else stays as it is, its
+  target untouched. A replaced file keeps its permissions, and every write
+  goes through a temp file renamed into place, so Herdr never reads half a
+  file.
 - **The icon follows the build**: rewritten when it is missing or differs
   from the one built in, the way Herdr keeps its own shipped icons. To use
   another icon, point the entry's `icon` at another file.
@@ -343,8 +352,11 @@ entry's `run` puts alter-zero in Herdr's menu of agents to start.
 
 The key is `alter-zero` because that is the `app` every report carries: the
 one spelling herdr's and herdr-core's rules accept (`[A-Za-z0-9_.+-]`, no
-space), so the name on the wire never changes; `match` adds the short name,
-so a session started as `az` is named too. The same entry is what an
+space), so the name on the wire never changes. The entry has no `match`:
+Herdr also names a terminal by the program it runs, and `az`, the short
+name, is Azure CLI's too, whose terminals would then show as Alter Zero.
+A session started as `az` is named all the same, by its report. The same
+entry is what an
 upstream change to Herdr's built-in table would add (the same SVG in its
 `defaults/icons/`), after which the file's entry, on top of the built-in
 one, changes nothing.
@@ -489,13 +501,17 @@ phase fail on the interrupted turn's `done`.
 
 `herdr::program`'s tests pin Herdr's folder (`HERDR_APP_HOME`, then
 `XDG_CONFIG_HOME`, then the home, empty variables unset), the entry and its
-key against the reported `app`, the icon being the Crest SVG, and the file's edits:
-a missing or blank file becoming the entry alone, the entry appended with
-the person's keys in their order, an `alter-zero` entry in any case kept,
-and a file Herdr cannot read left alone. Phase 132b launches with a
-`programs.json` of the person's own and checks the Crest SVG and the
-appended entry, then that a launch without the app's folder creates none;
-returning early from the write makes it fail.
+key against the reported `app`, no `match`, the icon being the Crest SVG,
+and the file's edits: a missing or blank file becoming the entry alone, the
+entry appended with the person's keys in their order, an `alter-zero` entry
+in any case kept, a program whose `match` names alter-zero kept, a file
+Herdr cannot read or would reject for a field's type left alone, and null
+or unknown fields no reason to stop. Phase 132b launches with a
+`programs.json` of the person's own, mode 600, and checks the Crest SVG,
+the appended entry and the mode kept, then that a launch without the app's
+folder creates none and one whose `programs.json` is a symlink leaves the
+link and its target as they were; returning early from the write, dropping
+the permissions or following the link makes it fail.
 
 ## Limits
 

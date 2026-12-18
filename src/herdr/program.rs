@@ -50,8 +50,9 @@ pub fn app_dir(var: impl Fn(&str) -> Option<String>, home: Option<&Path>) -> Opt
 }
 
 /// alter-zero's entry: its name, the icon drawn as a picture (`tint`
-/// false) on the tile Herdr gives its own agents, how Herdr's menu starts
-/// it, and `az`, the short name, as another process name for it.
+/// false) on the tile Herdr gives its own agents, and how Herdr's menu
+/// starts it. No other process name (`match`): Herdr also names a terminal
+/// by the program it runs, and `az` is Azure CLI's name too.
 #[must_use]
 pub fn entry() -> Value {
     json!({
@@ -61,7 +62,6 @@ pub fn entry() -> Value {
         "tile": "#1c1d21",
         "color": "#ffffff",
         "run": ["alter-zero"],
-        "match": ["az"],
     })
 }
 
@@ -78,7 +78,9 @@ pub enum Programs {
 /// (`None` or blank when there is none): appended to `programs`, every key
 /// already there kept in its order. [`Programs::Keep`] when the file has an
 /// entry for alter-zero already — in any case of its key, as Herdr matches
-/// — or is not an object Herdr would read.
+/// — or a program whose `match` names it (our key would take the name from
+/// it), or when Herdr would not read the file: not an object, or a field of
+/// the wrong type, for which Herdr drops the person's whole table.
 #[must_use]
 pub fn with_entry(existing: Option<&str>) -> Programs {
     let mut root = match existing.map(str::trim).filter(|text| !text.is_empty()) {
@@ -88,20 +90,67 @@ pub fn with_entry(existing: Option<&str>) -> Programs {
             _ => return Programs::Keep,
         },
     };
-    let programs = root
-        .entry("programs")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Value::Object(programs) = programs else {
-        return Programs::Keep;
+    let programs = match root.get("programs") {
+        None => &Map::new(),
+        Some(Value::Object(programs)) => programs,
+        Some(_) => return Programs::Keep,
     };
-    if programs.keys().any(|key| key.eq_ignore_ascii_case(KEY)) {
+    let readable = programs.values().all(herdr_reads)
+        && ["shells", "interpreters"]
+            .iter()
+            .all(|list| root.get(*list).is_none_or(is_names));
+    if !readable || programs.iter().any(|(key, entry)| names_us(key, entry)) {
         return Programs::Keep;
     }
+    let Value::Object(programs) = root
+        .entry("programs")
+        .or_insert_with(|| Value::Object(Map::new()))
+    else {
+        return Programs::Keep;
+    };
     programs.insert(KEY.to_owned(), entry());
     match serde_json::to_string_pretty(&Value::Object(root)) {
         Ok(text) => Programs::Write(text + "\n"),
         Err(_) => Programs::Keep,
     }
+}
+
+/// Whether Herdr reads `entry` as a program: an object whose optional
+/// fields are absent, null or of their type, and whose lists, absent or
+/// lists of names (Herdr reads a null list as an error). Fields it does
+/// not know are ignored.
+fn herdr_reads(entry: &Value) -> bool {
+    let Value::Object(fields) = entry else {
+        return false;
+    };
+    fields.iter().all(|(field, value)| match field.as_str() {
+        "name" | "icon" | "tile" | "color" => value.is_null() || value.is_string(),
+        "tint" => value.is_null() || value.is_boolean(),
+        "run" | "match" => is_names(value),
+        _ => true,
+    })
+}
+
+/// A list of strings.
+fn is_names(value: &Value) -> bool {
+    value
+        .as_array()
+        .is_some_and(|names| names.iter().all(Value::is_string))
+}
+
+/// Whether the program under `key` already answers to alter-zero's name:
+/// its key, or a `match` name, in any case, as Herdr compares them.
+fn names_us(key: &str, entry: &Value) -> bool {
+    key.eq_ignore_ascii_case(KEY)
+        || entry
+            .get("match")
+            .and_then(Value::as_array)
+            .is_some_and(|names| {
+                names
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|name| name.eq_ignore_ascii_case(KEY))
+            })
 }
 
 /// Whether the icon file needs writing: missing, or not this build's

@@ -180,34 +180,60 @@ fn install_program() {
 
 /// Write the icon when it is missing or not this build's, and add the entry
 /// to `programs.json` when it has none — only into a folder the Herdr app
-/// made: herdr-core alone has no use for one, so none is created.
+/// made: herdr-core alone has no use for one, so none is created. Only a
+/// regular file is replaced, keeping its permissions: a symlink (a dotfiles
+/// manager's) or anything else stays as it is.
 fn write_program(dir: &Path) -> io::Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
     let icon = dir.join(program::ICON);
-    if program::icon_needs_write(std::fs::read(&icon).ok().as_deref()) {
+    if let Ok(found) = regular_file(&icon)
+        && program::icon_needs_write(found.and_then(|_| std::fs::read(&icon).ok()).as_deref())
+    {
         if let Some(parent) = icon.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        replace(&icon, program::ICON_SVG)?;
+        replace(&icon, program::ICON_SVG, None)?;
     }
     let path = dir.join("programs.json");
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        // Unreadable is not absent: never write over what could not be read.
-        Err(error) => return Err(error),
+    let Some(found) = regular_file(&path)? else {
+        return write_new_programs(&path);
     };
-    if let Programs::Write(text) = program::with_entry(existing.as_deref()) {
-        replace(&path, text.as_bytes())?;
+    // Unreadable is not absent: never write over what could not be read.
+    let existing = std::fs::read_to_string(&path)?;
+    if let Programs::Write(text) = program::with_entry(Some(&existing)) {
+        replace(&path, text.as_bytes(), Some(found.permissions()))?;
     }
     Ok(())
 }
 
-/// Write `bytes` to `path` whole: through a temp file beside it, renamed into
-/// place, so Herdr, which reads the file live, never reads half of it.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// A `programs.json` where there was none: the entry alone.
+fn write_new_programs(path: &Path) -> io::Result<()> {
+    if let Programs::Write(text) = program::with_entry(None) {
+        replace(path, text.as_bytes(), None)?;
+    }
+    Ok(())
+}
+
+/// `path`'s metadata when it is a regular file, `None` when nothing is
+/// there, and an error for anything else: a symlink, a folder, a device.
+fn regular_file(path: &Path) -> io::Result<Option<std::fs::Metadata>> {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => Ok(Some(meta)),
+        Ok(_) => Err(io::Error::other(format!(
+            "{} is not a regular file",
+            path.display()
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Write `bytes` to `path` whole: through a temp file beside it, given the
+/// file's `permissions` when it replaces one, renamed into place, so Herdr,
+/// which reads the file live, never reads half of it.
+fn replace(path: &Path, bytes: &[u8], permissions: Option<std::fs::Permissions>) -> io::Result<()> {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned());
@@ -216,7 +242,12 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
         name.unwrap_or_default(),
         std::process::id()
     ));
-    let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    let written = std::fs::write(&temp, bytes)
+        .and_then(|()| match permissions {
+            Some(permissions) => std::fs::set_permissions(&temp, permissions),
+            None => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&temp);
     }

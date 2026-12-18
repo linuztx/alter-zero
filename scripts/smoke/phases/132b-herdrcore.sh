@@ -75,6 +75,7 @@ PY
 HC_RAW="$SMOKE_TMP/herdr-core.raw"
 mkdir -p "$HC_APP"
 printf '%s\n' '{ "programs": { "lazygit": { "name": "Git" } } }' >"$HC_APP/programs.json"
+chmod 600 "$HC_APP/programs.json"
 hc_launch "$S132B" "$HC_RAW" "$HC_TERMINAL"
 poll 10 hc_last_is "$HC_RAW" idle || fail "the launch wrote no idle escape"
 note "the launch's escapes"
@@ -97,6 +98,8 @@ note "the Herdr app's programs.json"
 cat "$HC_APP/programs.json"
 expect_eq "$(hc_entry "$HC_APP/programs.json")" "lazygit alter-zero Alter Zero icons/alter-zero.svg" \
 	"programs.json holds the person's entry, then alter-zero's"
+expect_eq "$(stat -c %a "$HC_APP/programs.json" 2>/dev/null || stat -f %Lp "$HC_APP/programs.json")" "600" \
+	"the rewritten programs.json keeps the person's permissions"
 
 # (b) A turn whose write waits on a permission prompt: `working`, `blocked`
 # on a permission naming the file, `working` again once answered, and
@@ -167,6 +170,23 @@ poll 10 hc_last_is "$HC_NOAPP" idle || fail "the launch without the app's folder
 submit "${S132B}_noapp" "/quit"
 wait_gone 5 "${S132B}_noapp" || fail "the app did not exit on /quit without the app's folder"
 [ ! -e "$SMOKE_TMP/no-herdr-app" ] || fail "a session created the Herdr app's folder"
+
+# (e3) A programs.json that is a symlink — a dotfiles manager's — stays
+# one, its target untouched: only a regular file is replaced.
+HC_LINKAPP="$SMOKE_TMP/herdr-app-linked"
+HC_LINKED="$SMOKE_TMP/dotfiles-programs.json"
+HC_LINKRAW="$SMOKE_TMP/herdr-core-linked.raw"
+mkdir -p "$HC_LINKAPP"
+printf '%s\n' '{ "programs": { "lazygit": { "name": "Git" } } }' >"$HC_LINKED"
+cp "$HC_LINKED" "$SMOKE_TMP/dotfiles-programs.before"
+ln -s "$HC_LINKED" "$HC_LINKAPP/programs.json"
+hc_launch "${S132B}_linked" "$HC_LINKRAW" "$HC_TERMINAL" "HERDR_APP_HOME=$HC_LINKAPP"
+# The icon is written first, so once it is there the entry's turn is past.
+poll 5 hc_icon_in "$HC_LINKAPP" || fail "the launch with a linked programs.json wrote no icon"
+submit "${S132B}_linked" "/quit"
+wait_gone 5 "${S132B}_linked" || fail "the app did not exit on /quit with a linked programs.json"
+[ -L "$HC_LINKAPP/programs.json" ] || fail "the symlinked programs.json was replaced by a file"
+cmp -s "$HC_LINKED" "$SMOKE_TMP/dotfiles-programs.before" || fail "the symlink's target was changed"
 
 # (f) In a herdr pane the socket's reports win, though the id is set too
 # (a dead socket: the reports fail quietly, and the quit is not delayed).

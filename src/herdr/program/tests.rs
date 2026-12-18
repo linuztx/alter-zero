@@ -77,7 +77,11 @@ fn the_entry_is_keyed_on_the_name_every_report_carries() {
     assert_eq!(entry["icon"], ICON);
     assert_eq!(entry["tint"], false, "a PNG is drawn as a picture");
     assert_eq!(entry["run"], json!(["alter-zero"]));
-    assert_eq!(entry["match"], json!(["az"]));
+    assert!(
+        entry.get("match").is_none(),
+        "no other process names: `az` is Azure CLI's too, and Herdr names a \
+         terminal by the program it runs"
+    );
 }
 
 #[test]
@@ -157,6 +161,49 @@ fn a_file_herdr_cannot_read_is_left_alone() {
         r#"{"programs": "x"}"#,
     ] {
         assert_eq!(with_entry(Some(broken)), Programs::Keep, "{broken}");
+    }
+}
+
+#[test]
+fn a_file_herdr_would_reject_is_left_alone() {
+    // Herdr drops the person's whole table when one field has the wrong
+    // type, so a file like this is theirs to fix, not ours to add to.
+    for rejected in [
+        r#"{"shells": "zsh"}"#,
+        r#"{"interpreters": [1]}"#,
+        r#"{"programs": {"lazygit": "Git"}}"#,
+        r#"{"programs": {"lazygit": {"name": 7}}}"#,
+        r#"{"programs": {"lazygit": {"icon": true}}}"#,
+        r#"{"programs": {"lazygit": {"tint": "no"}}}"#,
+        r#"{"programs": {"lazygit": {"tile": 0}}}"#,
+        r#"{"programs": {"lazygit": {"color": []}}}"#,
+        r#"{"programs": {"lazygit": {"run": "lazygit"}}}"#,
+        r#"{"programs": {"lazygit": {"run": null}}}"#,
+        r#"{"programs": {"lazygit": {"match": ["lg", 2]}}}"#,
+    ] {
+        assert_eq!(with_entry(Some(rejected)), Programs::Keep, "{rejected}");
+    }
+}
+
+#[test]
+fn what_herdr_reads_as_absent_is_no_reason_to_stop() {
+    // A null optional field and a field Herdr does not know are fine.
+    let fine = r#"{"programs": {"lazygit": {"name": null, "tint": null, "note": 1}}}"#;
+    assert_eq!(
+        written(with_entry(Some(fine)))["programs"]["alter-zero"],
+        entry()
+    );
+}
+
+#[test]
+fn a_program_that_already_answers_to_the_name_is_left_to_it() {
+    // Herdr matches a key before a `match` name, so adding our key would
+    // take the name away from the person's program.
+    for theirs in [
+        r#"{"programs": {"mine": {"match": ["alter-zero"]}}}"#,
+        r#"{"programs": {"mine": {"match": ["ALTER-ZERO"]}}}"#,
+    ] {
+        assert_eq!(with_entry(Some(theirs)), Programs::Keep, "{theirs}");
     }
 }
 
