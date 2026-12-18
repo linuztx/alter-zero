@@ -271,6 +271,10 @@ Reach for these before writing a builder.
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters. `/settings` and `/skills` match a row's description too.
+  `/model` also searches the `Model Name:` detail. OpenCode Go adds
+  `(Free)` there when both text prices are zero and the name doesn't
+  already say Free. The selectable row keeps the original ID and provider
+  tag (`docs/providers/opencode.md`).
   **Terminal title** follows **Thread title** in `/settings`. It cycles
   through `thread + project`, `thread only` and `off` without changing
   the label on the composer. Hosts without a title writer show

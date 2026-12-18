@@ -157,7 +157,8 @@ deliberately independent — how you authenticate and what shape the request
 takes are two questions. A third optional key, `api_base_env`, names an
 environment variable that replaces the base (Ollama's `OLLAMA_HOST`). The
 table is the shipped providers (`a0_venice` — the Agent Zero/Venice proxy —
-and `venice`, Venice's own API behind it, `docs/providers/venice.md`; `openrouter`;
+and `venice`, Venice's own API behind it, `docs/providers/venice.md`;
+`opencode-go` (`docs/providers/opencode.md`), `openrouter`;
 `github_copilot`; `chatgpt_codex`; `anthropic` and `anthropic_console`;
 `cline` and `cline_pass` (`docs/providers/cline.md`); `antigravity`
 (`docs/providers/antigravity.md`); `xai_grok` (`docs/providers/xai.md`); `ollama` and
@@ -187,6 +188,7 @@ directory's entry being only what a *new* session starts on
 | `ALTER_ZERO_MODEL` | active model id | saved selection, then unset → dummy |
 | `ALTER_ZERO_API_KEY` | generic API key (fallback) | unset |
 | `<PROVIDER>_API_KEY` | per-provider key, e.g. `OPENROUTER_API_KEY` | unset |
+| `OPENCODE_API_KEY` | Console key for `opencode-go`, including its zero-price models (`docs/providers/opencode.md`) | unset |
 | `ALTER_ZERO_CONFIG_DIR` | the config home (holds `.env` + `config.json`, and the user's own `providers.toml`) | `~/.alter-zero` |
 | `ALTER_ZERO_PROVIDERS_FILE` | a provider file that stands **alone** — only its providers, none of the built-ins (`docs/providers/user-providers.md`) | the built-ins + `{config_home}/providers.toml` |
 | `ALTER_ZERO_ENV_FILE` | the `.env` key store `/login` reads and writes (and where a rotated ChatGPT refresh token is written back — `docs/providers/chatgpt.md`) | `{config_home}/.env` |

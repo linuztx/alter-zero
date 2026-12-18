@@ -75,6 +75,7 @@ for want in "Agent Zero API" "Venice" "OpenRouter" "Keys are saved to" "esc back
 	expect_has "$login_keys" -F "$want" "the API-key list did not show \"$want\""
 done
 expect_lacks "$login_keys" -F "GitHub Copilot" "a subscription provider was offered a key field"
+expect_has "$login_keys" -F "OpenCode Go · ◯ unconfigured" "the OpenCode Go key row was missing or already configured"
 # Nor does a row trail its env var. The step's own hint names the file every
 # key lands in, and the save toast names the variable — on the row it only
 # pushed the names apart.

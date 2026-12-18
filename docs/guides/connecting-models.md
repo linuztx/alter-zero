@@ -24,6 +24,7 @@ shows `dummy_model_name`.
 | Anthropic | Sign in with an API key | A key from the [Claude Console](https://platform.claude.com/settings/keys) |
 | Cline | Sign in with an API key | A key from your [Cline account](https://app.cline.bot/dashboard/account), paid from its credits |
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
+| [OpenCode Go](#opencode-go) | Sign in with an API key | A Go subscription and a key from the [OpenCode Console](https://opencode.ai/console) |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
 | LM Studio | Sign in with a local model | [LM Studio](https://lmstudio.ai/download) running its server |
@@ -91,6 +92,29 @@ altogether.
 The key isn't tested when you save it. A wrong key shows up when `/model`
 lists that provider as unavailable, or when the first request is refused.
 Saving a key doesn't switch models either: pick one with `/model` next.
+
+### OpenCode Go
+
+In `/login`, choose **Sign in with an API key** → **OpenCode Go** and paste
+your [OpenCode Console](https://opencode.ai/console) key. Run `/model` and
+type `opencode-go` to see Go's chat models.
+
+To find free options, search for `free` and look for `[opencode-go]` beside
+the model ID. When Go lists both text input and output at zero, Alter Zero
+adds **(Free)** to the **Model Name** line unless the name already says
+Free. Search also matches Go's own names and IDs. Press **Ctrl+R** to
+refresh the list and check current prices in the Console. The label doesn't
+cap spending. Some free models use prompts and replies for training, so check
+[each model's privacy terms](https://opencode.ai/console/go#privacy) before
+sending private code.
+
+You still need a Go subscription and key for these models. OpenCode reserves
+[its separate free tier](https://opencode.ai/docs/console/api/inference/#authentication)
+for its own client.
+
+For scripts, put the Console key in `OPENCODE_API_KEY` and set
+`ALTER_ZERO_PROVIDER=opencode-go`. Set `ALTER_ZERO_MODEL` to the model ID
+alone, without an `opencode-go/` prefix.
 
 ## Connect a local model
 
@@ -177,7 +201,9 @@ while it's on. It uses more of your plan, so it stays off until you turn it on.
 `/usage` shows the limits of each subscription you've signed in to: how much of
 each window you've used and when it resets. The one in use is listed first.
 **r** refreshes, **c** copies the link to the provider's own usage page, and
-**Esc** closes it. API keys don't appear there, since they're billed per token.
+**Esc** closes it. Providers connected with API keys don't appear there.
+Check your Go allowance under **Go subscription** in the
+[OpenCode Console](https://opencode.ai/console).
 
 ## Add your own provider
 
@@ -243,6 +269,7 @@ alter-zero
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
 | Ollama | `ollama` | `OLLAMA_HOST` for the address; `OLLAMA_HOST_API_KEY` if it needs one |
 | Ollama Cloud | `ollama_cloud` | `OLLAMA_API_KEY` |
+| OpenCode Go | `opencode-go` | `OPENCODE_API_KEY` |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
 | Venice | `venice` | `VENICE_API_KEY` |
 | xAI Grok | `xai_grok` | `XAI_GROK_REFRESH_TOKEN` |

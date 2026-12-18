@@ -3,6 +3,26 @@
 use super::*;
 
 #[test]
+fn searching_free_finds_an_opencode_go_model_by_price_and_selects_its_bare_id() {
+    let models = crate::llm::models::parse_models(
+        r#"{"data":[
+            {"id":"a-paid-model"},
+            {"id":"beam-contributor","name":"Beam Contributor",
+             "cost":{"text":{"input":{"price":0},"output":{"price":0}}}}
+        ]}"#,
+        "opencode-go",
+    )
+    .unwrap();
+    let mut app = model_app(&models);
+    type_chars(&mut app, "free");
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SelectModel { provider, id, .. }
+            if provider == "opencode-go" && id == "beam-contributor"
+    ));
+}
+
+#[test]
 fn backtab_with_the_model_picker_open_is_inert() {
     // The picker owns every key while open — Shift+Tab must not cycle the
     // permission mode out from under it, nor Ctrl+T the thinking mode

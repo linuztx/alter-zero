@@ -12,6 +12,13 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **[OpenCode Go](docs/guides/connecting-models.md#opencode-go)** subscribers
+  can add their key in `/login` → **Sign in with an API key** → **OpenCode Go**.
+  In `/model`, search for `opencode-go` to see the chat models or `free` to
+  find models Go lists at zero cost for both text input and output.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

@@ -528,6 +528,11 @@ an installer.
   `unsafe` (forbidden here), the loaded keys live in an in-memory map, never
   the process env. Opens mid-turn — over the same kept streaming strip — like
   `/model`.
+- **OpenCode Go** (`docs/providers/opencode.md`). A workspace key connects
+  `opencode-go` through the API-key page. Go translates Chat Completions
+  across its text models, so the picker can offer all the workspace's
+  chat models together. Searching `free` also finds models whose listed
+  text prices are both zero, even when their IDs omit the word.
 - **Your own providers** (`docs/providers/user-providers.md`). The shipped providers are
   embedded; a user's `~/.alter-zero/providers.toml` is laid over them block by
   block — a new id adds a provider, a shipped id is patched key by key — and

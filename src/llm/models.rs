@@ -1,6 +1,6 @@
 //! The `/v1/models` listing: the pure response parse ([`parse_models`], the
 //! [`ModelEntry`] row the `/model` picker shows) and the boundary
-//! [`fetch_models`] that GETs it. See `docs/llm/llm.md`.
+//! [`fetch_models`] that GETs it. See `docs/llm/llm.md` and `docs/providers/opencode.md`.
 
 use std::io::Read;
 
@@ -160,6 +160,9 @@ fn entry_of(record: &serde_json::Value, provider: &str) -> Option<ModelEntry> {
         .and_then(serde_json::Value::as_str)
         .filter(|n| !n.trim().is_empty())
         .unwrap_or(id);
+    if provider == super::config::OPENCODE_GO {
+        return opencode_go_entry(record, id, display_name);
+    }
     Some(ModelEntry {
         id: id.to_string(),
         provider: provider.to_string(),
@@ -168,6 +171,83 @@ fn entry_of(record: &serde_json::Value, provider: &str) -> Option<ModelEntry> {
         vision: vision_support_of(record),
         context: context_window_of(record),
         service_tiers: service_tiers_of(record),
+    })
+}
+
+/// Go translates Chat Completions even for models whose native API is
+/// Messages or Responses. A catalog missing models.dev metadata has only
+/// OpenAI's basic fields, so an absent type still counts as chat.
+fn opencode_go_entry(record: &serde_json::Value, id: &str, name: &str) -> Option<ModelEntry> {
+    use serde_json::Value;
+    if record
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind != "chat")
+        || record.get("status").and_then(Value::as_str) == Some("deprecated")
+    {
+        return None;
+    }
+    // A name is searchable. Never change the model ID, infer a price from
+    // its spelling or treat a missing price as zero.
+    let mut display_name = name.to_owned();
+    if ["/cost/text/input/price", "/cost/text/output/price"]
+        .iter()
+        .all(|path| record.pointer(path).and_then(Value::as_f64) == Some(0.0))
+        && !name
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case("free"))
+    {
+        display_name.push_str(" (Free)");
+    }
+    let context = ["/limit/context", "/limit/input"]
+        .iter()
+        .filter_map(|path| record.pointer(path)?.as_u64())
+        .filter(|limit| *limit > 0)
+        .min();
+    let vision = record
+        .pointer("/modalities/input")
+        .and_then(Value::as_array)
+        .map(|inputs| {
+            inputs
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|kind| kind == "image" || kind.starts_with("image/"))
+        });
+    Some(ModelEntry {
+        id: id.to_owned(),
+        provider: super::config::OPENCODE_GO.into(),
+        display_name,
+        reasoning: record
+            .pointer("/capabilities/reasoning")
+            .and_then(opencode_go_reasoning),
+        vision,
+        context,
+        service_tiers: Vec::new(),
+    })
+}
+
+fn opencode_go_reasoning(cap: &serde_json::Value) -> Option<ReasoningSupport> {
+    use serde_json::Value;
+    if !supported(Some(cap)) {
+        return None;
+    }
+    let labels: Vec<_> = cap
+        .get("effort")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let (efforts, offers_none) = listed_efforts(&labels);
+    let can_disable = offers_none || cap.get("toggle").and_then(Value::as_bool) == Some(true);
+    if efforts.is_empty() && !can_disable {
+        return None;
+    }
+    Some(ReasoningSupport {
+        efforts,
+        can_disable,
+        default_effort: default_level(cap.pointer("/default/value")),
+        descriptions: Some(LevelDescriptions::NONE),
     })
 }
 
@@ -1400,6 +1480,82 @@ const MODELS_BODY_MAX_BYTES: u64 = 8 * 1024 * 1024;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opencode_go_lists_chat_models_including_translated_and_id_only_rows() {
+        let body = r#"{"data":[
+            {"id":"embed","type":"embedding"},
+            {"id":"decision","type":"decision"},
+            {"id":"old","type":"chat","status":"deprecated"},
+            {"id":"bare","object":"model"},
+            {"id":"translated","type":"chat","api":{"messages":{}},"limit":{"input":983040,"context":1048576,"output":65536},
+             "modalities":{"input":["text","image/png"]},"capabilities":{"reasoning":{
+                "supported":true,"effort":["max","high","none","low","high"],"default":{"type":"effort","value":"max"}
+             }}}
+        ]}"#;
+        let models = parse_models(body, "opencode-go").unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "bare");
+        assert_eq!(models[0].vision, None);
+        assert_eq!(models[0].context, None);
+        let translated = &models[1];
+        assert_eq!(translated.id, "translated");
+        assert_eq!(translated.context, Some(983040));
+        assert_eq!(translated.vision, Some(true));
+        let reasoning = translated.reasoning.as_ref().unwrap();
+        use ReasoningEffort::{High, Low, Max};
+        assert_eq!(reasoning.efforts, [Low, High, Max]);
+        assert!(reasoning.can_disable);
+        assert_eq!(reasoning.default_mode(), ThinkingMode::Effort(Max));
+        // A top-level type has different meanings on other listings.
+        assert_eq!(parse_models(body, "other").unwrap().len(), 5);
+    }
+
+    #[test]
+    fn opencode_go_only_labels_explicitly_zero_priced_text_in_both_directions() {
+        let body = r#"{"data":[
+            {"id":"a","name":"Beam Contributor","type":"chat","status":"beta",
+             "cost":{"text":{"input":{"price":0.0},"output":{"price":0}}},
+             "limit":{"context":1048576},"modalities":{"input":["text"]},
+             "capabilities":{"reasoning":{"supported":true,"effort":["high","max"]}}},
+            {"id":"b","name":"Already Free","cost":{"text":{"input":{"price":0},"output":{"price":0}}}},
+            {"id":"c","cost":{"text":{"input":{"price":0},"output":{"price":0.01}}}},
+            {"id":"d","cost":{"text":{"input":{"price":0}}}},
+            {"id":"e","cost":{"text":{"input":{"price":1},"output":{"price":0}}}}
+        ]}"#;
+        let models = parse_models(body, "opencode-go").unwrap();
+        let names: Vec<_> = models.iter().map(|m| m.display_name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Beam Contributor (Free)", "Already Free", "c", "d", "e"]
+        );
+        assert_eq!(models[0].context, Some(1048576));
+        assert_eq!(models[0].vision, Some(false));
+        assert!(!models[0].reasoning.as_ref().unwrap().can_disable);
+        assert_eq!(
+            parse_models(body, "other").unwrap()[0].display_name,
+            "Beam Contributor"
+        );
+    }
+
+    #[test]
+    fn opencode_go_respects_reasoning_toggles_and_fixed_models() {
+        let models = parse_models(
+            r#"{"data":[
+            {"id":"a","capabilities":{"reasoning":{"supported":true,"toggle":true}}},
+            {"id":"b","capabilities":{"reasoning":{"supported":true}}},
+            {"id":"c","capabilities":{"reasoning":{"supported":false,"effort":["high"]}}}
+        ]}"#,
+            "opencode-go",
+        )
+        .unwrap();
+        assert_eq!(
+            models[0].reasoning.as_ref().unwrap().modes(),
+            [ThinkingMode::Off, ThinkingMode::On]
+        );
+        assert!(models[1].reasoning.is_none());
+        assert!(models[2].reasoning.is_none());
+    }
 
     // --- Anthropic's `/v1/models` (docs/providers/claude.md) ---
 

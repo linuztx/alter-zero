@@ -34,11 +34,11 @@ the key and the page move.
 
 ## Detection: what `/v1/models` says
 
-Support is parsed per record by the pure `llm::models::reasoning_support_of`
+Support is parsed per record by `llm::models`
 into [`llm::reasoning::ReasoningSupport`] — `efforts` (the accepted ladder,
-canonically ordered), `can_disable`, `default_effort`. Each shape below is
-sniffed **per record**, so a custom OpenAI-compatible provider using any of
-them works unconfigured:
+canonically ordered), `can_disable`, `default_effort`. OpenCode Go has its
+own catalog parser. For other providers, `reasoning_support_of` recognizes
+the shapes below **per record**, including on custom servers.
 
 - **OpenRouter** — a `reasoning` object on the record:
   `{"mandatory": bool, "supported_efforts": ["low", …] | null,
@@ -58,6 +58,11 @@ them works unconfigured:
   64 a ladder other than the trio and 17 without `medium` at all. Without
   effort support the model is an **on/off-only reasoner** (`efforts` empty)
   — it thinks at its own default, and the cycle is just `off ↔ on`.
+- **OpenCode Go** (`docs/providers/opencode.md`) — the nested
+  `capabilities.reasoning` record must report `supported`. Its `effort`
+  list supplies the levels and `default.value` can name the starting level.
+  An explicit `none` or `toggle: true` enables Off. A fixed reasoner
+  without a toggle or a ladder exposes no control.
 - **A gateway's flat capabilities** (OmniRoute) —
   `capabilities.effort_tiers` as the ladder, read whether or not a
   `capabilities.thinking` boolean stands beside it: the gateway writes one
@@ -114,10 +119,9 @@ On the wire (`openai::build_payload`, applied **after** the provider
 | `Off` | `"reasoning": {"enabled": false}` | `"reasoning_effort": "none"` |
 | `On` | nothing — the model's own default | nothing |
 
-The object is OpenRouter's, and what every shipped chat-completions provider
-reads. A server that reads OpenAI's own top-level `reasoning_effort` string
-instead — OmniRoute's route to Claude models, which ignores the object — is
-named so by its provider block's `reasoning_param`
+The default object is OpenRouter's. OpenCode Go and OmniRoute's route
+to Claude models use OpenAI's top-level `reasoning_effort` string.
+The provider block selects the field with `reasoning_param`
 (`llm::config::ReasoningParam`, `docs/providers/user-providers.md`), and the level then
 rides as that string alone, never beside the object.
 

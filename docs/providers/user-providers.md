@@ -218,9 +218,10 @@ leaves the tally on the app's estimate.
 
 A model whose listing names a thinking ladder (`docs/llm/reasoning.md`) gets the
 Ctrl+T level on every Chat Completions request in OpenRouter's `reasoning`
-object — `{"effort": "high"}`, or `{"enabled": false}` for Off — which every
-shipped provider reads. A server that reads OpenAI's own top-level
-`reasoning_effort` string instead says so:
+object by default — `{"effort": "high"}`, or `{"enabled": false}` for Off.
+A server that reads OpenAI's own top-level `reasoning_effort` string
+can select it as the shipped OpenCode Go block does (`docs/providers/opencode.md`).
+For example, the same setting works with OmniRoute.
 
 ```toml
 [providers.omniroute]

@@ -229,6 +229,10 @@ gets it in the form it actually keys on:
   `ChatGptCodex` auth scheme exactly as Copilot's per-request headers are
   gated on its own — a pasted-key provider never sees a header it did not
   ask for.
+- **`x-opencode-session` as a header** — OpenCode Go uses this value to
+  route a conversation consistently. The same key accompanies tool rounds,
+  retries and side requests. It is attached at request time to keep the
+  model cache fingerprint independent of the process (`docs/providers/opencode.md`).
 - **Nothing** — GitHub Copilot. Its proxy answers an unrecognised body shape
   with `model_not_supported`, and its caching is server-side; the key rides
   `X-Request-Id` for support's sake only (`docs/providers/copilot.md`).

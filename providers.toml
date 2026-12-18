@@ -204,6 +204,20 @@ api_key_env = "OLLAMA_API_KEY"
 [providers.ollama_cloud.kwargs]
 api_base = "https://ollama.com"
 
+# Go translates Chat Completions for every chat model. The catalog sits
+# above the OpenAI route and follows the configured host. Even zero-price
+# Go models use a workspace key (docs/providers/opencode.md).
+[providers.opencode-go]
+name = "OpenCode Go"
+description = "Use your OpenCode Go subscription with a Console key. Search for free in /model to find models with zero text token prices."
+api_key_url = "https://opencode.ai/console"
+api_key_env = "OPENCODE_API_KEY"
+api_model_base = "../../v1"
+reasoning_param = "reasoning_effort"
+
+[providers.opencode-go.kwargs]
+api_base = "https://opencode.ai/inference/go/openai/v1"
+
 [providers.openrouter]
 name = "OpenRouter"
 description = "One key for hundreds of models from every major lab — OpenAI, Anthropic, Google, Meta and more — billed from a single balance."

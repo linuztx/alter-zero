@@ -21,7 +21,8 @@
 //! request body rather than in a header (`docs/providers/antigravity.md`).
 //!
 //! See `docs/providers/copilot.md`, `docs/providers/chatgpt.md`, `docs/providers/claude.md`,
-//! `docs/providers/cline.md`, `docs/providers/antigravity.md` and `docs/providers/xai.md`.
+//! `docs/providers/cline.md`, `docs/providers/antigravity.md`, `docs/providers/xai.md`
+//! and `docs/providers/opencode.md`.
 
 use super::config::{AuthScheme, ModelConfig, WireApi};
 use super::{Result, antigravity, chatgpt, claude, cline, copilot, xai};
@@ -84,10 +85,9 @@ pub(crate) const NOT_SIGNED_IN: &str =
 
 /// Resolve `cfg` into what its next request needs.
 ///
-/// - **[`AuthScheme::ApiKey`]** → the stored key and nothing else, with **no
-///   I/O at all**. Every ordinary provider's path is byte-identical to what
-///   it was before the subscriptions existed. [`AuthScheme::OptionalKey`] is
-///   the same answer, a stored key or none (`docs/providers/ollama.md`).
+/// - **[`AuthScheme::ApiKey`]** → the stored key, with **no I/O**. OpenCode
+///   Go also identifies the client and session (`docs/providers/opencode.md`).
+///   [`AuthScheme::OptionalKey`] takes a stored key or none (`docs/providers/ollama.md`).
 /// - **[`AuthScheme::GithubCopilot`]** → the exchanged Copilot bearer and the
 ///   account's own host (`docs/providers/copilot.md`).
 /// - **[`AuthScheme::ChatGptCodex`]** → an access token minted from the
@@ -123,6 +123,20 @@ pub(crate) fn request_auth(cfg: &ModelConfig) -> Result<RequestAuth> {
         // key never becomes an `x-api-key`.
         AuthScheme::ApiKey if cfg.wire_api == WireApi::Anthropic => {
             Ok(RequestAuth::keyed_header("x-api-key", cfg.api_key.clone()))
+        }
+        AuthScheme::ApiKey if cfg.provider_id == super::config::OPENCODE_GO => {
+            // The same conversation affinity goes on catalog and chat requests.
+            // Keeping it out of extra_headers also keeps the disk cache reusable.
+            let mut auth = RequestAuth::key(cfg.api_key.clone());
+            auth.headers.push((
+                "user-agent".into(),
+                concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION")).into(),
+            ));
+            if let Some(key) = cfg.cache_key.as_ref().filter(|k| !k.is_empty()) {
+                auth.headers
+                    .push(("x-opencode-session".into(), key.clone()));
+            }
+            Ok(auth)
         }
         // A key that is optional rides exactly as a required one does when
         // it is there — and, unlike every other scheme, its absence is not a
@@ -256,6 +270,28 @@ mod tests {
             auth.project, None,
             "only a Cloud Code sign-in names a project"
         );
+    }
+
+    #[test]
+    fn opencode_go_identifies_this_client_and_keeps_one_session_across_requests() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.provider_id = "opencode-go".into();
+        cfg.api_key = Some("console-key".into());
+        cfg.cache_key = Some("alter-zero-42".into());
+        let auth = request_auth(&cfg).unwrap();
+        assert_eq!(auth.bearer.as_deref(), Some("console-key"));
+        assert!(auth.headers.contains(&(
+            "user-agent".into(),
+            format!("alter-zero/{}", env!("CARGO_PKG_VERSION"))
+        )));
+        assert!(
+            auth.headers
+                .contains(&("x-opencode-session".into(), "alter-zero-42".into()))
+        );
+        cfg.model = "another-model".into();
+        assert_eq!(request_auth(&cfg).unwrap(), auth);
+        cfg.provider_id = "other".into();
+        assert!(request_auth(&cfg).unwrap().headers.is_empty());
     }
 
     #[test]

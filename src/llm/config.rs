@@ -6,7 +6,7 @@
 //!
 //! Pure and unit-tested: env reads and the file read happen at the boundary
 //! (`tui::config`), which hands the file's text and the resolved
-//! [`Selection`] in. See `docs/llm/llm.md`.
+//! [`Selection`] in. See `docs/llm/llm.md` and `docs/providers/opencode.md`.
 
 use std::collections::BTreeMap;
 
@@ -17,6 +17,9 @@ use super::reasoning::ThinkingMode;
 /// The default `providers.toml` shipped in the repo root, embedded so the app
 /// always has the reference providers even when no file is found.
 const DEFAULT_PROVIDERS_TOML: &str = include_str!("../../providers.toml");
+
+/// Go uses the normal API-key flow but has its own catalog and session header.
+pub(super) const OPENCODE_GO: &str = "opencode-go";
 
 /// How a provider authenticates — which decides both how `/login` signs you in
 /// and what rides the request's `Authorization` header.
@@ -990,6 +993,32 @@ mod tests {
         assert_eq!(openrouter.name, "OpenRouter");
         assert_eq!(openrouter.kwargs.api_base, "https://openrouter.ai/api/v1");
         assert_eq!(openrouter.models_base(), "https://openrouter.ai/api/v1");
+    }
+
+    #[test]
+    fn opencode_go_uses_the_console_key_and_the_go_catalog_even_for_free_models() {
+        let file = ProvidersFile::builtin();
+        let go = file.get("opencode-go").expect("OpenCode Go is shipped");
+        assert_eq!(go.name, "OpenCode Go");
+        assert_eq!(
+            go.api_key_url.as_deref(),
+            Some("https://opencode.ai/console")
+        );
+        let mut sel = Selection {
+            provider_id: "opencode-go".into(),
+            model: "beam-contributor".into(),
+            ..Selection::default()
+        };
+        assert!(!file.model_config(&sel).unwrap().is_usable());
+        sel.api_key = Some("console-key".into());
+        let cfg = file.model_config(&sel).unwrap();
+        assert!(cfg.is_usable());
+        assert_eq!(cfg.api_key_env, "OPENCODE_API_KEY");
+        assert_eq!(cfg.auth, AuthScheme::ApiKey);
+        assert_eq!(cfg.wire_api, WireApi::Chat);
+        assert_eq!(cfg.api_base, "https://opencode.ai/inference/go/openai/v1");
+        assert_eq!(cfg.api_model_base, "https://opencode.ai/inference/go/v1");
+        assert_eq!(cfg.reasoning_param, ReasoningParam::ReasoningEffort);
     }
 
     #[test]
@@ -2466,13 +2495,14 @@ api_base = "http://localhost:20128/v1"
         };
         let cfg = file.model_config(&sel).expect("defined");
         assert_eq!(cfg.reasoning_param, ReasoningParam::ReasoningEffort);
-        // Every shipped provider, and the fallback, keeps the object.
+        // OpenCode Go takes the string. The others keep the object.
         let shipped = ProvidersFile::builtin();
         assert!(
             shipped
                 .providers
-                .values()
-                .all(|p| p.reasoning_param == ReasoningParam::Reasoning)
+                .iter()
+                .filter(|(id, _)| *id != "opencode-go")
+                .all(|(_, p)| p.reasoning_param == ReasoningParam::Reasoning)
         );
         assert_eq!(
             ModelConfig::fallback().reasoning_param,

@@ -430,7 +430,9 @@ Ctrl+T thinking cycle established (`docs/llm/reasoning.md`):
   `input_modalities` (the ChatGPT backend's, and a gateway's such as
   OmniRoute's, whose flat `capabilities` object of booleans is never read as
   Anthropic's `{"supported": bool}` tree — `docs/providers/claude.md`), else that
-  gateway's flat `capabilities.vision` (`docs/providers/user-providers.md`). A record
+  gateway's flat `capabilities.vision` (`docs/providers/user-providers.md`).
+  OpenCode Go lists `image` or image MIME types such as `image/png` in
+  `modalities.input` (`docs/providers/opencode.md`). A record
   that says nothing (a bare OpenAI-style list) yields `None` = unknown → attach
   optimistically, exactly the old behavior.
 - **Flow**: the picked entry's `vision` rides `Action::SelectModel` into the

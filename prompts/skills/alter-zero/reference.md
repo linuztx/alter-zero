@@ -189,3 +189,10 @@ Each applies to the run it is set for and is never saved;
 | `ALTER_ZERO_CA_FILE` | Trust extra certificate authorities, from a PEM file |
 | `ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT=1` | Stop asking the terminal to report Shift+Enter, when keys misbehave |
 | `HTTPS_PROXY`, `NO_PROXY` | Reach the network through a proxy |
+
+OpenCode Go needs a subscription and a key from https://opencode.ai/console.
+Use `/login` → **Sign in with an API key** → **OpenCode Go** or set
+`OPENCODE_API_KEY`, `ALTER_ZERO_PROVIDER=opencode-go` and the bare model ID
+in `ALTER_ZERO_MODEL`. Search `free` in `/model` for Go models that list
+zero prices for text input and output. Check current prices and training
+terms before sharing code (`docs/guides/connecting-models.md`).
