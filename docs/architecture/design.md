@@ -289,6 +289,13 @@ an installer.
   screen returns to chat with an explanatory toast; no repository is initialized.
   `q`, Esc, or Ctrl+C return to the preserved conversation. See `docs/slash-commands/diff.md`;
   `smoke.sh` Phase 120 covers the complete review flow in temporary repos.
+- **Conversation recaps.** Between turns, `/recap` asks the current model
+  for a brief summary and any established next step. The user can keep
+  editing while a separate worker reads a bounded window of visible text.
+  The result is a local cell in the transcript. It leaves the context and
+  the last reply available to `/copy` unchanged. **Automatic recaps** in
+  `/settings` enables the same request after 30 minutes away from an idle
+  conversation with enough completed turns. See `docs/slash-commands/recap.md`.
 - **Conversation goals.** `/goal <objective>` starts work on a goal saved
   with this conversation. The model sees the objective and its initial
   `active` status in one `user_goal` block. Later instructions use `goal_update` blocks.
@@ -306,7 +313,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -1490,6 +1497,11 @@ A second stdin reader would steal the cursor-position (DSR) reply — the cause 
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)
 
+Focus events arrive on that same reader. The recap worker uses a one-shot
+channel per request. The loop waits on either an automatic recap deadline
+or the worker with its own timeout. Revoking a request drops the receiver
+before the loop accepts another answer (`docs/slash-commands/recap.md`).
+
 Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
 Background output updates its buffer on every event and requests a draw
 only for the shell whose details are visible. A spinner search with no
@@ -1611,7 +1623,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - `Role { User, Assistant, Error, System }` — drives bullet/colour (errors red,
   system notices cyan).
 - `Action { None, Submit(String), PasteImage, ToggleToolView, Notice(String),
-  Clear, Copy(String), RunShell(String), Interrupt, Quit }` — returned
+  Clear, Copy(String), Recap(String), RunShell(String), Interrupt, Quit }` — returned
   by `App::on_key` (`PasteImage` sends the loop to the clipboard for a Ctrl+V
   image — `docs/input/image-paste.md`; `RunShell` carries an idle `!command` to run
   locally — `docs/input/shell-command.md`).
@@ -1619,8 +1631,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (Ctrl+O toggles the transcript; `/resume` opens the picker —
   `docs/sessions/resume.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Goal, Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Goal, Init, Compact, Resume, Recap, Model, Login, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/recap`, `/model`, `/login`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,

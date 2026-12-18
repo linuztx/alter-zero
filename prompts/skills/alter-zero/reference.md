@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/recap` | Catch up between turns in the main conversation. The current model summarizes recent progress, blockers and any next step in a separate request. The recap stays in the transcript and leaves the model's context unchanged |
 | `/model` | Switch the model |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -41,6 +42,11 @@ context.
 | `/discord` | Join the community on Discord |
 | `/secrets` | Store credentials the agent uses by placeholder without seeing them |
 | `/quit` | Exit |
+
+**Automatic recaps** in `/settings` are on by default. In a terminal that
+reports focus changes, a recap can run after 30 minutes away from an idle
+conversation. It needs three completed turns and at least two since the
+last recap. Turning it off leaves `/recap` available.
 
 In a message, `$name` asks for a skill by name and `@` picks a file; a line
 that starts with `!` runs a shell command.
@@ -183,6 +189,7 @@ Each applies to the run it is set for and is never saved;
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |
 | `ALTER_ZERO_SYSTEM_PROMPT` | Replace the built-in system prompt |
 | `ALTER_ZERO_SKILLS=0` | Run without skills |
+| `ALTER_ZERO_AUTO_RECAP=0` | Turn off automatic conversation recaps for this run |
 | `ALTER_ZERO_TELEMETRY=0`, `DO_NOT_TRACK=1` | Send no telemetry ping |
 | `ALTER_ZERO_UPDATE_CHECK=0` | Skip the update check |
 | `ALTER_ZERO_IMAGE_PROTOCOL` | Force `kitty`, `iterm2`, `sixel` or `halfblocks` pictures |

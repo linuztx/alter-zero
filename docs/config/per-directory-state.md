@@ -147,6 +147,11 @@ a `saved_settings` copy of its own, since the file's entry for this directory
 *is* that copy, and re-reading it also keeps what a second session in the
 same directory saved meanwhile.
 
+For example, turning off **Automatic recaps** records `"auto_recap": false`
+in the directory's entry. Turning the setting back on removes that field.
+`ALTER_ZERO_AUTO_RECAP=0` skips automatic requests for one run and leaves
+the directory's preference unchanged (`docs/slash-commands/recap.md`).
+
 ## `mascot.json` and `spinner.json`
 
 ```json

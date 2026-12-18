@@ -1,11 +1,11 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
+//! The sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
-//! server events, the background summary's worker, the telemetry ping's
+//! server events, background summaries, thread titles, recaps, the telemetry ping's
 //! report, the update check's, the rows the transcript worker has
 //! rendered, and the `/worktree` page's git runs.
 //!
@@ -65,6 +65,7 @@ use super::Session;
 use super::actions::Flow;
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
+use super::recap::{self, RecapEvent, RecapJob};
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
 use super::usage::UsageResult;
@@ -167,6 +168,8 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 mcp: &mut session.mcp_rx,
                 compaction: &mut session.compaction_rx,
                 title: &mut session.title_rx,
+                recap: session.recap_job.as_mut(),
+                recap_due: session.app.recap_deadline(),
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
@@ -227,6 +230,8 @@ enum Wake {
     Compaction(CompactionDone),
     /// A thread title request answered (`docs/screen/thread-title.md`).
     Title(TitleAnswer),
+    /// The automatic wait elapsed or a recap request finished.
+    Recap(RecapEvent),
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
@@ -263,6 +268,8 @@ struct Sources<'a> {
     mcp: &'a mut UnboundedReceiver<McpEvent>,
     compaction: &'a mut UnboundedReceiver<CompactionDone>,
     title: &'a mut UnboundedReceiver<TitleAnswer>,
+    recap: Option<&'a mut RecapJob>,
+    recap_due: Option<std::time::Instant>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
     transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
@@ -294,6 +301,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(event) = sources.mcp.recv() => Wake::Mcp(event),
         Some(done) = sources.compaction.recv() => Wake::Compaction(done),
         Some(answer) = sources.title.recv() => Wake::Title(answer),
+        event = recap::next_event(sources.recap, sources.recap_due) => Wake::Recap(event),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
@@ -328,6 +336,7 @@ impl Session<'_> {
             Wake::Mcp(event) => self.on_mcp_event(event),
             Wake::Compaction(done) => self.on_compaction_done(done),
             Wake::Title(answer) => self.on_thread_title(answer),
+            Wake::Recap(event) => self.on_recap(event),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),

@@ -12,6 +12,15 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Catch up with `/recap`.** See what changed, what remains blocked and
+  any agreed next step. After three completed turns, the app can also
+  prepare a recap while you're away from the terminal for 30 minutes.
+  Both use the current model. Turn off **Automatic recaps** in `/settings`
+  to request them only by hand.
+  [Conversation recaps](docs/guides/saving-and-resuming.md#catch-up-with-a-recap)
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

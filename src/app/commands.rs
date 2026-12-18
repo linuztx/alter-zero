@@ -4,7 +4,7 @@
 //!
 //! Each command's behaviour is documented where the feature lives —
 //! `docs/slash-commands/copy.md`, `docs/slash-commands/init.md`, `docs/slash-commands/goal.md`,
-//! `docs/context/compact.md`, `docs/sessions/resume.md`,
+//! `docs/context/compact.md`, `docs/sessions/resume.md`, `docs/slash-commands/recap.md`,
 //! `docs/sessions/fork.md` — and a mid-turn rejection surfaces as a toast
 //! rather than a scrollback bullet (`docs/screen/toast.md`).
 //!
@@ -72,6 +72,11 @@ pub const COMPACT_BUSY_NOTICE: &str = "/compact is disabled while a task is in p
 /// and "summarize" nothing. See `docs/context/compact.md`.
 pub const COMPACT_EMPTY_NOTICE: &str = "Nothing to compact";
 
+/// Feedback to dismiss when the request it describes has finished.
+pub(super) const RECAP_IN_PROGRESS_NOTICE: &str = "A recap is already in progress";
+const RECAP_BUSY_NOTICE: &str = "/recap is disabled while a task is in progress";
+const RECAP_EMPTY_NOTICE: &str = "Nothing to recap";
+
 /// What running a slash command does. The palette dispatches one of these on
 /// select; `App::run_selected_command` turns it into an [`Action`] for the loop.
 /// Wiring a stub up later is just swapping its effect here.
@@ -122,6 +127,8 @@ pub enum CommandEffect {
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
     Resume,
+    /// Summarize the main conversation between turns (docs/slash-commands/recap.md).
+    Recap,
     /// Continue in a copy of the conversation (`/fork`, codex's): the loop
     /// records it on to a file of its own under a new id, and the original
     /// stays as it was at the fork, to `/resume`. Rejected with a
@@ -337,6 +344,12 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    // Keep /r and /re on /resume.
+    SlashCommand::builtin(
+        "recap",
+        "Summarize the current conversation",
+        CommandEffect::Recap,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -531,7 +544,9 @@ impl App {
             .map_or(&[][..], |speed| speed.tiers.as_slice());
         let mut commands: Vec<SlashCommand> = Vec::with_capacity(COMMANDS.len() + tiers.len());
         for command in COMMANDS {
-            if command.effect == CommandEffect::Goal && self.agent_view.is_some() {
+            if self.agent_view.is_some()
+                && matches!(command.effect, CommandEffect::Goal | CommandEffect::Recap)
+            {
                 continue;
             }
             commands.push(command.clone());
@@ -558,9 +573,11 @@ impl App {
         self.goal_selection = None;
         // In shell mode the whole draft is a literal command — a leading `/`
         // there (e.g. `!/usr/bin/env`) is a path, never the palette. In an
-        // agent chat even bare `/goal` belongs to the agent as a message.
+        // agent chat bare `/goal` and `/recap` belong to the agent as messages.
         if self.shell_mode
-            || (self.agent_view.is_some() && goal_suffix(self.input.text()) == Some(""))
+            || (self.agent_view.is_some()
+                && (goal_suffix(self.input.text()) == Some("")
+                    || self.input.text().eq_ignore_ascii_case("/recap")))
         {
             self.command_menu = None;
             return;
@@ -789,6 +806,19 @@ impl App {
                     Action::Toast(RESUME_BUSY_NOTICE.to_string())
                 } else {
                     Action::OpenResumePicker
+                }
+            }
+            CommandEffect::Recap => {
+                if self.turn_active() {
+                    Action::Toast(RECAP_BUSY_NOTICE.to_string())
+                } else if self.recap_in_flight() {
+                    Action::Toast(RECAP_IN_PROGRESS_NOTICE.to_string())
+                } else if let Some(history) = self.begin_recap() {
+                    // Make room for progress immediately, even after a refusal.
+                    self.clear_toast();
+                    Action::Recap(history)
+                } else {
+                    Action::Toast(RECAP_EMPTY_NOTICE.to_string())
                 }
             }
             CommandEffect::Fork => {

@@ -837,6 +837,7 @@ impl<'t> Session<'t> {
             goal_clearance: None,
             reaping: Vec::new(),
             title_job: None,
+            recap_job: None,
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1401,6 +1402,7 @@ impl<'t> Session<'t> {
         self.let_go_of_compaction();
         // …and the thread title's request, likewise (docs/screen/thread-title.md).
         self.stop_title_job();
+        self.stop_recap_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
@@ -1437,6 +1439,7 @@ impl<'t> Session<'t> {
     /// position), the herdr pane's state, the transcript worker's next jobs,
     /// and the detached-thread sweep.
     pub(crate) fn after_iteration(&mut self) {
+        self.sync_recaps();
         // The context gauge (docs/context/token-estimate.md): whatever this iteration
         // added to the history — a message sent, a tool's output — shows on
         // the footer now, at its calibrated estimate on top of the last usage

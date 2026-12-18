@@ -1,15 +1,17 @@
 //! Rendering one committed message: the role-bulleted user/assistant/system/
 //! error lines, the `/compact` marker cell (`docs/context/compact.md`) and the
 //! `/goal` cell with a tool result's hanging gutter (`docs/slash-commands/goal.md`).
+//! A `/recap` uses the same gutter (docs/slash-commands/recap.md).
 //!
 //! The walk over the whole history lives in
 //! [`conversation`](super::conversation).
 
 use super::assistant::{assistant_lines, assistant_rows, expand_code_tabs};
-use super::file_cell::gutter_row;
+use super::file_cell::{gutter_row, gutter_row_spans, gutter_row_styled};
 use super::theme::*;
 use super::wrap::{cols, wrap_output};
 use super::*;
+use crate::recap::{NEXT_LABEL, RECAP_LABEL};
 
 /// An assistant reply's rows — [`message_lines`]`(Role::Assistant, …)`, the
 /// same rows from the same renderer — handed out one at a time instead of
@@ -104,6 +106,34 @@ pub(super) fn message_cell(role: Role, text: &str, width: u16) -> (Vec<Line<'sta
     let header = lines.len();
     let gutter = u16::try_from(cols(TOOL_RESULT_PREFIX)).unwrap_or(u16::MAX);
     let wrap_width = width.saturating_sub(gutter).max(1);
+    if role == Role::Local && text == RECAP_LABEL {
+        let style = Style::new()
+            .fg(tool_dim_color())
+            .add_modifier(Modifier::ITALIC);
+        let label = style.fg(system_color()).add_modifier(Modifier::BOLD);
+        // Only a new source line can introduce a next step. A wrap in
+        // the middle of the summary may put the same word at the left.
+        for source in expand_code_tabs(body).split('\n') {
+            for (i, row) in wrap_output(source, wrap_width).into_iter().enumerate() {
+                let index = lines.len() - header;
+                if index > 0
+                    && i == 0
+                    && let Some(action) = row.strip_prefix(NEXT_LABEL)
+                {
+                    lines.push(gutter_row_spans(
+                        index,
+                        vec![
+                            Span::styled(NEXT_LABEL, label),
+                            Span::styled(action.to_string(), style),
+                        ],
+                    ));
+                } else {
+                    lines.push(gutter_row_styled(index, row, style));
+                }
+            }
+        }
+        return (lines, header);
+    }
     lines.extend(
         wrap_output(&expand_code_tabs(body), wrap_width)
             .into_iter()

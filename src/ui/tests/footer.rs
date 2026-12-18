@@ -1324,6 +1324,28 @@ fn toast_rows_is_zero_without_a_toast_and_one_with_it() {
 }
 
 #[test]
+fn recap_progress_borrows_the_toast_row_and_yields_to_feedback() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let mut app = App::new();
+    app.record_user_message("Check the parser");
+    app.on_paste("/recap");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(toast_rows(&app), 1);
+    let progress = toast_line(&app, 40);
+    assert_eq!(plain(&progress), "  Generating conversation recap…");
+    assert_eq!(progress.spans[1].style.fg, Some(toast_color()));
+    assert!(cols(&plain(&toast_line(&app, 15))) <= 15);
+    assert!(app.toast().is_none());
+    app.show_toast("Check failed", ToastKind::Error);
+    assert_eq!(plain(&toast_line(&app, 40)), "  Check failed");
+    app.clear_toast();
+    assert_eq!(toast_line(&app, 40), progress);
+    app.open_agent_view("other");
+    assert_eq!(toast_rows(&app), 0);
+}
+
+#[test]
 fn toast_line_colors_info_dim_and_error_red() {
     let mut app = App::new();
     app.show_toast("ok", ToastKind::Info);

@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Phase 200 — /recap catches up between turns with automatic recaps off
+#
+# Hold a turn and a recap at the loopback provider while the composer
+# handles another /recap. A malformed response and an ordinary follow-up
+# check that the local notice stays out of both kinds of model request.
+# See docs/slash-commands/recap.md.
+
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+smoke_begin
+
+S200="${S}_recap"
+python3 - "$SMOKE_TMP" <<'PY' &
+import itertools, json, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+root = Path(sys.argv[1])
+requests = itertools.count(1)
+replies = [
+    "The parser passed.",
+    '{"summary":"Parser checks finished.","next_action":"Review the report."}',
+    '{"summary":"Incomplete object"}',
+    "Follow-up received.",
+    '{"summary":"Stale recap from the old session","next_action":null}',
+    "First answer in the new session.",
+]
+
+class Stub(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.reply(b'{"data":[{"id":"stub-model"}]}', "application/json")
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        n = next(requests)
+        (root / f"request-{n}").write_text(json.dumps(body))
+        if n > len(replies):
+            self.send_error(400, "Unexpected request")
+            return
+        if n in (1, 2, 5):
+            deadline = time.monotonic() + 20
+            while not (root / f"release-{n}").exists():
+                if time.monotonic() >= deadline:
+                    self.send_error(400, "Request was never released")
+                    return
+                time.sleep(0.05)
+        frames = [{"choices": [{"delta": {"content": replies[n - 1]}}]},
+                  {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
+        data = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
+        try:
+            self.reply((data + "data: [DONE]\n\n").encode(), "text/event-stream")
+        except ConnectionError:
+            if n != 5:  # /clear can close the connection before the reply.
+                raise
+
+    def reply(self, data, kind):
+        self.send_response(200)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_args):
+        pass
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+(root / "port").write_text(str(server.server_port))
+server.serve_forever()
+PY
+smoke_on_exit kill "$!"
+if ! wait_file 5 "$SMOKE_TMP/port" -E '^[0-9]+$'; then
+	fail "the loopback provider never started"
+	exit 1
+fi
+cat >"$SMOKE_TMP/providers.toml" <<TOML
+[providers.stub]
+name = "Stub"
+api_key_env = "STUB_API_KEY"
+[providers.stub.kwargs]
+api_base = "http://127.0.0.1:$(cat "$SMOKE_TMP/port")/v1"
+TOML
+launch -c "$(work_dir)" "$S200" 100 40 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $APP_ABS"
+
+submit "$S200" /recap
+wait_for 5 "$S200" -F "Nothing to recap" || fail "empty history was not explained"
+submit "$S200" /settings
+wait_for 5 "$S200" -F "Type to search" || fail "/settings did not open"
+type_text "$S200" recap
+wait_for 5 "$S200" -E '→ Automatic recaps +true' || fail "automatic recaps did not start on"
+keys "$S200" Enter
+off="$(wait_pane 5 "$S200" -E '→ Automatic recaps +false')" || fail "Enter did not turn automatic recaps off"
+dump "manual recaps only" "$off"
+keys "$S200" Escape
+wait_for 5 "$S200" -F "Hide thinking" || fail "Esc did not clear the search"
+keys "$S200" Escape
+wait_for 5 "$S200" -E '^❯' || fail "Esc did not close /settings"
+wait_file 5 "$SMOKE_CFG/settings.json" -E '"auto_recap": *false' || fail "the opt-out was not recorded"
+
+submit "$S200" "Check the parser"
+wait_file 10 "$SMOKE_TMP/request-1" -F "Check the parser" || fail "the turn never reached the provider"
+submit "$S200" /recap
+busy="$(wait_pane 5 "$S200" -F "/recap is disabled while a task is in progress")" || fail "busy /recap was not refused"
+dump "during a turn" "$busy"
+touch "$SMOKE_TMP/release-1"
+wait_summaries 10 "$S200" 1 >/dev/null || fail "the first turn never finished"
+
+submit "$S200" /recap
+progress="$(wait_pane 5 "$S200" -F "Generating conversation recap…")" || fail "manual progress never appeared"
+dump "waiting for a recap" "$progress"
+submit "$S200" /recap
+wait_for 5 "$S200" -F "A recap is already in progress" || fail "duplicate /recap was not refused"
+touch "$SMOKE_TMP/release-2"
+result="$(wait_pane 10 "$S200" -F "Next: Review the report.")" || fail "the next step never appeared"
+dump "the local notice" "$result"
+expect_has "$result" -xF "● Recap" "the notice has no heading"
+expect_has "$result" -xF "  ⎿  Parser checks finished." "the notice lost its summary"
+expect_lacks "$result" -F "Generating conversation recap…" "progress remained after success"
+keys "$S200" C-o
+transcript="$(wait_pane 5 "$S200" -F "T R A N S C R I P T")" || fail "Ctrl+O did not open the transcript"
+dump "the recap in the transcript" "$transcript"
+expect_has "$transcript" -F "Next: Review the report." "the transcript lost the next step"
+keys "$S200" C-o
+wait_for 5 "$S200" -E '^  ◆ stub-model( |$)' || fail "Ctrl+O did not return to the conversation"
+
+submit "$S200" /recap
+failure="$(wait_pane 10 "$S200" -F "Could not generate a recap — try /recap again")" || fail "malformed JSON failed silently"
+dump "missing next_action" "$failure"
+expect_lacks "$failure" -F "Incomplete object" "the malformed reply leaked onto the screen"
+submit "$S200" "Continue checking"
+followup="$(wait_summaries 10 "$S200" 2)" || fail "the follow-up never finished"
+dump "the next ordinary turn" "$followup"
+expect_has "$followup" -F "Follow-up received." "an unexpected request took the follow-up's place"
+expect_eq "$(grep -cxF '● Recap' <<<"$followup")" 1 "the conversation should have one recap"
+
+for request in "$SMOKE_TMP/request-2" "$SMOKE_TMP/request-3"; do
+	expect_file_has "$request" -F 'User: Check the parser\n\nAssistant: The parser passed.' "recap missed the visible exchange"
+	expect_file_lacks "$request" -F '"tools"' "recap was offered tools"
+done
+expect_file_has "$SMOKE_TMP/request-4" -F "Continue checking" "the follow-up did not reach the provider"
+for request in "$SMOKE_TMP/request-3" "$SMOKE_TMP/request-4"; do
+	expect_file_lacks "$request" -F "Parser checks finished." "a local recap reached the model"
+done
+rollout="$(find "$SMOKE_SESSIONS" -name 'rollout-*.jsonl' | head -1)"
+wait_file 5 "${rollout:-/nonexistent}" -F "Follow-up received." || fail "the rollout missed the follow-up"
+expect_file_has "$rollout" -F '"role":"local","text":"Recap\nParser checks finished.\nNext: Review the report."' "the recap was not saved as a local notice"
+expect_file_lacks "$rollout" -F '"/recap"' "the command became a user message"
+
+# Clear while the provider still holds the old conversation's reply.
+submit "$S200" /recap
+wait_file 5 "$SMOKE_TMP/request-5" -F "Continue checking" || fail "the last recap never started"
+submit "$S200" /clear
+type_text "$S200" "Start again"
+cleared="$(wait_pane 5 "$S200" -F "❯ Start again")" || fail "the new composer was unavailable"
+expect_lacks "$cleared" -F "Generating conversation recap…" "progress survived /clear"
+touch "$SMOKE_TMP/release-5"
+keys "$S200" Enter
+fresh="$(wait_pane 10 "$S200" -F "First answer in the new session.")" || fail "the new conversation never settled"
+dump "after cancelling the old recap" "$fresh"
+expect_lacks "$fresh" -F "● Recap" "a recap followed the user into the new conversation"

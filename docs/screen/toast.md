@@ -34,6 +34,10 @@ there" and fades it after a few seconds.
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
 | `/login` write fails | `Couldn't write {path}: {e}` | error |
+| `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
+| `/recap` without conversation text | `Nothing to recap` | info |
+| `/recap` repeated during a request | `A recap is already in progress` | info |
+| Manual recap failed | `Could not generate a recap — try /recap again` | error |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
 | Start or resume a goal with Tools off | `Goals need tools. Turn on Tools in /settings` | info |
@@ -41,6 +45,10 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+
+Manual recap progress borrows this row when no toast is showing. The
+worker's lifetime controls its visibility. A successful recap becomes a
+local transcript cell (`docs/slash-commands/recap.md`).
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
@@ -107,9 +115,9 @@ after the wipe, so that toast is the one its new slate shows
 (`docs/sessions/archive.md`).
 
 The slash-command dispatch returns `Action::Toast(String)` for the palette's
-soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
-and the commands that find nothing to act on yet: `/compact`'s
-`Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
+soft rejections — the mid-turn busy notices (`/resume`, `/recap`, `/init`, `/compact`)
+and the commands that find nothing to act on yet, including `/recap`'s
+`Nothing to recap`, `/compact`'s `Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
 `Nothing to archive` and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
 info toast, so a pure-core rejection can never come out red. Every other
 toast is raised by the boundary directly (it already owns the clipboard /

@@ -529,6 +529,71 @@ fn slash_resume_mid_turn_is_rejected_with_a_toast() {
     assert!(app.resume_picker.is_none());
 }
 
+// --- /recap (docs/slash-commands/recap.md) ---
+
+#[test]
+fn recap_is_a_main_conversation_command_and_keeps_resume_first() {
+    let mut app = App::new();
+    let commands = app.commands();
+    let matches = matching_commands(&commands, "re");
+    assert_eq!(
+        matches.iter().map(|c| c.name.as_ref()).collect::<Vec<_>>(),
+        ["resume", "recap"]
+    );
+    app.open_agent_view("child");
+    assert!(matching_commands(&app.commands(), "recap").is_empty());
+    type_chars(&mut app, "/recap");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::AgentChat {
+            id: "child".into(),
+            text: "/recap".into(),
+        }
+    );
+}
+
+#[test]
+fn recap_rejects_empty_and_active_conversations_without_sending_a_turn() {
+    let mut app = App::new();
+    app.record_local_message("Goal paused");
+    type_chars(&mut app, "/recap");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast("Nothing to recap".into())
+    );
+    app.record_user_message("Check the parser");
+    app.begin_stream();
+    type_chars(&mut app, "/recap");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast("/recap is disabled while a task is in progress".into())
+    );
+    assert!(app.input.is_empty() && app.command_menu.is_none());
+    assert!(app.queued.is_empty() && app.steered.is_empty());
+}
+
+#[test]
+fn recap_runs_once_without_adding_a_user_turn() {
+    let mut app = App::new();
+    app.record_user_message("Check the parser");
+    app.show_toast("Nothing to recap", ToastKind::Info);
+    type_chars(&mut app, "/recap");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Recap("Pending user request: Check the parser".into())
+    );
+    assert!(app.input.is_empty() && app.command_menu.is_none());
+    assert!(app.toast().is_none(), "progress replaces stale feedback");
+    assert!(!app.turn_active());
+    assert!(app.take_unpersisted_inputs().is_empty());
+    type_chars(&mut app, "/recap");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast("A recap is already in progress".into())
+    );
+    assert_eq!(app.history.len(), 1);
+}
+
 #[test]
 fn opening_the_picker_abandons_the_palette_and_shortcuts() {
     let mut app = App::new();

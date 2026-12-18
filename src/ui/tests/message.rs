@@ -26,6 +26,60 @@ fn message_lines_prefixes_assistant_bullet() {
 }
 
 #[test]
+fn recap_keeps_the_local_gutter_and_distinguishes_the_next_step() {
+    let text = "Recap\nFixed **parsing**\nChecked 世界\nNext: Run tests";
+    let lines = message_lines(Role::Local, text, 40);
+    assert_eq!(
+        lines.iter().map(plain).collect::<Vec<_>>(),
+        [
+            "● Recap",
+            "  ⎿  Fixed **parsing**",
+            "     Checked 世界",
+            "     Next: Run tests"
+        ]
+    );
+    let body = &lines[1].spans[1];
+    assert_eq!(body.style.fg, Some(super::theme::tool_dim_color()));
+    assert!(body.style.add_modifier.contains(Modifier::ITALIC));
+    let next = &lines[3].spans[1];
+    assert_eq!(next.content, "Next: ");
+    assert_eq!(next.style.fg, Some(system_color()));
+    assert!(next.style.add_modifier.contains(Modifier::BOLD));
+    // A wrap can put the same word at the start of a display row.
+    let wrapped = message_lines(Role::Local, "Recap\nChanges Next: staged", 13);
+    assert!(
+        wrapped
+            .iter()
+            .skip(1)
+            .flat_map(|line| &line.spans)
+            .all(|s| s.style.fg != Some(system_color()))
+    );
+    let other = message_lines(Role::Local, "Goal updated\nNext: Run tests", 40);
+    assert_eq!(other[1].spans[1].content, "Next: Run tests");
+    let mut app = App::new();
+    app.record_local_message(text);
+    for width in 7..=40 {
+        let narrow = conversation_lines(&app.history, width, &PathDisplay::VERBATIM, false);
+        assert!(
+            narrow
+                .iter()
+                .all(|line| cols(&plain(line)) <= usize::from(width))
+        );
+        let printed = narrow.iter().map(plain).collect::<String>();
+        assert_eq!(
+            printed.split_whitespace().collect::<String>(),
+            "●Recap⎿Fixed**parsing**Checked世界Next:Runtests"
+        );
+    }
+    let transcript = transcript_lines(&app, 40)
+        .iter()
+        .map(plain)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(transcript.contains("     Next: Run tests"));
+}
+
+#[test]
 fn message_lines_prefixes_user_bullet() {
     let lines = message_lines(Role::User, "hello", 80);
     assert_eq!(plain(&lines[0]).trim_end(), "❯ hello");

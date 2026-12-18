@@ -42,7 +42,7 @@ use and extending the agent. Every other folder here is design notes.
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
-| [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
+| [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/recap`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
@@ -100,6 +100,7 @@ For a whole area:
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
+| `src/recap.rs`, `src/app/recap.rs`, `src/tui/recap.rs`, `prompts/recap.md` | [slash-commands/recap](slash-commands/recap.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
@@ -127,6 +128,7 @@ For a whole area:
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
+| `/recap` | [slash-commands/recap](slash-commands/recap.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
@@ -274,6 +276,7 @@ message — is the page of that name below.
 | [queue](input/queue.md) | input |
 | [quickstart](guides/quickstart.md) | guides |
 | [reasoning](llm/reasoning.md) | llm |
+| [recap](slash-commands/recap.md) | slash-commands |
 | [release](distribution/release.md) | distribution |
 | [resume](sessions/resume.md) | sessions |
 | [rollout-records](sessions/rollout-records.md) | sessions |

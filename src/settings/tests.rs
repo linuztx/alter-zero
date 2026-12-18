@@ -294,6 +294,32 @@ fn a_cycled_verbose_row_is_what_the_directory_records() {
 }
 
 #[test]
+fn automatic_recaps_are_on_until_a_directory_turns_them_off() {
+    let key = *SettingKey::ALL
+        .iter()
+        .find(|key| key.label() == "Automatic recaps")
+        .expect("the recap opt-out belongs in /settings");
+    let mut live = SessionSettings::default();
+    assert_eq!(live.value_text(key, MANUAL), "true");
+    assert!(live.cycle(key));
+    assert_eq!(live.value_text(key, MANUAL), "false");
+
+    let mut file = SettingsFile::default();
+    // An environment override must stay out of an unrelated write.
+    file.record_value("/a", SettingKey::ThreadTitle, &live);
+    assert_eq!(file.settings_for("/a").value_text(key, MANUAL), "true");
+    file.record_value("/a", key, &live);
+    let json = file.to_json();
+    assert!(json.contains("\"auto_recap\": false"), "{json}");
+    let mut file = SettingsFile::parse(&json);
+    assert_eq!(file.settings_for("/a").value_text(key, MANUAL), "false");
+    assert_eq!(file.settings_for("/b").value_text(key, MANUAL), "true");
+    assert!(live.cycle(key));
+    file.record_value("/a", key, &live);
+    assert!(!file.to_json().contains("auto_recap"));
+}
+
+#[test]
 fn booleans_cycle_between_true_and_false() {
     for key in [
         SettingKey::HideThinking,

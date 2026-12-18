@@ -124,7 +124,7 @@ Reach for the role, then for the accessor a sibling already uses.
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
   characters a filter matched, the task in progress, the working
   directory's name, markdown's strong;
-  italic for a thought, a reply's quote and markdown's emphasis, which
+  italic for a thought, a recap, a reply's quote and markdown's emphasis, which
   stands upright in italic text so it still shows; underline for exactly a
   link's clickable run; reverse for the Ctrl+R match
   (`SEARCH_HIGHLIGHT`); strike for a completed task.
@@ -206,7 +206,7 @@ page — is drawn in the composer's place.
 
   → Hide thinking        false                 the window: `→` under the `❯`
     Verbose output       false
-    (1/25)                                     the counter, under the names
+    (1/26)                                     the counter, under the names
 
     Hide the model's chain-of-thought …        the highlighted row's detail
 
@@ -386,6 +386,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
   accent `●`; a failure behind the red `●`; a `!` command behind the red
   `!`.
+- **Recaps** (`ui::message_lines`, `docs/slash-commands/recap.md`) borrow
+  the goal cell's bold heading and hanging gutter. A dim italic summary
+  wraps below `● Recap`. An optional next step starts on its own line with
+  a bold accent `Next:` label.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the tool result's
@@ -434,6 +438,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
   (`docs/screen/toast.md`).
+- **Manual recap progress** uses the toast row for
+  `Generating conversation recap…` until the request settles. A toast
+  takes precedence. Automatic recaps stay silent until a result arrives.
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels

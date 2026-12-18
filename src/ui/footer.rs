@@ -5,9 +5,10 @@
 //! queued-message rows.
 //! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
 //! Goal controls and status follow `docs/slash-commands/goal.md`.
+//! Manual recap progress borrows the toast row (docs/slash-commands/recap.md).
 
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize_middle, ellipsize_path, truncate_cols};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, ellipsize_path, truncate_cols};
 use super::*;
 use crate::goal::{Goal, GoalStatus};
 use std::cell::{Cell, RefCell};
@@ -693,37 +694,41 @@ fn spans_cols(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|span| cols(&span.content)).sum()
 }
 
-/// How many rows the transient toast reserves above the box: 0 when none is
+/// A toast takes precedence over manual recap progress. When it expires,
+/// the progress row returns if the same request is still running.
+fn toast_or_progress(app: &App) -> Option<(&str, ToastKind)> {
+    if let Some(toast) = app.toast() {
+        return Some((&toast.text, toast.kind));
+    }
+    (app.recap_pending() && app.agent_view.is_none()).then_some((RECAP_PROGRESS, ToastKind::Info))
+}
+
+/// How many rows the toast or recap progress reserves above the box: 0 when none is
 /// live, else 1 (a single row, truncated to the width). Added to the strip by
 /// [`live_height`]/`live_layout`, between the queued messages and the box's
 /// top rule. See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_rows(app: &App) -> u16 {
-    u16::from(app.toast().is_some())
+    u16::from(toast_or_progress(app).is_some())
 }
 
 /// The transient toast's single line: the `TOAST_INDENT` then the message,
 /// dim for an info toast (`toast_color()`) or a softened red for a failure
 /// (`toast_error_color()`), cut with a trailing `…` when it overflows `width`
-/// (like the footer). Empty when no toast is live. See `docs/screen/toast.md`.
+/// (like the footer). Empty when neither a toast nor recap progress is live.
+/// See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_line(app: &App, width: u16) -> Line<'static> {
-    let Some(toast) = app.toast() else {
+    let Some((text, kind)) = toast_or_progress(app) else {
         return Line::default();
     };
-    let color = match toast.kind {
+    let color = match kind {
         ToastKind::Info => toast_color(),
         ToastKind::Error => toast_error_color(),
     };
     let style = Style::new().fg(color);
     let budget = (width as usize).saturating_sub(cols(TOAST_INDENT));
-    let text = if cols(&toast.text) <= budget {
-        toast.text.clone()
-    } else {
-        let mut cut = truncate_cols(&toast.text, budget.saturating_sub(cols(STATUS_ELLIPSIS)));
-        cut.push_str(STATUS_ELLIPSIS);
-        cut
-    };
+    let text = ellipsize(text, budget);
     Line::from(vec![Span::raw(TOAST_INDENT), Span::styled(text, style)])
 }
 

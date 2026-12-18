@@ -1151,6 +1151,8 @@ impl Session<'_> {
     /// switch and `f`'s fork do. Shells, agents and the task list carry on
     /// in the fork, which is the conversation they belong to.
     pub(crate) fn fork_conversation(&mut self) {
+        // A fork changes the session id without replacing the history.
+        self.app.reset_recaps();
         self.end_shown_conversation("resume");
         self.recorder.fork(
             &self.app.history,

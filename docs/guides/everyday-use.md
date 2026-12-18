@@ -191,6 +191,8 @@ after a few lines.
   **↑/↓** scroll, **←/→** jump between entries, and **q** closes it.
 - **Ctrl+D** shows exactly what is sent to the model. **Tab** switches to what
   the `auto` mode reviewer sees.
+- [`/recap`](saving-and-resuming.md#catch-up-with-a-recap) gives you a short
+  summary of recent progress and blockers between turns.
 - `/context` breaks down what fills the context window
   ([Sessions](saving-and-resuming.md#see-what-fills-the-context)).
 - **Verbose output** in `/settings` gives every call its own cell, and

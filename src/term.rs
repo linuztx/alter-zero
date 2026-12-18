@@ -71,7 +71,9 @@ use ratatui::backend::{Backend, ClearType, CrosstermBackend};
 use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::crossterm::cursor::{Hide, MoveTo, Show};
 #[cfg(unix)]
-use ratatui::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
+};
 use ratatui::crossterm::event::{
     Event, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
@@ -349,7 +351,7 @@ impl InlineViewport {
                 let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
             }
             #[cfg(unix)]
-            let _ = execute!(io::stdout(), DisableBracketedPaste);
+            disable_input_modes(&mut io::stdout());
             let _ = disable_raw_mode();
             let _ = execute!(io::stdout(), Show);
         })
@@ -402,7 +404,7 @@ impl InlineViewport {
         // no reply, so it adds no stdin reader (invariant 1 holds). The Windows
         // event source does not parse paste brackets.
         #[cfg(unix)]
-        let _ = execute!(backend, EnableBracketedPaste);
+        enable_input_modes(&mut backend);
         // Push the kitty keyboard-enhancement flags *after* the cursor query (a
         // push gets no reply, so it adds no stdin reader — invariant 1 holds) and
         // before the EventStream exists. DISAMBIGUATE_ESCAPE_CODES is what makes a
@@ -1587,10 +1589,9 @@ impl InlineViewport {
         if self.keyboard_enhanced {
             let _ = execute!(self.backend, PopKeyboardEnhancementFlags);
         }
-        // Turn bracketed paste back off (while still in raw mode) so the parent
-        // shell doesn't inherit it.
+        // Turn focus and paste reporting off before leaving raw mode.
         #[cfg(unix)]
-        let _ = execute!(self.backend, DisableBracketedPaste);
+        disable_input_modes(&mut self.backend);
         match ui::restore_cursor_row(self.view.y, self.view.height, self.screen.height) {
             // Room below the box: land there and wipe anything beneath it (there
             // shouldn't be any — the box is the bottom-most content) so the prompt
@@ -1974,10 +1975,23 @@ fn visible_cells(
 /// [`restore`]: InlineViewport::restore
 static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Like paste, focus is reported on the existing event stream after the
+/// cursor query (docs/slash-commands/recap.md). Windows reports focus
+/// natively. Keep startup failure, restore and panic cleanup in sync.
+#[cfg(unix)]
+fn enable_input_modes(out: &mut impl Write) {
+    let _ = execute!(out, EnableBracketedPaste, EnableFocusChange);
+}
+
+#[cfg(unix)]
+fn disable_input_modes(out: &mut impl Write) {
+    let _ = execute!(out, DisableFocusChange, DisableBracketedPaste);
+}
+
 /// Chain a hook that leaves raw mode and shows the cursor before the default
 /// panic handler runs, so a panic doesn't strand the terminal in raw mode. It
 /// first leaves the alternate screen when the Ctrl+O overlay is up
-/// ([`OVERLAY_ACTIVE`]), also turns bracketed paste back off, and — when
+/// ([`OVERLAY_ACTIVE`]), turns off focus and paste reporting, and — when
 /// `keyboard_enhanced` (i.e. [`init`] pushed the flags) — pops the
 /// keyboard-enhancement stack, so a panic can't leave the shell swapped to the
 /// alt screen, with enhanced key reporting, or with paste bracketing.
@@ -1997,7 +2011,7 @@ fn install_panic_hook(keyboard_enhanced: bool) {
             let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
         }
         #[cfg(unix)]
-        let _ = execute!(io::stdout(), DisableBracketedPaste);
+        disable_input_modes(&mut io::stdout());
         let _ = disable_raw_mode();
         let _ = execute!(io::stdout(), Show);
         previous(info);
@@ -2706,6 +2720,15 @@ mod tests {
             !updates.iter().any(|(x, _, _)| *x == 1),
             "the shadowed column is never emitted: {updates:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn input_modes_pair_focus_reporting_with_bracketed_paste() {
+        let mut bytes = Vec::new();
+        super::enable_input_modes(&mut bytes);
+        super::disable_input_modes(&mut bytes);
+        assert_eq!(bytes, b"\x1b[?2004h\x1b[?1004h\x1b[?1004l\x1b[?2004l");
     }
 
     #[test]

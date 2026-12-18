@@ -101,6 +101,9 @@ pub enum Action {
     /// [`App::finish_compact`] appends the marker at `StreamDone`. See
     /// `docs/context/compact.md`.
     Compact,
+    /// Ask for a recap of these recent exchanges while the composer stays
+    /// available. The answer is a local notice (docs/slash-commands/recap.md).
+    Recap(String),
     /// `/resume` from an idle composer: open the session picker. The *loop*
     /// scans the sessions dir (the fs I/O stays at the boundary) and hands the
     /// result to [`App::open_resume_picker`]. See `docs/sessions/resume.md`.

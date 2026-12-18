@@ -144,6 +144,37 @@ composer until the conversation opens here, or until **n** starts a new one
 to send it in. A headless run (`-p`) can't wait, so it stops with an error
 naming the conversation instead.
 
+## Catch up with a recap
+
+Between turns in the main conversation, type `/recap` on its own and
+press **Enter**. In a subagent's view, press **Esc** on an empty composer
+to return to the main conversation first.
+
+The **Recap** summarizes the task, recent progress and any blockers.
+**Next** appears when there's an open question, an agreed next step or a
+known way past a blocker. You can keep typing while you wait. Sending a
+new message cancels the pending recap.
+
+With a provider connected, each recap uses a separate request to your
+current model and can count toward your usage. It includes text from up
+to eight recent exchanges and any unanswered request. It skips tool
+output, images and reasoning. The offline demo quotes the latest exchange
+locally.
+
+The recap stays in the saved transcript (**Ctrl+O**) and leaves the model's
+context unchanged. To free up space, use [`/compact`](#keep-a-long-conversation-going).
+
+**Automatic recaps** are on by default. If your terminal reports focus
+changes, Alter Zero can prepare a recap after the terminal has been out
+of focus and the conversation idle for 30 minutes. A turn finishing
+while you're away restarts the wait. The first automatic recap needs
+three completed turns. After any recap, at least two more turns must
+finish successfully before another automatic one.
+
+Returning to the terminal cancels an automatic recap still in progress.
+To use only `/recap`, turn off **Automatic recaps** in `/settings` for this
+directory or set `ALTER_ZERO_AUTO_RECAP=0` for one run.
+
 ## Rewind to an earlier message
 
 **Esc Esc** on an empty composer takes back a message and everything after it

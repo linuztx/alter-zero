@@ -57,6 +57,7 @@ mod permission;
 mod plugins_menu;
 mod queue;
 mod reasoning;
+mod recap;
 mod resume;
 mod secrets;
 mod settings;
@@ -444,6 +445,8 @@ pub struct App {
     /// request's round (`docs/screen/thread-title.md`); read through
     /// [`thread_title`](Self::thread_title).
     thread_title: thread_title::ThreadTitleState,
+    /// Side request and idle wait (docs/slash-commands/recap.md).
+    recap: recap::RecapState,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,
     /// The Git review snapshot and navigation state, released on close.

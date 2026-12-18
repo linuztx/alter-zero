@@ -39,8 +39,7 @@ pub(crate) enum Flow {
 
 impl Session<'_> {
     /// Handle one terminal event: a key press (through `App::on_key` and the
-    /// action it returns), a resize, or a bracketed paste. Anything else — key
-    /// releases, focus, mouse — is ignored.
+    /// action it returns), a resize, a focus change or a bracketed paste.
     pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
         // ↑, Ctrl+R and a send read or add to the input history: no event
         // meets it before it is seeded.
@@ -66,6 +65,11 @@ impl Session<'_> {
                     self.start_goal_if_due();
                 }
                 self.after_key(&key);
+                Ok(Flow::Continue)
+            }
+            Event::FocusLost | Event::FocusGained => {
+                self.app
+                    .set_recap_focus(event == Event::FocusGained, std::time::Instant::now());
                 Ok(Flow::Continue)
             }
             Event::Resize(width, height) => {
@@ -160,6 +164,7 @@ impl Session<'_> {
                 }
             }
             Action::Interrupt => self.interrupt_turn()?,
+            Action::Recap(history) => self.request_recap(history),
             Action::Compact => {
                 // /compact (docs/context/compact.md): run codex's summarization turn —
                 // the whole current context plus the fixed handoff prompt — with

@@ -334,6 +334,13 @@ scenario refuses is never titled (`scenario::blocks_prompt`, the same test
 the registry selects it by), as a real backend never sends a refused prompt
 for a title. `stream::tests::title` pins all of it.
 
+## Between turns
+
+`DummyAi::spawn_recap` answers `/recap` locally using the most recent
+exchange in the same bounded excerpt a provider receives. It uses the
+recap worker's own channel and leaves the scripted turns in order.
+See `docs/slash-commands/recap.md`.
+
 ## What did not change
 
 The event *shape*. Every scenario still emits the same sequence it did: the

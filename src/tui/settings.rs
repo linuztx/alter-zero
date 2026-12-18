@@ -386,8 +386,10 @@ impl Session<'_> {
             // Thread title is read by the frame that draws the composer's
             // rule and by the next message's request (docs/screen/thread-title.md).
             // The loop reads Terminal title between frames (docs/screen/terminal-title.md).
+            // The Automatic recaps row controls the focus timer (docs/slash-commands/recap.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
+            | SettingKey::AutoRecap
             | SettingKey::AskTimeout
             | SettingKey::AnimateMascot
             | SettingKey::ThreadTitle
