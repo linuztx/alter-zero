@@ -14,7 +14,9 @@
 #      command settles;
 #   3. a HEAD detached behind the app's back — another terminal — shows from
 #      the next turn: no branch and no dangling mark, while that turn's
-#      context fills the bar's first cell.
+#      context fills the bar's first cell;
+#   4. a narrow checkout keeps both ends of the path and branch, and a
+#      resize restores both names in full.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -54,4 +56,16 @@ expect_has "$f192_detached" -E '^  ▸ ~/repo +⏵⏵ manual$' "a detached HEAD 
 expect_lacks "$f192_detached" -F "⎇" "the mark stayed with no branch after it"
 expect_has "$f192_detached" -E '^  ◆ dummy_model_name +▰▱▱▱▱▱▱▱ [0-9.]+k?/100k \((<1|[0-9]+)%\)$' "the turn's context did not fill the gauge's first cell"
 
-tmux kill-session -t "$S192" 2>/dev/null
+# 4. The mode leaves 14 columns per name at this width.
+S192="${S}_narrow"
+W192="$(work_dir projects/rust/alter-zero)"
+git -C "$W192" init -q
+git -C "$W192" symbolic-ref HEAD refs/heads/feat/two-row-footer
+launch -c "$W192" "$S192" 46 24 "$APP_ABS"
+f192_narrow="$(wait_pane 5 "$S192" -E '^  ▸ ~/…/alter-zero ⎇ feat/t…-footer  ⏵⏵ manual$')" ||
+	fail "a narrow footer lost the directory name, branch ends or permission mode"
+dump "the narrow workspace row" "$f192_narrow"
+tmux resize-window -t "$S192" -x 100 -y 24
+f192_wide="$(wait_pane 5 "$S192" -E '^  ▸ ~/projects/rust/alter-zero ⎇ feat/two-row-footer +⏵⏵ manual$')" ||
+	fail "the wider footer did not restore both names"
+dump "the workspace row after widening" "$f192_wide"

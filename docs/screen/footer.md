@@ -419,5 +419,7 @@ accounts for both rows.
   workspace row under the box; opening the palette (`/`) hides them;
   dismissing brings them back, each behind its mark; phase 111 opens a
   subagent's session view under a forced window and reads that agent's
-  gauge, not the lead's; phase 192 names the branch and follows a
-  `!git switch -c`.
+  gauge, not the lead's; phase 192 names the branch, follows a
+  `!git switch -c` and a detached `HEAD`, then reads a narrow checkout's
+  middle cuts (`~/…/alter-zero ⎇ feat/t…-footer`) and both names whole
+  again after a resize.

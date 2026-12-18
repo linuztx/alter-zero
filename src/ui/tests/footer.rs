@@ -445,6 +445,50 @@ fn a_narrow_workspace_row_shares_its_room_between_the_path_and_the_branch() {
     assert_eq!(text, "  ▸ ~/x ⎇ linuztx/…nup-1234");
 }
 
+#[test]
+fn a_cut_inside_the_directory_name_keeps_a_literal_ellipsis_bold() {
+    // Only the `…` the cut inserts is dim: one the name itself holds is part
+    // of the name and stays bold beside it.
+    let mut app = App::new();
+    app.set_session_info("model", "/ab…cdefgh");
+    let (link, dim) = (Some(palette().link), Some(footer_color()));
+    assert_eq!(
+        path_dress(&footer_workspace_line(&app, 12)),
+        [
+            ("…".to_string(), dim, false),
+            ("…cdefgh".to_string(), link, true),
+        ]
+    );
+}
+
+#[test]
+fn workspace_cuts_keep_whole_graphemes_and_fit_tiny_widths() {
+    // A wide name, a combining accent and a joined emoji are kept or given
+    // up whole at every width, and the row is never wider than the terminal.
+    let mut app = App::new();
+    app.set_session_info("model", "~/projects/界");
+    app.set_git_branch(Some("e\u{301}x/branch-👩‍💻".into()));
+    let at = |width| plain(&footer_workspace_line(&app, width));
+    assert_eq!(at(18), "  ▸ ~/…/界 ⎇ e\u{301}x…👩‍💻");
+    // A wide ending takes both its columns or none.
+    assert_eq!(at(15), "  ▸ …/界 ⎇ e\u{301}…👩‍💻");
+    assert_eq!(at(14), "  ▸ …/界 ⎇ e\u{301}…");
+    // Too narrow for the root beside the name: the name keeps what fits.
+    assert_eq!(at(8), "  ▸ …/界");
+    assert_eq!(at(7), "  ▸ …界");
+    assert_eq!(at(5), "  ▸ …");
+    assert_eq!(at(4), "  ▸ ");
+    for width in 1..=40 {
+        let text = at(width);
+        assert!(cols(&text) <= usize::from(width), "{width}: {text:?}");
+        assert!(!text.contains('👩') || text.ends_with("👩‍💻"), "{text:?}");
+        assert!(
+            !text.contains('x') || text.contains("e\u{301}x"),
+            "{text:?}"
+        );
+    }
+}
+
 // --- the footer context gauge (docs/context/compact.md) ---
 
 /// An app on `model` at `~/x` whose context holds `input` tokens of a
