@@ -284,6 +284,8 @@ The guides cover each in turn: [skills](docs/guides/using-skills.md), [subagents
 - **Live customisation.** Preview eleven themes with `/theme`, six animated mascots with `/mascot`, and nine spinner styles with `/spinner`. In `/settings`, choose whether your terminal tab shows the thread and project, just the thread, or its own title.
 - **Works with herdr.** In a [herdr](https://herdr.dev) pane, the sidebar shows when the agent is working, waiting on your approval, or done, and a restarted herdr resumes the conversation. In a [herdr-core](https://herdr.dev/core) terminal, `hc` shows the same states under the agent's name. Herdr Desktop shows the same thread and project title as your terminal. A [local session](docs/guides/configuration.md#working-inside-herdr) automatically adds the Crest icon and an Alter Zero launcher to Herdr Desktop.
 
+  <img alt="Alter Zero in Herdr Desktop, with its Crest icon and the thread title in the agents list, the tab and the pane header" src="assets/herdr-desktop.png" width="100%" />
+
 ## Commands & shortcuts
 
 The essentials are always one keystroke away: `/` opens commands, and `?` in an empty composer shows shortcuts. [Commands and keys](docs/guides/commands-and-keys.md) lists every command, key and option by context.
