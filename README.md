@@ -246,7 +246,10 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
 ### Follow the work as it happens
 
-- **Readable file changes.** Numbered, syntax-highlighted file views and diffs highlight the characters that changed, so edits are easy to review.
+- **Readable file changes.** Numbered, syntax-highlighted file views and diffs highlight the characters that changed. Open [`/diff`](docs/slash-commands/diff.md) to review staged, unstaged, and untracked Git changes in a full-screen viewer.
+
+  <img alt="Alter Zero's full-screen Git changes viewer, with changed files on the left and highlighted additions to README.md on the right" src="assets/alter-zero-diff.png" width="100%" />
+
 - **Live commands and task progress.** Command output streams into the conversation, long results collapse into expandable previews, and a checklist tracks multi-step work.
 - **Parallel and background work.** Tool batches are announced before execution. Move a running command to the background with **Ctrl+B**, then use **Down** from an empty composer to inspect or stop it.
 - **Decisions in context.** Inline questions support multiple-choice and free-text answers. Send a message with **Enter** to steer the running turn, or use **Tab** to queue a follow-up.
@@ -266,6 +269,9 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 - **Skills.** Add reusable `SKILL.md` folders, mention one with `$`, or browse them with `/skills`. Built-in `skill-creator` helps you write your own; `web-search` searches the web and reads pages through Keenable with no key, with Exa, Parallel, Tavily and Jina Reader as fallbacks; `jina-reader` reads public webpages and PDFs through Jina Reader; `yt-dlp` guides media downloads with the separately installed CLI; `alter-zero` answers questions about Alter Zero itself from its docs and drafts bug reports for you to check and submit.
 - **Public tunnels.** The built-in `flaredantic` skill guides you through exposing a local service via Cloudflare, Microsoft Dev Tunnels, or Serveo using the separately installed `flare` CLI. A tunnel makes the service publicly reachable; review what you expose.
 - **Image generation.** Signed in with ChatGPT, any model can make and edit images through the built-in `imagegen` tool and skill, ported from Codex, on your ChatGPT plan. See [image generation](docs/tools/imagegen.md).
+
+  <img alt="Alter Zero showing three generated illustrations for an anime-inspired travel site inline in the terminal: a train at dusk, a forest shrine, and a lantern-lit waterfront" src="assets/alter-zero-imagegen.png" width="100%" />
+
 - **MCP servers.** Connect tools over stdio, HTTP, or SSE, including remote servers with OAuth. Manage connections with `/mcp` or `az mcp`.
 - **Plugins.** Install Agent Plugins, Claude Code plugins and Codex plugins from any marketplace — a GitHub repository, a git URL or a directory — with `/plugins` or `az plugin`. A plugin's skills, agents, hooks and MCP servers join yours, and nothing of it runs until you have trusted it. See [plugins](docs/guides/using-plugins.md).
 - **Hooks and project instructions.** Use `hooks.json` to approve, reject, or adjust tool calls and supply context. `AGENTS.md` files carry your project's conventions; `/init` helps create one.
