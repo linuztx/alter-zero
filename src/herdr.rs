@@ -26,11 +26,16 @@
 //!   backoff after a failure and on a keepalive after a success, and the
 //!   release last — dropping it included.
 //! - [`send`] — one request over the socket, every phase bounded.
+//! - [`program`] — alter-zero's entry in the Herdr app's program table, the
+//!   name and icon the app shows it under, added to the person's
+//!   `programs.json`.
 //!
 //! The boundary (`tui::herdr`) reads the environment and the binary's name,
 //! holds one [`Tracker`] and, in a herdr pane, one [`Reporter`] it feeds,
 //! or, in a herdr-core terminal, one [`Escapes`] whose escapes it writes to
 //! the terminal between frames.
+
+pub mod program;
 
 use std::io;
 use std::path::{Path, PathBuf};

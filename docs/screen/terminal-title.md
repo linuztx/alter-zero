@@ -73,8 +73,9 @@ The Herdr desktop app keeps each terminal's title (herdr-core's `title`
 event, from OSC 0 and 2) and shows it beside the agent's program in its
 agents list and pane header. The agent's name and icon, its **program**, come
 from Herdr's program table matched on the OSC 7501 `app=alter-zero` the
-session already reports — see `docs/cli/herdr.md` *The agent's name and
-icon in Herdr* for the entry that gives it alter-zero's name and Crest icon.
+session already reports; a session in Herdr adds alter-zero's entry, with
+its Crest icon, to Herdr's `programs.json` itself (`docs/cli/herdr.md` *The
+agent's name and icon in the Herdr app*).
 
 ## Testing
 

@@ -20,8 +20,9 @@ release heading when a version is cut.
   show which conversation each Alter Zero is on, as they do for Codex and
   Claude Code. Your terminal's own title comes back when you quit. Turn it
   off with **Terminal title** in `/settings` or `ALTER_ZERO_TERMINAL_TITLE=0`.
-  A `programs.json` entry shows Alter Zero by name, with its icon, in the
-  Herdr app. [herdr support](docs/cli/herdr.md)
+  In the Herdr app, Alter Zero now shows by name with its Crest icon: it
+  adds its own entry to Herdr's `programs.json` the first time it runs
+  there, and never changes one you wrote. [herdr support](docs/cli/herdr.md)
 
 - **`$web-search` uses Keenable** for web search and Markdown page reads
   without an API key. The bundled Python client needs no MCP setup, and the

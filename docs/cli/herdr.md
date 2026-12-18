@@ -297,15 +297,16 @@ drops a title that is only the program's name, a path or the terminal's
 address, so before the conversation is titled, a tab keeps its own name.
 The **Terminal title** row in `/settings` turns it off.
 
+### The agent's name and icon in the Herdr app
+
 The agent's **program** — the name and icon a row and a pane header show it
 under — is not something an agent can send: no OSC 7501 key carries a name
 or an icon. Herdr looks the report's `app` up in its program table
-(`programs.json`, built in and the person's own on top of it), and an `app`
-it does not list shows as itself with the generic agent icon: `alter-zero`.
-Until Herdr ships an entry for alter-zero, adding one to
-`~/.config/herdr-app/programs.json` (or `$HERDR_APP_HOME/programs.json`)
-shows it as **Alter Zero** with its Crest mascot, and offers it in Herdr's
-menu of agents to start:
+(`programs.json`, built in, with the person's own file on top of it), and an
+`app` it does not list shows as itself with the generic agent icon:
+`alter-zero`. Herdr ships no entry for alter-zero, so a session in a
+herdr-core terminal adds one to the person's file itself (`herdr::program`,
+written by `src/tui/herdr.rs`), once at launch, on a thread of its own:
 
 ```json
 { "programs": {
@@ -314,21 +315,36 @@ menu of agents to start:
                     "run": ["alter-zero"], "match": ["az"] } } }
 ```
 
-with the icon copied beside Herdr's own:
+with the Crest mascot (`assets/crest.png`, built into the binary) written to
+`icons/alter-zero.png` beside Herdr's own icons. Herdr reads the file live,
+so the row turns into **Alter Zero** with its icon within a moment, and the
+entry's `run` puts alter-zero in Herdr's menu of agents to start.
 
-```bash
-curl -fsSL -o ~/.config/herdr-app/icons/alter-zero.png https://raw.githubusercontent.com/linuztx/alter-zero/main/assets/crest.png
-```
+- **Where**: Herdr's own folder, found as Herdr finds it —
+  `$HERDR_APP_HOME`, else `$XDG_CONFIG_HOME/herdr-app`, else
+  `~/.config/herdr-app`, on macOS too. Only a folder that exists is written
+  to: herdr-core without the app has no use for one, and none is created.
+- **The person's file stays theirs.** The entry is appended to `programs`,
+  every other key kept in its order. A file that already has an
+  `alter-zero` entry — in any case, as Herdr matches keys — is never
+  touched, so a name or icon of their own wins and deleting a field of ours
+  sticks. A file Herdr cannot read (bad JSON, `programs` not an object) is
+  left for them to fix, and an unreadable one is never written over. Every
+  write goes through a temp file renamed into place, so Herdr never reads
+  half a file.
+- **The icon follows the build**: rewritten when it is missing or differs
+  from the one built in, the way Herdr keeps its own shipped icons. To use
+  another icon, point the entry's `icon` at another file.
+- **Silent.** A failure costs the icon and nothing else; nothing is shown.
+- **`ALTER_ZERO_HERDR=0`** writes nothing, with everything else here.
 
-`tint: false` draws the icon as a picture, which is what a PNG needs; Herdr
-reads the file live. The key matches the `app=alter-zero` every report
-carries, and `match` adds the short name, so a session started as `az`
-outside herdr-core is named too. The same entry is what an upstream change to
-Herdr's built-in table would add (with an SVG icon beside the others in its
-`defaults/icons/`), which is the maintainers' call. Neither the escape nor
-the socket report changes: the app's name on the wire stays `alter-zero`,
-the one spelling herdr's and herdr-core's rules accept (`[A-Za-z0-9_.+-]`,
-no space).
+The key is `alter-zero` because that is the `app` every report carries: the
+one spelling herdr's and herdr-core's rules accept (`[A-Za-z0-9_.+-]`, no
+space), so the name on the wire never changes; `match` adds the short name,
+so a session started as `az` is named too. The same entry is what an
+upstream change to Herdr's built-in table would add (with an SVG icon in its
+`defaults/icons/`), after which the file's entry, on top of the built-in
+one, changes nothing.
 
 ## Nested agents stay out of the pane
 
@@ -468,6 +484,16 @@ inside a synchronized frame, then nothing at all with `ALTER_ZERO_HERDR=0`
 or in a herdr pane. Removing the mark `abandon_inflight` leaves makes the
 phase fail on the interrupted turn's `done`.
 
+`herdr::program`'s tests pin Herdr's folder (`HERDR_APP_HOME`, then
+`XDG_CONFIG_HOME`, then the home, empty variables unset), the entry and its
+key against the reported `app`, the icon being a PNG, and the file's edits:
+a missing or blank file becoming the entry alone, the entry appended with
+the person's keys in their order, an `alter-zero` entry in any case kept,
+and a file Herdr cannot read left alone. Phase 132b launches with a
+`programs.json` of the person's own and checks the Crest icon and the
+appended entry, then that a launch without the app's folder creates none;
+returning early from the write makes it fail.
+
 ## Limits
 
 - **herdr's socket is Unix only.** herdr's Windows socket is a named pipe
@@ -484,6 +510,10 @@ phase fail on the interrupted turn's `done`.
   terminal's own shell is back in the foreground; under a nested shell, or
   off Unix where herdr-core does not watch the foreground, the last state
   stays until another program reports or the terminal ends.
+- **The Herdr app's folder is the local one.** A session on another
+  machine, in a terminal the app shows remotely, writes the entry into that
+  machine's folder, which the app does not read: there, the entry goes in
+  the app's own `programs.json` by hand.
 - **The variable is the only test.** A leftover `HC_TERMINAL_ID` in another
   terminal (a tmux started inside herdr-core) costs an escape per change,
   which a terminal that does not know OSC 7501 drops unseen.

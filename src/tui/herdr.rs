@@ -11,9 +11,15 @@
 //! one alive and releases the pane last, under bounded waits throughout.
 //! herdr-core's escape is the one write the loop makes itself: a few dozen
 //! bytes to the terminal, between frames, and only when the state changed.
+//!
+//! In a herdr-core terminal the session also gives the Herdr app its name
+//! and icon, once, on a thread of its own ([`install_program`]): the entry
+//! `herdr::program` builds, added to the app's `programs.json`.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
+use alter_zero::herdr::program::{self, Programs};
 use alter_zero::herdr::{self, Escapes, Host, Reporter, Tracker};
 
 use super::Session;
@@ -50,7 +56,10 @@ impl HerdrReporter {
             }
             // The escape carries no resume command, so there is no name to
             // look up on `PATH`.
-            Host::Terminal => (Tracker::new(None), Line::Terminal(Escapes::default())),
+            Host::Terminal => {
+                install_program();
+                (Tracker::new(None), Line::Terminal(Escapes::default()))
+            }
         };
         Some(Self {
             tracker,
@@ -149,4 +158,67 @@ fn resume_bin() -> Option<String> {
         alter_zero::subprocess::is_executable_file,
     )
     .map(|_: PathBuf| bin)
+}
+
+/// Give the Herdr app alter-zero's name and icon (`docs/cli/herdr.md` *The
+/// agent's name and icon in the Herdr app*): the Crest icon and the entry
+/// `herdr::program` builds, written into the app's folder on a thread of
+/// its own, so a slow disk never holds up the session. Herdr reads
+/// `programs.json` live. A failure costs nothing but the icon, so it is
+/// silent.
+fn install_program() {
+    let home = super::host::home_dir();
+    let Some(dir) = program::app_dir(|key| std::env::var(key).ok(), home.as_deref()) else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("herdr-program".into())
+        .spawn(move || {
+            let _ = write_program(&dir);
+        });
+}
+
+/// Write the icon when it is missing or not this build's, and add the entry
+/// to `programs.json` when it has none — only into a folder the Herdr app
+/// made: herdr-core alone has no use for one, so none is created.
+fn write_program(dir: &Path) -> io::Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let icon = dir.join(program::ICON);
+    if program::icon_needs_write(std::fs::read(&icon).ok().as_deref()) {
+        if let Some(parent) = icon.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        replace(&icon, program::ICON_PNG)?;
+    }
+    let path = dir.join("programs.json");
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        // Unreadable is not absent: never write over what could not be read.
+        Err(error) => return Err(error),
+    };
+    if let Programs::Write(text) = program::with_entry(existing.as_deref()) {
+        replace(&path, text.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Write `bytes` to `path` whole: through a temp file beside it, renamed into
+/// place, so Herdr, which reads the file live, never reads half of it.
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let temp = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        name.unwrap_or_default(),
+        std::process::id()
+    ));
+    let written = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }

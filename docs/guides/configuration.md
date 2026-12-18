@@ -303,9 +303,10 @@ nothing to set up for either. Set `ALTER_ZERO_HERDR=0` to stop it.
 
 The Herdr app names each agent's row, tab and pane after the terminal's
 title, which Alter Zero sets to the conversation's title and the project
-(the **Terminal title** setting). To show it as **Alter Zero** with its icon
-rather than `alter-zero`, add the `programs.json` entry in
-[herdr support](../cli/herdr.md#the-sessions-title-and-the-agents-name-in-the-herdr-app).
+(the **Terminal title** setting). It shows Alter Zero by name, with its
+icon, because Alter Zero adds its entry to the Herdr app's `programs.json`
+the first time it runs there; an `alter-zero` entry you write yourself is
+never changed ([herdr support](../cli/herdr.md#the-agents-name-and-icon-in-the-herdr-app)).
 
 ## Related
 

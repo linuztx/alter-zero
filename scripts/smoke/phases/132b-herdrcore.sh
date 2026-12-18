@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 132b — herdr-core terminal state: OSC 7501 idle, working, blocked with its need and message, done, the idle of an interrupt or a /clear, the clear on quit
+# Phase 132b — herdr-core terminal state: OSC 7501 idle, working, blocked with its need and message, done, the idle of an interrupt or a /clear, the clear on quit; the Herdr app's name and icon
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -19,7 +19,10 @@ smoke_begin
 # these launches report.
 S132B="${S}_herdrcore"
 HC_GO="$SMOKE_TMP/herdr-core.go"
-HC_TERMINAL="HC_TERMINAL_ID=t1 HC_TERMINAL_SOCKET=$SMOKE_TMP/hc.sock"
+# The Herdr app's folder, the phase's own (docs/cli/herdr.md *The agent's
+# name and icon in the Herdr app*): a session there adds its entry and icon.
+HC_APP="$SMOKE_TMP/herdr-app"
+HC_TERMINAL="HC_TERMINAL_ID=t1 HC_TERMINAL_SOCKET=$SMOKE_TMP/hc.sock HERDR_APP_HOME=$HC_APP"
 
 # hc_launch SESSION RAW ENV… — run the app in a 100x30 pane under ENV once
 # pipe-pane records the pane's bytes into RAW, and wait for its composer.
@@ -70,11 +73,30 @@ PY
 # (a) The launch: one `idle`, naming the app, which herdr-core shows as the
 # terminal's agent and its template's `ready` waits for.
 HC_RAW="$SMOKE_TMP/herdr-core.raw"
+mkdir -p "$HC_APP"
+printf '%s\n' '{ "programs": { "lazygit": { "name": "Git" } } }' >"$HC_APP/programs.json"
 hc_launch "$S132B" "$HC_RAW" "$HC_TERMINAL"
 poll 10 hc_last_is "$HC_RAW" idle || fail "the launch wrote no idle escape"
 note "the launch's escapes"
 hc_escapes "$HC_RAW"
 expect_eq "$(hc_escapes "$HC_RAW")" "state=idle app=alter-zero" "the launch's one escape"
+
+# The launch gave the Herdr app alter-zero's name and icon: the Crest beside
+# Herdr's icons, and its entry added to the person's programs.json, keyed on
+# the `app` above, with their own entry kept.
+hc_icon_in() { cmp -s "$1/icons/alter-zero.png" "$SMOKE_ROOT/assets/crest.png"; }
+poll 5 hc_icon_in "$HC_APP" || fail "the launch did not write the Crest icon into the Herdr app's folder"
+hc_entry() {
+	python3 - "$1" <<'PY'
+import json, sys
+programs = json.load(open(sys.argv[1]))["programs"]
+print(" ".join(programs), programs.get("alter-zero", {}).get("name"), programs.get("alter-zero", {}).get("icon"))
+PY
+}
+note "the Herdr app's programs.json"
+cat "$HC_APP/programs.json"
+expect_eq "$(hc_entry "$HC_APP/programs.json")" "lazygit alter-zero Alter Zero icons/alter-zero.png" \
+	"programs.json holds the person's entry, then alter-zero's"
 
 # (b) A turn whose write waits on a permission prompt: `working`, `blocked`
 # on a permission naming the file, `working` again once answered, and
@@ -136,6 +158,15 @@ submit "${S132B}_off" "/quit"
 wait_gone 5 "${S132B}_off" || fail "the app did not exit on /quit with ALTER_ZERO_HERDR=0"
 grep -qF '❯' "$HC_OFF" || fail "the capture recorded no frame, so its silence proves nothing"
 expect_eq "$(hc_escapes "$HC_OFF")" "" "ALTER_ZERO_HERDR=0 writes no escape"
+
+# (e2) Without the Herdr app's folder — herdr-core alone — nothing is
+# created: the folder is the app's to make.
+HC_NOAPP="$SMOKE_TMP/herdr-core-noapp.raw"
+hc_launch "${S132B}_noapp" "$HC_NOAPP" "$HC_TERMINAL" "HERDR_APP_HOME=$SMOKE_TMP/no-herdr-app"
+poll 10 hc_last_is "$HC_NOAPP" idle || fail "the launch without the app's folder wrote no idle escape"
+submit "${S132B}_noapp" "/quit"
+wait_gone 5 "${S132B}_noapp" || fail "the app did not exit on /quit without the app's folder"
+[ ! -e "$SMOKE_TMP/no-herdr-app" ] || fail "a session created the Herdr app's folder"
 
 # (f) In a herdr pane the socket's reports win, though the id is set too
 # (a dead socket: the reports fail quietly, and the quit is not delayed).

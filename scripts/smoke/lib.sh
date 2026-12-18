@@ -125,6 +125,9 @@ smoke_sanitize_env() {
 	# itself, but the id would still steer the app; Phase 132b sets its own.
 	unset HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH HERDR_BIN_PATH
 	unset HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE
+	# A herdr-core session adds alter-zero's entry and icon to the Herdr app's
+	# folder; Phase 132b points HERDR_APP_HOME at one of its own.
+	unset HERDR_APP_HOME
 	# Colour is the medium a dozen assertions read; NO_COLOR disables it
 	# wholesale (crossterm memoizes it and emits no SGR at all).
 	unset NO_COLOR
