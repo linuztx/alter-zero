@@ -190,7 +190,7 @@ fn write_program(dir: &Path) -> io::Result<()> {
         if let Some(parent) = icon.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        replace(&icon, program::ICON_PNG)?;
+        replace(&icon, program::ICON_SVG)?;
     }
     let path = dir.join("programs.json");
     let existing = match std::fs::read_to_string(&path) {

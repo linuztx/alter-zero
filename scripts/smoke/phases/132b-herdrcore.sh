@@ -81,10 +81,10 @@ note "the launch's escapes"
 hc_escapes "$HC_RAW"
 expect_eq "$(hc_escapes "$HC_RAW")" "state=idle app=alter-zero" "the launch's one escape"
 
-# The launch gave the Herdr app alter-zero's name and icon: the Crest beside
+# The launch gave the Herdr app alter-zero's name and icon: the Crest's SVG beside
 # Herdr's icons, and its entry added to the person's programs.json, keyed on
 # the `app` above, with their own entry kept.
-hc_icon_in() { cmp -s "$1/icons/alter-zero.png" "$SMOKE_ROOT/assets/crest.png"; }
+hc_icon_in() { cmp -s "$1/icons/alter-zero.svg" "$SMOKE_ROOT/assets/crest.svg"; }
 poll 5 hc_icon_in "$HC_APP" || fail "the launch did not write the Crest icon into the Herdr app's folder"
 hc_entry() {
 	python3 - "$1" <<'PY'
@@ -95,7 +95,7 @@ PY
 }
 note "the Herdr app's programs.json"
 cat "$HC_APP/programs.json"
-expect_eq "$(hc_entry "$HC_APP/programs.json")" "lazygit alter-zero Alter Zero icons/alter-zero.png" \
+expect_eq "$(hc_entry "$HC_APP/programs.json")" "lazygit alter-zero Alter Zero icons/alter-zero.svg" \
 	"programs.json holds the person's entry, then alter-zero's"
 
 # (b) A turn whose write waits on a permission prompt: `working`, `blocked`

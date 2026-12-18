@@ -7,7 +7,7 @@
 //! for alter-zero, so it showed as `alter-zero` with the generic agent
 //! icon. The person's own `programs.json`, in Herdr's folder, adds entries
 //! to the table and Herdr reads it live, so a session in a herdr-core
-//! terminal adds alter-zero's entry there, with the Crest icon beside it,
+//! terminal adds alter-zero's entry there, with the Crest icon (an SVG) beside it,
 //! once, on a thread of its own.
 //!
 //! This is the pure half: where Herdr's folder is ([`app_dir`]), the entry
@@ -25,10 +25,11 @@ use serde_json::{Map, Value, json};
 pub const KEY: &str = crate::herdr::AGENT;
 
 /// The icon's path in Herdr's folder, beside the icons Herdr ships.
-pub const ICON: &str = "icons/alter-zero.png";
+pub const ICON: &str = "icons/alter-zero.svg";
 
-/// The icon: the Crest mascot (`assets/crest.png`).
-pub const ICON_PNG: &[u8] = include_bytes!("../../assets/crest.png");
+/// The icon: the Crest mascot traced as an SVG (`assets/crest.svg`), the
+/// banner's wash on a transparent canvas — the tile under it is its ground.
+pub const ICON_SVG: &[u8] = include_bytes!("../../assets/crest.svg");
 
 /// Herdr's folder: `HERDR_APP_HOME`, else `$XDG_CONFIG_HOME/herdr-app`,
 /// else `~/.config/herdr-app` — Herdr's own `app_dir`, on every platform.
@@ -107,7 +108,7 @@ pub fn with_entry(existing: Option<&str>) -> Programs {
 /// (Herdr writes its own shipped icons the same way).
 #[must_use]
 pub fn icon_needs_write(existing: Option<&[u8]>) -> bool {
-    existing != Some(ICON_PNG)
+    existing != Some(ICON_SVG)
 }
 
 #[cfg(test)]

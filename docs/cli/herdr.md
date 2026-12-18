@@ -310,13 +310,16 @@ written by `src/tui/herdr.rs`), once at launch, on a thread of its own:
 
 ```json
 { "programs": {
-    "alter-zero": { "name": "Alter Zero", "icon": "icons/alter-zero.png", "tint": false,
+    "alter-zero": { "name": "Alter Zero", "icon": "icons/alter-zero.svg", "tint": false,
                     "tile": "#1c1d21", "color": "#ffffff",
                     "run": ["alter-zero"], "match": ["az"] } } }
 ```
 
-with the Crest mascot (`assets/crest.png`, built into the binary) written to
-`icons/alter-zero.png` beside Herdr's own icons. Herdr reads the file live,
+with the Crest mascot (`assets/crest.svg`, built into the binary) written to
+`icons/alter-zero.svg` beside Herdr's own icons. The icon is an SVG with no
+ground of its own, as Herdr's built-in agents' icons are: it stays sharp at
+every size Herdr draws it, and the entry's dark `tile` is its ground
+(`assets/crest.png` stays opaque for the places that have none). Herdr reads the file live,
 so the row turns into **Alter Zero** with its icon within a moment, and the
 entry's `run` puts alter-zero in Herdr's menu of agents to start.
 
@@ -342,7 +345,7 @@ The key is `alter-zero` because that is the `app` every report carries: the
 one spelling herdr's and herdr-core's rules accept (`[A-Za-z0-9_.+-]`, no
 space), so the name on the wire never changes; `match` adds the short name,
 so a session started as `az` is named too. The same entry is what an
-upstream change to Herdr's built-in table would add (with an SVG icon in its
+upstream change to Herdr's built-in table would add (the same SVG in its
 `defaults/icons/`), after which the file's entry, on top of the built-in
 one, changes nothing.
 
@@ -486,11 +489,11 @@ phase fail on the interrupted turn's `done`.
 
 `herdr::program`'s tests pin Herdr's folder (`HERDR_APP_HOME`, then
 `XDG_CONFIG_HOME`, then the home, empty variables unset), the entry and its
-key against the reported `app`, the icon being a PNG, and the file's edits:
+key against the reported `app`, the icon being the Crest SVG, and the file's edits:
 a missing or blank file becoming the entry alone, the entry appended with
 the person's keys in their order, an `alter-zero` entry in any case kept,
 and a file Herdr cannot read left alone. Phase 132b launches with a
-`programs.json` of the person's own and checks the Crest icon and the
+`programs.json` of the person's own and checks the Crest SVG and the
 appended entry, then that a launch without the app's folder creates none;
 returning early from the write makes it fail.
 

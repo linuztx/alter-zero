@@ -81,12 +81,20 @@ fn the_entry_is_keyed_on_the_name_every_report_carries() {
 }
 
 #[test]
-fn the_icon_is_the_crest_png() {
+fn the_icon_is_the_crest_svg() {
+    // An SVG, as every icon Herdr ships, so it stays sharp at every size,
+    // drawn as a picture on the tile, which gives it its dark ground.
+    assert_eq!(ICON, "icons/alter-zero.svg");
+    let svg = std::str::from_utf8(ICON_SVG).expect("text");
+    assert!(svg.starts_with("<svg "), "{svg}");
     assert!(
-        ICON.starts_with("icons/") && ICON.ends_with(".png"),
-        "{ICON}"
+        svg.contains(r##"stop-color="#89dceb""##),
+        "the banner's wash"
     );
-    assert!(ICON_PNG.starts_with(b"\x89PNG\r\n\x1a\n"), "a PNG");
+    assert!(
+        !svg.contains("<script") && !svg.contains("href"),
+        "nothing but shapes"
+    );
 }
 
 // ===== programs.json, read, modified, written =====
@@ -158,5 +166,5 @@ fn a_file_herdr_cannot_read_is_left_alone() {
 fn the_icon_is_written_when_missing_or_not_ours() {
     assert!(icon_needs_write(None));
     assert!(icon_needs_write(Some(b"an older crest")));
-    assert!(!icon_needs_write(Some(ICON_PNG)));
+    assert!(!icon_needs_write(Some(ICON_SVG)));
 }
