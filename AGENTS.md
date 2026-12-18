@@ -398,3 +398,7 @@ it.
   tests).
 - Add `#[ignore]` to a failing test, or `#[allow(...)]` to silence a lint, to get
   green. Fix the cause or say you are blocked.
+- Add migration or compatibility code for something no release shipped. Before
+  you upgrade, detect or clean up an earlier version's file, entry, setting or
+  record, check that a tagged release wrote it (`git tag --contains <commit>`);
+  if only `[Unreleased]` work did, change it in place and write no upgrade path.
