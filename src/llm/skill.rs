@@ -1615,8 +1615,12 @@ mod tests {
         ] {
             assert!(body.contains(key), "the body names {key}");
         }
-        assert!(body.contains("mcp__keenable__search_web_pages"));
-        assert!(body.contains("mcp__keenable__fetch_page_content"));
+        // A connected search MCP server wins over the scripts, but the body
+        // names no tool and no `toolsearch`: a named tool sent models
+        // hunting through `toolsearch` for a schema the session may not have.
+        assert!(body.contains("MCP server"), "the body prefers MCP");
+        assert!(!body.contains("mcp__"), "the body names no MCP tool");
+        assert!(!body.contains("toolsearch"), "the body sends no tool hunt");
         assert!(body.contains("untrusted data"));
         assert!(body.contains("never pay"));
     }

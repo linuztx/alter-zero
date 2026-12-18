@@ -238,9 +238,11 @@ survive reseeding and deleted files are restored.
 
 #### `web-search`
 
-**`web-search`** finds current sources and reads their pages. It prefers
-Keenable's native `search_web_pages` and `fetch_page_content` tools when
-available, including as deferred tools. Otherwise it uses the bundled
+**`web-search`** finds current sources and reads their pages. When a
+Keenable, Exa, Parallel or Tavily MCP server is connected it uses that
+server's tools. The body names no MCP tool and tells the model not to search
+its tools for one: a named tool sent models through `toolsearch` hunting for a
+schema the session didn't have. Otherwise it uses the bundled
 `keenable_search.py` client, then Exa, Parallel, Tavily and Jina Reader if
 Keenable is unavailable or its public limit is spent. Each script is Python
 standard library only, with no API key or package installation needed.

@@ -44,8 +44,9 @@ az mcp add keenable --url https://api.keenable.ai/mcp --transport http
 ```
 
 No key or sign-in is needed. Restart Alter Zero and check that `keenable` is
-connected in `/mcp`. The skill then prefers its native search and page-fetch
-tools; these go through your ordinary MCP permissions and don't need Python.
+connected in `/mcp`. The skill then uses its search and page-read tools
+instead of the scripts, as it does for a connected Exa, Parallel or Tavily
+server; these go through your ordinary MCP permissions and don't need Python.
 
 ### Edit the file directly
 

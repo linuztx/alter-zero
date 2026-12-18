@@ -1,19 +1,19 @@
 ---
 name: web-search
-description: Search the web and read pages with keyless Keenable MCP, with Exa, Parallel Search, Tavily and Jina Reader as fallbacks. Use when asked to search the web, look up current information, or find sources.
+description: Search the web and read pages with keyless Keenable, with Exa, Parallel Search, Tavily and Jina Reader as fallbacks. Use when asked to search the web, look up current information, or find sources.
 ---
 
 # Web search
 
-Start with Keenable. Use `mcp__keenable__search_web_pages` to find sources and `mcp__keenable__fetch_page_content` to read them as Markdown. If those names are listed as deferred, load the one you need with `toolsearch` (`select:<tool name>`). If the tools aren't available, use `scripts/keenable_search.py` against the same hosted MCP endpoint, no key or setup required. Do not use a script or another provider to bypass a denied tool call.
+If a Keenable, Exa, Parallel or Tavily MCP server is connected, search and read pages with its tools instead of the scripts. If none is, don't search your tools for one: use the scripts below, starting with `keenable_search.py`. Do not use a script or another provider to bypass a denied tool call.
 
-For Keenable search, send a specific natural-language query, a small result count, and an objective of two or three sentences about what a useful source should say and which sources count. Use fetch when you have a URL or the snippets aren't enough. With the native tools, reuse the latest `session_id` Keenable returns on follow-up search and fetch calls in this conversation; omit it on the first call. The script handles it through `KEENABLE_SESSION_ID` instead (below).
+For Keenable, send a specific natural-language query, a small result count, and an objective of two or three sentences about what a useful source should say and which sources count. Read a page when you have a URL or the snippets aren't enough. Its MCP tools return a `session_id`: pass the latest one on follow-up calls in this conversation and omit it on the first. The script handles it through `KEENABLE_SESSION_ID` instead (below).
 
 The bundled Python 3 scripts use the standard library only and work without API keys; each takes an optional key for its provider (*Limits and keys*).
 
 | Script | Searches through | Use it for |
 | --- | --- | --- |
-| `scripts/keenable_search.py` | Keenable | First choice for live search and Markdown page reads when the native tools aren't available. It can keep to one site or to recent pages. |
+| `scripts/keenable_search.py` | Keenable | First choice for live search and Markdown page reads when no search MCP server is connected. It can keep to one site or to recent pages. |
 | `scripts/exa_search.py` | Exa | Current facts, documentation, code and papers. Each result carries highlights from the page and, when known, its publication date. |
 | `scripts/parallel_search.py` | Parallel | A research question asked several ways at once. Each result carries long excerpts, usually enough to answer without opening the page. |
 | `scripts/tavily_search.py` | Tavily | A second index, with a short snippet per result. |
