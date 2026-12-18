@@ -45,7 +45,7 @@ there" and fades it after a few seconds.
 | `/recap` with nothing said yet | `Nothing to recap` | info |
 | `/recap` while one is written | `A recap is already being written` | info |
 | `/recap` on a backend with no model | `Can't recap: this backend has no model to ask` | error |
-| `/recap` request fails | `Recap failed: {reason}` | error |
+| `/recap` request fails, or its thread ends unanswered | `Recap failed: {reason}` | error |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted

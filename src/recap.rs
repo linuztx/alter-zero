@@ -36,6 +36,10 @@ pub const RECAP_SUMMARY_MAX_CHARS: usize = 700;
 /// The character cap on a recap's next action.
 pub const RECAP_NEXT_MAX_CHARS: usize = 200;
 
+/// How much of a reply is searched for the recap's object: every `{` is a
+/// parse attempt, and a reply is never asked to be longer than a paragraph.
+pub const RECAP_REPLY_MAX_BYTES: usize = 16 * 1024;
+
 /// The heading of a recap's cell.
 pub const RECAP_LABEL: &str = "Recap";
 
@@ -66,7 +70,7 @@ pub const AUTO_RECAP_DELAY: Duration = Duration::from_secs(30 * 60);
 pub const AUTO_RECAP_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 /// Who said one entry of the conversation a recap reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Speaker {
     /// The user's own words.
     User,
@@ -146,6 +150,7 @@ pub struct RecapAnswer {
 /// Read a recap out of a model's reply. `None` when it holds none.
 #[must_use]
 pub fn parse_recap(reply: &str) -> Option<Recap> {
+    let reply = head_bytes(reply, RECAP_REPLY_MAX_BYTES);
     let wire = reply.match_indices('{').find_map(|(at, _)| {
         serde_json::Deserializer::from_str(&reply[at..])
             .into_iter::<WireRecap>()
@@ -176,12 +181,26 @@ struct WireRecap {
     next_action: Option<String>,
 }
 
-/// One field of an answer as one plain paragraph: control characters made
+/// At most `max` bytes of `text`, cut on a character boundary.
+fn head_bytes(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// One field of an answer as one plain paragraph: the request's escaping
+/// undone (a model may echo `&lt;` as it read it), control characters made
 /// spaces, bidi controls dropped, whitespace collapsed, a leading `label`
 /// and its colon (`Recap:`, `Next:`) peeled off, and the rest capped at
 /// `max` characters. `None` once nothing is left.
 fn clean_field(raw: &str, label: &str, max: usize) -> Option<String> {
-    let line: String = raw
+    let unescaped = raw
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    let line: String = unescaped
         .chars()
         .filter(|c| !is_bidi_control(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -736,6 +755,37 @@ mod tests {
         ] {
             assert_eq!(parse_recap(reply), None, "{reply}");
         }
+    }
+
+    #[test]
+    fn the_escaping_the_request_used_is_undone_in_the_answer() {
+        // The conversation went out with `&`, `<` and `>` escaped, and a
+        // model may echo them that way.
+        let recap = parse_recap(
+            r#"{"summary": "Vec&lt;T&gt; now sorts &amp; dedups; &amp;lt; stays", "next_action": "Run a &gt; b"}"#,
+        )
+        .expect("a recap");
+        assert_eq!(recap.summary, "Vec<T> now sorts & dedups; &lt; stays");
+        assert_eq!(recap.next_action.as_deref(), Some("Run a > b"));
+    }
+
+    #[test]
+    fn only_the_head_of_a_long_reply_is_searched() {
+        // Every `{` is a parse attempt: a reply that is all braces must not
+        // cost one per byte of an unbounded reply.
+        let late = format!(
+            "{}{{\"summary\": \"late\"}}",
+            "x".repeat(RECAP_REPLY_MAX_BYTES)
+        );
+        assert_eq!(parse_recap(&late), None);
+        let early = format!(
+            "{{\"summary\": \"early\"}}{}",
+            "{".repeat(RECAP_REPLY_MAX_BYTES * 2)
+        );
+        assert_eq!(
+            parse_recap(&early).map(|r| r.summary).as_deref(),
+            Some("early")
+        );
     }
 
     #[test]

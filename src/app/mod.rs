@@ -127,8 +127,8 @@ pub use self::permission::PermissionPrompt;
 pub use self::queue::QueuedTurn;
 pub use self::reasoning::{LiveThought, Reasoning};
 pub use self::recap::{
-    RECAP_BUSY_NOTICE, RECAP_EMPTY_NOTICE, RECAP_OFF_NOTICE, RECAP_RUNNING_NOTICE, RecapOutcome,
-    RecapTrigger,
+    RECAP_BUSY_NOTICE, RECAP_EMPTY_NOTICE, RECAP_FAILED, RECAP_OFF_NOTICE, RECAP_RUNNING_NOTICE,
+    RECAP_UNAVAILABLE_NOTICE, RecapOutcome, RecapTrigger,
 };
 // Crate-internal: `agents::AgentRun` runs the same reasoning-token snap over
 // its own transcript (`docs/agents/agent-view-streaming.md`).

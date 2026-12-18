@@ -168,6 +168,34 @@ fn a_conversation_that_moved_on_drops_the_answer() {
 }
 
 #[test]
+fn a_change_the_recap_does_not_read_keeps_the_answer() {
+    // A notice appended, the transcript's rendering redone: the exchanges
+    // the recap describes are still exactly what the conversation holds.
+    let mut app = worked(1);
+    let round = app.recap_request(RecapTrigger::Manual).unwrap().round();
+    app.record_system_message("a background shell finished");
+    app.invalidate_rendered_history();
+    assert_eq!(
+        app.apply_recap(answered(round, "still true"), Instant::now()),
+        RecapOutcome::Show("Recap\nstill true".to_string())
+    );
+}
+
+#[test]
+fn a_rewritten_conversation_drops_the_answer() {
+    // The exchanges were replaced under it, even at the same length.
+    let mut app = worked(2);
+    let round = app.recap_request(RecapTrigger::Manual).unwrap().round();
+    assert_eq!(run_command(&mut app, "/clear"), Action::Clear);
+    exchange(&mut app, "other 0", "other result 0");
+    exchange(&mut app, "other 1", "other result 1");
+    assert_eq!(
+        app.apply_recap(answered(round, "old"), Instant::now()),
+        RecapOutcome::Dropped
+    );
+}
+
+#[test]
 fn a_forgotten_request_drops_its_answer() {
     let mut app = worked(1);
     let round = app.recap_request(RecapTrigger::Manual).unwrap().round();
@@ -236,6 +264,26 @@ fn progress_counts_finished_turns_and_those_since_the_newest_recap() {
     // A recap is not a request of the user's: the next one reads around it.
     let request = app.recap_request(RecapTrigger::Manual).unwrap();
     assert!(!request.conversation().contains("Three done."));
+}
+
+#[test]
+fn an_interrupted_turn_is_not_a_finished_one() {
+    let mut app = worked(2);
+    app.record_user_message("start something long");
+    app.begin_stream();
+    app.push_chunk("halfway");
+    // The boundary records the receipt an interrupt hands back.
+    let Some(InterruptedTurn::Kept {
+        summary: Some(summary),
+        ..
+    }) = app.interrupt_turn(3)
+    else {
+        panic!("the interrupt keeps the turn and its receipt");
+    };
+    app.record_turn_summary(summary);
+    assert_eq!(app.recap_progress().completed_turns, 2);
+    exchange(&mut app, "go on", "done");
+    assert_eq!(app.recap_progress().completed_turns, 3);
 }
 
 // ===== the automatic recap =====
@@ -326,4 +374,59 @@ fn a_failed_automatic_recap_retries_once() {
     exchange(&mut app, "more", "done");
     app.recap_activity(retry);
     assert_eq!(app.next_recap_check(), Some(retry + AUTO_RECAP_DELAY));
+}
+
+#[test]
+fn a_conversation_shown_read_only_is_never_recapped_on_its_own() {
+    // Another process owns it: its recap is that process's to write.
+    let start = Instant::now();
+    let mut app = worked(3);
+    app.recap_activity(start);
+    app.recap_focus_lost(start);
+    app.show_open_elsewhere();
+    assert_eq!(app.next_recap_check(), None);
+    assert!(!app.auto_recap_due(start + AUTO_RECAP_DELAY));
+}
+
+#[test]
+fn an_automatic_recap_the_backend_refuses_is_not_due_again() {
+    // Due, asked, refused at once (no model to ask): the deadline is spent,
+    // or every frame would ask again.
+    let start = Instant::now();
+    let mut app = worked(3);
+    app.recap_activity(start);
+    app.recap_focus_lost(start);
+    let due = start + AUTO_RECAP_DELAY;
+    assert!(app.auto_recap_due(due));
+    app.recap_request(RecapTrigger::Automatic)
+        .expect("a request");
+    app.refuse_recap();
+    assert!(!app.recap_in_flight());
+    assert!(!app.auto_recap_due(due));
+    assert_eq!(app.next_recap_check(), None);
+    // The conversation moves: a new wait begins.
+    exchange(&mut app, "more", "done");
+    exchange(&mut app, "and more", "done");
+    app.recap_activity(due);
+    assert_eq!(app.next_recap_check(), Some(due + AUTO_RECAP_DELAY));
+}
+
+#[test]
+fn turning_the_setting_off_drops_an_automatic_recap_in_flight() {
+    let start = Instant::now();
+    let mut app = worked(3);
+    app.recap_activity(start);
+    app.recap_focus_lost(start);
+    let round = app.recap_request(RecapTrigger::Automatic).unwrap().round();
+    app.settings.auto_recap = false;
+    assert!(app.drop_automatic_recap());
+    assert!(!app.recap_in_flight());
+    assert_eq!(
+        app.apply_recap(answered(round, "late"), start),
+        RecapOutcome::Dropped
+    );
+    // A manual one is the user's own request, and stays.
+    app.recap_request(RecapTrigger::Manual).unwrap();
+    assert!(!app.drop_automatic_recap());
+    assert!(app.recap_pending());
 }

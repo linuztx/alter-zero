@@ -5,6 +5,7 @@
 //! is the pure [`crate::recap`]; the thread that asks and the timer are the
 //! boundary's.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 
 use super::*;
@@ -23,6 +24,12 @@ pub const RECAP_RUNNING_NOTICE: &str = "A recap is already being written";
 /// Why an automatic recap is not asked with the **Automatic recap** row off.
 /// Never shown: the automatic recap has no one to tell.
 pub const RECAP_OFF_NOTICE: &str = "Automatic recap is off";
+
+/// The toast when the backend has no model to ask for a recap.
+pub const RECAP_UNAVAILABLE_NOTICE: &str = "Can't recap: this backend has no model to ask";
+
+/// The head of the toast a failed `/recap` raises: `Recap failed: {reason}`.
+pub const RECAP_FAILED: &str = "Recap failed";
 
 /// What asked for a recap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,8 +68,10 @@ pub(super) struct RecapState {
     auto: AutoRecap,
     /// When a failed automatic recap tries again.
     retry_at: Option<Instant>,
-    /// An automatic recap failed and its retry did too: none is asked
-    /// again until the conversation moves or the user comes and goes.
+    /// An automatic recap failed and its retry did too, or it could not be
+    /// asked at all: none is asked again until the conversation moves or the
+    /// user comes and goes, so a deadline already past cannot ask on every
+    /// frame.
     gave_up: bool,
 }
 
@@ -71,32 +80,46 @@ pub(super) struct RecapState {
 struct Asked {
     round: u64,
     trigger: RecapTrigger,
-    epoch: u64,
-    generation: u64,
-    len: usize,
+    /// [`App::recap_fingerprint`] when it was asked: the answer applies only
+    /// to the same exchanges.
+    fingerprint: u64,
 }
 
 impl App {
-    /// How far the conversation has come, derived from its history: every
-    /// turn summary is a finished turn, and a recap's cell
+    /// How far the conversation has come, derived from its history: a turn
+    /// summary is a finished turn when the turn ended on its reply — not an
+    /// interrupt's receipt under its notice, nor a `!` command's — and a
+    /// recap's cell
     /// ([`is_recap_notice`](crate::recap::is_recap_notice)) restarts the
     /// count since the newest recap. Derived, so a resume, a rewind and
     /// `/clear` need no bookkeeping.
     #[must_use]
     pub fn recap_progress(&self) -> RecapProgress {
         let mut progress = RecapProgress::default();
+        let mut replied = false;
         for item in &self.history {
             match item {
-                HistoryItem::Summary(_) => {
-                    progress.completed_turns += 1;
-                    if let Some(since) = progress.since_recap.as_mut() {
-                        *since += 1;
+                HistoryItem::Summary(summary) => {
+                    if replied && summary.estimated == 0 {
+                        progress.completed_turns += 1;
+                        if let Some(since) = progress.since_recap.as_mut() {
+                            *since += 1;
+                        }
                     }
+                    replied = false;
                 }
+                HistoryItem::Message(m) if m.role == Role::Assistant => replied = true,
                 HistoryItem::Message(m)
                     if m.role == Role::Local && crate::recap::is_recap_notice(&m.text) =>
                 {
                     progress.since_recap = Some(0);
+                }
+                // A new request, an interrupt's or failure's notice, a `!`
+                // command: the reply before it no longer ends the turn.
+                HistoryItem::Message(m)
+                    if m.role.is_user() || matches!(m.role, Role::Error | Role::Shell) =>
+                {
+                    replied = false;
                 }
                 _ => {}
             }
@@ -122,25 +145,45 @@ impl App {
         if trigger == RecapTrigger::Automatic && !self.settings.auto_recap {
             return Err(RECAP_OFF_NOTICE);
         }
-        let entries = self.history.iter().filter_map(|item| match item {
-            HistoryItem::Message(m) if m.role.is_user() => Some((Speaker::User, m.text.as_str())),
-            HistoryItem::Message(m) if m.role == Role::Assistant => {
-                Some((Speaker::Assistant, m.text.as_str()))
-            }
-            _ => None,
-        });
         let round = self.recap.rounds + 1;
-        let request = RecapRequest::new(round, entries).ok_or(RECAP_EMPTY_NOTICE)?;
+        let Some(request) = RecapRequest::new(round, self.recap_entries()) else {
+            // Nothing to ask about: an automatic deadline is spent with it.
+            self.recap.gave_up |= trigger == RecapTrigger::Automatic;
+            return Err(RECAP_EMPTY_NOTICE);
+        };
         self.recap.rounds = round;
         self.recap.retry_at = None;
         self.recap.asked = Some(Asked {
             round,
             trigger,
-            epoch: self.history_epoch,
-            generation: self.history_generation,
-            len: self.history.len(),
+            fingerprint: self.recap_fingerprint(),
         });
         Ok(request)
+    }
+
+    /// The conversation a recap reads: the user's words and the replies,
+    /// oldest first.
+    fn recap_entries(&self) -> impl Iterator<Item = (Speaker, &str)> {
+        self.history.iter().filter_map(|item| match item {
+            HistoryItem::Message(m) if m.role.is_user() => Some((Speaker::User, m.text.as_str())),
+            HistoryItem::Message(m) if m.role == Role::Assistant => {
+                Some((Speaker::Assistant, m.text.as_str()))
+            }
+            _ => None,
+        })
+    }
+
+    /// A digest of the conversation a recap reads, and of which conversation
+    /// it is: equal while the exchanges are, whatever else history gains or
+    /// how often it is rebuilt — a notice, a background result, a repaint —
+    /// and different once a message is added, taken back or replaced.
+    fn recap_fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.history_epoch.hash(&mut hasher);
+        for entry in self.recap_entries() {
+            entry.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     /// Whether a recap is being written.
@@ -176,10 +219,7 @@ impl App {
         let Some(asked) = self.recap.asked.take() else {
             return RecapOutcome::Dropped;
         };
-        let fresh = asked.epoch == self.history_epoch
-            && asked.generation == self.history_generation
-            && asked.len == self.history.len()
-            && !self.turn_active();
+        let fresh = asked.fingerprint == self.recap_fingerprint() && !self.turn_active();
         if !fresh {
             return RecapOutcome::Dropped;
         }
@@ -187,8 +227,7 @@ impl App {
             Ok(recap) => RecapOutcome::Show(recap_notice(&recap)),
             Err(reason) => {
                 if asked.trigger == RecapTrigger::Automatic {
-                    let mark = asked.generation.wrapping_shl(32) ^ asked.len as u64;
-                    self.recap.retry_at = self.recap.auto.retry_deadline(mark, now);
+                    self.recap.retry_at = self.recap.auto.retry_deadline(asked.fingerprint, now);
                     self.recap.gave_up = self.recap.retry_at.is_none();
                 }
                 RecapOutcome::Failed {
@@ -197,6 +236,26 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The request just asked could not be sent — the backend has no model
+    /// to ask. Forgotten, and an automatic deadline spent with it until the
+    /// conversation moves: it would only be refused again.
+    pub fn refuse_recap(&mut self) {
+        if self.recap.asked.take().is_some() {
+            self.recap.gave_up = true;
+        }
+    }
+
+    /// Drop an automatic request in flight — the setting was turned off.
+    /// Whether one was, so the boundary stops its thread. A `/recap` keeps
+    /// going: the user asked for it.
+    pub fn drop_automatic_recap(&mut self) -> bool {
+        self.recap.retry_at = None;
+        self.recap
+            .asked
+            .take_if(|asked| asked.trigger == RecapTrigger::Automatic)
+            .is_some()
     }
 
     /// Forget the request in flight — a turn started, the conversation was
@@ -216,12 +275,8 @@ impl App {
     /// boundary stops its thread. A `/recap` keeps going.
     pub fn recap_focus_gained(&mut self) -> bool {
         self.recap.auto.focus_gained();
-        self.recap.retry_at = None;
         self.recap.gave_up = false;
-        self.recap
-            .asked
-            .take_if(|asked| asked.trigger == RecapTrigger::Automatic)
-            .is_some()
+        self.drop_automatic_recap()
     }
 
     /// The conversation moved at `now`: a turn ended, or a conversation was
@@ -258,12 +313,14 @@ impl App {
 
     /// The row is on, the terminal is unfocused (checked before anything
     /// scans the history, so a focused app's draw ticks cost nothing), no
-    /// turn runs, no recap is being written, and the last automatic one was
+    /// turn runs, the conversation is this process's own (one shown read-only
+    /// is its owner's to recap), no recap is being written, and the last automatic one was
     /// not given up on.
     fn auto_recap_may_run(&self) -> bool {
         self.settings.auto_recap
             && self.recap.auto.is_unfocused()
             && !self.turn_active()
+            && self.open_elsewhere.is_none()
             && self.recap.asked.is_none()
             && !self.recap.gave_up
     }

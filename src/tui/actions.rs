@@ -855,6 +855,9 @@ impl Session<'_> {
         // snapshot at the cut; the shared registry follows
         // (docs/tools/task-tools.md).
         self.sync_task_registry();
+        // A recap still being written describes the exchanges just cut
+        // (docs/sessions/recap.md).
+        self.stop_recap_job();
         // Consume the overlay-resized flag (a resize under the overlay must not
         // leak to the next return); we purge unconditionally below anyway.
         self.overlay_resized = false;

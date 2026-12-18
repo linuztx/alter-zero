@@ -306,7 +306,7 @@ an installer.
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -890,6 +890,18 @@ an installer.
   it from /resume` toast. A move that is refused or fails keeps the
   conversation on screen under an error toast. It lists right before
   `/resume`.
+- **`/recap` catches the user up** (`docs/sessions/recap.md`). Idle, it
+  hands the loop `Action::Recap`, which asks the backend
+  (`ReplySource::spawn_recap`) on a thread and a channel of its own
+  (`Wake::Recap`) for a short summary of the conversation the user can see
+  and a next step; mid-turn it is `Toast(RECAP_BUSY_NOTICE)`. The answer is
+  committed as a `Role::Local` notice — kept in the rollout, never in the
+  model's context — and only while the exchanges it read are unchanged
+  (`App::apply_recap` compares a digest of them). With **Automatic recap**
+  on, the terminal's focus reports start a 30-minute wait, and an
+  unfocused, idle conversation of three finished turns, two since its last
+  recap, gets one on its own: asked from the draw tick, silent, retried
+  once, dropped when the user returns.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes

@@ -8,14 +8,13 @@
 
 use std::time::Instant;
 
-use alter_zero::app::{RecapOutcome, RecapTrigger, ToastKind};
+use alter_zero::app::{
+    RECAP_FAILED, RECAP_UNAVAILABLE_NOTICE, RecapOutcome, RecapTrigger, ToastKind,
+};
 use alter_zero::recap::RecapAnswer;
 use alter_zero::stream::CancelToken;
 
 use super::Session;
-
-/// The toast when the backend has no model to ask for a recap.
-const RECAP_UNAVAILABLE_NOTICE: &str = "Can't recap: this backend has no model to ask";
 
 impl Session<'_> {
     /// Ask for a recap: `/recap`'s, or the automatic one. A manual request
@@ -45,7 +44,9 @@ impl Session<'_> {
         {
             Some(handle) => self.recap_job = Some((cancel, handle)),
             None => {
-                self.app.forget_recap();
+                // Refused, not forgotten: an automatic deadline is spent, or
+                // the next draw tick would ask again at once.
+                self.app.refuse_recap();
                 if trigger == RecapTrigger::Manual {
                     self.toast(RECAP_UNAVAILABLE_NOTICE, ToastKind::Error);
                 }
@@ -63,7 +64,7 @@ impl Session<'_> {
 
     /// Cancel the recap's thread, parking it in `reaping` like an abandoned
     /// turn's — never joined on the loop.
-    fn stop_recap_thread(&mut self) {
+    pub(crate) fn stop_recap_thread(&mut self) {
         if let Some((cancel, handle)) = self.recap_job.take() {
             cancel.cancel();
             self.reaping.push(handle);
@@ -80,11 +81,20 @@ impl Session<'_> {
             self.recap_job = None;
         }
         match outcome {
-            RecapOutcome::Show(text) => self.commit_local_notice(&text),
+            RecapOutcome::Show(text) => {
+                // The strip's `Recapping…` row is gone with the request:
+                // reseat before the commit so the notice takes its rows in
+                // place (AGENTS.md invariant 3), as every post-strip commit.
+                if self.commits_allowed() {
+                    let height = self.live_region_height();
+                    self.term.set_view_height(height);
+                }
+                self.commit_local_notice(&text);
+            }
             RecapOutcome::Failed {
                 trigger: RecapTrigger::Manual,
                 reason,
-            } => self.toast(format!("Recap failed: {reason}"), ToastKind::Error),
+            } => self.toast(format!("{RECAP_FAILED}: {reason}"), ToastKind::Error),
             RecapOutcome::Failed { .. } | RecapOutcome::Dropped => {}
         }
         self.book_recap_check();
@@ -119,10 +129,42 @@ impl Session<'_> {
     /// soonest deadline, so this re-books each time; with none due, nothing
     /// is booked and an idle app wakes no thread for it.
     pub(crate) fn tick_recap_clock(&mut self) {
+        if self.headless {
+            return;
+        }
+        self.reap_dead_recap();
         if self.app.auto_recap_due(Instant::now()) {
             self.start_recap(RecapTrigger::Automatic);
         }
         self.book_recap_check();
+    }
+
+    /// A recap thread that ended without answering — it panicked — leaves
+    /// its request in flight for good: the row would blink forever and
+    /// `/recap` stay refused. An answer it did send is taken first (the
+    /// thread sends before it ends, and the draw tick runs before the
+    /// channel's arm), so only a thread that never answered is failed.
+    fn reap_dead_recap(&mut self) {
+        let ended = self
+            .recap_job
+            .as_ref()
+            .is_some_and(|(_, handle)| handle.is_finished());
+        if !ended {
+            return;
+        }
+        while let Ok(answer) = self.recap_rx.try_recv() {
+            self.on_recap(answer);
+        }
+        if let Some((_, handle)) = self.recap_job.take() {
+            self.reaping.push(handle);
+            if self.app.recap_pending() {
+                self.toast(
+                    format!("{RECAP_FAILED}: the request ended without an answer"),
+                    ToastKind::Error,
+                );
+            }
+            self.app.refuse_recap();
+        }
     }
 
     /// Book a frame for when the next automatic recap is due, if one can be.

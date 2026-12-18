@@ -386,15 +386,19 @@ impl Session<'_> {
             // Thread title is read by the frame that draws the composer's
             // rule and by the next message's request (docs/screen/thread-title.md).
             // The loop reads Terminal title between frames (docs/screen/terminal-title.md).
-            // Automatic recap is read by the draw tick that would ask one
-            // (docs/sessions/recap.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
             | SettingKey::AskTimeout
             | SettingKey::AnimateMascot
             | SettingKey::ThreadTitle
-            | SettingKey::TerminalTitle
-            | SettingKey::AutoRecap => {}
+            | SettingKey::TerminalTitle => {}
+            // Automatic recap is read by the draw tick that would ask one;
+            // off also lets go of one being written (docs/sessions/recap.md).
+            SettingKey::AutoRecap => {
+                if !self.app.settings().auto_recap && self.app.drop_automatic_recap() {
+                    self.stop_recap_thread();
+                }
+            }
             // Shift+Tab's path owns this one; the menu never routes it here.
             SettingKey::PermissionMode => {}
             // The one per-user row: its file is telemetry.json, and turning

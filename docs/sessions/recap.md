@@ -33,7 +33,8 @@ what it would have read without it.
 blinking `● Recapping…` row (`ui::recap_row`, `RECAP_RUNNING`) above the
 box, in the status line's place — no turn runs, so there is none — and the
 composer stays yours: type, scroll, open a page. When the answer lands the
-row goes and the cell is committed.
+row goes, the viewport is reseated to the shorter strip (AGENTS.md
+invariant 3), and the cell is committed.
 
 It refuses with a toast rather than queue:
 
@@ -42,14 +43,20 @@ It refuses with a toast rather than queue:
 | `/recap is disabled while a task is in progress` | a turn is running: its reply is about to change where the work stands |
 | `Nothing to recap` | the conversation holds no message yet |
 | `A recap is already being written` | one is in flight, `/recap`'s or the automatic one's |
-| `Can't recap: this backend has no model to ask` | the backend cannot answer one |
-| `Recap failed: {reason}` | the request failed after its retries (an error toast) |
+| `Can't recap: this backend has no model to ask` | the backend cannot answer one (an error toast) |
+| `Recap failed: {reason}` | the request failed after its retries, or its thread ended without an answer (an error toast) |
 
-The answer is **dropped**, silently, if the conversation moved while it was
-written: a turn started, `/clear`, a rewind, `/resume`, `/fork` or
-`/worktree` replaced the history, or anything was appended to it. Each of
-those cancels the request's thread as well (`Session::stop_recap_job`), so a
-recap never describes a conversation that is no longer on screen.
+The answer is **dropped**, silently, if the conversation it read changed
+while it was written: a turn started, `/clear`, a rewind, `/resume`,
+`/fork` or `/worktree` replaced the history. The request remembers a digest
+of the exchanges it carried and of which conversation they belong to
+(`App::recap_fingerprint`), and the answer applies only while that digest
+still holds — so what the recap does not read, a notice, a background
+shell's result, a repaint, leaves it standing. Each of those changes also
+cancels the request's thread (`Session::stop_recap_job`), so a recap never
+describes a conversation that is no longer on screen. A thread that ends
+without answering (a panic) is noticed on the next draw tick, and its
+request fails rather than blink forever (`Session::reap_dead_recap`).
 
 ## The automatic recap
 
@@ -64,17 +71,24 @@ asked for on its own when all of these hold:
   (`AUTO_RECAP_MIN_TURNS`), and at least **2** since the last recap, manual
   or automatic (`AUTO_RECAP_TURNS_BETWEEN`) — a conversation that has not
   moved is not recapped twice;
-- no turn runs and no recap is in flight.
+- no turn runs, no recap is in flight, and the conversation is this
+  process's own: one shown read-only under the open-elsewhere notice is its
+  owner's to recap (`docs/sessions/session-lock.md`).
 
 Progress is derived from the history (`App::recap_progress`): a finished
-turn is its `Hatched for …` summary, and the last recap is the last recap
-notice. Nothing is counted on the side, so a resumed conversation knows how
-many turns ago its last recap was.
+turn is a `Hatched for …` summary that follows the turn's reply — an
+interrupt's receipt under its notice, or a `!` command's, does not count —
+and the last recap is the last recap notice. Nothing is counted on the
+side, so a resumed conversation knows how many turns ago its last recap
+was.
 
 The automatic request is silent: no row, no toast. It fails quietly and is
 **retried once**, 30 seconds later (`AUTO_RECAP_RETRY_DELAY`), per state of
-the conversation; after that it waits for the conversation to move or for
-focus to come back. Coming back — the terminal reports focus, or a key or a
+the conversation; after that — or at once, when the backend cannot be asked
+at all (`App::refuse_recap`) — it waits for the conversation to move or for
+focus to come back, so a deadline already past never asks on every frame.
+Turning **Automatic recap** off lets go of one being written
+(`App::drop_automatic_recap`). Coming back — the terminal reports focus, or a key or a
 paste proves you are there — **drops** an automatic recap still being
 written: you are here now, and `/recap` is a keystroke away.
 
@@ -130,9 +144,11 @@ null}`. No wire format here has a structured-output mode for every provider,
 so the reading is lenient (`recap::parse_recap`): the first `{…}` in the
 reply that parses, after a code fence or prose if the model added one. Each
 field is cleaned — controls and bidi overrides dropped, whitespace
-collapsed, a leading `Recap:` or `Next:` the model added peeled off — and
-capped at 700 and 200 characters on a `…`. A reply with no usable summary
-is a failure.
+collapsed, the request's `&lt;`, `&gt;` and `&amp;` undone where the model
+echoed them, a leading `Recap:` or `Next:` the model added peeled off — and
+capped at 700 and 200 characters on a `…`. Only the reply's first 16 KiB
+are searched (`RECAP_REPLY_MAX_BYTES`). A reply with no usable summary is a
+failure.
 
 ## The offline demo
 
