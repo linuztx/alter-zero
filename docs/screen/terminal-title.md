@@ -11,8 +11,9 @@ quit gives the terminal its own title back. The pure half is
 
 ## What the title says
 
-`terminal_title::title(&App)` is derived at every loop bottom, never
-tracked:
+`terminal_title::source(&App)` reads what the title is built from at every
+loop bottom, without copying it, and the title is built from it only when
+that changed:
 
 | part | from | cap |
 |---|---|---|
@@ -24,13 +25,17 @@ Codex's title splits this one the same way. Before the first title lands, or
 with the **Thread title** row off, the project names the terminal alone.
 After a `/worktree` switch the project is the checkout's directory, and
 `/clear`, `/resume` and a backtrack change the title with the conversation.
+A project whose name holds `@` gives way to the conversation's title, which
+then names the terminal alone: Herdr skips any title with `@` in it as a
+shell's `user@host` prompt, which would hide the conversation's.
 
-Each part is cleaned before it rides in the escape (`terminal_title::sanitize`):
-control characters and the invisible or reordering format characters (the
-Trojan Source set) are dropped — a title comes from the model, and nothing in
-it may end the escape early, start another or reorder what the terminal
-shows — every run of whitespace becomes one space, and a part past its cap
-is cut on `…`, against its word. There is no activity spinner: herdr and
+Each part is cleaned before it rides in the escape (`terminal_title::sanitize`)
+the way every thread title is (`thread_title::clean_title`): a control
+character becomes a space and the bidi controls are dropped — a title comes
+from the model, and nothing in it may end the escape early, start another or
+reorder what the terminal shows — every run of whitespace becomes one space,
+an emoji sequence keeps its joiner, and a part past its cap is cut on `…`,
+against its word. There is no activity spinner: herdr and
 herdr-core already have the session's state from its own reports
 (`docs/cli/herdr.md`), and a title that changed ten times a second would
 cost a write per frame for a picture nobody else needs.
@@ -50,8 +55,13 @@ ESC ] 0 ; BEL   ESC [ 23 ; 0 t         on quit: an empty title, then the saved o
   iTerm2, kitty, WezTerm, Ghostty and others keep. A terminal without one
   ignores both and is left with the empty title, which most then replace
   with their own default — or the shell's prompt does.
-- **Written only when it changes** (`terminal_title::Titles`): a compare on
-  the common path and no I/O, the herdr-core escape's rule.
+- **Built and written only when it changes** (`terminal_title::Titles`): a
+  compare of what it is built from on the common path, no allocation and no
+  I/O, the herdr-core escape's rule.
+- **Never under GNU Screen** (`STY` set; `Titles::off`): Screen cuts a title
+  by bytes, which can split a character into bytes a terminal reads as
+  controls. `TERM` cannot tell Screen from tmux, which keeps `TERM=screen`
+  too.
 - **Between frames**, by the loop itself (`Session::sync_terminal_title`,
   right after the herdr sync), through `InlineViewport::write_escape`, so it
   never lands inside a synchronized frame. A headless run (`-p`) writes
@@ -81,10 +91,12 @@ agent's name and icon in the Herdr app*).
 
 `src/terminal_title/tests.rs` pins the text (both parts, either alone,
 neither), the project's name from a `~`, a trailing slash, a root or a
-Windows path, the cleaning (an escape, a BEL, a line break, a bidi override,
-a zero-width space), the cuts on `…` against a word, the row and the missing
+Windows path, the cleaning (an escape, a BEL, a C1 control, a line break, a
+bidi override, an emoji's joiner kept, the same as `clean_title`), the
+project giving way when it holds `@`, the cuts on `…` against a word, the row and the missing
 working directory through a real `App`, the escape byte for byte, the save
-before the first title only, nothing written twice, the row turned off and
+before the first title only, nothing built or written twice, nothing under
+Screen, the row turned off and
 on again, and the restore only of a title the session wrote. `settings`'
 tests pin the row: its default, its place after **Thread title**, its
 description and what a directory records. `smoke.sh` Phase 199 drives the

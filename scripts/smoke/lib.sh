@@ -128,6 +128,9 @@ smoke_sanitize_env() {
 	# A herdr-core session adds alter-zero's entry and icon to the Herdr app's
 	# folder; Phase 132b points HERDR_APP_HOME at one of its own.
 	unset HERDR_APP_HOME
+	# Run from inside GNU Screen, every app would write no terminal title
+	# (docs/screen/terminal-title.md); Phase 199 reads the titles written.
+	unset STY
 	# Colour is the medium a dozen assertions read; NO_COLOR disables it
 	# wholesale (crossterm memoizes it and emits no SGR at all).
 	unset NO_COLOR

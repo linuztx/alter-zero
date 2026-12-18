@@ -102,7 +102,7 @@ impl<'t> Session<'t> {
                 Some(carried.landing),
                 Some(carried.started_in),
             ),
-            None => (None, None, Default::default(), None, None),
+            None => (None, None, super::terminal_title::titles(), None, None),
         };
         let switched = landing.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing

@@ -6,10 +6,23 @@
 
 use alter_zero::terminal_title;
 
+use alter_zero::terminal_title::Titles;
+
 use super::Session;
 
+/// The session's titles: none at all under GNU Screen (`STY` set), which
+/// cuts a title by bytes (`Titles::off`). tmux keeps `TERM=screen` too, so
+/// `TERM` cannot tell them apart.
+pub(crate) fn titles() -> Titles {
+    if std::env::var_os("STY").is_some() {
+        Titles::off()
+    } else {
+        Titles::default()
+    }
+}
+
 impl Session<'_> {
-    /// Write the title the session wants now (`terminal_title::title`), when
+    /// Write the title the session wants now (`terminal_title::source`), when
     /// it differs from the last one written — run at every loop bottom,
     /// beside the herdr sync, and once at the end of bootstrap. A compare and
     /// nothing else on the common path; nothing at all in a headless run.
@@ -17,8 +30,7 @@ impl Session<'_> {
         if self.headless {
             return;
         }
-        let wanted = terminal_title::title(&self.app);
-        if let Some(escape) = self.titles.update(wanted) {
+        if let Some(escape) = self.titles.sync(terminal_title::source(&self.app)) {
             // Written where every paint has flushed, so it never lands
             // inside a frame. A failed write is the terminal gone, which the
             // next paint reports.

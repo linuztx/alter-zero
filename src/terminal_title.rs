@@ -4,7 +4,7 @@
 //! switcher, tmux's pane title and herdr's agents list name the session the
 //! way they name Codex's and Claude Code's.
 //!
-//! This is the pure half: what the title says ([`title`], [`text`]), how
+//! This is the pure half: what the title says ([`source`], [`text`]), how
 //! a part is cleaned and cut ([`sanitize`]), the escapes, and [`Titles`],
 //! which turns the title the app wants into the bytes to write only when it
 //! changed, and puts the terminal's own title back on the way out. The
@@ -37,23 +37,10 @@ pub const POP: &str = "\x1b[23;0t";
 /// run, never saved.
 pub const TERMINAL_TITLE_ENV: &str = "ALTER_ZERO_TERMINAL_TITLE";
 
-/// The title the session wants now, or `None` for none: the **Terminal
-/// title** row off, or nothing yet to name (no working directory known).
-/// The conversation's title is the one the input box's rule shows, so the
-/// **Thread title** row off leaves the project's name alone.
-#[must_use]
-pub fn title(app: &App) -> Option<String> {
-    if !app.settings().terminal_title {
-        return None;
-    }
-    text(
-        app.thread_title(),
-        app.session.as_ref().map(|info| info.cwd.as_str()),
-    )
-}
-
 /// `{thread} | {project}`, or one of them alone when the other is missing
-/// or cleans away to nothing; `None` when both do.
+/// or cleans away to nothing; `None` when both do. A project whose name
+/// holds `@` gives way to a thread title: Herdr skips a title with `@` in
+/// it as a shell's `user@host`, which would hide the conversation's.
 #[must_use]
 pub fn text(thread: Option<&str>, cwd: Option<&str>) -> Option<String> {
     let thread = thread
@@ -63,6 +50,7 @@ pub fn text(thread: Option<&str>, cwd: Option<&str>) -> Option<String> {
         .map(|c| sanitize(project_name(c), PROJECT_MAX_CHARS))
         .filter(|p| !p.is_empty());
     match (thread, project) {
+        (Some(t), Some(p)) if p.contains('@') => Some(t),
         (Some(t), Some(p)) => Some(format!("{t}{SEPARATOR}{p}")),
         (Some(one), None) | (None, Some(one)) => Some(one),
         (None, None) => None,
@@ -81,26 +69,15 @@ pub fn project_name(cwd: &str) -> &str {
 }
 
 /// One line of at most `max` characters that cannot end or bend the escape
-/// it rides in: control characters and invisible or reordering format
-/// characters dropped, every run of whitespace one space, the ends trimmed,
-/// and a longer line cut on `…`.
+/// it rides in, cleaned as every thread title is
+/// ([`clean_title`](crate::thread_title::clean_title): control characters
+/// spaced out, bidi controls dropped, whitespace collapsed), a longer line
+/// cut on `…` against its word. Empty when nothing is left.
 #[must_use]
 pub fn sanitize(part: &str, max: usize) -> String {
-    let mut words: Vec<String> = Vec::new();
-    let mut word = String::new();
-    for ch in part.chars() {
-        if ch.is_whitespace() {
-            if !word.is_empty() {
-                words.push(std::mem::take(&mut word));
-            }
-        } else if !is_hidden(ch) {
-            word.push(ch);
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    let line = words.join(" ");
+    let Some(line) = crate::thread_title::clean_title(part) else {
+        return String::new();
+    };
     if line.chars().count() <= max {
         return line;
     }
@@ -108,24 +85,6 @@ pub fn sanitize(part: &str, max: usize) -> String {
     cut.truncate(cut.trim_end().len());
     cut.push(ELLIPSIS);
     cut
-}
-
-/// A character a title must not carry: a control character, or one that
-/// draws nothing or reorders what follows (the Trojan Source set).
-fn is_hidden(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FE00}'..='\u{FE0F}'
-                | '\u{FEFF}'
-        )
 }
 
 /// The escape that sets the terminal's title (OSC 0, ended by BEL, which
@@ -141,9 +100,95 @@ pub fn set_escape(title: &str) -> String {
 pub struct Titles {
     /// The title last written, `None` before the first or once taken back.
     shown: Option<String>,
+    /// What the last title was built from.
+    from: Option<Built>,
+    /// How many titles were built: what the tests count.
+    builds: usize,
+    /// Never write a title ([`Titles::off`]).
+    off: bool,
+}
+
+/// What a title is built from, read off the app without copying it.
+#[derive(Debug, Clone, Copy)]
+pub struct Source<'a> {
+    /// The **Terminal title** row.
+    on: bool,
+    /// The conversation's title.
+    thread: Option<&'a str>,
+    /// The session's working directory.
+    cwd: Option<&'a str>,
+}
+
+/// What the session's title is built from now.
+#[must_use]
+pub fn source(app: &App) -> Source<'_> {
+    Source {
+        on: app.settings().terminal_title,
+        thread: app.thread_title(),
+        cwd: app.session.as_ref().map(|info| info.cwd.as_str()),
+    }
+}
+
+impl Source<'_> {
+    /// The title the session wants, or `None` for none: the **Terminal
+    /// title** row off, or nothing yet to name (no working directory
+    /// known). The conversation's title is the one the input box's rule
+    /// shows, so the **Thread title** row off leaves the project's name
+    /// alone.
+    #[must_use]
+    pub fn wanted(&self) -> Option<String> {
+        self.on.then(|| text(self.thread, self.cwd)).flatten()
+    }
+}
+
+/// A [`Source`] kept: what the last title was built from.
+#[derive(Debug)]
+struct Built {
+    on: bool,
+    thread: Option<String>,
+    cwd: Option<String>,
+}
+
+impl Built {
+    fn of(source: &Source<'_>) -> Self {
+        Self {
+            on: source.on,
+            thread: source.thread.map(str::to_owned),
+            cwd: source.cwd.map(str::to_owned),
+        }
+    }
+
+    fn is(&self, source: &Source<'_>) -> bool {
+        self.on == source.on
+            && self.thread.as_deref() == source.thread
+            && self.cwd.as_deref() == source.cwd
+    }
 }
 
 impl Titles {
+    /// Titles that never write: for a terminal under GNU Screen (`STY`
+    /// set), which cuts a title by bytes, so a character split there can
+    /// reach the terminal as control bytes.
+    #[must_use]
+    pub fn off() -> Self {
+        Self {
+            off: true,
+            ..Self::default()
+        }
+    }
+
+    /// The bytes that make the terminal show what `source` says, or `None`
+    /// when it already does. The title is built only when what it is built
+    /// from changed, so the loop's common call is a compare.
+    pub fn sync(&mut self, source: Source<'_>) -> Option<String> {
+        if self.off || self.from.as_ref().is_some_and(|from| from.is(&source)) {
+            return None;
+        }
+        self.from = Some(Built::of(&source));
+        self.builds += 1;
+        self.update(source.wanted())
+    }
+
     /// The bytes that make the terminal show `wanted`, or `None` when it
     /// already does. The first title saves the terminal's own before it;
     /// `None` after a title puts that one back.
