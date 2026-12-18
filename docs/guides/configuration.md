@@ -255,7 +255,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_PROJECT_CONFIG=0` | Ignore the project's hooks and MCP servers |
 | `ALTER_ZERO_PLUGINS=0` | Load no plugins |
 | `ALTER_ZERO_SCRATCHPAD=0` | No session scratch folder |
-| `ALTER_ZERO_HERDR=0` | Don't report status to herdr |
+| `ALTER_ZERO_HERDR=0` | Don't report status to herdr or herdr-core |
 | `ALTER_ZERO_CHECKPOINT_MAX_FILES`, `ALTER_ZERO_CHECKPOINT_MAX_BYTES` | Size limits for checkpoints; `0` means none |
 | `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS`, `ALTER_ZERO_MCP_TOOL_TIMEOUT_MS` | MCP timeouts |
 | `ALTER_ZERO_IMAGE_CACHE_MAX_BYTES` | The pasted-image cap, 512 MiB by default; `0` means none |
@@ -294,8 +294,10 @@ yourself, and what the daily update check sends.
 
 In a [herdr](https://herdr.dev) pane, Alter Zero reports whether it is working,
 waiting for you, or done, so herdr's sidebar can show it, and a herdr that
-restarts reopens the conversation. There is nothing to set up. Set
-`ALTER_ZERO_HERDR=0` to stop it.
+restarts reopens the conversation. In a [herdr-core](https://herdr.dev/core)
+terminal, the runtime under the Herdr app, it reports the same states, and
+what a prompt is waiting on, so `hc` shows Alter Zero by name. There is
+nothing to set up for either. Set `ALTER_ZERO_HERDR=0` to stop it.
 
 ## Related
 

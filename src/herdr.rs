@@ -7,14 +7,20 @@
 //! one needs attention or finishes. It recognises the agents it ships rules
 //! for by their screens; any other agent reports for itself over herdr's
 //! local socket, and its reports are then the pane's only authority.
+//! [herdr-core](https://herdr.dev/core), the runtime under the Herdr app,
+//! takes no socket reports: a program there writes its state to the
+//! terminal as an OSC 7501 escape.
 //!
-//! - [`pane`] — whether this process runs in a herdr pane at all, from the
-//!   variables herdr sets on a pane's processes.
+//! - [`host`] — what this process reports to, if anything: a herdr pane
+//!   ([`pane`], from the variables herdr sets on a pane's processes) or a
+//!   herdr-core terminal.
 //! - [`activity`] — what the session is doing, read off the [`App`] at every
 //!   loop bottom: derived, never tracked as events.
 //! - [`Tracker`] — what herdr is told about that: the state (a failed turn
 //!   held as blocked), the command that resumes the session, and nothing at
 //!   all while nothing changed.
+//! - [`Escapes`] — the same reports as herdr-core's escapes: `done` for a
+//!   finished turn, once, and the clear that ends them.
 //! - [`Reporter`] — the worker thread that writes the reports: one request at
 //!   a time and only the newest, each under a fresh [`next_seq`], re-sent on a
 //!   backoff after a failure and on a keepalive after a success, and the
@@ -22,8 +28,9 @@
 //! - [`send`] — one request over the socket, every phase bounded.
 //!
 //! The boundary (`tui::herdr`) reads the environment and the binary's name,
-//! holds one [`Tracker`] and one [`Reporter`], and feeds the first into the
-//! second.
+//! holds one [`Tracker`] and, in a herdr pane, one [`Reporter`] it feeds,
+//! or, in a herdr-core terminal, one [`Escapes`] whose escapes it writes to
+//! the terminal between frames.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -51,13 +58,30 @@ pub const PANE_ID_ENV: &str = "HERDR_PANE_ID";
 /// herdr's API socket, set on every process in a herdr pane.
 pub const SOCKET_PATH_ENV: &str = "HERDR_SOCKET_PATH";
 
+/// The terminal's address (`t1`, `t1b`), set on every process in a
+/// herdr-core terminal — herdr-core's own test for running inside it.
+pub const TERMINAL_ID_ENV: &str = "HC_TERMINAL_ID";
+
 /// Who is reporting — the integration's label on every request. herdr keeps
 /// one report per source; its own sources are `herdr:`-prefixed, so a
 /// third-party source must not be.
 pub const SOURCE: &str = "alter-zero";
 
-/// Which agent holds the pane — the name herdr shows for it.
+/// Which agent holds the pane — the name herdr shows for it, and the `app`
+/// herdr-core names the terminal's agent by.
 pub const AGENT: &str = "alter-zero";
+
+/// What every herdr-core escape opens with: OSC 7501, the Program Status
+/// Protocol.
+const ESCAPE_START: &str = "\x1b]7501;";
+
+/// What ends every herdr-core escape: ST (`ESC \`), the string terminator;
+/// the protocol takes BEL too.
+const ESCAPE_END: &str = "\x1b\\";
+
+/// The escape that drops every status record this program left on its
+/// herdr-core terminal.
+pub const CLEAR_ESCAPE: &str = "\x1b]7501;state=clear\x1b\\";
 
 /// The longest blocked message the reports carry, in characters: one line —
 /// herdr 0.9.3 stores the message but shows it nowhere yet, and a sidebar row
@@ -104,9 +128,11 @@ pub enum State {
     Idle,
     /// Busy: a turn in flight, or a subagent still at work.
     Working,
-    /// Waiting on the user: a permission prompt, a question, or a turn that
-    /// failed.
+    /// Waiting on the user: a permission prompt or a question.
     Blocked,
+    /// The last turn failed: herdr's blocked, which needs attention, where
+    /// idle would announce the work done; herdr-core's `error`.
+    Failed,
 }
 
 impl State {
@@ -116,7 +142,28 @@ impl State {
         match self {
             Self::Idle => "idle",
             Self::Working => "working",
-            Self::Blocked => "blocked",
+            Self::Blocked | Self::Failed => "blocked",
+        }
+    }
+}
+
+/// What kind of answer a waiting session needs, when herdr-core's escape
+/// has a word for it (its `kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    /// Whether something may run: a permission prompt, or the startup
+    /// review's hooks and servers.
+    Permission,
+    /// An answer to an `AskUserQuestion` modal.
+    Question,
+}
+
+impl Need {
+    /// The need as herdr-core's escape spells it.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Permission => "permission",
+            Self::Question => "question",
         }
     }
 }
@@ -154,6 +201,34 @@ pub fn pane(var: impl Fn(&str) -> Option<String>) -> Option<Pane> {
     })
 }
 
+/// What this process reports its state to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Host {
+    /// A herdr pane: reports go to its socket ([`Reporter`]).
+    Pane(Pane),
+    /// A herdr-core terminal: reports are escapes written to the terminal
+    /// itself ([`Escapes`]).
+    Terminal,
+}
+
+/// What this process reports to, from the environment — `var` is the
+/// boundary's environment lookup: a herdr [`pane`] first, since herdr-core
+/// sets none of its variables; else a herdr-core terminal, when
+/// [`TERMINAL_ID_ENV`] names one; `None` outside both, and when
+/// [`DISABLE_ENV`] turns the integration off for the run.
+#[must_use]
+pub fn host(var: impl Fn(&str) -> Option<String>) -> Option<Host> {
+    if let Some(pane) = pane(&var) {
+        return Some(Host::Pane(pane));
+    }
+    if var(DISABLE_ENV).is_some_and(|value| falsy(&value)) {
+        return None;
+    }
+    var(TERMINAL_ID_ENV)
+        .is_some_and(|id| !id.trim().is_empty())
+        .then_some(Host::Terminal)
+}
+
 /// The off half of the grammar every `ALTER_ZERO_*` on/off flag uses.
 fn falsy(value: &str) -> bool {
     matches!(
@@ -172,13 +247,22 @@ pub struct Activity {
     /// A subagent is still at work ([`agent_busy`]).
     pub agents: bool,
     /// What an open modal — a permission prompt or a question, whoever
-    /// raised it — asks the user, in one line.
-    pub waiting: Option<String>,
+    /// raised it — waits on.
+    pub waiting: Option<Waiting>,
     /// Which conversation this is: the history generation, which moves when
     /// one is replaced or rewound (`/clear`, `/resume`, a backtrack;
     /// [`App::history_generation`]). A failed turn's hold lasts no longer
     /// than the conversation it ended.
     pub conversation: u64,
+}
+
+/// What a waiting session waits on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// What it asks the user, in one line.
+    pub message: String,
+    /// What kind of answer it needs, when herdr-core has a word for it.
+    pub need: Option<Need>,
 }
 
 /// What `app` is doing, for herdr.
@@ -187,37 +271,41 @@ pub fn activity(app: &App) -> Activity {
     Activity {
         turn: app.turn_active(),
         agents: app.agents().iter().any(agent_busy),
-        waiting: waiting_message(app),
+        waiting: waiting_on(app),
         conversation: app.history_generation(),
     }
 }
 
-/// What the session waits on, in one line: a permission prompt's
-/// [`permission_message`], a question modal's [`question_message`], the
-/// startup review's page ([`review_message`]) — nothing it asks about runs
-/// until it is answered — else the open-elsewhere notice's title: a
-/// conversation shown read-only does nothing until the user retries, forks
-/// or leaves (`docs/sessions/session-lock.md`).
-fn waiting_message(app: &App) -> Option<String> {
+/// What the session waits on, its message in one line: a permission
+/// prompt's [`permission_message`], a question modal's
+/// [`question_message`], the startup review's page ([`review_message`]) —
+/// nothing it asks about runs until it is answered — else the
+/// open-elsewhere notice's title: a conversation shown read-only does
+/// nothing until the user retries, forks or leaves
+/// (`docs/sessions/session-lock.md`).
+fn waiting_on(app: &App) -> Option<Waiting> {
+    let waits = |message: &str, need: Option<Need>| Waiting {
+        message: one_line(message),
+        need,
+    };
     if let Some(prompt) = app.permission() {
-        return Some(one_line(&permission_message(
-            &prompt.request,
-            app.path_display(),
-        )));
+        let message = permission_message(&prompt.request, app.path_display());
+        return Some(waits(&message, Some(Need::Permission)));
     }
     if let Some(prompt) = app.ask() {
-        return Some(one_line(&question_message(&prompt.request.questions)));
+        let message = question_message(&prompt.request.questions);
+        return Some(waits(&message, Some(Need::Question)));
     }
     if let Some(page) = app
         .config_review
         .as_ref()
         .and_then(|review| review.pages.first())
     {
-        return Some(one_line(&review_message(page)));
+        return Some(waits(&review_message(page), Some(Need::Permission)));
     }
     app.open_elsewhere
         .is_some()
-        .then(|| OPEN_ELSEWHERE_TITLE.to_string())
+        .then(|| waits(OPEN_ELSEWHERE_TITLE, None))
 }
 
 /// A review page in a line: what it asks to trust or to enable — each hook
@@ -294,8 +382,12 @@ fn one_line(text: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
     pub state: State,
-    /// What a blocked session waits on, in one line; `None` otherwise.
+    /// What a blocked session waits on, or what a failed turn ended on, in
+    /// one line; `None` otherwise.
     pub message: Option<String>,
+    /// What kind of answer a blocked session needs, when herdr-core has a
+    /// word for it; `None` otherwise. herdr's socket has no place for it.
+    pub need: Option<Need>,
 }
 
 /// Would herdr take `name` as a resume command's first word? It types the
@@ -376,9 +468,10 @@ struct Failure {
 
 /// What herdr is told, from each loop bottom's [`Activity`]: the state —
 /// **blocked** on an open modal; else **working** while a turn runs; else
-/// **blocked** on a turn that failed, until a turn starts again or its
-/// conversation leaves the screen; else **working** while a subagent is at
-/// work; else **idle** — and the resume command for the recorded session.
+/// **failed** (herdr's blocked) on a turn that failed, until a turn starts
+/// again or its conversation leaves the screen; else **working** while a
+/// subagent is at work; else **idle** — and the resume command for the
+/// recorded session.
 /// [`update`](Self::update) answers a report only when one of them changed:
 /// herdr wants the current state, and an iteration that changed nothing
 /// sends nothing.
@@ -417,10 +510,10 @@ impl Tracker {
     }
 
     /// The turn ended on a backend `error` in `conversation` (the history
-    /// generation, [`Activity::conversation`]): report it as blocked — what
-    /// herdr flags as needing attention, where idle would announce the work
-    /// done — until a turn starts again or that conversation is replaced or
-    /// rewound.
+    /// generation, [`Activity::conversation`]): report it as
+    /// [`State::Failed`] — what herdr flags as needing attention, where idle
+    /// would announce the work done — until a turn starts again or that
+    /// conversation is replaced or rewound.
     pub fn fail(&mut self, error: &str, conversation: u64) {
         self.failure = Some(Failure {
             message: one_line(&format!("{FAILURE_PREFIX}{error}")),
@@ -443,13 +536,14 @@ impl Tracker {
         if moved_on {
             self.failure = None;
         }
-        let (state, message) = self.desired(activity);
+        let (state, message, need) = self.desired(activity);
         // The common path — nothing changed — compares without building the
         // report: this runs at every loop iteration, every streamed chunk
         // and keystroke included.
         let held = self.last.as_ref().is_some_and(|(status, last_session)| {
             status.state == state
                 && status.message.as_deref() == message
+                && status.need == need
                 && last_session.as_deref() == session
         });
         if held {
@@ -458,6 +552,7 @@ impl Tracker {
         let status = Status {
             state,
             message: message.map(str::to_string),
+            need,
         };
         let resume = self
             .resume_bin
@@ -467,20 +562,123 @@ impl Tracker {
         Some(Report { status, resume })
     }
 
-    /// The state `activity` puts the pane in, and the message that explains
-    /// a block: a modal, then a turn, then a held failure, then a subagent.
-    fn desired<'a>(&'a self, activity: &'a Activity) -> (State, Option<&'a str>) {
+    /// The state `activity` puts the pane in, the message that explains a
+    /// block or a failure, and the answer a block needs: a modal, then a
+    /// turn, then a held failure, then a subagent.
+    fn desired<'a>(&'a self, activity: &'a Activity) -> (State, Option<&'a str>, Option<Need>) {
         if let Some(waiting) = &activity.waiting {
-            (State::Blocked, Some(waiting))
+            (State::Blocked, Some(&waiting.message), waiting.need)
         } else if activity.turn {
-            (State::Working, None)
+            (State::Working, None, None)
         } else if let Some(failure) = &self.failure {
-            (State::Blocked, Some(&failure.message))
+            (State::Failed, Some(&failure.message), None)
         } else if activity.agents {
-            (State::Working, None)
+            (State::Working, None, None)
         } else {
-            (State::Idle, None)
+            (State::Idle, None, None)
         }
+    }
+}
+
+/// A state as herdr-core's escape spells it: the Program Status Protocol's
+/// five words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EscapeState {
+    /// Ready for input, nothing waiting on the user.
+    Idle,
+    /// Busy.
+    Working,
+    /// Finished a task; the result waits for the user.
+    Done,
+    /// Waiting on the user.
+    Blocked,
+    /// Failed; the user has a decision to make.
+    Error,
+}
+
+impl EscapeState {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Done => "done",
+            Self::Blocked => "blocked",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// The escape that reports `state` to a herdr-core terminal: OSC 7501 with
+/// the state, the `kind` of answer a block `need`s, the [`AGENT`] as `app`
+/// — every report replaces the terminal's record whole, and herdr-core names
+/// the agent by it — and the `message` as `msg`, base64 of its UTF-8 as the
+/// protocol asks, so no byte of it can end the escape.
+fn status_escape(state: EscapeState, need: Option<Need>, message: Option<&str>) -> String {
+    let mut escape = format!("{ESCAPE_START}state={}", state.as_str());
+    if let Some(need) = need {
+        escape.push_str(":kind=");
+        escape.push_str(need.as_str());
+    }
+    escape.push_str(":app=");
+    escape.push_str(AGENT);
+    if let Some(message) = message {
+        escape.push_str(":msg=");
+        crate::clipboard::base64_encode_into(message.as_bytes(), &mut escape);
+    }
+    escape.push_str(ESCAPE_END);
+    escape
+}
+
+/// What a herdr-core terminal is told, from each [`Report`] the [`Tracker`]
+/// answers: [`update`](Self::update) gives the escape to write, or `None`
+/// when the terminal already holds it; [`clear`](Self::clear) the escape a
+/// quit ends on. A turn's end is `done` once, then whatever comes next.
+#[derive(Debug, Clone, Default)]
+pub struct Escapes {
+    /// The last escape written: an identical one is not written again.
+    last: Option<String>,
+    /// The state that escape reported.
+    last_state: Option<EscapeState>,
+    /// The quit's clear was given: nothing is reported after it.
+    cleared: bool,
+}
+
+impl Escapes {
+    /// The escape for `status`, or `None` when the terminal holds exactly
+    /// that or was cleared. Idle right after working is `done`, unless the
+    /// user `interrupted` the turn — the protocol asks for idle on a cancel
+    /// — so a finished turn reads `done` until the next report.
+    pub fn update(&mut self, status: &Status, interrupted: bool) -> Option<String> {
+        if self.cleared {
+            return None;
+        }
+        let state = match status.state {
+            State::Working => EscapeState::Working,
+            State::Blocked => EscapeState::Blocked,
+            State::Failed => EscapeState::Error,
+            State::Idle if self.last_state == Some(EscapeState::Working) && !interrupted => {
+                EscapeState::Done
+            }
+            State::Idle => EscapeState::Idle,
+        };
+        let escape = status_escape(state, status.need, status.message.as_deref());
+        if self.last.as_deref() == Some(escape.as_str()) {
+            return None;
+        }
+        self.last = Some(escape.clone());
+        self.last_state = Some(state);
+        Some(escape)
+    }
+
+    /// The escape that drops what this process reported, so the terminal
+    /// keeps no `done` or `error` for a process that has gone: once, and only
+    /// when something was written.
+    pub fn clear(&mut self) -> Option<&'static str> {
+        if self.cleared || self.last.is_none() {
+            return None;
+        }
+        self.cleared = true;
+        Some(CLEAR_ESCAPE)
     }
 }
 
@@ -1015,7 +1213,13 @@ mod tests {
 
     /// What the open modal of `app` asks, as the report would carry it.
     fn waiting(app: &App) -> Option<String> {
-        activity(app).waiting
+        activity(app).waiting.map(|waiting| waiting.message)
+    }
+
+    /// What kind of answer the open modal of `app` needs, as herdr-core's
+    /// escape would name it.
+    fn need(app: &App) -> Option<Need> {
+        activity(app).waiting.and_then(|waiting| waiting.need)
     }
 
     // ===== the states' wire spelling =====
@@ -1025,6 +1229,11 @@ mod tests {
         assert_eq!(State::Idle.as_str(), "idle");
         assert_eq!(State::Working.as_str(), "working");
         assert_eq!(State::Blocked.as_str(), "blocked");
+        assert_eq!(
+            State::Failed.as_str(),
+            "blocked",
+            "a failed turn is herdr's needs-attention, never its finished"
+        );
     }
 
     #[test]
@@ -1230,6 +1439,20 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_needs_a_permission_and_a_question_an_answer() {
+        // The escape's `kind`: what herdr-core says the session waits for.
+        let mut app = App::new();
+        app.begin_stream();
+        app.open_permission(permission(PermissionKind::Bash, "cargo test"));
+        assert_eq!(need(&app), Some(Need::Permission));
+        let mut app = App::new();
+        app.begin_stream();
+        app.open_ask(ask(&["Which database?"]));
+        assert_eq!(need(&app), Some(Need::Question));
+        assert_eq!(need(&App::new()), None, "nothing waits");
+    }
+
+    #[test]
     fn the_startup_review_is_what_the_session_waits_on() {
         // Nothing it asks about runs until the user answers
         // (`docs/config/config-review.md`), so the pane is blocked — naming what it
@@ -1308,6 +1531,11 @@ mod tests {
         let mut app = App::new();
         app.show_open_elsewhere();
         assert_eq!(waiting(&app).as_deref(), Some(OPEN_ELSEWHERE_TITLE));
+        assert_eq!(
+            need(&app),
+            None,
+            "a notice, not a question the protocol names"
+        );
         let identity = HookIdentity {
             event: "Stop".to_string(),
             matcher: String::new(),
@@ -1331,6 +1559,11 @@ mod tests {
             }],
         )]);
         assert_eq!(waiting(&app).as_deref(), Some("Trust hooks: Stop"));
+        assert_eq!(
+            need(&app),
+            Some(Need::Permission),
+            "the review asks what may run"
+        );
         app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert_eq!(waiting(&app).as_deref(), Some(OPEN_ELSEWHERE_TITLE));
         app.load_session(Vec::new());
@@ -1585,8 +1818,16 @@ mod tests {
     }
 
     fn modal(message: &str) -> Activity {
+        asking(message, None)
+    }
+
+    /// A modal asking `message`, for an answer of the kind `need` names.
+    fn asking(message: &str, need: Option<Need>) -> Activity {
         Activity {
-            waiting: Some(message.to_string()),
+            waiting: Some(Waiting {
+                message: message.to_string(),
+                need,
+            }),
             ..Activity::default()
         }
     }
@@ -1602,6 +1843,7 @@ mod tests {
         Status {
             state,
             message: message.map(str::to_string),
+            need: None,
         }
     }
 
@@ -1659,6 +1901,22 @@ mod tests {
     }
 
     #[test]
+    fn a_modal_reports_the_kind_of_answer_it_needs() {
+        let need = |report: Option<Report>| report.expect("a report").status.need;
+        let mut tracker = tracker();
+        assert_eq!(
+            need(tracker.update(&asking("Bash command: ls", Some(Need::Permission)), None)),
+            Some(Need::Permission)
+        );
+        assert_eq!(
+            need(tracker.update(&asking("Bash command: ls", Some(Need::Question)), None)),
+            Some(Need::Question),
+            "the same words asking for another kind of answer are news"
+        );
+        assert_eq!(need(tracker.update(&turn(), None)), None, "answered");
+    }
+
+    #[test]
     fn a_running_subagent_keeps_the_pane_working() {
         let mut tracker = tracker();
         tracker.update(&turn(), None);
@@ -1680,7 +1938,7 @@ mod tests {
         assert_eq!(
             told(tracker.update(&idle(), None)),
             (
-                State::Blocked,
+                State::Failed,
                 Some("Turn failed: HTTP 429: rate limited try again later".to_string())
             )
         );
@@ -1704,7 +1962,7 @@ mod tests {
             conversation: 3,
             ..idle()
         };
-        assert_eq!(told(tracker.update(&same, None)).0, State::Blocked);
+        assert_eq!(told(tracker.update(&same, None)).0, State::Failed);
         let replaced = Activity {
             conversation: 4,
             ..idle()
@@ -1724,8 +1982,7 @@ mod tests {
         let everything = Activity {
             turn: true,
             agents: true,
-            waiting: Some("Question: which?".to_string()),
-            conversation: 0,
+            ..asking("Question: which?", Some(Need::Question))
         };
         assert_eq!(
             told(tracker.update(&everything, None)),
@@ -1741,7 +1998,7 @@ mod tests {
         // …and once answered, the failure outranks a subagent still at work.
         assert_eq!(
             told(tracker.update(&agents(), None)),
-            (State::Blocked, Some("Turn failed: boom".to_string()))
+            (State::Failed, Some("Turn failed: boom".to_string()))
         );
     }
 
@@ -1815,6 +2072,266 @@ mod tests {
                 resume: None,
             })
         );
+    }
+
+    // ===== herdr-core: finding the terminal =====
+
+    /// The variables herdr-core sets on a terminal's processes.
+    const IN_TERMINAL: [(&str, &str); 2] = [
+        (TERMINAL_ID_ENV, "t1"),
+        ("HC_TERMINAL_SOCKET", "/run/user/1000/hc/hc.sock"),
+    ];
+
+    #[test]
+    fn a_herdr_core_terminal_is_found_from_its_id() {
+        assert_eq!(host(env(&IN_TERMINAL)), Some(Host::Terminal));
+        assert_eq!(
+            host(env(&[(TERMINAL_ID_ENV, "t1b")])),
+            Some(Host::Terminal),
+            "the id alone: the escape needs no socket"
+        );
+    }
+
+    #[test]
+    fn a_herdr_pane_is_a_host_and_outranks_a_terminal() {
+        // herdr-core sets none of herdr's variables, so all three are a
+        // herdr pane, where the socket's reports work.
+        let pane = pane(env(&IN_PANE)).map(Host::Pane);
+        assert!(pane.is_some());
+        assert_eq!(host(env(&IN_PANE)), pane);
+        let both: Vec<(&str, &str)> = IN_PANE.iter().chain(&IN_TERMINAL).copied().collect();
+        assert_eq!(host(env(&both)), pane);
+    }
+
+    #[test]
+    fn outside_both_there_is_no_host() {
+        assert_eq!(host(env(&[])), None);
+        assert_eq!(
+            host(env(&[(TERMINAL_ID_ENV, " ")])),
+            None,
+            "a blank id is no terminal"
+        );
+    }
+
+    #[test]
+    fn the_off_switch_hides_a_terminal_too() {
+        for off in ["0", "false", "no", "off"] {
+            assert_eq!(
+                host(env(&[(TERMINAL_ID_ENV, "t1"), (DISABLE_ENV, off)])),
+                None,
+                "{off}"
+            );
+        }
+        assert_eq!(
+            host(env(&[(TERMINAL_ID_ENV, "t1"), (DISABLE_ENV, "1")])),
+            Some(Host::Terminal)
+        );
+    }
+
+    // ===== herdr-core: the escape =====
+
+    #[test]
+    fn an_escape_names_its_state_and_the_app() {
+        assert_eq!(
+            status_escape(EscapeState::Idle, None, None),
+            "\x1b]7501;state=idle:app=alter-zero\x1b\\"
+        );
+        assert_eq!(
+            status_escape(EscapeState::Working, None, None),
+            "\x1b]7501;state=working:app=alter-zero\x1b\\"
+        );
+        assert_eq!(
+            status_escape(EscapeState::Done, None, None),
+            "\x1b]7501;state=done:app=alter-zero\x1b\\"
+        );
+    }
+
+    #[test]
+    fn a_blocked_escape_names_its_need_and_carries_its_message_in_base64() {
+        assert_eq!(
+            status_escape(
+                EscapeState::Blocked,
+                Some(Need::Permission),
+                Some("Create file: hello.py")
+            ),
+            "\x1b]7501;state=blocked:kind=permission:app=alter-zero:msg=Q3JlYXRlIGZpbGU6IGhlbGxvLnB5\x1b\\"
+        );
+        assert_eq!(
+            status_escape(EscapeState::Blocked, Some(Need::Question), None),
+            "\x1b]7501;state=blocked:kind=question:app=alter-zero\x1b\\"
+        );
+    }
+
+    #[test]
+    fn a_message_goes_as_the_base64_of_its_utf8() {
+        // `…` is three bytes; no byte of the message can end the escape.
+        assert_eq!(
+            status_escape(EscapeState::Error, None, Some("Turn failed: 429…")),
+            "\x1b]7501;state=error:app=alter-zero:msg=VHVybiBmYWlsZWQ6IDQyOeKApg==\x1b\\"
+        );
+    }
+
+    #[test]
+    fn the_clear_escape_drops_every_record() {
+        assert_eq!(CLEAR_ESCAPE, "\x1b]7501;state=clear\x1b\\");
+    }
+
+    #[test]
+    fn the_app_passes_the_protocols_name_rule() {
+        // A stable machine name, 1–32 of `[A-Za-z0-9_.+-]`: herdr-core names
+        // the agent by it, and drops the key otherwise.
+        assert!((1..=32).contains(&AGENT.len()));
+        assert!(
+            AGENT
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b))
+        );
+    }
+
+    #[test]
+    fn the_longest_message_fits_the_protocols_limits() {
+        // `msg` decodes to at most 2048 bytes and the whole escape stays
+        // under 4096: a cut message in four-byte characters fits both.
+        let message = "𝄞".repeat(MESSAGE_MAX_CHARS);
+        assert!(message.len() <= 2048);
+        let escape = status_escape(EscapeState::Blocked, Some(Need::Permission), Some(&message));
+        assert!(escape.len() < 4096, "{}", escape.len());
+    }
+
+    // ===== herdr-core: what the terminal is told =====
+
+    /// The escape for `state` with no need and no message.
+    fn bare(state: EscapeState) -> Option<String> {
+        Some(status_escape(state, None, None))
+    }
+
+    #[test]
+    fn a_launch_is_idle() {
+        let mut escapes = Escapes::default();
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), false),
+            bare(EscapeState::Idle)
+        );
+    }
+
+    #[test]
+    fn a_turn_is_working_and_its_end_is_done() {
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Idle, None), false);
+        assert_eq!(
+            escapes.update(&status(State::Working, None), false),
+            bare(EscapeState::Working)
+        );
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), false),
+            bare(EscapeState::Done)
+        );
+    }
+
+    #[test]
+    fn an_interrupted_turn_ends_idle() {
+        // The protocol: "When the user interrupts or cancels a program,
+        // report idle."
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Working, None), false);
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), true),
+            bare(EscapeState::Idle)
+        );
+    }
+
+    #[test]
+    fn done_is_written_once() {
+        // herdr-core holds a done until the next report; the tracker reports
+        // idle again only for another conversation on screen (a `/clear`, a
+        // `/resume`), where nothing has finished.
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Working, None), false);
+        escapes.update(&status(State::Idle, None), false);
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), false),
+            bare(EscapeState::Idle)
+        );
+    }
+
+    #[test]
+    fn a_prompt_is_blocked_on_what_it_needs_and_answered_works_on() {
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Working, None), false);
+        let prompt = Status {
+            need: Some(Need::Permission),
+            ..status(State::Blocked, Some("Bash command: ls"))
+        };
+        assert_eq!(
+            escapes.update(&prompt, false),
+            Some(status_escape(
+                EscapeState::Blocked,
+                Some(Need::Permission),
+                Some("Bash command: ls")
+            ))
+        );
+        assert_eq!(
+            escapes.update(&status(State::Working, None), false),
+            bare(EscapeState::Working)
+        );
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), false),
+            bare(EscapeState::Done)
+        );
+    }
+
+    #[test]
+    fn rest_after_a_wait_is_idle() {
+        // The startup review answered, the open-elsewhere notice left: the
+        // user was there, and no work finished.
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Blocked, Some("Trust hooks: Stop")), false);
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), false),
+            bare(EscapeState::Idle)
+        );
+    }
+
+    #[test]
+    fn a_failed_turn_is_an_error_with_its_message() {
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Working, None), false);
+        assert_eq!(
+            escapes.update(&status(State::Failed, Some("Turn failed: boom")), false),
+            Some(status_escape(
+                EscapeState::Error,
+                None,
+                Some("Turn failed: boom")
+            ))
+        );
+        assert_eq!(
+            escapes.update(&status(State::Idle, None), false),
+            bare(EscapeState::Idle),
+            "moved past the failure: nothing finished"
+        );
+    }
+
+    #[test]
+    fn the_same_escape_is_not_written_twice() {
+        // A report can differ only in what the escape leaves out: the
+        // session the socket's resume command names.
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Idle, None), false);
+        assert_eq!(escapes.update(&status(State::Idle, None), false), None);
+    }
+
+    #[test]
+    fn the_quit_clears_what_was_written_and_nothing_follows() {
+        let mut escapes = Escapes::default();
+        escapes.update(&status(State::Working, None), false);
+        assert_eq!(escapes.clear(), Some(CLEAR_ESCAPE));
+        assert_eq!(escapes.update(&status(State::Idle, None), false), None);
+        assert_eq!(escapes.clear(), None, "cleared once");
+    }
+
+    #[test]
+    fn with_nothing_written_there_is_nothing_to_clear() {
+        assert_eq!(Escapes::default().clear(), None);
     }
 
     // ===== the sequence number =====

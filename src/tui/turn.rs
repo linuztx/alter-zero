@@ -537,6 +537,10 @@ impl Session<'_> {
     /// nothing further and returns within one op-timeout). See
     /// `docs/input/interrupt.md`.
     pub(crate) fn abandon_inflight(&mut self) {
+        // A turn stopped here did not finish — Esc, `/clear` or `/archive`
+        // in the middle of it — so herdr-core is told idle when it ends, not
+        // done (docs/cli/herdr.md).
+        self.herdr_interrupted();
         if let Some((cancel, handle)) = self.inflight.take() {
             cancel.cancel();
             self.reaping.push(handle);

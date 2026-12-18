@@ -33,6 +33,16 @@ release heading when a version is cut.
   [Using goals](docs/guides/everyday-use.md#set-a-goal)
 - A [Linux idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses)
   comparing configured Alter Zero, Claude Code, Codex CLI and OpenCode sessions.
+- **herdr-core shows what alter-zero is doing.** In a
+  [herdr-core](https://herdr.dev/core) terminal, the runtime under the Herdr
+  app, the app now reports its state with the OSC 7501 status escape that
+  herdr-core reads, so `hc` lists it as `alter-zero` rather than the shell.
+  It shows working while a turn or a subagent runs, blocked on a permission
+  prompt or a question with what it asks, done when a turn finishes, idle
+  after you interrupt or `/clear` one, and an error with the reason when a
+  turn fails.
+  The status is cleared when you quit. There is nothing to set up, and
+  `ALTER_ZERO_HERDR=0` turns it off (`docs/cli/herdr.md`).
 
 ### Fixed
 

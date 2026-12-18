@@ -1124,8 +1124,13 @@ an installer.
   pane back last on quit — or on drop — within a bounded wait. Nothing the
   session starts gets `HERDR_PANE_ID` (terminal sessions, `!` commands,
   hooks, MCP servers), so a nested agent cannot take the pane over, while
-  `HERDR_ENV` stays for herdr's own CLI and skill. `ALTER_ZERO_HERDR=0` turns
-  it off.
+  `HERDR_ENV` stays for herdr's own CLI and skill. In a **herdr-core**
+  terminal (`HC_TERMINAL_ID` set, no herdr pane) the same state goes to the
+  terminal itself as an OSC 7501 escape the loop writes between frames:
+  `blocked` with `kind=permission` or `kind=question`, a failed turn as
+  `error`, a turn that ended on its own as `done` once (an interrupted one
+  as `idle`), `app=alter-zero` on every report, and `state=clear` on quit.
+  `ALTER_ZERO_HERDR=0` turns both off.
 
 ## Architecture
 
@@ -2094,9 +2099,10 @@ a phase run on its own is as hermetic as one run by the suite):
 
 - **The variables.** The script unsets every `*_API_KEY`, every `ALTER_ZERO_*`
   knob, `OLLAMA_HOST`, `LMSTUDIO_HOST` and `LM_API_TOKEN`, `NO_COLOR`, `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`, and
-  herdr's four `HERDR_*` pane variables (run from a herdr pane, every phase
-  would report its turns to the developer's real multiplexer —
-  `docs/cli/herdr.md`) before its first launch, then spells out per launch the ones
+  herdr's four `HERDR_*` pane variables and herdr-core's `HC_*` terminal
+  ones (run from a herdr pane, every phase would report its turns to the
+  developer's real multiplexer — `docs/cli/herdr.md`) before its first
+  launch, then spells out per launch the ones
   it wants —
   exporting five switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
   `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's

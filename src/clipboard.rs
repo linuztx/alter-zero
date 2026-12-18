@@ -750,7 +750,8 @@ const BASE64_ALPHABET: &[u8; 64] =
 /// Standard base64 (RFC 4648 — `+/` alphabet, `=` padding, no line wrapping) of
 /// `bytes`. Hand-rolled to keep the dependency list lean: it's a few lines, pure,
 /// and unit-tested against the RFC vectors. Used to encode the clipboard text for
-/// the OSC 52 escape, and by the LLM backend to embed image attachments as
+/// the OSC 52 escape, herdr-core's status message in the OSC 7501 escape
+/// (`docs/cli/herdr.md`), and by the LLM backend to embed image attachments as
 /// `data:` URLs (`docs/context/context.md`).
 #[must_use]
 pub(crate) fn base64_encode(bytes: &[u8]) -> String {
