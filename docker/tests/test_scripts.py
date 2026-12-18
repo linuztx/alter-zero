@@ -899,6 +899,20 @@ class RunTests(ScriptCase):
         self.assertEqual((result.returncode, calls), (0, []))
         self.assertIn("--clipboard", result.stdout)
 
+    def test_host_network_example_omits_publications_and_raw_sockets(self):
+        help_text, _ = self.run_sh("--help")
+        examples = [line for line in help_text.stdout.splitlines()
+                    if line.strip().startswith("docker/run.sh ") and "--network host" in line]
+        self.assertEqual(len(examples), 1, "show one host networking example in --help")
+        _, *options = shlex.split(examples[0], comments=True)
+        result, calls = self.run_sh(*options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.one(calls, "run")["args"]
+        self.assertEqual(value_of(args, "--network"), ["host"])
+        self.assertNotIn("--publish", args)
+        self.assertNotIn("--cap-add", args)
+        self.assertEqual(value_of(args, "--cap-drop"), ["NET_RAW"])
+
     # ----- the clipboard ---------------------------------------------------
 
     def socket_at(self, path):

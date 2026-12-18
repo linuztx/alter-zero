@@ -26,7 +26,9 @@ one the TUI would have.
 The release workflow also compiles the same source on **Kali Rolling**
 for the [Docker Hub image](../distribution/docker.md). Docker and Podman
 can start a session directly with `docker run` or keep a container running
-for `exec` sessions. The terminal's identity selects the image protocol.
+for `exec` sessions. The [host networking examples](../../docker/README.md#ports)
+let users open development servers on `localhost` without preselecting ports.
+The terminal's identity selects the image protocol.
 The optional launcher can also forward the display server for Ctrl+V.
 
 A [native Windows build](windows.md) runs the same inline and headless

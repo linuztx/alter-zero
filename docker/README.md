@@ -10,8 +10,15 @@ serves the right image for your CPU.
 Run this from the project folder you want to work in. You only need your
 container engine. For Podman, replace `docker` with `podman`.
 
+**Host networking** lets you open development servers on `localhost`.
+It also lets the container reach your local services. On Docker Desktop
+4.34+, enable **Settings → Resources → Network → Enable host networking**.
+For more isolation or on unsupported systems,
+[use bridge mode](#publish-selected-ports-in-bridge-mode).
+
 ```sh
-docker run --rm -it --security-opt no-new-privileges \
+docker run --rm -it --network host \
+  --cap-drop NET_RAW --security-opt no-new-privileges \
   -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
   -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
   docker.io/linuztx/alter-zero-kali:latest alter-zero
@@ -27,7 +34,7 @@ ChatGPT, pick **Device code login (headless)**.
 - **Your sign-ins and sessions** stay in the `alter-zero-home` volume after
   you quit. The container itself is removed. Run the same command to return.
 - **Your terminal** supplies the five `-e` variables for [pictures](#pictures-in-your-terminal).
-  This command publishes no ports and shares no desktop clipboard.
+  These flags do not forward your desktop clipboard.
 - **Version tags** include `:latest` for the latest stable release and
   `:vX.Y.Z` or `:X.Y.Z` for a specific [published version](https://hub.docker.com/r/linuztx/alter-zero-kali/tags).
   Pre-releases have version tags only. See [Updating](#updating).
@@ -40,9 +47,8 @@ container that idles under `tini` until you stop it.
 
 ```sh
 docker run -d --name alter-zero-kali --hostname az-kali --restart unless-stopped \
-  --security-opt no-new-privileges \
+  --network host --cap-drop NET_RAW --security-opt no-new-privileges \
   -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
-  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8888:8888 \
   docker.io/linuztx/alter-zero-kali:latest
 docker exec -it -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
   alter-zero-kali alter-zero
@@ -53,8 +59,9 @@ checkout, the optional launcher handles ports, clipboard forwarding and
 replacement. Run these alternatives from the repository root.
 
 ```sh
-docker/run.sh ~/projects/site     # start on a folder
-docker/run.sh                     # or use a named workspace volume
+docker/run.sh --no-ports --no-net-raw ~/projects/site -- --network host
+docker/run.sh ~/projects/site     # separate network with two published ports
+docker/run.sh                     # same, with a named workspace volume
 docker/run.sh --help
 ```
 
@@ -139,11 +146,12 @@ inside it.
 | `/root` | the `alter-zero-home` volume: sign-ins, settings, sessions, shell history, SSH keys | yes |
 | everything else | packages you `apt install`ed, files under `/tmp`, `/opt` | **no** |
 
-`--replace` keeps the existing workspace and home mounts, image name, port
-mappings, clipboard setting, PID limit and `NET_RAW` choice. Options you supply
+On the launcher's default network, `--replace` keeps the existing
+workspace and home mounts, image name, port mappings, clipboard setting,
+PID limit and `NET_RAW` choice. Options you supply
 override those settings. The launcher checks its inputs before removing the
 old container; an invalid workspace, port, IP address or desktop session
-leaves it running.
+leaves it running. For host networking, [repeat the launch options](#updating).
 Other files in the container's writable layer are still lost on replacement.
 To delete the volumes as well: `docker volume rm alter-zero-home
 alter-zero-workspace`.
@@ -153,21 +161,36 @@ To switch from a host folder back to a named workspace, use
 
 ## Ports
 
-The image also declares TCP ports **22, 80, 3000, 5000, 8000 and 9000–9009**
-with `EXPOSE`. This is image metadata, not host publishing; use `--port` to
-publish any of them. No SSH or web server is installed or started by this
-declaration.
+### Open a server on localhost
 
-Nothing in the image listens. `run.sh` publishes **8080** and **8888** to
-`127.0.0.1` on your machine so that a server started inside is reachable:
+With `--network host`, ask the agent to start a server on any free
+loopback port. To try it with the [persistent container](#keep-a-container-running),
+run this in another terminal and open <http://localhost:8080> on the host.
 
 ```sh
-docker exec -it alter-zero-kali python3 -m http.server 8080 --bind 0.0.0.0
-# now open http://localhost:8080 on your machine
+docker exec -it alter-zero-kali python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-The server must listen on **`0.0.0.0`** inside the container. One bound to the
-container's own `127.0.0.1` is not reachable through a published port.
+Press Ctrl+C to stop the server. In host mode, binding to `0.0.0.0` can
+expose the server to other machines. Keep it on `127.0.0.1` for local use.
+The container shares the host's ports, so skip `-p` and choose a different
+port if one is busy.
+
+[Docker host networking](https://docs.docker.com/engine/network/drivers/host/)
+works on Linux and on Docker Desktop 4.34+ with Linux containers and the
+feature enabled. With a remote engine, `localhost` refers to the engine's
+machine. If the engine runs in a separate VM or network namespace, try
+the port mapping below.
+
+### Publish selected ports in bridge mode
+
+For a separate network, remove `--network host` from either `docker run`
+example. To reach a server on port 8080, replace that flag with
+`-p 127.0.0.1:8080:8080` and start the server on `0.0.0.0:8080` **inside
+the container**. The host side stays on loopback.
+
+By default the launcher and base Compose file publish **8080** and **8888**
+on `127.0.0.1`. The image starts no servers. Its `EXPOSE` entries are metadata.
 
 ```sh
 docker/run.sh --port 3000                      # 3000 instead of the default pair
@@ -381,15 +404,14 @@ fails neither the build nor an `apt install`. The order is
 
 ### Privileges
 
-The launcher and Compose use the engine's default capabilities plus
-**`NET_RAW`** and set `no-new-privileges`. The quick start uses the
-engine's default capabilities and also sets `no-new-privileges`.
+The host networking examples drop **`NET_RAW`** to prevent raw socket
+access on the shared network. The launcher and base Compose file grant it
+on their separate networks by default. All examples set `no-new-privileges`.
 
 `NET_RAW` is there because the image ships a scanner: as root, `nmap
 localhost` is a SYN scan, and that opens a raw socket. Docker grants the
 capability by default and Podman 4.x does not, so without it the same image
 answers `Couldn't open a raw socket` on one engine and scans on the other.
-It is one named capability, scoped to the container's own network namespace.
 `--no-net-raw` explicitly drops it on both engines, and `nmap -sS`,
 `traceroute -I` and `tcpdump` go with it (`nmap -sT` still works — a connect
 scan needs nothing special). Use that
@@ -402,7 +424,7 @@ needs:
 
 ```sh
 docker/run.sh ~/projects/site -- --cap-add NET_ADMIN
-docker/run.sh ~/projects/site -- --network host
+docker/run.sh --no-ports --no-net-raw ~/projects/site -- --network host
 ```
 
 Only scan machines you are authorised to test.
@@ -460,10 +482,18 @@ changes the local tag. An existing container keeps running the old image.
 For a persistent container created with `docker run -d`, finish your work,
 save anything you need outside the two mounts, remove the old container
 with `docker rm -f alter-zero-kali` and repeat the [persistent launch](#keep-a-container-running)
-with the same mounts. For Compose, use `docker compose -f docker/compose.yml
-up -d --pull always` with your original environment settings.
+with the same mounts. For Compose, repeat your [Compose command](#compose)
+with the same files and environment settings, adding `--pull always` after `up -d`.
 
-If you used the launcher, run this after pulling. The explicit image name
+For a launcher container using `--network host`, repeat the original
+options including the workspace and network flags. The launcher cannot
+inherit host mode, so supply the full configuration with `--reset-config`.
+
+```sh
+docker/run.sh --replace --reset-config --no-ports --no-net-raw ~/projects/site -- --network host
+```
+
+For the launcher's default network, run this after pulling. The explicit image name
 also migrates a container from the old local `alter-zero:kali` tag.
 
 ```sh
@@ -497,16 +527,22 @@ and retry with the intended configuration.
 
 From a checkout, [`compose.yml`](compose.yml) uses the published image by
 default. Set `ALTER_ZERO_IMAGE` to pin a tag or select a local build.
+For host networking with Docker Compose 2.24.4 or newer, include
+[`compose.host.yml`](compose.host.yml) in each command. It removes the
+default port mappings and drops `NET_RAW`.
 
 ```sh
-ALTER_ZERO_WORKSPACE=~/projects/site docker compose -f docker/compose.yml up -d
+ALTER_ZERO_WORKSPACE=~/projects/site docker compose -f docker/compose.yml -f docker/compose.host.yml up -d
 docker exec -it -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
   alter-zero-kali alter-zero
-docker compose -f docker/compose.yml down        # the volumes are kept; never add --volumes
+docker compose -f docker/compose.yml -f docker/compose.host.yml down
 ```
 
-Without `ALTER_ZERO_WORKSPACE`, `/workspace` is the named volume. `podman
-compose` takes the same file.
+For [bridge mode](#publish-selected-ports-in-bridge-mode) or a Compose
+provider without `!reset` support, omit `-f docker/compose.host.yml`. The
+base file also works with `podman compose`. Without `ALTER_ZERO_WORKSPACE`,
+`/workspace` is the named volume. Leave off `--volumes` when running
+`down` to keep your data.
 
 ## Telemetry
 
@@ -537,7 +573,8 @@ Your own off switches still work, and are yours to use: `/settings` →
 | `Failed to paste image: no desktop clipboard…` | The container has no display forwarded. Create it with `--clipboard`, or `docker cp` the picture in and ask Alter Zero to read it. |
 | Paste worked yesterday, not today | You logged out and in; the sockets changed. `docker/run.sh --replace --clipboard …` |
 | `a container called alter-zero-kali already exists` | Enter it, or recreate it with `--replace`. Nothing is removed unless you say so. |
-| `docker could not start …` | Usually 8080 or 8888 is taken on your machine. `--port 18080:8080`, or `--no-ports`. |
+| A server is unreachable on `localhost` | Check [host networking](#ports) is enabled on Docker Desktop. In bridge mode, check the port mapping and the server's bind address. |
+| `docker could not start …` with the default launcher ports | Usually 8080 or 8888 is taken on your machine. `--port 18080:8080`, or `--no-ports`. |
 | `container … is not running` | `docker start alter-zero-kali`. |
 | `Unable to fetch some archives` while building | Every mirror apt tried failed for those files: the one Kali's redirector picked, then `kali.download`. Check your connection, then build again. |
 | `nmap: Operation not permitted` | Kali ships it with file capabilities a container cannot grant. The image strips them and re-strips after every `apt` run; by hand: `setcap -r /usr/lib/nmap/nmap`. |

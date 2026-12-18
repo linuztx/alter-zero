@@ -2,6 +2,7 @@
 # prefer Compose (docker/README.md). Set ALTER_ZERO_IMAGE to override the tag.
 #
 #   docker compose -f docker/compose.yml up -d
+#   docker compose -f docker/compose.yml -f docker/compose.host.yml up -d  # share localhost
 #   ALTER_ZERO_WORKSPACE=~/projects/site docker compose -f docker/compose.yml up -d
 #   docker exec -it -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
 #     alter-zero-kali alter-zero

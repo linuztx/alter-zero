@@ -211,8 +211,17 @@ the Kali Rolling image from [Docker Hub](https://hub.docker.com/r/linuztx/alter-
 On Linux AMD64 or ARM64, or Docker Desktop running Linux containers, run
 this in a POSIX shell. With Podman, substitute `podman` for `docker`.
 
+With `--network host`, a server the agent starts on `127.0.0.1:3000` is
+available at [http://localhost:3000](http://localhost:3000) on your machine.
+The container can also reach your local services. Bind servers to
+`127.0.0.1` to keep them local. On Docker Desktop 4.34 or newer, turn on
+**Settings → Resources → Network → Enable host networking**. For more
+isolation or if host networking is unavailable, omit `--network host` and
+[publish only the ports you need](../../docker/README.md#publish-selected-ports-in-bridge-mode).
+
 ```bash
-docker run --rm -it --security-opt no-new-privileges \
+docker run --rm -it --network host \
+  --cap-drop NET_RAW --security-opt no-new-privileges \
   -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
   -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
   docker.io/linuztx/alter-zero-kali:latest alter-zero
@@ -225,7 +234,7 @@ login (headless)**.
 The container runs as root. Edits in `/workspace` affect the current folder
 directly, and rootful Docker on Linux can leave files owned by root.
 Quitting removes the container. The `alter-zero-home` volume keeps your
-sign-ins, settings and sessions for the next run. No ports are published.
+sign-ins, settings and sessions for the next run.
 
 Use `:latest` for the stable release or replace it with a published
 `:vX.Y.Z` tag. To check the installed version, append `--version` after

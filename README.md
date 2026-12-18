@@ -121,9 +121,14 @@ For a manual install, each release publishes a `SHA256SUMS` file beside its arch
 
 From your project folder, run the Kali Rolling image from [Docker Hub](https://hub.docker.com/r/linuztx/alter-zero-kali)
 with Docker or Podman. It supports Linux AMD64 and ARM64.
+Host networking lets you open the agent's development servers on
+`localhost` and lets the container reach your local services. On Docker
+Desktop 4.34+, enable host networking or
+[use bridge mode](docker/README.md#publish-selected-ports-in-bridge-mode).
 
 ```bash
-docker run --rm -it --security-opt no-new-privileges \
+docker run --rm -it --network host \
+  --cap-drop NET_RAW --security-opt no-new-privileges \
   -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
   -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
   docker.io/linuztx/alter-zero-kali:latest alter-zero
@@ -132,7 +137,7 @@ docker run --rm -it --security-opt no-new-privileges \
 Edits in `/workspace` change files in the current folder. The named volume
 keeps sign-ins and sessions when you quit. With rootful Docker on Linux,
 new files can belong to root. See the [container guide](docker/README.md)
-for version tags, ports, the clipboard and [pictures inside tmux](docker/README.md#pictures-in-your-terminal).
+for version tags, the clipboard and [pictures inside tmux](docker/README.md#pictures-in-your-terminal).
 
 </details>
 

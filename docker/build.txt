@@ -6,14 +6,21 @@ in engine commands and pass --engine podman to the optional scripts.
 
 1. RUN FROM YOUR PROJECT FOLDER   (Docker Hub, Linux AMD64 and ARM64)
 
-   docker run --rm -it --security-opt no-new-privileges \
+   docker run --rm -it --network host \
+     --cap-drop NET_RAW --security-opt no-new-privileges \
      -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
      -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
      docker.io/linuztx/alter-zero-kali:latest alter-zero
 
    Quit to remove the container. Edits go straight to your folder.
-   Sign-ins and sessions stay in alter-zero-home. No ports are published.
+   Sign-ins and sessions stay in alter-zero-home.
    Use a published :vX.Y.Z tag in place of :latest to pin a version.
+
+   With --network host you can open development servers on localhost
+   and the container can reach your local services. Bind servers to
+   127.0.0.1 to keep them local. On Docker Desktop 4.34+ enable host
+   networking in Settings > Resources > Network. For bridge mode, omit
+   --network host and publish individual ports as needed.
 
 
 2. OPTIONAL PERSISTENT CONTAINER   (from a checkout)
@@ -21,6 +28,13 @@ in engine commands and pass --engine podman to the optional scripts.
    The launcher pulls the default image if needed. Steps 2-5 cover this mode.
    Container name: alter-zero-kali. Linux hostname (in the prompt): az-kali.
    --name changes only the container name.
+
+   To share localhost, use the launcher or Docker Compose 2.24.4+:
+
+   docker/run.sh --no-ports --no-net-raw ~/projects/site -- --network host
+   ALTER_ZERO_WORKSPACE=~/projects/site docker compose -f docker/compose.yml -f docker/compose.host.yml up -d
+
+   For a separate network, choose one of these alternatives:
 
    docker/run.sh ~/projects/site            /workspace = that folder
    docker/run.sh                            /workspace = a named volume
@@ -30,7 +44,8 @@ in engine commands and pass --engine podman to the optional scripts.
    docker/run.sh --clipboard ~/projects/site       Ctrl+V can paste images
                                                    (run from your desktop)
 
-   Ports 8080 and 8888 are published to 127.0.0.1 on your machine:
+   The launcher publishes 8080 and 8888 on 127.0.0.1 by default.
+   These port options apply only to the separate network:
 
    docker/run.sh --port 3000                publish 3000 instead
    docker/run.sh --port 9000:8080           your 9000 -> container 8080
@@ -64,9 +79,10 @@ in engine commands and pass --engine podman to the optional scripts.
    docker cp ./file alter-zero-kali:/workspace/      copy a file in
    docker cp alter-zero-kali:/workspace/file ./      copy a file out
 
-   A server inside must listen on 0.0.0.0 to be reachable from your machine:
-   docker exec -it alter-zero-kali python3 -m http.server 8080 --bind 0.0.0.0
-   then open http://localhost:8080
+   With --network host, start a server and open http://localhost:8080
+   docker exec -it alter-zero-kali python3 -m http.server 8080 --bind 127.0.0.1
+   In bridge mode only, publish 8080 on the host's 127.0.0.1 and bind
+   the server inside the container to 0.0.0.0 instead.
 
 
 5. WHAT IS KEPT
@@ -83,7 +99,13 @@ in engine commands and pass --engine podman to the optional scripts.
 
    docker pull docker.io/linuztx/alter-zero-kali:latest
 
-   Run step 1 again. For a container created by the launcher, use
+   Run step 1 again. For Compose, repeat the original up command with
+   --pull always. For a launcher container that shares localhost, repeat
+   all your options including the project folder and network mode:
+
+   docker/run.sh --replace --reset-config --no-ports --no-net-raw ~/projects/site -- --network host
+
+   For the launcher's default network, use
 
    docker/run.sh --replace --image docker.io/linuztx/alter-zero-kali:latest
 

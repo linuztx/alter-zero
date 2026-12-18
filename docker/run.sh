@@ -4,6 +4,7 @@
 #   docker/run.sh                          # /workspace is a named volume
 #   docker/run.sh ~/projects/site          # /workspace is that folder on your machine
 #   docker/run.sh --engine podman ~/projects/site
+#   docker/run.sh --no-ports --no-net-raw ~/projects/site -- --network host  # share localhost
 #   docker/run.sh --port 3000              # publish 3000 instead of 8080 and 8888
 #   docker/run.sh --bind 0.0.0.0           # reachable from your network, not just this machine
 #   docker/run.sh --clipboard              # forward the desktop clipboard: Ctrl+V pastes images

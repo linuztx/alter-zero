@@ -13,6 +13,7 @@ docker/build.sh        resolve the latest release, build          [WORKSPACE_DIR
 docker/run.sh          create the container: workspace, ports, clipboard
 docker/lib.sh          the names and engine choice both scripts share
 docker/compose.yml     the same container, for Compose
+docker/compose.host.yml  optional Docker Compose override for localhost development
 docker/tests/          the scripts under a stub engine; the image under a real one
 /.dockerignore         the build context, as an allowlist
 ```
@@ -295,9 +296,9 @@ closes by granting `NET_RAW` itself:
 
 ## Start a session or keep the container running
 
-The quick start passes `alter-zero` to `docker run --rm -it`. That replaces
+The quick start passes `alter-zero` to `docker run --rm -it --network host`. That replaces
 the default command and keeps the init process. Only the project folder and
-named home volume persist on exit. It publishes no ports.
+named home volume persist on exit. See [Ports](#ports) for the network choice.
 
 Compose and `docker/run.sh` use the same Docker Hub image for new containers.
 The launcher pulls the default tag only if it is missing locally and
@@ -449,6 +450,19 @@ it in with `RUN pip install ...` in a Dockerfile `FROM docker.io/linuztx/alter-z
 not the virtualenv. The README says so where someone would hit it.
 
 ## Ports
+
+The interactive and persistent `docker run` examples use `--network host`
+so a development server can pick a free port and bind to `127.0.0.1`.
+The user can open that address from the host without recreating the
+container. This also lets the container reach services on the host's
+loopback interface. The examples drop `NET_RAW` because the host network
+no longer confines raw sockets to the container.
+
+The launcher and base Compose file keep their separate networks. For host
+mode the launcher example uses `--no-ports --no-net-raw -- --network host`.
+The Docker Compose override `docker/compose.host.yml` clears both inherited
+port mappings and the capability grant before dropping `NET_RAW`. Port
+mappings have no effect in host mode and Compose can reject the combination.
 
 The Dockerfile `EXPOSE`s TCP ports 22, 80, 3000, 5000, 8000, 8080, 8888 and
 9000–9009. This metadata does not publish host ports or start services; in
