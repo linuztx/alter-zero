@@ -447,7 +447,7 @@ trust_hooks() {
 #
 # The phase's HOME is its own temp tree, so the repo cwd can no longer
 # abbreviate to `~/…`: it renders absolute, as long as wherever the developer
-# happened to clone. The footer's workspace row cuts that path from its start
+# happened to clone. The footer's workspace row cuts that path in its middle
 # to keep the permission mode whole, so a phase whose assertions read the path
 # — or the branch after it — must launch in one (and so with
 # `$APP_ABS`/`$BIN_ABS`, since `$BIN` may be relative to the repo). It cost

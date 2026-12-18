@@ -461,7 +461,10 @@ an installer.
   the home-relativized working directory (`display_cwd`: `~`, `~/rel`, or
   absolute), the git branch checked out there and the permission mode
   pinned under the gauge — inset two columns, a narrow row shedding the
-  gauge's counts and bar before it cuts anything with `…`. Present from
+  gauge's counts and bar before it cuts the model. The path and branch
+  share the room the mode and goal leave, each cut in its middle with a
+  `…` so both ends stay in sight, the directory's name kept whole where it
+  fits. Present from
   startup, idle and mid-stream alike; a band **displaces** both rows
   (codex's popups take its row the same way), and they return when the band
   closes; the Ctrl+R line and the other occupants take the model row's
