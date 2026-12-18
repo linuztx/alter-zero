@@ -7,7 +7,7 @@
 //! each function answers one question about the machine we happen to be
 //! running on.
 //!
-//! - the wall clock: [`local_timestamp`] (the Ctrl+O transcript's stamp,
+//! - the wall clock: [`local_timestamp`] (turn summaries and Ctrl+O,
 //!   `docs/rendering/timestamps.md`), [`utc_stamp`] (rollout write stamps,
 //!   `docs/sessions/resume.md`), [`unix_secs`] (input-history `ts`,
 //!   `docs/input/history-persistence.md`),
@@ -38,10 +38,8 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
         .filter(|dir| dir.is_absolute())
 }
 
-/// Local wall-clock stamp for recorded items: 12-hour time, no seconds, e.g.
-/// `03:20 AM`. Injected via [`App::set_clock`](alter_zero::app::App::set_clock) and shown **only** under the
-/// user's message in the Ctrl+O transcript — the one impurity kept out of the
-/// pure library.
+/// Local time for turn summaries and Ctrl+O user messages, e.g. `03:20 AM`.
+/// Injected via [`App::set_clock`](alter_zero::app::App::set_clock).
 pub(crate) fn local_timestamp() -> String {
     chrono::Local::now().format("%I:%M %p").to_string()
 }

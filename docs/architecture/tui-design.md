@@ -408,8 +408,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Live things settle into facts**: `● Thinking…` becomes a dim,
   bullet-less `Thought for 1m 5s · 1.5k tokens`; a group's `● Reading 2
   files…` becomes `Read 2 files (ctrl+o to expand)`; a turn ends on
-  `Hatched for 12s` (`docs/rendering/thinking-stream.md`,
-  `docs/tools/tool-groups.md`).
+  `Hatched for 12s · 11:14 PM`. The dim summary shows the recorded local
+  finish time after the duration, before any token and shell counts, both
+  inline and in Ctrl+O (`docs/rendering/timestamps.md`,
+  `docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or

@@ -233,6 +233,13 @@ work gets a checklist under it: `◼` marks the step in progress, `◻` the step
 waiting, and `✔` the finished ones. A tip may appear after a few seconds; turn
 those off with **Show tips** in `/settings`.
 
+When the agent finishes, `Glimmered for 3s · 11:14 PM` tells you how long
+the turn took and when it ended in local time. Token and cache counts
+follow when available. If you interrupt a turn and keep its output, the
+time shows when you stopped it. You can also see these times in **Ctrl+O**
+and in a subagent's own conversation. Resuming a conversation keeps the
+original times.
+
 ## The conversation's title
 
 After each message you send, the model is asked for a short title, beside the

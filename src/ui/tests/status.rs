@@ -40,7 +40,7 @@ fn edit_cell_colours_the_summary_counts() {
 }
 
 #[test]
-fn transcript_shows_no_stamp_on_assistant_tool_or_summary_items() {
+fn transcript_shows_the_finish_time_once_on_the_summary_only() {
     let mut app = App::new();
     app.history = vec![
         HistoryItem::Message(Message {
@@ -82,9 +82,11 @@ fn transcript_shows_no_stamp_on_assistant_tool_or_summary_items() {
         .map(plain)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(
-        !all.contains(STAMP),
-        "only the user message shows a stamp: {all:?}"
+    assert!(all.lines().any(|line| line == "Done for 12s · 03:20 AM"));
+    assert_eq!(
+        all.matches(STAMP).count(),
+        1,
+        "no reply or tool stamp: {all:?}"
     );
 }
 
@@ -790,9 +792,9 @@ fn conversation_lines_renders_a_committed_turn_summary() {
     let history = [
         msg(Role::Assistant, "all done"),
         HistoryItem::Summary(TurnSummary {
-            verb: "Done",
-            secs: 7,
-            timestamp: String::new(),
+            verb: "Glimmered",
+            secs: 3,
+            timestamp: "11:14 PM".into(),
             shells: 0,
             tokens: 0,
             estimated: 0,
@@ -806,7 +808,7 @@ fn conversation_lines_renders_a_committed_turn_summary() {
         .collect();
     assert!(texts.iter().any(|t| t == "● all done"));
     assert!(
-        texts.iter().any(|t| t == "Done for 7s"),
+        texts.iter().any(|t| t == "Glimmered for 3s · 11:14 PM"),
         "the summary flows inline: {texts:?}"
     );
 }
@@ -1080,7 +1082,7 @@ fn the_turn_summary_wraps_to_the_width() {
     let summary = TurnSummary {
         verb: "Done",
         secs: 95,
-        timestamp: String::new(),
+        timestamp: "11:14 PM".into(),
         shells: 2,
         tokens: 1_500_000,
         estimated: 0,
@@ -1111,7 +1113,7 @@ fn the_turn_summary_wraps_to_the_width() {
         .collect::<Vec<_>>()
         .join(" ");
     assert_eq!(
-        all, "Done for 1m 35s · 1.5M tokens (1.2M cached) · 2 shells still running",
+        all, "Done for 1m 35s · 11:14 PM · 1.5M tokens (1.2M cached) · 2 shells still running",
         "nothing lost, nothing reordered"
     );
 }

@@ -22,9 +22,9 @@ opening with the **past tense of the verb the line wore** — `Hatching…` ends
 ```
 > Hi
 ● Happy to help! …                 (the finished reply)
-Hatched for 20s                    (NEW: committed turn summary)
+Hatched for 20s · 11:14 PM         (committed turn summary)
 
-> Thanks                           (the next turn — "Hatched for 20s" stays put)
+> Thanks                           (the next turn)
 ```
 
 The rest of the docs call that cell "the `Done for Ns` summary" — its name
@@ -48,8 +48,8 @@ below), so a short turn reads `3s` and a long one `1m 30s` / `1h 5m`:
 | after a tool result  | `( ·•●  ) Hatching… (4s · ↑ 200 tokens · esc to interrupt)`                    |
 | retrying a failure   | `( ·•●  ) Hatching… (5s · ↑ 42 tokens · retrying 2/3 · esc to interrupt)`      |
 | waiting for the network | `( ·•●  ) Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)` — verb and clause amber, over a `⎿ ((·)) No connection to {host} — trying again · N attempts` row (`docs/llm/offline.md`) |
-| finished (committed) | `Hatched for 20s` — the past tense of the verb the line wore last               |
-| interrupted (Esc)    | the red `Conversation interrupted` notice, then the same summary over the tally the line last showed — `Hatched for 8s · ≈24.3k tokens`, `≈` marking the share no usage frame reported (see `docs/input/interrupt.md`) |
+| finished (committed) | `Hatched for 20s · 11:14 PM` — the final verb in past tense, duration and local finish time |
+| interrupted (Esc)    | the red `Conversation interrupted` notice, then the same summary over the tally the line last showed — `Hatched for 8s · 11:14 PM · ≈24.3k tokens`, `≈` marking the share no usage frame reported (see `docs/input/interrupt.md`) |
 
 The turn opens with a **pre-stream pause** (the backend waits `STARTUP_DELAY`,
 3s, before its first chunk — so the indicator is visibly *working* before any
@@ -162,7 +162,7 @@ spinner/shimmer spans carry per-frame colours that must never reach
 scrollback — so the tail clauses (the amber retry warning, the thinking
 clause, the esc hint) give way visibly instead of paint-clipping at the
 buffer edge with no cue. The **committed summary wraps**
-(`summary_lines` word-wraps to its width): its token/cache/shell clauses are
+(`summary_lines` word-wraps to its width): its finish time and token/cache/shell clauses are
 the turn's receipts in permanent scrollback, where extra rows cost nothing —
 the old single-line render was written before the usage-frame token clause
 outgrew it.
@@ -233,8 +233,8 @@ struct (with the boundary-supplied durations) — unit-tested with explicit valu
 
 ## The "Done for Ns" summary
 
-A new ordered history entry so it survives a resize and lists in the Ctrl+O
-transcript (stamp-free there — only user messages display a timestamp):
+The summary stays in history so it survives resize and resume. Scrollback
+and Ctrl+O use the same builder.
 
 - `TurnSummary { verb, secs, timestamp }`, `HistoryItem::Summary(TurnSummary)` —
   `verb` is the status's `done_verb`, the past tense of the verb the line last
@@ -242,13 +242,13 @@ transcript (stamp-free there — only user messages display a timestamp):
   what the usage frames reported, `cached`/`cache_write` their cache halves,
   and `estimated` the estimate's share no frame reported — non-zero only for
   an interrupted turn, whose total then reads `≈` (`docs/input/interrupt.md`).
-- `ui::summary_lines` renders a single dim, bullet-less `"{verb} for {elapsed}"`
-  (the seconds humanized by `format_elapsed` — `Hatched for 20s`,
-  `Percolated for 1m 30s`).
-- `App::end_turn(elapsed_secs)` (called by the loop on `StreamDone`) pushes it and
-  returns it for the loop to commit to scrollback. On `StreamDone` the loop
-  reseats the viewport to the idle box height first (the strip is gone) — same
-  flush-at-the-bottom dance the final reply line already uses.
+- `ui::summary_lines` puts the recorded local time after `format_elapsed`
+  and before any token or shell counts. The dim, bullet-less summary wraps
+  as needed. Without a timestamp the duration leads directly into any
+  counts (`docs/rendering/timestamps.md`).
+- On `StreamDone` the loop calls `App::take_turn_summary` and reseats the
+  viewport at its idle height. `Session::commit_turn_summary` records the
+  summary and commits it below any pending completion notices.
 - An **Esc interrupt** that keeps its output ends on one too, under the red
   notice: `App::interrupt_turn(elapsed_secs)` builds it with the same
   `App::turn_summary` (one builder for both ends, handed the estimated share
@@ -642,8 +642,9 @@ ahead of the round's batch.
   outgoing verb's last frame, the swap and the next frame, at every swap down
   the table (the rotation is a whole number of sweeps); the `/spinner`
   preview walks the verbs like a
-  first turn; `summary_lines` is one dim line; the strip stacks preview / gap /
-  status / gap above the box; `conversation` / `transcript` render a `Summary`.
+  first turn. The strip stacks preview / gap / status / gap above the box.
+  The dim `summary_lines` keeps the finish time ahead of usage even when
+  wrapped. Both `conversation` and `transcript` show it.
 - `stream`: `turn_events` emits a paired `ThinkingStart`/`ThinkingEnd` with
   `ThinkingChunk`s strictly inside the pair; chunks still reconstruct the reply;
   `DummyAi` waits the startup delay before the first chunk (a short delay in the

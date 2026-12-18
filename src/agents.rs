@@ -959,7 +959,7 @@ impl AgentRun {
                     (estimate, _) => self.context_meter.reading(estimate),
                 };
                 // The turn's dim receipt, the main turn-end's exact shape
-                // (`Done for 59s · 6.1k tokens (2.8k cached)`): the agent
+                // (`Done for 59s · 11:14 PM · 6.1k tokens (2.8k cached)`): the agent
                 // session view commits it and every rebuild/Ctrl+O renders it
                 // from here, while the derived context skips it as chrome
                 // like any summary (docs/agents/agent-tool.md). The runtime was

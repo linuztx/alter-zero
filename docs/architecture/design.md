@@ -103,11 +103,11 @@ an installer.
   alone — a blinking bullet, a roster counter — books one frame for its next
   change, and a still screen books none (`ui::animation_frame_in`,
   `docs/performance/idle-cpu.md`). On
-  finish the line is replaced by a dim, committed **`{done verb} for Ns`** summary
-  — the past tense of the verb the line wore last (`Hatched for 12s`), the verb
-  moving on every 30 s of a turn (`docs/screen/status-indicator.md`) —
-  that flows into scrollback (a `HistoryItem::Summary`, so it survives a resize
-  and lists in the Ctrl+O transcript — stamp-free, like every non-user item).
+  finish a dim summary replaces the line, e.g. **`Hatched for 12s · 11:14 PM`**.
+  It uses the past tense of the last verb shown, which rotates every 30 s
+  (`docs/screen/status-indicator.md`). The `HistoryItem::Summary` keeps the
+  local finish time alongside the duration for scrollback, resize, Ctrl+O
+  and session replay.
   Time is impure, so — like
   the timestamp clock — the loop owns the `Instant`s and feeds the pure status
   only computed `Duration`s (`App::set_status_times`; the same value drives the
@@ -271,11 +271,10 @@ an installer.
   (`docs/architecture/overlay-repaint.md`). The draw tick correspondingly stops re-arming the
   status animation's clock chain while an overlay is up: nothing it animates is
   on screen there, and every event source schedules its own frame, so the page
-  still repaints the instant its content changes. Only the **user** message shows a **wall-clock timestamp** (12-hour,
-  no seconds, e.g. `03:20 AM`): dim, **right-aligned on its own line below the
-  message** (after a blank row) — the **only** stamp displayed anywhere (AI
-  replies, tools, and turn summaries record one but never show it); the inline
-  conversation never shows any. The clock is injected at the I/O boundary
+  still repaints the instant its content changes. Ctrl+O adds the user's
+  local send time (e.g. `03:20 AM`) in dim text **right-aligned below the
+  message** after a blank row. The turn summary shows its finish time just
+  as it does inline. The clock is injected at the I/O boundary
   (`App::set_clock`, a real `chrono::Local` clock in `tui::host`; `None` in unit
   tests → empty stamp) and each item stores the pre-formatted string, so the
   pure library stays clock-free. See `docs/rendering/timestamps.md`.
@@ -1407,11 +1406,8 @@ of each.
    (`docs/architecture/overlay-repaint.md`); the draw tick correspondingly stops re-arming
    the status animation's clock chain under an overlay, where nothing it
    animates is on screen.
-   Only the **user** message shows its
-   wall-clock `timestamp` (`hh:mm AM/PM`, no seconds): dim, **right-aligned on
-   its own line below the message** — the *only* stamp displayed anywhere
-   (AI/tool/summary stamps are recorded but never shown; never inline; the
-   clock is injected via `App::set_clock`, see `docs/rendering/timestamps.md`). **While
+   User messages have a separate time below them. Turn summaries keep
+   their inline finish time (`docs/rendering/timestamps.md`). **While
    the overlay is up the loop keeps draining reply events into `App` and keeps
    committing — the commits merely *queue*** (`insert_before` never does I/O,
    and only the inline `draw`/`reflow`/`restore` flush the queue — never
@@ -1682,8 +1678,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   the `Duration`s are written by the boundary each frame (one value drives the
   displayed seconds *and* the verb's shimmer phase). See
   `docs/screen/status-indicator.md`.
-- `TurnSummary { verb, secs, timestamp }` — the committed `"{verb} for Ns"` turn
-  summary recorded at turn end.
+- `TurnSummary { verb, secs, timestamp, … }` — the duration, local finish
+  time and any usage or background shell counts recorded at turn end.
 - `HistoryItem { Message(Message), Tool(ToolCall), Summary(TurnSummary) }` — one
   ordered history entry; messages, tools, and per-turn summaries share
   `App::history` so they repaint interleaved in order.
@@ -1889,8 +1885,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   codex's pager chrome: the slash-tiled title row via `tool_view_header`, `~`
   filler, the percentage separator via `tool_view_separator`, the dim hint
   rows; the **user** message's **timestamp right-aligned on its
-  own line below it** in a dim colour — no stamp on assistant/tool/summary items,
-  and **never** any in the inline `conversation_lines`); the
+  own line below it** in a dim colour, with assistant and tool stamps
+  hidden in both views), the
   **status indicator** — `status_line` formats each phase (`(0s)` with the token
   clause dropped at 0; `↓`/`↑` arrows; `Thinking for Ns` only when set; the
   session's spinner, `styled_status_line`'s `Spinner` argument — the default
@@ -1900,11 +1896,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   whipping around behind it), and loops; dim metrics but for the purple
   `Thinking for` clause; and a per-char bold shimmering verb resting in the
   page titles' gradient, whose crest lifts its char toward the text colour
-  and moves as `elapsed` advances), `summary_lines`
-  is one dim bullet-less `"{verb} for
-  Ns"` line, `render_live` stacks preview / gap / status / gap in the streaming
-  strip, and a committed `Summary` flows through `conversation_lines`/`transcript`
-  (stamp-free) like any non-user item; the
+  and moves as `elapsed` advances), `render_live` stacks preview / gap / status /
+  gap in the streaming strip, and `summary_lines` wraps the dim, bullet-less
+  summary with its recorded finish time in both `conversation_lines` and
+  the transcript. The
   **command palette** — `centered_window_rows` keeps the
   selection centered within its row budget and entry cap, `menu_rows` reserves
   the band (0 closed, at most five commands and their counter, never past
@@ -2279,11 +2274,9 @@ stream for their own reasons).
   and what it does. A notice committed mid-stream (the empty `!` shell's hint)
   finalises the reply's current segment first (so the notice never splits the
   reply), the same ordering rule tool calls use.
-- Timestamps are shown **only** in the Ctrl+O transcript, and only for the
-  **user's** messages (12-hour `hh:mm AM/PM`, no seconds, right-aligned below the
-  message); assistant/tool/summary items record a stamp but never display it. The
-  inline conversation has none, and there is no per-token/relative time. See
-  `docs/rendering/timestamps.md`.
+- Times use local `hh:mm AM/PM` without seconds. Only turn summaries show
+  them inline. Ctrl+O also shows user message times. An empty stamp adds
+  nothing (`docs/rendering/timestamps.md`).
 - The status indicator's token counts are an app-side **estimate** between usage
   frames (vocabulary-free, `docs/context/token-estimate.md`); each round's usage frame
   snaps the tally to the provider's own count, and the dummy reports none. The

@@ -215,7 +215,7 @@ pub(super) fn transcript_fixture() -> App {
     app
 }
 
-// --- timestamps: only the user message's, bottom-right, transcript-only ---
+// --- user message timestamps, bottom-right in Ctrl+O ---
 
 pub(super) const STAMP: &str = "03:20 AM";
 

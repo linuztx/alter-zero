@@ -210,9 +210,7 @@ pub(super) fn hook_note_lines(note: &crate::app::HookNote, width: u16) -> Vec<Li
 
 /// The stamp footer under a **user** message in the transcript: a blank row,
 /// then the dim timestamp right-aligned flush to `width`. Empty for an empty
-/// timestamp (no clock injected). Only user messages get this — the other item
-/// kinds record a stamp too but never display it. Called **only** from the
-/// transcript builder — the inline view stays stamp-free.
+/// timestamp (no clock injected). Only Ctrl+O adds this footer.
 pub(super) fn user_stamp_lines(timestamp: &str, width: u16) -> Vec<Line<'static>> {
     if timestamp.is_empty() {
         return Vec::new();

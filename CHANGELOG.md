@@ -12,6 +12,13 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Turn summaries show the local finish time** after the duration, as in
+  `Glimmered for 3s · 11:14 PM`. The same time appears in scrollback and
+  **Ctrl+O**, including in subagent sessions.
+  [Following a turn](docs/guides/everyday-use.md#follow-its-progress)
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

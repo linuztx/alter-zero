@@ -122,9 +122,7 @@ impl<'t> Session<'t> {
         tokio::spawn(frame::run_scheduler(frame_rx, draw_tx));
 
         let mut app = App::new();
-        // Inject the wall-clock here at the I/O boundary so the pure library never
-        // sees a clock. Recorded items are stamped with the local time; the stamp
-        // is shown only in the Ctrl+O transcript (see docs/rendering/timestamps.md).
+        // Local times for turn summaries and Ctrl+O (docs/rendering/timestamps.md).
         app.set_clock(host::local_timestamp);
         app.set_goal_clock(host::unix_secs_signed);
         // How the local clock reads an instant — the /usage page's reset

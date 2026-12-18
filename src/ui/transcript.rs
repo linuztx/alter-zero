@@ -39,11 +39,9 @@ use super::*;
 /// items. Tools are shown *expanded* here (the inline view collapses them).
 /// Empty → the banner over a single placeholder line.
 ///
-/// Only the **user** message shows its wall-clock `timestamp`: dim,
-/// right-aligned on its own line below the message (`user_stamp_lines`) — the
-/// **only** stamp displayed anywhere (AI replies, tools, and turn summaries
-/// record one but never show it; the inline view never shows any; see
-/// `docs/rendering/timestamps.md`).
+/// User messages get a dim, right-aligned time on a line of their own
+/// (`user_stamp_lines`). Turn summaries keep the same finish time as in
+/// scrollback. Replies and tools hide their stamps (`docs/rendering/timestamps.md`).
 #[must_use]
 pub fn transcript_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let cache = transcript_build(app, width);

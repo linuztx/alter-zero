@@ -101,9 +101,7 @@ fn message_lines_pads_user_lines_to_full_display_width() {
 }
 
 #[test]
-fn inline_conversation_never_shows_the_timestamp() {
-    // The "only in Ctrl+O" invariant: the inline repaint path must never
-    // carry a stamp, even though its history items hold one.
+fn inline_messages_and_tools_hide_their_timestamps() {
     let history = stamped_history();
     let inline: String = conversation_lines(&history, 80, &PathDisplay::VERBATIM, true)
         .iter()
@@ -112,7 +110,7 @@ fn inline_conversation_never_shows_the_timestamp() {
         .join("\n");
     assert!(
         !inline.contains(STAMP),
-        "timestamps never leak into the inline view: {inline:?}"
+        "only turn summaries show times inline: {inline:?}"
     );
 }
 

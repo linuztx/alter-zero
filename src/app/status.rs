@@ -135,11 +135,8 @@ impl TurnStatus {
     }
 }
 
-/// A turn's summary — a finished turn's, or an interrupted one's receipt under
-/// its notice ([`App::interrupt_turn`]) — committed to scrollback as a dim
-/// `"{verb} for {secs}s"` line and kept in [`App::history`] so it survives a
-/// resize and lists in the Ctrl+O transcript (with a timestamp, like every
-/// other item).
+/// The dim summary committed at turn end or under an interruption notice
+/// ([`App::interrupt_turn`]). [`App::history`] keeps it for resize and Ctrl+O.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnSummary {
     /// The past tense of the verb the turn's status line wore last (e.g.
@@ -150,8 +147,8 @@ pub struct TurnSummary {
     pub verb: &'static str,
     /// The turn's total wall-clock duration in whole seconds.
     pub secs: u64,
-    /// Wall-clock stamp of when the turn finished. Recorded but not currently
-    /// displayed — only user-message stamps show. See `docs/rendering/timestamps.md`.
+    /// Local time the turn ended, shown after the duration when present.
+    /// See `docs/rendering/timestamps.md`.
     pub timestamp: String,
     /// How many background shells were still running when the turn ended —
     /// rendered as a `· {n} shells still running` suffix when non-zero

@@ -2991,10 +2991,8 @@ pub(super) const PLUGINS_TRUST_NOTE: &str = "Plugins can run code on your comput
 /// The job line's closing clause: `Installing deploy… (4s · esc to cancel)`.
 pub(super) const PLUGINS_JOB_CANCEL: &str = "esc to cancel";
 
-// --- Transcript timestamps (Ctrl+O view only). Only the *user* message shows
-// its wall-clock stamp: dim, right-aligned on its own line below the message
-// (`hh:mm AM/PM`). AI replies, tools, and turn summaries record a stamp too but
-// never display it; the inline view never shows any. See docs/rendering/timestamps.md. ---
+// --- User message timestamps in Ctrl+O. Turn summaries use status_done_color()
+// for the whole line in both views. See docs/rendering/timestamps.md. ---
 
 /// Dim grey — the user message's right-aligned timestamp in the Ctrl+O transcript.
 pub(super) fn timestamp_color() -> Color {

@@ -463,21 +463,22 @@ pub fn styled_status_line(
     clamp_spans(spans, width as usize)
 }
 
-/// The committed turn summary: dim, bullet-less `"{verb} for {elapsed}"`
-/// (the seconds humanized by [`format_elapsed`] — `Done for 20s`, `Done for 1m 30s`)
-/// — with a `· {n} tokens ({c} cached)` receipt and a `· {n} shells still
-/// running` suffix when either applies (`docs/tools/background.md`,
-/// `docs/llm/prompt-caching.md`); an interrupted turn's total carries the
-/// estimate's share too, marked `≈` (`docs/input/interrupt.md`). Shown inline (it
-/// flows into scrollback) and in the transcript like any other
-/// [`HistoryItem`]. **Word-wrapped** to
-/// `width`: the full chain runs past 60 columns and the rows are permanent
-/// scrollback, so a narrow terminal keeps the whole receipt instead of
-/// paint-clipping its tail (the old `_width` was ignored on a "the line
-/// never wraps" premise the token clause outgrew).
+/// The dim, bullet-less turn summary, e.g. `Glimmered for 3s · 11:14 PM`.
+/// The recorded local finish time follows the duration from [`format_elapsed`]
+/// when available (`docs/rendering/timestamps.md`). Token usage, cache details
+/// and running shells follow it (`docs/llm/prompt-caching.md`,
+/// `docs/tools/background.md`). An interrupted turn marks a total that
+/// includes an estimate with `≈` (`docs/input/interrupt.md`).
+///
+/// Word-wrap the whole summary so even narrow terminals keep every detail
+/// in scrollback and in the Ctrl+O transcript.
 #[must_use]
 pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
     let mut text = format!("{} for {}", summary.verb, format_elapsed(summary.secs));
+    if !summary.timestamp.is_empty() {
+        text.push_str(FOOTER_SEPARATOR);
+        text.push_str(&summary.timestamp);
+    }
     let total = summary.tokens.saturating_add(summary.estimated);
     if total > 0 {
         // The turn's real billed tokens, with the cache-served share beside
@@ -493,7 +494,10 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
         } else {
             ""
         };
-        text.push_str(&format!(" · {mark}{} tokens", format_token_count(total)));
+        text.push_str(&format!(
+            "{FOOTER_SEPARATOR}{mark}{} tokens",
+            format_token_count(total)
+        ));
         let mut cache: Vec<String> = Vec::new();
         if summary.cached > 0 {
             cache.push(format!("{} cached", format_token_count(summary.cached)));
@@ -505,13 +509,13 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
             ));
         }
         if !cache.is_empty() {
-            text.push_str(&format!(" ({})", cache.join(" · ")));
+            text.push_str(&format!(" ({})", cache.join(FOOTER_SEPARATOR)));
         }
     }
     if summary.shells > 0 {
         let plural = if summary.shells == 1 { "" } else { "s" };
         text.push_str(&format!(
-            " · {} shell{plural} still running",
+            "{FOOTER_SEPARATOR}{} shell{plural} still running",
             summary.shells
         ));
     }

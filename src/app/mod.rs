@@ -870,11 +870,8 @@ pub struct App {
     turn_usage_cached: usize,
     /// The cache-write share of [`turn_usage_tokens`](Self::turn_usage_tokens).
     turn_usage_cache_write: usize,
-    /// Wall-clock used to stamp recorded items, injected at the I/O boundary
-    /// ([`App::set_clock`]). `None` in unit tests (→ empty stamp, keeping the
-    /// pure logic deterministic); `main.rs` sets a real local-time clock. The
-    /// stamp is only ever shown in the Ctrl+O transcript (see
-    /// `docs/rendering/timestamps.md`).
+    /// Local time for recorded items ([`App::set_clock`]). Without an injected
+    /// clock, timestamps stay empty and tests are deterministic.
     clock: Option<fn() -> String>,
     /// The session context shown in the footer under the input box (codex's
     /// footer status line), injected at the I/O boundary
@@ -1165,9 +1162,9 @@ impl App {
         self.history_generation += 1;
     }
 
-    /// Inject the wall-clock used to stamp recorded items (called once at the I/O
-    /// boundary in `main.rs`). Each recorded message/tool then stores `clock()`'s
-    /// value, which is shown **only** in the Ctrl+O transcript.
+    /// Inject the local clock used to stamp recorded items. Turn summaries
+    /// show their time in both views, user messages only in Ctrl+O.
+    /// See `docs/rendering/timestamps.md`.
     pub fn set_clock(&mut self, clock: fn() -> String) {
         self.clock = Some(clock);
     }

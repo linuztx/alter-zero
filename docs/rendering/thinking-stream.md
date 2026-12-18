@@ -190,7 +190,7 @@ brackets a turn reads as a pair:
 
 ```
 Thought for 1m 5s · 1.5k tokens (ctrl+o to expand)
-Done for 1m 12s · 2.8k tokens (64 cached)
+Done for 1m 12s · 11:14 PM · 2.8k tokens (64 cached)
 ```
 
 `format_elapsed` humanizes the seconds (`5s`, `1m 5s`, `1h 2m`) and

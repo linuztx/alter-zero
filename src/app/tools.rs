@@ -871,7 +871,7 @@ pub struct ToolCall {
     pub status: ToolStatus,
     pub output: String,
     /// Wall-clock stamp of when the call finished (set in [`App::end_tool`]).
-    /// Recorded but not currently displayed — only user-message stamps show.
+    /// Tool timestamps stay hidden in both views.
     /// Empty while running and when no clock is injected. See
     /// `docs/rendering/timestamps.md`.
     pub timestamp: String,

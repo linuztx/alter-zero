@@ -17,7 +17,7 @@ working:
    the other three wires report it unasked), and the app's token tally snaps
    to it instead of trusting the app-side estimate, which never
    saw the system prompt, the re-sent context, or the cache discount. The
-   committed turn summary then reads `Done for 12s · 8.2k tokens (8k cached)`
+   committed turn summary then reads `Done for 12s · 11:14 PM · 8.2k tokens (8k cached)`
    — or, on the turn that *primed* the cache, `(8k written)` — the visible
    proof caching worked.
 
@@ -36,7 +36,7 @@ provider, by `tests/live_caching.rs` (the table at the end).
 | --- | --- |
 | the status line's `↓ N tokens` **between** usage frames | the app-side estimate of what streamed (chunks, reasoning, tool output, the tool call being generated) — vocabulary-free, within a few percent of the common encoders on code and English (`docs/context/token-estimate.md`) |
 | the tally **at every round boundary**, the `Done … · N tokens` receipt, its `(N cached · N written)` | the provider's own usage frame — never estimated; a provider that reports none (the dummy, a shim that drops usage) leaves the receipt bare rather than guessing |
-| an **interrupted** turn's receipt, `Hatched for 8s · ≈24.3k tokens` | the tally the status line showed as Esc landed: the frames of the rounds that finished, plus the estimate for the round the Esc cut short, which never sends its frame — the total marked `≈` whenever that estimate is in it, the cache halves still the frames' own (`docs/input/interrupt.md`) |
+| an **interrupted** turn's receipt, `Hatched for 8s · 11:14 PM · ≈24.3k tokens` | the tally the status line showed as Esc landed: the frames of the rounds that finished, plus the estimate for the round the Esc cut short, which never sends its frame — the total marked `≈` whenever that estimate is in it, the cache halves still the frames' own (`docs/input/interrupt.md`) |
 | the footer's context gauge | real at each round: the last frame's `input`, then the estimate of what joins after it added on top, in the provider's tokens — the frames calibrate the estimate (`docs/context/token-estimate.md`) |
 | the gauge after a history mutation (`/clear`, backtrack, `/resume`, compaction) | the last frame's count moved by the calibrated estimate of the change, until the next frame; the estimate alone before any frame |
 | the `Thought for … · N tokens` cell | snapped to the provider's `reasoning_tokens` when the frame carries one (OpenAI, OpenRouter, the Responses wire); the estimate where none does (Anthropic folds thinking into `output_tokens`, Ollama reports none) |
@@ -248,7 +248,7 @@ stream_round → StreamEvent::Usage(TokenUsage)                (backend.rs — o
 App::apply_usage: accumulate + SNAP status.tokens            (app/status.rs, pure)
         ↓
 TurnSummary { tokens, cached, cache_write }
-        → "Done for 12s · 8.2k tokens (8k cached · 1.2k written)"
+        → "Done for 12s · 11:14 PM · 8.2k tokens (8k cached · 1.2k written)"
                                                              (ui::summary_lines; persisted
                                                               by session.rs, serde-defaulted
                                                               so old rollouts still parse)

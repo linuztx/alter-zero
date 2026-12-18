@@ -143,10 +143,9 @@ expect_has "$overlay_deep" -F 'if __name__ == "__main__":' "tool-output view did
 if [ "${returned_banner_count:-0}" -gt 1 ]; then
 	fail "the Ctrl+O return duplicated the header banner over a long conversation — expected at most 1 'Alter Zero' in screen+scrollback, got ${returned_banner_count:-0}"
 fi
-# Stamps in the tool view: only the USER message shows one — alone on its own
-# right-aligned line, 12-hour hh:mm AM/PM, no seconds, no date.
-expect_has "$overlay" -E '^ +(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM)$' "the user message's right-aligned hh:mm AM/PM stamp line is missing from the tool view"
-expect_lacks "$overlay" -E '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}' "a dated/seconds timestamp is still shown in the tool view (stamps are hh:mm AM/PM, user messages only)"
+# The user's stamp sits alone on its own right-aligned line.
+expect_has "$overlay" -E "^ +${LOCAL_TIME_RE}$" "the user message's right-aligned hh:mm AM/PM stamp line is missing from the tool view"
+expect_lacks "$overlay" -E '[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}' "a dated/seconds timestamp is still shown in the tool view (stamps are hh:mm AM/PM)"
 expect_lacks "$returned" -F "T R A N S C R I P T" "Ctrl+O did not return to the conversation"
 # ---- drive: Phase 4 ----
 # the slash-command palette. Typing "/" opens the command list below

@@ -40,8 +40,8 @@ if ! printf '%s' "$settled_cur" | grep -qF "$SETTLED_REPLY"; then
 	fail "the reply never finished on the short terminal (Phase 5 could not settle)"
 else
 	# When the turn ends the live status line is replaced by a committed
-	# summary: the past tense of the verb the line wore ("Hatched for Ns").
-	expect_has "$settled_cur" -E "^$SUMMARY_RE" "the committed turn summary ('Hatched for Ns') was not shown after the reply finished"
+	# summary with the elapsed duration and local finish time.
+	expect_has "$settled_cur" -E "^${SUMMARY_RE}[0-9]*s · ${LOCAL_TIME_RE}$" "the committed summary is missing its duration or local finish time"
 	if [ "${trailing_blanks:-99}" -ne 0 ]; then
 		fail "$trailing_blanks blank row(s) left below the input box after the reply settled — the box should stay flush at the bottom"
 	fi

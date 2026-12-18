@@ -46,8 +46,8 @@ tokio-stream = "0.1"
 # crossterm crate ratatui already uses (cargo feature unification); ratatui does
 # not forward `event-stream` itself.
 crossterm = { version = "0.29.0", features = ["event-stream"] }
-# Local wall-clock timestamps for the Ctrl+O transcript. Used ONLY in main.rs —
-# the I/O boundary — so the clock impurity never reaches the pure library; the
+# Local time for turn summaries and Ctrl+O user messages. The I/O boundary
+# injects the clock so the pure library only handles formatted timestamps. The
 # `clock` feature pulls in local-timezone support, default features off to stay
 # lean. See docs/rendering/timestamps.md.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
