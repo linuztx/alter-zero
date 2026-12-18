@@ -144,6 +144,7 @@ is for.
 | `wire_api` | the request shape: Chat Completions by default, or `responses`, `anthropic`, `ollama`, `cloud_code` |
 | `drop_params` | request fields the server refuses, taken out of every request (below) |
 | `reasoning_param` | the field a Chat Completions server reads the Ctrl+T thinking level from: OpenRouter's `reasoning` object by default, or `reasoning_effort` (below) |
+| `session_header` | a request header that carries the session's id on every chat request, for a server that routes or caches on one (below) |
 
 ## Servers that take no key
 
@@ -219,7 +220,7 @@ leaves the tally on the app's estimate.
 A model whose listing names a thinking ladder (`docs/llm/reasoning.md`) gets the
 Ctrl+T level on every Chat Completions request in OpenRouter's `reasoning`
 object — `{"effort": "high"}`, or `{"enabled": false}` for Off — which every
-shipped provider reads. A server that reads OpenAI's own top-level
+shipped provider but OpenCode Go reads. A server that reads OpenAI's own top-level
 `reasoning_effort` string instead says so:
 
 ```toml
@@ -244,6 +245,27 @@ Copilot's request takes the string whatever the block says
 (`docs/providers/copilot.md`). The key comes out like any other field where
 `drop_params` names it.
 
+## A header that names the session
+
+Some servers route a conversation, and find its warm prompt cache, by a
+session id carried in a header instead of the body's `prompt_cache_key`.
+`session_header` names that header, and every chat request carries the
+session's cache key in it (`docs/llm/prompt-caching.md`):
+
+```toml
+[providers.go]
+name = "Go"
+session_header = "x-opencode-session"
+
+[providers.go.kwargs]
+api_base = "https://opencode.ai/inference/go/openai/v1"
+```
+
+OpenCode Go is the shipped case. It answers a request without the header
+with `400 MissingSessionID` (`docs/providers/opencode-go.md`). Where the
+header does the body field's job, `drop_params = ["prompt_cache_key"]` takes
+the field out.
+
 ## What `/model` reads from the listing
 
 The picker lists `{api_model_base or api_base}/models`. Both shapes servers
@@ -258,6 +280,13 @@ reasoning from the shapes `docs/tools/tools.md` and `docs/llm/reasoning.md` list
 no record states stays unknown — the footer's gauge hides and auto-compaction
 stays off (`ALTER_ZERO_CONTEXT_WINDOW` supplies a window), and images are
 attached optimistically (`docs/tools/tools.md`).
+
+A models.dev v2 record, OpenCode's shape, is told apart by a `limit` object
+beside a `modalities.input` list. Its window is `limit.input`, the prompt cap,
+else `limit.context`. An `image/*` MIME type in `modalities.input` is image
+input, `capabilities.reasoning.effort` is the Ctrl+T ladder (a listed `none`
+is Off), and a record whose `type` is not `chat` (a decision or embedding
+model) is left off the list (`docs/providers/opencode-go.md`).
 
 A gateway that flattens every capability to a boolean is read the same way.
 OmniRoute's records carry `"capabilities": {"vision": true, "thinking": true,
@@ -367,7 +396,8 @@ goes too, at the next re-read, and a restart leaves the file alone to decide.
   a `#[serde(flatten)]` field, so the struct itself is the list of keys and the
   shipped-file test needs no hand-kept one; `Provider::configured_by_definition`;
   `Provider::drop_params` and `ModelConfig::drop_refused`, which each wire's
-  request builder calls last; `Provider::reasoning_param`
+  request builder calls last; `Provider::session_header` and
+  `ModelConfig::session_headers`, which the chat request sends; `Provider::reasoning_param`
   (`llm::ReasoningParam`), which `openai::OpenAiClient::build_payload` reads
   to spell the thinking mode through `reasoning::reasoning_body` or
   `reasoning::reasoning_effort_value`.

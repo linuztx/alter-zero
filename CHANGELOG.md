@@ -12,6 +12,21 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **OpenCode Go as a provider.** Under `/login` → **Sign in with an API
+  key** → **OpenCode Go**, enter a key from the OpenCode Console. The key is
+  saved to `OPENCODE_API_KEY`, the same variable OpenCode reads. `/model`
+  then lists every Go model with its context window, image input and its
+  own reasoning levels. Go's free models are listed too (such as
+  `beam-contributor`, `iceman-contributor-free` and `subq-savant-1.4-free`),
+  and they keep working after the plan's usage limit is reached. Every
+  request carries the `x-opencode-session` id that Go requires
+  (`docs/providers/opencode-go.md`).
+- **`session_header` in a provider block** names a request header for the
+  session's id, for servers that route or cache on one
+  (`docs/providers/user-providers.md`).
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

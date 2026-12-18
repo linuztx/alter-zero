@@ -229,6 +229,11 @@ gets it in the form it actually keys on:
   `ChatGptCodex` auth scheme exactly as Copilot's per-request headers are
   gated on its own — a pasted-key provider never sees a header it did not
   ask for.
+- **A provider's own `session_header`**: OpenCode Go's
+  `x-opencode-session`, which Go routes and caches on and refuses a request
+  without. `ModelConfig::session_headers` attaches it to every chat request
+  of a provider whose block names one, and Go's block drops the body key it
+  replaces (`docs/providers/opencode-go.md`).
 - **Nothing** — GitHub Copilot. Its proxy answers an unrecognised body shape
   with `model_not_supported`, and its caching is server-side; the key rides
   `X-Request-Id` for support's sake only (`docs/providers/copilot.md`).

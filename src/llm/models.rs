@@ -1,6 +1,7 @@
 //! The `/v1/models` listing: the pure response parse ([`parse_models`], the
 //! [`ModelEntry`] row the `/model` picker shows) and the boundary
-//! [`fetch_models`] that GETs it. See `docs/llm/llm.md`.
+//! [`fetch_models`] that GETs it. See `docs/llm/llm.md`, and
+//! `docs/providers/opencode-go.md` for the models.dev records OpenCode lists.
 
 use std::io::Read;
 
@@ -253,6 +254,46 @@ fn lmstudio_loaded_context(record: &serde_json::Value) -> Option<u64> {
         .min()
 }
 
+/// Is this a **models.dev v2** record — OpenCode's listings
+/// (`docs/providers/opencode-go.md`)? Its window is a `limit` object and its
+/// inputs a `modalities.input` list of MIME types, a pair no other
+/// provider's list sends.
+fn is_models_dev_record(record: &serde_json::Value) -> bool {
+    record
+        .get("limit")
+        .is_some_and(serde_json::Value::is_object)
+        && record
+            .get("modalities")
+            .and_then(|m| m.get("input"))
+            .is_some_and(serde_json::Value::is_array)
+}
+
+/// A models.dev v2 record's reasoning: `capabilities.reasoning.effort` **is
+/// the Ctrl+T ladder** — the levels the model takes, with a listed `none` its
+/// off switch. A reasoner that lists no level takes none, so it offers no
+/// Ctrl+T: a level sent there is one the model never listed.
+fn models_dev_reasoning(record: &serde_json::Value) -> Option<ReasoningSupport> {
+    let reasoning = record.get("capabilities")?.get("reasoning")?;
+    if !supported(Some(reasoning)) {
+        return None;
+    }
+    let labels: Vec<&str> = reasoning
+        .get("effort")
+        .and_then(serde_json::Value::as_array)
+        .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+        .unwrap_or_default();
+    let (efforts, offers_none) = listed_efforts(&labels);
+    if efforts.is_empty() {
+        return None;
+    }
+    Some(ReasoningSupport {
+        efforts,
+        can_disable: offers_none,
+        default_effort: None,
+        descriptions: Some(LevelDescriptions::NONE),
+    })
+}
+
 /// One record's `capabilities` object, when it is GitHub Copilot's — the
 /// nested `{family, type, tokenizer, limits, supports}` shape none of the
 /// other providers send. Every Copilot-specific sniff hangs off this, so a
@@ -427,6 +468,14 @@ fn is_callable(record: &serde_json::Value) -> bool {
             None | Some("llm" | "vlm")
         );
     }
+    // A models.dev record names its kind: a decision or embedding model has
+    // no chat surface (`docs/providers/opencode-go.md`).
+    if is_models_dev_record(record) {
+        return matches!(
+            record.get("type").and_then(serde_json::Value::as_str),
+            None | Some("chat")
+        );
+    }
     // The ChatGPT backend marks a record it does not want offered at all
     // (`docs/providers/chatgpt.md`). `hide` only means "not a headline model" — it is
     // still selectable, so only `none` is filtered.
@@ -483,6 +532,9 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
     // (`docs/providers/local-models.md`).
     if is_lmstudio_record(record) {
         return None;
+    }
+    if is_models_dev_record(record) {
+        return models_dev_reasoning(record);
     }
     if let Some(caps) = anthropic_capabilities(record) {
         return anthropic_reasoning(caps);
@@ -746,6 +798,19 @@ fn vision_support_of(record: &serde_json::Value) -> Option<bool> {
     if is_lmstudio_record(record) {
         return record.get("capabilities")?.get("vision")?.as_bool();
     }
+    // A models.dev record lists its inputs as MIME types (`image/png`), or
+    // the bare modality.
+    if is_models_dev_record(record) {
+        let inputs = record.get("modalities")?.get("input")?.as_array()?;
+        return Some(
+            inputs
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .any(|m| {
+                    m.eq_ignore_ascii_case("image") || m.to_ascii_lowercase().starts_with("image/")
+                }),
+        );
+    }
     // Anthropic's own `capabilities.image_input.supported`. Every leaf here
     // is present with an explicit `true`/`false`, so absence of the key is
     // "no vision" rather than "unknown".
@@ -823,6 +888,17 @@ fn context_window_of(record: &serde_json::Value) -> Option<u64> {
     // gauge would claim right up to the server's refusal.
     if is_lmstudio_record(record) {
         return lmstudio_loaded_context(record);
+    }
+    // A models.dev record's `limit`: the input cap where it names one, the
+    // limit the API enforces on a prompt, else the window.
+    if is_models_dev_record(record) {
+        let limit = record.get("limit")?;
+        let raw = limit
+            .get("input")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|&n| n > 0)
+            .or_else(|| limit.get("context")?.as_u64())?;
+        return (raw > 0).then_some(raw);
     }
     let raw = record
         .get("context_length")
@@ -2881,6 +2957,84 @@ mod tests {
     /// fields read, and a few beside them): a reasoner that reads images, a
     /// text-only reasoner whose parameters name `reasoning` but not
     /// `reasoning_effort`, and a model with no reasoning at all.
+    /// OpenCode Go's `/inference/go/v1/models` (`docs/providers/opencode-go.md`),
+    /// trimmed to the fields read: the models.dev v2 record, its window in
+    /// `limit`, image input as MIME types in `modalities.input`, its exact
+    /// levels in `capabilities.reasoning.effort` — beside a decision and an
+    /// embedding model the chat wire can't call.
+    const OPENCODE_GO_CATALOG: &str = r#"{"object":"list","data":[
+{"id":"gpt-6-luna","object":"model","owned_by":"opencode","name":"GPT-6 Luna","type":"chat","modalities":{"input":["text","image/jpeg","image/png","image/gif","image/webp","application/pdf"]},"capabilities":{"tools":{"supported":true},"reasoning":{"supported":true,"effort":["none","low","medium","high","xhigh","max"]}},"limit":{"context":1050000,"input":922000,"output":128000},"cost":{"text":{"input":{"price":0.1},"output":{"price":0.5}}},"recommended_api":"responses"},
+{"id":"kimi-k3","object":"model","owned_by":"opencode","name":"Kimi K3","type":"chat","modalities":{"input":["text","image/jpeg","image/png","video/mp4"]},"capabilities":{"tools":{"supported":true},"reasoning":{"supported":true,"effort":["max"]}},"limit":{"context":1048576,"output":1048576},"cost":{"text":{"input":{"price":3},"output":{"price":15}}},"recommended_api":"chat-completions"},
+{"id":"mimo-v2.6-flash","object":"model","owned_by":"opencode","name":"MiMo-V2.6-Flash","type":"chat","modalities":{"input":["text","image/jpeg","image/png","audio/mpeg","video/mp4"]},"capabilities":{"tools":{"supported":true},"reasoning":{"supported":true}},"limit":{"context":1048576,"output":131072},"cost":{"text":{"input":{"price":0.14},"output":{"price":0.28}}},"recommended_api":"chat-completions"},
+{"id":"jev-1.14","object":"model","owned_by":"opencode","name":"Jev 1.14","type":"decision","modalities":{"input":["text","image/png","image/jpeg"]},"capabilities":{"tools":{"supported":false},"reasoning":{"supported":false}},"limit":{"context":64000},"cost":{"text":{"input":{"price":0.042},"output":{"price":0}}},"recommended_api":"systemone"},
+{"id":"text-embedding-3-small","object":"model","owned_by":"opencode","name":"text-embedding-3-small","type":"embedding","modalities":{"input":["text"]},"capabilities":{"tools":{"supported":false},"reasoning":{"supported":false}},"limit":{"context":8192,"output":0},"cost":{"text":{"input":{"price":0.02},"output":{"price":0}}},"recommended_api":"embeddings"},
+{"id":"beam-contributor","object":"model","owned_by":"opencode","name":"Beam Contributor","type":"chat","modalities":{"input":["text"]},"capabilities":{"tools":{"supported":true},"reasoning":{"supported":true,"effort":["low","medium","high","xhigh","max"]}},"limit":{"context":1048576,"output":131072},"cost":{"text":{"input":{"price":0},"output":{"price":0}}},"recommended_api":"chat-completions"}
+]}"#;
+
+    #[test]
+    fn opencode_go_s_catalog_lists_the_chat_models_alone() {
+        // A decision or embedding model has no chat surface; the free
+        // `beam-contributor` is a chat model like any other.
+        let ids: Vec<String> = parse_models(OPENCODE_GO_CATALOG, "opencode_go")
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "beam-contributor",
+                "gpt-6-luna",
+                "kimi-k3",
+                "mimo-v2.6-flash"
+            ]
+        );
+    }
+
+    #[test]
+    fn opencode_go_s_catalog_names_each_model_s_window_images_and_levels() {
+        let models = parse_models(OPENCODE_GO_CATALOG, "opencode_go").unwrap();
+        let find = |id: &str| models.iter().find(|m| m.id == id).unwrap();
+        let luna = find("gpt-6-luna");
+        assert_eq!(luna.display_name, "GPT-6 Luna");
+        // The input cap, not the nominal window: what the API enforces.
+        assert_eq!(luna.context, Some(922_000));
+        assert_eq!(
+            luna.vision,
+            Some(true),
+            "image/* MIME types are image input"
+        );
+        let ladder = luna.reasoning.as_ref().expect("a reasoner");
+        assert_eq!(
+            ladder.efforts,
+            [
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::XHigh,
+                ReasoningEffort::Max
+            ]
+        );
+        assert!(ladder.can_disable, "a listed `none` is the off switch");
+        let kimi = find("kimi-k3");
+        assert_eq!(kimi.context, Some(1_048_576), "no input cap: the window");
+        let kimi_ladder = kimi.reasoning.as_ref().expect("a reasoner");
+        assert_eq!(kimi_ladder.efforts, [ReasoningEffort::Max]);
+        assert!(!kimi_ladder.can_disable, "`none` unlisted, never sent");
+        let beam = find("beam-contributor");
+        assert_eq!(beam.vision, Some(false), "text in, text out");
+        assert!(
+            beam.reasoning
+                .as_ref()
+                .is_some_and(|r| r.efforts.len() == 5 && !r.can_disable)
+        );
+        // A model that reasons at a depth it takes no level for offers no
+        // Ctrl+T: a level sent there is one the model never listed.
+        let mimo = find("mimo-v2.6-flash");
+        assert_eq!(mimo.vision, Some(true));
+        assert_eq!(mimo.reasoning, None);
+    }
+
     const CLINE_CATALOG: &str = r#"{"data":[
       {"id":"z-ai/glm-5.3-flash","name":"Z.ai: GLM 5.3 Flash","context_length":1048576,
        "architecture":{"input_modalities":["text","image","video"],"output_modalities":["text"]},

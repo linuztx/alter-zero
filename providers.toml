@@ -47,6 +47,9 @@
 #     the Ctrl+T thinking level from: OpenRouter's `reasoning` object by
 #     default, or `reasoning_effort` for OpenAI's own top-level string, which
 #     OmniRoute's route to Claude models reads (docs/providers/user-providers.md).
+#   - `session_header` (optional) is a request header that carries the
+#     session's id on every chat request, for a server that routes or caches
+#     on one: OpenCode Go's `x-opencode-session` (docs/providers/opencode-go.md).
 #
 # The active provider/model is chosen with `ALTER_ZERO_PROVIDER` /
 # `ALTER_ZERO_MODEL`, or interactively with the `/model` picker, and persists to
@@ -203,6 +206,38 @@ api_key_env = "OLLAMA_API_KEY"
 
 [providers.ollama_cloud.kwargs]
 api_base = "https://ollama.com"
+
+# OpenCode Go — OpenCode's $10/month subscription to open coding models,
+# reached with an API key from the OpenCode Console, the one OpenCode's own
+# `OPENCODE_API_KEY` holds (docs/providers/opencode-go.md). The catalog lists
+# each model with its native API, but Console translates every text model to
+# every API, so the one chat-completions route below reaches all of them —
+# the plan's free models (`beam-contributor`, `iceman-contributor-free`,
+# `subq-savant-1.4-free`) among them, still usable once the plan's limit is
+# reached. The listing is Go's own `/inference/go/v1/models`, whose records
+# carry each model's window, image input and effort levels.
+#
+# Go is for coding agents that name themselves and keep a stable session id
+# per conversation: a request without `x-opencode-session` is answered 400
+# `MissingSessionID`. `session_header` carries the session's cache key there,
+# and Go routes and caches on it — so the body's `prompt_cache_key`, a field
+# OpenCode's own client never sends, is dropped. OpenCode's free tier for
+# keyless use is not this: its docs keep that to OpenCode itself.
+[providers.opencode_go]
+name = "OpenCode Go"
+description = "OpenCode's $10/month subscription to tested open coding models — GLM, Kimi, DeepSeek, Qwen, MiniMax and more — with free models that keep working past the plan's limit."
+api_key_url = "https://opencode.ai/console"
+api_key_env = "OPENCODE_API_KEY"
+api_model_base = "https://opencode.ai/inference/go/v1"
+reasoning_param = "reasoning_effort"
+session_header = "x-opencode-session"
+drop_params = ["prompt_cache_key"]
+
+[providers.opencode_go.extra_headers]
+User-Agent = "alter-zero"
+
+[providers.opencode_go.kwargs]
+api_base = "https://opencode.ai/inference/go/openai/v1"
 
 [providers.openrouter]
 name = "OpenRouter"

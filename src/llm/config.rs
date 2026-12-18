@@ -251,13 +251,21 @@ pub struct Provider {
     /// Every request carries `stream_options` and `prompt_cache_key`, and a
     /// strict server answers a field it does not know with an error — while
     /// TOML has no null, so a kwarg can replace such a field but never remove
-    /// it. Empty for every shipped provider.
+    /// it. Empty for every shipped provider but OpenCode Go, which drops
+    /// `prompt_cache_key` for its session header ([`Self::session_header`]).
     #[serde(default)]
     pub drop_params: Vec<String>,
     /// The request field the server reads the thinking mode from — the
     /// `reasoning` object by default (see [`ReasoningParam`]).
     #[serde(default)]
     pub reasoning_param: ReasoningParam,
+    /// A request header that carries the session's cache-affinity key
+    /// ([`Selection::cache_key`]) on every chat request — OpenCode Go's
+    /// `x-opencode-session`, which it routes and caches on and refuses a
+    /// request without (`docs/providers/opencode-go.md`). `None` for a
+    /// provider that keys on the body's `prompt_cache_key` alone.
+    #[serde(default)]
+    pub session_header: Option<String>,
     /// Every top-level key of the block this build does not read. Kept rather
     /// than dropped so a user's own file can be told about a typo — a misspelt
     /// key otherwise reads as configuration while changing nothing
@@ -607,6 +615,12 @@ impl ProvidersFile {
             extra_body: provider.extra_body(),
             drop_params: provider.drop_params.clone(),
             reasoning_param: provider.reasoning_param,
+            session_header: provider
+                .session_header
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string),
         })
     }
 }
@@ -914,6 +928,9 @@ pub struct ModelConfig {
     /// The request field the thinking mode rides in on the chat-completions
     /// wire (see [`Provider::reasoning_param`]).
     pub reasoning_param: ReasoningParam,
+    /// The header the session's cache key rides in (see
+    /// [`Provider::session_header`]), sent by [`Self::session_headers`].
+    pub session_header: Option<String>,
 }
 
 /// The fields no request goes without, which [`ModelConfig::drop_refused`]
@@ -957,6 +974,20 @@ impl ModelConfig {
             extra_body: serde_json::Map::new(),
             drop_params: Vec::new(),
             reasoning_param: ReasoningParam::Reasoning,
+            session_header: None,
+        }
+    }
+
+    /// The per-session headers a chat request carries: the session's cache
+    /// key under the provider's [`session_header`](Self::session_header),
+    /// when it names one and the boundary minted a key — nothing otherwise.
+    #[must_use]
+    pub fn session_headers(&self) -> Vec<(String, String)> {
+        match (self.session_header.as_deref(), self.cache_key.as_deref()) {
+            (Some(name), Some(key)) if !key.is_empty() => {
+                vec![(name.to_string(), key.to_string())]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -1891,6 +1922,100 @@ api_base = "http://127.0.0.1:11434"
     }
 
     #[test]
+    fn the_builtin_file_ships_opencode_go_on_its_chat_completions_route() {
+        // OpenCode Go (`docs/providers/opencode-go.md`): one pasted key, read
+        // from OpenCode's own `OPENCODE_API_KEY`, in front of every Go model.
+        // Console translates each text model to every API, so the one
+        // chat-completions route reaches them all — the free ones included —
+        // and the catalog is Go's own list, beside it.
+        let file = ProvidersFile::builtin();
+        let go = file.get("opencode_go").expect("shipped");
+        assert_eq!(go.name, "OpenCode Go");
+        assert_eq!(go.auth, AuthScheme::ApiKey);
+        assert_eq!(go.wire_api, WireApi::Chat);
+        assert_eq!(go.key_env("opencode_go"), "OPENCODE_API_KEY");
+        assert_eq!(
+            go.kwargs.api_base,
+            "https://opencode.ai/inference/go/openai/v1"
+        );
+        assert_eq!(
+            go.api_model_base.as_deref(),
+            Some("https://opencode.ai/inference/go/v1")
+        );
+        assert_eq!(
+            go.api_key_url.as_deref(),
+            Some("https://opencode.ai/console")
+        );
+        assert!(
+            go.description
+                .as_deref()
+                .is_some_and(|d| d.contains("free")),
+            "the key step says the free models come with it"
+        );
+        // Go reads the level from OpenAI's own top-level field.
+        assert_eq!(go.reasoning_param, ReasoningParam::ReasoningEffort);
+        // Go turns away a coding-agent request with no session id
+        // (`MissingSessionID`) and asks a client to name itself.
+        assert_eq!(go.session_header.as_deref(), Some("x-opencode-session"));
+        assert_eq!(
+            go.extra_headers.get("User-Agent").map(String::as_str),
+            Some("alter-zero")
+        );
+        // The session header is what Go keys its routing and cache on; the
+        // body's affinity hint is a field its own client never sends.
+        assert_eq!(go.drop_params, ["prompt_cache_key"]);
+    }
+
+    #[test]
+    fn a_session_header_carries_the_sessions_cache_key() {
+        // A provider that keys its routing on a header names it, and every
+        // request of the session carries the per-session cache key there.
+        let file = ProvidersFile::builtin();
+        let sel = Selection {
+            provider_id: "opencode_go".to_string(),
+            model: "glm-5.4".to_string(),
+            api_key: Some("oc_sk_test".to_string()),
+            cache_key: Some("alter-zero-42".to_string()),
+            ..Selection::default()
+        };
+        let cfg = file.model_config(&sel).expect("resolves");
+        assert_eq!(
+            cfg.session_headers(),
+            [(
+                "x-opencode-session".to_string(),
+                "alter-zero-42".to_string()
+            )]
+        );
+        // No key minted, nothing to send; a provider naming no header sends
+        // none.
+        let unkeyed = file
+            .model_config(&Selection {
+                cache_key: None,
+                ..sel.clone()
+            })
+            .expect("resolves");
+        assert!(unkeyed.session_headers().is_empty());
+        let openrouter = file
+            .model_config(&Selection {
+                provider_id: "openrouter".to_string(),
+                ..sel
+            })
+            .expect("resolves");
+        assert!(openrouter.session_headers().is_empty());
+    }
+
+    #[test]
+    fn a_user_block_can_name_a_session_header() {
+        let file = ProvidersFile::parse(
+            "[providers.x]\nname = \"X\"\nsession_header = \"x-session\"\n[providers.x.kwargs]\napi_base = \"https://x/v1\"\n",
+        )
+        .expect("parses");
+        let x = file.get("x").expect("listed");
+        assert_eq!(x.session_header.as_deref(), Some("x-session"));
+        assert!(x.unread.is_empty(), "{:?}", x.unread);
+    }
+
+    #[test]
     fn the_builtin_file_ships_lm_studio_as_a_local_server() {
         // LM Studio's server, reached the way Ollama's is: no key needed, its
         // address in a variable of its own — `/login` → Sign in with a local
@@ -2466,14 +2591,17 @@ api_base = "http://localhost:20128/v1"
         };
         let cfg = file.model_config(&sel).expect("defined");
         assert_eq!(cfg.reasoning_param, ReasoningParam::ReasoningEffort);
-        // Every shipped provider, and the fallback, keeps the object.
+        // Every shipped provider but OpenCode Go, and the fallback, keeps
+        // the object (`docs/providers/opencode-go.md`).
         let shipped = ProvidersFile::builtin();
-        assert!(
-            shipped
-                .providers
-                .values()
-                .all(|p| p.reasoning_param == ReasoningParam::Reasoning)
-        );
+        for (id, provider) in &shipped.providers {
+            let expected = if id == "opencode_go" {
+                ReasoningParam::ReasoningEffort
+            } else {
+                ReasoningParam::Reasoning
+            };
+            assert_eq!(provider.reasoning_param, expected, "{id}");
+        }
         assert_eq!(
             ModelConfig::fallback().reasoning_param,
             ReasoningParam::Reasoning
@@ -2750,10 +2878,16 @@ api_base = "https://api.mistral.ai/v1"
             .expect("resolves");
         assert_eq!(cfg.drop_params, ["prompt_cache_key", "stream_options"]);
         assert!(ModelConfig::fallback().drop_params.is_empty());
-        // No shipped provider drops anything.
+        // No shipped provider drops anything but OpenCode Go, whose session
+        // header stands in for the body's affinity key.
         let builtin = ProvidersFile::builtin();
         for id in builtin.ids() {
-            assert!(builtin.get(&id).unwrap().drop_params.is_empty(), "{id}");
+            let dropped = &builtin.get(&id).unwrap().drop_params;
+            if id == "opencode_go" {
+                assert_eq!(dropped, &["prompt_cache_key"]);
+            } else {
+                assert!(dropped.is_empty(), "{id}");
+            }
         }
     }
 

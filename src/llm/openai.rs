@@ -804,6 +804,11 @@ impl OpenAiClient {
         for (k, v) in &self.cfg.extra_headers {
             req = req.header(k, v);
         }
+        // The session id a provider routes and caches on — OpenCode Go's
+        // `x-opencode-session` (`docs/providers/opencode-go.md`).
+        for (k, v) in self.cfg.session_headers() {
+            req = req.header(k, v);
+        }
         // The credential's own identity — the account a ChatGPT request is
         // made on behalf of, and the client identity that account expects.
         for (k, v) in &auth.headers {
@@ -4175,6 +4180,69 @@ mod native_tests {
             }
         });
         (base, received)
+    }
+
+    /// A chat-completions stand-in that answers one request with a short
+    /// reply and hands back that request's header lines, lower-cased.
+    fn header_capture() -> (String, std::sync::mpsc::Receiver<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut reader = BufReader::new(stream);
+            let mut headers = Vec::new();
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                let line = line.trim_end().to_ascii_lowercase();
+                if let Some(value) = line.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+                headers.push(line);
+            }
+            let mut request = vec![0u8; length];
+            let _ = reader.read_exact(&mut request);
+            let _ = sent.send(headers);
+            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\
+                 connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let mut stream = reader.into_inner();
+            let _ = stream.write_all(reply.as_bytes());
+            let _ = stream.flush();
+        });
+        (base, received)
+    }
+
+    #[test]
+    fn a_chat_request_carries_the_session_header_its_provider_names() {
+        // OpenCode Go answers a request without `x-opencode-session` with a
+        // 400 (`docs/providers/opencode-go.md`): the session's cache key
+        // rides that header on the chat request itself.
+        let (base, headers) = header_capture();
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = base;
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.cache_key = Some("alter-zero-42".into());
+        cfg.session_header = Some("x-opencode-session".into());
+        OpenAiClient::new(cfg)
+            .stream_chat(running_round(), &CancelToken::new(), |_| {})
+            .expect("the stand-in answers");
+        let sent = headers.recv().expect("one request");
+        assert!(
+            sent.iter()
+                .any(|h| h == "x-opencode-session: alter-zero-42"),
+            "{sent:?}"
+        );
     }
 
     /// A whole Messages stream saying `text`.

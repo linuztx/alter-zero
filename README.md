@@ -221,6 +221,7 @@ Connect to a supported subscription service, API provider, or local model server
 | **Ollama** | Local model: enter your server's address, which is tested before it's saved; no key required. | Run inference on your own machine with locally hosted models. |
 | **LM Studio** | Local model: enter your server's address, tested the same way; a token only if the server requires one. | Run the models you downloaded in [LM Studio](https://lmstudio.ai/download); start its server first. |
 | **Ollama Cloud** | API key. | Use open models hosted by Ollama. |
+| **OpenCode Go** | API key from the [OpenCode Console](https://opencode.ai/console), on a Go subscription. | Tested open coding models (GLM, Kimi, DeepSeek, Qwen, MiniMax and more) for $10/month, plus free models that keep working past the plan's limit ([details](docs/providers/opencode-go.md)). |
 
 The footer shows your active model, thinking mode, speed tier and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
 

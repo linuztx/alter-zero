@@ -24,6 +24,7 @@ shows `dummy_model_name`.
 | Anthropic | Sign in with an API key | A key from the [Claude Console](https://platform.claude.com/settings/keys) |
 | Cline | Sign in with an API key | A key from your [Cline account](https://app.cline.bot/dashboard/account), paid from its credits |
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
+| OpenCode Go | Sign in with an API key | A key from the [OpenCode Console](https://opencode.ai/console) on a workspace with a Go subscription; its free models come with it |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
 | LM Studio | Sign in with a local model | [LM Studio](https://lmstudio.ai/download) running its server |
@@ -161,7 +162,7 @@ Models that reason before they answer offer levels such as `low`, `medium` and
 
 Both work mid-turn and apply from your next message. Which levels exist comes
 from the provider: ChatGPT, OpenRouter, Copilot, Anthropic, xAI, Venice,
-Cline, Antigravity and Ollama models offer them where the model supports
+Cline, Antigravity, OpenCode Go and Ollama models offer them where the model supports
 thinking. A model that doesn't think says so when you press **Ctrl+T**.
 
 ## Use a faster speed tier
@@ -243,6 +244,7 @@ alter-zero
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
 | Ollama | `ollama` | `OLLAMA_HOST` for the address; `OLLAMA_HOST_API_KEY` if it needs one |
 | Ollama Cloud | `ollama_cloud` | `OLLAMA_API_KEY` |
+| OpenCode Go | `opencode_go` | `OPENCODE_API_KEY` |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
 | Venice | `venice` | `VENICE_API_KEY` |
 | xAI Grok | `xai_grok` | `XAI_GROK_REFRESH_TOKEN` |
