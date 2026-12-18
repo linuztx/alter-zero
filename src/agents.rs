@@ -569,6 +569,12 @@ impl AgentRun {
     /// Events for an already-settled agent are dropped (a late chunk racing
     /// a local kill).
     pub fn apply(&mut self, event: &StreamEvent) -> bool {
+        self.apply_at(event, "")
+    }
+
+    /// Use the same local finish time for the agent's summary and the
+    /// parent session's completion notice, even if the view opens later.
+    pub(crate) fn apply_at(&mut self, event: &StreamEvent, timestamp: &str) -> bool {
         if self.status.is_final() {
             // One event reaches a settled run: a message delivered into it
             // (`docs/input/queue.md`). A continuation is what delivered it — the
@@ -967,7 +973,7 @@ impl AgentRun {
                     // The past tense of the verb the view's line last wore.
                     verb: self.status_verb().done,
                     secs: self.runtime.as_secs(),
-                    timestamp: String::new(),
+                    timestamp: timestamp.to_owned(),
                     shells: 0,
                     tokens: usize::try_from(self.turn_usage_tokens).unwrap_or(usize::MAX),
                     estimated: 0,

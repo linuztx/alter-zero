@@ -469,7 +469,7 @@ impl App {
         let in_live_group = self.in_live_agent_group(id);
         let agent = self.agents.iter_mut().find(|agent| agent.id == id)?;
         let before = agent.status;
-        let settled = agent.apply(event);
+        let settled = agent.apply_at(event, &stamp);
         self.agents_generation += 1;
         if !settled {
             // Reopened, and by the user's message: only theirs is counted

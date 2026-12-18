@@ -1297,6 +1297,23 @@ fn launched_background_agents() -> App {
 }
 
 #[test]
+fn an_agents_summary_keeps_the_local_time_of_its_own_completion() {
+    let mut app = launched_background_agents();
+    app.set_clock(|| "11:13 PM".into());
+    app.apply_agent_event("a1", &StreamEvent::Chunk("28°C".into()));
+    app.set_clock(|| "11:14 PM".into());
+    let notice = app
+        .apply_agent_event("a1", &StreamEvent::StreamDone)
+        .expect("background completion");
+    app.set_clock(|| "11:15 PM".into());
+    let Some(HistoryItem::Summary(summary)) = app.agent("a1").unwrap().history.last() else {
+        panic!("missing agent turn summary");
+    };
+    assert_eq!(summary.timestamp, "11:14 PM");
+    assert_eq!(summary.timestamp, notice.timestamp);
+}
+
+#[test]
 fn an_observed_settle_owes_no_notice_but_still_updates_its_group_entry() {
     // An `agentoutput` waiting on the agent already handed the lead its
     // outcome — a notice would repeat it.

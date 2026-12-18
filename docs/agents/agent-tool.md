@@ -283,12 +283,14 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   (`docs/agents/agent-view-streaming.md`) — and its turns **end the way the main session's do**: the
   settle records a dim `Percolated for 59s · 6.1k tokens (2.8k cached)` summary on
   the agent's own transcript (its verb the past tense of the one the view's
-  line wore, rotated on the agent's own clock — `docs/screen/status-indicator.md`) (`AgentRun::apply`'s StreamDone arm pushes the
-  `HistoryItem::Summary`, its `tokens`/`cached` the **turn's** billed usage —
+  line wore, rotated on the agent's own clock — `docs/screen/status-indicator.md`).
+  `App::apply_agent_event` passes the local time to `AgentRun::apply_at` so
+  the summary and any completion notice share one stamp. `StreamDone` records a
+  `HistoryItem::Summary` with the **turn's** billed usage from
   `AgentRun::turn_usage_*`, reset by `reopen()` so each chat continuation
-  gets its own receipt while the roster tally stays cumulative; the runtime
-  was frozen at its live value just before the settling event, so `secs` is
-  the turn's elapsed), the view commits it at StreamDone
+  gets its own receipt while the roster tally stays cumulative. The runtime
+  is frozen just before the settling event, so `secs` is the turn's elapsed
+  duration. The view commits the summary at `StreamDone`
   (`Session::commit_agent_view_event`), every rebuild and the Ctrl+O agent
   transcript render it from history, the derived context skips it as chrome
   like any summary, and a failed run records none (main parity — the red
