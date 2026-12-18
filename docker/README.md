@@ -1,8 +1,9 @@
 # Alter Zero on headless Kali Linux
 
 Run Alter Zero on [Kali Rolling](https://www.kali.org/docs/containers/official-kalilinux-docker-images/)
-with Docker or Podman. Each release compiles Alter Zero on Kali for Linux
-**AMD64** and **ARM64**. [Docker Hub](https://hub.docker.com/r/linuztx/alter-zero-kali)
+with Docker or Podman. The images contain the same executable as the
+Linux release archive for **AMD64** or **ARM64**.
+[Docker Hub](https://hub.docker.com/r/linuztx/alter-zero-kali)
 serves the right image for your CPU.
 
 ## Quick start
@@ -382,7 +383,18 @@ Left out because they are large and not everyone wants them: `binutils`
 (`strings`, `objdump`; +33 MB), `tcpdump` (+22 MB), a compiler, man pages,
 translations.
 
-To **add packages** to a local image, start a Dockerfile with
+### Optional local builds
+
+To **test local source changes**, run these commands from the repository
+root. Docker compiles the checkout in a separate Kali stage. Only the
+executable enters the runtime image.
+
+```sh
+docker buildx build --load -f docker/Dockerfile -t alter-zero:dev .
+docker/run.sh --image alter-zero:dev ~/projects/site
+```
+
+To **add packages** to a published version, start a Dockerfile with
 `FROM docker.io/linuztx/alter-zero-kali:latest`. From a checkout you can
 also use the optional helper. It installs a checksum-verified GitHub archive
 and tags your custom build separately as `alter-zero:kali`.

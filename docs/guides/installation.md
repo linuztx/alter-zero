@@ -237,7 +237,10 @@ Quitting removes the container. The `alter-zero-home` volume keeps your
 sign-ins, settings and sessions for the next run.
 
 Use `:latest` for the stable release or replace it with a published
-`:vX.Y.Z` tag. To check the installed version, append `--version` after
+`:vX.Y.Z` tag. Each image contains the executable from the matching
+Linux release archive. To try changes from a checkout, see
+[Optional local builds](../../docker/README.md#optional-local-builds).
+To check the installed version, append `--version` after
 `alter-zero`. The [container guide](../../docker/README.md) covers
 [updates](../../docker/README.md#updating), long-running containers,
 ports, pictures inside tmux and pasting images.

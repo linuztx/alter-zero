@@ -16,7 +16,8 @@ release heading when a version is cut.
 
 - **Run Alter Zero from Docker Hub** on Linux AMD64 and ARM64. The
   [Kali image](docs/guides/installation.md#run-it-in-a-kali-linux-container)
-  starts with `docker run` from your project folder. The examples use
+  includes the same executable as the Linux release archive for your CPU.
+  Start it with `docker run` from your project folder. The examples use
   [host networking](docker/README.md#ports) so you can open development
   servers on `localhost`. Use `:latest` for the current stable release or
   pin a version. Compose and `docker/run.sh` also use the published image

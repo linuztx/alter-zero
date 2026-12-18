@@ -149,6 +149,9 @@ in engine commands and pass --engine podman to the optional scripts.
 
 8. CUSTOM BUILDS AND TESTS   (from a checkout)
 
+   docker buildx build --load -f docker/Dockerfile -t alter-zero:dev .
+   docker/run.sh --image alter-zero:dev         test local source changes
+
    docker/build.sh --with "binutils tcpdump"    build with a GitHub archive
    docker/run.sh --image alter-zero:kali        use that local image
 
