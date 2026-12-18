@@ -1149,8 +1149,9 @@ an installer.
   also supports the thread alone or no title.
   The project alone names an untitled conversation in the default mode.
   One writer spans `/worktree` switches, saves the shell's title on the
-  first write and restores it on disable or quit. Headless runs, classic
-  Herdr panes and GNU Screen leave the terminal title alone.
+  first write and restores it on disable or quit. Classic Herdr panes
+  receive the same title while status stays on the socket. Headless runs,
+  GNU Screen and opted-out Herdr sessions leave the terminal title alone.
 
 ## Architecture
 

@@ -16,9 +16,9 @@ smoke_begin
 # starts so the launch's escape is in the record too. A `!` command keeps
 # the terminal's id, which `hc` needs. The thread title arrives while the
 # turn is working, returns on --continue, and goes on /clear or quit.
-# With ALTER_ZERO_HERDR=0 nothing is written, and in a herdr pane the
-# socket's reports win. The fixture unsets HC_TERMINAL_ID, so only these
-# launches report.
+# Classic panes get the title too but report status on the socket.
+# ALTER_ZERO_HERDR=0 suppresses both in either host. The fixture unsets
+# HC_TERMINAL_ID, so only these launches report.
 S132B="${S}_herdrcore"
 HC_GO="$SMOKE_TMP/herdr-core.go"
 HC_APP="$SMOKE_TMP/herdr-app"
@@ -206,14 +206,23 @@ grep -qF '❯' "$HC_OFF" || fail "the capture recorded no frame, so its silence 
 expect_eq "$(hc_escapes "$HC_OFF")" "" "ALTER_ZERO_HERDR=0 writes no escape"
 [ ! -e "$HC_APP-off/programs.json" ] && [ ! -e "$HC_APP-off/my-icons" ] || fail "ALTER_ZERO_HERDR=0 wrote a profile"
 
-# (f) In a herdr pane the socket's reports win, though the id is set too
-# (a dead socket: the reports fail quietly, and the quit is not delayed).
-HC_PANE="$SMOKE_TMP/herdr-core-pane.raw"
-mkdir -p "$HC_APP-pane"
-hc_launch --continue "${S132B}_pane" "$HC_PANE" "$HC_TERMINAL" ALTER_ZERO_THREAD_TITLE=1 HERDR_ENV=1 HERDR_PANE_ID=w1:p3 \
-	"HERDR_SOCKET_PATH=$SMOKE_TMP/no-herdr.sock" "HERDR_APP_HOME=$HC_APP-pane"
-submit "${S132B}_pane" "/quit"
-wait_gone 5 "${S132B}_pane" || fail "the app did not exit on /quit in a herdr pane"
-grep -qF '❯' "$HC_PANE" || fail "the capture recorded no frame, so its silence proves nothing"
-expect_eq "$(hc_escapes "$HC_PANE")" "" "a herdr pane writes no herdr-core escape"
-[ ! -e "$HC_APP-pane/programs.json" ] && [ ! -e "$HC_APP-pane/my-icons" ] || fail "a herdr pane wrote a profile"
+# (f) A classic pane keeps status on its socket even with a herdr-core id.
+# Only the saved title and its clear reach the terminal, unless opted out.
+hc_classic() {
+	local sess="${S132B}_$1" raw="$SMOKE_TMP/herdr-$1.raw" home="$HC_APP-$1" expected="$2"
+	shift 2
+	mkdir -p "$home"
+	hc_launch --continue "$sess" "$raw" ALTER_ZERO_THREAD_TITLE=1 HERDR_ENV=1 HERDR_PANE_ID=w1:p3 \
+		"HERDR_SOCKET_PATH=$SMOKE_TMP/no-herdr.sock" "$@" "HERDR_APP_HOME=$home"
+	wait_for 5 "$sess" -F "─ Permission demo ─" || fail "$sess did not restore the thread title"
+	submit "$sess" "/quit"
+	wait_gone 5 "$sess" || fail "$sess did not exit on /quit"
+	grep -qF '❯' "$raw" || fail "$sess recorded no frame, so its silence proves nothing"
+	expect_eq "$(hc_escapes "$raw")" "$expected" "$sess terminal escapes"
+	[ ! -e "$home/programs.json" ] && [ ! -e "$home/my-icons" ] || fail "$sess wrote a profile"
+}
+hc_classic pane $'title=Permission demo\ntitle='
+hc_classic mixed $'title=Permission demo\ntitle=' "$HC_TERMINAL"
+hc_classic pane_off "" ALTER_ZERO_HERDR=0
+# Nested agents inherit the marker and socket but lack their own pane id.
+hc_classic nested "" HERDR_PANE_ID=

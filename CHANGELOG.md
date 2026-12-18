@@ -22,6 +22,8 @@ release heading when a version is cut.
 - **Herdr Desktop** shows the title in the Agents list and unnamed tabs.
   Starting a local session automatically adds the Crest SVG icon and
   an Alter Zero launcher to Herdr's **+** menu.
+  Classic Herdr panes can show the same title in the optional
+  `terminal_title` or `terminal_title_stripped` sidebar fields.
   [Working inside Herdr](docs/guides/configuration.md#working-inside-herdr)
 
 - **`$web-search` uses Keenable** for web search and Markdown page reads

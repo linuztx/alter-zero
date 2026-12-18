@@ -219,6 +219,15 @@ built to it:
   to write it before the process exits regardless. Against a socket nobody
   listens on, the connect fails at once and the quit is not delayed at all.
 
+### Terminal titles in classic panes
+
+The [terminal title writer](../screen/terminal-title.md) sends OSC 0
+in a classic pane. Herdr's [optional sidebar fields](https://github.com/herdrdev/herdr/blob/v0.9.3/docs/next/website/src/content/docs/agents.mdx#L150)
+`terminal_title` and `terminal_title_stripped` read this title independently
+of agent status. The socket still carries status, even if the pane inherits
+`HC_TERMINAL_ID`. The pane never sends OSC 7501 or registers a Desktop
+profile. `ALTER_ZERO_HERDR=0` suppresses both the title and the reports.
+
 ## herdr-core: the state as an escape
 
 herdr-core replaces herdr's panes with terminals, and its socket takes no
@@ -496,8 +505,10 @@ bytes `tmux pipe-pane` records from before the app starts: the launch's
 `!` command seeing `HC_TERMINAL_ID`, a mid-turn `/clear`'s `idle`, `clear`
 as the quit's last escape, `app=alter-zero` on every report and no escape
 inside a synchronized frame, then nothing at all with `ALTER_ZERO_HERDR=0`
-or in a herdr pane. Removing the mark `abandon_inflight` leaves makes the
-phase fail on the interrupted turn's `done`. It also checks that a title
+in either host. In a classic pane, with or without an inherited core id,
+the capture holds only the resumed title and its clear. Removing the mark
+`abandon_inflight` leaves makes the phase fail on the interrupted turn's
+`done`. It also checks that a title
 arrives during work, stays through the status changes and clears on
 `/clear`, comes back on `--continue` and clears on quit. A hidden title
 never reaches the terminal.

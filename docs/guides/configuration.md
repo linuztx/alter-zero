@@ -300,6 +300,10 @@ restarts reopens the conversation. In a [herdr-core](https://herdr.dev/core)
 terminal, the runtime under the Herdr app, it reports the same states, and
 what a prompt is waiting on, so `hc` shows Alter Zero by name.
 
+In classic Herdr, add `terminal_title` or `terminal_title_stripped` to
+the [agent sidebar](https://github.com/herdrdev/herdr/blob/v0.9.3/docs/next/website/src/content/docs/agents.mdx#L150)
+to display the conversation title. The default rows omit it.
+
 Herdr Desktop's Agents list and unnamed tabs use the terminal title,
 for example `Fix wrap bug | alter-zero`. The terminal shows up to 48
 characters of the thread and 24 of the project. Longer names end in

@@ -152,10 +152,9 @@ so a session in `~` doesn't persist "checkpoints off" into every later project.
 [`SessionSettings::availability`] carries the boundary's verdict, injected at
 bootstrap like the clock.
 
-**Terminal title** shows `off (unavailable)` under GNU Screen, in classic
-Herdr panes and in Herdr with reporting disabled. The session checks for
-a title writer when the menu opens. It leaves the directory's saved
-preference alone.
+**Terminal title** shows `off (unavailable)` under GNU Screen and in Herdr
+with reporting disabled. When the menu opens, the session checks for a
+title writer and leaves the directory's saved preference alone.
 
 ## The shape
 

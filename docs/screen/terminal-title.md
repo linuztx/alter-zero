@@ -36,8 +36,9 @@ clears the label and restores the saved title with XTWINOPS 23. Terminals
 without a title stack see the clear. A worktree switch keeps the same
 writer so it saves the original title just once.
 
-Headless sessions, classic Herdr panes and Herdr sessions with reporting
-disabled skip this writer. So does GNU Screen (`STY` set), which can
-truncate Unicode to terminal control bytes. In those terminals the setting
-reads `off (unavailable)`. Smoke phases 132b and 199
+Classic Herdr panes can display the same OSC 0 title in the sidebar.
+Their status still travels over the socket. Headless sessions and Herdr
+sessions with reporting disabled skip this writer. So does GNU Screen
+(`STY` set), which can truncate Unicode to terminal control bytes. In those
+terminals the setting reads `off (unavailable)`. Smoke phases 132b and 199
 check raw escapes and tmux's pane title.

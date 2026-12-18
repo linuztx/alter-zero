@@ -224,8 +224,8 @@ impl Session<'_> {
             imagegen: self.models.chatgpt_signed_in(),
             // Whether this terminal can draw a picture (`docs/rendering/images.md`).
             images: self.term.image_capability().0,
-            // The title writer is absent under GNU Screen, in classic Herdr
-            // panes and when Herdr reporting is disabled on its own terminal.
+            // The title writer is absent under GNU Screen and in Herdr
+            // sessions with reporting disabled.
             terminal_title: self.titles.is_some(),
             // Nowhere to keep an install id without a config home — and
             // nothing to turn on when the environment forbade it, which is

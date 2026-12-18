@@ -89,16 +89,18 @@ impl HerdrReporter {
         })
     }
 
-    /// Classic panes use only the socket. An opted-out Herdr session
-    /// must also stay silent when the ordinary terminal writer starts.
+    /// Both Herdr hosts read OSC 0 independently of their status reports.
+    /// An opted-out session must stay silent on both channels.
     pub(crate) fn allows_title(reporter: Option<&Self>) -> bool {
-        match reporter {
-            Some(reporter) => matches!(reporter.line, Line::Terminal(_)),
-            None => {
-                !std::env::var(herdr::TERMINAL_ID_ENV).is_ok_and(|id| !id.trim().is_empty())
-                    && !std::env::var(herdr::HERDR_ENV).is_ok_and(|flag| flag.trim() == "1")
-            }
+        if reporter.is_some() {
+            return true;
         }
+        if std::env::var(herdr::HERDR_ENV).is_ok_and(|flag| flag.trim() == "1") {
+            // A pane can use the title even without a Unix socket worker.
+            // Respect the opt-out and the missing pane id in nested agents.
+            return herdr::pane(|key| std::env::var(key).ok()).is_some();
+        }
+        !std::env::var(herdr::TERMINAL_ID_ENV).is_ok_and(|id| !id.trim().is_empty())
     }
 
     /// The session works in `dir` when the pane's shell is not in it, after
