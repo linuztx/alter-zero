@@ -9,7 +9,8 @@ use crate::ui::theme::{
 };
 use crate::ui::tool::{running_command_lines, tool_full_lines};
 use crate::ui::wrap::{
-    WrapMode, cols, ellipsize, ellipsize_start, truncate_cols, wrap_output, wrap_verbatim,
+    WrapMode, cols, ellipsize, ellipsize_middle, ellipsize_path, ellipsize_start, truncate_cols,
+    wrap_output, wrap_verbatim,
 };
 
 #[test]
@@ -44,6 +45,46 @@ fn ellipsize_start_keeps_the_tail_and_marks_the_cut_at_the_front() {
     assert_eq!(ellipsize_start("世界你好", 5), "…你好");
     assert_eq!(ellipsize_start("text", 0), "");
     assert_eq!(ellipsize_start("text", 1), "…");
+}
+
+#[test]
+fn ellipsize_middle_keeps_both_ends_and_marks_the_cut_between_them() {
+    // A branch's head says what kind of work it is (`feat/`) and its tail
+    // what sets it apart from its siblings (an issue number, a suffix), so a
+    // cut one loses its middle; the tail takes the odd column.
+    assert_eq!(ellipsize_middle("fits", 10), "fits");
+    assert_eq!(ellipsize_middle("feat/two-row-footer", 12), "feat/…footer");
+    assert_eq!(
+        ellipsize_middle("feat/two-row-footer", 15),
+        "feat/tw…-footer"
+    );
+    assert_eq!(cols(&ellipsize_middle("feat/two-row-footer", 12)), 12);
+    // Columns, not characters: a wide cell is kept or dropped whole, never
+    // split, and the row never overflows.
+    assert_eq!(ellipsize_middle("你好世界", 5), "你…界");
+    assert!(cols(&ellipsize_middle("你好世界", 4)) <= 4);
+    assert_eq!(ellipsize_middle("text", 0), "");
+    assert_eq!(ellipsize_middle("text", 1), "…");
+}
+
+#[test]
+fn ellipsize_path_keeps_the_root_and_the_name_and_cuts_the_folders_between() {
+    // A path's root says where it lives (`~`, `/tmp`, `/mnt/c`) and its
+    // name which directory it is: a cut path keeps the name whole behind
+    // the `…` and gives the rest of the room to its start.
+    let path = "~/Codes/rust/alter-zero";
+    assert_eq!(ellipsize_path(path, 40), path);
+    assert_eq!(ellipsize_path(path, 20), "~/Codes/…/alter-zero");
+    assert_eq!(ellipsize_path(path, 15), "~/C…/alter-zero");
+    assert_eq!(ellipsize_path(path, 13), "~…/alter-zero");
+    assert_eq!(cols(&ellipsize_path(path, 15)), 15);
+    // No room for a column of the root beside the name and its `…`: the
+    // path gives way from its start, keeping as much of the name as fits.
+    assert_eq!(ellipsize_path(path, 12), "…/alter-zero");
+    assert_eq!(ellipsize_path(path, 8), "…er-zero");
+    assert_eq!(ellipsize_path("~/世界/你好", 7), "~…/你好");
+    assert_eq!(ellipsize_path(path, 0), "");
+    assert_eq!(ellipsize_path(path, 1), "…");
 }
 
 #[test]

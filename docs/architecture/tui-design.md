@@ -183,8 +183,10 @@ tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
   (`docs/rendering/table-streaming.md`).
 - **Text a user must read whole wraps** (`model_view::model_wrapped_rows`,
   titles and subtitles too); a one-row element is cut with a `…`
-  (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its start,
-  `wrap::ellipsize_start`), never silently (`truncate_cols`), the `…` against
+  (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its middle, keeping
+  its root and name, `wrap::ellipsize_path`, or from its start in a column,
+  `wrap::ellipsize_start`; a branch from its middle, `wrap::ellipsize_middle`),
+  never silently (`truncate_cols`), the `…` against
   its word. A row too narrow gives up whole clauses in a fixed order.
 - Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
   invariant 2); what a user or a command typed keeps its spaces
@@ -260,7 +262,7 @@ Reach for these before writing a builder.
 | the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
 | an overlay's title and rules | `transcript::overlay_header`, `transcript::labeled_separator` |
 | a notice card | `header::notice_card_lines` |
-| cuts and colour steps | `wrap::ellipsize`, `wrap::ellipsize_start`, `wrap::clamp_spans`, `wrap::lerp_color`, `wrap::blend_color` |
+| cuts and colour steps | `wrap::ellipsize`, `wrap::ellipsize_start`, `wrap::ellipsize_middle`, `wrap::ellipsize_path`, `wrap::clamp_spans`, `wrap::lerp_color`, `wrap::blend_color` |
 
 ### The families
 

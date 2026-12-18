@@ -197,7 +197,7 @@ fn every_permission_mode_leads_with_the_mode_mark() {
 #[test]
 fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
     // The reservation comes off the left chain's budget, so the cwd gets the
-    // `…` cut — from its start, like every path, keeping the directory the
+    // `…` cut — in its middle, keeping its root and the directory the
     // session is in — while the right-edge mode survives whole, a gap still
     // between them.
     let mut app = App::new();
@@ -213,8 +213,8 @@ fn a_narrow_footer_truncates_the_left_content_never_the_mode() {
         "the mode survives whole, its mark too: {text}"
     );
     assert!(
-        text.starts_with("  ▸ …") && text.contains("working/directory"),
-        "the path gave way from its start: {text}"
+        text.starts_with("  ▸ ~/a/deep…/directory  "),
+        "the path gave way in its middle: {text}"
     );
 }
 
@@ -299,19 +299,19 @@ fn the_path_dims_its_parent_folders_and_bolds_its_name_in_the_link_blue() {
 
 #[test]
 fn a_cut_path_keeps_its_cut_dim_and_its_name_bold_and_blue() {
-    // Cut from its start, the path gives up parent folders first: the `…`
-    // and what is left of them stay dim, the name bold and blue. A cut that
-    // reaches into the name leaves its `…` dim all the same.
+    // Cut in its middle, the path gives up the folders between its root and
+    // its name: the `…` and what is left of them stay dim, the name bold and
+    // blue. A cut that reaches into the name leaves its `…` dim all the same.
     let mut app = App::new();
     app.set_session_info("dummy_model_name", "~/Codes/rust/alter-zero");
     app.set_git_branch(Some("main".to_string()));
     let (link, dim) = (palette().link, footer_color());
     let line = footer_workspace_line(&app, 30);
-    assert_eq!(plain(&line), "  ▸ …es/rust/alter-zero ⎇ main");
+    assert_eq!(plain(&line), "  ▸ ~/Codes…/alter-zero ⎇ main");
     assert_eq!(
         path_dress(&line)[..2],
         [
-            ("…es/rust/".to_string(), Some(dim), false),
+            ("~/Codes…/".to_string(), Some(dim), false),
             ("alter-zero".to_string(), Some(link), true),
         ]
     );
@@ -423,22 +423,70 @@ fn the_mode_stays_whole_beside_a_branch_too_long_for_the_row() {
 #[test]
 fn a_narrow_workspace_row_shares_its_room_between_the_path_and_the_branch() {
     // When `{cwd} ⎇ {branch}` overflows, neither name eats the other: each
-    // keeps at least half the room, the shorter one whole. The path gives
-    // way from its start (its last components say the most), the branch
-    // from its end.
+    // keeps at least half the room, the shorter one whole. Both give way in
+    // their middle: the path keeps its root and its name, the branch its
+    // kind of work and the suffix that sets it apart.
     let mut app = App::new();
     app.set_session_info("model", "~/Codes/rust/alter-zero");
     app.set_git_branch(Some("feat/two-row-footer".to_string()));
     // Room for 30 columns of names: the 23-column path and 19-column branch
     // can't both stay whole, so each gets 15 — half of what the mark leaves.
     let text = plain(&footer_workspace_line(&app, 37));
-    assert_eq!(text, "  ▸ …ust/alter-zero ⎇ feat/two-row-f…");
+    assert_eq!(text, "  ▸ ~/C…/alter-zero ⎇ feat/tw…-footer");
     // A short path keeps all of itself and hands the rest to the branch.
     app.set_session_info("model", "~/x");
     let text = plain(&footer_workspace_line(&app, 32));
     assert_eq!(text, "  ▸ ~/x ⎇ feat/two-row-footer");
     let text = plain(&footer_workspace_line(&app, 22));
-    assert_eq!(text, "  ▸ ~/x ⎇ feat/two-ro…");
+    assert_eq!(text, "  ▸ ~/x ⎇ feat/…footer");
+    // Siblings that share a long prefix stay apart: the tail survives.
+    app.set_git_branch(Some("linuztx/feature-footer-cleanup-1234".to_string()));
+    let text = plain(&footer_workspace_line(&app, 27));
+    assert_eq!(text, "  ▸ ~/x ⎇ linuztx/…nup-1234");
+}
+
+#[test]
+fn a_cut_inside_the_directory_name_keeps_a_literal_ellipsis_bold() {
+    // Only the `…` the cut inserts is dim: one the name itself holds is part
+    // of the name and stays bold beside it.
+    let mut app = App::new();
+    app.set_session_info("model", "/ab…cdefgh");
+    let (link, dim) = (Some(palette().link), Some(footer_color()));
+    assert_eq!(
+        path_dress(&footer_workspace_line(&app, 12)),
+        [
+            ("…".to_string(), dim, false),
+            ("…cdefgh".to_string(), link, true),
+        ]
+    );
+}
+
+#[test]
+fn workspace_cuts_keep_whole_graphemes_and_fit_tiny_widths() {
+    // A wide name, a combining accent and a joined emoji are kept or given
+    // up whole at every width, and the row is never wider than the terminal.
+    let mut app = App::new();
+    app.set_session_info("model", "~/projects/界");
+    app.set_git_branch(Some("e\u{301}x/branch-👩‍💻".into()));
+    let at = |width| plain(&footer_workspace_line(&app, width));
+    assert_eq!(at(18), "  ▸ ~/…/界 ⎇ e\u{301}x…👩‍💻");
+    // A wide ending takes both its columns or none.
+    assert_eq!(at(15), "  ▸ …/界 ⎇ e\u{301}…👩‍💻");
+    assert_eq!(at(14), "  ▸ …/界 ⎇ e\u{301}…");
+    // Too narrow for the root beside the name: the name keeps what fits.
+    assert_eq!(at(8), "  ▸ …/界");
+    assert_eq!(at(7), "  ▸ …界");
+    assert_eq!(at(5), "  ▸ …");
+    assert_eq!(at(4), "  ▸ ");
+    for width in 1..=40 {
+        let text = at(width);
+        assert!(cols(&text) <= usize::from(width), "{width}: {text:?}");
+        assert!(!text.contains('👩') || text.ends_with("👩‍💻"), "{text:?}");
+        assert!(
+            !text.contains('x') || text.contains("e\u{301}x"),
+            "{text:?}"
+        );
+    }
 }
 
 // --- the footer context gauge (docs/context/compact.md) ---
@@ -1134,7 +1182,7 @@ fn each_footer_row_leads_with_its_mark_in_its_first_names_colour() {
 fn a_narrow_footer_cuts_the_names_behind_each_rows_mark_never_the_mark() {
     // The mark is the row's bullet, not a clause to shed: a row too narrow
     // for its names cuts them behind it — the model from its end, the path
-    // from its start — and leaves the mark whole (`docs/screen/footer.md`).
+    // in its middle — and leaves the mark whole (`docs/screen/footer.md`).
     let mut app = with_session();
     app.set_git_branch(Some("main".to_string()));
     app.set_permission_mode(Some(crate::permission::PermissionMode::Master));

@@ -554,6 +554,49 @@ pub(super) fn ellipsize_start(text: &str, max: usize) -> String {
     format!("…{}", kept.concat())
 }
 
+/// [`ellipsize`] in the middle: `text` cut to `max` display columns keeping
+/// both ends around one `…` — for a branch, whose head says what kind of
+/// work it is (`feat/`) and whose tail what sets it apart from its siblings
+/// (`feat/…footer`). The tail takes the odd column. Whole grapheme
+/// clusters, like [`truncate_cols`]; never wider than `max`.
+pub(super) fn ellipsize_middle(text: &str, max: usize) -> String {
+    if cols(text) <= max {
+        return text.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let head = truncate_cols(text, (max - 1) / 2);
+    let tail = ellipsize_start(text, max - cols(&head));
+    format!("{head}{tail}")
+}
+
+/// A path cut to `max` display columns in its middle: its root (`~`, `/srv`)
+/// and its name — the last component with the separator before it — kept,
+/// the folders between them given up behind a `…` (`~/C…/alter-zero`). Where
+/// the name, its `…` and one column of the root don't fit, it gives way from
+/// its start instead ([`ellipsize_start`]), keeping as much of the name as
+/// fits. Separators are the platform's own (`\` too on Windows).
+pub(super) fn ellipsize_path(path: &str, max: usize) -> String {
+    if cols(path) <= max {
+        return path.to_string();
+    }
+    let name_start = path
+        .grapheme_indices(true)
+        .rfind(|(_, grapheme)| grapheme.starts_with(std::path::is_separator))
+        .map_or(0, |(start, _)| start);
+    let name = &path[name_start..];
+    let name_cols = cols(name);
+    if name_start == 0 || name_cols + 2 > max {
+        return ellipsize_start(path, max);
+    }
+    let head = truncate_cols(&path[..name_start], max - 1 - name_cols);
+    if head.is_empty() {
+        return ellipsize_start(path, max);
+    }
+    format!("{head}…{name}")
+}
+
 /// Truncate `s` to at most `max` display columns (column-aware, so wide glyphs
 /// count as two), returning the kept prefix. Measured per **grapheme cluster**
 /// with [`cols`] — the same str-level width every fit-check, pad, and ratatui
