@@ -20,8 +20,12 @@ scripts/release.sh prepare X.Y.Z     # bump + roll the changelog (a commit's wor
 git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HEAD vX.Y.Z
         │
         ▼  .github/workflows/release.yml
-   check ──► gate ──► build ×6 ──┬──► verify-release ──► publish ──┬──► npm-publish
-                                 └──► npm ─────────────────────────┘
+   check ─► gate ─► build ×6 ─┬─► verify-release ─┬─► publish
+                              │                   └─► docker-build ×2
+                              └─► npm
+
+   publish + docker-build ×2 ─► docker-publish
+   publish + npm             ─► npm-publish
 ```
 
 1. **`check`** — the tag names Cargo.toml's version, and Cargo.lock, the
@@ -50,10 +54,19 @@ git commit … && git tag -a vX.Y.Z -m "alter-zero vX.Y.Z" && git push origin HE
    publishes them: only on a published tag, only once the repository opts
    in with the `NPM_PUBLISH` variable, and only in the `npm` environment,
    whose rules admit release tags alone.
+7. **`docker-build`** waits for `verify-release`. Native AMD64 and ARM64
+   runners each download their matching Linux archive and checksum from
+   the same run. Each runner verifies the archive again, packages its
+   executable in Kali and tests the image. Publishing runs save the tested
+   images as separate workflow artifacts.
+8. **`docker-publish`** waits for the GitHub release and both images.
+   Only this tag-only job enters the `dockerhub` environment. A Docker Hub
+   outage leaves the GitHub release and npm jobs independent.
 
 Jobs default to `contents: read`. Only the tag-only `publish` job is granted
 `contents: write`, and only `npm-publish` is granted `id-token: write` for
-npm's trusted publishing and provenance. Neither job runs during a rehearsal.
+npm's trusted publishing and provenance. None of the publishing jobs run
+during a rehearsal.
 
 ### What a release carries
 
@@ -319,8 +332,10 @@ profile and artifact naming. The workflow calls these same scripts.
 | `publish VERSION [DIST] [--notes FILE] [--dry-run]` | `verify`, assemble `SHA256SUMS`, then `gh release create` **as a draft** with notes and every asset, then `gh release edit --draft=false` (`--latest` unless a pre-release). |
 | `download VERSION [DIST] [--from URL]` | A published release back into an empty `dist/`: its `SHA256SUMS`, then every asset it lists, with curl or wget (no `gh`), each beside its `.sha256` as `build` leaves it, then `verify`. `--from` names another repository root. |
 | `npm VERSION [DIST] [--out DIR] [--dry-run]` | `verify`, stage the four platform packages and the launcher under `target/npm`, then `npm publish` each not yet on the registry, the launcher last ([`docs/distribution/npm.md`](npm.md)). |
+| `docker-context DIST OUT` | On a native Linux runner, verify the release archive for the host CPU and stage its executable, `LICENSE` and `TELEMETRY.md` in a new directory for the Kali image. |
+| `docker VERSION [--dry-run]` | Verify the two loaded Kali images, push each architecture and create the Docker Hub tags. The dry run checks the images and prints the commands offline. |
 | `prepare VERSION` | The version bump and changelog roll, then `check`, then the commit/tag/push to run. |
-| `selftest` | 250-odd fixture-driven assertions over all of the above. |
+| `selftest` | Offline checks for the release commands, including Docker Hub publication with stub clients. |
 
 `check`'s rules:
 
@@ -377,11 +392,11 @@ an empty `[Unreleased]` — the notes would be empty too.
 ## Rehearsing
 
 **On GitHub, before the first tag**: run the Release workflow by hand
-(Actions → Release → *Run workflow*, `publish` off). It does everything a
-tag push does — `check`, the gate, all six builds and the combined asset
-verification — renders the notes into the job summary, keeps every `dist/`
-and the notes as artifacts for seven days, and prints the `gh` commands it
-would have run. A pull request touching the release tooling runs the same
+(Actions → Release → *Run workflow*, `publish` off). It runs `check`, the
+gate, all six archive builds, combined asset verification and the native
+Kali builds and smoke tests. It renders the notes into the job summary,
+keeps every `dist/` and the notes as artifacts for seven days, and prints
+the `gh` commands it would have run. A pull request touching the release tooling runs the same
 rehearsal automatically. Download `dist-aarch64-pc-windows-msvc` from a
 successful run to try the ARM64 ZIP before a tag is published.
 
@@ -447,12 +462,38 @@ sets `NPM_PUBLISH`, the tag push publishes the npm packages right after the
 GitHub release, from the same archives; [`docs/distribution/npm.md`](npm.md) covers the
 one-time setup and publishing a version by hand.
 
+### Docker Hub setup
+
+Before the first tag, create the public `linuztx/alter-zero-kali` repository
+on Docker Hub. In GitHub **Settings → Environments**, create `dockerhub`,
+allow only release tags matching `v*`, and add two environment secrets.
+`DOCKERHUB_USERNAME` is the Docker ID with write access and
+`DOCKERHUB_TOKEN` is its read/write access token. The job runs automatically
+for every published tag. A missing credential fails that job visibly.
+
+The [Kali Dockerfile](docker.md) copies the verified executable from the
+Linux release archive. Each runner compares the installed binary with the
+staged file, checks `alter-zero --version` and drives the real container.
+The publisher loads both saved images and checks the architecture and
+version of each before pushing either. It combines the `amd64-vX.Y.Z` and
+`arm64-vX.Y.Z` images into one index tagged `vX.Y.Z` and `X.Y.Z`. Docker
+tags spell the `+` in build metadata as `_`. Only a stable release that
+GitHub still identifies as latest also moves `latest`.
+
+If publishing fails, fix the credentials or registry issue and re-run the
+failed job while its image artifacts are available. Re-running a successful
+GitHub publish would encounter the immutable release check.
+
+### Arch Linux
+
 **The AUR packages follow the release, never lead it.** `aur/alter-zero`
 builds the tag's own source tarball and `aur/alter-zero-bin` repackages the
 release's Linux archives, and neither checksum can exist before the release
 does, so `prepare` leaves them alone and `check` never compares them. Once
 the release is published, bump both as [`docs/distribution/aur.md`](aur.md) describes
 and push the same files to the AUR.
+
+### Release notes
 
 While a version is in progress, changes land under `## [Unreleased]` in
 Keep a Changelog's groups (`Added`, `Changed`, `Deprecated`, `Removed`,

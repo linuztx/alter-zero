@@ -1,6 +1,6 @@
 # The headless Kali container
 
-`docker/` packages the published Alter Zero release on
+The release workflow publishes `docker.io/linuztx/alter-zero-kali` on
 [Kali Rolling](https://www.kali.org/docs/containers/official-kalilinux-docker-images/),
 for Docker and Podman alike. This is the design: what was decided, the
 measurement behind each decision, and what was tried and refused. How to *use*
@@ -8,24 +8,52 @@ it is [`docker/README.md`](../../docker/README.md) (and the plain-text
 `docker/build.txt`).
 
 ```
-docker/Dockerfile      the image
+docker/Dockerfile      package a release artifact, local build or published archive
 docker/build.sh        resolve the latest release, build          [WORKSPACE_DIR]
 docker/run.sh          create the container: workspace, ports, clipboard
 docker/lib.sh          the names and engine choice both scripts share
 docker/compose.yml     the same container, for Compose
+docker/compose.host.yml  optional Docker Compose override for localhost development
 docker/tests/          the scripts under a stub engine; the image under a real one
 /.dockerignore         the build context, as an allowlist
 ```
 
-## The release is downloaded, never built
+## Package the verified Linux binary
 
-The image installs the binary with the repository's own `install.sh`: the
-archive for the image's architecture, its SHA-256 checked against the published
-`SHA256SUMS`, refused on a mismatch. No Rust toolchain and no source enter the
-image, and a build is one `apt-get install` plus one 9 MB download — about a
-minute, against the several a release compile takes.
+Each [release](release.md) builds the Linux executable once per CPU. After
+archive verification, the native AMD64 and ARM64 runners each download
+their own `dist-<target>` artifact from the current run. This also works
+in a pull request rehearsal, before a GitHub release exists.
 
-`install.sh` runs in a **stage of its own** (`release`), and the final stage
+`scripts/release.sh docker-context dist kali-context` checks the version,
+SHA-256, archive layout and CPU with the release verifier. It also runs
+the cross-compiled ARM64 executable on ARM64. The new build context holds
+only `alter-zero`, `LICENSE` and `TELEMETRY.md`. With `BINARY_FROM=artifact`,
+BuildKit skips both the compiler and the public archive installer. The
+runner compares the installed executable byte for byte with the staged
+file, checks its version and smoke-tests the image before publication.
+
+The runtime starts over from `tools`. Only the executable crosses from the
+selected stage, so the source tree, registry cache, compiler and intermediate
+objects stay out of the distributed image. The `az` link, init process,
+workspace and home volume work the same for all three paths.
+
+### Local source builds
+
+With the repository root as the context, the Dockerfile defaults to
+`BINARY_FROM=compile`. This stage installs the C build tools and rustup
+on Kali, takes the channel from `rust-toolchain.toml` and runs
+`cargo build --profile dist --locked --bin alter-zero`. This lets a
+contributor try uncommitted changes without waiting for a release.
+
+### Custom builds from a published archive
+
+`docker/build.sh` selects `BINARY_FROM=archive` for quick local rebuilds
+with extra packages or an older release. The repository's `install.sh`
+downloads the archive for the requested architecture and verifies it
+against the published `SHA256SUMS`. This path needs no compiler.
+
+`install.sh` runs in a **stage of its own** (`archive`), and the final stage
 `COPY --from`s the one binary out of it, so neither the script nor its
 temporary files reach the image. The final stage then links
 `/usr/local/bin/az` to it, the short command `install.sh` adds beside the
@@ -57,16 +85,12 @@ one, and nothing about a new Alter Zero release should reinstall it.
 
 ### The build context is an allowlist
 
-The context is the repository root, because the Dockerfile `COPY`s
-`install.sh`, `LICENSE` and `TELEMETRY.md` from it. `/.dockerignore` is
-therefore `**` followed by three `!` lines. Measured, the context sent to the
-engine is **those three files and nothing else** — 39,574 bytes, which
-buildkit reports as `transferring context: 39.75kB` — from a checkout holding
-`.git`, a multi-gigabyte `target/`, and quite possibly a local `.env` of API
-keys. (The `519B` that buildkit prints a step earlier is the `.dockerignore`
-itself being loaded, not the context; they are separate `[internal] load`
-steps and it is an easy number to quote by mistake.) A denylist would have to
-be kept right forever; an allowlist is right by construction.
+Both local builds use the repository root. `/.dockerignore` starts with `**` and
+admits the Cargo manifests, pinned toolchain and flags, Rust sources,
+vendored patches, linker layout, embedded prompts, provider defaults and
+crest, plus the installer and runtime notices. This keeps `.git`, `target/`,
+local credentials and unrelated files out of the build. Keep the list in
+sync when adding a compile-time input.
 
 ## What is in it, by measurement
 
@@ -282,7 +306,19 @@ closes by granting `NET_RAW` itself:
 | either, through `run.sh` | yes | works | works | works |
 | either, `run.sh --no-net-raw` | no | works | works | `Couldn't open a raw socket` |
 
-## The container idles
+## Start a session or keep the container running
+
+The quick start passes `alter-zero` to `docker run --rm -it --network host`. That replaces
+the default command and keeps the init process. Only the project folder and
+named home volume persist on exit. See [Ports](#ports) for the network choice.
+
+Compose and `docker/run.sh` use the same Docker Hub image for new containers.
+The launcher pulls the default tag only if it is missing locally and
+checks that an explicit custom image exists before replacing a container.
+`docker/build.sh` still tags local builds as `alter-zero:kali` and passes
+that name to the launcher explicitly, keeping custom builds separate.
+
+### The container idles by default
 
 `ENTRYPOINT ["tini","--"]`, `CMD ["sleep","infinity"]`. The container is a
 place to `exec` into — once for `alter-zero`, again for a shell, in as many
@@ -421,11 +457,24 @@ runtime `pip install` writes to the container's writable layer. It survives
 `run.sh --replace`, exactly like an `apt install` at runtime. Making it a
 third volume was refused — it would mask the built venv on first run under
 some engines, and the honest fix for a package you want permanently is to bake
-it in with `RUN pip install ...` in a Dockerfile `FROM alter-zero:kali`.
+it in with `RUN pip install ...` in a Dockerfile `FROM docker.io/linuztx/alter-zero-kali:latest`.
 `--with python3-...` installs distribution packages for the system interpreter,
 not the virtualenv. The README says so where someone would hit it.
 
 ## Ports
+
+The interactive and persistent `docker run` examples use `--network host`
+so a development server can pick a free port and bind to `127.0.0.1`.
+The user can open that address from the host without recreating the
+container. This also lets the container reach services on the host's
+loopback interface. The examples drop `NET_RAW` because the host network
+no longer confines raw sockets to the container.
+
+The launcher and base Compose file keep their separate networks. For host
+mode the launcher example uses `--no-ports --no-net-raw -- --network host`.
+The Docker Compose override `docker/compose.host.yml` clears both inherited
+port mappings and the capability grant before dropping `NET_RAW`. Port
+mappings have no effect in host mode and Compose can reject the combination.
 
 The Dockerfile `EXPOSE`s TCP ports 22, 80, 3000, 5000, 8000, 8080, 8888 and
 9000–9009. This metadata does not publish host ports or start services; in
@@ -593,9 +642,6 @@ it, then ask Alter Zero to read its path.
 It names both variables because forwarding one is the fix, and the sentence is
 pinned to `APP_NAME`. A display that is named but unreachable — a forwarded
 socket gone stale — keeps arboard's cause whole and gains the same way around.
-The image installs a *published* binary, so the container sees this wording
-from the first release that carries it; the forwarding itself needs nothing
-new.
 
 ## Telemetry is left alone
 
@@ -622,24 +668,20 @@ home) without one test run landing in the production numbers.
 | | Needs | Covers |
 | --- | --- | --- |
 | `docker/tests/test_scripts.py` | nothing | `build.sh` and `run.sh` under a `PATH` holding only symlinked coreutils and recording stubs named `docker`, `podman`, `curl`, `wget`, `xauth` — the exact argv the engine would get; a bug can never reach a real engine or the network |
-| `docker/tests/test_dockerfile.py` | nothing | the Dockerfile itself: the default packages, the exposed ports, and the mirror list — its order, its tab, and that it is in place before the build's own `apt-get update` |
+| `docker/tests/test_dockerfile.py` | nothing | the release artifact and local compile stages, build context, default packages, exposed ports and mirror list |
 | `docker/tests/smoke_image.py` | the image | run inside it, no network: root and no added user, tools, terminfo, the scanner and its dpkg hook, the mirrors apt tries and their order, no listeners, telemetry on |
 | `docker/tests/smoke.sh` | an engine | the above, then `run.sh` for real: files cross the mount both ways, a server inside answers on the published port, everything it made is removed |
 
-They run in **`container.yml`**, a workflow of their own: the stub suite and
-`shellcheck` first, then the image built and smoked on **both engines**. Its
-trigger is the point — every push to `main` (the image comes from a *rolling*
-base and the newest release, so that is the canary for upstream drift), but a
-pull request only when it touches the packaging (`docker/**`, `install.sh`,
-the allowlist, the two COPYed files). Nothing in `src/` can break it — it
-installs a *published* release — so charging every unrelated pull request two
-full Kali builds, against Docker Hub, a Kali mirror and github.com's release
-redirect, would buy flake and nothing else.
+The `container.yml` workflow runs the offline suite and ShellCheck, then
+builds the archive path and runs the smoke tests on Docker and Podman.
+It runs on every push to `main`, on packaging pull requests and on demand.
+The release workflow tests the artifact path on both architectures,
+including during a rehearsal. `scripts/release.sh selftest` exercises the
+context with a packaged fixture and uses stand-ins for Docker and GitHub
+to test publishing.
 
 ## Refused
 
-- **Compiling in the image.** Minutes per build and a toolchain in the image,
-  to produce the binary the release workflow already published and checksummed.
 - **A `latest` resolved inside a `RUN`.** Cached forever; see above.
 - **A non-root user.** Asked for root, and a Kali user expects it. The
   ownership cost is real only under rootful Docker and is documented.

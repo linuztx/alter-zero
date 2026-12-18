@@ -120,10 +120,15 @@ pub fn turn_events(prompt: &str, image_count: usize) -> Vec<StreamEvent> {
 // the ReplySource impl
 match (scenario::select(&cue, permissions.is_some()).play, &permissions) {
     (Play::Gated(play), Some(gate)) => play(&Stage { gate, tx: &tx, cancel: &cancel }),
-    (Play::Script(script), _)       => replay(script(&cue), &tx, &cancel),
+    (Play::Script(script), _)       => replay(script(&cue)),
     …
 }
 ```
+
+For a scripted turn, `DummyAi::replay` sends each event before calling the
+supplied pause function. The worker passes `Pace::nap` with its cancellation
+token. The pacing test inspects the channel and records the duration at that
+point, so thread scheduling cannot change what it observes.
 
 ## Adding a scenario
 

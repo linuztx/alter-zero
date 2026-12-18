@@ -279,27 +279,26 @@ impl ReplySource for DummyAi {
         tx: UnboundedSender<StreamEvent>,
         cancel: CancelToken,
     ) -> JoinHandle<()> {
-        let startup_delay = self.startup_delay;
-        let chunk_delay = self.chunk_delay;
-        let pace = self.pace;
+        let mut dummy = self.clone();
         // The dummy can't read the files, only acknowledge how many arrived.
         let image_count = images.len();
-        let permissions = self.permissions.clone();
-        let ask = self.ask.clone();
-        let agents = self.agents.clone();
-        let scratchpad = self.scratchpad.clone();
-        let inputs = Inputs {
-            steer: self.steer.clone(),
-            board: self.background.clone(),
-        };
         thread::spawn(move || {
             // Pause before streaming so the status indicator is visible first
             // (interruptibly — an Esc during the wait reaps the thread at once).
-            pace.nap(startup_delay, &cancel);
+            let pace = dummy.pace;
+            pace.nap(dummy.startup_delay, &cancel);
             if cancel.is_cancelled() {
                 return;
             }
-            let cue = Cue::new(&prompt, image_count).with_scratchpad(scratchpad);
+            let cue = Cue::new(&prompt, image_count).with_scratchpad(dummy.scratchpad.take());
+            let replay =
+                |events| dummy.replay(events, &tx, &cancel, |delay| pace.nap(delay, &cancel));
+            let Self {
+                permissions,
+                ask,
+                agents,
+                ..
+            } = &dummy;
             match scenario::select(&cue, permissions.is_some(), ask.is_some(), agents.is_some())
                 .play
             {
@@ -308,43 +307,29 @@ impl ReplySource for DummyAi {
                 // resolves. Selection only offers one when the gate was
                 // attached, so the fallback arm is unreachable by
                 // construction; a script is the safe answer.
-                Play::Gated(play) => match &permissions {
+                Play::Gated(play) => match permissions {
                     Some(gate) => play(&Stage {
                         gate,
                         tx: &tx,
                         cancel: &cancel,
                         pace,
                     }),
-                    None => replay(
-                        turns::tools_turn(&cue),
-                        &tx,
-                        &cancel,
-                        &inputs,
-                        chunk_delay,
-                        pace,
-                    ),
+                    None => replay(turns::tools_turn(&cue)),
                 },
                 // The ask demo raises the question modal and blocks on the
                 // ask gate the same way (`docs/tools/ask.md`).
-                Play::Asked(play) => match &ask {
+                Play::Asked(play) => match ask {
                     Some(gate) => play(&scenario::AskStage {
                         gate,
                         tx: &tx,
                         cancel: &cancel,
                         pace,
                     }),
-                    None => replay(
-                        turns::tools_turn(&cue),
-                        &tx,
-                        &cancel,
-                        &inputs,
-                        chunk_delay,
-                        pace,
-                    ),
+                    None => replay(turns::tools_turn(&cue)),
                 },
                 // The subagent demo streams on the agent channel too, from
                 // the launched agent's own thread (docs/agents/agent-view-streaming.md).
-                Play::Agent(play) => match &agents {
+                Play::Agent(play) => match agents {
                     Some(registry) => play(&scenario::AgentStage {
                         agents: registry,
                         tx: &tx,
@@ -355,18 +340,9 @@ impl ReplySource for DummyAi {
                         gate: permissions.as_ref(),
                         pace,
                     }),
-                    None => replay(
-                        turns::tools_turn(&cue),
-                        &tx,
-                        &cancel,
-                        &inputs,
-                        chunk_delay,
-                        pace,
-                    ),
+                    None => replay(turns::tools_turn(&cue)),
                 },
-                Play::Script(script) => {
-                    replay(script(&cue), &tx, &cancel, &inputs, chunk_delay, pace)
-                }
+                Play::Script(script) => replay(script(&cue)),
             }
         })
     }
@@ -434,21 +410,13 @@ impl ReplySource for DummyAi {
     }
 }
 
-/// What a scripted turn reads at its round boundaries — the dummy's stand-in
-/// for `run_agent`'s `pending_inputs` seam: the session's mid-turn message
-/// queue, and the background registry's notice board when one is attached.
-struct Inputs {
-    steer: crate::steer::SteerQueue,
-    board: Option<crate::background::BackgroundRegistry>,
-}
-
-impl Inputs {
+impl DummyAi {
     /// Take what is waiting and announce it the way `run_agent` does —
     /// notices first, each by its board number, the user's messages last.
     /// `false` once the receiver has hung up.
     fn deliver(&self, tx: &UnboundedSender<StreamEvent>) -> bool {
         let notices = self
-            .board
+            .background
             .as_ref()
             .map(crate::background::BackgroundRegistry::take_pending_notices)
             .unwrap_or_default();
@@ -462,60 +430,59 @@ impl Inputs {
             .map(|text| StreamEvent::Steered { text });
         notices.chain(steered).all(|event| tx.send(event).is_ok())
     }
-}
 
-/// Play a scripted turn onto the channel: send each event, then pause for as
-/// long as [`pace`] says so the reply visibly streams — every piece of reply
-/// text `chunk_delay` apart. Stops early — sending nothing further — the
-/// moment `cancel` is tripped or the receiver hangs up.
-///
-/// **A resolved tool round is a round boundary here** (`docs/input/queue.md`): the
-/// point a real agent loop builds its next request at is the end of the
-/// round — its announced batch's **last** call resolved — so that is where a
-/// message the user queued mid-turn is taken and announced with
-/// [`StreamEvent::Steered`], and where a background note waiting on the board
-/// is read and announced with [`StreamEvent::NoticeDelivered`]
-/// (`docs/tools/background.md`). A call no batch announced is a round of its own.
-/// Without this the offline demo would show a queued row that only ever moved
-/// at the end of the turn — the behaviour this whole seam replaced — and
-/// taking them after a batch's *first* call recorded both inside a round the
-/// model never saw them in.
-fn replay(
-    events: Vec<StreamEvent>,
-    tx: &UnboundedSender<StreamEvent>,
-    cancel: &CancelToken,
-    inputs: &Inputs,
-    chunk_delay: Duration,
-    pacing: Pace,
-) {
-    // The announced batch's calls still to resolve.
-    let mut unresolved = 0usize;
-    for event in events {
-        if cancel.is_cancelled() {
-            return; // asked to stop — drop the rest quietly
-        }
-        if let StreamEvent::ToolBatch(calls) = &event {
-            unresolved = calls.len();
-        }
-        let resolves = matches!(
-            event,
-            StreamEvent::ToolEnd { .. }
-                | StreamEvent::ToolAnswered { .. }
-                | StreamEvent::ToolRejected { .. }
-                | StreamEvent::ToolBackgrounded { .. }
-        );
-        let pause = pace(&event, chunk_delay);
-        if tx.send(event).is_err() {
-            return; // receiver gone — stop quietly
-        }
-        if resolves {
-            unresolved = unresolved.saturating_sub(1);
-            if unresolved == 0 && !inputs.deliver(tx) {
-                return;
+    /// Play a scripted turn onto the channel: send each event, then pause for as
+    /// long as [`pace`] says so the reply visibly streams — every piece of reply
+    /// text `chunk_delay` apart. Stops early — sending nothing further — the
+    /// moment `cancel` is tripped or the receiver hangs up.
+    ///
+    /// **A resolved tool round is a round boundary here** (`docs/input/queue.md`): the
+    /// point a real agent loop builds its next request at is the end of the
+    /// round — its announced batch's **last** call resolved — so that is where a
+    /// message the user queued mid-turn is taken and announced with
+    /// [`StreamEvent::Steered`], and where a background note waiting on the board
+    /// is read and announced with [`StreamEvent::NoticeDelivered`]
+    /// (`docs/tools/background.md`). A call no batch announced is a round of its own.
+    /// Without this the offline demo would show a queued row that only ever moved
+    /// at the end of the turn — the behaviour this whole seam replaced — and
+    /// taking them after a batch's *first* call recorded both inside a round the
+    /// model never saw them in.
+    pub(super) fn replay(
+        &self,
+        events: Vec<StreamEvent>,
+        tx: &UnboundedSender<StreamEvent>,
+        cancel: &CancelToken,
+        mut pause_for: impl FnMut(Duration),
+    ) {
+        // The announced batch's calls still to resolve.
+        let mut unresolved = 0usize;
+        for event in events {
+            if cancel.is_cancelled() {
+                return; // asked to stop — drop the rest quietly
             }
-        }
-        if let Some(pause) = pause {
-            pacing.nap(pause, cancel);
+            if let StreamEvent::ToolBatch(calls) = &event {
+                unresolved = calls.len();
+            }
+            let resolves = matches!(
+                event,
+                StreamEvent::ToolEnd { .. }
+                    | StreamEvent::ToolAnswered { .. }
+                    | StreamEvent::ToolRejected { .. }
+                    | StreamEvent::ToolBackgrounded { .. }
+            );
+            let pause = pace(&event, self.chunk_delay);
+            if tx.send(event).is_err() {
+                return; // receiver gone — stop quietly
+            }
+            if resolves {
+                unresolved = unresolved.saturating_sub(1);
+                if unresolved == 0 && !self.deliver(tx) {
+                    return;
+                }
+            }
+            if let Some(pause) = pause {
+                pause_for(pause);
+            }
         }
     }
 }

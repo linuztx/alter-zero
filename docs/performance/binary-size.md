@@ -1,13 +1,11 @@
 # Binary size — the binary a release ships
 
-Every way of installing Alter Zero downloads the same file: `install.sh`, the
-npm platform packages, `alter-zero-bin` and the Docker image all unpack the
-release archive `scripts/release.sh build` makes (`docs/distribution/release.md`). Its size
-is a download for every install and a disk cost for every machine, so it was
-measured before anything changed, the way `docs/performance/build-time.md` measures
-compile time and `docs/performance/memory.md` measures RSS: what the bytes are, which
-knobs move them, and what each knob costs at runtime. This page is that
-measurement, what it changed, and what it refused.
+`install.sh`, the npm platform packages and `alter-zero-bin` unpack the
+release archive `scripts/release.sh build` makes ([release](../distribution/release.md)).
+The [Docker Hub image](../distribution/docker.md) uses the executable from
+the same Linux archive for each CPU. The archive size affects download time
+and the binary size affects disk usage. This page records the measurements
+behind the profile and the runtime cost of each option.
 
 ## The measurement
 

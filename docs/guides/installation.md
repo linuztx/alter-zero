@@ -2,8 +2,8 @@
 
 Alter Zero is a single binary. Use the one-line installer on Linux, macOS,
 or [Windows](#install-on-windows), or download a release archive. On
-Linux and macOS you can also use npm. This page covers installing, verifying,
-and uninstalling Alter Zero.
+Linux and macOS you can also use npm. To run without installing the binary
+on your machine, use the [Kali image](#run-it-in-a-kali-linux-container).
 
 ## What you need
 
@@ -206,24 +206,44 @@ It installs `/usr/bin/alter-zero`, and your AUR helper keeps it up to date.
 
 ## Run it in a Kali Linux container
 
-The repository's `docker/` folder builds a small headless Kali Linux image
-around the latest release, with a working set of command-line tools, for
-Docker or Podman. There's no published image; you build it from a clone:
+Open a terminal in the project folder you want to share. Docker downloads
+the Kali Rolling image from [Docker Hub](https://hub.docker.com/r/linuztx/alter-zero-kali) on first use.
+On Linux AMD64 or ARM64, or Docker Desktop running Linux containers, run
+this in a POSIX shell. With Podman, substitute `podman` for `docker`.
+
+With `--network host`, a server the agent starts on `127.0.0.1:3000` is
+available at [http://localhost:3000](http://localhost:3000) on your machine.
+The container can also reach your local services. Bind servers to
+`127.0.0.1` to keep them local. On Docker Desktop 4.34 or newer, turn on
+**Settings → Resources → Network → Enable host networking**. For more
+isolation or if host networking is unavailable, omit `--network host` and
+[publish only the ports you need](../../docker/README.md#publish-selected-ports-in-bridge-mode).
 
 ```bash
-git clone https://github.com/linuztx/alter-zero.git
-cd alter-zero
-docker/build.sh ~/projects/site              # add --engine podman for Podman
-docker exec -it -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
-  alter-zero-kali alter-zero
+docker run --rm -it --network host \
+  --cap-drop NET_RAW --security-opt no-new-privileges \
+  -e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX \
+  -v alter-zero-home:/root --mount type=bind,src="$PWD",dst=/workspace \
+  docker.io/linuztx/alter-zero-kali:latest alter-zero
 ```
 
-`~/projects/site` is mounted as the container's `/workspace`, and your
-sign-ins and sessions are kept in a volume, so both survive recreating the
-container. When signing in to ChatGPT there, choose
-**Device code login (headless)**. The
-[container guide](../../docker/README.md) covers workspaces, ports, pictures
-inside tmux, pasting images, and adding tools.
+Keep the final `alter-zero` argument. It starts the app immediately.
+Use `/login` to connect a provider. For ChatGPT, choose **Device code
+login (headless)**.
+
+The container runs as root. Edits in `/workspace` affect the current folder
+directly, and rootful Docker on Linux can leave files owned by root.
+Quitting removes the container. The `alter-zero-home` volume keeps your
+sign-ins, settings and sessions for the next run.
+
+Use `:latest` for the stable release or replace it with a published
+`:vX.Y.Z` tag. Each image contains the executable from the matching
+Linux release archive. To try changes from a checkout, see
+[Optional local builds](../../docker/README.md#optional-local-builds).
+To check the installed version, append `--version` after
+`alter-zero`. The [container guide](../../docker/README.md) covers
+[updates](../../docker/README.md#updating), long-running containers,
+ports, pictures inside tmux and pasting images.
 
 ## Build from source
 
@@ -355,7 +375,7 @@ Remove the binary the way you installed it:
 | Windows ZIP | Close Alter Zero and delete the extracted files, including `alter-zero.exe` wherever you moved it |
 | npm | `npm uninstall -g @linuztx/alter-zero` |
 | The AUR | `sudo pacman -R alter-zero-bin` |
-| The container | `docker rm -f alter-zero-kali`, then `docker volume rm alter-zero-home alter-zero-workspace` to drop its data |
+| The container | Quit the app, then run `docker image rm docker.io/linuztx/alter-zero-kali:latest` (or the tag you used). To delete sign-ins and sessions too, run `docker volume rm alter-zero-home`. Your project folder stays on the host |
 | `cargo install` | `cargo uninstall alter-zero` |
 
 Your settings and history are kept separately, in `~/.alter-zero/`: sign-ins

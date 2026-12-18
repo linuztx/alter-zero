@@ -291,6 +291,7 @@ EOF
 [0.4.1]: https://github.com/example/alter-zero/releases/tag/v0.4.1
 EOF
 	printf 'Apache License\n' >"$root/LICENSE"
+	printf 'Telemetry notice\n' >"$root/TELEMETRY.md"
 	# The npm launcher package: the checkout's own, renamed and at the
 	# fixture's version — derived rather than written out, so the readers
 	# are proven against the real file's layout and a reformat fails here.
@@ -315,6 +316,76 @@ expect_fail "version_of_tag refuses a bare version" version_of_tag 0.4.2
 expect_fail "version_of_tag refuses a non-semver tag" version_of_tag v0.4
 if is_prerelease 0.2.0-rc.1; then pass "0.2.0-rc.1 is a pre-release"; else flunk "0.2.0-rc.1 not seen as a pre-release"; fi
 if is_prerelease 0.2.0; then flunk "0.2.0 seen as a pre-release"; else pass "0.2.0 is not a pre-release"; fi
+
+# ---------------------------------------------------------------------------
+section "Kali images and Docker Hub tags"
+# Isolate the publisher completely. Neither a real engine nor gh is on PATH.
+mkdir -p "$T/docker-bin"
+for tool in dirname sed bash; do ln -s "$(command -v "$tool")" "$T/docker-bin/$tool"; done
+cat >"$T/docker-bin/docker" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+"image inspect")
+	for image do :; done
+	arch=${image##*:}
+	if [ "$arch" = arm64 ]; then arch=${SECOND_ARCH:-arm64}; fi
+	printf 'linux/%s v%s\n' "$arch" "$IMAGE_VERSION" ;;
+*)
+	echo "docker $*"
+	[ "$1" != push ] || [ -z "${FAIL_PUSH:-}" ] ;;
+esac
+EOF
+cat >"$T/docker-bin/gh" <<'EOF'
+#!/bin/sh
+echo "called gh" >&2
+echo "$LATEST"
+EOF
+chmod +x "$T/docker-bin/docker" "$T/docker-bin/gh"
+docker_fixture() {
+	PATH="$T/docker-bin" IMAGE_VERSION="${IMAGE_VERSION:-$1}" LATEST="${LATEST:-v$1}" \
+		"$BASH" "$CHECKOUT/scripts/release.sh" docker "$@"
+}
+hub=docker.io/linuztx/alter-zero-kali
+expect_ok "a stable tag publishes a multi-platform index" docker_fixture 0.4.2
+expect_contains "…after pushing both images" "$OUT" "docker push $hub:arm64-v0.4.2"
+expect_contains "…with both version spellings and latest" "$OUT" \
+	"docker buildx imagetools create --tag $hub:v0.4.2 --tag $hub:0.4.2 --tag $hub:latest $hub:amd64-v0.4.2 $hub:arm64-v0.4.2"
+expect_ok "a pre-release publishes a Docker-safe version" docker_fixture 0.5.0-rc.1+build.2
+expect_contains "…with build metadata" "$OUT" "--tag $hub:v0.5.0-rc.1_build.2"
+expect_lacks "…without latest" "$OUT" ":latest"
+LATEST=v0.5.0 expect_ok "a late retry can publish its own version" docker_fixture 0.4.2
+expect_lacks "…without rolling back latest" "$OUT" ":latest"
+SECOND_ARCH=amd64 expect_fail "a duplicate architecture is refused" docker_fixture 0.4.2
+expect_lacks "…before either push" "$OUT" "docker push"
+IMAGE_VERSION=0.4.1 expect_fail "a stale image is refused" docker_fixture 0.4.2
+expect_lacks "…before either push" "$OUT" "docker push"
+FAIL_PUSH=1 expect_fail "a failed upload fails publication" docker_fixture 0.4.2
+expect_lacks "…without creating the public tags" "$OUT" "imagetools create"
+FAIL_PUSH=1 expect_ok "a Docker rehearsal never pushes" docker_fixture 0.4.2 --dry-run
+expect_lacks "…or contacts GitHub" "$OUT" "called gh"
+expect_contains "…and prints the planned tags" "$OUT" "imagetools create"
+expect_fail "a malformed version is refused" docker_fixture "0.4.2/../"
+expect_lacks "…before either push" "$OUT" "docker push"
+release_workflow="$CHECKOUT/.github/workflows/release.yml"
+builder="$(sed -n '/^  docker-build:/,/^  docker-publish:/p' "$release_workflow")"
+expect_contains "Kali waits for the verified release artifacts" "$builder" 'needs: [check, verify-release]'
+expect_eq "each native Kali runner selects its Linux archive" \
+	"amd64 x86_64-unknown-linux-gnu
+arm64 aarch64-unknown-linux-gnu" \
+	"$(awk '/- arch:/ { arch=$3 } / target:/ { print arch, $2 }' <<<"$builder")"
+expect_contains "Kali downloads just that target from this run" "$builder" "name: dist-\${{ matrix.target }}"
+expect_contains "Kali stages only verified inputs" "$builder" 'scripts/release.sh docker-context dist kali-context'
+expect_contains "Kali selects the prebuilt binary stage" "$builder" '--build-arg BINARY_FROM=artifact'
+expect_contains "Kali builds from the isolated context" "$builder" '--file docker/Dockerfile kali-context'
+expect_contains "the installed executable must equal the release binary" "$builder" 'cmp - kali-context/alter-zero'
+publisher="$(sed -n '/^  docker-publish:/,/^  [a-z].*:$/p' "$release_workflow")"
+expect_contains "Docker Hub needs both images and a published release" "$publisher" "needs: [check, publish, docker-build]"
+expect_contains "Docker Hub login runs only for a publishing tag" "$publisher" \
+	"github.ref_type == 'tag' && needs.check.outputs.publish == 'true'"
+expect_contains "only the Docker Hub environment can publish images" "$publisher" "environment: dockerhub"
+expect_contains "the Docker Hub job calls the tested publisher" "$publisher" "scripts/release.sh docker \"\$VERSION\""
+expect_eq "the Kali build matrix runs ARM64 natively" "ubuntu-24.04-arm" \
+	"$(awk '/- arch: arm64$/ { getline; print $2 }' "$release_workflow")"
 
 # ---------------------------------------------------------------------------
 section "readers"
@@ -600,6 +671,25 @@ EOF
 		package_dist "$T/fake-bin" 0.4.2 "$other" "$T/dist-cpu" >/dev/null
 		expect_fail "a host binary labelled as $other fails the CPU check" bash "$STEPS/verify.sh" "$T/dist-cpu"
 		expect_contains "…quoting file(1)" "$OUT" "file says"
+
+		case "$host" in
+		x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu)
+			section "Kali release context"
+			context="$T/kali context"
+			expect_ok "stage the native Linux release for Docker" "$CHECKOUT/scripts/release.sh" docker-context "$T/dist" "$context"
+			if [ -d "$context" ]; then
+				expect_eq "only the binary and notices enter the build" "$(printf 'LICENSE\nTELEMETRY.md\nalter-zero')" "$(LC_ALL=C ls -A1 "$context")"
+				expect_ok "the executable is byte-identical to the packaged one" cmp "$T/fake-bin" "$context/alter-zero"
+				expect_ok "the staged binary runs" "$context/alter-zero" --version
+				expect_ok "the notice comes from this checkout" cmp "$T/fx/TELEMETRY.md" "$context/TELEMETRY.md"
+				expect_fail "a context cannot silently reuse stale files" "$CHECKOUT/scripts/release.sh" docker-context "$T/dist" "$context"
+			fi
+			for invalid in dist-badsum dist-layout dist-cpu dist-as-published; do
+				expect_fail "reject $invalid before staging" "$CHECKOUT/scripts/release.sh" docker-context "$T/$invalid" "$T/kali-$invalid"
+				expect_ok "…without leaving a build context" test ! -e "$T/kali-$invalid"
+			done
+			;;
+		esac
 
 		section "publish --dry-run"
 		expect_ok "a dry run needs no gh" env PATH="/nonexistent:$PATH" bash "$STEPS/publish.sh" 0.4.2 "$T/dist" --dry-run

@@ -85,7 +85,7 @@ def check_tools():
     for terminal in TERMINALS:
         assert run("infocmp", terminal).returncode == 0, f"no terminfo entry for {terminal}"
     version = run("alter-zero", "--version").stdout.strip()
-    assert re.fullmatch(r"alter-zero \d+\.\d+\.\d+(?:[-+][\w.-]+)?", version), version
+    assert re.fullmatch(r"alter-zero \d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?", version), version
     # `az`, the short command beside it (docs/distribution/command-name.md).
     short = shutil.which("az")
     assert short == "/usr/local/bin/az", f"az is {short!r}, not the link beside alter-zero"

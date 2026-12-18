@@ -272,8 +272,11 @@ microseconds.
 - `stream::tests::script`: `tokens` round-trips, stays under
   `TOKEN_MAX_CHARS`, is finer than words, splits `**` and ``` ``` ``` runs and
   carries a newline mid-piece, is deterministic.
-- `stream::tests::dummy`: `with_chunk_delay` paces successive chunks at
-  least the delay apart.
+- `stream::tests::dummy` checks that replay requests the configured
+  `with_chunk_delay` after each chunk and before sending the next event.
+  The test reads the channel at each pause because a delayed receiver can
+  read several buffered chunks in quick succession. A separate test checks
+  that `Pace::WATCHED` sleeps for at least the requested duration.
 - `stream::tests::turns` / `scenario`: the `markdown` cue plays a text-only,
   token-paced turn whose chunks reconstruct `MARKDOWN_TOUR`, carrying every
   element, the image acknowledgement and the hand-off; every content line of

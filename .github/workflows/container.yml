@@ -1,14 +1,8 @@
 # .github/workflows/container.yml — the headless Kali container (docs/distribution/docker.md).
 #
-# Its own workflow rather than a job in ci.yml, because of what triggers it.
-# The image installs the latest **published** release, so nothing in src/ can
-# break it and running it on every pull request would buy nothing: what it
-# can be broken by is the packaging itself — docker/, install.sh (it runs
-# inside the build), the context allowlist, and the two files the Dockerfile
-# COPYs. So those paths trigger it, and `main` and a manual run always do.
-# Building it twice pulls a rolling base and ~55 MB of apt per engine and
-# reaches three networks; an unrelated pull request should not go red because
-# a Kali mirror is having a bad day.
+# Exercise the optional archive build and launcher on both engines.
+# release.yml packages the verified Linux artifacts for Docker Hub.
+# Limit these extra builds to packaging changes, main and manual runs.
 name: container
 
 on:

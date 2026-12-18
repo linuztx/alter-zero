@@ -8,7 +8,7 @@
 #   docker/build.sh --with "binutils tcpdump"  # bake extra apt packages into the image
 #   docker/build.sh --help
 #
-# Nothing is compiled. The image downloads the published Alter Zero release —
+# This optional local build installs a published Alter Zero release —
 # checksum-verified by the repository's own install.sh — so a build is an apt
 # install and one download. "Latest" is resolved HERE, before the engine looks
 # at its layer cache, and handed over as a build argument: that is what makes
@@ -25,8 +25,8 @@
 #       --no-cache               rebuild every layer
 #   -h, --help
 #
-# With a WORKSPACE_DIR, the build is followed by `docker/run.sh WORKSPACE_DIR`,
-# which creates the container with that folder mounted at /workspace:
+# With a WORKSPACE_DIR, run.sh starts the freshly built image with that
+# folder mounted at /workspace:
 #   -n, --name NAME              the container to create (default: alter-zero-kali)
 #       --replace                replace a container of that name (its data is kept)
 # Everything else about the container — ports, the clipboard — is run.sh's own.
@@ -59,7 +59,7 @@ latest_url() {
 	fi
 }
 
-want_engine="" want_version="" image="$DEFAULT_IMAGE" extra="" pull=1 no_cache=0
+want_engine="" want_version="" image="$LOCAL_IMAGE" extra="" pull=1 no_cache=0
 workspace="" name="" replace=0
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -141,7 +141,7 @@ if [ "$pull" -eq 1 ]; then
 	if [ "$engine" = podman ]; then set -- "$@" --pull=always; else set -- "$@" --pull; fi
 fi
 if [ "$no_cache" -eq 1 ]; then set -- "$@" --no-cache; fi
-set -- "$@" --build-arg "ALTER_ZERO_VERSION=$tag"
+set -- "$@" --build-arg BINARY_FROM=archive --build-arg "ALTER_ZERO_VERSION=$tag"
 if [ -n "$extra" ]; then set -- "$@" --build-arg "EXTRA_PACKAGES=$extra"; fi
 if [ -n "${ALTER_ZERO_INSTALL_BASE_URL:-}" ]; then
 	set -- "$@" --build-arg "ALTER_ZERO_INSTALL_BASE_URL=$ALTER_ZERO_INSTALL_BASE_URL"

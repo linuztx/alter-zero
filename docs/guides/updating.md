@@ -100,7 +100,7 @@ For a script install in a directory only root can write, such as
 | npm | `npm install -g @linuztx/alter-zero@latest` |
 | pnpm, Yarn or Bun | `pnpm add -g @linuztx/alter-zero@latest`, `yarn global add @linuztx/alter-zero@latest` or `bun add -g @linuztx/alter-zero@latest` |
 | The AUR | Your AUR helper, such as `yay -Syu` |
-| The container | `docker/build.sh`, then `docker/run.sh --replace` ([details](../../docker/README.md#updating)) |
+| The container | `docker pull docker.io/linuztx/alter-zero-kali:latest`, then repeat [`docker run`](installation.md#run-it-in-a-kali-linux-container). [Recreate persistent containers](../../docker/README.md#updating) to use the new image |
 | Source | `git pull`, then `cargo install --path .` again |
 
 ## What an update keeps
@@ -129,7 +129,7 @@ launch:
 | Windows PowerShell installer | Set `$env:ALTER_ZERO_VERSION` to a tag with a ZIP for your architecture, then [rerun the installer](installation.md#install-on-windows) |
 | Windows ZIP | [Download and verify the ZIP for your architecture](installation.md#windows-zips) from the desired tag, if that release has one |
 | npm | `npm install -g @linuztx/alter-zero@0.20.0` |
-| The container | `docker/build.sh --version v0.20.0`, then `docker/run.sh --replace` |
+| The container | Use a [published tag](https://hub.docker.com/r/linuztx/alter-zero-kali/tags) such as `:vX.Y.Z` in place of `:latest` in the [run command](installation.md#run-it-in-a-kali-linux-container) |
 | Source | `git checkout v0.20.0`, then `cargo install --path .` |
 
 `az update` always moves to the newest release, so while you stay on an older

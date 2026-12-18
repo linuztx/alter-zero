@@ -1,14 +1,16 @@
 # docker/lib.sh — what docker/build.sh and docker/run.sh share (docs/distribution/docker.md).
 # Sourced, never run. POSIX sh, like install.sh: no arrays, no `local`, no `[[`.
 #
-# The names live here, once, so the command build.sh prints at the end is the
-# command run.sh's defaults actually answer to.
+# The build helper passes its local tag to the launcher explicitly. A new
+# container created directly with run.sh uses the published image.
 
 # The defaults below are read by the scripts that source this file, which a
 # lint of this file alone cannot see.
 # shellcheck shell=sh disable=SC2034
 
-DEFAULT_IMAGE="alter-zero:kali"
+# Keep custom builds separate from the public tag and its updates.
+LOCAL_IMAGE="alter-zero:kali"
+DEFAULT_IMAGE="docker.io/linuztx/alter-zero-kali:latest"
 DEFAULT_NAME="alter-zero-kali"
 DEFAULT_HOSTNAME="az-kali"
 DEFAULT_HOME_VOLUME="alter-zero-home"

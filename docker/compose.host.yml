@@ -1,0 +1,10 @@
+# Optional host networking for local development (docs/distribution/docker.md).
+# docker compose -f docker/compose.yml -f docker/compose.host.yml up -d
+services:
+  alter-zero:
+    network_mode: host
+    # Clear the base file's port mappings and raw socket grant.
+    ports: !reset []
+    cap_add: !reset []
+    cap_drop:
+      - NET_RAW
