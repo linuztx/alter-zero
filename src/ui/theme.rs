@@ -3718,7 +3718,7 @@ pub(super) const TOAST_INDENT: &str = "  ";
 
 /// Manual `/recap` uses the toast row until its reply arrives
 /// (docs/slash-commands/recap.md).
-pub(super) const RECAP_PROGRESS: &str = "Generating conversation recap…";
+pub(super) const RECAP_PROGRESS: &str = "Recapping…";
 
 /// An info toast's colour (a confirmation / soft rejection) — dim, like the footer.
 pub(super) fn toast_color() -> Color {

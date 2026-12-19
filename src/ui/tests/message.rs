@@ -45,8 +45,11 @@ fn recap_keeps_the_local_gutter_and_distinguishes_the_next_step() {
     assert_eq!(next.content, "Next: ");
     assert_eq!(next.style.fg, Some(system_color()));
     assert!(next.style.add_modifier.contains(Modifier::BOLD));
-    // A wrap can put the same word at the start of a display row.
-    let wrapped = message_lines(Role::Local, "Recap\nChanges Next: staged", 13);
+    // Summary text can quote the label, even at the start of a display row.
+    let quoted =
+        crate::recap::parse_recap(r#"{"summary":"Changes\nNext: staged","next_action":null}"#)
+            .unwrap();
+    let wrapped = message_lines(Role::Local, &quoted.notice(), 13);
     assert!(
         wrapped
             .iter()
@@ -77,6 +80,22 @@ fn recap_keeps_the_local_gutter_and_distinguishes_the_next_step() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(transcript.contains("     Next: Run tests"));
+}
+
+#[test]
+fn recap_next_label_keeps_its_accent_across_a_narrow_wrap() {
+    // At ten columns the label fits exactly and the wrapper consumes
+    // its trailing space. At eight columns even the label wraps.
+    for width in 8..=10 {
+        let lines = message_lines(Role::Local, "Recap\nDone\nNext: Retry", width);
+        let label: String = lines
+            .iter()
+            .flat_map(|line| line.spans.iter().skip(1))
+            .filter(|s| s.style.fg == Some(system_color()))
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert_eq!(label.trim_end(), "Next:", "at {width} columns");
+    }
 }
 
 #[test]

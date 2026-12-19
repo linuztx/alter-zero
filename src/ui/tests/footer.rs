@@ -1333,9 +1333,16 @@ fn recap_progress_borrows_the_toast_row_and_yields_to_feedback() {
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(toast_rows(&app), 1);
     let progress = toast_line(&app, 40);
-    assert_eq!(plain(&progress), "  Generating conversation recap…");
+    assert_eq!(plain(&progress), "● Recapping…");
+    assert_eq!(
+        progress.spans[0].style.fg,
+        Some(theme::tool_running_color())
+    );
     assert_eq!(progress.spans[1].style.fg, Some(toast_color()));
-    assert!(cols(&plain(&toast_line(&app, 15))) <= 15);
+    assert_eq!(plain(&toast_line(&app, 8)), "● Recap…");
+    app.set_pulse(theme::TOOL_PULSE_PERIOD / 2);
+    assert_eq!(plain(&toast_line(&app, 40)), "  Recapping…");
+    app.set_pulse(theme::TOOL_PULSE_PERIOD);
     assert!(app.toast().is_none());
     app.show_toast("Check failed", ToastKind::Error);
     assert_eq!(plain(&toast_line(&app, 40)), "  Check failed");

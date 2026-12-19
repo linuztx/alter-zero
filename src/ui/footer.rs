@@ -8,6 +8,7 @@
 //! Manual recap progress borrows the toast row (docs/slash-commands/recap.md).
 
 use super::theme::*;
+use super::tool::bullet_span;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, ellipsize_path, truncate_cols};
 use super::*;
 use crate::goal::{Goal, GoalStatus};
@@ -696,11 +697,8 @@ fn spans_cols(spans: &[Span<'_>]) -> usize {
 
 /// A toast takes precedence over manual recap progress. When it expires,
 /// the progress row returns if the same request is still running.
-fn toast_or_progress(app: &App) -> Option<(&str, ToastKind)> {
-    if let Some(toast) = app.toast() {
-        return Some((&toast.text, toast.kind));
-    }
-    (app.recap_pending() && app.agent_view.is_none()).then_some((RECAP_PROGRESS, ToastKind::Info))
+pub(super) fn recap_progress_visible(app: &App) -> bool {
+    app.recap_pending() && app.agent_view.is_none() && app.toast().is_none()
 }
 
 /// How many rows the toast or recap progress reserves above the box: 0 when none is
@@ -709,27 +707,36 @@ fn toast_or_progress(app: &App) -> Option<(&str, ToastKind)> {
 /// top rule. See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_rows(app: &App) -> u16 {
-    u16::from(toast_or_progress(app).is_some())
+    u16::from(app.toast().is_some() || recap_progress_visible(app))
 }
 
 /// The transient toast's single line: the `TOAST_INDENT` then the message,
 /// dim for an info toast (`toast_color()`) or a softened red for a failure
 /// (`toast_error_color()`), cut with a trailing `…` when it overflows `width`
-/// (like the footer). Empty when neither a toast nor recap progress is live.
+/// (like the footer). Manual recap progress uses the running bullet in
+/// place of the indent. Empty when neither is live.
 /// See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_line(app: &App, width: u16) -> Line<'static> {
-    let Some((text, kind)) = toast_or_progress(app) else {
+    let (lead, text, color) = if let Some(toast) = app.toast() {
+        let color = match toast.kind {
+            ToastKind::Info => toast_color(),
+            ToastKind::Error => toast_error_color(),
+        };
+        (Span::raw(TOAST_INDENT), toast.text.as_str(), color)
+    } else if recap_progress_visible(app) {
+        (
+            bullet_span(tool_running_color(), Some(app.pulse())),
+            RECAP_PROGRESS,
+            toast_color(),
+        )
+    } else {
         return Line::default();
     };
-    let color = match kind {
-        ToastKind::Info => toast_color(),
-        ToastKind::Error => toast_error_color(),
-    };
     let style = Style::new().fg(color);
-    let budget = (width as usize).saturating_sub(cols(TOAST_INDENT));
+    let budget = usize::from(width).saturating_sub(cols(&lead.content));
     let text = ellipsize(text, budget);
-    Line::from(vec![Span::raw(TOAST_INDENT), Span::styled(text, style)])
+    Line::from(vec![lead, Span::styled(text, style)])
 }
 
 /// The `!` shell-mode footer line: the `FOOTER_INDENT` then `Shell mode` in

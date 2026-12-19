@@ -336,10 +336,15 @@ for a title. `stream::tests::title` pins all of it.
 
 ## Between turns
 
-`DummyAi::spawn_recap` answers `/recap` locally using the most recent
-exchange in the same bounded excerpt a provider receives. It uses the
-recap worker's own channel and leaves the scripted turns in order.
-See `docs/slash-commands/recap.md`.
+`DummyAi::spawn_recap` answers locally on the recap worker's own channel,
+leaving the scripted turns in order. `demo_recap` reads the same bounded
+excerpt a provider receives. Message text is escaped inside `<user>`,
+`<assistant>` and `<pending_request>` tags, so a pasted label or closing
+tag stays part of the message. The demo quotes the latest request and
+the beginning of its reply. A newer unanswered request appears under
+**Next**. If no exchange has finished, the demo quotes the pending
+request and says it's waiting for a reply. The answer goes through the
+same `parse_recap` checks as a provider reply (`docs/slash-commands/recap.md`).
 
 ## What did not change
 

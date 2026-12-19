@@ -166,6 +166,44 @@ fn an_idle_composer_books_no_frame() {
 }
 
 #[test]
+fn a_manual_recap_blinks_only_while_its_progress_row_is_visible() {
+    let mut app = App::new();
+    app.record_user_message("Check the parser");
+    app.begin_recap().expect("manual recap");
+    let clocks = Clocks::pulse(ms(1234));
+    assert_eq!(booked(&mut app, &clocks), Some(ms(266)));
+    app.show_toast("Copied", ToastKind::Info);
+    assert_eq!(booked(&mut app, &clocks), None);
+    app.clear_toast();
+    assert_eq!(booked(&mut app, &clocks), Some(ms(266)));
+    app.view = View::ToolOutput;
+    assert_eq!(animation_frame_in(&app), None);
+    app.view = View::Conversation;
+    app.open_agent_view("child");
+    assert_eq!(booked(&mut app, &clocks), None);
+    app.close_agent_view();
+    app.reset_recaps();
+    assert_eq!(booked(&mut app, &clocks), None);
+}
+
+#[test]
+fn an_automatic_recap_books_no_frame_and_has_no_progress_row() {
+    let mut app = App::new();
+    for _ in 0..3 {
+        app.record_user_message("Check the parser");
+        app.begin_stream();
+        app.push_chunk("All tests passed");
+        app.finish_stream();
+        app.end_turn(1);
+    }
+    app.set_recap_focus(false, std::time::Instant::now());
+    let due = app.recap_deadline().expect("eligible conversation");
+    app.begin_auto_recap(due).expect("automatic recap");
+    assert_eq!(toast_rows(&app), 0);
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
+}
+
+#[test]
 fn a_turns_status_line_animates_at_the_status_cadence() {
     // The spinner, the verb's shimmer and the timer move continuously — the
     // one state the ~30 fps chain is for.

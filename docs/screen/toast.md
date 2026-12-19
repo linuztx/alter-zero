@@ -46,9 +46,13 @@ there" and fades it after a few seconds.
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
 
-Manual recap progress borrows this row when no toast is showing. The
-worker's lifetime controls its visibility. A successful recap becomes a
-local transcript cell (`docs/slash-commands/recap.md`).
+While a manual recap runs, the main conversation borrows this row for
+`● Recapping…`. Its dim bullet switches every half second, using the running
+tool's clock (`docs/rendering/tool-pulse.md`). Only the bullet changes.
+A toast takes over the row and pauses the blink. When the toast expires,
+progress returns if the request is still running. Hidden progress and
+automatic recaps schedule no frames. A successful recap becomes a local
+transcript cell (`docs/slash-commands/recap.md`).
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted

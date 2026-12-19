@@ -140,36 +140,19 @@ pub fn dummy_response(prompt: &str) -> String {
 /// step. Like the demo title, run it through the real response parser
 /// (`docs/slash-commands/recap.md`).
 pub(super) fn demo_recap(history: &str) -> Option<crate::recap::Recap> {
-    use crate::frontmatter::truncate_chars;
-    use crate::recap::{ASSISTANT, GAP, PENDING, USER, parse_recap};
+    use crate::recap::{ASSISTANT, PENDING, USER, parse_recap};
 
-    let mut request = None;
-    let mut reply = None;
-    let mut pending = None;
-    for paragraph in history.split(GAP) {
-        if let Some(text) = paragraph.strip_prefix(USER) {
-            request = Some(text);
-            reply = None;
-        } else if let Some(text) = paragraph.strip_prefix(ASSISTANT) {
-            reply = Some(text);
-        } else if let Some(text) = paragraph.strip_prefix(PENDING) {
-            pending = Some(text);
-        }
-    }
-    let (summary, next_action) = match (request, reply) {
+    let pending = PENDING.latest_quote(history, 200);
+    let (summary, next_action) = match (
+        USER.latest_quote(history, 120),
+        ASSISTANT.latest_quote(history, 220),
+    ) {
         (Some(request), Some(reply)) => (
-            format!(
-                "You asked “{}”. The reply began “{}”",
-                truncate_chars(request, 120),
-                truncate_chars(reply, 220)
-            ),
-            pending.map(|text| truncate_chars(text, 200)),
+            format!("You asked “{request}”. The reply began “{reply}”"),
+            pending,
         ),
         _ => (
-            format!(
-                "You asked “{}” and are waiting for a reply",
-                truncate_chars(pending?, 200)
-            ),
+            format!("You asked “{}” and are waiting for a reply", pending?),
             None,
         ),
     };

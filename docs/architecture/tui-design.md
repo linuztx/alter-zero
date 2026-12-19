@@ -389,7 +389,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Recaps** (`ui::message_lines`, `docs/slash-commands/recap.md`) borrow
   the goal cell's bold heading and hanging gutter. A dim italic summary
   wraps below `● Recap`. An optional next step starts on its own line with
-  a bold accent `Next:` label.
+  a bold accent `Next:` label that keeps its colour across a wrap.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the tool result's
@@ -438,9 +438,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
   (`docs/screen/toast.md`).
-- **Manual recap progress** uses the toast row for
-  `Generating conversation recap…` until the request settles. A toast
-  takes precedence. Automatic recaps stay silent until a result arrives.
+- **Manual recap progress** borrows the toast row for `● Recapping…`.
+  The dim bullet blinks like a running tool's while the words stay still.
+  A toast takes precedence. Hidden progress and automatic recaps book no
+  animation frames.
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels

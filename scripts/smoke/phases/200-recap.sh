@@ -20,7 +20,7 @@ requests = itertools.count(1)
 replies = [
     "The parser passed.",
     '{"summary":"Parser checks finished.","next_action":"Review the report."}',
-    '{"summary":"Incomplete object"}',
+    '{"summary":"First guess"} {"summary":"Another guess"}',
     "Follow-up received.",
     '{"summary":"Stale recap from the old session","next_action":null}',
     "First answer in the new session.",
@@ -105,7 +105,7 @@ touch "$SMOKE_TMP/release-1"
 wait_summaries 10 "$S200" 1 >/dev/null || fail "the first turn never finished"
 
 submit "$S200" /recap
-progress="$(wait_pane 5 "$S200" -F "Generating conversation recap…")" || fail "manual progress never appeared"
+progress="$(wait_pane 5 "$S200" -F "Recapping…")" || fail "manual progress never appeared"
 dump "waiting for a recap" "$progress"
 submit "$S200" /recap
 wait_for 5 "$S200" -F "A recap is already in progress" || fail "duplicate /recap was not refused"
@@ -114,7 +114,7 @@ result="$(wait_pane 10 "$S200" -F "Next: Review the report.")" || fail "the next
 dump "the local notice" "$result"
 expect_has "$result" -xF "● Recap" "the notice has no heading"
 expect_has "$result" -xF "  ⎿  Parser checks finished." "the notice lost its summary"
-expect_lacks "$result" -F "Generating conversation recap…" "progress remained after success"
+expect_lacks "$result" -F "Recapping…" "progress remained after success"
 keys "$S200" C-o
 transcript="$(wait_pane 5 "$S200" -F "T R A N S C R I P T")" || fail "Ctrl+O did not open the transcript"
 dump "the recap in the transcript" "$transcript"
@@ -124,8 +124,8 @@ wait_for 5 "$S200" -E '^  ◆ stub-model( |$)' || fail "Ctrl+O did not return to
 
 submit "$S200" /recap
 failure="$(wait_pane 10 "$S200" -F "Could not generate a recap — try /recap again")" || fail "malformed JSON failed silently"
-dump "missing next_action" "$failure"
-expect_lacks "$failure" -F "Incomplete object" "the malformed reply leaked onto the screen"
+dump "ambiguous answer" "$failure"
+expect_lacks "$failure" -F "First guess" "the malformed reply leaked onto the screen"
 submit "$S200" "Continue checking"
 followup="$(wait_summaries 10 "$S200" 2)" || fail "the follow-up never finished"
 dump "the next ordinary turn" "$followup"
@@ -133,7 +133,7 @@ expect_has "$followup" -F "Follow-up received." "an unexpected request took the 
 expect_eq "$(grep -cxF '● Recap' <<<"$followup")" 1 "the conversation should have one recap"
 
 for request in "$SMOKE_TMP/request-2" "$SMOKE_TMP/request-3"; do
-	expect_file_has "$request" -F 'User: Check the parser\n\nAssistant: The parser passed.' "recap missed the visible exchange"
+	expect_file_has "$request" -F '<user>Check the parser</user>\n<assistant>The parser passed.</assistant>' "recap missed the visible exchange"
 	expect_file_lacks "$request" -F '"tools"' "recap was offered tools"
 done
 expect_file_has "$SMOKE_TMP/request-4" -F "Continue checking" "the follow-up did not reach the provider"
@@ -151,7 +151,7 @@ wait_file 5 "$SMOKE_TMP/request-5" -F "Continue checking" || fail "the last reca
 submit "$S200" /clear
 type_text "$S200" "Start again"
 cleared="$(wait_pane 5 "$S200" -F "❯ Start again")" || fail "the new composer was unavailable"
-expect_lacks "$cleared" -F "Generating conversation recap…" "progress survived /clear"
+expect_lacks "$cleared" -F "Recapping…" "progress survived /clear"
 touch "$SMOKE_TMP/release-5"
 keys "$S200" Enter
 fresh="$(wait_pane 10 "$S200" -F "First answer in the new session.")" || fail "the new conversation never settled"

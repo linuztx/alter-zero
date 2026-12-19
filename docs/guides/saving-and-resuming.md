@@ -150,10 +150,10 @@ Between turns in the main conversation, type `/recap` on its own and
 press **Enter**. In a subagent's view, press **Esc** on an empty composer
 to return to the main conversation first.
 
-The **Recap** summarizes the task, recent progress and any blockers.
-**Next** appears when there's an open question, an agreed next step or a
-known way past a blocker. You can keep typing while you wait. Sending a
-new message cancels the pending recap.
+You can keep typing while the dot in `● Recapping…` blinks above the composer.
+Sending a message cancels the pending recap. The **Recap** summarizes the
+task, recent progress and any blockers. **Next** appears when there's an
+open question, an agreed step or a known way past a blocker.
 
 With a provider connected, each recap uses a separate request to your
 current model and can count toward your usage. It includes text from up

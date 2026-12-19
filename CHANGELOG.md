@@ -15,7 +15,8 @@ release heading when a version is cut.
 ### Added
 
 - **Catch up with `/recap`.** See what changed, what remains blocked and
-  any agreed next step. After three completed turns, the app can also
+  any agreed next step. Keep typing while `● Recapping…` appears above
+  the composer. After three completed turns, the app can also
   prepare a recap while you're away from the terminal for 30 minutes.
   Both use the current model. Turn off **Automatic recaps** in `/settings`
   to request them only by hand.

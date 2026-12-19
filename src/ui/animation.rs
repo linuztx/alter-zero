@@ -89,7 +89,7 @@ fn live_agent_group_shown(app: &App) -> bool {
 
 /// Whether a bullet blinks in a strip with no status line — a running
 /// call's, the live agent group's, the open group's, a thought's, a `write`
-/// still being generated's — read off what the strip's live cells are built
+/// still being generated's or a manual recap's — read off what the strip's live cells are built
 /// from (`live::build_live_cells`). A `!` command's one `⎿ Running… (Ns)` row
 /// has no bullet.
 fn strip_blinks(app: &App) -> bool {
@@ -101,7 +101,8 @@ fn strip_blinks(app: &App) -> bool {
             || run.drafts().previews().next().is_some()
             || run.live_thought().is_some();
     }
-    live_agent_group_shown(app)
+    super::footer::recap_progress_visible(app)
+        || live_agent_group_shown(app)
         || running(app.tool_queue().iter())
         || app.tool_drafts().previews().next().is_some()
         || app.tool_group_range().is_some()

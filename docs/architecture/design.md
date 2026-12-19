@@ -291,7 +291,8 @@ an installer.
   `smoke.sh` Phase 120 covers the complete review flow in temporary repos.
 - **Conversation recaps.** Between turns, `/recap` asks the current model
   for a brief summary and any established next step. The user can keep
-  editing while a separate worker reads a bounded window of visible text.
+  editing while a separate worker reads a bounded window of escaped
+  conversation text. Manual requests show progress above the composer.
   The result is a local cell in the transcript. It leaves the context and
   the last reply available to `/copy` unchanged. **Automatic recaps** in
   `/settings` enables the same request after 30 minutes away from an idle

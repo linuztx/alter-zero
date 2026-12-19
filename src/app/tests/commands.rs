@@ -580,7 +580,7 @@ fn recap_runs_once_without_adding_a_user_turn() {
     type_chars(&mut app, "/recap");
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::Recap("Pending user request: Check the parser".into())
+        Action::Recap("<pending_request>Check the parser</pending_request>".into())
     );
     assert!(app.input.is_empty() && app.command_menu.is_none());
     assert!(app.toast().is_none(), "progress replaces stale feedback");

@@ -354,7 +354,8 @@ impl App {
     ///
     /// Everything it animates lives in the **inline** live region: the
     /// spinner, the elapsed counter, the pulsing tool bullet, a background
-    /// shell's ticking runtime, the agent roster's counters and linger sweep,
+    /// shell's ticking runtime, the manual recap's blinking progress bullet
+    /// (`docs/slash-commands/recap.md`), the agent roster's counters and linger sweep,
     /// the `/model` picker's `updated 2h ago` (`docs/llm/model-cache.md`) —
     /// and the `/spinner` picker's live page, whose every row and preview
     /// turn at the status cadence with no turn running (`docs/screen/spinner.md`).
@@ -370,6 +371,7 @@ impl App {
     pub fn wants_animation_frames(&self) -> bool {
         !self.view.is_overlay()
             && (self.turn_active()
+                || self.recap_pending()
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()

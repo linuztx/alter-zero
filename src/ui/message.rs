@@ -9,7 +9,7 @@
 use super::assistant::{assistant_lines, assistant_rows, expand_code_tabs};
 use super::file_cell::{gutter_row, gutter_row_spans, gutter_row_styled};
 use super::theme::*;
-use super::wrap::{cols, wrap_output};
+use super::wrap::{WrapMode, cols, wrap_output};
 use super::*;
 use crate::recap::{NEXT_LABEL, RECAP_LABEL};
 
@@ -111,26 +111,31 @@ pub(super) fn message_cell(role: Role, text: &str, width: u16) -> (Vec<Line<'sta
             .fg(tool_dim_color())
             .add_modifier(Modifier::ITALIC);
         let label = style.fg(system_color()).add_modifier(Modifier::BOLD);
-        // Only a new source line can introduce a next step. A wrap in
-        // the middle of the summary may put the same word at the left.
-        for source in expand_code_tabs(body).split('\n') {
-            for (i, row) in wrap_output(source, wrap_width).into_iter().enumerate() {
+        // The two fields are single paragraphs. Only the final source line
+        // can carry an action. Style its prefix by source range, even when
+        // the label itself wraps or the wrapper consumes its trailing space.
+        let body = expand_code_tabs(body);
+        let mut sources = body.split('\n').peekable();
+        while let Some(source) = sources.next() {
+            let next =
+                lines.len() > header && sources.peek().is_none() && source.starts_with(NEXT_LABEL);
+            WrapMode::Output.scan(source, usize::from(wrap_width), &mut |row| {
                 let index = lines.len() - header;
-                if index > 0
-                    && i == 0
-                    && let Some(action) = row.strip_prefix(NEXT_LABEL)
-                {
-                    lines.push(gutter_row_spans(
+                let line = if !next || row.start >= NEXT_LABEL.len() {
+                    gutter_row_styled(index, source[row].to_string(), style)
+                } else if row.end <= NEXT_LABEL.len() {
+                    gutter_row_styled(index, source[row].to_string(), label)
+                } else {
+                    gutter_row_spans(
                         index,
                         vec![
-                            Span::styled(NEXT_LABEL, label),
-                            Span::styled(action.to_string(), style),
+                            Span::styled(&NEXT_LABEL[row.start..], label),
+                            Span::styled(source[NEXT_LABEL.len()..row.end].to_string(), style),
                         ],
-                    ));
-                } else {
-                    lines.push(gutter_row_styled(index, row, style));
-                }
-            }
+                    )
+                };
+                lines.push(line);
+            });
         }
         return (lines, header);
     }
