@@ -138,6 +138,10 @@ of its own (`Wake::Recap`) — the thread title's shape
 `StreamEvent`. It is asked of the session's model with no thinking mode and
 the standard speed tier (`llm::recap::recap_config`, the classifier's
 config); `ALTER_ZERO_RECAP_MODEL` names another model on the same provider.
+The provider's `extra_body` keys ride along (a local server's thinking
+switch must still reach it), less the ones that would change what a recap
+asks or where its answer goes: messages, instructions, tools, `store` and
+response chaining (`llm::recap::RECAP_DROPPED_BODY_KEYS`).
 Transient failures are retried within the classifier's window
 (`llm::recap::reach_recap`). A headless `-p` run never asks for one.
 

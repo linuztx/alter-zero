@@ -51,12 +51,40 @@ fn failure(error: &LlmError) -> RecapFailure {
     }
 }
 
+/// The provider-config body keys a recap drops: each would change what the
+/// request asks (its messages, instructions or tools) or where its answer
+/// goes (stored, or chained to an earlier response). Every other key —
+/// a local server's thinking switch, a provider's own parameters — stays.
+pub const RECAP_DROPPED_BODY_KEYS: &[&str] = &[
+    "messages",
+    "input",
+    "instructions",
+    "system",
+    "prompt",
+    "contents",
+    "systemInstruction",
+    "tools",
+    "tool_choice",
+    "toolConfig",
+    "functions",
+    "function_call",
+    "parallel_tool_calls",
+    "store",
+    "previous_response_id",
+    "conversation",
+];
+
 /// The config a recap is asked with, from the session's: the classifier's
 /// ([`verdict_config`]) — no thinking mode, the standard speed tier, the
-/// session's model or `model_override`. Pure — unit-tested.
+/// session's model or `model_override` — less the provider's body keys that
+/// would reshape a tools-free recap ([`RECAP_DROPPED_BODY_KEYS`]). Pure —
+/// unit-tested.
 #[must_use]
 pub fn recap_config(session: &ModelConfig, model_override: Option<&str>) -> ModelConfig {
-    verdict_config(session, model_override)
+    let mut cfg = verdict_config(session, model_override);
+    cfg.extra_body
+        .retain(|key, _| !RECAP_DROPPED_BODY_KEYS.contains(&key.as_str()));
+    cfg
 }
 
 /// Reach one recap for the request whose user message is `prompt`
@@ -191,6 +219,7 @@ mod tests {
     use crate::llm::MessageContent;
     use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
     use crate::llm::retry::retry_backoff;
+    use serde_json::json;
 
     const PROMPT: &str = "<conversation>\n<user>fix CI</user>\n</conversation>";
     const REPLY: &str = r#"{"summary": "CI is fixed.", "next_action": null}"#;
@@ -424,5 +453,30 @@ mod tests {
             "kimi-mini"
         );
         assert_eq!(RECAP_MODEL_ENV, "ALTER_ZERO_RECAP_MODEL");
+    }
+
+    #[test]
+    fn a_recap_keeps_the_providers_settings_but_not_what_would_change_its_question() {
+        let mut session = ModelConfig::fallback();
+        for (key, value) in [
+            ("chat_template_kwargs", json!({"enable_thinking": false})),
+            (
+                "venice_parameters",
+                json!({"include_venice_system_prompt": false}),
+            ),
+            ("tools", json!([{"type": "web_search"}])),
+            ("tool_choice", json!("required")),
+            ("instructions", json!("Talk like a pirate")),
+            ("store", json!(true)),
+            ("previous_response_id", json!("resp_1")),
+            ("messages", json!([])),
+            ("input", json!([])),
+            ("system", json!("Talk like a pirate")),
+        ] {
+            session.extra_body.insert(key.to_string(), value);
+        }
+        let cfg = recap_config(&session, None);
+        let kept: Vec<&str> = cfg.extra_body.keys().map(String::as_str).collect();
+        assert_eq!(kept, ["chat_template_kwargs", "venice_parameters"]);
     }
 }
