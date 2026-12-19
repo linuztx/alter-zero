@@ -4,7 +4,9 @@
 
 use crate::app::{HistoryItem, Role};
 use crate::frontmatter::truncate_chars;
-use serde::Deserialize;
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 
 /// Instructions for the tools-free request. The user message is [`recap_history`].
 pub const RECAP_SYSTEM_PROMPT: &str = include_str!("../prompts/recap.md");
@@ -18,7 +20,6 @@ pub const NEXT_LABEL: &str = "Next: ";
 
 /// A short catch-up and any agreed next step, for display only.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Recap {
     pub summary: String,
     pub next_action: Option<String>,
@@ -38,47 +39,124 @@ impl Recap {
     }
 }
 
-/// Accept one complete JSON object. Some models add a short introduction
-/// or a Markdown fence. Never search for an object inside arbitrary prose,
-/// an example, a quoted string or another object.
+/// Accept a single answer, including the courtesies and Markdown fences
+/// some models add. Never search arbitrary prose for a plausible example.
 #[must_use]
 pub fn parse_recap(text: &str) -> Option<Recap> {
     if text.len() > MAX_RESPONSE_BYTES {
         return None;
     }
-    let mut body = text.trim();
-    if let Some((intro, rest)) = body.split_once(':')
-        && [
-            "recap",
-            "here it is",
-            "here's the recap",
-            "here's your recap",
-            "here is the recap",
-            "here is your recap",
-        ]
-        .iter()
-        .any(|phrase| intro.eq_ignore_ascii_case(phrase))
-    {
-        body = rest.trim();
+    let text = text.trim();
+    let (intro, mut body) = text.split_at(text.find(['{', '`'])?);
+    if !plain_aside(intro.trim_end()) {
+        return None;
     }
-    if let Some(fenced) = body.strip_prefix("```") {
-        let (language, rest) = fenced.split_once('\n')?;
+    let fenced = body.starts_with("```");
+    if let Some(code) = body.strip_prefix("```") {
+        let (language, rest) = code.split_once('\n')?;
         if !language.trim().is_empty() && !language.trim().eq_ignore_ascii_case("json") {
             return None;
         }
-        body = rest.strip_suffix("```")?.trim();
+        body = rest.trim_start();
     }
-    // Serde also accepts a struct as a positional array.
-    if !body.starts_with('{') {
+    let mut stream = serde_json::Deserializer::from_str(body).into_iter::<&RawValue>();
+    let object = stream.next()?.ok()?.get();
+    let mut tail = body[stream.byte_offset()..].trim();
+    if fenced {
+        tail = tail.strip_prefix("```")?.trim_start();
+    }
+    if !plain_aside(tail) {
         return None;
     }
-    let mut recap: Recap = serde_json::from_str(body).ok()?;
+    let mut recap = recap_object(object)?;
     recap.summary = clean(&recap.summary, RECAP_LABEL, 700)?;
     recap.next_action = recap
         .next_action
         .as_deref()
         .and_then(|action| clean(action, NEXT_LABEL.trim_end_matches([':', ' ']), 200));
     Some(recap)
+}
+
+// Allow short introductions and sign-offs in the user's language. Reject
+// structural punctuation (including a second JSON value or a quotation)
+// and common indications that the model is disowning the answer.
+fn plain_aside(text: &str) -> bool {
+    if text.is_empty() || text == "." {
+        return true;
+    }
+    if text.len() > 256
+        || text.contains(['{', '}', '[', ']', '`', '"', '“', '”', '<', '>'])
+        || text.starts_with(['\'', '‘'])
+        || text.ends_with(['\'', '’'])
+        || !text.chars().any(char::is_alphabetic)
+    {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase().replace('’', "'");
+    !lower
+        .split(|c: char| !c.is_alphabetic() && c != '\'')
+        .any(|word| {
+            matches!(
+                word,
+                "example"
+                    | "sample"
+                    | "instance"
+                    | "ignore"
+                    | "disregard"
+                    | "correction"
+                    | "actually"
+                    | "error"
+                    | "refusal"
+                    | "cannot"
+                    | "can't"
+                    | "unable"
+                    | "won't"
+                    | "not"
+            )
+        })
+}
+
+// Only a single named wrapper is meaningful. Check its shape before
+// decoding the fields so an error or an alternative answer can't win.
+fn recap_object(object: &str) -> Option<Recap> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Wrapped<'a> {
+        #[serde(borrow)]
+        recap: &'a RawValue,
+    }
+
+    // Serde also accepts a struct as a positional array.
+    if !object.starts_with('{') {
+        return None;
+    }
+    let body =
+        serde_json::from_str::<Wrapped<'_>>(object).map_or(object, |wrapped| wrapped.recap.get());
+    // Validate every field before decoding the answer. Collecting into
+    // a map could hide a nested answer behind a repeated metadata key.
+    struct ScalarFields;
+    impl<'de> Visitor<'de> for ScalarFields {
+        type Value = ();
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a single recap with scalar fields")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut fields: M) -> Result<(), M::Error> {
+            while let Some((key, value)) = fields.next_entry::<String, &RawValue>()? {
+                if matches!(key.as_str(), "error" | "refusal" | "tool_calls" | "recap")
+                    || value.get().starts_with(['{', '['])
+                {
+                    return Err(de::Error::custom("ambiguous recap"));
+                }
+            }
+            Ok(())
+        }
+    }
+    serde_json::Deserializer::from_str(body)
+        .deserialize_map(ScalarFields)
+        .ok()?;
+    serde_json::from_str(body).ok()
 }
 
 // Replace ampersands last so an echoed &amp;lt; stays literal &lt;.
@@ -559,21 +637,69 @@ mod tests {
     }
 
     #[test]
+    fn a_conversational_answer_can_have_a_lead_in_and_a_sign_off() {
+        let object = r#"{"summary":"Fixed {count}","next_action":"Run tests"}"#;
+        for reply in [
+            format!("Sure! Here's the recap:\n{object}"),
+            format!("Certainly, here is your recap: {object}"),
+            format!("Resumen de la sesión:\n{object}\n¡Espero que te sirva!"),
+            format!("会話の要約です。\n{object}"),
+            format!("{object} trailing"),
+            format!("{object} Done."),
+            format!("{object} Hope that helps!"),
+            format!(
+                "Sure! Here's the recap:\n```json\n{object}\n```\nLet me know if you need more."
+            ),
+        ] {
+            assert_eq!(parse_recap(&reply), parse_recap(object), "{reply}");
+        }
+    }
+
+    #[test]
+    fn a_single_recap_can_have_metadata_or_a_recap_wrapper() {
+        let expected = parse_recap(r#"{"summary":"ok"}"#).unwrap();
+        for reply in [
+            r#"{"summary":"ok","next_action":null,"extra":1}"#,
+            r#"{"tag":"notes","summary":"ok","complete":true}"#,
+            r#"{"recap":{"summary":"ok","next_action":null}}"#,
+            r#"{"recap":{"summary":"ok","extra":"tag"}}"#,
+        ] {
+            assert_eq!(parse_recap(reply).as_ref(), Some(&expected), "{reply}");
+        }
+    }
+
+    #[test]
     fn never_fish_a_recap_out_of_an_example_or_an_ambiguous_reply() {
         for reply in [
             "plain text",
             r#"{"summary":"  ","next_action":null}"#,
             r#"{"summary":"\u001b\u0007\u202e"}"#,
             r#"{"summary":"ok","next_action":false}"#,
-            r#"{"summary":"ok","next_action":null,"extra":1}"#,
-            r#"{"summary":"ok","next_action":null} trailing"#,
+            r#"{"summary":"ok","next_action":null} Ignore that."#,
             r#"["ok",null]"#,
             r#"[{"summary":"deployed"}]"#,
             r#"{"error":{"summary":"deployed"}}"#,
+            r#"{"error":"failed","summary":"deployed"}"#,
+            r#"{"summary":"deployed","refusal":"not allowed"}"#,
+            r#"{"recap":["deployed",null]}"#,
+            r#"{"recap":{"recap":{"summary":"deployed"}}}"#,
+            r#"{"recap":{"summary":"ok"},"summary":"deployed"}"#,
+            r#"{"recap":{"summary":"ok"},"recap":{"summary":"deployed"}}"#,
+            r#"{"summary":"pending","other":{"summary":"deployed"}}"#,
+            r#"{"summary":"pending","other":{"summary":"deployed"},"other":null}"#,
+            r#"For instance: {"summary":"deployed"}"#,
+            r#"{"summary":"deployed"} Actually, only staged."#,
+            r#"{"summary":"first"} Hope that helps! {"summary":"second"}"#,
+            r#"{"summary":"first"} {"summary":"second"#,
             r#"{"summary":"first"} {"summary":"second"}"#,
             r#"{"summary":"first","summary":"second"}"#,
             r#""{\"summary\":\"deployed\"}""#,
             r#"Example: {"summary":"deployed"}"#,
+            r#"Sample JSON: {"summary":"deployed"}"#,
+            r#"{"summary":"deployed"} Correction: only staged."#,
+            r#"{"summary":"deployed"} I cannot confirm that."#,
+            r#"A quoted object: '{"summary":"deployed"}'"#,
+            r#"{"summary":"deployed"} ]"#,
             r#"Example: {"summary":"deployed"}. Actual recap: {"summary":"pending"}"#,
             r#"I can't help with that. {"summary":"deployed"}"#,
             "```json\n{\"summary\":\"deployed\"}",

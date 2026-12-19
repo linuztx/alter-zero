@@ -77,9 +77,12 @@ with several choices are ambiguous and cannot form a single recap.
 Manual requests report an incomplete reply above the composer. An
 automatic request can try again once if the user is still away.
 
-Validate a single JSON object within 8 KiB, including any short recognized
-introduction or surrounding code fence. Reject ambiguous replies, tool
-calls and interrupted output. Require a nonempty `summary`. A missing,
+Validate a single JSON object within 8 KiB. The introduction and
+sign-off can each occupy up to 256 bytes. The parser rejects common
+English phrases that introduce an example or retract the answer. It
+accepts a Markdown fence, extra scalar metadata or a single `recap`
+wrapper. It rejects competing answers, error envelopes, tool calls and
+interrupted output. Each reply needs a nonempty `summary`. A missing,
 empty or null `next_action` leaves out the next step. Collapse each
 field to one paragraph so only the renderer can start a separate
 `Next:` line. Shorten the summary to 700 characters and the action to 200.
