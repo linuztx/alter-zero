@@ -147,6 +147,11 @@ a `saved_settings` copy of its own, since the file's entry for this directory
 *is* that copy, and re-reading it also keeps what a second session in the
 same directory saved meanwhile.
 
+So **Automatic recap** turned off in one directory is `"auto_recap": false`
+in that directory's entry alone, while `ALTER_ZERO_AUTO_RECAP=0` (the smoke
+suite's pin) turns it off for one run and writes nothing
+(`docs/sessions/recap.md`).
+
 ## `mascot.json` and `spinner.json`
 
 ```json

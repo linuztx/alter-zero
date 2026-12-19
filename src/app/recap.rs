@@ -314,13 +314,15 @@ impl App {
     /// The row is on, the terminal is unfocused (checked before anything
     /// scans the history, so a focused app's draw ticks cost nothing), no
     /// turn runs, the conversation is this process's own (one shown read-only
-    /// is its owner's to recap), no recap is being written, and the last automatic one was
+    /// is its owner's to recap), no agent's view covers it (the recap waits,
+    /// due, until the main conversation is back), no recap is being written, and the last automatic one was
     /// not given up on.
     fn auto_recap_may_run(&self) -> bool {
         self.settings.auto_recap
             && self.recap.auto.is_unfocused()
             && !self.turn_active()
             && self.open_elsewhere.is_none()
+            && self.agent_view.is_none()
             && self.recap.asked.is_none()
             && !self.recap.gave_up
     }

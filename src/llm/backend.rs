@@ -1645,10 +1645,10 @@ impl ReplySource for LlmBackend {
             if cancel.is_cancelled() {
                 return;
             }
-            let recap = recapper.recap(&request, &cancel);
-            if cancel.is_cancelled() {
+            // `None`: cancelled by the caller, who wants no answer.
+            let Some(recap) = recapper.recap(&request, &cancel) else {
                 return;
-            }
+            };
             let _ = tx.send(RecapAnswer {
                 round: request.round(),
                 recap,
@@ -6436,6 +6436,37 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(
             answers.try_recv().is_err(),
             "a cancelled recap says nothing"
+        );
+    }
+
+    #[test]
+    fn a_reply_past_the_cap_is_cut_off_and_answers_why() {
+        // A model that writes on and on: the stream is stopped once the
+        // reply is longer than any recap could be, and the answer says so
+        // rather than nothing — the job was not cancelled by its caller.
+        let chunk = "x".repeat(1024);
+        let frames = (0..crate::recap::RECAP_REPLY_MAX_BYTES / 1024 + 8)
+            .map(|_| delta_frame("content", &chunk))
+            .collect();
+        let (port, bodies) = sse_server_recording(vec![SseAnswer { frames, cut: false }]);
+        let backend = titling_backend(port);
+        let request = crate::recap::RecapRequest::new(3, [(crate::recap::Speaker::User, "fix CI")])
+            .expect("a request");
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_recap(request, tx, CancelToken::new())
+            .expect("a thread")
+            .join()
+            .expect("the recap thread");
+        let answer = answers.try_recv().expect("an answer");
+        assert_eq!(
+            answer.recap,
+            Err(crate::llm::recap::REPLY_TOO_LONG.to_string())
+        );
+        bodies.recv().expect("the request");
+        assert!(
+            bodies.try_recv().is_err(),
+            "a reply too long is not asked again"
         );
     }
 

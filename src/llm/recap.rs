@@ -8,6 +8,7 @@
 //! it, and the retries ([`reach_recap`], pure but for the closures it is
 //! handed, and unit-tested with scripts).
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use super::ChatMessage;
@@ -15,12 +16,16 @@ use super::classifier::{RETRY_WINDOW, verdict_config, worth_retrying};
 use super::config::ModelConfig;
 use super::openai::OpenAiClient;
 use super::{LlmError, retry};
-use crate::recap::{RECAP_SYSTEM_PROMPT, Recap, RecapRequest, parse_recap};
+use crate::recap::{RECAP_REPLY_MAX_BYTES, RECAP_SYSTEM_PROMPT, Recap, RecapRequest, parse_recap};
 use crate::stream::CancelToken;
 
 /// The variable naming another model on the same provider to write recaps,
 /// the way `ALTER_ZERO_THREAD_TITLE_MODEL` names one for titles.
 pub const RECAP_MODEL_ENV: &str = "ALTER_ZERO_RECAP_MODEL";
+
+/// What a failed recap says when the reply ran past
+/// [`RECAP_REPLY_MAX_BYTES`].
+pub const REPLY_TOO_LONG: &str = "the reply ran past 16 KiB";
 
 /// What a failed recap says when the model answered with no recap in it.
 pub const NO_RECAP_IN_REPLY: &str = "the reply held no recap";
@@ -114,22 +119,43 @@ impl Recapper {
     /// Ask for the recap `request` names ([`reach_recap`]): a silent
     /// streaming completion. Blocking; polls `cancel` like every request.
     ///
-    /// # Errors
-    /// The request failed for good, was cancelled, or held no recap.
-    pub fn recap(&self, request: &RecapRequest, cancel: &CancelToken) -> Result<Recap, String> {
+    /// A reply that runs past [`RECAP_REPLY_MAX_BYTES`] is stopped where it
+    /// is — through `cancel`, the job's own token, the only way to end a
+    /// stream early — and fails with [`REPLY_TOO_LONG`], never asked again.
+    /// `None` when the caller cancelled: nothing is answered then.
+    pub fn recap(
+        &self,
+        request: &RecapRequest,
+        cancel: &CancelToken,
+    ) -> Option<Result<Recap, String>> {
         let started = Instant::now();
-        reach_recap(
+        let too_long = Cell::new(false);
+        let recap = reach_recap(
             request.prompt(),
             self.max_retries,
             cancel,
             |messages| {
+                let mut bytes = 0;
                 self.client
-                    .stream_chat(messages, cancel, |_delta| {})
+                    .stream_chat(messages, cancel, |delta| {
+                        bytes += delta.response.len();
+                        if bytes > RECAP_REPLY_MAX_BYTES {
+                            too_long.set(true);
+                            cancel.cancel();
+                        }
+                    })
                     .map(|outcome| outcome.text.response)
             },
             retry::sleep_cancellable,
             || started.elapsed(),
-        )
+        );
+        if too_long.get() {
+            Some(Err(REPLY_TOO_LONG.to_string()))
+        } else if cancel.is_cancelled() {
+            None
+        } else {
+            Some(recap)
+        }
     }
 }
 

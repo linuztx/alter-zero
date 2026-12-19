@@ -351,7 +351,7 @@ impl InlineViewport {
                 let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
             }
             #[cfg(unix)]
-            let _ = execute!(io::stdout(), DisableBracketedPaste, DisableFocusChange);
+            disable_input_modes(&mut io::stdout());
             let _ = disable_raw_mode();
             let _ = execute!(io::stdout(), Show);
         })
@@ -403,14 +403,13 @@ impl InlineViewport {
         // the keyboard-enhancement push below, this is a terminal mode-set with
         // no reply, so it adds no stdin reader (invariant 1 holds). The Windows
         // event source does not parse paste brackets.
+        // Focus reports (`CSI I` / `CSI O`) go on with it, for the automatic
+        // recap's wait (docs/sessions/recap.md): another mode-set with no
+        // reply, parsed by the one EventStream (invariant 1 holds). A
+        // terminal without them never reports, and the automatic recap never
+        // comes.
         #[cfg(unix)]
-        let _ = execute!(backend, EnableBracketedPaste);
-        // Focus reports (`CSI I` / `CSI O`), for the automatic recap's wait
-        // (docs/sessions/recap.md): another mode-set with no reply, parsed by
-        // the one EventStream (invariant 1 holds). A terminal without them
-        // never reports, and the automatic recap never comes.
-        #[cfg(unix)]
-        let _ = execute!(backend, EnableFocusChange);
+        enable_input_modes(&mut backend);
         // Push the kitty keyboard-enhancement flags *after* the cursor query (a
         // push gets no reply, so it adds no stdin reader — invariant 1 holds) and
         // before the EventStream exists. DISAMBIGUATE_ESCAPE_CODES is what makes a
@@ -1598,7 +1597,7 @@ impl InlineViewport {
         // Turn bracketed paste and focus reports back off (while still in raw
         // mode) so the parent shell doesn't inherit them.
         #[cfg(unix)]
-        let _ = execute!(self.backend, DisableBracketedPaste, DisableFocusChange);
+        disable_input_modes(&mut self.backend);
         match ui::restore_cursor_row(self.view.y, self.view.height, self.screen.height) {
             // Room below the box: land there and wipe anything beneath it (there
             // shouldn't be any — the box is the bottom-most content) so the prompt
@@ -1982,6 +1981,23 @@ fn visible_cells(
 /// [`restore`]: InlineViewport::restore
 static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Turn on the input modes `init` asks for beside its cursor query:
+/// bracketed paste (`docs/input/paste.md`) and focus reports
+/// (`docs/sessions/recap.md`). One pair with [`disable_input_modes`], so the
+/// start, the failed start's unwind, `restore` and the panic hook can never
+/// disagree on what was turned on.
+#[cfg(unix)]
+fn enable_input_modes(out: &mut impl Write) {
+    let _ = execute!(out, EnableBracketedPaste, EnableFocusChange);
+}
+
+/// Turn [`enable_input_modes`]' modes back off, in the reverse order, while
+/// still in raw mode, so the parent shell inherits neither.
+#[cfg(unix)]
+fn disable_input_modes(out: &mut impl Write) {
+    let _ = execute!(out, DisableFocusChange, DisableBracketedPaste);
+}
+
 /// Chain a hook that leaves raw mode and shows the cursor before the default
 /// panic handler runs, so a panic doesn't strand the terminal in raw mode. It
 /// first leaves the alternate screen when the Ctrl+O overlay is up
@@ -2005,7 +2021,7 @@ fn install_panic_hook(keyboard_enhanced: bool) {
             let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
         }
         #[cfg(unix)]
-        let _ = execute!(io::stdout(), DisableBracketedPaste, DisableFocusChange);
+        disable_input_modes(&mut io::stdout());
         let _ = disable_raw_mode();
         let _ = execute!(io::stdout(), Show);
         previous(info);
@@ -2126,6 +2142,20 @@ fn keyboard_enhancement_disabled(value: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The modes `init` asks of the terminal beside its cursor query, and
+    /// every teardown takes back: bracketed paste and focus reports
+    /// (`docs/sessions/recap.md`), off in the reverse order they went on.
+    #[cfg(unix)]
+    #[test]
+    fn input_modes_turn_paste_and_focus_reports_on_and_off_together() {
+        let mut on = Vec::new();
+        super::enable_input_modes(&mut on);
+        assert_eq!(on, b"\x1b[?2004h\x1b[?1004h");
+        let mut off = Vec::new();
+        super::disable_input_modes(&mut off);
+        assert_eq!(off, b"\x1b[?1004l\x1b[?2004l");
+    }
+
     use ratatui::buffer::{Buffer, Cell};
     use ratatui::layout::{Position, Rect};
     use ratatui::style::Style;

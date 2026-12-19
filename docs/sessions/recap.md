@@ -44,7 +44,11 @@ It refuses with a toast rather than queue:
 | `Nothing to recap` | the conversation holds no message yet |
 | `A recap is already being written` | one is in flight, `/recap`'s or the automatic one's |
 | `Can't recap: this backend has no model to ask` | the backend cannot answer one (an error toast) |
-| `Recap failed: {reason}` | the request failed after its retries, or its thread ended without an answer (an error toast) |
+| `Recap failed: {reason}` | the request failed after its retries, its reply ran past 16 KiB, or its thread ended without an answer (an error toast) |
+
+In an agent's view, `/recap` is not the app's command: the palette leaves it
+out (as it does `/goal`), and Enter sends the literal `/recap` to the agent
+as a message, since the view's composer talks to that agent.
 
 The answer is **dropped**, silently, if the conversation it read changed
 while it was written: a turn started, `/clear`, a rewind, `/resume`,
@@ -73,7 +77,9 @@ asked for on its own when all of these hold:
   moved is not recapped twice;
 - no turn runs, no recap is in flight, and the conversation is this
   process's own: one shown read-only under the open-elsewhere notice is its
-  owner's to recap (`docs/sessions/session-lock.md`).
+  owner's to recap (`docs/sessions/session-lock.md`);
+- no agent's view is open. An open view parks the recap without spending
+  it: the deadline stands, and the recap is asked once the view closes.
 
 Progress is derived from the history (`App::recap_progress`): a finished
 turn is a `Hatched for …` summary that follows the turn's reply — an
@@ -96,8 +102,10 @@ written: you are here now, and `/recap` is a keystroke away.
 
 The terminal is asked for focus reports (`CSI ? 1004 h`) beside bracketed
 paste when the viewport starts, and they are turned off again in every
-teardown — the normal restore, a failed start and the panic hook
-(`src/term.rs`). It is a mode-set with no reply, parsed by the one
+teardown — the normal restore, a failed start and the panic hook — always
+as the pair `term::enable_input_modes` and `disable_input_modes`, so no
+path turns on one mode and leaves the other (`src/term.rs`, pinned byte for
+byte by a unit test). It is a mode-set with no reply, parsed by the one
 `EventStream`, so AGENTS.md invariant 1 holds. A terminal that never reports
 focus never loses it, and never gets an automatic recap; `/recap` works
 everywhere.
@@ -146,9 +154,11 @@ reply that parses, after a code fence or prose if the model added one. Each
 field is cleaned — controls and bidi overrides dropped, whitespace
 collapsed, the request's `&lt;`, `&gt;` and `&amp;` undone where the model
 echoed them, a leading `Recap:` or `Next:` the model added peeled off — and
-capped at 700 and 200 characters on a `…`. Only the reply's first 16 KiB
-are searched (`RECAP_REPLY_MAX_BYTES`). A reply with no usable summary is a
-failure.
+capped at 700 and 200 characters on a `…`. A reply is read only up to
+16 KiB (`RECAP_REPLY_MAX_BYTES`): past it the stream is cancelled at once
+and the recap fails with `the reply ran past 16 KiB`
+(`llm::recap::REPLY_TOO_LONG`), so a runaway model costs no more than that.
+A reply with no usable summary is a failure.
 
 ## The offline demo
 
@@ -157,6 +167,12 @@ conversation held and the latest one, that its replies are scripted, and a
 next step when the latest request went unanswered — read through the same
 `parse_recap` as a model's (`stream::dummy::recap`). Smoke phase
 `200-recap` drives it.
+
+Smoke phase `201-recap-provider` drives the real backend against a loopback
+provider instead: the recap model is asked by name with no tools, a 503 is
+retried, a fenced reply is read, a 401 fails with its status in the toast,
+the conversation rides in its tags, the recap stays out of the next turn's
+request, and an answer held past `/clear` is dropped.
 
 ## Settings and variables
 

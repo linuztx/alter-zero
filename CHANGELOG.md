@@ -18,7 +18,8 @@ release heading when a version is cut.
   conversation — what you are working on, what is done, what is still open
   — and, when there is one, the next step. It lands in the transcript under
   **Recap**, is saved with the conversation, and is never sent back to the
-  model. `/recap` waits for a running turn to finish.
+  model. `/recap` waits for a running turn to finish; in an agent's view
+  it is a message to that agent.
 - **An automatic recap when you come back.** Once the terminal has been
   unfocused for 30 minutes after a few turns of work, a recap is written on
   its own, so it is waiting for you. It needs a terminal that reports

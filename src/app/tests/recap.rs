@@ -430,3 +430,38 @@ fn turning_the_setting_off_drops_an_automatic_recap_in_flight() {
     assert!(!app.drop_automatic_recap());
     assert!(app.recap_pending());
 }
+
+// ===== an agent's view =====
+
+#[test]
+fn an_agent_chat_keeps_recap_as_a_message_to_the_agent() {
+    // The recap is the main conversation's: in an agent's chat the palette
+    // does not offer it, and `/recap` typed there is a message to that
+    // agent — `/goal`'s rule.
+    let mut app = worked(1);
+    app.agent_view = Some("child".into());
+    assert!(matching_commands(&app.commands(), "recap").is_empty());
+    assert_eq!(
+        run_command(&mut app, "/recap"),
+        Action::AgentChat {
+            id: "child".into(),
+            text: "/recap".into()
+        }
+    );
+    assert!(!app.recap_in_flight());
+}
+
+#[test]
+fn an_agent_view_parks_the_automatic_recap_without_spending_it() {
+    let start = Instant::now();
+    let mut app = worked(3);
+    app.recap_activity(start);
+    app.recap_focus_lost(start);
+    let due = start + AUTO_RECAP_DELAY;
+    app.agent_view = Some("child".into());
+    assert!(!app.auto_recap_due(due));
+    assert_eq!(app.next_recap_check(), None);
+    // Back in the main conversation, the recap it waited for is due.
+    app.agent_view = None;
+    assert!(app.auto_recap_due(due));
+}

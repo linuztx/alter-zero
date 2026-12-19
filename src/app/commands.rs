@@ -540,7 +540,11 @@ impl App {
             .map_or(&[][..], |speed| speed.tiers.as_slice());
         let mut commands: Vec<SlashCommand> = Vec::with_capacity(COMMANDS.len() + tiers.len());
         for command in COMMANDS {
-            if command.effect == CommandEffect::Goal && self.agent_view.is_some() {
+            // The goal and the recap are the main conversation's: in an
+            // agent's chat, `/goal` and `/recap` are messages to the agent.
+            if matches!(command.effect, CommandEffect::Goal | CommandEffect::Recap)
+                && self.agent_view.is_some()
+            {
                 continue;
             }
             commands.push(command.clone());
@@ -567,9 +571,12 @@ impl App {
         self.goal_selection = None;
         // In shell mode the whole draft is a literal command — a leading `/`
         // there (e.g. `!/usr/bin/env`) is a path, never the palette. In an
-        // agent chat even bare `/goal` belongs to the agent as a message.
+        // agent chat even bare `/goal` belongs to the agent as a message, and
+        // so does `/recap` (docs/sessions/recap.md).
         if self.shell_mode
-            || (self.agent_view.is_some() && goal_suffix(self.input.text()) == Some(""))
+            || (self.agent_view.is_some()
+                && (goal_suffix(self.input.text()) == Some("")
+                    || command_query(self.input.text()) == Some("recap")))
         {
             self.command_menu = None;
             return;
