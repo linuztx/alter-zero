@@ -1053,10 +1053,18 @@ change is held to the old code's output by a test.
 | hook payloads nobody reads | an 8.9 MB `write`, one `Stop` hook | 29.7 MB | 0 | `hook_payload_memory` |
 | a tail of short lines | 48 KiB of `y\n` | 1.8 MB | 80 KiB | `head_tail_memory` |
 | an image too large to send | 128 MiB `.png` or `.jpg` | 128 MB | 0 | `image_read_memory` |
+| a recap's request | a 4 MiB paste of `<` | 48 MB | 0.1 MB | `recap_request_memory` |
 
 - **`/export` expanded every transcript row into owned spans** to join their
   text. A row's spans sit back to back in the compact store's slab, so
   `CachedLines::row_text` hands each row over as one borrowed slice.
+- **A recap's request escaped every message whole** before cutting it to
+  the 28 KiB it sends, on the input loop: a 4 MiB paste of `<` became a
+  16 MiB escaped copy, three replaces' intermediates and the tagged and
+  joined copies after them. A message keeps only its first and last 28 KiB
+  as it joins its exchange, sizes are counted as escaped without escaping,
+  and only the text sent is escaped, in one pass — which also means a cut
+  never lands inside an entity (`docs/sessions/recap.md`).
 - **An MCP tool result was parsed into a tree and deep-copied out of it**,
   after the read had copied its line once more to decode it. The result is
   now moved out of the parsed message, a line that is UTF-8 becomes its

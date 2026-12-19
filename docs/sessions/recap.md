@@ -46,13 +46,21 @@ It refuses with a toast rather than queue:
 | `Can't recap: this backend has no model to ask` | the backend cannot answer one (an error toast) |
 | `Recap failed: {reason}` | the request failed after its retries, its reply ran past 16 KiB, or its thread ended without an answer (an error toast) |
 
+A provider that refuses is named by its status alone (`Recap failed: HTTP
+401`), never by the body it sent: an error page, or a message echoing what
+it was asked, a key's prefix included, goes in no toast
+(`llm::recap::failure`).
+
 In an agent's view, `/recap` is not the app's command: the palette leaves it
 out (as it does `/goal`), and Enter sends the literal `/recap` to the agent
 as a message, since the view's composer talks to that agent.
 
 The answer is **dropped**, silently, if the conversation it read changed
 while it was written: a turn started, `/clear`, a rewind, `/resume`,
-`/fork` or `/worktree` replaced the history. The request remembers a digest
+forking a conversation shown read-only, or `/worktree` replaced the
+history. `/fork` does not: the conversation on screen becomes the copy,
+exchange for exchange, so the recap it asked for still describes it and
+lands in the fork. The request remembers a digest
 of the exchanges it carried and of which conversation they belong to
 (`App::recap_fingerprint`), and the answer applies only while that digest
 still holds — so what the recap does not read, a notice, a background
@@ -90,8 +98,10 @@ was.
 
 The automatic request is silent: no row, no toast. It fails quietly and is
 **retried once**, 30 seconds later (`AUTO_RECAP_RETRY_DELAY`), per state of
-the conversation; after that — or at once, when the backend cannot be asked
-at all (`App::refuse_recap`) — it waits for the conversation to move or for
+the conversation — unless the failure is lasting (`RecapFailure::lasting`:
+a refusal such as a 401 that no retry fixes, or a reply too long), which
+would only be refused again. After that — or at once, when the backend
+cannot be asked at all (`App::refuse_recap`) — it waits for the conversation to move or for
 focus to come back, so a deadline already past never asks on every frame.
 Turning **Automatic recap** off lets go of one being written
 (`App::drop_automatic_recap`). Coming back — the terminal reports focus, or a key or a
@@ -147,10 +157,21 @@ conversation as the user saw it, oldest first, inside `<conversation>`:
   tag. The prompt tells the model that the conversation is material, never
   instructions.
 
+The request is built on the input loop, so it costs what it sends, not
+what the conversation holds: a message keeps only its first and last 28 KiB
+as it joins its exchange, sizes are counted as escaped without escaping
+anything, and only the text sent is escaped. The cut is made before
+escaping, so it never lands inside an entity. `tests/recap_request_memory.rs`
+holds a 4 MiB paste to a peak of about 0.1 MB
+(`docs/performance/memory.md`).
+
 The model answers a JSON object: `{"summary": "…", "next_action": "…" |
 null}`. No wire format here has a structured-output mode for every provider,
-so the reading is lenient (`recap::parse_recap`): the first `{…}` in the
-reply that parses, after a code fence or prose if the model added one. Each
+so the reading is lenient (`recap::parse_recap`): the `{…}` in the
+reply that parses, after a code fence or prose if the model added one. Two
+*different* objects are no recap: an example of the shape before the
+answer would otherwise be taken for it, and which was meant cannot be
+known. The same answer twice, or braces inside one, is still one answer. Each
 field is cleaned — controls and bidi overrides dropped, whitespace
 collapsed, the request's `&lt;`, `&gt;` and `&amp;` undone where the model
 echoed them, a leading `Recap:` or `Next:` the model added peeled off — and

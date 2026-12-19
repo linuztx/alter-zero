@@ -206,7 +206,7 @@ impl App {
     /// is answered, and only while its conversation is as it was asked
     /// about — same epoch, same history, no turn running — so a recap never
     /// describes a conversation that has moved on. A failed automatic recap
-    /// books its one retry.
+    /// books its one retry, unless the failure is lasting.
     pub fn apply_recap(&mut self, answer: RecapAnswer, now: Instant) -> RecapOutcome {
         if self
             .recap
@@ -225,14 +225,17 @@ impl App {
         }
         match answer.recap {
             Ok(recap) => RecapOutcome::Show(recap_notice(&recap)),
-            Err(reason) => {
+            Err(failure) => {
                 if asked.trigger == RecapTrigger::Automatic {
-                    self.recap.retry_at = self.recap.auto.retry_deadline(asked.fingerprint, now);
+                    // A lasting failure would only be refused again.
+                    self.recap.retry_at = (!failure.lasting)
+                        .then(|| self.recap.auto.retry_deadline(asked.fingerprint, now))
+                        .flatten();
                     self.recap.gave_up = self.recap.retry_at.is_none();
                 }
                 RecapOutcome::Failed {
                     trigger: asked.trigger,
-                    reason,
+                    reason: failure.reason,
                 }
             }
         }

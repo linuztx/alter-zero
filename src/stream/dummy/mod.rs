@@ -26,7 +26,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
-use crate::recap::{RecapAnswer, RecapRequest};
+use crate::recap::{RecapAnswer, RecapFailure, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use self::scenario::{Cue, Play, Stage};
@@ -398,7 +398,7 @@ impl ReplySource for DummyAi {
             let _ = tx.send(RecapAnswer {
                 round: request.round(),
                 recap: recap::demo_recap(&request)
-                    .ok_or_else(|| crate::llm::recap::NO_RECAP_IN_REPLY.to_string()),
+                    .ok_or_else(|| RecapFailure::passing(crate::llm::recap::NO_RECAP_IN_REPLY)),
             });
         }))
     }

@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::recap::{
-    AUTO_RECAP_DELAY, AUTO_RECAP_RETRY_DELAY, Recap, RecapAnswer, RecapProgress, recap_notice,
+    AUTO_RECAP_DELAY, AUTO_RECAP_RETRY_DELAY, Recap, RecapAnswer, RecapFailure, RecapProgress,
+    recap_notice,
 };
 
 fn recap(summary: &str) -> Recap {
@@ -214,7 +215,7 @@ fn a_failure_is_reported_with_its_trigger() {
     let outcome = app.apply_recap(
         RecapAnswer {
             round,
-            recap: Err("HTTP 500".to_string()),
+            recap: Err(RecapFailure::passing("HTTP 500")),
         },
         Instant::now(),
     );
@@ -347,7 +348,7 @@ fn a_failed_automatic_recap_retries_once() {
         app.apply_recap(
             RecapAnswer {
                 round,
-                recap: Err("HTTP 500".to_string()),
+                recap: Err(RecapFailure::passing("HTTP 500")),
             },
             now,
         )
@@ -374,6 +375,30 @@ fn a_failed_automatic_recap_retries_once() {
     exchange(&mut app, "more", "done");
     app.recap_activity(retry);
     assert_eq!(app.next_recap_check(), Some(retry + AUTO_RECAP_DELAY));
+}
+
+#[test]
+fn an_automatic_recap_refused_for_good_is_not_asked_again() {
+    // A 401 is answered the same way thirty seconds later: no retry, and no
+    // further request until the conversation moves.
+    let start = Instant::now();
+    let mut app = worked(3);
+    app.recap_activity(start);
+    app.recap_focus_lost(start);
+    let now = start + AUTO_RECAP_DELAY;
+    let round = app.recap_request(RecapTrigger::Automatic).unwrap().round();
+    app.apply_recap(
+        RecapAnswer {
+            round,
+            recap: Err(RecapFailure::lasting("HTTP 401")),
+        },
+        now,
+    );
+    assert_eq!(app.next_recap_check(), None, "no retry is booked");
+    assert!(!app.auto_recap_due(now + AUTO_RECAP_RETRY_DELAY));
+    exchange(&mut app, "more", "done");
+    app.recap_activity(now);
+    assert_eq!(app.next_recap_check(), Some(now + AUTO_RECAP_DELAY));
 }
 
 #[test]

@@ -6423,7 +6423,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(answer.round, 2);
         assert_eq!(
             answer.recap,
-            Err(crate::llm::recap::NO_RECAP_IN_REPLY.to_string())
+            Err(crate::recap::RecapFailure::passing(
+                crate::llm::recap::NO_RECAP_IN_REPLY
+            ))
         );
 
         let cancel = CancelToken::new();
@@ -6461,7 +6463,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let answer = answers.try_recv().expect("an answer");
         assert_eq!(
             answer.recap,
-            Err(crate::llm::recap::REPLY_TOO_LONG.to_string())
+            Err(crate::recap::RecapFailure::lasting(
+                crate::llm::recap::REPLY_TOO_LONG
+            ))
         );
         bodies.recv().expect("the request");
         assert!(

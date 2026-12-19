@@ -16,7 +16,9 @@ use super::classifier::{RETRY_WINDOW, verdict_config, worth_retrying};
 use super::config::ModelConfig;
 use super::openai::OpenAiClient;
 use super::{LlmError, retry};
-use crate::recap::{RECAP_REPLY_MAX_BYTES, RECAP_SYSTEM_PROMPT, Recap, RecapRequest, parse_recap};
+use crate::recap::{
+    RECAP_REPLY_MAX_BYTES, RECAP_SYSTEM_PROMPT, Recap, RecapFailure, RecapRequest, parse_recap,
+};
 use crate::stream::CancelToken;
 
 /// The variable naming another model on the same provider to write recaps,
@@ -29,6 +31,25 @@ pub const REPLY_TOO_LONG: &str = "the reply ran past 16 KiB";
 
 /// What a failed recap says when the model answered with no recap in it.
 pub const NO_RECAP_IN_REPLY: &str = "the reply held no recap";
+
+/// What a failed recap says when the provider broke off a reply it had
+/// begun, reporting an error inside the stream.
+pub const PROVIDER_STOPPED: &str = "the provider stopped the reply";
+
+/// A failed request as a recap's failure. A provider's answer is named by
+/// its status alone: its body — an error page, or a message echoing what it
+/// was sent, a key's prefix included — goes in no toast. A refusal that
+/// asking again cannot fix is lasting.
+fn failure(error: &LlmError) -> RecapFailure {
+    match error {
+        LlmError::Api { status: 0, .. } => RecapFailure::passing(PROVIDER_STOPPED),
+        LlmError::Api { status, .. } if worth_retrying(error) => {
+            RecapFailure::passing(format!("HTTP {status}"))
+        }
+        LlmError::Api { status, .. } => RecapFailure::lasting(format!("HTTP {status}")),
+        other => RecapFailure::passing(other.to_string()),
+    }
+}
 
 /// The config a recap is asked with, from the session's: the classifier's
 /// ([`verdict_config`]) — no thinking mode, the standard speed tier, the
@@ -49,7 +70,8 @@ pub fn recap_config(session: &ModelConfig, model_override: Option<&str>) -> Mode
 ///
 /// # Errors
 /// The request failed for good, was cancelled, or its reply held no recap
-/// ([`NO_RECAP_IN_REPLY`]).
+/// ([`NO_RECAP_IN_REPLY`]); named by its status alone,
+/// never the provider's body.
 pub fn reach_recap(
     prompt: String,
     max_retries: u32,
@@ -57,7 +79,7 @@ pub fn reach_recap(
     mut send: impl FnMut(Vec<ChatMessage>) -> super::Result<String>,
     sleep: impl Fn(Duration, &CancelToken),
     elapsed: impl Fn() -> Duration,
-) -> Result<Recap, String> {
+) -> Result<Recap, RecapFailure> {
     let ask = vec![
         ChatMessage::system(RECAP_SYSTEM_PROMPT.trim()),
         ChatMessage::user(prompt),
@@ -65,16 +87,18 @@ pub fn reach_recap(
     let mut retried = 0;
     loop {
         let error = match send(ask.clone()) {
-            Ok(reply) => return parse_recap(&reply).ok_or_else(|| NO_RECAP_IN_REPLY.to_string()),
+            Ok(reply) => {
+                return parse_recap(&reply).ok_or_else(|| RecapFailure::passing(NO_RECAP_IN_REPLY));
+            }
             Err(error) => error,
         };
         if retried >= max_retries || !worth_retrying(&error) || elapsed() >= RETRY_WINDOW {
-            return Err(error.to_string());
+            return Err(failure(&error));
         }
         retried += 1;
         sleep(retry::retry_backoff(retried), cancel);
         if cancel.is_cancelled() {
-            return Err(LlmError::Cancelled.to_string());
+            return Err(failure(&LlmError::Cancelled));
         }
     }
 }
@@ -127,7 +151,7 @@ impl Recapper {
         &self,
         request: &RecapRequest,
         cancel: &CancelToken,
-    ) -> Option<Result<Recap, String>> {
+    ) -> Option<Result<Recap, RecapFailure>> {
         let started = Instant::now();
         let too_long = Cell::new(false);
         let recap = reach_recap(
@@ -150,7 +174,7 @@ impl Recapper {
             || started.elapsed(),
         );
         if too_long.get() {
-            Some(Err(REPLY_TOO_LONG.to_string()))
+            Some(Err(RecapFailure::lasting(REPLY_TOO_LONG)))
         } else if cancel.is_cancelled() {
             None
         } else {
@@ -192,7 +216,7 @@ mod tests {
             max_retries: u32,
             elapsed: Duration,
             replies: Vec<crate::llm::Result<String>>,
-        ) -> Result<Recap, String> {
+        ) -> Result<Recap, RecapFailure> {
             let mut replies = replies.into_iter();
             reach_recap(
                 PROMPT.to_string(),
@@ -247,7 +271,7 @@ mod tests {
         let error = script
             .run(3, Duration::ZERO, vec![ok("I cannot help with that.")])
             .expect_err("no recap");
-        assert_eq!(error, NO_RECAP_IN_REPLY);
+        assert_eq!(error, RecapFailure::passing(NO_RECAP_IN_REPLY));
         assert_eq!(script.requests(), 1);
     }
 
@@ -283,7 +307,7 @@ mod tests {
                 vec![Err(busy()), Err(busy()), Err(busy())],
             )
             .expect_err("the budget ran out");
-        assert!(error.contains("429"), "{error}");
+        assert_eq!(error, RecapFailure::passing("HTTP 429"));
         assert_eq!(script.requests(), 3, "one request and two retries");
         let script = Script::default();
         assert!(script.run(3, RETRY_WINDOW, vec![Err(busy())]).is_err());
@@ -307,6 +331,57 @@ mod tests {
             assert!(script.run(3, Duration::ZERO, vec![Err(error)]).is_err());
             assert_eq!(script.requests(), 1);
             assert!(script.slept.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_failure_names_its_cause_and_never_the_providers_body() {
+        // A provider's error page or message can echo what it was sent; a
+        // toast is no place for it. A refusal no retry can fix is lasting,
+        // so the automatic recap does not ask again.
+        let cases = [
+            (
+                LlmError::Api {
+                    status: 401,
+                    body: "<!DOCTYPE HTML><html>Incorrect API key sk-live-1234</html>".to_string(),
+                },
+                RecapFailure::lasting("HTTP 401"),
+            ),
+            (
+                LlmError::Api {
+                    status: 400,
+                    body: r#"{"error": {"message": "prompt: sk-live-1234"}}"#.to_string(),
+                },
+                RecapFailure::lasting("HTTP 400"),
+            ),
+            (
+                LlmError::Api {
+                    status: 503,
+                    body: "overloaded, request id 9f2c".to_string(),
+                },
+                RecapFailure::passing("HTTP 503"),
+            ),
+            (
+                LlmError::Api {
+                    status: 0,
+                    body: "internal error: sk-live-1234".to_string(),
+                },
+                RecapFailure::passing(PROVIDER_STOPPED),
+            ),
+            (
+                LlmError::Unreachable {
+                    host: "example.invalid".to_string(),
+                    message: "dns error".to_string(),
+                },
+                RecapFailure::passing("could not reach example.invalid: dns error"),
+            ),
+        ];
+        for (error, expected) in cases {
+            let script = Script::default();
+            assert_eq!(
+                script.run(0, Duration::ZERO, vec![Err(error)]),
+                Err(expected)
+            );
         }
     }
 

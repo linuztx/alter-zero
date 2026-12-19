@@ -143,20 +143,68 @@ pub struct Recap {
 pub struct RecapAnswer {
     /// The round of the request it answers ([`RecapRequest::round`]).
     pub round: u64,
-    /// The recap, or the reason the request failed.
-    pub recap: Result<Recap, String>,
+    /// The recap, or why the request failed.
+    pub recap: Result<Recap, RecapFailure>,
 }
 
-/// Read a recap out of a model's reply. `None` when it holds none.
+/// Why a recap could not be written, and whether asking again later could
+/// help: an automatic recap retries a passing failure once, never a
+/// lasting one (`docs/sessions/recap.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecapFailure {
+    /// What a failed `/recap`'s toast says after `Recap failed: `.
+    pub reason: String,
+    /// The same request would be refused again: a key the provider
+    /// rejects, a request it cannot serve, a reply too long.
+    pub lasting: bool,
+}
+
+impl RecapFailure {
+    /// A failure that may not happen again: a busy provider, a reply with
+    /// no recap in it.
+    #[must_use]
+    pub fn passing(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            lasting: false,
+        }
+    }
+
+    /// A failure asking again would only repeat.
+    #[must_use]
+    pub fn lasting(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            lasting: true,
+        }
+    }
+}
+
+/// Read a recap out of a model's reply. `None` when it holds none, or
+/// two different ones: an example of the shape before the answer would
+/// otherwise be taken for it, and which one was meant cannot be known.
 #[must_use]
 pub fn parse_recap(reply: &str) -> Option<Recap> {
     let reply = head_bytes(reply, RECAP_REPLY_MAX_BYTES);
-    let wire = reply.match_indices('{').find_map(|(at, _)| {
-        serde_json::Deserializer::from_str(&reply[at..])
-            .into_iter::<WireRecap>()
-            .next()
-            .and_then(Result::ok)
-    })?;
+    let mut found: Option<WireRecap> = None;
+    // Where the last answer read ends: a `{` inside it is its own text.
+    let mut read_to = 0;
+    for (at, _) in reply.match_indices('{') {
+        if at < read_to {
+            continue;
+        }
+        let mut stream = serde_json::Deserializer::from_str(&reply[at..]).into_iter::<WireRecap>();
+        let Some(Ok(wire)) = stream.next() else {
+            continue;
+        };
+        read_to = at + stream.byte_offset();
+        match &found {
+            Some(answer) if *answer != wire => return None,
+            Some(_) => {}
+            None => found = Some(wire),
+        }
+    }
+    let wire = found?;
     let summary = clean_field(&wire.summary, RECAP_LABEL, RECAP_SUMMARY_MAX_CHARS)?;
     let next_action = wire.next_action.as_deref().and_then(|action| {
         clean_field(
@@ -174,7 +222,7 @@ pub fn parse_recap(reply: &str) -> Option<Recap> {
 /// The answer's contract, `{"summary": "…", "next_action": "…" | null}`.
 /// Keys it does not name are ignored, and a missing next action is none: a
 /// model that bent the shape still summarized the conversation.
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 struct WireRecap {
     summary: String,
     #[serde(default)]
@@ -307,7 +355,7 @@ fn recent_exchanges<'a>(entries: impl IntoIterator<Item = (Speaker, &'a str)>) -
             Speaker::User => &mut current.user,
             Speaker::Assistant => &mut current.assistant,
         };
-        let mut joined = escape(text);
+        let mut joined = kept_ends(text);
         if !field.is_empty() {
             joined.push_str("\n\n");
             joined.push_str(field);
@@ -331,57 +379,89 @@ const fn tag_bytes(tag: &str) -> usize {
     2 * tag.len() + 5
 }
 
+/// `text` as one message joins its exchange: whole, or — past
+/// [`RECAP_HISTORY_MAX_BYTES`] — only its first and last that many bytes.
+/// The conversation never sends more than that of one message, so the
+/// middle would be cut anyway ([`excerpt`] keeps at most half the budget
+/// from each end, well inside what is kept here), and cutting it before
+/// anything is copied or escaped keeps a pasted megabyte from costing
+/// megabytes on the input loop.
+fn kept_ends(text: &str) -> String {
+    if text.len() <= 2 * RECAP_HISTORY_MAX_BYTES {
+        return text.to_string();
+    }
+    let head = text.floor_char_boundary(RECAP_HISTORY_MAX_BYTES);
+    let tail = text.ceil_char_boundary(text.len() - RECAP_HISTORY_MAX_BYTES);
+    format!("{}{}", &text[..head], &text[tail..])
+}
+
+/// The bytes one exchange's block takes in the request: its tagged,
+/// escaped fields one line apart.
+fn block_bytes(exchange: &Exchange) -> usize {
+    let mut fields = 0;
+    let bytes = exchange
+        .fields()
+        .inspect(|_| fields += 1)
+        .map(|(tag, text)| tag_bytes(tag) + escaped_len(text))
+        .sum::<usize>();
+    bytes + fields - 1
+}
+
+/// One exchange's block: its fields tagged and escaped, one line apart.
+fn block(exchange: &Exchange) -> String {
+    exchange
+        .fields()
+        .map(|(tag, text)| tagged(tag, &escape(text)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `exchanges` as the request's conversation, within
 /// [`RECAP_HISTORY_MAX_BYTES`]: whole if it fits; else the oldest exchanges
 /// dropped — never the newest, nor a pending request after it — behind one
 /// line saying so; and if what is left still does not fit, every field cut
 /// to its head and tail, a short one keeping all of itself and leaving the
-/// rest of its share to the long ones.
+/// rest of its share to the long ones. Sizes are counted as escaped, and
+/// only what is sent is escaped.
 fn bounded_conversation(exchanges: &[Exchange]) -> String {
-    let blocks: Vec<String> = exchanges
-        .iter()
-        .map(|exchange| {
-            exchange
-                .fields()
-                .map(|(tag, text)| tagged(tag, text))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .collect();
-    let mut bytes = blocks.iter().map(String::len).sum::<usize>() + blocks.len() - 1;
+    let sizes: Vec<usize> = exchanges.iter().map(block_bytes).collect();
+    let mut bytes = sizes.iter().sum::<usize>() + sizes.len() - 1;
+    let joined =
+        |exchanges: &[Exchange]| exchanges.iter().map(block).collect::<Vec<_>>().join("\n");
     if bytes <= RECAP_HISTORY_MAX_BYTES {
-        return blocks.join("\n");
+        return joined(exchanges);
     }
     let latest_pending = exchanges.last().is_some_and(|e| e.assistant.is_empty());
     let retained = if latest_pending { 2 } else { 1 };
     let oldest_retained = exchanges.len().saturating_sub(retained);
     let mut start = 0;
     while bytes > RECAP_HISTORY_MAX_BYTES - OMITTED_HISTORY.len() && start < oldest_retained {
-        bytes -= blocks[start].len() + 1;
+        bytes -= sizes[start] + 1;
         start += 1;
     }
     let omission = if start > 0 { OMITTED_HISTORY } else { "" };
     let budget = RECAP_HISTORY_MAX_BYTES - omission.len();
     if bytes <= budget {
-        return format!("{omission}{}", blocks[start..].join("\n"));
+        return format!("{omission}{}", joined(&exchanges[start..]));
     }
-    let fields: Vec<(&str, &str)> = exchanges[start..]
+    let fields: Vec<(&str, &str, usize)> = exchanges[start..]
         .iter()
         .flat_map(Exchange::fields)
+        .map(|(tag, text)| (tag, text, escaped_len(text)))
         .collect();
     let count = fields.len();
-    let overhead = fields.iter().map(|(tag, _)| tag_bytes(tag)).sum::<usize>() + count - 1;
+    let overhead = fields.iter().map(|(tag, ..)| tag_bytes(tag)).sum::<usize>() + count - 1;
     let mut remaining = budget.saturating_sub(overhead);
     let cut = fields
         .iter()
         .enumerate()
-        .map(|(index, (tag, text))| {
+        .map(|(index, (tag, text, _))| {
             let share = remaining / (count - index);
             // Hold back a share for every later field, but only what a short
             // one actually needs.
             let reserved = fields[index + 1..]
                 .iter()
-                .map(|(_, text)| text.len().min(share))
+                .map(|(.., len)| (*len).min(share))
                 .sum::<usize>();
             let kept = excerpt(text, remaining - reserved);
             remaining -= kept.len();
@@ -392,25 +472,78 @@ fn bounded_conversation(exchanges: &[Exchange]) -> String {
     format!("{omission}{cut}")
 }
 
-/// `text` within `max_bytes`: whole when it fits, else its head and its
-/// tail around [`EXCERPT_MARKER`], never splitting a character.
+/// `text` escaped, within `max_bytes` of escaped text: whole when it fits,
+/// else its head and its tail around [`EXCERPT_MARKER`]. The cut is made
+/// before escaping, so it never splits a character or an entity.
 fn excerpt(text: &str, max_bytes: usize) -> String {
-    if text.len() <= max_bytes {
-        return text.to_string();
+    if escaped_len(text) <= max_bytes {
+        return escape(text);
     }
     let Some(content) = max_bytes.checked_sub(EXCERPT_MARKER.len()) else {
-        return text[..text.floor_char_boundary(max_bytes)].to_string();
+        return escape(&text[..escaped_prefix(text, max_bytes)]);
     };
-    let head = text.floor_char_boundary(content / 2);
-    let tail = text.ceil_char_boundary(text.len() - (content - content / 2));
-    format!("{}{EXCERPT_MARKER}{}", &text[..head], &text[tail..])
+    let head = escaped_prefix(text, content / 2);
+    let tail = escaped_suffix(text, content - content / 2);
+    format!(
+        "{}{EXCERPT_MARKER}{}",
+        escape(&text[..head]),
+        escape(&text[tail..])
+    )
 }
 
-/// `text` with the three characters that could write markup escaped.
+/// The bytes `c` takes once escaped ([`escape`]).
+const fn escaped_width(c: char) -> usize {
+    match c {
+        '&' => "&amp;".len(),
+        '<' | '>' => "&lt;".len(),
+        c => c.len_utf8(),
+    }
+}
+
+/// The bytes `text` takes once escaped, without escaping it.
+fn escaped_len(text: &str) -> usize {
+    text.chars().map(escaped_width).sum()
+}
+
+/// Where the longest head of `text` whose escaped form fits in `max`
+/// bytes ends.
+fn escaped_prefix(text: &str, max: usize) -> usize {
+    let mut used = 0;
+    for (at, c) in text.char_indices() {
+        used += escaped_width(c);
+        if used > max {
+            return at;
+        }
+    }
+    text.len()
+}
+
+/// Where the longest tail of `text` whose escaped form fits in `max` bytes
+/// starts.
+fn escaped_suffix(text: &str, max: usize) -> usize {
+    let mut used = 0;
+    for (at, c) in text.char_indices().rev() {
+        used += escaped_width(c);
+        if used > max {
+            return at + c.len_utf8();
+        }
+    }
+    0
+}
+
+/// `text` with the three characters that could write markup escaped, in
+/// one pass.
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    let mut escaped = String::with_capacity(escaped_len(text));
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            c => escaped.push(c),
+        }
+    }
+    escaped
 }
 
 /// How far the conversation has come, for an automatic recap: derived from
@@ -709,6 +842,34 @@ mod tests {
         assert!(text.ends_with("</pending_request>"));
     }
 
+    #[test]
+    fn a_cut_never_splits_an_escaped_character() {
+        // Every byte escapes to four or five, so a cut on bytes alone lands
+        // inside an entity three times in four.
+        for filler in ["<", "&", "a<", "a&b>"] {
+            let huge = format!("head {} tail", filler.repeat(RECAP_HISTORY_MAX_BYTES));
+            let text = conversation(&[(User, &huge), (Assistant, "ok")]);
+            assert!(text.len() <= RECAP_HISTORY_MAX_BYTES, "{}", text.len());
+            let body = text
+                .strip_prefix("<user>")
+                .and_then(|rest| rest.split_once("</user>"))
+                .map(|(body, _)| body)
+                .expect("the user's field");
+            for (at, _) in body.match_indices('&') {
+                let entity = &body[at..];
+                assert!(
+                    ["&lt;", "&gt;", "&amp;"]
+                        .iter()
+                        .any(|e| entity.starts_with(e)),
+                    "{filler:?}: a broken entity at {at}: {:?}",
+                    &entity[..entity.len().min(8)]
+                );
+            }
+            assert!(!body.contains(['<', '>']), "{filler:?}: unescaped markup");
+            assert!(body.starts_with("head ") && body.ends_with(" tail"));
+        }
+    }
+
     // ===== the answer =====
 
     #[test]
@@ -724,6 +885,29 @@ mod tests {
         ] {
             assert_eq!(parse_recap(reply), Some(recap.clone()), "{reply}");
         }
+    }
+
+    #[test]
+    fn a_reply_with_two_different_answers_is_no_recap() {
+        // Which one the model meant cannot be known: an example of the
+        // shape shown before the answer would otherwise become the recap.
+        let reply = "The shape is {\"summary\": \"One paragraph.\", \"next_action\": null}.\n\
+                     {\"summary\": \"Fixed the parser.\", \"next_action\": null}";
+        assert_eq!(parse_recap(reply), None);
+        // The same answer twice, or braces inside one, is still one answer.
+        let one = r#"{"summary": "Kept {braces} in {the} text.", "next_action": null}"#;
+        let expected = Some(Recap {
+            summary: "Kept {braces} in {the} text.".to_string(),
+            next_action: None,
+        });
+        assert_eq!(parse_recap(one), expected);
+        assert_eq!(
+            parse_recap(&format!("{one}\n\n```json\n{one}\n```")),
+            expected
+        );
+        // An object that is no answer beside the answer leaves it alone.
+        let beside = format!("{{\"note\": \"draft\"}} {one}");
+        assert_eq!(parse_recap(&beside), expected);
     }
 
     #[test]

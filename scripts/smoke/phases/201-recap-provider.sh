@@ -116,7 +116,9 @@ expect_file_has "$RP_DIR/request-3.json" -F '<assistant>The parser passed.</assi
 submit "$S201" "/recap"
 refused="$(wait_pane 10 "$S201" -F "Recap failed:")" || fail "a refused recap raised no toast"
 dump "a refused recap" "$refused"
-expect_has "$refused" -F "401" "the failure toast does not say why"
+expect_has "$refused" -F "Recap failed: HTTP 401" "the failure toast does not say why"
+expect_lacks "$refused" -F "DOCTYPE" "the failure toast shows the provider's error page"
+expect_lacks "$refused" -F "provider says no" "the failure toast shows the provider's words"
 
 # 5. The next turn's request does not carry the recap.
 submit "$S201" "Next step"
