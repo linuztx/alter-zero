@@ -66,7 +66,7 @@ receipt="$(printf '%s\n' "$interrupted" | grep -nE "^$SUMMARY_RE" | head -1 | cu
 if ! [ "${receipt:-0}" -gt "${notice:-0}" ]; then
 	fail "the interrupted batch's receipt does not sit under the notice (notice=$notice receipt=$receipt)"
 fi
-expect_has "$interrupted" -E "^${SUMMARY_RE}[0-9]*s · ≈[0-9][0-9.]*k? tokens$" "the receipt does not carry the turn's estimated tally"
+expect_has "$interrupted" -E "^${SUMMARY_RE}[0-9]*s · ${CLOCK_TIME_RE} · ≈[0-9][0-9.]*k? tokens$" "the receipt does not carry the turn's estimated tally"
 
 # The context replays the whole round: three calls, three answers.
 calls=$(printf '%s\n' "$context" | grep -cF '→ bash(')

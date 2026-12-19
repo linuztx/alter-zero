@@ -1127,22 +1127,22 @@ fn a_budget_limited_turn_keeps_accounting_until_the_agent_wraps_up() {
 #[test]
 fn an_edit_updates_the_saved_goal_time_and_a_replacement_starts_fresh() {
     let mut app = App::new();
-    app.set_goal_clock(|| 100);
+    app.set_unix_clock(|| 100);
     enter(&mut app, "/goal first");
     app.record_user_message("first");
     app.begin_stream();
     app.finish_stream();
     app.end_turn(1);
     assert_eq!(app.goal().unwrap().created_at, Some(100));
-    app.set_goal_clock(|| 102);
+    app.set_unix_clock(|| 102);
     enter(&mut app, "/goal pause");
     app.restore_goal(app.goal().cloned(), false);
-    app.set_goal_clock(|| 155);
+    app.set_unix_clock(|| 155);
     enter(&mut app, "/goal edit");
     enter(&mut app, " revision");
     assert_eq!(app.goal().unwrap().created_at, Some(100));
     assert_eq!(app.goal().unwrap().updated_at, Some(155));
-    app.set_goal_clock(|| 200);
+    app.set_unix_clock(|| 200);
     enter(&mut app, "/goal second");
     app.on_key(key(KeyCode::Char('2')));
     assert_eq!(app.goal().unwrap().created_at, Some(200));

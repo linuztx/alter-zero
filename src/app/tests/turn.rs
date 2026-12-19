@@ -2,6 +2,7 @@
 //! committed summary (`docs/screen/status-indicator.md`, `docs/input/interrupt.md`).
 
 use super::*;
+use crate::app::turn::format_finish_time;
 use crate::stream::{StreamEvent, TokenUsage, ToolCallFragment, ToolCallSummary};
 
 #[test]
@@ -2947,4 +2948,107 @@ fn clearing_an_unapproved_replacement_also_clears_its_rollback_target() {
     assert!(app.history.iter().any(|item| matches!(item,
         HistoryItem::HookNote(note) if note.text.contains("cleared the conversation goal")
     )));
+}
+
+// --- the finish time (docs/screen/status-indicator.md *The finish time*) ---
+
+/// 2026-12-18 23:14:05 UTC: the instant the turn-end clock reads.
+const FINISHED_AT: i64 = 1_797_635_645;
+const DAY: i64 = 86_400;
+
+#[test]
+fn the_finish_time_reads_the_clock_alone_on_the_same_day() {
+    assert_eq!(
+        format_finish_time(FINISHED_AT, FINISHED_AT, 0, 0),
+        "11:14 PM"
+    );
+    // An hour later, still the same local day.
+    assert_eq!(
+        format_finish_time(FINISHED_AT, FINISHED_AT + 600, 0, 0),
+        "11:14 PM"
+    );
+    // No leading zero, and noon and midnight read 12 (codex's `%-I`).
+    let noon = FINISHED_AT - 11 * 3_600 - 9 * 60;
+    assert_eq!(format_finish_time(noon, noon, 0, 0), "12:05 PM");
+    let past_midnight = noon + 12 * 3_600 - 4 * 60 + 3_600 + 60;
+    assert_eq!(
+        format_finish_time(past_midnight, past_midnight, 0, 0),
+        "1:02 AM"
+    );
+}
+
+#[test]
+fn the_finish_time_names_the_day_once_it_is_not_today() {
+    let next_day = FINISHED_AT + DAY;
+    assert_eq!(
+        format_finish_time(FINISHED_AT, next_day, 0, 0),
+        "Dec 18 at 11:14 PM"
+    );
+    // Past midnight is already another day, however few minutes on.
+    assert_eq!(
+        format_finish_time(FINISHED_AT, FINISHED_AT + 3_600, 0, 0),
+        "Dec 18 at 11:14 PM"
+    );
+    // Another year names it too.
+    assert_eq!(
+        format_finish_time(FINISHED_AT - 365 * DAY, FINISHED_AT, 0, 0),
+        "Dec 18, 2025 at 11:14 PM"
+    );
+}
+
+#[test]
+fn the_finish_time_reads_the_local_clock() {
+    // Two hours east of UTC the 23:14 finish is 1:14 the next morning,
+    // and that morning is today there.
+    assert_eq!(
+        format_finish_time(FINISHED_AT, FINISHED_AT, 7_200, 7_200),
+        "1:14 AM"
+    );
+    // Each instant reads its own offset: a finish before a daylight-saving
+    // change keeps the hour it had.
+    assert_eq!(
+        format_finish_time(FINISHED_AT - 7_200, FINISHED_AT, -3_600, 0),
+        "8:14 PM"
+    );
+}
+
+#[test]
+fn a_finished_turn_records_when_it_finished() {
+    let mut app = App::new();
+    app.set_clock(|| STAMP.to_string());
+    app.set_unix_clock(|| FINISHED_AT);
+    app.set_local_offset(|_| 0);
+    app.begin_stream();
+    app.push_chunk("a reply");
+    app.finish_stream();
+    let summary = app.end_turn(3).expect("a turn was active");
+    assert_eq!(summary.finished_at, Some(FINISHED_AT));
+    assert_eq!(
+        summary.timestamp, "11:14 PM",
+        "the receipt's stamp is the finish on the local clock"
+    );
+}
+
+#[test]
+fn an_interrupted_turns_receipt_records_when_it_stopped() {
+    let mut app = App::new();
+    app.set_unix_clock(|| FINISHED_AT);
+    app.set_local_offset(|_| -5 * 3_600);
+    app.record_user_message("Hi");
+    app.begin_stream();
+    app.push_chunk("half a rep");
+    let summary = interrupted_receipt(&mut app, 8).expect("a kept turn keeps its receipt");
+    assert_eq!(summary.finished_at, Some(FINISHED_AT));
+    assert_eq!(summary.timestamp, "6:14 PM");
+}
+
+#[test]
+fn without_a_unix_clock_the_receipt_keeps_no_finish_time() {
+    let mut app = App::new();
+    app.set_clock(|| STAMP.to_string());
+    app.begin_stream();
+    app.finish_stream();
+    let summary = app.end_turn(5).expect("a turn was active");
+    assert_eq!(summary.finished_at, None);
+    assert_eq!(summary.timestamp, STAMP, "stamped like every recorded item");
 }

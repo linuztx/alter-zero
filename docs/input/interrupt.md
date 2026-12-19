@@ -29,7 +29,7 @@ worth keeping:
 
 A third divergence runs the other way, keeping something codex drops: **a kept
 turn keeps its receipt.** Under the notice commits the dim summary a finished
-turn ends on — `Hatched for 8s · ≈24.3k tokens` — so stopping a turn no longer
+turn ends on — `Hatched for 8s · 11:14 PM · ≈24.3k tokens` — so stopping a turn no longer
 erases the two numbers that showed what it had cost (see *The receipt an
 interrupted turn keeps*, below).
 
@@ -279,7 +279,7 @@ the dim summary a finished turn ends on, under the notice:
 
 ● Conversation interrupted - tell the model what to do differently.
 
-Hatched for 8s · ≈24.3k tokens (8k cached)
+Hatched for 8s · 11:14 PM · ≈24.3k tokens (8k cached)
 ```
 
 - **Verb and time** follow the finished turn's rule

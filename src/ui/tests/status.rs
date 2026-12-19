@@ -75,6 +75,7 @@ fn transcript_shows_no_stamp_on_assistant_tool_or_summary_items() {
             estimated: 0,
             cached: 0,
             cache_write: 0,
+            finished_at: None,
         }),
     ];
     let all: String = transcript_lines(&app, 60)
@@ -229,8 +230,66 @@ fn summary_humanizes_a_long_turn() {
         estimated: 0,
         cached: 0,
         cache_write: 0,
+        finished_at: None,
     };
     assert_eq!(plain(&summary_lines(&summary, 80)[0]), "Done for 1h 1m");
+}
+
+fn finished(timestamp: &str, finished_at: Option<i64>) -> TurnSummary {
+    TurnSummary {
+        verb: "Glimmered",
+        secs: 3,
+        timestamp: timestamp.to_string(),
+        shells: 0,
+        tokens: 0,
+        estimated: 0,
+        cached: 0,
+        cache_write: 0,
+        finished_at,
+    }
+}
+
+#[test]
+fn the_summary_says_when_the_turn_finished() {
+    // codex's `Worked for 3s • 11:14 PM`, in this app's separator.
+    let summary = finished("11:14 PM", Some(1_797_635_645));
+    assert_eq!(
+        plain(&summary_lines(&summary, 80)[0]),
+        "Glimmered for 3s · 11:14 PM"
+    );
+    // The time stays beside the duration; the receipt's counts follow it.
+    let summary = TurnSummary {
+        tokens: 1_200,
+        cached: 800,
+        shells: 1,
+        ..finished("Dec 18 at 11:14 PM", Some(1_797_635_645))
+    };
+    assert_eq!(
+        plain(&summary_lines(&summary, 120)[0]),
+        "Glimmered for 3s · Dec 18 at 11:14 PM · 1.2k tokens (800 cached) · 1 shell still running"
+    );
+}
+
+#[test]
+fn a_summary_with_no_finish_time_shows_no_time() {
+    // A receipt recorded before the finish time existed keeps the item
+    // stamp every record carries; it was never shown, and still isn't.
+    let summary = finished("03:20 AM", None);
+    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "Glimmered for 3s");
+}
+
+#[test]
+fn the_finish_time_is_dim_like_the_rest_of_the_receipt() {
+    let summary = finished("11:14 PM", Some(1_797_635_645));
+    let lines = summary_lines(&summary, 80);
+    assert!(
+        lines[0]
+            .spans
+            .iter()
+            .all(|span| span.style.fg == Some(status_done_color())),
+        "{:?}",
+        lines[0]
+    );
 }
 
 #[test]
@@ -280,6 +339,7 @@ fn summary_lines_append_the_real_token_usage() {
         estimated: 0,
         cached: 8_063,
         cache_write: 0,
+        finished_at: None,
     };
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
@@ -329,6 +389,7 @@ fn summary_lines_mark_an_estimated_share_with_approx() {
         estimated: 4_300,
         cached: 8_000,
         cache_write: 0,
+        finished_at: None,
     };
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
@@ -777,6 +838,7 @@ fn summary_lines_is_a_single_dim_bulletless_line() {
         estimated: 0,
         cached: 0,
         cache_write: 0,
+        finished_at: None,
     };
     let lines = summary_lines(&summary, 80);
     assert_eq!(lines.len(), 1, "one line");
@@ -798,6 +860,7 @@ fn conversation_lines_renders_a_committed_turn_summary() {
             estimated: 0,
             cached: 0,
             cache_write: 0,
+            finished_at: None,
         }),
     ];
     let texts: Vec<String> = conversation_lines(&history, 80, &PathDisplay::VERBATIM, true)
@@ -835,6 +898,7 @@ fn settled_one_liners_start_at_the_edge_like_the_turn_summary() {
             estimated: 1_000,
             cached: 9_000,
             cache_write: 0,
+            finished_at: None,
         }),
         HistoryItem::Tool(tool(
             "brave-devtools - take_snapshot (MCP)",
@@ -928,6 +992,7 @@ fn summary_lines_append_the_still_running_shell_count() {
         estimated: 0,
         cached: 0,
         cache_write: 0,
+        finished_at: None,
     };
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
@@ -1086,6 +1151,7 @@ fn the_turn_summary_wraps_to_the_width() {
         estimated: 0,
         cached: 1_200_000,
         cache_write: 0,
+        finished_at: None,
     };
     let lines = summary_lines(&summary, 30);
     assert!(lines.len() > 1, "the summary wrapped: {lines:?}");

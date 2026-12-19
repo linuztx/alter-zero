@@ -766,6 +766,11 @@ struct SummaryRecord {
     cached: usize,
     #[serde(default)]
     cache_write: usize,
+    /// When the turn finished, in Unix seconds (`docs/screen/status-indicator.md`
+    /// *The finish time*) — omitted when unknown, so a line without it is
+    /// the one older builds wrote, and theirs load with no finish time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finished_at: Option<i64>,
 }
 
 /// One serialized JSONL line for `item`, stamped `stamp`. Serializing these
@@ -965,6 +970,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             estimated: summary.estimated,
             cached: summary.cached,
             cache_write: summary.cache_write,
+            finished_at: summary.finished_at,
         }),
         HistoryItem::Background(notice) => ItemRecord::Background(BackgroundRecord {
             description: notice.description.clone(),
@@ -1701,6 +1707,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
             estimated: summary.estimated,
             cached: summary.cached,
             cache_write: summary.cache_write,
+            finished_at: summary.finished_at,
         })),
         ItemRecord::Background(notice) => {
             items.push(HistoryItem::Background(crate::app::BackgroundNotice {
@@ -2733,6 +2740,7 @@ mod tests {
                 estimated: 0,
                 cached: 0,
                 cache_write: 0,
+                finished_at: None,
             }),
         ]
     }
@@ -3349,6 +3357,7 @@ mod tests {
                 estimated: 0,
                 cached: 0,
                 cache_write: 0,
+                finished_at: None,
             });
             let (_, parsed) =
                 parse_session(&file_of(std::slice::from_ref(&summary))).expect("parses");
@@ -3885,6 +3894,7 @@ mod tests {
             estimated: 0,
             cached: 0,
             cache_write: 0,
+            finished_at: None,
         });
         let line = item_line(&summary, "t");
         assert!(!line.contains("shells"), "not recorded: {line}");
@@ -3909,6 +3919,7 @@ mod tests {
             estimated: 0,
             cached: 8_063,
             cache_write: 1_204,
+            finished_at: None,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&summary))).expect("parses");
         assert_eq!(parsed, vec![summary]);
@@ -3927,6 +3938,7 @@ mod tests {
             estimated: 4_300,
             cached: 8_000,
             cache_write: 0,
+            finished_at: None,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&summary))).expect("parses");
         assert_eq!(parsed, vec![summary]);
@@ -3945,6 +3957,7 @@ mod tests {
             estimated: 0,
             cached: 0,
             cache_write: 0,
+            finished_at: None,
         });
         let file = file_of(std::slice::from_ref(&summary));
         assert!(!file.contains("estimated"), "{file}");
@@ -3964,6 +3977,45 @@ mod tests {
         };
         assert_eq!((parsed.tokens, parsed.cached), (0, 0));
         assert_eq!(parsed.secs, 4);
+        assert_eq!(parsed.finished_at, None, "no finish time was recorded");
+    }
+
+    #[test]
+    fn a_summarys_finish_time_round_trips() {
+        // When the turn finished is a fact of it: a resumed receipt still
+        // says it (docs/screen/status-indicator.md *The finish time*).
+        let summary = HistoryItem::Summary(TurnSummary {
+            verb: STATUS_VERBS[0].done,
+            secs: 3,
+            timestamp: "11:14 PM".into(),
+            shells: 0,
+            tokens: 0,
+            estimated: 0,
+            cached: 0,
+            cache_write: 0,
+            finished_at: Some(1_797_635_645),
+        });
+        let file = file_of(std::slice::from_ref(&summary));
+        assert!(file.contains("\"finished_at\":1797635645"), "{file}");
+        let (_, parsed) = parse_session(&file).expect("parses");
+        assert_eq!(parsed, vec![summary]);
+    }
+
+    #[test]
+    fn a_summary_without_a_finish_time_writes_the_line_it_always_did() {
+        let summary = HistoryItem::Summary(TurnSummary {
+            verb: STATUS_VERBS[0].done,
+            secs: 3,
+            timestamp: String::new(),
+            shells: 0,
+            tokens: 0,
+            estimated: 0,
+            cached: 0,
+            cache_write: 0,
+            finished_at: None,
+        });
+        let file = file_of(std::slice::from_ref(&summary));
+        assert!(!file.contains("finished_at"), "{file}");
     }
 
     #[test]

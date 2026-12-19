@@ -33,8 +33,8 @@ use std::path::{Path, PathBuf};
 use std::io::{Read, Seek, SeekFrom};
 
 use alter_zero::app::{
-    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, HistoryItem, ResumeDensity, ResumeExcerpt,
-    ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
+    CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, FinishClock, HistoryItem, ResumeDensity,
+    ResumeExcerpt, ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
 use alter_zero::checkpoint;
 use alter_zero::session::{self, Rollout, SessionSummary};
@@ -606,13 +606,23 @@ pub(crate) fn read_title(path: &Path) -> Option<String> {
 /// (`docs/rendering/images.md`). `Done(None)` for a file [`read_rollout`]
 /// cannot read; `Stopped` once `cancel` says nobody wants it any more,
 /// checked before the read and between the items it renders.
-fn read_transcript(path: &Path, job: &SessionTranscriptJob, cancel: &CancelToken) -> PreviewRender {
+fn read_transcript(
+    path: &Path,
+    job: &SessionTranscriptJob,
+    finish: Option<FinishClock>,
+    cancel: &CancelToken,
+) -> PreviewRender {
     if cancel.is_cancelled() {
         return PreviewRender::Stopped;
     }
-    let Some(rollout) = read_rollout(path) else {
+    let Some(mut rollout) = read_rollout(path) else {
         return PreviewRender::Done(None);
     };
+    // Its receipts read their finish times as a resume would
+    // (docs/screen/status-indicator.md *The finish time*).
+    if let Some(finish) = finish {
+        finish.read(&mut rollout.items);
+    }
     super::view::recheck_pictures(&rollout.items);
     job.render_until(&rollout.items, cancel)
         .map_or(PreviewRender::Stopped, |page| {
@@ -767,11 +777,12 @@ impl Session<'_> {
         });
         let tx = self.preview_tx.clone();
         let job = SessionTranscriptJob::new(width, self.app.path_display());
+        let finish = self.app.finish_clock();
         std::thread::spawn(move || {
             // Always an answer, which frees the worker: a read that panicked
             // must not strand every later preview. It reads as unreadable.
             let render = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                read_transcript(&path, &job, &cancel)
+                read_transcript(&path, &job, finish, &cancel)
             }))
             .unwrap_or(PreviewRender::Done(None));
             let _ = tx.send((round, path, width, render));
@@ -1704,13 +1715,13 @@ mod tests {
         let path = write_rollout(dir.path(), &dated("12345678"), "12345678");
         let job = SessionTranscriptJob::new(40, &alter_zero::app::PathDisplay::default());
         let wanted = CancelToken::new();
-        let PreviewRender::Done(Some(page)) = read_transcript(&path, &job, &wanted) else {
+        let PreviewRender::Done(Some(page)) = read_transcript(&path, &job, None, &wanted) else {
             panic!("a readable session renders");
         };
         assert_eq!(page.width(), 40);
         assert_eq!(page.entry_starts(), [0], "one message, one entry");
         assert!(matches!(
-            read_transcript(&dir.path().join("gone.jsonl"), &job, &wanted),
+            read_transcript(&dir.path().join("gone.jsonl"), &job, None, &wanted),
             PreviewRender::Done(None)
         ));
         // A read nobody wants any more stops, and says so rather than
@@ -1718,7 +1729,7 @@ mod tests {
         let unwanted = CancelToken::new();
         unwanted.cancel();
         assert!(matches!(
-            read_transcript(&path, &job, &unwanted),
+            read_transcript(&path, &job, None, &unwanted),
             PreviewRender::Stopped
         ));
     }

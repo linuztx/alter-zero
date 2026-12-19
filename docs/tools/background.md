@@ -266,7 +266,7 @@ the wire, Ctrl+D and the next turn's request *after* that call's result (the
 unfixed build fails all three).
 
 - `TurnSummary::shells` snapshots the running count at `end_turn`, rendering
-  `Done for Ns · N shells still running` (not persisted — a resumed session's
+  `Done for Ns · 11:14 PM · N shells still running` (not persisted — a resumed session's
   shells are gone).
 - `/clear` kills everything (the conversation reset is a hard reset);
   quitting kills everything (no orphan pings).

@@ -22,9 +22,9 @@ opening with the **past tense of the verb the line wore** — `Hatching…` ends
 ```
 > Hi
 ● Happy to help! …                 (the finished reply)
-Hatched for 20s                    (NEW: committed turn summary)
+Hatched for 20s · 11:14 PM         (NEW: committed turn summary)
 
-> Thanks                           (the next turn — "Hatched for 20s" stays put)
+> Thanks                           (the next turn — the summary stays put)
 ```
 
 The rest of the docs call that cell "the `Done for Ns` summary" — its name
@@ -234,9 +234,9 @@ struct (with the boundary-supplied durations) — unit-tested with explicit valu
 ## The "Done for Ns" summary
 
 A new ordered history entry so it survives a resize and lists in the Ctrl+O
-transcript (stamp-free there — only user messages display a timestamp):
+transcript, where it reads as it does inline:
 
-- `TurnSummary { verb, secs, timestamp }`, `HistoryItem::Summary(TurnSummary)` —
+- `TurnSummary { verb, secs, timestamp, finished_at, … }`, `HistoryItem::Summary(TurnSummary)` —
   `verb` is the status's `done_verb`, the past tense of the verb the line last
   wore. Its token fields are the receipt (`docs/llm/prompt-caching.md`): `tokens`
   what the usage frames reported, `cached`/`cache_write` their cache halves,
@@ -244,7 +244,8 @@ transcript (stamp-free there — only user messages display a timestamp):
   an interrupted turn, whose total then reads `≈` (`docs/input/interrupt.md`).
 - `ui::summary_lines` renders a single dim, bullet-less `"{verb} for {elapsed}"`
   (the seconds humanized by `format_elapsed` — `Hatched for 20s`,
-  `Percolated for 1m 30s`).
+  `Percolated for 1m 30s`), then when the turn finished (*The finish time*
+  below), then the receipt's tokens and still-running shells.
 - `App::end_turn(elapsed_secs)` (called by the loop on `StreamDone`) pushes it and
   returns it for the loop to commit to scrollback. On `StreamDone` the loop
   reseats the viewport to the idle box height first (the strip is gone) — same
@@ -255,6 +256,56 @@ transcript (stamp-free there — only user messages display a timestamp):
   only here), and the loop records and commits it through the same
   `Session::commit_turn_summary` (`docs/input/interrupt.md` *The receipt an
   interrupted turn keeps*).
+
+## The finish time
+
+The summary says when the turn finished, on the local clock, right after how
+long it took — codex's completion stamp (`Worked for 3s • 11:14 PM`) in this
+app's separator:
+
+```
+Glimmered for 3s · 11:14 PM · 1.2k tokens (800 cached)
+Hatched for 8s · Dec 17 at 11:58 PM          (resumed the next day)
+Hatched for 8s · Dec 17, 2025 at 11:58 PM    (resumed in another year)
+```
+
+- **The instant is recorded, the words derived.** `App::turn_summary` reads the
+  host's Unix clock (`App::set_unix_clock`, `tui::host::unix_secs_signed`; the
+  goals' clock too) into `TurnSummary::finished_at`, and the summary's
+  `timestamp` becomes that instant on the local clock
+  (`app::format_finish_time` over `App::local_offset`, read at the instant, so
+  a finish across a daylight-saving change keeps its hour). A finished turn and
+  a kept interrupt both carry it, since they share the builder; a subagent's
+  turn records it at its `StreamDone`, through the clock
+  `App::apply_agent_event` hands `AgentRun::apply_at`
+  (`app::FinishClock::finished_now` for all three).
+- **The format** is `app::CLOCK_TIME_FORMAT`, `%-I:%M %p` (`3:58 PM`, no
+  leading zero, no seconds), which `/usage`'s reset times, `/resume`'s dates
+  and the Ctrl+O user stamp also use, through the one conversion they share
+  (`app::local_datetime`). The clock is 12-hour wherever the host is: codex
+  reads the locale's preference through `libc`, which this crate's
+  `unsafe_code` ban rules out.
+- **Today reads the time alone; another day names it.** The day is decided
+  once, when the summary is installed: a live turn is always today, and
+  `App::load_session` re-reads every resumed summary against the clock then
+  (`app::FinishClock::read`), so a conversation resumed the next morning says
+  `Dec 17 at 11:58 PM`, and another year adds it. The `/resume` picker's
+  Ctrl+T preview, rendered on a worker, takes the same clock along
+  (`App::finish_clock`) and reads its receipts the same way. A committed row never
+  changes after that (AGENTS.md invariant 2): a session left open past
+  midnight keeps `11:58 PM`, as codex fixes its display date when the cell is
+  built.
+- **Persisted, optional.** The rollout's summary record carries `finished_at`
+  only when known (`docs/sessions/`). A summary recorded before the field
+  existed, and a unit-test `App` without the Unix clock, have none and show
+  no time. An older summary does carry the item stamp every record has, but
+  only as a bare time of day with no instant behind it: such a conversation is
+  almost always from an earlier day, and a time with no date there would read
+  as today, so it stays unshown.
+- **Width.** The time is a clause of the wrapped summary like the others, so
+  a narrow terminal wraps it rather than cutting it. Smoke phases match it with
+  `CLOCK_TIME_RE` (`scripts/smoke/lib.sh`): 001 in the Ctrl+O transcript, 008
+  and 123 on an interrupted turn's receipt.
 
 ## Strip geometry
 
