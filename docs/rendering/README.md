@@ -14,7 +14,7 @@ in `src/ui/`, tested against a plain `Buffer`.
 | [inline-diff.md](inline-diff.md) | Character-level marking of what changed inside an edited line, in `edit`/`write` cells and the permission preview | `src/ui/inline_diff.rs`, `src/ui/file_cell.rs` |
 | [long-lines.md](long-lines.md) | Why a collapsed tool cell is budgeted in display rows: the three-row fold, honest `+N lines` counts, JSON reshaping, first-block peeks | `src/ui/tool.rs`, `src/ui/wrap.rs` |
 | [theme.md](theme.md) | The `/theme` picker and the palette system: every colour is a role read from the active theme | `src/ui/palette.rs`, `src/ui/theme.rs`, `src/app/theme.rs`, `src/ui/theme_view.rs`, `src/tui/theme.rs` |
-| [timestamps.md](timestamps.md) | The user message's `hh:mm AM/PM` stamp in the Ctrl+O transcript, from an injected clock | `src/app/mod.rs` (`set_clock`), `src/ui/message.rs` |
+| [timestamps.md](timestamps.md) | The user message's `h:mm AM/PM` stamp in the Ctrl+O transcript, from an injected clock; the turn summary's finish time is `docs/screen/status-indicator.md`'s | `src/app/mod.rs` (`set_clock`), `src/ui/message.rs` |
 | [thinking-stream.md](thinking-stream.md) | A reasoning model's chain-of-thought streamed live, then collapsed into a `Thought for …` line that Ctrl+O expands | `src/app/reasoning.rs`, `src/ui/reasoning.rs`, `src/llm/thinking.rs` |
 | [tool-pulse.md](tool-pulse.md) | The running bullet that blinks in tool cells, agent trees and the thinking block, on one shared clock | `src/ui/tool.rs` (`bullet_span`) |
 | [transcript-navigation.md](transcript-navigation.md) | Ctrl+O's pinned headers and ←/→ steps between entries | `src/ui/transcript.rs`, `src/app/views.rs` |

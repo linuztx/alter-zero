@@ -503,7 +503,10 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
         } else {
             ""
         };
-        text.push_str(&format!(" · {mark}{} tokens", format_token_count(total)));
+        text.push_str(&format!(
+            "{FOOTER_SEPARATOR}{mark}{} tokens",
+            format_token_count(total)
+        ));
         let mut cache: Vec<String> = Vec::new();
         if summary.cached > 0 {
             cache.push(format!("{} cached", format_token_count(summary.cached)));
@@ -515,13 +518,13 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
             ));
         }
         if !cache.is_empty() {
-            text.push_str(&format!(" ({})", cache.join(" · ")));
+            text.push_str(&format!(" ({})", cache.join(FOOTER_SEPARATOR)));
         }
     }
     if summary.shells > 0 {
         let plural = if summary.shells == 1 { "" } else { "s" };
         text.push_str(&format!(
-            " · {} shell{plural} still running",
+            "{FOOTER_SEPARATOR}{} shell{plural} still running",
             summary.shells
         ));
     }
