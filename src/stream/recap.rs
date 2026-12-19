@@ -24,6 +24,7 @@ pub enum RecapError {
     InvalidReply,
     Incomplete,
     TooLarge,
+    ReasoningTooLarge,
     ToolCall,
     Http(u16),
     Network,
@@ -47,7 +48,11 @@ impl RecapError {
             | Self::InvalidReply
             | Self::Incomplete
             | Self::WorkerStopped => true,
-            Self::Cancelled | Self::Unavailable | Self::TooLarge | Self::ToolCall => false,
+            Self::Cancelled
+            | Self::Unavailable
+            | Self::TooLarge
+            | Self::ReasoningTooLarge
+            | Self::ToolCall => false,
         }
     }
 }
@@ -73,6 +78,9 @@ impl fmt::Display for RecapError {
             }
             Self::Unavailable => return f.write_str("no model available — check /model"),
             Self::TooLarge => return f.write_str("reply too long — try another model"),
+            Self::ReasoningTooLarge => {
+                return f.write_str("reasoning exceeded 128 KiB — try another model");
+            }
             Self::ToolCall => return f.write_str("unexpected tool call — try another model"),
             Self::Unreachable => return f.write_str("provider unreachable — check the connection"),
             Self::Network => "connection lost",
@@ -115,6 +123,7 @@ mod tests {
             Cancelled,
             ToolCall,
             TooLarge,
+            ReasoningTooLarge,
         ] {
             assert!(!error.retry_automatic(), "{error:?}");
         }
@@ -129,6 +138,7 @@ mod tests {
             (TimedOut, "120 seconds", "/recap"),
             (InvalidReply, "invalid model response", "/recap"),
             (TooLarge, "too long", "model"),
+            (ReasoningTooLarge, "reasoning exceeded 128 KiB", "model"),
             (WorkerStopped, "worker stopped", "/recap"),
         ] {
             let message = error.to_string();

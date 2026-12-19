@@ -888,6 +888,12 @@ the messages in each exchange and counts escaped bytes. It walks the ends
 of long messages directly, even when tool calls split a reply into many
 pieces. Only the text that fits gets copied into the request.
 
+The worker counts decoded bytes in each streamed delta. It cancels the
+attempt when reasoning exceeds 128 KiB or the answer exceeds 8 KiB.
+Each counter starts at zero on a new attempt. The stream reader has
+already decoded the delta that crosses a limit, so these limits bound
+accepted text and do not cap the size of a single network frame.
+
 `tests/recap_request_memory.rs` builds one exchange with a 4 MiB paste of
 ampersands and a 4 MiB reply split across 64 messages. Escaping the paste
 in full would take 20 MiB. Joining all the reply segments would cost

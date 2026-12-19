@@ -301,6 +301,7 @@ an installer.
   report cancellation when a new message starts a turn. The worker checks
   the provider's completion signal before reading a single answer from
   the reply, even when the partial text already forms a valid JSON object.
+  Each attempt allows 8 KiB of answer text and 128 KiB of reasoning.
   The result is a local cell in the transcript. It leaves the context and
   the last reply available to `/copy` unchanged. **Automatic recaps** in
   `/settings` enables the same request after 30 minutes away from an idle

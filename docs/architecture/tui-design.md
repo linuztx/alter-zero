@@ -441,11 +441,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   never asks, never enters `history`, and nothing is refused silently
   (`docs/screen/toast.md`).
 - **Manual recap progress** borrows the toast row for `● Recapping…`.
-  The dim bullet blinks like a running tool's while the words stay still.
-  A toast takes precedence. Hidden progress and automatic recaps book no
-  animation frames. Sending a new message cancels the manual request.
-  The row reads `Recap cancelled when you sent a message` unless the
-  new turn already has feedback to show.
+  Only the dim bullet blinks. Toasts take priority. Hidden progress and
+  automatic recaps schedule no frames. Sending cancels the request and
+  shows `Recap cancelled when you sent a message` unless the new turn
+  has feedback of its own. Name the reasoning limit when exceeded.
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels

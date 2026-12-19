@@ -55,6 +55,9 @@ fn reach_recap(
     mut sleep: impl FnMut(Duration, &CancelToken),
     elapsed: impl Fn() -> Duration,
 ) -> RecapResult {
+    // The stream reader accumulates hidden reasoning alongside the answer.
+    // Bound it separately so it cannot consume the answer's allowance.
+    const MAX_REASONING_BYTES: usize = 128 * 1024;
     let mut retried = 0;
     loop {
         if cancel.is_cancelled() {
@@ -64,13 +67,20 @@ fn reach_recap(
             return Err(RecapError::TimedOut);
         }
         let mut bytes = 0;
+        let mut reasoning_bytes = 0;
         let mut stopped = None;
         let result = send(&client, &mut |delta| {
+            if stopped.is_some() {
+                return;
+            }
             bytes += delta.response.len();
+            reasoning_bytes += delta.reasoning.len();
             if !delta.tool_calls.is_empty() {
                 stopped = Some(RecapError::ToolCall);
             } else if bytes > MAX_RESPONSE_BYTES {
                 stopped = Some(RecapError::TooLarge);
+            } else if reasoning_bytes > MAX_REASONING_BYTES {
+                stopped = Some(RecapError::ReasoningTooLarge);
             }
             if stopped.is_some() {
                 cancel.cancel();
@@ -175,6 +185,70 @@ mod tests {
         );
         assert_eq!(result.unwrap().summary, "Fixed login");
         assert_eq!(waits, [retry::retry_backoff(1), retry::retry_backoff(2)]);
+    }
+
+    #[test]
+    fn reasoning_past_128_kib_stops_the_stream_immediately_without_retrying() {
+        for automatic in [false, true] {
+            let cancel = CancelToken::new();
+            let result = reach_recap(
+                client(),
+                automatic,
+                3,
+                &cancel,
+                |_, on_delta| {
+                    for _ in 0..2 {
+                        on_delta(Delta {
+                            reasoning: "é".repeat(32 * 1024),
+                            ..Delta::default()
+                        });
+                    }
+                    assert!(!cancel.is_cancelled());
+                    on_delta(Delta {
+                        reasoning: "x".into(),
+                        ..Delta::default()
+                    });
+                    assert!(cancel.is_cancelled());
+                    // Another frame can share the cancelled transport chunk.
+                    on_delta(Delta {
+                        response: "x".repeat(MAX_RESPONSE_BYTES + 1),
+                        ..Delta::default()
+                    });
+                    Err(LlmError::Cancelled)
+                },
+                |_, _| panic!("unexpected backoff"),
+                || Duration::ZERO,
+            );
+            assert_eq!(result, Err(RecapError::ReasoningTooLarge));
+        }
+    }
+
+    #[test]
+    fn each_attempt_can_use_the_full_reasoning_budget_and_still_answer() {
+        let mut replies = [Err(api(503)), Ok(good())].into_iter();
+        let result = reach_recap(
+            client(),
+            false,
+            1,
+            &CancelToken::new(),
+            |_, on_delta| {
+                on_delta(Delta {
+                    reasoning: "r".repeat(128 * 1024),
+                    ..Delta::default()
+                });
+                let reply = replies.next().unwrap();
+                if let Ok(answer) = &reply {
+                    on_delta(Delta {
+                        response: answer.outcome.text.response.clone(),
+                        ..Delta::default()
+                    });
+                }
+                reply
+            },
+            |_, _| {},
+            || Duration::ZERO,
+        );
+        assert_eq!(result.unwrap().summary, "Fixed login");
     }
 
     #[test]

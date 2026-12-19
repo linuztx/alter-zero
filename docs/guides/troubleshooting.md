@@ -173,6 +173,7 @@ including retries.
 | `HTTP 404` | Check that `ALTER_ZERO_RECAP_MODEL` names a model from the current provider. Unset it and restart Alter Zero to use the conversation's model |
 | `HTTP 429` | Wait for the provider's rate limit to reset before running `/recap` again |
 | `incomplete model response` | The provider interrupted the reply or never confirmed it finished. Run `/recap` again. If this keeps happening, check the provider's output limit or choose a different [recap model](saving-and-resuming.md#choose-a-recap-model) |
+| `reasoning exceeded 128 KiB` | Turn thinking off for the current model if supported, or choose a different recap model |
 | `invalid model response`, `reply too long` or `unexpected tool call` | Try a [recap model](saving-and-resuming.md#choose-a-recap-model) that can return a short JSON object |
 
 Alter Zero requests structured output where supported. If the provider

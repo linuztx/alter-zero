@@ -93,6 +93,10 @@ with several choices are ambiguous and cannot form a single recap.
 Manual requests report an incomplete reply above the composer. An
 automatic request can try again once if the user is still away.
 
+Each attempt counts streamed reasoning separately from the answer.
+Crossing 128 KiB of reasoning or 8 KiB of answer text cancels that
+request and rules out an automatic retry.
+
 Validate a single JSON object within 8 KiB. The introduction and
 sign-off can each occupy up to 256 bytes. The parser rejects common
 English phrases that introduce an example or retract the answer. It

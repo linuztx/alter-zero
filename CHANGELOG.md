@@ -25,6 +25,7 @@ release heading when a version is cut.
   appears only after the provider confirms the reply is complete.
   Slow models have up to two minutes per request. Recaps respect the
   current model's thinking opt-out and accept common JSON variations.
+  Each attempt allows up to 128 KiB of reasoning alongside an 8 KiB answer.
   [Conversation recaps](docs/guides/saving-and-resuming.md#catch-up-with-a-recap)
 - **The turn summary says when the turn finished**, after how long it took:
   `Glimmered for 3s · 11:14 PM`. A conversation resumed on a later day names

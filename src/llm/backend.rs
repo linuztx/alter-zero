@@ -6631,29 +6631,36 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
-    fn an_oversized_recap_stops_the_stream() {
+    fn an_oversized_recap_or_its_reasoning_stops_the_stream() {
+        use crate::stream::RecapError;
+
         // The wire discards leading whitespace. Pad inside a valid JSON
         // object so these bytes count toward the visible response limit.
-        let port = sse_server(vec![SseAnswer {
-            frames: vec![
-                delta_frame("content", r#"{"summary":"Done","#),
-                delta_frame("content", &" ".repeat(crate::recap::MAX_RESPONSE_BYTES)),
-                delta_frame("content", r#""next_action":null}"#),
-            ],
-            cut: false,
-        }]);
-        let cancel = CancelToken::new();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        titling_backend(port)
-            .spawn_recap(manual_recap("User: hi"), tx, cancel.clone())
-            .expect("a recap worker")
-            .join()
-            .unwrap();
-        assert_eq!(
-            rx.blocking_recv().unwrap(),
-            Err(crate::stream::RecapError::TooLarge)
-        );
-        assert!(cancel.is_cancelled());
+        let visible = vec![
+            delta_frame("content", r#"{"summary":"Done","#),
+            delta_frame("content", &" ".repeat(crate::recap::MAX_RESPONSE_BYTES)),
+            delta_frame("content", r#""next_action":null}"#),
+        ];
+        let hidden = vec![
+            delta_frame("reasoning_content", &"x".repeat(64 * 1024)),
+            delta_frame("reasoning_content", &"x".repeat(64 * 1024 + 1)),
+            delta_frame("content", RECAP_JSON),
+        ];
+        for (frames, error) in [
+            (visible, RecapError::TooLarge),
+            (hidden, RecapError::ReasoningTooLarge),
+        ] {
+            let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+            let cancel = CancelToken::new();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            titling_backend(port)
+                .spawn_recap(manual_recap("User: hi"), tx, cancel.clone())
+                .expect("a recap worker")
+                .join()
+                .unwrap();
+            assert_eq!(rx.blocking_recv().unwrap(), Err(error));
+            assert!(cancel.is_cancelled());
+        }
     }
 
     #[test]
