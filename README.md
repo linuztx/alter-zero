@@ -19,6 +19,7 @@ Use the same tools for cybersecurity research, technical investigation, and ever
   <a href="https://ko-fi.com/linuztx"><img src="https://img.shields.io/badge/Ko--fi-Support-F38BA8?style=for-the-badge&amp;logo=kofi&amp;logoColor=white&amp;labelColor=181825" alt="Support Alter Zero on Ko-fi" height="32"></a>
   <a href="https://discord.gg/EDBSpmq2fV"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white&amp;labelColor=181825" alt="Join the Alter Zero Discord" height="32"></a>
   <a href="https://deepwiki.com/linuztx/alter-zero"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://rustyard.store/apps/alter-zero/"><img src="https://rustyard.store/badge.svg" alt="Listed on Rustyard"></a>
 </p>
 
 [Quick start](#quick-start) ·
