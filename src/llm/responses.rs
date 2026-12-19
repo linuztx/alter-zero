@@ -503,13 +503,27 @@ pub enum ResponseEvent {
 /// Classify one `data:` payload.
 #[must_use]
 pub fn parse_event(data: &str) -> ResponseEvent {
+    parse_stream_event(data).0
+}
+
+/// Keep the refusal or incomplete event alongside the ordinary delta.
+/// A later completion can omit both the status and the reason.
+pub(super) fn parse_stream_event(data: &str) -> (ResponseEvent, bool) {
     let Ok(value) = serde_json::from_str::<Value>(data) else {
-        return ResponseEvent::Ignored;
+        return (ResponseEvent::Ignored, false);
     };
     let kind = value
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let rejected = matches!(
+        kind,
+        "response.incomplete" | "response.refusal.delta" | "response.refusal.done"
+    );
+    (event_of(&value, kind, data), rejected)
+}
+
+fn event_of(value: &Value, kind: &str, data: &str) -> ResponseEvent {
     let delta = || {
         value
             .get("delta")
@@ -572,7 +586,7 @@ pub fn parse_event(data: &str) -> ResponseEvent {
                 ),
             }
         }
-        "response.failed" | "error" => ResponseEvent::Failed(failure_message(&value, data)),
+        "response.failed" | "error" => ResponseEvent::Failed(failure_message(value, data)),
         _ => ResponseEvent::Ignored,
     }
 }

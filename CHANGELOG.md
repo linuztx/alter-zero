@@ -21,7 +21,8 @@ release heading when a version is cut.
   Regaining focus, pressing a key or pasting cancels a pending automatic
   recap. Turn off **Automatic recaps** in `/settings` to request them
   only by hand. Both kinds use the conversation's model unless you choose
-  another on the same provider with `ALTER_ZERO_RECAP_MODEL`.
+  another on the same provider with `ALTER_ZERO_RECAP_MODEL`. A recap
+  appears only after the provider confirms the reply is complete.
   [Conversation recaps](docs/guides/saving-and-resuming.md#catch-up-with-a-recap)
 
 ## [0.24.0] - 2026-12-18

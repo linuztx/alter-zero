@@ -59,6 +59,24 @@ Manual requests follow the configured retry count for transient failures.
 All attempts share a 30-second deadline. Errors identify the failure
 without copying provider response bodies into the terminal.
 
+The stream reader records whether the provider confirmed completion.
+Ordinary turns can keep partial text. Recaps require confirmation because
+the JSON can be valid even when a later event refuses the reply or the
+connection closes early.
+
+| Provider format | Evidence of completion |
+| --- | --- |
+| Chat Completions | A successful finish reason or `[DONE]`. A server that ignores streaming can send one whole `message` instead |
+| Responses | `response.completed` with no conflicting status or incomplete reason |
+| Messages | `message_stop` with no refusal, pause or interruption |
+| Ollama | `done: true`, including when the last line also carries text |
+| Cloud Code | A successful `STOP` finish reason |
+
+An explicit failure takes precedence over an end marker. Chat replies
+with several choices are ambiguous and cannot form a single recap.
+Manual requests report an incomplete reply above the composer. An
+automatic request can try again once if the user is still away.
+
 Validate a single JSON object within 8 KiB, including any short recognized
 introduction or surrounding code fence. Reject ambiguous replies, tool
 calls and interrupted output. Require a nonempty `summary`. A missing,
@@ -71,8 +89,9 @@ Headless runs never request a recap.
 ## Verification
 
 `src/app/tests/recap.rs` advances an injected clock across the focus
-deadline and retry. `scripts/smoke.sh 200` uses a loopback provider to
-check the opt-out, model override, progress row, transient retry, error
-handling and the next turn's request in a real terminal. Phase 201 pastes
-a false pending request into the offline demo, resizes the terminal and
-checks the saved recap on `--continue`.
+deadline and retry. Loopback tests in `src/llm/backend.rs` check successful
+and interrupted replies on all five provider formats. `scripts/smoke.sh 200`
+checks focus reports, the opt-out, model override, progress row, transient
+retry, an early end of stream and the next turn's request in a real
+terminal. Phase 201 pastes a false pending request into the offline demo,
+resizes the terminal and checks the saved recap on `--continue`.

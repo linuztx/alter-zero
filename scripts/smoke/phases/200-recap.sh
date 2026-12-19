@@ -3,7 +3,8 @@
 #
 # Hold a turn and a recap at the loopback provider while the composer
 # handles another /recap. Verify model selection, transient retry, fenced
-# JSON, safe failures, cancellation and isolation from later model input.
+# JSON, safe failures, focus events, cancellation and isolation from
+# later model input.
 # See docs/slash-commands/recap.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -26,6 +27,7 @@ replies = [
     "Follow-up received.",
     '{"summary":"Stale recap from the old session","next_action":null}',
     "First answer in the new session.",
+    '{"summary":"Unconfirmed answer","next_action":null}',
 ]
 
 class Stub(BaseHTTPRequestHandler):
@@ -48,6 +50,12 @@ class Stub(BaseHTTPRequestHandler):
                 time.sleep(0.05)
         if isinstance(replies[n - 1], int):
             self.send_error(replies[n - 1], "Sensitive provider detail")
+            return
+        if n == 9:
+            # Clean HTTP EOF, but no finish_reason or [DONE]. Even valid
+            # JSON must stay out of the transcript until completion.
+            frame = {"choices": [{"delta": {"content": replies[n - 1]}}]}
+            self.reply(f"data: {json.dumps(frame)}\n\n".encode(), "text/event-stream")
             return
         frames = [{"choices": [{"delta": {"content": replies[n - 1]}}]},
                   {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
@@ -88,6 +96,11 @@ launch -c "$(work_dir)" "$S200" 100 40 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.
 
 submit "$S200" /recap
 wait_for 5 "$S200" -F "Nothing to recap" || fail "empty history was not explained"
+# A terminal's focus reports must leave the next key alone.
+tmux send-keys -t "$S200" -H 1b 5b 4f 1b 5b 49
+type_text "$S200" x
+wait_for 5 "$S200" -xF "❯ x" || fail "a focus report changed the draft"
+keys "$S200" BSpace
 submit "$S200" /settings
 wait_for 5 "$S200" -F "Type to search" || fail "/settings did not open"
 type_text "$S200" recap
@@ -170,3 +183,9 @@ keys "$S200" Enter
 fresh="$(wait_pane 10 "$S200" -F "First answer in the new session.")" || fail "the new conversation never settled"
 dump "after cancelling the old recap" "$fresh"
 expect_lacks "$fresh" -F "● Recap" "a recap followed the user into the new conversation"
+wait_summaries 10 "$S200" 1 >/dev/null || fail "the new turn never finished"
+
+submit "$S200" /recap
+partial="$(wait_pane 5 "$S200" -F "Recap failed: incomplete model response")" || fail "an unfinished response was accepted"
+expect_lacks "$partial" -F "Unconfirmed answer" "an unfinished reply reached the conversation"
+expect_lacks "$partial" -F "Recapping…" "progress survived the unfinished response"

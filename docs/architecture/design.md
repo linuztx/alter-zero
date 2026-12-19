@@ -294,7 +294,9 @@ an installer.
   editing while a separate worker reads a bounded window of escaped
   conversation text. `ALTER_ZERO_RECAP_MODEL` selects a different model
   on the same provider. Manual requests show progress and share a
-  30-second deadline across retries.
+  30-second deadline across retries. The worker checks the provider's
+  completion signal before displaying a recap, even when the partial
+  text already forms a valid JSON object.
   The result is a local cell in the transcript. It leaves the context and
   the last reply available to `/copy` unchanged. **Automatic recaps** in
   `/settings` enables the same request after 30 minutes away from an idle

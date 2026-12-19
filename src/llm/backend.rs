@@ -3327,7 +3327,7 @@ mod tests {
     use super::*;
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
-    use crate::llm::MessageContent;
+    use crate::llm::{MessageContent, WireApi};
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -5319,7 +5319,26 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     /// [`sse_server`], handing each request's body back as it arrives — what
     /// a test reads to see the request a run actually sent.
-    fn sse_server_recording(answers: Vec<SseAnswer>) -> (u16, std::sync::mpsc::Receiver<String>) {
+    fn sse_server_recording(
+        mut answers: Vec<SseAnswer>,
+    ) -> (u16, std::sync::mpsc::Receiver<String>) {
+        for answer in &mut answers {
+            if !answer.cut {
+                answer.frames.push("[DONE]".into());
+            }
+            for frame in &mut answer.frames {
+                *frame = format!("data: {frame}\n\n");
+            }
+        }
+        http_server_recording("text/event-stream", answers)
+    }
+
+    /// Raw HTTP chunks, so a test can end HTTP cleanly without adding a
+    /// protocol-specific completion marker.
+    fn http_server_recording(
+        content_type: &'static str,
+        answers: Vec<SseAnswer>,
+    ) -> (u16, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -5351,16 +5370,12 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 // next round down the closed socket, and the failed send's
                 // reachability probe (docs/llm/offline.md) would take the
                 // answer that round was owed.
-                let _ = stream.write_all(
-                    b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\n\
                       transfer-encoding: chunked\r\nconnection: close\r\n\r\n",
                 );
-                let mut frames = answer.frames;
-                if !answer.cut {
-                    frames.push("[DONE]".to_string());
-                }
-                for frame in frames {
-                    let data = format!("data: {frame}\n\n");
+                for data in answer.frames {
                     let _ = write!(stream, "{:x}\r\n{data}\r\n", data.len());
                     let _ = stream.flush();
                 }
@@ -6329,6 +6344,189 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             history: history.into(),
             automatic: false,
         }
+    }
+
+    const RECAP_JSON: &str = r#"{"summary":"Fixed login","next_action":null}"#;
+
+    /// Complete HTTP body, including precisely the wire events under test.
+    fn recap_from_wire(
+        wire: WireApi,
+        content_type: &'static str,
+        body: String,
+    ) -> crate::stream::RecapResult {
+        let (port, _requests) = http_server_recording(
+            content_type,
+            vec![SseAnswer {
+                frames: vec![body],
+                cut: false,
+            }],
+        );
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = wire;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        LlmBackend::configure(cfg, None, true)
+            .with_max_retries(0)
+            .spawn_recap(manual_recap("User: Fix login"), tx, CancelToken::new())
+            .expect("a recap worker")
+            .join()
+            .unwrap();
+        rx.blocking_recv().unwrap()
+    }
+
+    #[test]
+    fn a_recap_rejects_incomplete_responses_even_without_a_known_reason() {
+        use serde_json::json;
+        let delta = json!({"type":"response.output_text.delta","delta":RECAP_JSON});
+        let ask = |event| {
+            recap_from_wire(
+                WireApi::Responses,
+                "text/event-stream",
+                format!("data: {delta}\n\ndata: {event}\n\n"),
+            )
+        };
+        let completed = json!({"type":"response.completed","response":{"status":"completed"}});
+        assert_eq!(ask(completed).unwrap().summary, "Fixed login");
+        for response in [
+            json!({}),
+            json!({"status":"incomplete"}),
+            json!({"status":"incomplete","incomplete_details":{"reason":"provider_limit"}}),
+        ] {
+            assert_eq!(
+                ask(json!({"type":"response.incomplete","response":response})),
+                Err(crate::stream::RecapError::Incomplete)
+            );
+        }
+    }
+
+    #[test]
+    fn a_recap_rejects_an_anthropic_refusal_after_valid_json() {
+        use serde_json::json;
+        let delta = json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":RECAP_JSON}});
+        let ask = |reason: &str| {
+            let end = json!({"type":"message_delta","delta":{"stop_reason":reason}});
+            let stop = json!({"type":"message_stop"});
+            recap_from_wire(
+                WireApi::Anthropic,
+                "text/event-stream",
+                format!("data: {delta}\n\ndata: {end}\n\ndata: {stop}\n\n"),
+            )
+        };
+        assert_eq!(ask("end_turn").unwrap().summary, "Fixed login");
+        assert_eq!(ask("refusal"), Err(crate::stream::RecapError::Incomplete));
+    }
+
+    #[test]
+    fn a_recap_rejects_clean_http_eof_without_a_chat_completion_marker() {
+        let frame = delta_frame("content", RECAP_JSON);
+        let ask = |end: &str| {
+            recap_from_wire(
+                WireApi::Chat,
+                "text/event-stream",
+                format!("data: {frame}\n\n{end}"),
+            )
+        };
+        assert_eq!(ask("data: [DONE]\n\n").unwrap().summary, "Fixed login");
+        assert_eq!(ask("data: [DONE]").unwrap().summary, "Fixed login");
+        let stop = r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#;
+        assert_eq!(ask(stop).unwrap().summary, "Fixed login");
+        assert_eq!(ask(""), Err(crate::stream::RecapError::Incomplete));
+    }
+
+    #[test]
+    fn a_recap_accepts_a_plain_json_chat_completion() {
+        let body = serde_json::json!({"choices":[{"message":{"content":RECAP_JSON}}]});
+        let reply = recap_from_wire(WireApi::Chat, "application/json", body.to_string());
+        assert_eq!(reply.unwrap().summary, "Fixed login");
+        let delta = delta_frame("content", RECAP_JSON);
+        assert_eq!(
+            recap_from_wire(WireApi::Chat, "application/json", delta),
+            Err(crate::stream::RecapError::Incomplete)
+        );
+    }
+
+    #[test]
+    fn a_recap_never_combines_different_chat_choices_into_one_answer() {
+        // Streaming choices can arrive one at a time. Neither option
+        // answers the request, but their concatenation would parse.
+        let (start, end) = RECAP_JSON.split_at(12);
+        let first = serde_json::json!({"choices":[{"index":0,"delta":{"content":start}}]});
+        let second = serde_json::json!({"choices":[{"index":1,"delta":{"content":end}}]});
+        let stream = format!("data: {first}\n\ndata: {second}\n\ndata: [DONE]\n\n");
+        assert_eq!(
+            recap_from_wire(WireApi::Chat, "text/event-stream", stream),
+            Err(crate::stream::RecapError::Incomplete)
+        );
+        let body = serde_json::json!({"choices":[
+            {"message":{"content":RECAP_JSON},"finish_reason":"length"},
+            {"message":{"content":""},"finish_reason":"stop"}
+        ]});
+        for (content_type, data) in [
+            ("application/json", body.to_string()),
+            (
+                "text/event-stream",
+                format!("data: {body}\n\ndata: [DONE]\n\n"),
+            ),
+        ] {
+            assert_eq!(
+                recap_from_wire(WireApi::Chat, content_type, data),
+                Err(crate::stream::RecapError::Incomplete)
+            );
+        }
+    }
+
+    #[test]
+    fn a_recap_cannot_undo_an_earlier_refusal_or_interruption_with_a_success_marker() {
+        use serde_json::json;
+        let delta = delta_frame("content", RECAP_JSON);
+        for event in [
+            json!({"choices":[{"delta":{"refusal":"Declined"}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"content_filter"}]}),
+        ] {
+            let stop = json!({"choices":[{"delta":{},"finish_reason":"stop"}]});
+            let body =
+                format!("data: {delta}\n\ndata: {event}\n\ndata: {stop}\n\ndata: [DONE]\n\n");
+            assert_eq!(
+                recap_from_wire(WireApi::Chat, "text/event-stream", body),
+                Err(crate::stream::RecapError::Incomplete)
+            );
+        }
+        let delta = json!({"type":"response.output_text.delta","delta":RECAP_JSON});
+        let refusal = json!({"type":"response.refusal.done","refusal":"Declined"});
+        let end = json!({"type":"response.completed","response":{"status":"completed"}});
+        let body = format!("data: {delta}\n\ndata: {refusal}\n\ndata: {end}\n\n");
+        assert_eq!(
+            recap_from_wire(WireApi::Responses, "text/event-stream", body),
+            Err(crate::stream::RecapError::Incomplete)
+        );
+    }
+
+    #[test]
+    fn a_recap_requires_ollamas_done_frame_even_with_valid_json() {
+        let ask = |done| {
+            let frame = serde_json::json!({"message":{"content":RECAP_JSON},"done":done});
+            recap_from_wire(WireApi::Ollama, "application/x-ndjson", frame.to_string())
+        };
+        assert_eq!(ask(true).unwrap().summary, "Fixed login");
+        assert_eq!(ask(false), Err(crate::stream::RecapError::Incomplete));
+    }
+
+    #[test]
+    fn a_recap_requires_a_successful_cloud_code_finish() {
+        let ask = |reason: &str| {
+            let frame = serde_json::json!({"response":{"candidates":[{
+                "content":{"role":"model","parts":[{"text":RECAP_JSON}]},
+                "finishReason":reason
+            }]}});
+            recap_from_wire(
+                WireApi::CloudCode,
+                "text/event-stream",
+                format!("data: {frame}\n\n"),
+            )
+        };
+        assert_eq!(ask("STOP").unwrap().summary, "Fixed login");
+        assert_eq!(ask("OTHER"), Err(crate::stream::RecapError::Incomplete));
     }
 
     #[test]

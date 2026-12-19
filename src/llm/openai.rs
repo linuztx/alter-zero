@@ -91,6 +91,14 @@ pub struct StreamOutcome {
     pub unfinished_call: Option<String>,
 }
 
+/// An ordinary turn can use partial text. A recap needs confirmation
+/// from the wire, even when the partial text already parses as JSON.
+/// Keep this separate from the public outcome and its stop-reason policy.
+pub(super) struct Drained {
+    pub(super) outcome: StreamOutcome,
+    pub(super) complete: bool,
+}
+
 /// Why a stream ended, in the crate's own terms — every wire's spelling of
 /// each reason folded into one, so the agent loop asks one question whatever
 /// the provider called it (`docs/llm/unfinished-replies.md`).
@@ -875,8 +883,18 @@ impl OpenAiClient {
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
-        mut on_delta: impl FnMut(Delta),
+        on_delta: impl FnMut(Delta),
     ) -> Result<StreamOutcome> {
+        self.stream_with_completion(messages, cancel, on_delta)
+            .map(|reply| reply.outcome)
+    }
+
+    pub(super) fn stream_with_completion(
+        &self,
+        messages: Vec<ChatMessage>,
+        cancel: &CancelToken,
+        mut on_delta: impl FnMut(Delta),
+    ) -> Result<Drained> {
         if cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
         }
@@ -1273,7 +1291,7 @@ fn drain_responses(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
     mut on_delta: impl FnMut(Delta),
-) -> Result<StreamOutcome> {
+) -> Result<Drained> {
     let mut text = String::new();
     let mut reasoning = String::new();
     let mut tool_calls: Vec<ToolCallRequest> = Vec::new();
@@ -1283,6 +1301,8 @@ fn drain_responses(
     // what decides how much a finished item still owes the preview and the
     // tally.
     let mut streams = super::responses::ToolStreams::default();
+    let mut complete = false;
+    let mut rejected = false;
     pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(frame) = std::str::from_utf8(line) else {
             return SseStep::Continue;
@@ -1293,7 +1313,9 @@ fn drain_responses(
         if data == "[DONE]" {
             return SseStep::Done;
         }
-        match super::responses::parse_event(data) {
+        let (event, refusal) = super::responses::parse_stream_event(data);
+        rejected |= refusal;
+        match event {
             super::responses::ResponseEvent::Text(chunk) => {
                 if !chunk.is_empty() {
                     text.push_str(&chunk);
@@ -1342,6 +1364,11 @@ fn drain_responses(
                 status,
                 reason,
             } => {
+                complete = !rejected
+                    && reason.is_none()
+                    && status
+                        .as_deref()
+                        .is_none_or(|s| s.eq_ignore_ascii_case("completed"));
                 if got.is_some() {
                     usage = got;
                 }
@@ -1367,7 +1394,7 @@ fn drain_responses(
         }
         SseStep::Continue
     })?;
-    Ok(StreamOutcome {
+    let outcome = StreamOutcome {
         text: super::thinking::ChatStreamResult {
             response: text,
             reasoning,
@@ -1378,7 +1405,8 @@ fn drain_responses(
         // A call the output cap cut off never finished its item, so it is
         // in none of `tool_calls` (docs/llm/unfinished-replies.md).
         unfinished_call: streams.unfinished(),
-    })
+    };
+    Ok(Drained { outcome, complete })
 }
 
 /// [`drain_stream`]'s Anthropic sibling, over the same [`pump_lines`] byte
@@ -1392,13 +1420,13 @@ fn drain_anthropic(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
     mut on_delta: impl FnMut(Delta),
-) -> Result<StreamOutcome> {
+) -> Result<Drained> {
     use super::anthropic::Step;
 
     let mut acc = super::anthropic::MessageAccumulator::default();
     let mut text = String::new();
     let mut reasoning = String::new();
-    pump_lines(rx, cancel, &mut |line: &[u8]| {
+    let stopped = pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(frame) = std::str::from_utf8(line) else {
             return SseStep::Continue;
         };
@@ -1427,7 +1455,11 @@ fn drain_anthropic(
     // was writing when it stopped (docs/llm/unfinished-replies.md).
     let unfinished_call = acc.unfinished_call();
     let (tool_calls, finish_reason, usage) = acc.finish();
-    Ok(StreamOutcome {
+    let complete = stopped
+        && finish_reason
+            .as_deref()
+            .is_none_or(|s| matches!(s, "end_turn" | "stop_sequence"));
+    let outcome = StreamOutcome {
         text: super::thinking::ChatStreamResult {
             response: text,
             reasoning,
@@ -1436,7 +1468,8 @@ fn drain_anthropic(
         finish_reason,
         usage,
         unfinished_call,
-    })
+    };
+    Ok(Drained { outcome, complete })
 }
 
 /// [`drain_stream`]'s Ollama sibling, over the same [`pump_lines`] byte
@@ -1447,11 +1480,11 @@ fn drain_ollama(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
     mut on_delta: impl FnMut(Delta),
-) -> Result<StreamOutcome> {
+) -> Result<Drained> {
     use super::ollama::Step;
 
     let mut acc = super::ollama::ChatAccumulator::default();
-    pump_lines(rx, cancel, &mut |line: &[u8]| {
+    let done = pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(text) = std::str::from_utf8(line) else {
             return SseStep::Continue;
         };
@@ -1479,14 +1512,16 @@ fn drain_ollama(
     }
     let text = acc.text();
     let (tool_calls, finish_reason, usage) = acc.finish();
-    Ok(StreamOutcome {
+    let complete = done && finish_reason.as_deref().is_none_or(|s| s == "stop");
+    let outcome = StreamOutcome {
         text,
         tool_calls,
         finish_reason,
         usage,
         // A call arrives whole in one frame here: none is ever half-made.
         unfinished_call: None,
-    })
+    };
+    Ok(Drained { outcome, complete })
 }
 
 /// [`drain_stream`]'s Cloud Code sibling, over the same [`pump_lines`] byte
@@ -1500,7 +1535,7 @@ fn drain_cloud_code(
     cancel: &CancelToken,
     mut on_delta: impl FnMut(Delta),
     model: &str,
-) -> Result<StreamOutcome> {
+) -> Result<Drained> {
     use super::cloud_code::Step;
 
     let mut acc = super::cloud_code::StreamAccumulator::default();
@@ -1529,7 +1564,8 @@ fn drain_cloud_code(
     // attempt (`docs/llm/offline.md` *A connection lost mid-reply*).
     let end = acc.finish().map_err(LlmError::Http)?;
     super::cloud_code::remember_round(model, &end);
-    Ok(StreamOutcome {
+    let complete = end.finish_reason.as_deref() == Some("stop");
+    let outcome = StreamOutcome {
         text: super::thinking::ChatStreamResult {
             response: text,
             reasoning,
@@ -1539,7 +1575,8 @@ fn drain_cloud_code(
         usage: end.usage,
         // A `functionCall` part arrives whole: none is ever half-made.
         unfinished_call: None,
-    })
+    };
+    Ok(Drained { outcome, complete })
 }
 
 /// Split the transport's bytes into SSE lines and hand each to `on_line`,
@@ -1548,13 +1585,13 @@ fn drain_cloud_code(
 /// first [`SseStep::Done`], at clean EOF (the final partial line flushed
 /// first), or with the failure that ended the stream.
 ///
-/// Shared by both wire formats — the cancel discipline and the transport
-/// contract are the same however the frames are spelled.
+/// Returns true only if the wire saw its end marker, including on an
+/// unterminated final line. A clean HTTP EOF alone returns false.
 fn pump_lines(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
     on_line: &mut impl FnMut(&[u8]) -> SseStep,
-) -> Result<()> {
+) -> Result<bool> {
     let mut line: Vec<u8> = Vec::new();
     loop {
         if cancel.is_cancelled() {
@@ -1569,7 +1606,7 @@ fn pump_lines(
                             line.clear();
                             match step {
                                 SseStep::Continue => {}
-                                SseStep::Done => return Ok(()),
+                                SseStep::Done => return Ok(true),
                                 SseStep::Fail(err) => return Err(err),
                             }
                         }
@@ -1581,12 +1618,14 @@ fn pump_lines(
             Ok(Err(err)) => return Err(err),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                if !line.is_empty()
-                    && let SseStep::Fail(err) = on_line(&line)
-                {
-                    return Err(err);
+                if line.is_empty() {
+                    return Ok(false);
                 }
-                return Ok(());
+                return match on_line(&line) {
+                    SseStep::Done => Ok(true),
+                    SseStep::Continue => Ok(false),
+                    SseStep::Fail(err) => Err(err),
+                };
             }
         }
     }
@@ -1596,17 +1635,17 @@ fn drain_stream(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
     mut on_delta: impl FnMut(Delta),
-) -> Result<StreamOutcome> {
+) -> Result<Drained> {
     let mut splitter = ThinkingSplitter::new();
     let mut tools = ToolCallAccumulator::default();
-    let mut finish_reason: Option<String> = None;
+    let mut finish = ChatFinish::default();
     let mut usage: Option<TokenUsage> = None;
     // A response that ignored `stream:true` has no SSE framing at all —
     // collect its raw lines (bounded) so EOF can fall back to parsing one
     // plain JSON completion instead of reporting a clean empty stream.
     let mut saw_sse_framing = false;
     let mut raw_body: Vec<u8> = Vec::new();
-    pump_lines(rx, cancel, &mut |line: &[u8]| {
+    let done = pump_lines(rx, cancel, &mut |line: &[u8]| {
         if !saw_sse_framing {
             if is_sse_framing(line) {
                 saw_sse_framing = true;
@@ -1620,7 +1659,7 @@ fn drain_stream(
             line,
             &mut splitter,
             &mut tools,
-            &mut finish_reason,
+            &mut finish,
             &mut usage,
             &mut on_delta,
         )
@@ -1638,7 +1677,7 @@ fn drain_stream(
                 body,
                 &mut splitter,
                 &mut tools,
-                &mut finish_reason,
+                &mut finish,
                 &mut usage,
                 &mut |d| {
                     yielded = true;
@@ -1647,7 +1686,7 @@ fn drain_stream(
             ) {
                 return Err(err);
             }
-            if !yielded && tools.is_empty() && finish_reason.is_none() {
+            if !yielded && tools.is_empty() && finish.reason.is_none() {
                 return Err(LlmError::Decode(
                     "the 200 response was not an SSE stream and did not parse as a chat completion"
                         .to_string(),
@@ -1665,14 +1704,23 @@ fn drain_stream(
             tool_calls: Vec::new(),
         });
     }
-    Ok(StreamOutcome {
+    // Some chat servers omit the sentinel after an explicit stop.
+    // A refusal or truncation overrides even a well-formed [DONE].
+    let complete = !finish.rejected
+        && if saw_sse_framing {
+            done || finish.reason.is_some()
+        } else {
+            finish.whole_message
+        };
+    let outcome = StreamOutcome {
         text: splitter.finish(),
         tool_calls: tools.finish(),
-        finish_reason,
+        finish_reason: finish.reason,
         usage,
         // A cut call stays in `tool_calls`, its arguments truncated.
         unfinished_call: None,
-    })
+    };
+    Ok(Drained { outcome, complete })
 }
 
 /// Folds the streamed `tool_calls` deltas — each keyed by an `index`, its
@@ -1795,7 +1843,7 @@ fn process_sse_line(
     line: &[u8],
     splitter: &mut ThinkingSplitter,
     tools: &mut ToolCallAccumulator,
-    finish_reason: &mut Option<String>,
+    finish: &mut ChatFinish,
     usage: &mut Option<TokenUsage>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
@@ -1808,7 +1856,7 @@ fn process_sse_line(
     if data == "[DONE]" {
         return SseStep::Done;
     }
-    process_payload(data, splitter, tools, finish_reason, usage, on_delta)
+    process_payload(data, splitter, tools, finish, usage, on_delta)
 }
 
 /// Parse and dispatch one JSON payload (the body of a `data:` frame — or, at
@@ -1819,7 +1867,7 @@ fn process_payload(
     data: &str,
     splitter: &mut ThinkingSplitter,
     tools: &mut ToolCallAccumulator,
-    finish_reason: &mut Option<String>,
+    finish: &mut ChatFinish,
     usage: &mut Option<TokenUsage>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
@@ -1837,7 +1885,7 @@ fn process_payload(
     // piece is also surfaced, under the slot it folded into, so the caller
     // can count the model *generating* the call (docs/screen/status-indicator.md)
     // and preview it (docs/tools/write-streaming.md).
-    let (tool_deltas, reason) = parse_sse_tool_calls(data);
+    let tool_deltas = parse_sse_tool_calls(data, finish);
     let mut pieces: Vec<ToolCallFragment> = Vec::new();
     for td in tool_deltas {
         let slot = tools.push(
@@ -1854,9 +1902,6 @@ fn process_payload(
         if !piece.name.is_empty() || !piece.arguments.is_empty() {
             pieces.push(piece);
         }
-    }
-    if let Some(reason) = reason {
-        *finish_reason = Some(reason);
     }
     let (content, reasoning) = parse_sse_data(data);
     // Nothing to surface this frame (a keep-alive, or a finish_reason-only frame).
@@ -1959,13 +2004,17 @@ fn sse_data(line: &str) -> Option<&str> {
 /// The wire shape of one streamed chunk. `choices[].delta` carries the
 /// incremental text; a non-streaming server may put it under `message` instead.
 #[derive(Debug, Deserialize)]
-struct StreamPayload {
-    #[serde(default)]
-    choices: Vec<StreamChoice>,
+struct StreamPayload<'a> {
+    #[serde(default, borrow)]
+    choices: Vec<StreamChoice<'a>>,
 }
 
 #[derive(Debug, Deserialize)]
-struct StreamChoice {
+struct StreamChoice<'a> {
+    // A shim can omit the index or quote it. Reading it for recaps must
+    // not make an ordinary turn drop a frame with an unfamiliar spelling.
+    #[serde(default, borrow)]
+    index: Option<&'a serde_json::value::RawValue>,
     #[serde(default)]
     delta: Option<StreamDelta>,
     #[serde(default)]
@@ -1976,6 +2025,8 @@ struct StreamChoice {
 
 #[derive(Debug, Default, Deserialize)]
 struct StreamDelta {
+    #[serde(default)]
+    refusal: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
@@ -2015,20 +2066,40 @@ struct ToolCallDeltaParsed {
     arguments: Option<String>,
 }
 
-/// Extract the `tool_calls` fragments and the `finish_reason` from one SSE
-/// `data:` frame (a second parse of the same JSON as [`parse_sse_data`], which
-/// stays focused on content/reasoning). Unparseable frames yield nothing.
-fn parse_sse_tool_calls(data: &str) -> (Vec<ToolCallDeltaParsed>, Option<String>) {
+/// Ordinary turns keep the last reason. A recap must also reject a
+/// refusal or interruption earlier in the stream, and must never join
+/// multiple alternative choices into one apparent answer.
+#[derive(Default)]
+struct ChatFinish {
+    choice: Option<u64>,
+    reason: Option<String>,
+    rejected: bool,
+    whole_message: bool,
+}
+
+/// Extract tool-call fragments and record how the chat reply ended.
+fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDeltaParsed> {
     let Ok(payload) = serde_json::from_str::<StreamPayload>(data) else {
-        return (Vec::new(), None);
+        return Vec::new();
     };
+    finish.rejected |= payload.choices.len() > 1;
+    finish.whole_message = matches!(
+        payload.choices.as_slice(),
+        [choice] if choice.message.is_some() && choice.delta.is_none()
+    );
     let mut calls = Vec::new();
-    let mut finish = None;
     for choice in payload.choices {
+        if let Some(index) = choice.index
+            && let Ok(index) = index.get().trim_matches('"').parse::<u64>()
+        {
+            finish.rejected |= *finish.choice.get_or_insert(index) != index;
+        }
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
-            finish = Some(reason);
+            finish.rejected |= !reason.eq_ignore_ascii_case("stop");
+            finish.reason = Some(reason);
         }
         let delta = choice.delta.or(choice.message).unwrap_or_default();
+        finish.rejected |= delta.refusal.is_some();
         if let Some(tool_calls) = delta.tool_calls {
             for tc in tool_calls {
                 let (name, arguments) = match tc.function {
@@ -2044,7 +2115,7 @@ fn parse_sse_tool_calls(data: &str) -> (Vec<ToolCallDeltaParsed>, Option<String>
             }
         }
     }
-    (calls, finish)
+    calls
 }
 
 /// The `usage` block of a streamed frame (or a whole non-SSE completion) —
@@ -3379,7 +3450,7 @@ mod tests {
     fn drive_line(line: &str) -> (SseStep, Vec<Delta>) {
         let mut splitter = ThinkingSplitter::new();
         let mut tools = ToolCallAccumulator::default();
-        let mut finish = None;
+        let mut finish = ChatFinish::default();
         let mut usage = None;
         let mut out = Vec::new();
         let step = process_sse_line(
@@ -3486,7 +3557,7 @@ mod tests {
     fn process_sse_line_ignores_invalid_utf8() {
         let mut splitter = ThinkingSplitter::new();
         let mut tools = ToolCallAccumulator::default();
-        let mut finish = None;
+        let mut finish = ChatFinish::default();
         let mut usage = None;
         let mut emitted = false;
         // A lone 0xFF byte after the prefix isn't valid UTF-8.
@@ -3660,7 +3731,7 @@ data: [DONE]
     fn drive_tool_stream(lines: &[&str]) -> Vec<ToolCallRequest> {
         let mut splitter = ThinkingSplitter::new();
         let mut tools = ToolCallAccumulator::default();
-        let mut finish = None;
+        let mut finish = ChatFinish::default();
         let mut usage = None;
         for line in lines {
             process_sse_line(
@@ -3767,7 +3838,7 @@ data: [DONE]
         drop(tx);
         let mut deltas = Vec::new();
         let out = drain_stream(&rx, &CancelToken::new(), |d| deltas.push(d));
-        (out, deltas)
+        (out.map(|reply| reply.outcome), deltas)
     }
 
     /// The Anthropic drain's twin of [`drain_queued`].
@@ -3779,7 +3850,7 @@ data: [DONE]
         drop(tx);
         let mut deltas = Vec::new();
         let out = drain_anthropic(&rx, &CancelToken::new(), |d| deltas.push(d));
-        (out, deltas)
+        (out.map(|reply| reply.outcome), deltas)
     }
 
     /// The Cloud Code drain's twin of [`drain_queued`].
@@ -3794,7 +3865,7 @@ data: [DONE]
         drop(tx);
         let mut deltas = Vec::new();
         let out = drain_cloud_code(&rx, &CancelToken::new(), |d| deltas.push(d), model);
-        (out, deltas)
+        (out.map(|reply| reply.outcome), deltas)
     }
 
     #[test]
@@ -4066,7 +4137,7 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
         drop(tx);
         let mut deltas = Vec::new();
         let out = drain_responses(&rx, &CancelToken::new(), |d| deltas.push(d));
-        (out, deltas)
+        (out.map(|reply| reply.outcome), deltas)
     }
 
     #[test]

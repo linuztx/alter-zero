@@ -5,7 +5,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::classifier::worth_retrying;
-use super::openai::{Delta, OpenAiClient, StopReason, StreamOutcome};
+use super::openai::{Delta, Drained, OpenAiClient};
 use super::{ChatMessage, LlmError, retry};
 use crate::recap::{MAX_RESPONSE_BYTES, RECAP_SYSTEM_PROMPT, parse_recap};
 use crate::stream::{CancelToken, RECAP_TIMEOUT, RecapError, RecapRequest, RecapResult};
@@ -32,7 +32,7 @@ pub(super) fn spawn(
             request.automatic,
             max_retries,
             &cancel,
-            |client, on_delta| client.stream_chat(messages.clone(), &cancel, on_delta),
+            |client, on_delta| client.stream_with_completion(messages.clone(), &cancel, on_delta),
             retry::sleep_cancellable,
             || started.elapsed(),
         );
@@ -51,7 +51,7 @@ fn reach_recap(
     automatic: bool,
     max_retries: u32,
     cancel: &CancelToken,
-    mut send: impl FnMut(&OpenAiClient, &mut dyn FnMut(Delta)) -> super::Result<StreamOutcome>,
+    mut send: impl FnMut(&OpenAiClient, &mut dyn FnMut(Delta)) -> super::Result<Drained>,
     mut sleep: impl FnMut(Duration, &CancelToken),
     elapsed: impl Fn() -> Duration,
 ) -> RecapResult {
@@ -112,11 +112,12 @@ fn reach_recap(
     }
 }
 
-fn validate(reply: StreamOutcome) -> RecapResult {
+fn validate(drained: Drained) -> RecapResult {
+    let reply = drained.outcome;
     if !reply.tool_calls.is_empty() || reply.unfinished_call.is_some() {
         return Err(RecapError::ToolCall);
     }
-    if reply.stop_reason() != StopReason::Finished {
+    if !drained.complete {
         return Err(RecapError::Incomplete);
     }
     if reply.text.response.len() > MAX_RESPONSE_BYTES {
@@ -129,6 +130,7 @@ fn validate(reply: StreamOutcome) -> RecapResult {
 mod tests {
     use super::*;
     use crate::llm::ModelConfig;
+    use crate::llm::openai::StreamOutcome;
     use std::cell::Cell;
 
     fn client() -> OpenAiClient {
@@ -137,10 +139,13 @@ mod tests {
             .unwrap()
     }
 
-    fn good() -> StreamOutcome {
+    fn good() -> Drained {
         let mut outcome = StreamOutcome::default();
         outcome.text.response = r#"{"summary":"Fixed login","next_action":null}"#.into();
-        outcome
+        Drained {
+            outcome,
+            complete: true,
+        }
     }
 
     fn api(status: u16) -> LlmError {
@@ -228,7 +233,10 @@ mod tests {
             &CancelToken::new(),
             |_, _| {
                 sent += 1;
-                Ok(StreamOutcome::default())
+                Ok(Drained {
+                    outcome: StreamOutcome::default(),
+                    complete: true,
+                })
             },
             |_, _| panic!("unexpected backoff"),
             || Duration::ZERO,
