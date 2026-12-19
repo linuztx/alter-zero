@@ -45,20 +45,34 @@ local notices, attachments and hook notes. Escape message text inside
 cannot close a tag and add an apparent turn. Count escaping and tags
 against the same budget.
 
-Provider settings cannot attach a previous conversation, replace the
-recap instructions or enable tools through the request body. Providers
-that strip a required field such as the instructions or the Responses
-storage safeguard cannot run a recap.
+A recap on the same model honors an explicit **Off** for thinking. A
+different model can have different thinking controls, so it starts with
+its own defaults. Both keep the provider's routing, privacy and token
+limits, sampling options such as `temperature`, and reasoning controls
+such as `thinking`, `think`, `reasoning` and `reasoning_effort`. Only
+boolean thinking switches pass through from `chat_template_kwargs`.
+Ollama also keeps `options` and `keep_alive`. Explicit Off takes precedence
+over conflicting thinking settings. The usual `drop_params` still apply.
+
+The client excludes other body overrides. Provider settings cannot attach
+a previous conversation, replace the recap instructions or enable tools
+through the request body. Providers that strip a required field such
+as the instructions or the Responses storage safeguard cannot run a
+recap.
 
 ## How an answer is checked
 
 The client sends a JSON schema to the direct OpenAI Chat and Responses
 endpoints, ChatGPT Responses, supported direct Messages models and local
 Ollama. Other endpoints get the same instructions and validation. An
-explicit refusal of the schema permits one retry without it, independent
-of the transport retry count.
+explicit refusal of the schema before any answer text permits one retry
+without it, independent of the transport retry count. Responses servers
+can report an unsupported format in an HTTP error's `detail` field or
+in a streamed failure.
+
 Manual requests follow the configured retry count for transient failures.
-All attempts share a 30-second deadline. Errors identify the failure
+Each request has 120 seconds, including its retries. The delayed
+automatic retry starts a new request. Errors identify the failure
 without copying provider response bodies into the terminal.
 
 The stream reader records whether the provider confirmed completion.

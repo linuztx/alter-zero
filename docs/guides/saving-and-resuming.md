@@ -168,13 +168,19 @@ alone, set `ALTER_ZERO_RECAP_MODEL` to a model ID from the same provider
 before starting Alter Zero. This applies to both manual and automatic
 recaps for that run.
 
+If you turned thinking off, a recap on the current model keeps it off.
+A different recap model uses its own defaults. The request keeps provider
+sampling and thinking settings, including local template switches such
+as `enable_thinking`. Only [selected provider fields](../slash-commands/recap.md#what-the-model-receives)
+pass through so the recap can use its own instructions and conversation excerpt.
+
 The request includes text from up to eight recent exchanges and any
 unanswered request. It skips tool output, images and reasoning. The
 model has no tools for this request. The offline demo quotes the latest
 exchange locally.
 
 If a temporary error interrupts `/recap`, Alter Zero retries up to the
-**Error retry** count in `/settings`. All attempts share a 30-second
+**Error retry** count in `/settings`. All attempts share a 120-second
 limit. If the request still fails, a message above the composer explains
 [what went wrong](troubleshooting.md#recap-failed).
 

@@ -44,9 +44,10 @@ context.
 | `/quit` | Exit |
 
 Keep typing while `● Recapping…` appears. Sending a message cancels the
-request. For temporary failures, `/recap` retries up to the **Error retry**
-count in `/settings` within 30 seconds. A failure message suggests what to
-try next.
+request and briefly shows why progress stopped. The current model keeps
+an explicit thinking opt-out. For temporary failures, `/recap` retries
+up to the **Error retry** count in `/settings` within 120 seconds. A
+failure message suggests what to try next.
 
 **Automatic recaps** in `/settings` are on by default. In a terminal that
 reports focus changes, a recap can run after 30 minutes away from the idle

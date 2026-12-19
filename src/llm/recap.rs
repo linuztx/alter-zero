@@ -333,6 +333,26 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_model_can_finish_within_the_provider_timeout() {
+        for automatic in [false, true] {
+            let elapsed = Cell::new(Duration::ZERO);
+            let result = reach_recap(
+                client(),
+                automatic,
+                0,
+                &CancelToken::new(),
+                |_, _| {
+                    elapsed.set(Duration::from_secs(119));
+                    Ok(good())
+                },
+                |_, _| panic!("no retry needed"),
+                || elapsed.get(),
+            );
+            assert_eq!(result.unwrap().summary, "Fixed login");
+        }
+    }
+
+    #[test]
     fn late_answers_and_backoffs_beyond_the_deadline_are_rejected() {
         for success in [false, true] {
             let elapsed = Cell::new(Duration::ZERO);

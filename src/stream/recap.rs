@@ -4,8 +4,9 @@
 use std::fmt;
 use std::time::Duration;
 
-/// One budget for all attempts, including any waits between them.
-pub const RECAP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Allow a slow model the normal provider timeout. Unlike the transport's
+/// per-operation timeout, this bounds the entire request, including retries.
+pub const RECAP_TIMEOUT: Duration = crate::llm::openai::NET_OP_TIMEOUT;
 
 /// A bounded excerpt and the retry policy to use on the worker.
 pub struct RecapRequest {
@@ -125,7 +126,7 @@ mod tests {
             (Http(401), "401", "/login"),
             (Http(404), "404", "model"),
             (Http(429), "429", "/recap"),
-            (TimedOut, "30 seconds", "/recap"),
+            (TimedOut, "120 seconds", "/recap"),
             (InvalidReply, "invalid model response", "/recap"),
             (TooLarge, "too long", "model"),
             (WorkerStopped, "worker stopped", "/recap"),

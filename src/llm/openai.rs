@@ -251,6 +251,14 @@ impl OpenAiClient {
     /// run a recap. Optional fields still follow its ordinary `drop_params`.
     pub(super) fn for_recap(&self, model_override: Option<&str>) -> Option<Self> {
         let mut cfg = super::classifier::verdict_config(&self.cfg, model_override);
+        // An omitted mode can turn thinking back on, notably on Ollama.
+        // Another model may not offer Off. Never borrow the session's
+        // effort ladder or priority tier for this side request.
+        let off =
+            cfg.model == self.cfg.model && self.cfg.thinking == Some(super::ThinkingMode::Off);
+        if off {
+            cfg.thinking = self.cfg.thinking;
+        }
         let required: &[&str] = match cfg.wire_api {
             WireApi::Chat | WireApi::Ollama => &["messages"],
             WireApi::Responses => &["input", "instructions", "store"],
@@ -265,19 +273,56 @@ impl OpenAiClient {
             return None;
         }
 
-        // Provider kwargs merge last. Carry routing, privacy and resource
-        // limits, never another conversation, tools, prompt or output mode.
+        // Some local servers read their thinking switch from the template.
+        let keep_switch = |name: &str, value: &mut serde_json::Value| {
+            if !value.is_boolean() {
+                return false;
+            }
+            if off {
+                *value = json!(name == "disable_thinking");
+            }
+            true
+        };
+        // Keep routing, privacy, limits and sampling. Provider kwargs can
+        // overwrite even the model, instructions, tools and storage policy,
+        // so only carry known controls. Let each wire spell Off itself.
         cfg.extra_body.retain(|key, value| match key.as_str() {
             "provider"
             | "safety_identifier"
             | "max_tokens"
             | "max_completion_tokens"
-            | "max_output_tokens" => true,
+            | "max_output_tokens"
+            | "temperature"
+            | "top_p"
+            | "top_k"
+            | "min_p"
+            | "seed"
+            | "frequency_penalty"
+            | "presence_penalty"
+            | "repetition_penalty" => true,
+            "reasoning" | "reasoning_effort" => !off,
+            "enable_thinking" | "disable_thinking" => keep_switch(key, value),
+            "thinking" | "think" if off && cfg.wire_api == WireApi::Chat => {
+                keep_switch(key, value) || value["type"] == "disabled"
+            }
+            "thinking" | "think" => !off,
+            "chat_template_kwargs" => value.as_object_mut().is_some_and(|params| {
+                params.retain(|name, value| {
+                    matches!(
+                        name.as_str(),
+                        "enable_thinking" | "thinking" | "disable_thinking"
+                    ) && keep_switch(name, value)
+                });
+                !params.is_empty()
+            }),
             "options" | "keep_alive" => cfg.wire_api == WireApi::Ollama,
             "venice_parameters" => value.as_object_mut().is_some_and(|params| {
-                params
-                    .retain(|name, value| name == "include_venice_system_prompt" && value == false);
-                !params.is_empty()
+                params.retain(|name, value| {
+                    (name == "include_venice_system_prompt" && value == false)
+                        || (name == "disable_thinking" && keep_switch(name, value))
+                });
+                // The chat builder recognizes Venice by this table.
+                !params.is_empty() || off
             }),
             _ => false,
         });
@@ -2645,7 +2690,7 @@ mod tests {
             "model",
             "response_format",
             "stream",
-            "reasoning_effort",
+            "service_tier",
             "plugins",
         ] {
             cfg.extra_body.insert(key.into(), json!("override"));
@@ -2659,7 +2704,7 @@ mod tests {
             let body = client.for_recap(model).unwrap().build_payload(&messages);
             assert_eq!(body["model"], expected);
             assert_eq!(body["stream"], true);
-            assert!(body.get("reasoning_effort").is_none());
+            assert!(body.get("service_tier").is_none());
             assert!(body.get("plugins").is_none());
             assert_eq!(body["response_format"]["type"], "json_schema");
             let format = &body["response_format"]["json_schema"];
@@ -2678,6 +2723,110 @@ mod tests {
             client.build_payload(&messages)["response_format"],
             "override"
         );
+    }
+
+    #[test]
+    fn a_recap_keeps_provider_sampling_and_thinking_controls_without_template_instructions() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "http://localhost:8000/v1".into();
+        cfg.extra_body.insert(
+            "chat_template_kwargs".into(),
+            json!({"enable_thinking":false, "system":"other task", "tools":["search"]}),
+        );
+        cfg.extra_body.insert("temperature".into(), json!(0.25));
+        cfg.extra_body.insert("top_p".into(), json!(0.8));
+        cfg.extra_body.insert("seed".into(), json!(123));
+        cfg.drop_params = vec!["seed".into()];
+        for (key, value) in [
+            ("reasoning", json!({"enabled":false})),
+            ("thinking", json!({"type":"disabled"})),
+            ("think", json!(false)),
+            ("enable_thinking", json!(false)),
+            ("disable_thinking", json!(true)),
+            ("reasoning_effort", json!("none")),
+        ] {
+            let mut provider = cfg.clone();
+            provider.extra_body.insert(key.into(), value.clone());
+            let recap = OpenAiClient::new(provider).for_recap(None).unwrap();
+            let body = recap.build_payload(&[]);
+            assert_eq!(body[key], value);
+            assert_eq!(
+                body["chat_template_kwargs"],
+                json!({"enable_thinking":false})
+            );
+            assert_eq!(body["temperature"], 0.25);
+            assert_eq!(body["top_p"], 0.8);
+            assert!(body.get("seed").is_none());
+        }
+    }
+
+    #[test]
+    fn a_recap_honours_thinking_off_on_the_same_model_only() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = WireApi::Ollama;
+        cfg.model = "qwen3".into();
+        cfg.thinking = Some(crate::llm::ThinkingMode::Off);
+        let client = OpenAiClient::new(cfg.clone());
+        for model in [None, Some(" qwen3 ")] {
+            let recap = client.for_recap(model).unwrap();
+            let body = crate::llm::ollama::build_payload(&recap.cfg, &[], &[]);
+            assert_eq!(body["think"], false);
+        }
+        let other = client.for_recap(Some("gpt-oss")).unwrap();
+        let body = crate::llm::ollama::build_payload(&other.cfg, &[], &[]);
+        assert!(body.get("think").is_none());
+
+        cfg.extra_body.insert("think".into(), json!(true));
+        let recap = OpenAiClient::new(cfg).for_recap(None).unwrap();
+        let body = crate::llm::ollama::build_payload(&recap.cfg, &[], &[]);
+        assert_eq!(body["think"], false);
+    }
+
+    #[test]
+    fn a_recap_keeps_thinking_off_even_when_provider_defaults_enable_it() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.thinking = Some(crate::llm::ThinkingMode::Off);
+        cfg.extra_body.insert(
+            "venice_parameters".into(),
+            json!({"enable_web_search":"auto", "disable_thinking":false}),
+        );
+        let recap = OpenAiClient::new(cfg.clone()).for_recap(None).unwrap();
+        let body = recap.build_payload(&[]);
+        assert_eq!(body["reasoning"], json!({"enabled":false}));
+        assert_eq!(body["venice_parameters"], json!({"disable_thinking":true}));
+
+        cfg.extra_body.clear();
+        cfg.wire_api = WireApi::Anthropic;
+        cfg.extra_body
+            .insert("thinking".into(), json!({"type":"adaptive"}));
+        let recap = OpenAiClient::new(cfg).for_recap(None).unwrap();
+        let body = crate::llm::anthropic::build_payload(&recap.cfg, &[], &[]);
+        assert_eq!(body["thinking"], json!({"type":"disabled"}));
+    }
+
+    #[test]
+    fn a_local_recap_turns_off_thinking_in_the_providers_template_too() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "http://localhost:8000/v1".into();
+        cfg.thinking = Some(crate::llm::ThinkingMode::Off);
+        cfg.reasoning_param = crate::llm::ReasoningParam::ReasoningEffort;
+        cfg.extra_body.insert(
+            "chat_template_kwargs".into(),
+            json!({"enable_thinking":true}),
+        );
+        cfg.extra_body
+            .insert("disable_thinking".into(), json!(false));
+        cfg.extra_body
+            .insert("reasoning".into(), json!({"effort":"high"}));
+        let recap = OpenAiClient::new(cfg).for_recap(None).unwrap();
+        let body = recap.build_payload(&[]);
+        assert_eq!(
+            body["chat_template_kwargs"],
+            json!({"enable_thinking":false})
+        );
+        assert_eq!(body["disable_thinking"], true);
+        assert_eq!(body["reasoning_effort"], "none");
+        assert!(body.get("reasoning").is_none());
     }
 
     #[test]
