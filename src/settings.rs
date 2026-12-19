@@ -231,7 +231,9 @@ impl SettingKey {
             Self::AutoCompact => {
                 "Summarize the conversation on its own once the context window fills up"
             }
-            Self::AutoRecap => "Ask the model for a recap after 30 minutes away from the terminal",
+            Self::AutoRecap => {
+                "Recap after 30 minutes without terminal focus — /recap works either way"
+            }
             Self::ProjectDocs => "Load the project's AGENTS.md instructions into every request",
             Self::Hooks => {
                 "Run the lifecycle hooks in ~/.alter-zero/hooks.json around tool calls and turns"

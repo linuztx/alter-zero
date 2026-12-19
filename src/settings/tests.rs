@@ -294,6 +294,16 @@ fn a_cycled_verbose_row_is_what_the_directory_records() {
 }
 
 #[test]
+fn automatic_recaps_explain_the_focus_timer_and_manual_command() {
+    let detail = SettingKey::AutoRecap.description();
+    assert!(
+        detail.contains("30 minutes without terminal focus"),
+        "{detail}"
+    );
+    assert!(detail.contains("/recap works either way"), "{detail}");
+}
+
+#[test]
 fn automatic_recaps_are_on_until_a_directory_turns_them_off() {
     let key = *SettingKey::ALL
         .iter()

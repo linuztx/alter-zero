@@ -271,6 +271,8 @@ Reach for these before writing a builder.
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters. `/settings` and `/skills` match a row's description too.
+  The **Automatic recaps** description fits both the 30-minute wait without
+  terminal focus and the option to run `/recap` with it off in 80 columns.
   **Terminal title** follows **Thread title** in `/settings`. It cycles
   through `thread + project`, `thread only` and `off` without changing
   the label on the composer. Hosts without a title writer show

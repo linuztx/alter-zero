@@ -84,7 +84,7 @@ under `"projects"` in the files above.
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
 | Checkpoints | `false` | `true` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `true` | `false` | Summarize the conversation as the context window fills |
-| Automatic recaps | `true` | `false` | Prepare a [recap](saving-and-resuming.md#catch-up-with-a-recap) after 30 minutes away from the idle main conversation. You can still run `/recap` with this off |
+| Automatic recaps | `true` | `false` | Ask the model for a [recap](saving-and-resuming.md#automatic-recaps) after the terminal has been out of focus and the main conversation idle for 30 minutes. You can still run `/recap` with this off |
 | Project docs | `true` | `false` | Send the project's `AGENTS.md` with every request |
 | Hooks | `true` | `false` | Run your trusted hooks |
 | Skills | `true` | `false` | Offer the agent your skills |

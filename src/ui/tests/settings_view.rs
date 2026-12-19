@@ -303,6 +303,20 @@ fn the_counter_and_description_track_the_selection() {
 }
 
 #[test]
+fn searching_for_the_manual_recap_shows_the_whole_opt_out_at_80_columns() {
+    let mut app = settings_app();
+    for c in "/recap".chars() {
+        app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    let buf = render(&app, 80);
+    assert!(row(&buf, FIRST_ROW, 80).contains("Automatic recaps"));
+    assert_eq!(
+        row(&buf, FIRST_ROW + 3, 80).trim(),
+        SettingKey::AutoRecap.description()
+    );
+}
+
+#[test]
 fn the_search_query_shows_after_the_prompt() {
     let mut app = settings_app();
     for c in "temp".chars() {
