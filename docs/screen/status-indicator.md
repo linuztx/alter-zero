@@ -275,7 +275,10 @@ Hatched for 8s · Dec 17, 2025 at 11:58 PM    (resumed in another year)
   `timestamp` becomes that instant on the local clock
   (`app::format_finish_time` over `App::local_offset`, read at the instant, so
   a finish across a daylight-saving change keeps its hour). A finished turn and
-  a kept interrupt both carry it, since they share the builder.
+  a kept interrupt both carry it, since they share the builder; a subagent's
+  turn records it at its `StreamDone`, through the clock
+  `App::apply_agent_event` hands `AgentRun::apply_at`
+  (`app::FinishClock::finished_now` for all three).
 - **The format** is `app::CLOCK_TIME_FORMAT`, `%-I:%M %p` (`3:58 PM`, no
   leading zero, no seconds), which `/usage`'s reset times, `/resume`'s dates
   and the Ctrl+O user stamp also use, through the one conversion they share
@@ -293,10 +296,12 @@ Hatched for 8s · Dec 17, 2025 at 11:58 PM    (resumed in another year)
   midnight keeps `11:58 PM`, as codex fixes its display date when the cell is
   built.
 - **Persisted, optional.** The rollout's summary record carries `finished_at`
-  only when known (`docs/sessions/`); a summary recorded before the field
-  existed, a subagent's view and a unit-test `App` without the Unix clock
-  have none, and show no time: the item stamp every record carries was never
-  shown on a summary, and still isn't.
+  only when known (`docs/sessions/`). A summary recorded before the field
+  existed, and a unit-test `App` without the Unix clock, have none and show
+  no time. An older summary does carry the item stamp every record has, but
+  only as a bare time of day with no instant behind it: such a conversation is
+  almost always from an earlier day, and a time with no date there would read
+  as today, so it stays unshown.
 - **Width.** The time is a clause of the wrapped summary like the others, so
   a narrow terminal wraps it rather than cutting it. Smoke phases match it with
   `CLOCK_TIME_RE` (`scripts/smoke/lib.sh`): 001 in the Ctrl+O transcript, 008

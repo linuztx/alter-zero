@@ -256,6 +256,22 @@ pub struct FinishClock {
 }
 
 impl FinishClock {
+    /// A turn that finishes at this moment: its instant and how its receipt
+    /// reads it (always today, so the time alone) — the main turn's
+    /// (`App::turn_summary`) and a subagent's
+    /// ([`AgentRun::apply_at`](crate::agents::AgentRun::apply_at)).
+    #[must_use]
+    pub fn finished_now(self) -> (i64, String) {
+        (self.now, self.label(self.now))
+    }
+
+    /// The instant `at` as a receipt says it, read against this moment
+    /// ([`format_finish_time`]).
+    fn label(self, at: i64) -> String {
+        let offset = |at: i64| self.local_offset.map_or(0, |offset| offset(at));
+        format_finish_time(at, self.now, offset(at), offset(self.now))
+    }
+
     /// Read every receipt's finish time in `items` against this moment, so
     /// a conversation resumed on a later day says which day each turn
     /// finished on (`Dec 18 at 11:14 PM`) while today's read the time alone —
@@ -264,12 +280,11 @@ impl FinishClock {
     /// no finish time (recorded before the field existed) keeps its stamp,
     /// which it never shows.
     pub fn read(self, items: &mut [HistoryItem]) {
-        let offset = |at: i64| self.local_offset.map_or(0, |offset| offset(at));
         for item in items {
             if let HistoryItem::Summary(summary) = item
                 && let Some(at) = summary.finished_at
             {
-                summary.timestamp = format_finish_time(at, self.now, offset(at), offset(self.now));
+                summary.timestamp = self.label(at);
             }
         }
     }
@@ -626,11 +641,12 @@ impl App {
         // carries is that same reading. Without the clock (a unit test), the
         // stamp is the injected clock's as before, and no time is shown
         // (docs/screen/status-indicator.md *The finish time*).
-        let finished_at = self.unix_clock.map(|clock| clock());
+        let finish = self.finish_clock().map(FinishClock::finished_now);
         TurnSummary {
             verb: status.done_verb,
             secs: elapsed_secs,
-            timestamp: finished_at.map_or_else(|| self.now_stamp(), |at| self.finish_time(at, at)),
+            finished_at: finish.as_ref().map(|(at, _)| *at),
+            timestamp: finish.map_or_else(|| self.now_stamp(), |(_, label)| label),
             // Snapshot the running background shells for the `· {n} shells
             // still running` suffix (docs/tools/background.md). A shell that just
             // finished has already left `self.background` (at `bg_exited`),
@@ -642,15 +658,7 @@ impl App {
             estimated,
             cached: self.turn_usage_cached,
             cache_write: self.turn_usage_cache_write,
-            finished_at,
         }
-    }
-
-    /// The instant `at` as a receipt's finish time, read on the local clock
-    /// against `now` ([`format_finish_time`]): the time alone on the same
-    /// local day, with its date on another.
-    fn finish_time(&self, at: i64, now: i64) -> String {
-        format_finish_time(at, now, self.local_offset(at), self.local_offset(now))
     }
 
     /// The host's clock as it reads now, to read receipts' finish times

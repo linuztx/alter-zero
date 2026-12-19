@@ -1869,3 +1869,31 @@ fn a_resume_notice_says_the_agent_works_again_and_quotes_the_user() {
         "Agent \"Build the frontend\" was resumed by user"
     );
 }
+
+#[test]
+fn an_agents_summary_records_when_its_turn_finished() {
+    // A subagent's receipt reads like the main turn's
+    // (docs/screen/status-indicator.md *The finish time*): the instant its
+    // StreamDone landed, read on the local clock, whether or not its
+    // session view is open.
+    const FINISHED_AT: i64 = 1_797_635_645; // 2026-12-18 23:14:05 UTC
+    let mut app = App::new();
+    app.set_unix_clock(|| FINISHED_AT);
+    app.set_local_offset(|_| 0);
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    app.apply_agent_event("a1", &StreamEvent::Chunk("the answer".into()));
+    app.apply_agent_event("a1", &StreamEvent::StreamDone);
+    let summary = app
+        .agent("a1")
+        .expect("listed")
+        .history
+        .iter()
+        .find_map(|item| match item {
+            HistoryItem::Summary(summary) => Some(summary.clone()),
+            _ => None,
+        })
+        .expect("the turn ended on a summary");
+    assert_eq!(summary.finished_at, Some(FINISHED_AT));
+    assert_eq!(summary.timestamp, "11:14 PM");
+}
