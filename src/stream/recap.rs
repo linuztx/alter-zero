@@ -23,6 +23,10 @@ pub type RecapResult = Result<crate::recap::Recap, RecapError>;
 pub enum RecapError {
     InvalidReply,
     Incomplete,
+    OutputLimit,
+    ContextLimit,
+    ContentFilter,
+    Refused,
     TooLarge,
     ReasoningTooLarge,
     ToolCall,
@@ -52,7 +56,11 @@ impl RecapError {
             | Self::Unavailable
             | Self::TooLarge
             | Self::ReasoningTooLarge
-            | Self::ToolCall => false,
+            | Self::ToolCall
+            | Self::OutputLimit
+            | Self::ContextLimit
+            | Self::ContentFilter
+            | Self::Refused => false,
         }
     }
 }
@@ -80,6 +88,16 @@ impl fmt::Display for RecapError {
             Self::TooLarge => return f.write_str("reply too long — try another model"),
             Self::ReasoningTooLarge => {
                 return f.write_str("reasoning exceeded 128 KiB — try another model");
+            }
+            Self::OutputLimit => return f.write_str("output limit reached — try another model"),
+            Self::ContextLimit => {
+                return f.write_str("context limit reached — use a model with a larger context");
+            }
+            Self::ContentFilter => {
+                return f.write_str("provider filtered the reply — check the provider policy");
+            }
+            Self::Refused => {
+                return f.write_str("model declined the request — review the conversation");
             }
             Self::ToolCall => return f.write_str("unexpected tool call — try another model"),
             Self::Unreachable => return f.write_str("provider unreachable — check the connection"),
@@ -124,6 +142,10 @@ mod tests {
             ToolCall,
             TooLarge,
             ReasoningTooLarge,
+            OutputLimit,
+            ContextLimit,
+            ContentFilter,
+            Refused,
         ] {
             assert!(!error.retry_automatic(), "{error:?}");
         }
@@ -139,6 +161,10 @@ mod tests {
             (InvalidReply, "invalid model response", "/recap"),
             (TooLarge, "too long", "model"),
             (ReasoningTooLarge, "reasoning exceeded 128 KiB", "model"),
+            (OutputLimit, "output limit reached", "model"),
+            (ContextLimit, "context limit reached", "larger context"),
+            (ContentFilter, "provider filtered the reply", "policy"),
+            (Refused, "model declined the request", "review"),
             (WorkerStopped, "worker stopped", "/recap"),
         ] {
             let message = error.to_string();

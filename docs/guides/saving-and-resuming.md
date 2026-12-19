@@ -195,7 +195,9 @@ the conversation and at least two since the last recap of either kind.
 Automatic recaps pause while you view a subagent. Returning to the
 terminal, pressing a key or pasting cancels a pending automatic recap.
 For a temporary failure, Alter Zero silently tries once more after
-30 seconds if you're still away.
+30 seconds if you're still away. If the provider filters the reply,
+the model declines or the request hits a size or token limit, automatic
+work stops. You can still run `/recap` yourself.
 
 To use only `/recap`, turn off **Automatic recaps** in `/settings` for this
 directory or set `ALTER_ZERO_AUTO_RECAP=0` for one run.

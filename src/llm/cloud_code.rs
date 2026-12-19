@@ -1018,6 +1018,8 @@ pub enum Step {
 /// hand it back (`docs/providers/antigravity.md` *Thought signatures*).
 #[derive(Debug, Default)]
 pub struct StreamAccumulator {
+    /// A blocked prompt can have no candidate and therefore no finish reason.
+    pub(super) prompt_blocked: bool,
     calls: Vec<ToolCallRequest>,
     signatures: Vec<(String, String)>,
     /// The round's thought text, exactly as it streamed — a Claude round's
@@ -1034,6 +1036,16 @@ pub struct StreamAccumulator {
 }
 
 impl StreamAccumulator {
+    /// A filter or output cap is definitive even if a later frame
+    /// supplies a different finish reason.
+    pub(super) fn stopped_short(&self) -> bool {
+        self.prompt_blocked
+            || matches!(
+                self.finish_reason.as_deref(),
+                Some("length" | "content_filter")
+            )
+    }
+
     /// Fold one line of the stream in.
     pub fn on_line(&mut self, line: &str) -> Step {
         let line = line.trim_end_matches('\r');
@@ -1083,6 +1095,10 @@ impl StreamAccumulator {
             self.merge_usage(usage);
         }
         let Some(candidate) = response.get("candidates").and_then(|c| c.get(0)) else {
+            self.prompt_blocked |= response
+                .pointer("/promptFeedback/blockReason")
+                .and_then(Value::as_str)
+                .is_some_and(|reason| !matches!(reason, "" | "BLOCK_REASON_UNSPECIFIED"));
             return Step::Continue;
         };
         let mut delta = Delta::default();
@@ -1118,7 +1134,7 @@ impl StreamAccumulator {
             .and_then(Value::as_str)
             .filter(|r| !r.is_empty() && *r != "FINISH_REASON_UNSPECIFIED")
         {
-            self.finish_reason = Some(reason.to_string());
+            self.finish_reason = Some(crate_reason(reason));
         }
         if delta == Delta::default() {
             Step::Continue
@@ -1195,13 +1211,13 @@ impl StreamAccumulator {
     /// A stream that ended without a finish reason: the server stopped
     /// writing before the model finished — a reply cut short, not a reply.
     pub fn finish(self) -> Result<RoundEnd, String> {
-        let Some(raw) = self.finish_reason else {
+        let Some(reason) = self.finish_reason else {
             return Err("the stream ended before the model finished its reply".to_string());
         };
         // A round that requested tools finished *for* those tools, which is
         // what the agent loop reads to decide to loop again.
         let finish_reason = if self.calls.is_empty() {
-            crate_reason(&raw)
+            reason
         } else {
             "tool_calls".to_string()
         };

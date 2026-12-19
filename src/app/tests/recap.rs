@@ -158,6 +158,30 @@ fn automatic_failure_retries_silently_once_manual_failure_reports_and_stops() {
 }
 
 #[test]
+fn a_definitive_recap_stop_leaves_no_automatic_retry_and_manual_recap_still_works() {
+    for error in [
+        RecapError::ContentFilter,
+        RecapError::OutputLimit,
+        RecapError::ContextLimit,
+        RecapError::Refused,
+        RecapError::ReasoningTooLarge,
+    ] {
+        let now = Instant::now();
+        let mut app = conversation(3);
+        app.set_recap_focus(false, now);
+        let due = now + WAIT;
+        app.begin_auto_recap(due).unwrap();
+        assert_eq!(app.finish_recap(Err(error), due), None);
+        app.sync_recaps(|| due + WAIT);
+        assert_eq!(app.recap_deadline(), None, "{error:?}");
+        assert!(app.begin_auto_recap(due + WAIT).is_none());
+        app.set_recap_focus(true, due + WAIT);
+        app.begin_recap().unwrap();
+        assert_eq!(app.finish_recap(Err(error), due + WAIT), Some(Err(error)));
+    }
+}
+
+#[test]
 fn a_new_turn_or_replacement_drops_inflight_work() {
     let now = Instant::now();
     let mut app = conversation(3);

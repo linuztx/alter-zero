@@ -3328,6 +3328,7 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::{MessageContent, WireApi};
+    use crate::stream::RecapError;
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -6376,7 +6377,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
-    fn a_recap_rejects_incomplete_responses_even_without_a_known_reason() {
+    fn a_recap_distinguishes_permanent_response_limits_from_an_interrupted_stream() {
         use serde_json::json;
         let delta = json!({"type":"response.output_text.delta","delta":RECAP_JSON});
         let ask = |event| {
@@ -6393,15 +6394,29 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             json!({"status":"incomplete"}),
             json!({"status":"incomplete","incomplete_details":{"reason":"provider_limit"}}),
         ] {
-            assert_eq!(
-                ask(json!({"type":"response.incomplete","response":response})),
-                Err(crate::stream::RecapError::Incomplete)
-            );
+            let error = ask(json!({"type":"response.incomplete","response":response})).unwrap_err();
+            assert_eq!(error, RecapError::Incomplete);
+            assert!(error.retry_automatic());
+        }
+        for (reason, error) in [
+            ("max_output_tokens", RecapError::OutputLimit),
+            ("content_filter", RecapError::ContentFilter),
+            ("context_length_exceeded", RecapError::ContextLimit),
+            ("content_policy_violation", RecapError::ContentFilter),
+        ] {
+            // Even a conflicting completion marker cannot undo a known limit.
+            for status in ["incomplete", "completed"] {
+                let event = json!({
+                    "type":format!("response.{status}"),
+                    "response":{"status":status,"incomplete_details":{"reason":reason}}
+                });
+                assert_eq!(ask(event), Err(error), "{status}: {reason}");
+            }
         }
     }
 
     #[test]
-    fn a_recap_rejects_an_anthropic_refusal_after_valid_json() {
+    fn a_recap_keeps_the_anthropic_stop_reason_after_valid_json() {
         use serde_json::json;
         let delta = json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":RECAP_JSON}});
         let ask = |reason: &str| {
@@ -6414,7 +6429,24 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             )
         };
         assert_eq!(ask("end_turn").unwrap().summary, "Fixed login");
-        assert_eq!(ask("refusal"), Err(crate::stream::RecapError::Incomplete));
+        assert_eq!(ask("refusal"), Err(RecapError::Refused));
+        assert_eq!(ask("max_tokens"), Err(RecapError::OutputLimit));
+        assert_eq!(
+            ask("model_context_window_exceeded"),
+            Err(RecapError::ContextLimit)
+        );
+        assert_eq!(ask("pause_turn"), Err(RecapError::Incomplete));
+    }
+
+    #[test]
+    fn an_anthropic_refusal_before_any_recap_text_is_also_definitive() {
+        let refusal = serde_json::json!({"type":"message_delta","delta":{"stop_reason":"refusal"}});
+        let stop = serde_json::json!({"type":"message_stop"});
+        let body = format!("data: {refusal}\n\ndata: {stop}\n\n");
+        assert_eq!(
+            recap_from_wire(WireApi::Anthropic, "text/event-stream", body),
+            Err(RecapError::Refused)
+        );
     }
 
     #[test]
@@ -6431,7 +6463,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(ask("data: [DONE]").unwrap().summary, "Fixed login");
         let stop = r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#;
         assert_eq!(ask(stop).unwrap().summary, "Fixed login");
-        assert_eq!(ask(""), Err(crate::stream::RecapError::Incomplete));
+        assert_eq!(ask(""), Err(RecapError::Incomplete));
     }
 
     #[test]
@@ -6448,18 +6480,19 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         for reason in ["eos", "EOS_TOKEN", "end_turn", "stop_sequence"] {
             assert_eq!(ask(reason).unwrap().summary, "Fixed login", "{reason}");
         }
-        for reason in [
-            "length",
-            "max_tokens",
-            "refusal",
-            "content_filter",
-            "unknown",
+        for (reason, error) in [
+            ("length", RecapError::OutputLimit),
+            ("MAX_TOKENS", RecapError::OutputLimit),
+            ("max_output_tokens", RecapError::OutputLimit),
+            ("model_context_window_exceeded", RecapError::ContextLimit),
+            ("refusal", RecapError::Refused),
+            ("tool_calls", RecapError::ToolCall),
+            ("content_filter", RecapError::ContentFilter),
+            ("context_length_exceeded", RecapError::ContextLimit),
+            ("content_policy_violation", RecapError::ContentFilter),
+            ("unknown", RecapError::Incomplete),
         ] {
-            assert_eq!(
-                ask(reason),
-                Err(crate::stream::RecapError::Incomplete),
-                "{reason}"
-            );
+            assert_eq!(ask(reason), Err(error), "{reason}");
         }
     }
 
@@ -6468,10 +6501,15 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let body = serde_json::json!({"choices":[{"message":{"content":RECAP_JSON}}]});
         let reply = recap_from_wire(WireApi::Chat, "application/json", body.to_string());
         assert_eq!(reply.unwrap().summary, "Fixed login");
+        let refusal = serde_json::json!({"choices":[{"message":{"refusal":"Declined"}}]});
+        assert_eq!(
+            recap_from_wire(WireApi::Chat, "application/json", refusal.to_string()),
+            Err(RecapError::Refused)
+        );
         let delta = delta_frame("content", RECAP_JSON);
         assert_eq!(
             recap_from_wire(WireApi::Chat, "application/json", delta),
-            Err(crate::stream::RecapError::Incomplete)
+            Err(RecapError::Incomplete)
         );
     }
 
@@ -6485,7 +6523,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let stream = format!("data: {first}\n\ndata: {second}\n\ndata: [DONE]\n\n");
         assert_eq!(
             recap_from_wire(WireApi::Chat, "text/event-stream", stream),
-            Err(crate::stream::RecapError::Incomplete)
+            Err(RecapError::Incomplete)
         );
         let body = serde_json::json!({"choices":[
             {"message":{"content":RECAP_JSON},"finish_reason":"length"},
@@ -6500,7 +6538,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         ] {
             assert_eq!(
                 recap_from_wire(WireApi::Chat, content_type, data),
-                Err(crate::stream::RecapError::Incomplete)
+                Err(RecapError::OutputLimit)
             );
         }
     }
@@ -6509,26 +6547,60 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     fn a_recap_cannot_undo_an_earlier_refusal_or_interruption_with_a_success_marker() {
         use serde_json::json;
         let delta = delta_frame("content", RECAP_JSON);
-        for event in [
-            json!({"choices":[{"delta":{"refusal":"Declined"}}]}),
-            json!({"choices":[{"delta":{},"finish_reason":"content_filter"}]}),
+        for (choice, error) in [
+            (json!({"delta":{"refusal":"Declined"}}), RecapError::Refused),
+            (
+                json!({"delta":{},"finish_reason":"content_filter"}),
+                RecapError::ContentFilter,
+            ),
+            (
+                json!({"delta":{},"finish_reason":"length"}),
+                RecapError::OutputLimit,
+            ),
         ] {
+            let event = json!({"choices":[choice]});
             let stop = json!({"choices":[{"delta":{},"finish_reason":"stop"}]});
             let body =
                 format!("data: {delta}\n\ndata: {event}\n\ndata: {stop}\n\ndata: [DONE]\n\n");
             assert_eq!(
                 recap_from_wire(WireApi::Chat, "text/event-stream", body),
-                Err(crate::stream::RecapError::Incomplete)
+                Err(error)
             );
         }
         let delta = json!({"type":"response.output_text.delta","delta":RECAP_JSON});
-        let refusal = json!({"type":"response.refusal.done","refusal":"Declined"});
         let end = json!({"type":"response.completed","response":{"status":"completed"}});
-        let body = format!("data: {delta}\n\ndata: {refusal}\n\ndata: {end}\n\n");
-        assert_eq!(
-            recap_from_wire(WireApi::Responses, "text/event-stream", body),
-            Err(crate::stream::RecapError::Incomplete)
-        );
+        for refusal in [
+            json!({"type":"response.refusal.delta","delta":"Declined"}),
+            json!({"type":"response.refusal.done","refusal":"Declined"}),
+        ] {
+            let body = format!("data: {delta}\n\ndata: {refusal}\n\ndata: {end}\n\n");
+            assert_eq!(
+                recap_from_wire(WireApi::Responses, "text/event-stream", body),
+                Err(RecapError::Refused)
+            );
+        }
+    }
+
+    #[test]
+    fn a_recap_checks_responses_refusals_even_when_the_gateway_omits_deltas() {
+        use serde_json::json;
+        let text = json!({"type":"response.output_text.delta","delta":RECAP_JSON});
+        let part = json!({"type":"refusal","refusal":"Declined"});
+        let item = json!({"type":"message","content":[part]});
+        let completed = json!({"type":"response.completed","response":{"status":"completed"}});
+        for event in [
+            json!({"type":"response.completed","response":{"status":"completed","output":[item]}}),
+            json!({"type":"response.output_item.added","item":item}),
+            json!({"type":"response.output_item.done","item":item}),
+            json!({"type":"response.content_part.added","part":part}),
+            json!({"type":"response.content_part.done","part":part}),
+        ] {
+            let body = format!("data: {text}\n\ndata: {event}\n\ndata: {completed}\n\n");
+            assert_eq!(
+                recap_from_wire(WireApi::Responses, "text/event-stream", body),
+                Err(RecapError::Refused)
+            );
+        }
     }
 
     #[test]
@@ -6538,7 +6610,14 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             recap_from_wire(WireApi::Ollama, "application/x-ndjson", frame.to_string())
         };
         assert_eq!(ask(true).unwrap().summary, "Fixed login");
-        assert_eq!(ask(false), Err(crate::stream::RecapError::Incomplete));
+        assert_eq!(ask(false), Err(RecapError::Incomplete));
+        let capped = serde_json::json!({
+            "message":{"content":RECAP_JSON},"done":true,"done_reason":"length"
+        });
+        assert_eq!(
+            recap_from_wire(WireApi::Ollama, "application/x-ndjson", capped.to_string()),
+            Err(RecapError::OutputLimit)
+        );
     }
 
     #[test]
@@ -6555,7 +6634,91 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             )
         };
         assert_eq!(ask("STOP").unwrap().summary, "Fixed login");
-        assert_eq!(ask("OTHER"), Err(crate::stream::RecapError::Incomplete));
+        assert_eq!(ask("MAX_TOKENS"), Err(RecapError::OutputLimit));
+        assert_eq!(ask("SAFETY"), Err(RecapError::ContentFilter));
+        assert_eq!(ask("OTHER"), Err(RecapError::Incomplete));
+        let blocked = serde_json::json!({"response":{"promptFeedback":{"blockReason":"SAFETY"}}});
+        assert_eq!(
+            recap_from_wire(
+                WireApi::CloudCode,
+                "text/event-stream",
+                format!("data: {blocked}\n\n")
+            ),
+            Err(RecapError::ContentFilter)
+        );
+    }
+
+    #[test]
+    fn a_recap_preserves_a_definitive_stop_before_a_later_error_or_success() {
+        use serde_json::json;
+        let failed = json!({"type":"error","error":{"message":"stream closed"}});
+        for (wire, first, last, error) in [
+            (
+                WireApi::Chat,
+                json!({"choices":[{"delta":{},"finish_reason":"length"}]}),
+                failed.clone(),
+                RecapError::OutputLimit,
+            ),
+            (
+                WireApi::Responses,
+                json!({"type":"response.refusal.delta","delta":"Declined"}),
+                failed,
+                RecapError::Refused,
+            ),
+            (
+                WireApi::Anthropic,
+                json!({"type":"message_delta","delta":{"stop_reason":"max_tokens"}}),
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                RecapError::OutputLimit,
+            ),
+            (
+                WireApi::CloudCode,
+                json!({"response":{"candidates":[{"finishReason":"SAFETY"}]}}),
+                json!({"response":{"candidates":[{"finishReason":"STOP"}]}}),
+                RecapError::ContentFilter,
+            ),
+        ] {
+            let body = format!("data: {first}\n\ndata: {last}\n\n");
+            assert_eq!(
+                recap_from_wire(wire, "text/event-stream", body),
+                Err(error),
+                "{wire:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recap_recognizes_structured_error_codes_and_ignores_echoed_input() {
+        use serde_json::json;
+        for (wire, event, error) in [
+            (
+                WireApi::Chat,
+                json!({"error":{"code":"content_policy_violation","message":"declined"}}),
+                RecapError::ContentFilter,
+            ),
+            (
+                WireApi::Responses,
+                json!({"type":"response.failed","response":{"error":{"code":"context_length_exceeded","message":"invalid request"}}}),
+                RecapError::ContextLimit,
+            ),
+            (
+                WireApi::Responses,
+                json!({"type":"error","code":"content_filter","message":"filtered"}),
+                RecapError::ContentFilter,
+            ),
+            (
+                WireApi::Chat,
+                json!({"error":{"message":"context_length_exceeded","request":{"code":"content_filter"}}}),
+                RecapError::InvalidReply,
+            ),
+        ] {
+            let body = format!("data: {event}\n\n");
+            assert_eq!(
+                recap_from_wire(wire, "text/event-stream", body),
+                Err(error),
+                "{wire:?}"
+            );
+        }
     }
 
     #[test]
@@ -6594,8 +6757,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[test]
     fn a_recap_rejects_invalid_incomplete_and_tool_call_replies() {
-        use crate::stream::RecapError;
-
         let answer = delta_frame("content", r#"{"summary":"Done","next_action":null}"#);
         let mut tool = calling("1", "read", "{}");
         tool.frames.insert(0, answer.clone());
@@ -6616,7 +6777,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                     ],
                     cut: false,
                 },
-                RecapError::Incomplete,
+                RecapError::OutputLimit,
             ),
         ] {
             let backend = titling_backend(sse_server(vec![reply]));
@@ -6632,8 +6793,6 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[test]
     fn an_oversized_recap_or_its_reasoning_stops_the_stream() {
-        use crate::stream::RecapError;
-
         // The wire discards leading whitespace. Pad inside a valid JSON
         // object so these bytes count toward the visible response limit.
         let visible = vec![

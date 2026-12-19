@@ -444,7 +444,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   Only the dim bullet blinks. Toasts take priority. Hidden progress and
   automatic recaps schedule no frames. Sending cancels the request and
   shows `Recap cancelled when you sent a message` unless the new turn
-  has feedback of its own. Name the reasoning limit when exceeded.
+  has feedback of its own. Name the refusal, filter, limit or interruption
+  and suggest an action.
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels

@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 
 use super::config::ModelConfig;
 use super::flatten_text;
+use super::openai::{Completion, StreamMode};
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
@@ -503,24 +504,70 @@ pub enum ResponseEvent {
 /// Classify one `data:` payload.
 #[must_use]
 pub fn parse_event(data: &str) -> ResponseEvent {
-    parse_stream_event(data).0
+    parse_stream_event(data, StreamMode::Chat).0
 }
 
 /// Keep the refusal or incomplete event alongside the ordinary delta.
 /// A later completion can omit both the status and the reason.
-pub(super) fn parse_stream_event(data: &str) -> (ResponseEvent, bool) {
+pub(super) fn parse_stream_event(
+    data: &str,
+    mode: StreamMode,
+) -> (ResponseEvent, Option<Completion>) {
     let Ok(value) = serde_json::from_str::<Value>(data) else {
-        return (ResponseEvent::Ignored, false);
+        return (ResponseEvent::Ignored, None);
     };
     let kind = value
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let rejected = matches!(
-        kind,
-        "response.incomplete" | "response.refusal.delta" | "response.refusal.done"
-    );
-    (event_of(&value, kind, data), rejected)
+    let marker = if mode == StreamMode::RequireComplete {
+        completion_marker(&value, kind)
+    } else {
+        None
+    };
+    (event_of(&value, kind, data), marker)
+}
+
+/// A gateway can omit refusal deltas but keep the typed content part
+/// in the emitted message or final response. Never inspect the prose.
+fn completion_marker(value: &Value, kind: &str) -> Option<Completion> {
+    let refused = |part: &Value| part.get("type").and_then(Value::as_str) == Some("refusal");
+    let declined = |item: &Value| {
+        item.get("type").and_then(Value::as_str) == Some("message")
+            && item
+                .get("content")
+                .and_then(Value::as_array)
+                .is_some_and(|parts| parts.iter().any(refused))
+    };
+    match kind {
+        "response.content_part.added" | "response.content_part.done"
+            if value.get("part").is_some_and(refused) =>
+        {
+            Some(Completion::Refused)
+        }
+        "response.output_item.added" | "response.output_item.done"
+            if value.get("item").is_some_and(declined) =>
+        {
+            Some(Completion::Refused)
+        }
+        "response.completed" | "response.incomplete"
+            if value
+                .pointer("/response/output")
+                .and_then(Value::as_array)
+                .is_some_and(|items| items.iter().any(declined)) =>
+        {
+            Some(Completion::Refused)
+        }
+        "response.incomplete" => Some(Completion::Incomplete),
+        "response.refusal.delta" | "response.refusal.done" => Some(Completion::Refused),
+        "response.failed" | "error" => value
+            .pointer("/response/error/code")
+            .or_else(|| value.pointer("/error/code"))
+            .or_else(|| value.get("code"))
+            .and_then(Value::as_str)
+            .and_then(Completion::api_code),
+        _ => None,
+    }
 }
 
 fn event_of(value: &Value, kind: &str, data: &str) -> ResponseEvent {

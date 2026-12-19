@@ -3,8 +3,9 @@
 #
 # Hold a turn and a recap at the loopback provider while the composer
 # handles another /recap. Verify model selection, transient retry, fenced
-# JSON, safe failures, focus events, cancellation and isolation from
-# later model input.
+# JSON, safe failures, focus events, cancellation, and isolation from
+# later model input. A filter and a reasoning overrun must each explain
+# why an otherwise valid answer never reaches the conversation.
 # See docs/slash-commands/recap.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -30,6 +31,9 @@ replies = [
     '{"summary":"Unconfirmed answer","next_action":null}',
     '{"summary":"Outdated after sending","next_action":null}',
     "New message received.",
+    '{"summary":"Filtered answer","next_action":null}',
+    '{"summary":"Over-budget answer","next_action":null}',
+    '{"summary":"Recovered after the overrun","next_action":null}',
 ]
 
 class Stub(BaseHTTPRequestHandler):
@@ -59,13 +63,18 @@ class Stub(BaseHTTPRequestHandler):
             frame = {"choices": [{"delta": {"content": replies[n - 1]}}]}
             self.reply(f"data: {json.dumps(frame)}\n\n".encode(), "text/event-stream")
             return
+        reason = "content_filter" if n == 12 else "stop"
         frames = [{"choices": [{"delta": {"content": replies[n - 1]}}]},
-                  {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
+                  {"choices": [{"delta": {}, "finish_reason": reason}]}]
+        if n == 13:
+            # Each chunk fits. The last one crosses the cumulative 128 KiB cap.
+            chunk = {"choices": [{"delta": {"reasoning_content": "x" * 2048}}]}
+            frames[:0] = [chunk] * 65
         data = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
         try:
             self.reply((data + "data: [DONE]\n\n").encode(), "text/event-stream")
         except ConnectionError:
-            if n not in (7, 10):  # A cancelled recap can close the connection.
+            if n not in (7, 10, 13):  # A cancelled recap can close the connection.
                 raise
 
     def reply(self, data, kind):
@@ -210,3 +219,18 @@ touch "$SMOKE_TMP/release-10"
 settled="$(wait_summaries 10 "$S200" 2)" || fail "the new message never settled"
 expect_has "$settled" -F "New message received." "the new turn lost its reply"
 expect_lacks "$settled" -F "Outdated after sending" "the superseded recap reached the conversation"
+
+# The filter wins over [DONE], even after a complete JSON object.
+submit "$S200" /recap
+filtered="$(wait_pane 5 "$S200" -F "Recap failed: provider filtered the reply — check the provider policy")" || fail "the provider filter lost its explanation"
+dump "filtered recap" "$filtered"
+expect_lacks "$filtered" -F "Filtered answer" "a filtered answer reached the conversation"
+
+# The reasoning cap stops this request alone. A fresh /recap can still run.
+submit "$S200" /recap
+overrun="$(wait_pane 5 "$S200" -F "Recap failed: reasoning exceeded 128 KiB — try another model")" || fail "excessive reasoning did not stop the recap with an explanation"
+dump "reasoning overrun" "$overrun"
+expect_lacks "$overrun" -F "Over-budget answer" "the reply outlived the reasoning cap"
+submit "$S200" /recap
+recovered="$(wait_pane 5 "$S200" -F "⎿  Recovered after the overrun")" || fail "the next recap could not run after cancellation"
+expect_lacks "$recovered" -F "Recapping…" "progress remained after recovery"

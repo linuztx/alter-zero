@@ -47,15 +47,17 @@ Keep typing while `● Recapping…` appears. Sending a message cancels the
 request and briefly shows why progress stopped. The current model keeps
 an explicit thinking opt-out. For temporary failures, `/recap` retries
 up to the **Error retry** count in `/settings` within 120 seconds. A
-failure message suggests what to try next.
+failure message suggests what to try next. Each attempt allows 8 KiB
+of answer text and 128 KiB of reasoning.
 
 **Automatic recaps** in `/settings` are on by default. In a terminal that
 reports focus changes, a recap can run after 30 minutes away from the idle
 main conversation. It needs three successful turns and at least two since
 the last recap. Viewing a subagent pauses automatic recaps. Regaining focus,
 pressing a key or pasting cancels pending automatic work. A recoverable
-failure gets one silent retry after 30 seconds. Turning off automatic
-recaps leaves `/recap` available.
+failure gets one silent retry after 30 seconds. A refusal, provider filter,
+size limit or token limit ends the request without a retry. Turning off
+automatic recaps leaves `/recap` available.
 
 In a message, `$name` asks for a skill by name and `@` picks a file; a line
 that starts with `!` runs a shell command.

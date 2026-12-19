@@ -96,7 +96,70 @@ pub struct StreamOutcome {
 /// Keep this separate from the public outcome and its stop-reason policy.
 pub(super) struct Drained {
     pub(super) outcome: StreamOutcome,
-    pub(super) complete: bool,
+    pub(super) completion: Completion,
+}
+
+/// Keep provider stops separate from transport interruptions. The ordinary
+/// agent loop still reads its original finish reason, including the last
+/// reason in a stream with conflicting markers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Completion {
+    Confirmed,
+    Incomplete,
+    Refused,
+    OutputCap,
+    ContextWindow,
+    ContentFilter,
+    ToolCall,
+}
+
+impl Completion {
+    /// Classify only the provider's machine-readable error code. The
+    /// explanation and echoed request can contain arbitrary user text.
+    pub(super) fn api_code(code: &str) -> Option<Self> {
+        match code {
+            "context_length_exceeded" | "model_context_window_exceeded" => {
+                Some(Self::ContextWindow)
+            }
+            "content_policy_violation" | "content_filter" => Some(Self::ContentFilter),
+            "max_output_tokens" | "max_tokens" => Some(Self::OutputCap),
+            "refusal" => Some(Self::Refused),
+            _ => None,
+        }
+    }
+
+    fn interrupted(reason: &str) -> Self {
+        match StopReason::from_wire(reason) {
+            StopReason::OutputCap => Self::OutputCap,
+            StopReason::ContextWindow => Self::ContextWindow,
+            StopReason::ContentFilter => Self::ContentFilter,
+            StopReason::Finished if reason.eq_ignore_ascii_case("refusal") => Self::Refused,
+            StopReason::Finished if reason.eq_ignore_ascii_case("tool_calls") => Self::ToolCall,
+            StopReason::Finished => Self::api_code(reason).unwrap_or(Self::Incomplete),
+        }
+    }
+}
+
+impl Drained {
+    fn new(outcome: StreamOutcome, confirmed: bool) -> Self {
+        let completion = if confirmed {
+            Completion::Confirmed
+        } else {
+            Completion::interrupted(outcome.finish_reason.as_deref().unwrap_or_default())
+        };
+        Self {
+            outcome,
+            completion,
+        }
+    }
+}
+
+/// Some wires report a refusal as a failed request before any text arrives.
+/// Only a caller requiring a complete reply needs that signal separately.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StreamMode {
+    Chat,
+    RequireComplete,
 }
 
 /// Why a stream ended, in the crate's own terms — every wire's spelling of
@@ -123,9 +186,14 @@ impl StreamOutcome {
     /// through. An unknown or absent reason is a finish.
     #[must_use]
     pub fn stop_reason(&self) -> StopReason {
-        let Some(reason) = self.finish_reason.as_deref() else {
-            return StopReason::Finished;
-        };
+        self.finish_reason
+            .as_deref()
+            .map_or(StopReason::Finished, StopReason::from_wire)
+    }
+}
+
+impl StopReason {
+    fn from_wire(reason: &str) -> Self {
         let is = |spelling: &str| reason.eq_ignore_ascii_case(spelling);
         if ["length", "max_tokens", "max_output_tokens"]
             .into_iter()
@@ -968,7 +1036,7 @@ impl OpenAiClient {
         cancel: &CancelToken,
         on_delta: impl FnMut(Delta),
     ) -> Result<StreamOutcome> {
-        self.stream_with_completion(messages, cancel, on_delta)
+        self.stream_with_completion(messages, cancel, StreamMode::Chat, on_delta)
             .map(|reply| reply.outcome)
     }
 
@@ -976,6 +1044,7 @@ impl OpenAiClient {
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
+        mode: StreamMode,
         mut on_delta: impl FnMut(Delta),
     ) -> Result<Drained> {
         if cancel.is_cancelled() {
@@ -1025,13 +1094,13 @@ impl OpenAiClient {
             let sending = cancel.clone();
             std::thread::spawn(move || run_transport(req, &tx, &reach, &sending));
             let outcome = match self.cfg.wire_api {
-                super::WireApi::Responses => drain_responses(&rx, cancel, &mut on_delta),
-                super::WireApi::Anthropic => drain_anthropic(&rx, cancel, &mut on_delta),
+                super::WireApi::Responses => drain_responses(&rx, cancel, mode, &mut on_delta),
+                super::WireApi::Anthropic => drain_anthropic(&rx, cancel, mode, &mut on_delta),
                 super::WireApi::Ollama => drain_ollama(&rx, cancel, &mut on_delta),
                 super::WireApi::CloudCode => {
-                    drain_cloud_code(&rx, cancel, &mut on_delta, &self.cfg.model)
+                    drain_cloud_code(&rx, cancel, mode, &mut on_delta, &self.cfg.model)
                 }
-                super::WireApi::Chat => drain_stream(&rx, cancel, &mut on_delta),
+                super::WireApi::Chat => drain_stream(&rx, cancel, mode, &mut on_delta),
             };
             match (outcome, kept) {
                 (Err(LlmError::Api { status, body }), Some(kept))
@@ -1373,6 +1442,7 @@ fn run_transport(
 fn drain_responses(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
+    mode: StreamMode,
     mut on_delta: impl FnMut(Delta),
 ) -> Result<Drained> {
     let mut text = String::new();
@@ -1385,7 +1455,7 @@ fn drain_responses(
     // tally.
     let mut streams = super::responses::ToolStreams::default();
     let mut complete = false;
-    let mut rejected = false;
+    let mut stopped = None;
     pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(frame) = std::str::from_utf8(line) else {
             return SseStep::Continue;
@@ -1396,8 +1466,14 @@ fn drain_responses(
         if data == "[DONE]" {
             return SseStep::Done;
         }
-        let (event, refusal) = super::responses::parse_stream_event(data);
-        rejected |= refusal;
+        let (event, marker) = super::responses::parse_stream_event(data, mode);
+        if mode == StreamMode::RequireComplete
+            && let Some(stop) = marker
+            && stop != Completion::Incomplete
+        {
+            stopped = Some(stop);
+            return SseStep::Done;
+        }
         match event {
             super::responses::ResponseEvent::Text(chunk) => {
                 if !chunk.is_empty() {
@@ -1447,7 +1523,7 @@ fn drain_responses(
                 status,
                 reason,
             } => {
-                complete = !rejected
+                complete = marker.is_none()
                     && reason.is_none()
                     && status
                         .as_deref()
@@ -1489,7 +1565,11 @@ fn drain_responses(
         // in none of `tool_calls` (docs/llm/unfinished-replies.md).
         unfinished_call: streams.unfinished(),
     };
-    Ok(Drained { outcome, complete })
+    let mut reply = Drained::new(outcome, complete);
+    if let Some(stop) = stopped {
+        reply.completion = stop;
+    }
+    Ok(reply)
 }
 
 /// [`drain_stream`]'s Anthropic sibling, over the same [`pump_lines`] byte
@@ -1502,6 +1582,7 @@ fn drain_responses(
 fn drain_anthropic(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
+    mode: StreamMode,
     mut on_delta: impl FnMut(Delta),
 ) -> Result<Drained> {
     use super::anthropic::Step;
@@ -1519,7 +1600,15 @@ fn drain_anthropic(
         let Some(data) = sse_data(frame) else {
             return SseStep::Continue;
         };
-        match acc.on_frame(data) {
+        let step = acc.on_frame(data);
+        if mode == StreamMode::RequireComplete
+            && acc
+                .stop_reason()
+                .is_some_and(|r| Completion::interrupted(r) != Completion::Incomplete)
+        {
+            return SseStep::Done;
+        }
+        match step {
             Step::Delta(delta) => {
                 text.push_str(&delta.response);
                 reasoning.push_str(&delta.reasoning);
@@ -1552,7 +1641,7 @@ fn drain_anthropic(
         usage,
         unfinished_call,
     };
-    Ok(Drained { outcome, complete })
+    Ok(Drained::new(outcome, complete))
 }
 
 /// [`drain_stream`]'s Ollama sibling, over the same [`pump_lines`] byte
@@ -1604,7 +1693,7 @@ fn drain_ollama(
         // A call arrives whole in one frame here: none is ever half-made.
         unfinished_call: None,
     };
-    Ok(Drained { outcome, complete })
+    Ok(Drained::new(outcome, complete))
 }
 
 /// [`drain_stream`]'s Cloud Code sibling, over the same [`pump_lines`] byte
@@ -1616,6 +1705,7 @@ fn drain_ollama(
 fn drain_cloud_code(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
+    mode: StreamMode,
     mut on_delta: impl FnMut(Delta),
     model: &str,
 ) -> Result<Drained> {
@@ -1628,7 +1718,11 @@ fn drain_cloud_code(
         let Ok(line) = std::str::from_utf8(line) else {
             return SseStep::Continue;
         };
-        match acc.on_line(line) {
+        let step = acc.on_line(line);
+        if mode == StreamMode::RequireComplete && acc.stopped_short() {
+            return SseStep::Done;
+        }
+        match step {
             Step::Delta(delta) => {
                 text.push_str(&delta.response);
                 reasoning.push_str(&delta.reasoning);
@@ -1642,6 +1736,12 @@ fn drain_cloud_code(
             }),
         }
     })?;
+    if mode == StreamMode::RequireComplete && acc.prompt_blocked {
+        return Ok(Drained {
+            outcome: StreamOutcome::default(),
+            completion: Completion::ContentFilter,
+        });
+    }
     // A stream that ended without a finish reason was cut short: a
     // transport failure, which the bounded retry answers by voiding the
     // attempt (`docs/llm/offline.md` *A connection lost mid-reply*).
@@ -1659,7 +1759,7 @@ fn drain_cloud_code(
         // A `functionCall` part arrives whole: none is ever half-made.
         unfinished_call: None,
     };
-    Ok(Drained { outcome, complete })
+    Ok(Drained::new(outcome, complete))
 }
 
 /// Split the transport's bytes into SSE lines and hand each to `on_line`,
@@ -1717,6 +1817,7 @@ fn pump_lines(
 fn drain_stream(
     rx: &Receiver<Result<Vec<u8>>>,
     cancel: &CancelToken,
+    mode: StreamMode,
     mut on_delta: impl FnMut(Delta),
 ) -> Result<Drained> {
     let mut splitter = ThinkingSplitter::new();
@@ -1738,14 +1839,18 @@ fn drain_stream(
                 raw_body.push(b'\n');
             } // past the cap the tail is dropped — the fallback parse then errors
         }
-        process_sse_line(
+        let step = process_sse_line(
             line,
             &mut splitter,
             &mut tools,
             &mut finish,
             &mut usage,
             &mut on_delta,
-        )
+        );
+        if mode == StreamMode::RequireComplete && finish.stop.is_some() {
+            return SseStep::Done;
+        }
+        step
     })?;
     // No SSE framing at all: the provider answered with one plain body — a
     // shim that ignored `stream:true` returning a whole JSON completion, or a
@@ -1756,7 +1861,7 @@ fn drain_stream(
         let body = body_text.trim();
         if !body.is_empty() {
             let mut yielded = false;
-            if let SseStep::Fail(err) = process_payload(
+            let step = process_payload(
                 body,
                 &mut splitter,
                 &mut tools,
@@ -1766,7 +1871,16 @@ fn drain_stream(
                     yielded = true;
                     on_delta(d);
                 },
-            ) {
+            );
+            if mode == StreamMode::RequireComplete
+                && let Some(stop) = finish.stop
+            {
+                return Ok(Drained {
+                    outcome: StreamOutcome::default(),
+                    completion: stop,
+                });
+            }
+            if let SseStep::Fail(err) = step {
                 return Err(err);
             }
             if !yielded && tools.is_empty() && finish.reason.is_none() {
@@ -1803,7 +1917,11 @@ fn drain_stream(
         // A cut call stays in `tool_calls`, its arguments truncated.
         unfinished_call: None,
     };
-    Ok(Drained { outcome, complete })
+    let mut reply = Drained::new(outcome, complete);
+    if let Some(stop) = finish.stop {
+        reply.completion = stop;
+    }
+    Ok(reply)
 }
 
 /// Folds the streamed `tool_calls` deltas — each keyed by an `index`, its
@@ -1954,7 +2072,7 @@ fn process_payload(
     usage: &mut Option<TokenUsage>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
-    if let Some(err) = parse_sse_error(data) {
+    if let Some(err) = parse_sse_error(data, finish) {
         return SseStep::Fail(err);
     }
     // The round's usage rides one (usually final) frame — capture the last
@@ -2030,7 +2148,7 @@ struct ErrorBody {
 /// reply and no error. `None` for ordinary delta frames (including
 /// unparseable ones — those stay skipped, a keep-alive shouldn't kill the
 /// stream).
-fn parse_sse_error(data: &str) -> Option<LlmError> {
+fn parse_sse_error(data: &str, finish: &mut ChatFinish) -> Option<LlmError> {
     let in_band = |message: String| {
         (!message.trim().is_empty()).then_some(LlmError::Api {
             status: 0,
@@ -2046,6 +2164,11 @@ fn parse_sse_error(data: &str) -> Option<LlmError> {
         return in_band(serde_json::from_str(raw).ok()?);
     }
     let error: ErrorBody = serde_json::from_str(raw).ok()?;
+    finish.stop = error
+        .code
+        .as_ref()
+        .and_then(serde_json::Value::as_str)
+        .and_then(Completion::api_code);
     let status = error
         .code
         .as_ref()
@@ -2157,6 +2280,7 @@ struct ChatFinish {
     choice: Option<u64>,
     reason: Option<String>,
     rejected: bool,
+    stop: Option<Completion>,
     whole_message: bool,
 }
 
@@ -2180,13 +2304,22 @@ fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDelt
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
             // Compatible servers also report their native end-of-sequence
             // or stop-sequence marker. Keep the raw reason for ordinary turns.
-            finish.rejected |= !["stop", "eos", "eos_token", "end_turn", "stop_sequence"]
+            if !["stop", "eos", "eos_token", "end_turn", "stop_sequence"]
                 .iter()
-                .any(|stop| reason.eq_ignore_ascii_case(stop));
+                .any(|stop| reason.eq_ignore_ascii_case(stop))
+            {
+                let interruption = Completion::interrupted(&reason);
+                if interruption != Completion::Incomplete {
+                    finish.stop.get_or_insert(interruption);
+                }
+                finish.rejected = true;
+            }
             finish.reason = Some(reason);
         }
         let delta = choice.delta.or(choice.message).unwrap_or_default();
-        finish.rejected |= delta.refusal.is_some();
+        if delta.refusal.is_some() {
+            finish.stop = Some(Completion::Refused);
+        }
         if let Some(tool_calls) = delta.tool_calls {
             for tc in tool_calls {
                 let (name, arguments) = match tc.function {
@@ -2884,10 +3017,11 @@ mod tests {
                     ),
                 ],
                 &CancelToken::new(),
+                StreamMode::RequireComplete,
                 |_| {},
             )
             .expect("the provider accepts the schema without a fallback");
-        assert!(reply.complete);
+        assert_eq!(reply.completion, Completion::Confirmed);
         let body = &reply.outcome.text.response;
         let fields: serde_json::Value = serde_json::from_str(body).unwrap();
         assert_eq!(fields.as_object().unwrap().len(), 2);
@@ -4117,7 +4251,9 @@ data: [DONE]
         }
         drop(tx);
         let mut deltas = Vec::new();
-        let out = drain_stream(&rx, &CancelToken::new(), |d| deltas.push(d));
+        let out = drain_stream(&rx, &CancelToken::new(), StreamMode::Chat, |d| {
+            deltas.push(d)
+        });
         (out.map(|reply| reply.outcome), deltas)
     }
 
@@ -4129,7 +4265,9 @@ data: [DONE]
         }
         drop(tx);
         let mut deltas = Vec::new();
-        let out = drain_anthropic(&rx, &CancelToken::new(), |d| deltas.push(d));
+        let out = drain_anthropic(&rx, &CancelToken::new(), StreamMode::Chat, |d| {
+            deltas.push(d)
+        });
         (out.map(|reply| reply.outcome), deltas)
     }
 
@@ -4144,8 +4282,40 @@ data: [DONE]
         }
         drop(tx);
         let mut deltas = Vec::new();
-        let out = drain_cloud_code(&rx, &CancelToken::new(), |d| deltas.push(d), model);
+        let out = drain_cloud_code(
+            &rx,
+            &CancelToken::new(),
+            StreamMode::Chat,
+            |d| deltas.push(d),
+            model,
+        );
         (out.map(|reply| reply.outcome), deltas)
+    }
+
+    #[test]
+    fn ordinary_chats_keep_their_existing_refusal_and_finish_behavior() {
+        let plain = br#"{"choices":[{"message":{"refusal":"Declined"}}]}"#;
+        let (out, _) = drain_queued(vec![Ok(plain.to_vec())]);
+        assert!(matches!(out, Err(LlmError::Decode(_))));
+
+        let frames = br#"data: {"choices":[{"delta":{"content":"text"},"finish_reason":"length"}]}
+data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
+"#;
+        let (out, _) = drain_queued(vec![Ok(frames.to_vec())]);
+        let out = out.unwrap();
+        assert_eq!(out.finish_reason.as_deref(), Some("stop"));
+        assert_eq!(out.text.response, "text");
+
+        let bare = br#"data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"category":"example"}}}
+"#;
+        let (out, _) = drain_anthropic_queued(vec![Ok(bare.to_vec())]);
+        assert!(matches!(out, Err(LlmError::Api {status:0,body}) if body.contains("example")));
+
+        let blocked = br#"data: {"response":{"promptFeedback":{"blockReason":"SAFETY"}}}
+"#;
+        let (out, _) = drain_cloud_code_queued(vec![Ok(blocked.to_vec())], "gemini-3-flash");
+        assert!(matches!(out, Err(LlmError::Http(_))));
     }
 
     #[test]
@@ -4355,7 +4525,7 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
         let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<u8>>>();
         let cancel = CancelToken::new();
         cancel.cancel();
-        let out = drain_stream(&rx, &cancel, |_| {});
+        let out = drain_stream(&rx, &cancel, StreamMode::Chat, |_| {});
         drop(tx);
         assert!(matches!(out, Err(LlmError::Cancelled)));
     }
@@ -4376,7 +4546,7 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
             })
         };
         let started = std::time::Instant::now();
-        let out = drain_stream(&rx, &cancel, |_| {});
+        let out = drain_stream(&rx, &cancel, StreamMode::Chat, |_| {});
         let waited = started.elapsed();
         canceller.join().unwrap();
         drop(tx);
@@ -4416,7 +4586,9 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
         }
         drop(tx);
         let mut deltas = Vec::new();
-        let out = drain_responses(&rx, &CancelToken::new(), |d| deltas.push(d));
+        let out = drain_responses(&rx, &CancelToken::new(), StreamMode::Chat, |d| {
+            deltas.push(d)
+        });
         (out.map(|reply| reply.outcome), deltas)
     }
 

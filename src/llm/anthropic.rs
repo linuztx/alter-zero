@@ -633,6 +633,12 @@ struct PartialToolUse {
 }
 
 impl MessageAccumulator {
+    /// A bare refusal normally surfaces as a failed turn. A recap needs
+    /// the stop reason without the provider's explanation.
+    pub(super) fn stop_reason(&self) -> Option<&str> {
+        self.stop_reason.as_deref()
+    }
+
     /// Fold one `data:` payload in.
     #[must_use]
     pub fn on_frame(&mut self, data: &str) -> Step {

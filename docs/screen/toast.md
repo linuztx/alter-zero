@@ -55,6 +55,11 @@ progress returns if the request is still running. Hidden progress and
 automatic recaps schedule no frames. A successful recap becomes a local
 transcript cell (`docs/slash-commands/recap.md`).
 
+For a failed `/recap`, the error toast distinguishes a provider filter,
+a model refusal, an output or context limit and excessive reasoning.
+The wording comes from `RecapError`. Provider messages can quote private
+conversation text and never appear in this toast.
+
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
 change dismisses a stale goal refusal immediately. Other toasts keep

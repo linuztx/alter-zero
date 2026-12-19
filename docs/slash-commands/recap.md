@@ -88,10 +88,13 @@ connection closes early.
 | Ollama | `done: true`, including when the last line also carries text |
 | Cloud Code | A successful `STOP` finish reason |
 
-An explicit failure takes precedence over an end marker. Chat replies
-with several choices are ambiguous and cannot form a single recap.
-Manual requests report an incomplete reply above the composer. An
-automatic request can try again once if the user is still away.
+An explicit refusal, filter or token limit takes precedence over later
+events, even a successful end marker. A recap reads the provider's
+stop reason or structured error code without displaying its explanation.
+Manual requests name the problem above the composer. Automatic requests
+stop silently on those errors. An interrupted stream without a definitive
+reason can still get one retry while the user is away. Chat replies with
+several choices are ambiguous and cannot form a single recap.
 
 Each attempt counts streamed reasoning separately from the answer.
 Crossing 128 KiB of reasoning or 8 KiB of answer text cancels that

@@ -5,7 +5,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::classifier::worth_retrying;
-use super::openai::{Delta, Drained, OpenAiClient};
+use super::openai::{Completion, Delta, Drained, OpenAiClient, StreamMode};
 use super::{ChatMessage, LlmError, retry};
 use crate::recap::{MAX_RESPONSE_BYTES, RECAP_SYSTEM_PROMPT, parse_recap};
 use crate::stream::{CancelToken, RECAP_TIMEOUT, RecapError, RecapRequest, RecapResult};
@@ -32,7 +32,14 @@ pub(super) fn spawn(
             request.automatic,
             max_retries,
             &cancel,
-            |client, on_delta| client.stream_with_completion(messages.clone(), &cancel, on_delta),
+            |client, on_delta| {
+                client.stream_with_completion(
+                    messages.clone(),
+                    &cancel,
+                    StreamMode::RequireComplete,
+                    on_delta,
+                )
+            },
             retry::sleep_cancellable,
             || started.elapsed(),
         );
@@ -101,6 +108,14 @@ fn reach_recap(
             Ok(reply) => return validate(reply),
             Err(error) => error,
         };
+        if let LlmError::Api {
+            status: 400 | 422,
+            body,
+        } = &error
+            && let Some(stop) = http_stop(body)
+        {
+            check_completion(stop)?;
+        }
         if bytes == 0 && client.retry_recap_without_schema(&error) {
             continue;
         }
@@ -122,14 +137,40 @@ fn reach_recap(
     }
 }
 
+/// A request rejected before streaming can carry the same stop code as
+/// an in-band failure. Ignore free text, including any echoed prompt.
+fn http_stop(body: &str) -> Option<Completion> {
+    #[derive(serde::Deserialize)]
+    struct Failure<'a> {
+        #[serde(borrow)]
+        error: Code<'a>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Code<'a> {
+        code: &'a str,
+    }
+    let failure: Failure<'_> = serde_json::from_str(body).ok()?;
+    Completion::api_code(failure.error.code)
+}
+
+fn check_completion(completion: Completion) -> Result<(), RecapError> {
+    match completion {
+        Completion::Confirmed => Ok(()),
+        Completion::Incomplete => Err(RecapError::Incomplete),
+        Completion::OutputCap => Err(RecapError::OutputLimit),
+        Completion::ContextWindow => Err(RecapError::ContextLimit),
+        Completion::ContentFilter => Err(RecapError::ContentFilter),
+        Completion::Refused => Err(RecapError::Refused),
+        Completion::ToolCall => Err(RecapError::ToolCall),
+    }
+}
+
 fn validate(drained: Drained) -> RecapResult {
     let reply = drained.outcome;
     if !reply.tool_calls.is_empty() || reply.unfinished_call.is_some() {
         return Err(RecapError::ToolCall);
     }
-    if !drained.complete {
-        return Err(RecapError::Incomplete);
-    }
+    check_completion(drained.completion)?;
     if reply.text.response.len() > MAX_RESPONSE_BYTES {
         return Err(RecapError::TooLarge);
     }
@@ -154,7 +195,7 @@ mod tests {
         outcome.text.response = r#"{"summary":"Fixed login","next_action":null}"#.into();
         Drained {
             outcome,
-            complete: true,
+            completion: Completion::Confirmed,
         }
     }
 
@@ -335,7 +376,7 @@ mod tests {
                 sent += 1;
                 Ok(Drained {
                     outcome: StreamOutcome::default(),
-                    complete: true,
+                    completion: Completion::Confirmed,
                 })
             },
             |_, _| panic!("unexpected backoff"),
@@ -343,6 +384,51 @@ mod tests {
         );
         assert_eq!(result, Err(RecapError::InvalidReply));
         assert_eq!(sent, 1);
+    }
+
+    #[test]
+    fn explicit_http_limits_precede_schema_fallback_without_reading_echoed_input() {
+        for (status, body, expected) in [
+            (
+                400,
+                r#"{"error":{"code":"context_length_exceeded","message":"Unsupported response_format"}}"#,
+                RecapError::ContextLimit,
+            ),
+            (
+                422,
+                r#"{"error":{"code":"content_policy_violation"}}"#,
+                RecapError::ContentFilter,
+            ),
+            (
+                400,
+                r#"{"error":{"message":"context_length_exceeded","request":{"code":"content_filter"}}}"#,
+                RecapError::Http(400),
+            ),
+            (
+                401,
+                r#"{"error":{"code":"content_filter"}}"#,
+                RecapError::Http(401),
+            ),
+        ] {
+            let mut sent = 0;
+            let result = reach_recap(
+                client(),
+                false,
+                3,
+                &CancelToken::new(),
+                |_, _| {
+                    sent += 1;
+                    Err(LlmError::Api {
+                        status,
+                        body: body.into(),
+                    })
+                },
+                |_, _| panic!("unexpected backoff"),
+                || Duration::ZERO,
+            );
+            assert_eq!(result, Err(expected));
+            assert_eq!(sent, 1);
+        }
     }
 
     #[test]
