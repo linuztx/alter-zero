@@ -879,6 +879,22 @@ first only when another snapshot still shares it.
 [`MessageText`]: ../../src/llm/message_text.rs
 [`ToolArguments`]: ../../src/llm/tool_arguments.rs
 
+## Building a conversation recap
+
+`App::begin_recap` prepares the request on the input loop. The instructions,
+tags and escaped conversation share a 32 KiB budget
+(`docs/slash-commands/recap.md`). To stay within it, `recap_history` borrows
+the messages in each exchange and counts escaped bytes. It walks the ends
+of long messages directly, even when tool calls split a reply into many
+pieces. Only the text that fits gets copied into the request.
+
+`tests/recap_request_memory.rs` builds one exchange with a 4 MiB paste of
+ampersands and a 4 MiB reply split across 64 messages. Escaping the paste
+in full would take 20 MiB. Joining all the reply segments would cost
+another 4 MiB. On Linux the test allows less than 2 MiB of peak resident
+growth above the loaded history. On every platform it checks the prompt
+budget and the retained ends of both messages.
+
 ## A read held the whole file
 
 The `read` tool took the window the model asked for — `offset`, `limit`, a
