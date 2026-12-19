@@ -26,7 +26,9 @@ forking or replacing the conversation invalidates pending work. A local
 notice or background result can arrive without invalidating the request.
 A transient automatic failure gets one silent retry after 30 seconds
 while the same conversation remains idle and unfocused. Manual requests
-show a blinking `● Recapping…` row and report failures directly.
+show a blinking `● Recapping…` row and report failures directly. Sending
+a new message replaces manual progress with a cancellation toast unless
+the new turn already has feedback to show. Automatic work ends silently.
 
 ## What the model receives
 

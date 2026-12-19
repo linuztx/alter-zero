@@ -28,6 +28,8 @@ replies = [
     '{"summary":"Stale recap from the old session","next_action":null}',
     "First answer in the new session.",
     '{"summary":"Unconfirmed answer","next_action":null}',
+    '{"summary":"Outdated after sending","next_action":null}',
+    "New message received.",
 ]
 
 class Stub(BaseHTTPRequestHandler):
@@ -41,7 +43,7 @@ class Stub(BaseHTTPRequestHandler):
         if n > len(replies):
             self.send_error(400, "Unexpected request")
             return
-        if n in (1, 2, 7):
+        if n in (1, 2, 7, 10):
             deadline = time.monotonic() + 20
             while not (root / f"release-{n}").exists():
                 if time.monotonic() >= deadline:
@@ -63,7 +65,7 @@ class Stub(BaseHTTPRequestHandler):
         try:
             self.reply((data + "data: [DONE]\n\n").encode(), "text/event-stream")
         except ConnectionError:
-            if n != 7:  # /clear can close the connection before the reply.
+            if n not in (7, 10):  # A cancelled recap can close the connection.
                 raise
 
     def reply(self, data, kind):
@@ -189,3 +191,19 @@ submit "$S200" /recap
 partial="$(wait_pane 5 "$S200" -F "Recap failed: incomplete model response")" || fail "an unfinished response was accepted"
 expect_lacks "$partial" -F "Unconfirmed answer" "an unfinished reply reached the conversation"
 expect_lacks "$partial" -F "Recapping…" "progress survived the unfinished response"
+
+# A draft leaves the manual request alone. Sending it replaces progress
+# with a transient explanation and starts the turn without waiting.
+submit "$S200" /recap
+wait_file 5 "$SMOKE_TMP/request-10" -F "First answer in the new session." || fail "the pending recap never started"
+type_text "$S200" "Keep working"
+draft="$(wait_settled 5 "$S200" -F "❯ Keep working")" || fail "could not edit during a recap"
+expect_has "$draft" -F "Recapping…" "editing cancelled the manual recap"
+keys "$S200" Enter
+wait_file 5 "$SMOKE_TMP/request-11" -F "Keep working" || fail "the pending recap blocked the next turn"
+sent="$(wait_pane 5 "$S200" -F "Recap cancelled when you sent a message")" || fail "sending a message cancelled the manual recap silently"
+expect_lacks "$sent" -F "Recapping…" "progress survived sending a message"
+touch "$SMOKE_TMP/release-10"
+settled="$(wait_summaries 10 "$S200" 2)" || fail "the new message never settled"
+expect_has "$settled" -F "New message received." "the new turn lost its reply"
+expect_lacks "$settled" -F "Outdated after sending" "the superseded recap reached the conversation"

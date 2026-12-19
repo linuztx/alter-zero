@@ -151,8 +151,10 @@ press **Enter**. In a subagent's view, press **Esc** on an empty composer
 to return to the main conversation first.
 
 You can keep typing while the dot in `● Recapping…` blinks above the composer.
-Sending a message cancels the pending recap. The **Recap** summarizes the
-task, recent progress and any blockers. **Next** appears when there's an
+Sending a message cancels the pending recap. A brief notice confirms
+the cancellation unless there's another message above the composer.
+
+The **Recap** summarizes the task, recent progress and any blockers. **Next** appears when there's an
 open question, an agreed step or a known way past a blocker.
 
 The recap stays in the saved transcript (**Ctrl+O**) and leaves the model's

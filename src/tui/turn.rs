@@ -34,7 +34,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use alter_zero::app::{QueuedTurn, Role};
+use alter_zero::app::{QueuedTurn, Role, ToastKind};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
@@ -95,7 +95,13 @@ impl Session<'_> {
                 ));
             }
         }
+        // The new turn revokes a manual /recap. Explain the disappearing
+        // progress row without covering feedback such as a masked secret.
+        let cancelled_recap = self.app.recap_pending();
         self.app.begin_stream();
+        if cancelled_recap && self.app.toast().is_none() {
+            self.toast("Recap cancelled when you sent a message", ToastKind::Info);
+        }
         if !self.headless && self.models.is_real() && self.app.settings().tools {
             self.app.include_goal_guidance();
         }

@@ -37,6 +37,7 @@ there" and fades it after a few seconds.
 | `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
 | `/recap` without conversation text | `Nothing to recap` | info |
 | `/recap` repeated during a request | `A recap is already in progress` | info |
+| Message sent during a manual recap | `Recap cancelled when you sent a message` unless another toast takes priority | info |
 | Manual recap failed | `Recap failed: {reason} — {action}` | error |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
