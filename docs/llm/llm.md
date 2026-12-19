@@ -43,6 +43,7 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/antigravity.rs` | the Google Antigravity sign-in: the PKCE URLs and grants, the agy CLI `User-Agent`, `loadCodeAssist`/`onboardUser`'s shapes, the catalog's curation and level grouping, the explained refusals (pure); the flow, the token cache, the project lookup and the catalog fetch (`docs/providers/antigravity.md`) | split |
 | `llm/xai.rs` | the xAI Grok sign-in: the device-code/poll/refresh bodies and verdicts, the poll's cadence, the link check, the cache-lifetime rule, the account's name, the advice, and what a request to xAI's API does differently — the schema keywords it refuses, Off as the effort `none` (pure); the flow, the token cache with its single-use rotations, and the issuer override (`docs/providers/xai.md`) | split |
 | `llm/backend.rs` | `LlmBackend: ReplySource` — bridges the SSE deltas to `StreamEvent`s | boundary |
+| `llm/recap.rs` | Tool-free conversation recaps, response limits and retry policy (`docs/slash-commands/recap.md`) | split |
 
 ### Why blocking `reqwest`, a transport thread, and a hand-rolled SSE reader
 

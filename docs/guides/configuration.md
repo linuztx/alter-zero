@@ -79,12 +79,12 @@ under `"projects"` in the files above.
 | Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
 | Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
 | Terminal title | `thread + project` | `thread only`, `off` | Name the terminal tab or window. The default shows just the project until the conversation has a title or while **Thread title** is off |
-| Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
+| Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retry temporary failures up to this many times. Set `0` to skip retries and stop waiting for a lost connection during turns. Manual `/recap` uses this count within a 30-second limit. [Automatic recaps](saving-and-resuming.md#automatic-recaps) retry separately |
 | Tools | `true` | `false` | Offer the agent its tools. Off, it can only talk |
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
 | Checkpoints | `false` | `true` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `true` | `false` | Summarize the conversation as the context window fills |
-| Automatic recaps | `true` | `false` | Ask the current model for a [recap](saving-and-resuming.md#catch-up-with-a-recap) after 30 minutes away from an idle conversation. You can still run `/recap` with this off |
+| Automatic recaps | `true` | `false` | Prepare a [recap](saving-and-resuming.md#catch-up-with-a-recap) after 30 minutes away from the idle main conversation. You can still run `/recap` with this off |
 | Project docs | `true` | `false` | Send the project's `AGENTS.md` with every request |
 | Hooks | `true` | `false` | Run your trusted hooks |
 | Skills | `true` | `false` | Offer the agent your skills |
@@ -227,6 +227,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |
 | `ALTER_ZERO_CLASSIFIER_MODEL` | The model `auto` mode's reviewer uses, from the same provider |
 | `ALTER_ZERO_THREAD_TITLE_MODEL` | The model that names the conversation, from the same provider |
+| `ALTER_ZERO_RECAP_MODEL` | Model ID for manual and automatic [recaps](saving-and-resuming.md#catch-up-with-a-recap). Choose a model from the current provider. Defaults to the conversation's model |
 | `ALTER_ZERO_SYSTEM_PROMPT` | A system prompt replacing the built-in one |
 | `ALTER_ZERO_CA_FILE` | Extra certificate authorities, as a PEM file |
 | `ALTER_ZERO_DUMMY=1` | Run the offline demo |

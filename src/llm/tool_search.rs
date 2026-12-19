@@ -1238,7 +1238,7 @@ pub fn is_native_refusal(wire: NativeWire, status: u16, body: &str) -> bool {
 /// What an error body says of itself: the message and the parameter it
 /// blames, where it is a provider's JSON error, so a request a gateway
 /// echoes beside it is never read; else the whole body, a plain-text error.
-fn error_words(body: &str) -> Vec<String> {
+pub(super) fn error_words(body: &str) -> Vec<String> {
     #[derive(Deserialize)]
     struct Body {
         error: Option<Error>,
@@ -1444,7 +1444,7 @@ fn points_at_companions(name: &str) -> bool {
 
 /// Whether `text` names `word` as a whole word: no letter, digit, `_` or
 /// `-` against either end, the characters of a tool's name.
-fn names_word(text: &str, word: &str) -> bool {
+pub(super) fn names_word(text: &str, word: &str) -> bool {
     let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
     text.match_indices(word).any(|(at, _)| {
         let before = text[..at].chars().next_back();

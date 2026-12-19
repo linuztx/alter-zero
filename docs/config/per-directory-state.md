@@ -150,7 +150,9 @@ same directory saved meanwhile.
 For example, turning off **Automatic recaps** records `"auto_recap": false`
 in the directory's entry. Turning the setting back on removes that field.
 `ALTER_ZERO_AUTO_RECAP=0` skips automatic requests for one run and leaves
-the directory's preference unchanged (`docs/slash-commands/recap.md`).
+the directory's preference unchanged. `ALTER_ZERO_RECAP_MODEL` selects a
+model on the same provider for recaps alone. It leaves the saved model for
+both the directory and the session unchanged (`docs/slash-commands/recap.md`).
 
 ## `mascot.json` and `spinner.json`
 

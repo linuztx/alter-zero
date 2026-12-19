@@ -33,6 +33,7 @@ impl App {
     /// [`fail_stream`]: App::fail_stream
     /// [`finish_compact`]: App::finish_compact
     pub fn begin_compact(&mut self, auto: bool) {
+        self.reset_recaps();
         self.streaming = Some(String::new());
         self.compact_buffer = Some(String::new());
         // A reply attempt an Esc cut short marks no floor in this turn

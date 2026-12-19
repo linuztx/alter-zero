@@ -383,17 +383,17 @@ impl ReplySource for DummyAi {
     /// (`docs/slash-commands/recap.md`).
     fn spawn_recap(
         &self,
-        history: String,
-        tx: tokio::sync::oneshot::Sender<crate::recap::Recap>,
+        request: super::RecapRequest,
+        tx: tokio::sync::oneshot::Sender<super::RecapResult>,
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let pace = self.pace;
         Some(thread::spawn(move || {
             pace.nap(title::TITLE_DELAY, &cancel);
-            if !cancel.is_cancelled()
-                && let Some(recap) = script::demo_recap(&history)
-            {
-                let _ = tx.send(recap);
+            if !cancel.is_cancelled() {
+                let answer =
+                    script::demo_recap(&request.history).ok_or(super::RecapError::InvalidReply);
+                let _ = tx.send(answer);
             }
         }))
     }

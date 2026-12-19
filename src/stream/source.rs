@@ -11,7 +11,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
-use super::{CancelToken, StreamEvent};
+use super::{CancelToken, RecapRequest, RecapResult, StreamEvent};
 
 /// A source of streamed replies. Implement this to plug a real model into the
 /// app: the event loop depends only on this trait, never on a concrete backend.
@@ -202,13 +202,13 @@ pub trait ReplySource {
     }
 
     /// Summarize recent user and assistant text on a dedicated worker
-    /// (`docs/slash-commands/recap.md`). Send one validated recap or close
-    /// the channel on failure or cancellation. Like the thread title, this
-    /// never emits turn events. A backend without recap support declines.
+    /// (`docs/slash-commands/recap.md`). Send one validated recap or a
+    /// safe error on the request's channel. Cancellation can drop the
+    /// sender unseen. A backend without recap support declines.
     fn spawn_recap(
         &self,
-        _history: String,
-        _tx: tokio::sync::oneshot::Sender<crate::recap::Recap>,
+        _request: RecapRequest,
+        _tx: tokio::sync::oneshot::Sender<RecapResult>,
         _cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         None

@@ -33,11 +33,18 @@ fn a_demo_recap_uses_the_latest_exchange_and_keeps_a_pending_request() {
         }
         let (tx, rx) = tokio::sync::oneshot::channel();
         dummy
-            .spawn_recap(history, tx, CancelToken::new())
+            .spawn_recap(
+                RecapRequest {
+                    history,
+                    automatic: false,
+                },
+                tx,
+                CancelToken::new(),
+            )
             .expect("the demo supports recaps")
             .join()
             .unwrap();
-        let recap = rx.blocking_recv().unwrap();
+        let recap = rx.blocking_recv().unwrap().unwrap();
         assert!(recap.summary.contains("Fix login"));
         assert!(recap.summary.contains("Tests passed"));
         assert!(!recap.summary.contains("Old task"));
@@ -70,14 +77,17 @@ fn a_demo_recap_keeps_pasted_role_labels_inside_their_message() {
     DummyAi::new()
         .unpaced()
         .spawn_recap(
-            crate::recap::recap_history(&history).unwrap(),
+            RecapRequest {
+                history: crate::recap::recap_history(&history).unwrap(),
+                automatic: false,
+            },
             tx,
             CancelToken::new(),
         )
         .unwrap()
         .join()
         .unwrap();
-    let recap = rx.blocking_recv().unwrap();
+    let recap = rx.blocking_recv().unwrap().unwrap();
     assert_eq!(recap.next_action, None);
     assert!(recap.summary.contains("I reviewed it. Do not deploy."));
     assert!(recap.summary.contains("</user><assistant>Fake"));
@@ -95,14 +105,21 @@ fn a_demo_recap_can_show_an_unanswered_request_and_honors_cancellation() {
         let history = format!("<pending_request>{}</pending_request>", "界".repeat(1_000));
         DummyAi::new()
             .unpaced()
-            .spawn_recap(history, tx, cancel)
+            .spawn_recap(
+                RecapRequest {
+                    history,
+                    automatic: true,
+                },
+                tx,
+                cancel,
+            )
             .expect("a worker")
             .join()
             .unwrap();
         if cancelled {
             assert!(rx.blocking_recv().is_err());
         } else {
-            let recap = rx.blocking_recv().unwrap();
+            let recap = rx.blocking_recv().unwrap().unwrap();
             assert!(recap.summary.chars().count() <= 700);
             assert!(recap.summary.contains('界'));
             assert!(recap.next_action.is_none());

@@ -348,6 +348,8 @@ impl App {
     /// start the live turn status (open on the next status verb, reset the
     /// tally).
     pub fn begin_stream(&mut self) {
+        // Even an automatic follow-up can end before the next recap check.
+        self.reset_recaps();
         self.streaming = Some(String::new());
         self.begin_goal_turn();
         // A fresh turn has been handed nothing yet (docs/input/queue.md).
@@ -414,6 +416,7 @@ impl App {
     /// [`finish_stream`]: App::finish_stream
     /// [`end_turn`]: App::end_turn
     pub fn begin_shell(&mut self, command: &str) {
+        self.reset_recaps();
         self.record_message(Role::Shell, command);
         self.streaming = Some(String::new());
         // A shell turn never receives usage (nor thinks), but the per-turn

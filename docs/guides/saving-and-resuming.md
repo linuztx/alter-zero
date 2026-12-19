@@ -155,23 +155,40 @@ Sending a message cancels the pending recap. The **Recap** summarizes the
 task, recent progress and any blockers. **Next** appears when there's an
 open question, an agreed step or a known way past a blocker.
 
-With a provider connected, each recap uses a separate request to your
-current model and can count toward your usage. It includes text from up
-to eight recent exchanges and any unanswered request. It skips tool
-output, images and reasoning. The offline demo quotes the latest exchange
-locally.
-
 The recap stays in the saved transcript (**Ctrl+O**) and leaves the model's
 context unchanged. To free up space, use [`/compact`](#keep-a-long-conversation-going).
 
-**Automatic recaps** are on by default. If your terminal reports focus
-changes, Alter Zero can prepare a recap after the terminal has been out
-of focus and the conversation idle for 30 minutes. A turn finishing
-while you're away restarts the wait. The first automatic recap needs
-three completed turns. After any recap, at least two more turns must
-finish successfully before another automatic one.
+### Choose a recap model
 
-Returning to the terminal cancels an automatic recap still in progress.
+Each recap uses a separate request to your current model by default and
+can count toward your usage. To use a faster or cheaper model for recaps
+alone, set `ALTER_ZERO_RECAP_MODEL` to a model ID from the same provider
+before starting Alter Zero. This applies to both manual and automatic
+recaps for that run.
+
+The request includes text from up to eight recent exchanges and any
+unanswered request. It skips tool output, images and reasoning. The
+model has no tools for this request. The offline demo quotes the latest
+exchange locally.
+
+If a temporary error interrupts `/recap`, Alter Zero retries up to the
+**Error retry** count in `/settings`. All attempts share a 30-second
+limit. If the request still fails, a message above the composer explains
+[what went wrong](troubleshooting.md#recap-failed).
+
+### Automatic recaps
+
+Automatic recaps are on by default. If your terminal reports focus
+changes, Alter Zero can prepare a recap after the terminal has been out
+of focus and the main conversation idle for 30 minutes. A turn finishing
+while you're away restarts the wait. You need three successful turns in
+the conversation and at least two since the last recap of either kind.
+
+Automatic recaps pause while you view a subagent. Returning to the
+terminal, pressing a key or pasting cancels a pending automatic recap.
+For a temporary failure, Alter Zero silently tries once more after
+30 seconds if you're still away.
+
 To use only `/recap`, turn off **Automatic recaps** in `/settings` for this
 directory or set `ALTER_ZERO_AUTO_RECAP=0` for one run.
 

@@ -1620,41 +1620,15 @@ impl ReplySource for LlmBackend {
         }))
     }
 
-    /// A single side request, separate from the turn's tools, history and
-    /// retry policy. Only a complete, validated answer goes back to the TUI
-    /// (`docs/slash-commands/recap.md`).
+    /// A side request, separate from the turn's tools and history
+    /// (docs/slash-commands/recap.md).
     fn spawn_recap(
         &self,
-        history: String,
-        tx: tokio::sync::oneshot::Sender<crate::recap::Recap>,
+        request: crate::stream::RecapRequest,
+        tx: tokio::sync::oneshot::Sender<crate::stream::RecapResult>,
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
-        use crate::recap::{MAX_RESPONSE_BYTES, RECAP_SYSTEM_PROMPT, parse_recap};
-
-        let client = self.client.for_recap();
-        Some(thread::spawn(move || {
-            let messages = vec![
-                ChatMessage::system(RECAP_SYSTEM_PROMPT.trim()),
-                ChatMessage::user(history),
-            ];
-            let mut bytes = 0;
-            let Ok(reply) = client.stream_chat(messages, &cancel, |delta| {
-                bytes += delta.response.len();
-                if bytes > MAX_RESPONSE_BYTES || !delta.tool_calls.is_empty() {
-                    cancel.cancel();
-                }
-            }) else {
-                return;
-            };
-            if !cancel.is_cancelled()
-                && reply.stop_reason() == super::openai::StopReason::Finished
-                && reply.tool_calls.is_empty()
-                && reply.unfinished_call.is_none()
-                && let Some(recap) = parse_recap(&reply.text.response)
-            {
-                let _ = tx.send(recap);
-            }
-        }))
+        super::recap::spawn(&self.client, self.max_retries, request, tx, cancel)
     }
 
     fn system_prompt(&self) -> Option<String> {
@@ -6350,6 +6324,13 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
     }
 
+    fn manual_recap(history: &str) -> crate::stream::RecapRequest {
+        crate::stream::RecapRequest {
+            history: history.into(),
+            automatic: false,
+        }
+    }
+
     #[test]
     fn a_recap_asks_once_with_only_the_history_and_its_own_instructions() {
         let (port, bodies) = sse_server_recording(vec![SseAnswer {
@@ -6364,11 +6345,11 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let (tx, rx) = tokio::sync::oneshot::channel();
         let history = "User: Fix login\n\nAssistant: Fixed it";
         backend
-            .spawn_recap(history.into(), tx, CancelToken::new())
+            .spawn_recap(manual_recap(history), tx, CancelToken::new())
             .expect("a recap worker")
             .join()
             .unwrap();
-        let recap = rx.blocking_recv().expect("a recap");
+        let recap = rx.blocking_recv().unwrap().expect("a recap");
         assert_eq!(recap.summary, "Fixed login");
         assert_eq!(recap.next_action.as_deref(), Some("Check redirects"));
         let body: serde_json::Value = serde_json::from_str(&bodies.recv().unwrap()).unwrap();
@@ -6386,31 +6367,39 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
 
     #[test]
     fn a_recap_rejects_invalid_incomplete_and_tool_call_replies() {
+        use crate::stream::RecapError;
+
         let answer = delta_frame("content", r#"{"summary":"Done","next_action":null}"#);
         let mut tool = calling("1", "read", "{}");
         tool.frames.insert(0, answer.clone());
-        for reply in [
-            tool,
-            SseAnswer {
-                frames: vec![delta_frame("content", "No summary")],
-                cut: false,
-            },
-            SseAnswer {
-                frames: vec![
-                    answer,
-                    r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#.into(),
-                ],
-                cut: false,
-            },
+        for (reply, expected) in [
+            (tool, RecapError::ToolCall),
+            (
+                SseAnswer {
+                    frames: vec![delta_frame("content", "No summary")],
+                    cut: false,
+                },
+                RecapError::InvalidReply,
+            ),
+            (
+                SseAnswer {
+                    frames: vec![
+                        answer,
+                        r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#.into(),
+                    ],
+                    cut: false,
+                },
+                RecapError::Incomplete,
+            ),
         ] {
             let backend = titling_backend(sse_server(vec![reply]));
             let (tx, rx) = tokio::sync::oneshot::channel();
             backend
-                .spawn_recap("User: hi".into(), tx, CancelToken::new())
+                .spawn_recap(manual_recap("User: hi"), tx, CancelToken::new())
                 .expect("a recap worker")
                 .join()
                 .unwrap();
-            assert!(rx.blocking_recv().is_err());
+            assert_eq!(rx.blocking_recv().unwrap(), Err(expected));
         }
     }
 
@@ -6429,11 +6418,14 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let cancel = CancelToken::new();
         let (tx, rx) = tokio::sync::oneshot::channel();
         titling_backend(port)
-            .spawn_recap("User: hi".into(), tx, cancel.clone())
+            .spawn_recap(manual_recap("User: hi"), tx, cancel.clone())
             .expect("a recap worker")
             .join()
             .unwrap();
-        assert!(rx.blocking_recv().is_err());
+        assert_eq!(
+            rx.blocking_recv().unwrap(),
+            Err(crate::stream::RecapError::TooLarge)
+        );
         assert!(cancel.is_cancelled());
     }
 
@@ -6444,7 +6436,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let cancel = CancelToken::new();
         let (tx, rx) = tokio::sync::oneshot::channel();
         let worker = backend
-            .spawn_recap("User: hi".into(), tx, cancel.clone())
+            .spawn_recap(manual_recap("User: hi"), tx, cancel.clone())
             .expect("a recap worker");
         // Leave the socket open without sending any headers. The worker
         // must release its sender before the transport finishes.
@@ -6467,7 +6459,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         cancel.cancel();
         let (tx, rx) = tokio::sync::oneshot::channel();
         titling_backend(port)
-            .spawn_recap("User: hi".into(), tx, cancel)
+            .spawn_recap(manual_recap("User: hi"), tx, cancel)
             .expect("a recap worker")
             .join()
             .unwrap();

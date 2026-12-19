@@ -3,20 +3,17 @@
 //! own receiver, so a cancelled worker cannot deliver to a newer request.
 
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use alter_zero::app::ToastKind;
-use alter_zero::recap::Recap;
-use alter_zero::stream::CancelToken;
+use alter_zero::stream::{CancelToken, RECAP_TIMEOUT, RecapError, RecapRequest, RecapResult};
 use tokio::sync::oneshot;
 use tokio::time::{sleep_until, timeout_at};
 
 use super::Session;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-
 pub(super) struct RecapJob {
-    answer: oneshot::Receiver<Recap>,
+    answer: oneshot::Receiver<RecapResult>,
     expires: Instant,
     cancel: CancelToken,
     handle: JoinHandle<()>,
@@ -24,15 +21,20 @@ pub(super) struct RecapJob {
 
 pub(super) enum RecapEvent {
     Due,
-    Answer(Option<Recap>),
+    Answer(RecapResult),
 }
 
 /// Wait for one absolute deadline or the worker. A key or frame can drop
 /// this future without consuming the answer or extending either timeout.
 pub(super) async fn next_event(job: Option<&mut RecapJob>, due: Option<Instant>) -> RecapEvent {
     if let Some(job) = job {
-        let result = timeout_at(job.expires.into(), &mut job.answer).await;
-        return RecapEvent::Answer(result.ok().and_then(Result::ok));
+        return RecapEvent::Answer(
+            match timeout_at(job.expires.into(), &mut job.answer).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) => Err(RecapError::WorkerStopped),
+                Err(_) => Err(RecapError::TimedOut),
+            },
+        );
     }
     if let Some(due) = due {
         sleep_until(due.into()).await;
@@ -45,11 +47,15 @@ impl Session<'_> {
     pub(super) fn request_recap(&mut self, history: String) {
         let (tx, answer) = oneshot::channel();
         let cancel = CancelToken::new();
-        let expires = Instant::now() + REQUEST_TIMEOUT;
+        let expires = Instant::now() + RECAP_TIMEOUT;
+        let request = RecapRequest {
+            history,
+            automatic: !self.app.recap_pending(),
+        };
         let handle = self
             .models
             .backend()
-            .spawn_recap(history, tx, cancel.clone());
+            .spawn_recap(request, tx, cancel.clone());
         if let Some(handle) = handle {
             self.recap_job = Some(RecapJob {
                 answer,
@@ -58,7 +64,7 @@ impl Session<'_> {
                 handle,
             });
         } else {
-            self.on_recap(RecapEvent::Answer(None));
+            self.on_recap(RecapEvent::Answer(Err(RecapError::Unavailable)));
         }
     }
 
@@ -96,7 +102,9 @@ impl Session<'_> {
                         }
                         self.commit_local_notice(&text);
                     }
-                    Some(Err(message)) => self.toast(message, ToastKind::Error),
+                    Some(Err(error)) => {
+                        self.toast(format!("Recap failed: {error}"), ToastKind::Error)
+                    }
                     None => return,
                 }
                 self.frame.schedule_frame();

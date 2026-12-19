@@ -292,7 +292,9 @@ an installer.
 - **Conversation recaps.** Between turns, `/recap` asks the current model
   for a brief summary and any established next step. The user can keep
   editing while a separate worker reads a bounded window of escaped
-  conversation text. Manual requests show progress above the composer.
+  conversation text. `ALTER_ZERO_RECAP_MODEL` selects a different model
+  on the same provider. Manual requests show progress and share a
+  30-second deadline across retries.
   The result is a local cell in the transcript. It leaves the context and
   the last reply available to `/copy` unchanged. **Automatic recaps** in
   `/settings` enables the same request after 30 minutes away from an idle
@@ -1498,7 +1500,9 @@ A second stdin reader would steal the cursor-position (DSR) reply — the cause 
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)
 
-Focus events arrive on that same reader. The recap worker uses a one-shot
+Focus events arrive on that same reader. A key press or paste also
+signals the user's return and cancels automatic work. An open agent view
+parks the main conversation's deadline. The recap worker uses a one-shot
 channel per request. The loop waits on either an automatic recap deadline
 or the worker with its own timeout. Revoking a request drops the receiver
 before the loop accepts another answer (`docs/slash-commands/recap.md`).

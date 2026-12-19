@@ -10,6 +10,7 @@
 //!
 //! - `event`  — [`StreamEvent`] and its payloads: the whole wire format.
 //! - `source` — [`ReplySource`], the trait a backend implements.
+//! - `recap`  — the isolated [`RecapRequest`] and [`RecapResult`].
 //! - `cancel` — [`CancelToken`], the shared stop flag a backend polls.
 //! - `dummy`  — [`DummyAi`], the canned offline demo backend
 //!   (`docs/testing/dummy-backend.md`).
@@ -22,6 +23,7 @@
 mod cancel;
 mod dummy;
 mod event;
+mod recap;
 mod source;
 mod stall;
 
@@ -37,5 +39,6 @@ pub use self::event::{
     AgentCallDone, AgentSpec, RoundCall, StreamEvent, TokenUsage, ToolCallFragment,
     ToolCallSummary, ToolErrorKind, ToolRun,
 };
+pub use self::recap::{RECAP_TIMEOUT, RecapError, RecapRequest, RecapResult};
 pub use self::source::{AgentChatDelivery, ReplySource};
 pub use self::stall::StallAi;

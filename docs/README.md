@@ -100,7 +100,7 @@ For a whole area:
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
-| `src/recap.rs`, `src/app/recap.rs`, `src/tui/recap.rs`, `prompts/recap.md` | [slash-commands/recap](slash-commands/recap.md) |
+| `src/recap.rs`, `src/app/recap.rs`, `src/stream/recap.rs`, `src/llm/recap.rs`, `src/tui/recap.rs`, `prompts/recap.md` | [slash-commands/recap](slash-commands/recap.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |

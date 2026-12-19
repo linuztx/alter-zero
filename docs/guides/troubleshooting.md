@@ -160,6 +160,24 @@ The connection dropped, and the turn waits for it to come back instead of
 failing. It carries on by itself once the network returns; **Esc** stops
 waiting. Set **Error retry** to `0` in `/settings` to fail at once instead.
 
+### Recap failed
+
+If [`/recap`](saving-and-resuming.md#catch-up-with-a-recap) fails, look
+above the composer for the reason. The request has 30 seconds to finish,
+including retries.
+
+| Message | What to do |
+| --- | --- |
+| `provider unreachable`, `connection lost` or `timed out after 30 seconds` | Check your connection and run `/recap` again |
+| `HTTP 401` or `HTTP 403` | Check access with `/login` |
+| `HTTP 404` | Check that `ALTER_ZERO_RECAP_MODEL` names a model from the current provider. Unset it and restart Alter Zero to use the conversation's model |
+| `HTTP 429` | Wait for the provider's rate limit to reset before running `/recap` again |
+| `invalid model response`, `reply too long` or `unexpected tool call` | Try a [recap model](saving-and-resuming.md#choose-a-recap-model) that can return a short JSON object |
+
+Alter Zero requests structured output where supported. If the provider
+explicitly rejects the schema, Alter Zero tries once without it, even
+with **Error retry** at `0`.
+
 ### Replies stop short
 
 `The model's reply kept getting cut off at its output token limit, even after

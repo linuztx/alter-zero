@@ -5,7 +5,8 @@
 use std::time::Instant;
 
 use super::{App, Duration, HistoryItem, INTERRUPT_NOTICE, Role, commands};
-use crate::recap::{RECAP_LABEL, Recap, recap_history};
+use crate::recap::{RECAP_LABEL, recap_history};
+use crate::stream::{RecapError, RecapResult};
 
 const AWAY_DELAY: Duration = Duration::from_secs(30 * 60);
 const RETRY_DELAY: Duration = Duration::from_secs(30);
@@ -100,6 +101,26 @@ impl App {
         self.sync_recaps(|| now);
     }
 
+    /// A key or paste can arrive without a focus-gained event. Return true
+    /// when the boundary must drop an automatic worker before dispatch.
+    #[must_use]
+    pub fn recap_user_input(&mut self) -> bool {
+        if !self.recap.away {
+            return false;
+        }
+        self.recap.away = false;
+        self.cancel_automatic_recap()
+    }
+
+    fn cancel_automatic_recap(&mut self) -> bool {
+        self.recap.schedule = Schedule::Inactive;
+        if self.recap_in_flight() && !self.recap_pending() {
+            self.clear_recap_request();
+            return true;
+        }
+        false
+    }
+
     fn clear_recap_request(&mut self) {
         self.recap.pending = None;
         if self
@@ -110,8 +131,8 @@ impl App {
         }
     }
 
-    /// Forget a request and its wait on a conversation switch, including
-    /// a fork that carries the same history into a new session.
+    /// Forget a request and its wait on a turn start or conversation switch,
+    /// including a fork that carries the same history into a new session.
     pub fn reset_recaps(&mut self) {
         self.clear_recap_request();
         self.recap.epoch = self.history_epoch;
@@ -140,10 +161,7 @@ impl App {
             self.reset_recaps();
         }
         if !self.recap.away || !self.settings.auto_recap {
-            self.recap.schedule = Schedule::Inactive;
-            if !self.recap_pending() {
-                self.clear_recap_request();
-            }
+            self.cancel_automatic_recap();
         } else if matches!(self.recap.schedule, Schedule::Inactive) {
             self.recap.schedule = if enough_progress(&self.history) {
                 Schedule::Waiting(now() + AWAY_DELAY)
@@ -153,12 +171,16 @@ impl App {
         }
     }
 
-    /// Absolute deadline for the event loop. A pending worker has its own
-    /// timeout, so the loop never needs to wait on both.
+    /// Park the main conversation's deadline while a child is open. Keep
+    /// the instant so it can fire on return, even if already overdue.
+    /// A pending worker has its own timeout.
     #[must_use]
     pub fn recap_deadline(&self) -> Option<Instant> {
+        if self.agent_view.is_some() || self.recap_in_flight() {
+            return None;
+        }
         match self.recap.schedule {
-            Schedule::Waiting(due) | Schedule::Retry(due) if !self.recap_in_flight() => Some(due),
+            Schedule::Waiting(due) | Schedule::Retry(due) => Some(due),
             _ => None,
         }
     }
@@ -194,26 +216,29 @@ impl App {
     }
 
     /// A local notice, a manual failure toast, or no visible change. Only
-    /// the first automatic failure can schedule another request.
+    /// a transient failure on the first automatic attempt gets a retry.
     pub fn finish_recap(
         &mut self,
-        answer: Option<Recap>,
+        answer: RecapResult,
         now: Instant,
-    ) -> Option<Result<String, &'static str>> {
+    ) -> Option<Result<String, RecapError>> {
         self.sync_recaps(|| now);
         let request = self.recap.pending?;
         self.clear_recap_request();
-        if let Some(answer) = answer {
-            if self.recap.away {
-                self.recap.schedule = Schedule::Checked;
+        match answer {
+            Ok(answer) => {
+                if self.recap.away {
+                    self.recap.schedule = Schedule::Checked;
+                }
+                Some(Ok(answer.notice()))
             }
-            return Some(Ok(answer.notice()));
+            Err(error) if request == Request::Manual => Some(Err(error)),
+            Err(error) => {
+                if request == Request::Automatic && error.retry_automatic() {
+                    self.recap.schedule = Schedule::Retry(now + RETRY_DELAY);
+                }
+                None
+            }
         }
-        match request {
-            Request::Manual => return Some(Err("Could not generate a recap — try /recap again")),
-            Request::Automatic => self.recap.schedule = Schedule::Retry(now + RETRY_DELAY),
-            Request::Retry => {}
-        }
-        None
     }
 }

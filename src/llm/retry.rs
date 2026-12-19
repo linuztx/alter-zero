@@ -87,9 +87,14 @@ pub struct Attempts {
 pub fn is_retryable(err: &LlmError) -> bool {
     match err {
         LlmError::Http(_) | LlmError::Unreachable { .. } => true,
-        LlmError::Api { status, .. } => matches!(status, 408 | 429 | 500 | 502 | 503 | 504),
+        LlmError::Api { status, .. } => is_retryable_status(*status),
         LlmError::Decode(_) | LlmError::Cancelled => false,
     }
+}
+
+/// Shared by turn retries and the delayed automatic recap retry.
+pub(crate) fn is_retryable_status(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
 }
 
 /// The first retry's backoff; each subsequent retry doubles it.

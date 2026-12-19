@@ -70,6 +70,9 @@ its task. There:
 The main agent is told about messages you send a subagent directly, so it
 isn't surprised by the results.
 
+[Automatic recaps](saving-and-resuming.md#automatic-recaps) pause while
+you view a subagent. Return to the main conversation to run `/recap`.
+
 ## Stop a subagent
 
 - **x** on its row in the list stops it.

@@ -22,7 +22,7 @@ use super::config::ModelConfig;
 use super::thinking::ThinkingSplitter;
 use super::tool_search::{self, NativeLevel, NativeLevels, NativeRender, NativeWire};
 use super::tools::ToolCallRequest;
-use super::{ChatMessage, LlmError, Result};
+use super::{ChatMessage, LlmError, Result, WireApi};
 use crate::stream::{CancelToken, TokenUsage, ToolCallFragment};
 
 /// The HTTP client's per-operation deadline (see [`super::http_client`]): it
@@ -134,6 +134,53 @@ impl StreamOutcome {
     }
 }
 
+/// The common JSON schema, in the form the selected endpoint accepts.
+/// A compatible chat wire alone says nothing about schema support. An
+/// unknown gateway gets the same instructions and local validation.
+fn recap_format(cfg: &ModelConfig) -> Option<(&'static str, serde_json::Value)> {
+    let base = match cfg.api_base.trim() {
+        "" => DEFAULT_API_BASE,
+        base => base,
+    };
+    let url = url::Url::parse(base).ok()?;
+    let schema = || {
+        json!({
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string"},
+                "next_action": {"type": ["string", "null"]}
+            },
+            "required": ["summary", "next_action"],
+            "additionalProperties": false
+        })
+    };
+    match (cfg.wire_api, url.host_str()?) {
+        (WireApi::Chat, "api.openai.com") => Some((
+            "response_format",
+            json!({
+                "type": "json_schema",
+                "json_schema": {"name": "conversation_recap", "strict": true, "schema": schema()}
+            }),
+        )),
+        (WireApi::Responses, "api.openai.com" | "chatgpt.com") => Some((
+            "text",
+            json!({
+                "format": {"type": "json_schema", "name": "conversation_recap", "strict": true, "schema": schema()}
+            }),
+        )),
+        // Structured output and native tool search both start at Claude 4.5
+        // on the direct Messages API.
+        (WireApi::Anthropic, _) if tool_search::native_wire(cfg) == Some(NativeWire::Messages) => {
+            Some((
+                "output_config",
+                json!({"format": {"type": "json_schema", "schema": schema()}}),
+            ))
+        }
+        (WireApi::Ollama, _) if super::ollama::is_local_base(base) => Some(("format", schema())),
+        _ => None,
+    }
+}
+
 /// A streaming chat client bound to one [`ModelConfig`], optionally carrying the
 /// tool definitions (`tools` array) offered to the model.
 #[derive(Debug, Clone)]
@@ -191,51 +238,125 @@ impl OpenAiClient {
         self
     }
 
-    /// A separate, tools-free request on this model, with the classifier's
-    /// standard speed and default reasoning (`docs/slash-commands/recap.md`).
-    /// Provider kwargs merge into the payload last. Preserve routing and
-    /// provider settings while keeping the prompt and conversation isolated.
-    pub(super) fn for_recap(&self) -> Self {
-        let mut cfg = super::classifier::verdict_config(&self.cfg, None);
-        for key in [
-            "model",
-            "service_tier",
-            // Responses can resume or store a conversation on the server.
-            "conversation",
-            "conversation_id",
-            "previous_response_id",
-            "store",
-            "prompt",
-            "instructions",
-            "input",
-            "inputs",
-            // The other wires' messages, system instructions and context.
-            "messages",
-            "system",
-            "context",
-            "contents",
-            "systemInstruction",
-            "system_instruction",
-            "cachedContent",
-            "cached_content",
-            // Tools can also be supplied outside the client's own registry.
-            "tools",
-            "tool_choice",
-            "parallel_tool_calls",
-            "functions",
-            "function_call",
-            "web_search_options",
-        ] {
-            cfg.extra_body.remove(key);
-        }
-        if let Some(venice) = cfg
-            .extra_body
-            .get_mut("venice_parameters")
-            .and_then(serde_json::Value::as_object_mut)
+    /// An isolated side request (`docs/slash-commands/recap.md`). A provider
+    /// that would strip the prompt or disable our storage safeguard cannot
+    /// run a recap. Optional fields still follow its ordinary `drop_params`.
+    pub(super) fn for_recap(&self, model_override: Option<&str>) -> Option<Self> {
+        let mut cfg = super::classifier::verdict_config(&self.cfg, model_override);
+        let required: &[&str] = match cfg.wire_api {
+            WireApi::Chat | WireApi::Ollama => &["messages"],
+            WireApi::Responses => &["input", "instructions", "store"],
+            WireApi::Anthropic => &["messages", "system", "max_tokens"],
+            WireApi::CloudCode => &["contents", "systemInstruction"],
+        };
+        if cfg
+            .drop_params
+            .iter()
+            .any(|key| required.contains(&key.as_str()))
         {
-            venice.remove("enable_web_search");
+            return None;
         }
-        Self::new(cfg).as_side_request()
+
+        // Provider kwargs merge last. Carry routing, privacy and resource
+        // limits, never another conversation, tools, prompt or output mode.
+        cfg.extra_body.retain(|key, value| match key.as_str() {
+            "provider"
+            | "safety_identifier"
+            | "max_tokens"
+            | "max_completion_tokens"
+            | "max_output_tokens" => true,
+            "options" | "keep_alive" => cfg.wire_api == WireApi::Ollama,
+            "venice_parameters" => value.as_object_mut().is_some_and(|params| {
+                params
+                    .retain(|name, value| name == "include_venice_system_prompt" && value == false);
+                !params.is_empty()
+            }),
+            _ => false,
+        });
+        cfg.cache_key = None;
+        cfg.extra_headers.retain(|(name, _)| {
+            !matches!(
+                name.to_ascii_lowercase().replace('_', "-").as_str(),
+                "session-id"
+                    | "conversation-id"
+                    | "x-session-id"
+                    | "x-conversation-id"
+                    | "x-initiator"
+            )
+        });
+        if let Some((key, format)) = recap_format(&cfg)
+            && !cfg.drop_params.iter().any(|dropped| dropped == key)
+        {
+            cfg.extra_body.insert(key.into(), format);
+        }
+        Some(Self::new(cfg).as_side_request())
+    }
+
+    /// Only an explicit rejection of the field this request actually sent
+    /// permits a prompt-only retry. Removing it also consumes that retry.
+    pub(super) fn retry_recap_without_schema(&mut self, error: &LlmError) -> bool {
+        let LlmError::Api {
+            status: 400 | 422,
+            body,
+        } = error
+        else {
+            return false;
+        };
+        let (key, field) = match self.cfg.wire_api {
+            WireApi::Chat => ("response_format", "response_format"),
+            WireApi::Responses => ("text", "text.format"),
+            WireApi::Anthropic => ("output_config", "output_config"),
+            WireApi::Ollama => ("format", "format"),
+            WireApi::CloudCode => return false,
+        };
+        if !self.cfg.extra_body.contains_key(key) {
+            return false;
+        }
+        let refused = tool_search::error_words(body).iter().any(|part| {
+            let part = part.trim().to_ascii_lowercase();
+            // A separate error.param can carry the entire diagnosis. Never
+            // infer a refusal from an unrecognized JSON envelope echoing input.
+            if part == key || part == field {
+                return true;
+            }
+            if part.starts_with(['{', '[']) {
+                return false;
+            }
+            part.split(". ").any(|sentence| {
+                // On Responses, “text” alone is ordinary prose. Accept the
+                // top-level name only where the error calls it a parameter.
+                let parameter = sentence.split_once("parameter:").is_some_and(|(_, name)| {
+                    name.trim()
+                        .trim_end_matches('.')
+                        .trim_matches(['\'', '"', '`'])
+                        == key
+                });
+                if !parameter
+                    && !tool_search::names_word(sentence, field)
+                    && !tool_search::names_word(sentence, "json_schema")
+                {
+                    return false;
+                }
+                // Ollama's bare "format" can also mean the model name or a date.
+                if key != "format" && sentence.contains("invalid") {
+                    return true;
+                }
+                [
+                    "unsupported",
+                    "not supported",
+                    "does not support",
+                    "unknown",
+                    "unrecognized",
+                    "not permitted",
+                    "not allowed",
+                    "invalid format",
+                    "cannot unmarshal",
+                ]
+                .iter()
+                .any(|reason| sentence.contains(reason))
+            })
+        });
+        refused && self.cfg.extra_body.remove(key).is_some()
     }
 
     /// Whether this client's requests are the app's own
@@ -800,7 +921,8 @@ impl OpenAiClient {
             // bounded, never joined (the loop's detach-don't-join discipline,
             // docs/input/interrupt.md).
             let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || run_transport(req, &tx, &reach));
+            let sending = cancel.clone();
+            std::thread::spawn(move || run_transport(req, &tx, &reach, &sending));
             let outcome = match self.cfg.wire_api {
                 super::WireApi::Responses => drain_responses(&rx, cancel, &mut on_delta),
                 super::WireApi::Anthropic => drain_anthropic(&rx, cancel, &mut on_delta),
@@ -1083,7 +1205,14 @@ fn run_transport(
     req: reqwest::blocking::RequestBuilder,
     tx: &Sender<Result<Vec<u8>>>,
     reach: &Reachability,
+    cancel: &CancelToken,
 ) {
+    // A token exchange or request setup can outlive the request itself.
+    // Check on the sending thread before handing any conversation to HTTP.
+    if cancel.is_cancelled() {
+        let _ = tx.send(Err(LlmError::Cancelled));
+        return;
+    }
     let mut resp = match req.send() {
         Ok(resp) => resp,
         Err(e) => {
@@ -2397,6 +2526,240 @@ mod tests {
     }
 
     #[test]
+    fn a_recap_selects_the_requested_model_and_overrides_provider_formats() {
+        let mut cfg = ModelConfig::fallback();
+        for key in [
+            "model",
+            "response_format",
+            "stream",
+            "reasoning_effort",
+            "plugins",
+        ] {
+            cfg.extra_body.insert(key.into(), json!("override"));
+        }
+        let client = OpenAiClient::new(cfg);
+        let messages = [ChatMessage::user("Recent conversation")];
+        for (model, expected) in [
+            (Some(" gpt-5-mini "), "gpt-5-mini"),
+            (Some(" "), "gpt-4o-mini"),
+        ] {
+            let body = client.for_recap(model).unwrap().build_payload(&messages);
+            assert_eq!(body["model"], expected);
+            assert_eq!(body["stream"], true);
+            assert!(body.get("reasoning_effort").is_none());
+            assert!(body.get("plugins").is_none());
+            assert_eq!(body["response_format"]["type"], "json_schema");
+            let format = &body["response_format"]["json_schema"];
+            assert_eq!(format["strict"], true);
+            assert_eq!(
+                format["schema"]["required"],
+                json!(["summary", "next_action"])
+            );
+            assert_eq!(format["schema"]["additionalProperties"], false);
+            assert_eq!(
+                format["schema"]["properties"]["next_action"]["type"],
+                json!(["string", "null"])
+            );
+        }
+        assert_eq!(
+            client.build_payload(&messages)["response_format"],
+            "override"
+        );
+    }
+
+    #[test]
+    fn a_recap_formats_only_wires_that_support_a_schema() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = WireApi::Responses;
+        cfg.api_base = "https://chatgpt.com".into();
+        let responses = OpenAiClient::new(cfg.clone()).for_recap(None).unwrap();
+        let body = crate::llm::responses::build_payload(&responses.cfg, &[], &[]);
+        let format = &body["text"]["format"];
+        assert_eq!(format["type"], "json_schema");
+        assert_eq!(format["strict"], true);
+        let schema = &format["schema"];
+        assert_eq!(schema["properties"]["summary"]["type"], "string");
+        cfg.wire_api = WireApi::Anthropic;
+        cfg.api_base = "https://api.anthropic.com/v1".into();
+        cfg.model = "claude-sonnet-4-6".into();
+        let messages = OpenAiClient::new(cfg.clone()).for_recap(None).unwrap();
+        let body = crate::llm::anthropic::build_payload(&messages.cfg, &[], &[]);
+        assert_eq!(body["output_config"]["format"]["type"], "json_schema");
+        assert_eq!(
+            body["output_config"]["format"]["schema"]["required"],
+            schema["required"]
+        );
+        cfg.wire_api = WireApi::Ollama;
+        cfg.api_base = "http://localhost:11434".into();
+        let ollama = OpenAiClient::new(cfg).for_recap(None).unwrap();
+        let body = crate::llm::ollama::build_payload(&ollama.cfg, &[], &[]);
+        assert_eq!(body["format"]["required"], schema["required"]);
+    }
+
+    #[test]
+    fn a_recap_is_prompt_only_on_unknown_hosts_or_when_the_format_is_dropped() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "https://api.openai.com.example.org/v1".into();
+        for key in [
+            "response_format",
+            "format",
+            "output_config",
+            "text",
+            "generationConfig",
+            "toolConfig",
+            "web_search",
+            "include",
+            "plugins",
+            "parallel_tool_calls",
+        ] {
+            cfg.extra_body.insert(key.into(), json!("unrelated"));
+        }
+        for wire in [
+            WireApi::Chat,
+            WireApi::Responses,
+            WireApi::Anthropic,
+            WireApi::CloudCode,
+        ] {
+            cfg.wire_api = wire;
+            let client = OpenAiClient::new(cfg.clone()).for_recap(None).unwrap();
+            assert!(
+                client.cfg.extra_body.is_empty(),
+                "{:?}",
+                client.cfg.extra_body
+            );
+        }
+        cfg.api_base = "https://api.openai.com/v1".into();
+        cfg.wire_api = WireApi::Chat;
+        cfg.drop_params = vec!["response_format".into(), "stream_options".into()];
+        let client = OpenAiClient::new(cfg.clone()).for_recap(None).unwrap();
+        let body = client.build_payload(&[ChatMessage::user("history")]);
+        assert!(body.get("response_format").is_none());
+        assert!(body.get("stream_options").is_none());
+        cfg.wire_api = WireApi::Responses;
+        for field in ["instructions", "store", "input"] {
+            cfg.drop_params = vec![field.into()];
+            assert!(OpenAiClient::new(cfg.clone()).for_recap(None).is_none());
+        }
+    }
+
+    #[test]
+    fn a_recap_keeps_routing_and_privacy_without_a_session_or_billing_override() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "https://openrouter.ai/api/v1".into();
+        cfg.cache_key = Some("active-chat".into());
+        let routing = json!({"data_collection":"deny","zdr":true,"only":["Venice"]});
+        cfg.extra_body.insert("provider".into(), routing.clone());
+        cfg.extra_body
+            .insert("session_id".into(), json!("other-chat"));
+        cfg.extra_headers = vec![
+            ("X-Initiator".into(), "user".into()),
+            ("Conversation_ID".into(), "other-chat".into()),
+            ("X-Proxy-Key".into(), "secret".into()),
+        ];
+        let recap = OpenAiClient::new(cfg).for_recap(None).unwrap();
+        let body = recap.build_payload(&[]);
+        assert_eq!(body["provider"], routing);
+        assert!(body.get("session_id").is_none());
+        assert!(body.get("prompt_cache_key").is_none());
+        assert_eq!(
+            recap.cfg.extra_headers,
+            [("X-Proxy-Key".into(), "secret".into())]
+        );
+    }
+
+    #[test]
+    fn a_recap_retries_only_an_explicit_schema_rejection_once() {
+        let mut client = OpenAiClient::new(ModelConfig::fallback())
+            .for_recap(None)
+            .unwrap();
+        let error = |status, body: &str| LlmError::Api {
+            status,
+            body: body.into(),
+        };
+        for unrelated in [
+            error(401, "Unsupported response_format"),
+            error(500, "Unsupported response_format"),
+            error(400, "Unsupported other_response_format"),
+            error(
+                400,
+                "Unsupported model for this endpoint. Please consult response_format documentation.",
+            ),
+            error(
+                422,
+                r#"{"error":{"message":"Invalid model"},"request":{"response_format":"json_schema"}}"#,
+            ),
+            error(
+                400,
+                r#"{"detail":"Unknown model","request":{"response_format":"json_schema"}}"#,
+            ),
+        ] {
+            assert!(!client.retry_recap_without_schema(&unrelated));
+        }
+        let refused = error(
+            400,
+            r#"{"error":{"message":"Unsupported parameter.","param":"response_format"}}"#,
+        );
+        assert!(client.retry_recap_without_schema(&refused));
+        assert!(!client.retry_recap_without_schema(&refused));
+        assert!(client.build_payload(&[]).get("response_format").is_none());
+        assert!(client.is_side_request());
+    }
+
+    #[test]
+    fn a_recap_schema_retry_uses_the_wire_field_and_stays_on_the_same_model() {
+        for (wire, base, model, key, reason) in [
+            (
+                WireApi::Responses,
+                "https://chatgpt.com",
+                "gpt-5",
+                "text",
+                "Unsupported parameter: text",
+            ),
+            (
+                WireApi::Responses,
+                "https://api.openai.com/v1",
+                "gpt-5",
+                "text",
+                "text.format is not supported",
+            ),
+            (
+                WireApi::Anthropic,
+                "https://api.anthropic.com/v1",
+                "claude-haiku-4-5",
+                "output_config",
+                "output_config.format: Extra inputs are not permitted",
+            ),
+            (
+                WireApi::Ollama,
+                "http://127.0.0.1:11434",
+                "qwen",
+                "format",
+                "Unsupported format",
+            ),
+        ] {
+            let mut cfg = ModelConfig::fallback();
+            cfg.api_base = base.into();
+            cfg.wire_api = wire;
+            let mut client = OpenAiClient::new(cfg).for_recap(Some(model)).unwrap();
+            assert!(client.cfg.extra_body.contains_key(key));
+            assert!(!client.retry_recap_without_schema(&LlmError::Api {
+                status: 400,
+                body: "Invalid model name format".into(),
+            }));
+            assert!(!client.retry_recap_without_schema(&LlmError::Api {
+                status: 400,
+                body: "Unsupported model for generating text".into(),
+            }));
+            assert!(client.retry_recap_without_schema(&LlmError::Api {
+                status: 422,
+                body: reason.into()
+            }));
+            assert!(!client.cfg.extra_body.contains_key(key));
+            assert_eq!(client.cfg.model, model);
+        }
+    }
+
+    #[test]
     fn a_recap_uses_the_current_model_without_tools_or_priority_processing() {
         let mut cfg = ModelConfig::fallback();
         cfg.model = "current-model".into();
@@ -2411,7 +2774,7 @@ mod tests {
             json!({"enable_web_search":"auto","include_venice_system_prompt":false}),
         );
         let client = OpenAiClient::new(cfg).with_tools(vec![json!({})]);
-        let recap = client.for_recap();
+        let recap = client.for_recap(None).unwrap();
         let body = recap.build_payload(&[ChatMessage::user("User: hello")]);
         assert!(recap.is_side_request());
         assert_eq!(body["model"], "current-model");
@@ -2428,6 +2791,7 @@ mod tests {
     #[test]
     fn a_recap_rejects_provider_overrides_of_the_prompt_or_history() {
         let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "https://gateway.example/v1".into();
         for key in [
             "prompt",
             "input",
@@ -2448,7 +2812,7 @@ mod tests {
             cfg.extra_body.insert(key.into(), json!("other chat"));
         }
         cfg.extra_body.insert("store".into(), json!(true));
-        let recap = OpenAiClient::new(cfg).for_recap();
+        let recap = OpenAiClient::new(cfg).for_recap(None).unwrap();
         assert!(
             recap.cfg.extra_body.is_empty(),
             "{:?}",
@@ -2469,7 +2833,7 @@ mod tests {
             .insert("previous_response_id".into(), json!("resp_old"));
         cfg.extra_body
             .insert("input".into(), json!("other messages"));
-        let recap = OpenAiClient::new(cfg).for_recap();
+        let recap = OpenAiClient::new(cfg).for_recap(None).unwrap();
         let body = crate::llm::responses::build_payload(
             &recap.cfg,
             &recap.tools,
@@ -2647,6 +3011,19 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_during_auth_prevents_the_transport_sending_the_recap() {
+        let client = no_proxy_client();
+        // An unsupported scheme would fail immediately if sent.
+        let url = "ftp://127.0.0.1/x";
+        let req = client.post(url);
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        run_transport(req, &tx, &Reachability::new(client, url), &cancel);
+        assert!(matches!(rx.try_recv(), Ok(Err(LlmError::Cancelled))));
+    }
+
+    #[test]
     fn a_streamed_request_to_a_refused_port_is_unreachable() {
         // The smoke suite's finding: with a streamed body, a refused connect
         // surfaces from `reqwest` as the body pipe's "send failed because
@@ -2662,7 +3039,12 @@ mod tests {
             len,
         ));
         let (tx, rx) = std::sync::mpsc::channel();
-        run_transport(req, &tx, &Reachability::new(client, &url));
+        run_transport(
+            req,
+            &tx,
+            &Reachability::new(client, &url),
+            &CancelToken::new(),
+        );
         match rx.recv() {
             Ok(Err(LlmError::Unreachable { host, .. })) => {
                 assert_eq!(host, format!("127.0.0.1:{port}"));

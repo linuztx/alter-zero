@@ -2,8 +2,8 @@
 # Phase 200 — /recap catches up between turns with automatic recaps off
 #
 # Hold a turn and a recap at the loopback provider while the composer
-# handles another /recap. A malformed response and an ordinary follow-up
-# check that the local notice stays out of both kinds of model request.
+# handles another /recap. Verify model selection, transient retry, fenced
+# JSON, safe failures, cancellation and isolation from later model input.
 # See docs/slash-commands/recap.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -19,8 +19,10 @@ root = Path(sys.argv[1])
 requests = itertools.count(1)
 replies = [
     "The parser passed.",
-    '{"summary":"Parser checks finished.","next_action":"Review the report."}',
+    503,
+    '```json\n{"summary":"Parser checks finished.","next_action":"Review the report."}\n```',
     '{"summary":"First guess"} {"summary":"Another guess"}',
+    401,
     "Follow-up received.",
     '{"summary":"Stale recap from the old session","next_action":null}',
     "First answer in the new session.",
@@ -37,20 +39,23 @@ class Stub(BaseHTTPRequestHandler):
         if n > len(replies):
             self.send_error(400, "Unexpected request")
             return
-        if n in (1, 2, 5):
+        if n in (1, 2, 7):
             deadline = time.monotonic() + 20
             while not (root / f"release-{n}").exists():
                 if time.monotonic() >= deadline:
                     self.send_error(400, "Request was never released")
                     return
                 time.sleep(0.05)
+        if isinstance(replies[n - 1], int):
+            self.send_error(replies[n - 1], "Sensitive provider detail")
+            return
         frames = [{"choices": [{"delta": {"content": replies[n - 1]}}]},
                   {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
         data = "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames)
         try:
             self.reply((data + "data: [DONE]\n\n").encode(), "text/event-stream")
         except ConnectionError:
-            if n != 5:  # /clear can close the connection before the reply.
+            if n != 7:  # /clear can close the connection before the reply.
                 raise
 
     def reply(self, data, kind):
@@ -79,7 +84,7 @@ api_key_env = "STUB_API_KEY"
 [providers.stub.kwargs]
 api_base = "http://127.0.0.1:$(cat "$SMOKE_TMP/port")/v1"
 TOML
-launch -c "$(work_dir)" "$S200" 100 40 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $APP_ABS"
+launch -c "$(work_dir)" "$S200" 100 40 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model ALTER_ZERO_RECAP_MODEL=loopback-recap STUB_API_KEY=stand-in $APP_ABS"
 
 submit "$S200" /recap
 wait_for 5 "$S200" -F "Nothing to recap" || fail "empty history was not explained"
@@ -123,23 +128,31 @@ keys "$S200" C-o
 wait_for 5 "$S200" -E '^  ◆ stub-model( |$)' || fail "Ctrl+O did not return to the conversation"
 
 submit "$S200" /recap
-failure="$(wait_pane 10 "$S200" -F "Could not generate a recap — try /recap again")" || fail "malformed JSON failed silently"
+failure="$(wait_pane 10 "$S200" -F "Recap failed: invalid model response — try /recap again")" || fail "malformed JSON failed silently"
 dump "ambiguous answer" "$failure"
 expect_lacks "$failure" -F "First guess" "the malformed reply leaked onto the screen"
+
+submit "$S200" /recap
+denied="$(wait_pane 10 "$S200" -F "Recap failed: HTTP 401 — check access with /login")" || fail "the provider error lost its cause"
+expect_lacks "$denied" -F "Sensitive provider detail" "the provider response leaked onto the screen"
+expect_lacks "$denied" -F "Recapping…" "progress remained after failure"
 submit "$S200" "Continue checking"
 followup="$(wait_summaries 10 "$S200" 2)" || fail "the follow-up never finished"
 dump "the next ordinary turn" "$followup"
 expect_has "$followup" -F "Follow-up received." "an unexpected request took the follow-up's place"
 expect_eq "$(grep -cxF '● Recap' <<<"$followup")" 1 "the conversation should have one recap"
 
-for request in "$SMOKE_TMP/request-2" "$SMOKE_TMP/request-3"; do
+for request in "$SMOKE_TMP"/request-{2,3,4,5}; do
 	expect_file_has "$request" -F '<user>Check the parser</user>\n<assistant>The parser passed.</assistant>' "recap missed the visible exchange"
+	expect_file_has "$request" -F '"model": "loopback-recap"' "recap missed its model override"
 	expect_file_lacks "$request" -F '"tools"' "recap was offered tools"
+	expect_file_lacks "$request" -F "Parser checks finished." "a local recap reached another recap"
 done
-expect_file_has "$SMOKE_TMP/request-4" -F "Continue checking" "the follow-up did not reach the provider"
-for request in "$SMOKE_TMP/request-3" "$SMOKE_TMP/request-4"; do
-	expect_file_lacks "$request" -F "Parser checks finished." "a local recap reached the model"
+for request in "$SMOKE_TMP"/request-{1,6}; do
+	expect_file_has "$request" -F '"model": "stub-model"' "recap changed the model for ordinary turns"
 done
+expect_file_has "$SMOKE_TMP/request-6" -F "Continue checking" "the follow-up did not reach the provider"
+expect_file_lacks "$SMOKE_TMP/request-6" -F "Parser checks finished." "a local recap reached the model"
 rollout="$(find "$SMOKE_SESSIONS" -name 'rollout-*.jsonl' | head -1)"
 wait_file 5 "${rollout:-/nonexistent}" -F "Follow-up received." || fail "the rollout missed the follow-up"
 expect_file_has "$rollout" -F '"role":"local","text":"Recap\nParser checks finished.\nNext: Review the report."' "the recap was not saved as a local notice"
@@ -147,12 +160,12 @@ expect_file_lacks "$rollout" -F '"/recap"' "the command became a user message"
 
 # Clear while the provider still holds the old conversation's reply.
 submit "$S200" /recap
-wait_file 5 "$SMOKE_TMP/request-5" -F "Continue checking" || fail "the last recap never started"
+wait_file 5 "$SMOKE_TMP/request-7" -F "Continue checking" || fail "the last recap never started"
 submit "$S200" /clear
 type_text "$S200" "Start again"
 cleared="$(wait_pane 5 "$S200" -F "❯ Start again")" || fail "the new composer was unavailable"
 expect_lacks "$cleared" -F "Recapping…" "progress survived /clear"
-touch "$SMOKE_TMP/release-5"
+touch "$SMOKE_TMP/release-7"
 keys "$S200" Enter
 fresh="$(wait_pane 10 "$S200" -F "First answer in the new session.")" || fail "the new conversation never settled"
 dump "after cancelling the old recap" "$fresh"

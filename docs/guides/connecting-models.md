@@ -254,6 +254,8 @@ How these combine with what `/login` saved:
 - `ALTER_ZERO_PROVIDER` and `ALTER_ZERO_MODEL` win over the model saved for the
   directory, and over the model a resumed conversation was using. They apply
   to that run only and are never saved.
+- `ALTER_ZERO_RECAP_MODEL` selects a model from the same provider just for
+  [conversation recaps](saving-and-resuming.md#choose-a-recap-model).
 - The tokens of account sign-ins renew themselves and are written back to
   `.env`. Copy them from there for a machine that can't sign in, but expect an
   exported copy to stop working once the token has renewed; signing in on that

@@ -33,6 +33,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/recap.rs` | Conversation excerpts, the bounded JSON reply and the local notice (`docs/slash-commands/recap.md`). |
+| `src/llm/recap.rs` | Isolated recap model requests, response limits and retry policy (`docs/slash-commands/recap.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
 | `src/llm/tool_search.rs` | Tool search's pure core: the deferred tools' catalog, the `toolsearch` query (`select:`, keywords ranked by BM25, `+word`), the reminder's listing, its budget and its reading back for `/context` (`listed_groups`), the threshold past which MCP tools defer, the `toolsearch` and `toolcall` specs and the `toolcall` unwrap, and native loading's pure half: which wires load a deferred tool themselves (`native_wire`), the built-in companion families that defer there (`FAMILIES`, `defer_companions`), the level a refusal steps down to, and what each result loads, derived from the conversation at render time (`NativeRender`) (`docs/tools/tool-search.md`). |
@@ -198,7 +199,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |
 | `background.rs` | Background-shell events and `settle_bg_completions` (`docs/tools/background.md`). |
 | `permission.rs` | `PermissionStore` — the gate, its file, this project's key — and the prompt's answers (`docs/tools/permissions.md`). |
-| `ask.rs` | The `AskUserQuestion` idle clock's boundary half: `Instant::now()` into the pure `ask::AskTimer` on every key, paste and draw, and the expiry that resolves the waiting questions unanswered (`docs/tools/ask.md`). |
+| `ask.rs` | The `AskUserQuestion` idle clock's boundary half: `Instant::now()` into the pure `ask::AskTimer` on every key, paste and draw, and the expiry that resolves the waiting questions unanswered (`docs/tools/ask.md`). A key or paste also cancels automatic recaps (`docs/slash-commands/recap.md`). |
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
 | `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/slash-commands/diff.md`). |
 | `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/slash-commands/diff.md`), and the `git` command `/diff`'s and `/worktree`'s runs start from. |
@@ -251,6 +252,7 @@ can drive). Reading the seam meant scrolling past canned `ping` output.
 | `mod.rs` | The facade (`mod` + `pub use`). |
 | `event.rs` | `StreamEvent` and its payloads (`ToolCallSummary`, `AgentSpec`, `AgentCallDone`, `TokenUsage`) — the whole wire format. |
 | `source.rs` | `ReplySource`: the one trait the event loop depends on, plus `AgentChatDelivery` — how a message sent into a subagent's session landed (`docs/input/queue.md`). |
+| `recap.rs` | The recap request, deadline, result and safe error messages (`docs/slash-commands/recap.md`). |
 | `cancel.rs` | `CancelToken` — and the wakers a cancel wakes, each armed for as long as its wait lasts, so a thread blocked on the user sleeps until it is answered or cancelled (`docs/performance/idle-cpu.md`). |
 | `stall.rs` | `StallAi`, the wedged-backend double (`docs/input/interrupt.md`). |
 | `dummy/mod.rs` | `DummyAi` — the `ReplySource` impl, `turn_events`, the playback pacing. |

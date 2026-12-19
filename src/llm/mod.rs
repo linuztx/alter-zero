@@ -46,6 +46,7 @@ pub mod models;
 pub mod ollama;
 pub mod openai;
 pub mod reasoning;
+mod recap;
 pub mod responses;
 pub mod retry;
 pub mod secret_exec;

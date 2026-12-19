@@ -16,10 +16,12 @@ release heading when a version is cut.
 
 - **Catch up with `/recap`.** See what changed, what remains blocked and
   any agreed next step. Keep typing while `● Recapping…` appears above
-  the composer. After three completed turns, the app can also
-  prepare a recap while you're away from the terminal for 30 minutes.
-  Both use the current model. Turn off **Automatic recaps** in `/settings`
-  to request them only by hand.
+  the composer. Once three turns have succeeded, Alter Zero can also
+  prepare a recap after 30 minutes away from the idle main conversation.
+  Regaining focus, pressing a key or pasting cancels a pending automatic
+  recap. Turn off **Automatic recaps** in `/settings` to request them
+  only by hand. Both kinds use the conversation's model unless you choose
+  another on the same provider with `ALTER_ZERO_RECAP_MODEL`.
   [Conversation recaps](docs/guides/saving-and-resuming.md#catch-up-with-a-recap)
 
 ## [0.24.0] - 2026-12-18
