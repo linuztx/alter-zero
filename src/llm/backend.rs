@@ -6435,6 +6435,35 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn a_recap_accepts_compatible_chat_stops_but_never_a_cutoff_followed_by_done() {
+        let delta = delta_frame("content", RECAP_JSON);
+        let ask = |reason: &str| {
+            let stop = serde_json::json!({"choices":[{"delta":{},"finish_reason":reason}]});
+            recap_from_wire(
+                WireApi::Chat,
+                "text/event-stream",
+                format!("data: {delta}\n\ndata: {stop}\n\ndata: [DONE]\n\n"),
+            )
+        };
+        for reason in ["eos", "EOS_TOKEN", "end_turn", "stop_sequence"] {
+            assert_eq!(ask(reason).unwrap().summary, "Fixed login", "{reason}");
+        }
+        for reason in [
+            "length",
+            "max_tokens",
+            "refusal",
+            "content_filter",
+            "unknown",
+        ] {
+            assert_eq!(
+                ask(reason),
+                Err(crate::stream::RecapError::Incomplete),
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
     fn a_recap_accepts_a_plain_json_chat_completion() {
         let body = serde_json::json!({"choices":[{"message":{"content":RECAP_JSON}}]});
         let reply = recap_from_wire(WireApi::Chat, "application/json", body.to_string());

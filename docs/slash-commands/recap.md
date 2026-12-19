@@ -68,7 +68,7 @@ connection closes early.
 
 | Provider format | Evidence of completion |
 | --- | --- |
-| Chat Completions | A successful finish reason or `[DONE]`. A server that ignores streaming can send one whole `message` instead |
+| Chat Completions | `stop`, `eos`, `eos_token`, `end_turn`, `stop_sequence` or `[DONE]`. A server that ignores streaming can send one whole `message` instead |
 | Responses | `response.completed` with no conflicting status or incomplete reason |
 | Messages | `message_stop` with no refusal, pause or interruption |
 | Ollama | `done: true`, including when the last line also carries text |
@@ -97,6 +97,12 @@ Headless runs never request a recap.
 deadline and retry. Loopback tests in `src/llm/backend.rs` check successful
 and interrupted replies on all five provider formats. `scripts/smoke.sh 200`
 checks focus reports, the opt-out, model override, progress row, transient
-retry, an early end of stream and the next turn's request in a real
-terminal. Phase 201 pastes a false pending request into the offline demo,
-resizes the terminal and checks the saved recap on `--continue`.
+retry, an early end of stream, cancellation and the next turn's request
+in a real terminal. Phase 201 pastes a false pending request into the
+offline demo, resizes the terminal and checks the saved recap on
+`--continue`.
+
+The optional `live_anthropic_recap_schema` test sends a synthetic exchange
+directly to the Messages API. It disables the prompt-only fallback so a
+schema rejection fails the test. Running it requires `ANTHROPIC_API_KEY`
+and incurs a charge. The offline suite skips it.

@@ -303,13 +303,13 @@ impl OpenAiClient {
     /// Only an explicit rejection of the field this request actually sent
     /// permits a prompt-only retry. Removing it also consumes that retry.
     pub(super) fn retry_recap_without_schema(&mut self, error: &LlmError) -> bool {
-        let LlmError::Api {
-            status: 400 | 422,
-            body,
-        } = error
-        else {
+        let LlmError::Api { status, body } = error else {
             return false;
         };
+        let streamed = *status == 0 && self.cfg.wire_api == WireApi::Responses;
+        if !streamed && !matches!(status, 400 | 422) {
+            return false;
+        }
         let (key, field) = match self.cfg.wire_api {
             WireApi::Chat => ("response_format", "response_format"),
             WireApi::Responses => ("text", "text.format"),
@@ -320,7 +320,28 @@ impl OpenAiClient {
         if !self.cfg.extra_body.contains_key(key) {
             return false;
         }
-        let refused = tool_search::error_words(body).iter().any(|part| {
+        // ChatGPT can name the refused parameter in a top-level detail.
+        // Read only that string, never an echoed request or a validation
+        // report with user input. A streamed Responses error is already a
+        // message. Neither source has a separate error.param to rely on.
+        #[derive(serde::Deserialize)]
+        struct Detail {
+            detail: String,
+        }
+        if streamed {
+            return Self::responses_schema_refused(body)
+                && self.cfg.extra_body.remove(key).is_some();
+        }
+        let words = tool_search::error_words(body);
+        if self.cfg.wire_api == WireApi::Responses
+            && let [raw] = words.as_slice()
+            && raw == body
+            && let Ok(error) = serde_json::from_str::<Detail>(body)
+        {
+            return Self::responses_schema_refused(&error.detail)
+                && self.cfg.extra_body.remove(key).is_some();
+        }
+        let refused = words.iter().any(|part| {
             let part = part.trim().to_ascii_lowercase();
             // A separate error.param can carry the entire diagnosis. Never
             // infer a refusal from an unrecognized JSON envelope echoing input.
@@ -365,6 +386,23 @@ impl OpenAiClient {
             })
         });
         refused && self.cfg.extra_body.remove(key).is_some()
+    }
+
+    /// Without a status or parameter, require a direct refusal. A failure
+    /// naming a model or key can mention the requested format incidentally.
+    fn responses_schema_refused(message: &str) -> bool {
+        let message = message.trim().trim_end_matches('.').to_ascii_lowercase();
+        let quotes = ['\'', '"', '`'];
+        if let Some((reason, name)) = message.split_once("parameter:") {
+            return matches!(reason.trim(), "unsupported" | "unknown" | "unrecognized")
+                && matches!(name.trim().trim_matches(quotes), "text" | "text.format");
+        }
+        let schema =
+            |name: &str| matches!(name.trim_matches(quotes), "text.format" | "json_schema");
+        message.strip_prefix("unsupported ").is_some_and(schema)
+            || message
+                .split_once(" is not supported")
+                .is_some_and(|(name, _)| schema(name))
     }
 
     /// Whether this client's requests are the app's own
@@ -2095,7 +2133,11 @@ fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDelt
             finish.rejected |= *finish.choice.get_or_insert(index) != index;
         }
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
-            finish.rejected |= !reason.eq_ignore_ascii_case("stop");
+            // Compatible servers also report their native end-of-sequence
+            // or stop-sequence marker. Keep the raw reason for ordinary turns.
+            finish.rejected |= !["stop", "eos", "eos_token", "end_turn", "stop_sequence"]
+                .iter()
+                .any(|stop| reason.eq_ignore_ascii_case(stop));
             finish.reason = Some(reason);
         }
         let delta = choice.delta.or(choice.message).unwrap_or_default();
@@ -2655,16 +2697,53 @@ mod tests {
         cfg.model = "claude-sonnet-4-6".into();
         let messages = OpenAiClient::new(cfg.clone()).for_recap(None).unwrap();
         let body = crate::llm::anthropic::build_payload(&messages.cfg, &[], &[]);
-        assert_eq!(body["output_config"]["format"]["type"], "json_schema");
+        // Messages expects the schema directly under output_config.format,
+        // without the Responses wire's name and strict fields.
         assert_eq!(
-            body["output_config"]["format"]["schema"]["required"],
-            schema["required"]
+            body["output_config"],
+            json!({"format":{"type":"json_schema", "schema":schema}})
         );
         cfg.wire_api = WireApi::Ollama;
         cfg.api_base = "http://localhost:11434".into();
         let ollama = OpenAiClient::new(cfg).for_recap(None).unwrap();
         let body = crate::llm::ollama::build_payload(&ollama.cfg, &[], &[]);
         assert_eq!(body["format"]["required"], schema["required"]);
+    }
+
+    /// Exercise the exact structured request without letting a prompt-only
+    /// retry mask an incompatible schema. Uses a synthetic conversation.
+    #[test]
+    #[ignore = "sends a billable request to Anthropic using ANTHROPIC_API_KEY"]
+    fn live_anthropic_recap_schema() {
+        use crate::llm::{ProvidersFile, Selection};
+        let cfg = ProvidersFile::builtin()
+            .model_config(&Selection {
+                provider_id: "anthropic".into(),
+                model: "claude-haiku-4-5".into(),
+                api_key: Some(std::env::var("ANTHROPIC_API_KEY").expect("set ANTHROPIC_API_KEY")),
+                ..Selection::default()
+            })
+            .unwrap();
+        let client = OpenAiClient::new(cfg).for_recap(None).unwrap();
+        assert!(client.cfg.extra_body.contains_key("output_config"));
+        let reply = client
+            .stream_with_completion(
+                vec![
+                    ChatMessage::system(crate::recap::RECAP_SYSTEM_PROMPT.trim()),
+                    ChatMessage::user(
+                        "<user>Check the parser</user>\n<assistant>Tests passed.</assistant>",
+                    ),
+                ],
+                &CancelToken::new(),
+                |_| {},
+            )
+            .expect("the provider accepts the schema without a fallback");
+        assert!(reply.complete);
+        let body = &reply.outcome.text.response;
+        let fields: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(fields.as_object().unwrap().len(), 2);
+        assert!(fields.get("next_action").is_some());
+        assert!(crate::recap::parse_recap(body).is_some());
     }
 
     #[test]
@@ -2774,6 +2853,58 @@ mod tests {
         assert!(!client.retry_recap_without_schema(&refused));
         assert!(client.build_payload(&[]).get("response_format").is_none());
         assert!(client.is_side_request());
+    }
+
+    #[test]
+    fn a_chatgpt_recap_retries_a_schema_rejection_in_detail_or_the_stream_once() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "https://chatgpt.com/backend-api/codex".into();
+        cfg.wire_api = WireApi::Responses;
+        cfg.auth = crate::llm::AuthScheme::ChatGptCodex;
+        let session = OpenAiClient::new(cfg);
+        for (status, body) in [
+            (400, r#"{"detail":"Unsupported parameter: text"}"#),
+            (422, r#"{"detail":"Unsupported parameter: 'text.format'."}"#),
+            // The Responses reader reports an in-band failure as status zero.
+            (0, "Unsupported parameter: text.format"),
+            (0, "text.format is not supported"),
+            (0, "'text.format' is not supported with this model."),
+        ] {
+            let mut client = session.for_recap(Some("gpt-5")).unwrap();
+            let error = LlmError::Api {
+                status,
+                body: body.into(),
+            };
+            assert!(client.retry_recap_without_schema(&error), "{error:?}");
+            assert!(!client.retry_recap_without_schema(&error));
+            assert!(client.build_payload(&[]).get("text").is_none());
+        }
+        let mut client = session.for_recap(Some("gpt-5")).unwrap();
+        for (status, body) in [
+            (401, r#"{"detail":"Unsupported parameter: text"}"#),
+            (403, "Unsupported parameter: text.format"),
+            (
+                400,
+                r#"{"detail":"Invalid API key","request":{"text":{"format":{"type":"json_schema"}}}}"#,
+            ),
+            (422, r#"{"detail":{"input":"Unsupported parameter: text"}}"#),
+            (
+                400,
+                r#"{"error":"Invalid API key","detail":"Unsupported parameter: text"}"#,
+            ),
+            (400, r#"{"detail":"text"}"#),
+            (0, "text.format"),
+            (0, "Invalid credentials for text.format"),
+            (0, "Unknown API key for json_schema"),
+            (0, "Unsupported model for text.format"),
+            (0, "Unsupported model for generating text"),
+        ] {
+            let error = LlmError::Api {
+                status,
+                body: body.into(),
+            };
+            assert!(!client.retry_recap_without_schema(&error), "{error:?}");
+        }
     }
 
     #[test]

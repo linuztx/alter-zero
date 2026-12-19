@@ -91,7 +91,7 @@ fn reach_recap(
             Ok(reply) => return validate(reply),
             Err(error) => error,
         };
-        if client.retry_recap_without_schema(&error) {
+        if bytes == 0 && client.retry_recap_without_schema(&error) {
             continue;
         }
         if automatic || retried >= max_retries || !worth_retrying(&error) {
@@ -221,6 +221,32 @@ mod tests {
             assert_eq!(result, Err(RecapError::Http(400)));
             assert_eq!(sent, 2);
         }
+    }
+
+    #[test]
+    fn a_schema_error_after_visible_output_never_replays_the_request() {
+        let mut sent = 0;
+        let result = reach_recap(
+            client(),
+            false,
+            0,
+            &CancelToken::new(),
+            |_, on_delta| {
+                sent += 1;
+                on_delta(Delta {
+                    response: "Partial reply".into(),
+                    ..Delta::default()
+                });
+                Err(LlmError::Api {
+                    status: 400,
+                    body: "Unsupported response_format".into(),
+                })
+            },
+            |_, _| panic!("unexpected backoff"),
+            || Duration::ZERO,
+        );
+        assert_eq!(result, Err(RecapError::Http(400)));
+        assert_eq!(sent, 1);
     }
 
     #[test]
