@@ -94,7 +94,10 @@ api_key_env = "STUB_API_KEY"
 [providers.stub.kwargs]
 api_base = "http://127.0.0.1:$(cat "$SMOKE_TMP/port")/v1"
 TOML
-launch -c "$(work_dir)" "$S200" 100 40 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model ALTER_ZERO_RECAP_MODEL=loopback-recap STUB_API_KEY=stand-in $APP_ABS"
+# Drop both the inherited and explicit overrides to test the real default.
+expect_has "$APP_ABS" -F ' ALTER_ZERO_AUTO_RECAP=0 ' "the shared launch should disable automatic recaps"
+APP200="${APP_ABS/ ALTER_ZERO_AUTO_RECAP=0/}"
+launch -c "$(work_dir)" "$S200" 100 40 "env -u ALTER_ZERO_AUTO_RECAP NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model ALTER_ZERO_RECAP_MODEL=loopback-recap STUB_API_KEY=stand-in $APP200"
 
 submit "$S200" /recap
 wait_for 5 "$S200" -F "Nothing to recap" || fail "empty history was not explained"

@@ -119,7 +119,8 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   own scratchpad — land inside it;
 - the sanitized environment (`smoke_sanitize_env`: every `*_API_KEY`, every
   `ALTER_ZERO_*`, `OLLAMA_HOST`, `NO_COLOR`, the display variables unset;
-  telemetry, the update check, the spinner tips, the banner mascot's
+  telemetry, the update check, the spinner tips, automatic recaps
+  (Phase 200 removes both overrides to check the default), the banner mascot's
   animation (whose moves, dealt afresh every session, would put a different
   pose in every capture of a fresh screen and a frame in every byte count of
   an idle one —

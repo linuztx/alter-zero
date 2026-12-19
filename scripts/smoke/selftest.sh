@@ -79,6 +79,14 @@ BARE="$T/phases/064-automode.sh"
 	printf '# drives the auto mode classifier\n'
 } >"$BARE"
 
+section "phase environment"
+expect_eq "automatic recaps stay off even when the parent enables them" \
+	"ALTER_ZERO_AUTO_RECAP=0" "$(
+		export ALTER_ZERO_AUTO_RECAP=1
+		smoke_sanitize_env
+		env | grep '^ALTER_ZERO_AUTO_RECAP='
+	)"
+
 section "phase id, slug and title come off the file"
 expect_eq "id strips the zero padding" "55" "$(smoke_phase_id "$PHASE")"
 expect_eq "id keeps a letter suffix" "107b" "$(smoke_phase_id "$HYPHEN")"
