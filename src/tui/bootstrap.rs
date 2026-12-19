@@ -126,7 +126,7 @@ impl<'t> Session<'t> {
         // sees a clock. Recorded items are stamped with the local time; the stamp
         // is shown only in the Ctrl+O transcript (see docs/rendering/timestamps.md).
         app.set_clock(host::local_timestamp);
-        app.set_goal_clock(host::unix_secs_signed);
+        app.set_unix_clock(host::unix_secs_signed);
         // How the local clock reads an instant — the /usage page's reset
         // times (docs/slash-commands/usage.md), the set_clock pattern.
         app.set_local_offset(host::local_offset);

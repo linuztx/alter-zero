@@ -1,17 +1,24 @@
 # Timestamps in the Ctrl+O transcript — Design
 
-Date: 2026-06-09 (revised 2026-06-10: user-only, bottom-right, no seconds)
+Date: 2026-06-09 (revised 2026-06-10: user-only, bottom-right, no seconds;
+2026-12-18: no leading zero, and the turn summary shows its finish time)
 
 ## Goal
 
 Show a wall-clock timestamp for the **user's messages** — **only** inside the
 Ctrl+O tool-output overlay (the full-screen conversation transcript). AI
-replies, tool calls, and the committed `Done for Ns` turn summaries show **no**
-stamp (each still *records* one). The inline conversation stays exactly as it
-was: no timestamps there.
+replies and tool calls show **no** stamp (each still *records* one). The
+inline conversation shows none of these stamps.
 
-Format: **12-hour time with am/pm, no seconds, no date**, e.g. `03:20 AM`
-(`chrono`'s `%I:%M %p`).
+The committed turn summary is the exception that is not a stamp: it says when
+its turn **finished**, inline and in Ctrl+O alike (`Hatched for 3s · 11:14
+PM`), from an instant it records rather than this clock's string — see
+`docs/screen/status-indicator.md` *The finish time*.
+
+Format: **12-hour time with am/pm, no leading zero, no seconds, no date**,
+e.g. `3:20 AM` (`app::CLOCK_TIME_FORMAT`, `chrono`'s `%-I:%M %p`, the format
+every local clock time in the app shares). Stamps recorded by older builds
+keep the leading zero they were written with (`03:20 AM`).
 
 Placement: **bottom-right of the user message** — a blank row under the
 message, then the dim stamp alone on its own line, flush to the right edge:
@@ -19,14 +26,14 @@ message, then the dim stamp alone on its own line, flush to the right edge:
 ```
 ❯ thanks
 
-                                                     03:20 AM
+                                                      3:20 AM
 
 ● let me check the file for you
   it wraps onto a second line here
 ● Read(src/main.rs)
   fn main() -> io::Result<()> {
   …
-Done for 3s
+Done for 3s · 3:20 AM
 ```
 
 ## Why this shape
@@ -57,7 +64,9 @@ wall-clock can't live there. So:
 
 Every recorded `HistoryItem` is still **stamped** (user, assistant, tool,
 summary, and the system/error notices) — the data is uniform — but only the
-user message's stamp is **displayed**. Timestamps appear **only** in the
+user message's stamp is **displayed** as a stamp. A summary's stamp is its
+finish time on the local clock when it knows that instant, and shown then as
+part of its line. Timestamps appear **only** in the
 Ctrl+O overlay; the inline conversation and the streaming preview are
 unchanged.
 
@@ -71,5 +80,6 @@ unchanged.
   stamp line entirely for an empty stamp, shows **no** stamp on
   assistant/tool/summary items, and the inline builders
   (`conversation_lines`, `message_lines`) never contain it.
-- `src/tui/` (smoke): the overlay shows a right-aligned `hh:mm AM/PM` line and
-  no dated/seconds stamp anywhere.
+- `src/tui/` (smoke): the overlay shows a right-aligned `h:mm AM/PM` line and
+  no dated/seconds stamp anywhere, and the summary ends its duration with the
+  finish time (phase 001, `CLOCK_TIME_RE`).

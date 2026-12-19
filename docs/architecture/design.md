@@ -105,9 +105,11 @@ an installer.
   `docs/performance/idle-cpu.md`). On
   finish the line is replaced by a dim, committed **`{done verb} for Ns`** summary
   — the past tense of the verb the line wore last (`Hatched for 12s`), the verb
-  moving on every 30 s of a turn (`docs/screen/status-indicator.md`) —
+  moving on every 30 s of a turn (`docs/screen/status-indicator.md`), then when
+  the turn finished on the local clock (`· 11:14 PM`, dated once it is not
+  today; *The finish time* there) —
   that flows into scrollback (a `HistoryItem::Summary`, so it survives a resize
-  and lists in the Ctrl+O transcript — stamp-free, like every non-user item).
+  and lists in the Ctrl+O transcript).
   Time is impure, so — like
   the timestamp clock — the loop owns the `Instant`s and feeds the pure status
   only computed `Duration`s (`App::set_status_times`; the same value drives the
@@ -272,10 +274,10 @@ an installer.
   status animation's clock chain while an overlay is up: nothing it animates is
   on screen there, and every event source schedules its own frame, so the page
   still repaints the instant its content changes. Only the **user** message shows a **wall-clock timestamp** (12-hour,
-  no seconds, e.g. `03:20 AM`): dim, **right-aligned on its own line below the
-  message** (after a blank row) — the **only** stamp displayed anywhere (AI
-  replies, tools, and turn summaries record one but never show it); the inline
-  conversation never shows any. The clock is injected at the I/O boundary
+  no leading zero, no seconds, e.g. `3:20 AM`): dim, **right-aligned on its own line below the
+  message** (after a blank row) — the **only** stamp displayed on its own (AI
+  replies and tools record one but never show it; a turn summary says its
+  finish time inline instead); the inline conversation shows no stamp. The clock is injected at the I/O boundary
   (`App::set_clock`, a real `chrono::Local` clock in `tui::host`; `None` in unit
   tests → empty stamp) and each item stores the pre-formatted string, so the
   pure library stays clock-free. See `docs/rendering/timestamps.md`.

@@ -465,6 +465,8 @@ pub fn styled_status_line(
 
 /// The committed turn summary: dim, bullet-less `"{verb} for {elapsed}"`
 /// (the seconds humanized by [`format_elapsed`] — `Done for 20s`, `Done for 1m 30s`)
+/// and when the turn finished on the local clock (`· 11:14 PM`, dated once
+/// it is not today; [`TurnSummary::finished_at`])
 /// — with a `· {n} tokens ({c} cached)` receipt and a `· {n} shells still
 /// running` suffix when either applies (`docs/tools/background.md`,
 /// `docs/llm/prompt-caching.md`); an interrupted turn's total carries the
@@ -478,6 +480,14 @@ pub fn styled_status_line(
 #[must_use]
 pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
     let mut text = format!("{} for {}", summary.verb, format_elapsed(summary.secs));
+    // When the turn finished, on the local clock, beside how long it took —
+    // codex's `Worked for 3s • 11:14 PM`. Only a receipt that knows its
+    // finish has its stamp read as one; an older record's stamp stays
+    // unshown (docs/screen/status-indicator.md *The finish time*).
+    if summary.finished_at.is_some() && !summary.timestamp.is_empty() {
+        text.push_str(FOOTER_SEPARATOR);
+        text.push_str(&summary.timestamp);
+    }
     let total = summary.tokens.saturating_add(summary.estimated);
     if total > 0 {
         // The turn's real billed tokens, with the cache-served share beside
@@ -493,7 +503,10 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
         } else {
             ""
         };
-        text.push_str(&format!(" · {mark}{} tokens", format_token_count(total)));
+        text.push_str(&format!(
+            "{FOOTER_SEPARATOR}{mark}{} tokens",
+            format_token_count(total)
+        ));
         let mut cache: Vec<String> = Vec::new();
         if summary.cached > 0 {
             cache.push(format!("{} cached", format_token_count(summary.cached)));
@@ -505,13 +518,13 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
             ));
         }
         if !cache.is_empty() {
-            text.push_str(&format!(" ({})", cache.join(" · ")));
+            text.push_str(&format!(" ({})", cache.join(FOOTER_SEPARATOR)));
         }
     }
     if summary.shells > 0 {
         let plural = if summary.shells == 1 { "" } else { "s" };
         text.push_str(&format!(
-            " · {} shell{plural} still running",
+            "{FOOTER_SEPARATOR}{} shell{plural} still running",
             summary.shells
         ));
     }

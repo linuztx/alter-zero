@@ -414,7 +414,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Live things settle into facts**: `● Thinking…` becomes a dim,
   bullet-less `Thought for 1m 5s · 1.5k tokens`; a group's `● Reading 2
   files…` becomes `Read 2 files (ctrl+o to expand)`; a turn ends on
-  `Hatched for 12s` (`docs/rendering/thinking-stream.md`,
+  `Hatched for 12s · 11:14 PM`, the time it finished (`docs/rendering/thinking-stream.md`,
   `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
@@ -502,7 +502,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Numbers** are humanized by the shared formatters: tokens
   `format_token_count()` (`1.5k`), durations `format_elapsed()` (`1m 30s`),
   limits `format_timeout()` (whole: `2m`), ages `model_view::age_text`
-  (`updated 3m ago`); dates read `resets in 1d 23h · Tue 2:36 PM`. A count
+  (`updated 3m ago`); dates read `resets in 1d 23h · Tue 2:36 PM`. A clock
+  time is `CLOCK_TIME_FORMAT` (`3:58 PM`, no leading zero) over
+  `app::local_datetime`; a past one is dated once it is not today
+  (`Dec 18 at 11:14 PM`). A count
   agrees with its noun (`1 line`); a share is a whole percent, `>99%` and
   `<1%` meaning nearly all or none (`meter::percent_text`); the status line
   leaves out a count still at 0.

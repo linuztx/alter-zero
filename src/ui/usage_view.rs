@@ -24,7 +24,7 @@
 //! and the freshness come off [`UsagePage::now`] and the local times off
 //! [`App::local_offset`], both injected at the boundary.
 
-use chrono::{DateTime, Datelike, FixedOffset};
+use chrono::Datelike;
 
 use super::header::{page_title_line, page_title_spans};
 use super::meter::{filled_cells, percent_text};
@@ -36,7 +36,7 @@ use super::theme::*;
 use super::wrap::{clamp_spans, cols, wrap_text};
 use super::*;
 
-use crate::app::{UsagePage, UsageSection};
+use crate::app::{CLOCK_TIME_FORMAT, UsagePage, UsageSection, local_datetime};
 use crate::llm::usage::{Limit, MeterValue, NoteTone, UsageMeter, UsageReport, group_thousands};
 
 /// `text` padded with spaces to `width` display columns.
@@ -97,13 +97,12 @@ fn countdown(at: i64, now: i64) -> Option<String> {
 /// the time alone today (`3:58 PM`), the weekday within the week ahead
 /// (`Sat 3:58 PM`), the date past it (`Nov 12, 1:26 PM`).
 fn clock_time(at: i64, now: i64, at_offset: i32, now_offset: i32) -> Option<String> {
-    let local = |instant: i64, offset: i32| -> Option<DateTime<FixedOffset>> {
-        let zone = FixedOffset::east_opt(offset).or_else(|| FixedOffset::east_opt(0))?;
-        DateTime::from_timestamp(instant, 0).map(|utc| utc.with_timezone(&zone))
-    };
-    let (at, now) = (local(at, at_offset)?, local(now, now_offset)?);
+    let (at, now) = (
+        local_datetime(at, at_offset)?,
+        local_datetime(now, now_offset)?,
+    );
     let days = at.date_naive().num_days_from_ce() - now.date_naive().num_days_from_ce();
-    let time = at.format("%-I:%M %p").to_string();
+    let time = at.format(CLOCK_TIME_FORMAT).to_string();
     Some(match days {
         0 => time,
         1..=6 => format!("{} {time}", at.format("%a")),

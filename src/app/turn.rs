@@ -4,6 +4,8 @@
 
 use super::*;
 
+use chrono::{DateTime, Datelike, FixedOffset};
+
 /// A status verb in both of its forms: the live one the spinner line
 /// shimmers while a turn runs (`Hatching…`) and its past tense, which the
 /// committed summary opens with (`Hatched for 12s`). One entry is one verb, so
@@ -197,6 +199,95 @@ pub fn format_elapsed(secs: u64) -> String {
         return format!("{minutes}m {}s", secs % 60);
     }
     format!("{}h {}m", minutes / 60, minutes % 60)
+}
+
+/// How every local clock time reads, as a `chrono` format: 12-hour, no
+/// leading zero, no seconds (`3:58 PM`) — the turn's finish time, the item
+/// stamps the boundary's clock writes ([`App::set_clock`]), `/usage`'s resets
+/// and `/resume`'s dates. codex's `%-I:%M %p`.
+pub const CLOCK_TIME_FORMAT: &str = "%-I:%M %p";
+
+/// The instant `at` (Unix seconds) on a clock `offset` seconds east of UTC —
+/// UTC itself for an offset no zone can have. `None` only for an instant
+/// past what a date can hold. The one conversion every local time shares;
+/// the offset comes from [`App::local_offset`] at that instant, so a time
+/// across a daylight-saving change reads the hour it had.
+#[must_use]
+pub(crate) fn local_datetime(at: i64, offset: i32) -> Option<DateTime<FixedOffset>> {
+    let zone = FixedOffset::east_opt(offset).or_else(|| FixedOffset::east_opt(0))?;
+    DateTime::from_timestamp(at, 0).map(|utc| utc.with_timezone(&zone))
+}
+
+/// When a turn finished, as its receipt says it (`Hatched for 3s · 11:14 PM`):
+/// `at` on the local clock (`at_offset` seconds east of UTC there), read
+/// against `now` (`now_offset`) — the time alone on the same local day,
+/// `Dec 18 at 11:14 PM` on another, `Dec 18, 2025 at 11:14 PM` in another
+/// year (codex's completion stamp). Empty for an instant no date can hold.
+/// See `docs/screen/status-indicator.md` *The finish time*.
+#[must_use]
+pub(crate) fn format_finish_time(at: i64, now: i64, at_offset: i32, now_offset: i32) -> String {
+    let (Some(at), Some(now)) = (
+        local_datetime(at, at_offset),
+        local_datetime(now, now_offset),
+    ) else {
+        return String::new();
+    };
+    let time = at.format(CLOCK_TIME_FORMAT);
+    if at.date_naive() == now.date_naive() {
+        time.to_string()
+    } else if at.year() == now.year() {
+        format!("{} at {time}", at.format("%b %-d"))
+    } else {
+        format!("{} at {time}", at.format("%b %-d, %Y"))
+    }
+}
+
+/// The host's clock at one moment, for reading turn receipts' finish times
+/// off the conversation they were recorded in ([`App::finish_clock`]): plain
+/// data, so the `/resume` preview's worker can take it along. See
+/// `docs/screen/status-indicator.md` *The finish time*.
+#[derive(Debug, Clone, Copy)]
+pub struct FinishClock {
+    /// Unix seconds.
+    now: i64,
+    /// How the local clock reads an instant ([`App::set_local_offset`]);
+    /// UTC without one.
+    local_offset: Option<fn(i64) -> i32>,
+}
+
+impl FinishClock {
+    /// A turn that finishes at this moment: its instant and how its receipt
+    /// reads it (always today, so the time alone) — the main turn's
+    /// (`App::turn_summary`) and a subagent's
+    /// ([`AgentRun::apply_at`](crate::agents::AgentRun::apply_at)).
+    #[must_use]
+    pub fn finished_now(self) -> (i64, String) {
+        (self.now, self.label(self.now))
+    }
+
+    /// The instant `at` as a receipt says it, read against this moment
+    /// ([`format_finish_time`]).
+    fn label(self, at: i64) -> String {
+        let offset = |at: i64| self.local_offset.map_or(0, |offset| offset(at));
+        format_finish_time(at, self.now, offset(at), offset(self.now))
+    }
+
+    /// Read every receipt's finish time in `items` against this moment, so
+    /// a conversation resumed on a later day says which day each turn
+    /// finished on (`Dec 18 at 11:14 PM`) while today's read the time alone —
+    /// codex's rule. A receipt is read once, when it is installed: every later
+    /// paint of it, a purge rebuild's too, says what it said then. One with
+    /// no finish time (recorded before the field existed) keeps its stamp,
+    /// which it never shows.
+    pub fn read(self, items: &mut [HistoryItem]) {
+        for item in items {
+            if let HistoryItem::Summary(summary) = item
+                && let Some(at) = summary.finished_at
+            {
+                summary.timestamp = self.label(at);
+            }
+        }
+    }
 }
 
 /// Humanize a token count for the status line and the turn summary: bare under
@@ -548,10 +639,17 @@ impl App {
         elapsed_secs: u64,
         estimated: usize,
     ) -> TurnSummary {
+        // When the turn finished, on the host's Unix clock; its receipt shows
+        // that instant on the local clock, and the item stamp every record
+        // carries is that same reading. Without the clock (a unit test), the
+        // stamp is the injected clock's as before, and no time is shown
+        // (docs/screen/status-indicator.md *The finish time*).
+        let finish = self.finish_clock().map(FinishClock::finished_now);
         TurnSummary {
             verb: status.done_verb,
             secs: elapsed_secs,
-            timestamp: self.now_stamp(),
+            finished_at: finish.as_ref().map(|(at, _)| *at),
+            timestamp: finish.map_or_else(|| self.now_stamp(), |(_, label)| label),
             // Snapshot the running background shells for the `· {n} shells
             // still running` suffix (docs/tools/background.md). A shell that just
             // finished has already left `self.background` (at `bg_exited`),
@@ -563,6 +661,24 @@ impl App {
             estimated,
             cached: self.turn_usage_cached,
             cache_write: self.turn_usage_cache_write,
+        }
+    }
+
+    /// The host's clock as it reads now, to read receipts' finish times
+    /// against ([`FinishClock::read`]) — `None` without a Unix clock.
+    #[must_use]
+    pub fn finish_clock(&self) -> Option<FinishClock> {
+        Some(FinishClock {
+            now: self.unix_clock?(),
+            local_offset: self.local_offset,
+        })
+    }
+
+    /// [`FinishClock::read`] over `items` with the clock as it reads now: a
+    /// no-op without a Unix clock.
+    pub(super) fn read_finish_times(&self, items: &mut [HistoryItem]) {
+        if let Some(clock) = self.finish_clock() {
+            clock.read(items);
         }
     }
 

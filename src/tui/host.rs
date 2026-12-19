@@ -39,11 +39,15 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 }
 
 /// Local wall-clock stamp for recorded items: 12-hour time, no seconds, e.g.
-/// `03:20 AM`. Injected via [`App::set_clock`](alter_zero::app::App::set_clock) and shown **only** under the
-/// user's message in the Ctrl+O transcript — the one impurity kept out of the
-/// pure library.
+/// `3:20 AM` ([`CLOCK_TIME_FORMAT`](alter_zero::app::CLOCK_TIME_FORMAT), the
+/// turn receipt's finish time reads the same). Injected via
+/// [`App::set_clock`](alter_zero::app::App::set_clock) and shown **only**
+/// under the user's message in the Ctrl+O transcript — the one impurity kept
+/// out of the pure library.
 pub(crate) fn local_timestamp() -> String {
-    chrono::Local::now().format("%I:%M %p").to_string()
+    chrono::Local::now()
+        .format(alter_zero::app::CLOCK_TIME_FORMAT)
+        .to_string()
 }
 
 /// Local date for the agent's environment context — weekday plus ISO date,

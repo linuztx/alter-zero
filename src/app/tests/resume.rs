@@ -953,3 +953,75 @@ fn interrupt_undo_stops_at_a_resumed_sessions_trailing_user_message() {
     assert_eq!(roles(&app), vec![Role::User], "the resumed tail survives");
     assert_eq!(message_at(&app, 0).text, "old");
 }
+
+// --- a resumed receipt's finish time (docs/screen/status-indicator.md) ---
+
+fn finished_summary(finished_at: Option<i64>, timestamp: &str) -> HistoryItem {
+    HistoryItem::Summary(TurnSummary {
+        verb: "Hatched",
+        secs: 3,
+        timestamp: timestamp.to_string(),
+        shells: 0,
+        tokens: 0,
+        estimated: 0,
+        cached: 0,
+        cache_write: 0,
+        finished_at,
+    })
+}
+
+#[test]
+fn a_resumed_receipt_names_the_day_it_finished_on() {
+    // 2026-12-18 23:14:05 UTC, resumed a day and a minute later.
+    const FINISHED_AT: i64 = 1_797_635_645;
+    let mut app = App::new();
+    app.set_unix_clock(|| FINISHED_AT + 86_460);
+    app.set_local_offset(|_| 0);
+    app.load_session(vec![
+        finished_summary(Some(FINISHED_AT), "11:14 PM"),
+        finished_summary(Some(FINISHED_AT + 86_400), "11:14 PM"),
+        finished_summary(None, "03:20 AM"),
+    ]);
+    let stamps: Vec<&str> = app
+        .history
+        .iter()
+        .map(|item| match item {
+            HistoryItem::Summary(summary) => summary.timestamp.as_str(),
+            other => panic!("only summaries were loaded: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        stamps,
+        ["Dec 18 at 11:14 PM", "11:14 PM", "03:20 AM"],
+        "yesterday's finish names its day, today's reads the clock alone, \
+         and a receipt recorded before the finish time keeps its stamp"
+    );
+}
+
+#[test]
+fn the_finish_clock_reads_a_previewed_conversation_as_a_resumed_one() {
+    // The /resume picker's Ctrl+T preview renders a rollout on a worker,
+    // never installed: the clock it takes along reads the receipts the way
+    // load_session would.
+    const FINISHED_AT: i64 = 1_797_635_645;
+    let mut app = App::new();
+    assert!(
+        app.finish_clock().is_none(),
+        "no Unix clock, nothing to read"
+    );
+    app.set_unix_clock(|| FINISHED_AT + 86_460);
+    app.set_local_offset(|_| 0);
+    let clock = app.finish_clock().expect("the Unix clock was injected");
+    let mut items = vec![
+        finished_summary(Some(FINISHED_AT), "11:14 PM"),
+        finished_summary(None, "03:20 AM"),
+    ];
+    clock.read(&mut items);
+    assert_eq!(
+        items,
+        vec![
+            finished_summary(Some(FINISHED_AT), "Dec 18 at 11:14 PM"),
+            finished_summary(None, "03:20 AM"),
+        ]
+    );
+}

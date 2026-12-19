@@ -163,12 +163,12 @@ pub use self::tools::{
     ERROR_TOOL_OUTPUT, INTERRUPT_TOOL_OUTPUT, LIVE_ACTIVE_SPAN, LiveTail, PathDisplay,
     SettledLines, ToolCall, ToolStatus, apply_tool_screen,
 };
-pub(crate) use self::turn::elapsed_change_in;
 pub use self::turn::{
-    CONNECTION_LOST_NOTICE, INTERRUPT_NOTICE, InterruptedTurn, SHELL_VERB, STATUS_VERBS,
-    StatusVerb, StreamError, VERB_ROTATION, Withdrawn, format_elapsed, format_timeout,
-    format_token_count,
+    CLOCK_TIME_FORMAT, CONNECTION_LOST_NOTICE, FinishClock, INTERRUPT_NOTICE, InterruptedTurn,
+    SHELL_VERB, STATUS_VERBS, StatusVerb, StreamError, VERB_ROTATION, Withdrawn, format_elapsed,
+    format_timeout, format_token_count,
 };
+pub(crate) use self::turn::{elapsed_change_in, local_datetime};
 pub use self::types::{
     DebugPage, EntryJump, HistoryItem, HookNote, Message, PagerMove, Role, SessionInfo, Toast,
     ToastKind, View,
@@ -744,8 +744,10 @@ pub struct App {
     /// See `docs/slash-commands/goal.md`.
     pub goal_page: Option<GoalPage>,
     goals: goal::GoalState,
-    /// Unix time for goal tool responses and snapshots, read only on change.
-    goal_clock: Option<fn() -> i64>,
+    /// The host's Unix clock, in seconds ([`App::set_unix_clock`]): a goal's
+    /// creation and update times, and when a turn finished
+    /// ([`TurnSummary::finished_at`]). `None` in unit tests.
+    unix_clock: Option<fn() -> i64>,
     /// The open `/worktree` page; `None` when closed. A composer-replacing
     /// page with no text entry that moves the session into another checkout
     /// of the repository — a new git worktree or one that exists — and
@@ -1173,6 +1175,14 @@ impl App {
     /// value, which is shown **only** in the Ctrl+O transcript.
     pub fn set_clock(&mut self, clock: fn() -> String) {
         self.clock = Some(clock);
+    }
+
+    /// Inject the host's Unix clock, in seconds (called once at the I/O
+    /// boundary, the [`set_clock`](App::set_clock) pattern): a goal's
+    /// creation and update times, and the instant a turn's receipt says it
+    /// finished at (`docs/screen/status-indicator.md` *The finish time*).
+    pub fn set_unix_clock(&mut self, clock: fn() -> i64) {
+        self.unix_clock = Some(clock);
     }
 
     /// Seed the input history from the persistent file at startup (called once

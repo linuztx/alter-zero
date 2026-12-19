@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::app::{HistoryItem, Message, Role, StatusVerb, ToolCall, ToolStatus, TurnSummary};
+use crate::app::{
+    FinishClock, HistoryItem, Message, Role, StatusVerb, ToolCall, ToolStatus, TurnSummary,
+};
 use crate::llm::ChatMessage;
 use crate::llm::classifier::ClassifierContext;
 use crate::stream::{CancelToken, StreamEvent};
@@ -569,6 +571,14 @@ impl AgentRun {
     /// Events for an already-settled agent are dropped (a late chunk racing
     /// a local kill).
     pub fn apply(&mut self, event: &StreamEvent) -> bool {
+        self.apply_at(event, None)
+    }
+
+    /// [`apply`](Self::apply) with the host's clock as the event lands, so a
+    /// turn this event ends records when it finished, as the main turn's
+    /// receipt does (`docs/screen/status-indicator.md` *The finish time*) —
+    /// at the event, whether or not the agent's session view is open.
+    pub fn apply_at(&mut self, event: &StreamEvent, clock: Option<FinishClock>) -> bool {
         if self.status.is_final() {
             // One event reaches a settled run: a message delivered into it
             // (`docs/input/queue.md`). A continuation is what delivered it — the
@@ -953,7 +963,7 @@ impl AgentRun {
                     (estimate, _) => self.context_meter.reading(estimate),
                 };
                 // The turn's dim receipt, the main turn-end's exact shape
-                // (`Done for 59s · 6.1k tokens (2.8k cached)`): the agent
+                // (`Done for 59s · 11:14 PM · 6.1k tokens (2.8k cached)`): the agent
                 // session view commits it and every rebuild/Ctrl+O renders it
                 // from here, while the derived context skips it as chrome
                 // like any summary (docs/agents/agent-tool.md). The runtime was
@@ -963,11 +973,13 @@ impl AgentRun {
                 // main turn's interrupt receipt has no twin here, the stopped
                 // agent's red roster row keeping its elapsed and tally in view
                 // instead (docs/input/interrupt.md).
+                let finish = clock.map(FinishClock::finished_now);
                 self.history.push(HistoryItem::Summary(TurnSummary {
                     // The past tense of the verb the view's line last wore.
                     verb: self.status_verb().done,
                     secs: self.runtime.as_secs(),
-                    timestamp: String::new(),
+                    finished_at: finish.as_ref().map(|(at, _)| *at),
+                    timestamp: finish.map(|(_, label)| label).unwrap_or_default(),
                     shells: 0,
                     tokens: usize::try_from(self.turn_usage_tokens).unwrap_or(usize::MAX),
                     estimated: 0,

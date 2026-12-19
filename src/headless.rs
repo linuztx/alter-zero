@@ -1636,6 +1636,7 @@ mod tests {
             estimated: 0,
             cached: 0,
             cache_write: 0,
+            finished_at: None,
         })
     }
 

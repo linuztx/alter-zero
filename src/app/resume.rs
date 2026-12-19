@@ -409,8 +409,11 @@ impl App {
     /// belt-and-braces. The composer draft, its attachments, and the ↑-recall
     /// history survive, like `/clear`. See `docs/sessions/resume.md`.
     ///
-    pub fn load_session(&mut self, items: Vec<HistoryItem>) {
+    pub fn load_session(&mut self, mut items: Vec<HistoryItem>) {
         self.clear_conversation();
+        // A receipt says which day it finished on once that is not today
+        // (docs/screen/status-indicator.md *The finish time*).
+        self.read_finish_times(&mut items);
         self.history = items;
         // The task list comes back with the conversation: the last task
         // record's snapshot is the state it had (docs/tools/task-tools.md).
