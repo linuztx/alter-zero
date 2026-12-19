@@ -73,4 +73,6 @@ Headless runs never request a recap.
 `src/app/tests/recap.rs` advances an injected clock across the focus
 deadline and retry. `scripts/smoke.sh 200` uses a loopback provider to
 check the opt-out, model override, progress row, transient retry, error
-handling and the next turn's request in a real terminal.
+handling and the next turn's request in a real terminal. Phase 201 pastes
+a false pending request into the offline demo, resizes the terminal and
+checks the saved recap on `--continue`.
