@@ -47,8 +47,11 @@ pub fn parse_recap(text: &str) -> Option<Recap> {
         return None;
     }
     let text = text.trim();
-    let (intro, mut body) = text.split_at(text.find(['{', '`'])?);
-    if !plain_aside(intro.trim_end(), false) {
+    // A single backtick can delimit a branch name in the introduction.
+    // Only an actual fence before the first object changes how we read it.
+    let start = text.find('{')?;
+    let (intro, mut body) = text.split_at(text[..start].find("```").unwrap_or(start));
+    if !valid_aside(intro.trim_end()) {
         return None;
     }
     let fenced = body.starts_with("```");
@@ -65,7 +68,7 @@ pub fn parse_recap(text: &str) -> Option<Recap> {
     if fenced {
         tail = tail.strip_prefix("```")?.trim_start();
     }
-    if !plain_aside(tail, true) {
+    if !valid_aside(tail) {
         return None;
     }
     let mut recap = recap_object(object)?;
@@ -77,63 +80,48 @@ pub fn parse_recap(text: &str) -> Option<Recap> {
     Some(recap)
 }
 
-// Allow short introductions and sign-offs in the user's language. Reject
-// structural punctuation (including a second JSON value or a quotation)
-// and common indications that the model is disowning the answer.
-fn plain_aside(text: &str, sign_off: bool) -> bool {
+// Inline formatting must close on the same side of the answer. A quote,
+// array or example enclosing the object cannot supply a standalone recap.
+fn valid_aside(text: &str) -> bool {
     if text.is_empty() || text == "." {
         return true;
     }
     if text.len() > 256
-        || text.contains(['{', '}', '[', ']', '`', '"', '“', '”', '<', '>'])
+        || !text.chars().any(char::is_alphabetic)
+        || text.contains(['{', '}', '<', '>'])
+        || text.contains("```")
         || text.starts_with(['\'', '‘'])
         || text.ends_with(['\'', '’'])
-        || !text.chars().any(char::is_alphabetic)
+        || ['`', '"']
+            .iter()
+            .any(|&c| !text.matches(c).count().is_multiple_of(2))
+        || text.matches('[').count() != text.matches(']').count()
+        || text.matches('“').count() != text.matches('”').count()
     {
         return false;
     }
-    let lower = text.to_ascii_lowercase().replace('’', "'");
-    // An offer after the answer can mention an example or an error.
-    // The same words before the object can introduce a sample answer.
-    // Only the clause starting with the offer gets that exception.
-    for clause in lower.split([',', '.', '!', '?', ';', ':', '\n', '—']) {
-        let clause = clause.trim_start();
-        if clause.contains("take that back") || clause.contains("take it back") {
-            return false;
-        }
-        let offer = sign_off
-            && [
-                "let me know ",
-                "please let me know ",
-                "happy to ",
-                "i'm happy to ",
-                "if you'd like ",
-                "if you would like ",
-                "if you need ",
-                "if you want ",
-                "would you like ",
-                "do you need ",
-                "do you want ",
-            ]
-            .iter()
-            .any(|phrase| clause.starts_with(phrase));
-        let mut conditional = false;
-        for word in clause.split(|c: char| !c.is_alphabetic() && c != '\'') {
-            match word {
-                "if" if sign_off => conditional = true,
-                "do" | "but" | "however" => conditional = false,
-                "not" | "isn't" | "wasn't" | "wrong" if conditional => conditional = false,
-                "example" | "sample" | "error" | "mistake" if !offer => return false,
-                "incorrect" | "inaccurate" | "wrong" | "mistaken" | "retract" | "false"
-                | "isn't" | "wasn't" | "instance" | "ignore" | "disregard" | "correction"
-                | "actually" | "refusal" | "cannot" | "can't" | "unable" | "won't" | "not" => {
-                    return false;
-                }
-                _ => {}
-            }
-        }
-    }
-    true
+
+    // Sample labels end with a colon. A correction must start a new
+    // clause, so e.g. "let me know if that was wrong" stays an offer.
+    static WITHDRAWN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?ix)
+            \b(example|sample\s+json|for\s+instance)\s*[:：]\s*$
+          | \b(ignore|disregard|do\s+not\s+use)\s+(that|this|it)\b
+          | (^|[.!?,;:])\s*(
+                actually\s*, | correction\s*: | my\s+mistake\b
+              | i\s+(retract|take\s+(that|it)\s+back|was\s+wrong|can(not|['’]t)\s+(help|confirm))\b
+              | (that|this|it)(
+                    (['’]s|\s+(is|was))\s+(incorrect|inaccurate|wrong|false|an\s+example)
+                  | (['’]s\s+not|\s+(is|was)(n['’]t|\s+not))\s+(true|correct|accurate|a\s+recap)
+                )\b
+              | (eso|esto)\s+no\s+(es|era)\s+(correcto|cierto)\b
+            )
+        ",
+        )
+        .expect("valid recap correction pattern")
+    });
+    !WITHDRAWN.is_match(text)
 }
 
 // Only a single named wrapper is meaningful. Check its shape before
@@ -801,6 +789,43 @@ mod tests {
     }
 
     #[test]
+    fn inline_formatting_and_notes_can_surround_a_single_recap() {
+        let object = r#"{"summary":"Fixed the `build` job"}"#;
+        for reply in [
+            format!("Recap of the `fix-ci` work: {object}"),
+            format!("Recap of [ci] on \"fix-ci\":\n```json\n{object}\n```"),
+            format!("Résumé de « fix-ci » : {object}"),
+            format!("Here is the error report: {object}"),
+            format!("{object} Note: tests were not run."),
+            format!("{object} The `error` log is in [build.log]."),
+            format!("{object} Let me know if I can explain the error."),
+            format!("{object} That isn't wrong."),
+            format!("{object} It wasn’t incorrect."),
+        ] {
+            assert_eq!(parse_recap(&reply), parse_recap(object), "{reply}");
+        }
+    }
+
+    #[test]
+    fn neither_a_retraction_nor_a_quoted_sample_is_an_answer() {
+        let object = r#"{"summary":"Deployed"}"#;
+        for reply in [
+            format!("{object} Eso no es correcto."),
+            format!("{object} That is not accurate."),
+            format!("{object} That was inaccurate."),
+            format!("{object} Sorry, that\nwas incorrect."),
+            format!("Here is `{object}`."),
+            format!("Here is \"{object}\"."),
+            format!("Quoted: “{object}”"),
+            format!("Here is [{object}]."),
+            format!("Here is `unfinished: {object}"),
+            format!("Quoted: `{object}`. Real answer: {object}"),
+        ] {
+            assert_eq!(parse_recap(&reply), None, "{reply}");
+        }
+    }
+
+    #[test]
     fn a_conditional_offer_of_help_does_not_retract_the_recap() {
         let object = r#"{"summary":"Fixed login","next_action":"Run tests"}"#;
         for aside in [
@@ -816,6 +841,9 @@ mod tests {
             "If this isn’t enough, just ask.",
             "Let me know if you spot a mistake.",
             "If anything looks wrong, let me know.",
+            "Let me know if that's wrong.",
+            "If I was wrong, please let me know.",
+            "Si eso no es correcto, avísame.",
         ] {
             let reply = format!("{object} {aside}");
             assert_eq!(parse_recap(&reply), parse_recap(object), "{reply}");

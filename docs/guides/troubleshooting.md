@@ -195,8 +195,9 @@ including retries.
 Alter Zero requests structured output where supported. If the provider
 explicitly rejects the schema, Alter Zero tries once without it, even
 with **Error retry** at `0`. A blank `refusal` field in a Chat reply
-or a brief offer to help with an error can accompany a valid recap.
-If the model takes back its answer, run `/recap` again.
+or a brief note outside the JSON can accompany a valid recap. Text
+outside the object is omitted. If the model supplies an example or
+takes back its answer, run `/recap` again.
 
 ### Replies stop short
 

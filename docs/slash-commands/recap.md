@@ -124,13 +124,14 @@ Each attempt counts streamed reasoning separately from the answer.
 Crossing 128 KiB of reasoning or 8 KiB of answer text cancels that
 request and rules out an automatic retry.
 
-Validate a single JSON object within 8 KiB. The introduction and
-sign-off can each occupy up to 256 bytes. After the answer, a short
-offer such as “Let me know if you'd like an example” can mention an
-example or offer help fixing an error. The exception ends at a clause
-break. The parser rejects common English phrases that introduce a sample
-answer or retract a claim, including “Sorry, that was incorrect.” It accepts a Markdown fence, extra scalar metadata or a single `recap`
-wrapper. It rejects competing answers, error envelopes, tool calls and
+Accept one JSON object within 8 KiB. A short introduction and sign-off
+can each occupy up to 256 bytes. Formatting such as a backtick-quoted
+branch name must close on the same side of the object. A Markdown code
+fence can surround the entire object. A note like “Tests were not run”
+does not invalidate the answer. The parser checks for explicit sample
+labels and corrections, but cannot recognize every retraction in prose.
+It accepts extra scalar metadata or one `recap` wrapper and rejects
+competing answers, error envelopes, tool calls and
 interrupted output. Each reply needs a nonempty `summary`. A missing,
 empty or null `next_action` leaves out the next step. Collapse each
 field to one paragraph so only the renderer can start a separate

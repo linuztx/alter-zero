@@ -29,8 +29,8 @@ release heading when a version is cut.
   sends no tool calls, even partial ones.
   Slow models have up to three minutes per request. Recaps respect the
   current model's thinking opt-out and Responses verbosity setting.
-  They accept common JSON variations,
-  blank refusals and offers to help. They reject common retractions.
+  A short note or a branch name in backticks can accompany the JSON.
+  Recaps reject explicit corrections and competing answers.
   Each attempt allows up to 128 KiB of reasoning alongside an 8 KiB answer.
   If the model declines, a provider filter intervenes or a limit is reached,
   `/recap` explains why even if a filter arrives after the answer.
