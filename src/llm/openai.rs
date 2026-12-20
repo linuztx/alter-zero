@@ -7,6 +7,8 @@
 //! and `docs/tools/tool-search.md` *When a wire refuses* for the request a
 //! wire refused for its tool search, sent again one step down.
 
+mod completion;
+
 use std::borrow::Cow;
 use std::io::Read;
 use std::sync::Arc;
@@ -16,6 +18,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
+use serde_json::value::RawValue;
+
+use completion::ChatFinish;
+pub(super) use completion::{Completion, Drained, StreamMode};
 
 use super::body::{BodyReader, BodySource, streamed_request};
 use super::config::ModelConfig;
@@ -90,77 +96,6 @@ pub struct StreamOutcome {
     /// (`content_block_stop`). Chat Completions keeps a cut call, truncated
     /// arguments and all (`docs/llm/unfinished-replies.md`).
     pub unfinished_call: Option<String>,
-}
-
-/// An ordinary turn can use partial text. A recap needs confirmation
-/// from the wire, even when the partial text already parses as JSON.
-/// Keep this separate from the public outcome and its stop-reason policy.
-pub(super) struct Drained {
-    pub(super) outcome: StreamOutcome,
-    pub(super) completion: Completion,
-}
-
-/// Keep provider stops separate from transport interruptions. The ordinary
-/// agent loop still reads its original finish reason, including the last
-/// reason in a stream with conflicting markers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Completion {
-    Confirmed,
-    Incomplete,
-    Refused,
-    OutputCap,
-    ContextWindow,
-    ContentFilter,
-    ToolCall,
-}
-
-impl Completion {
-    /// Classify only the provider's machine-readable error code. The
-    /// explanation and echoed request can contain arbitrary user text.
-    pub(super) fn api_code(code: &str) -> Option<Self> {
-        match code {
-            "context_length_exceeded" | "model_context_window_exceeded" => {
-                Some(Self::ContextWindow)
-            }
-            "content_policy_violation" | "content_filter" => Some(Self::ContentFilter),
-            "max_output_tokens" | "max_tokens" => Some(Self::OutputCap),
-            "refusal" => Some(Self::Refused),
-            _ => None,
-        }
-    }
-
-    fn interrupted(reason: &str) -> Self {
-        match StopReason::from_wire(reason) {
-            StopReason::OutputCap => Self::OutputCap,
-            StopReason::ContextWindow => Self::ContextWindow,
-            StopReason::ContentFilter => Self::ContentFilter,
-            StopReason::Finished if reason.eq_ignore_ascii_case("refusal") => Self::Refused,
-            StopReason::Finished if reason.eq_ignore_ascii_case("tool_calls") => Self::ToolCall,
-            StopReason::Finished => Self::api_code(reason).unwrap_or(Self::Incomplete),
-        }
-    }
-}
-
-impl Drained {
-    fn new(outcome: StreamOutcome, confirmed: bool) -> Self {
-        let completion = if confirmed {
-            Completion::Confirmed
-        } else {
-            Completion::interrupted(outcome.finish_reason.as_deref().unwrap_or_default())
-        };
-        Self {
-            outcome,
-            completion,
-        }
-    }
-}
-
-/// A recap gets its own deadline and requires a confirmed completion.
-/// Ordinary turns can keep partial text from an interrupted stream.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum StreamMode {
-    Chat,
-    Recap,
 }
 
 /// Why a stream ended, in the crate's own terms — every wire's spelling of
@@ -878,15 +813,15 @@ impl OpenAiClient {
                     native = self.native_render(&kept, level);
                     messages = kept;
                 }
-                // Recaps classify the provider's error code before deciding
-                // whether to retry. Chat advice can replace that code.
+                // Keep the original code for callers verifying a response.
+                // Human-readable chat advice can replace it.
                 (
                     error @ Err(LlmError::Api {
                         status: 0 | 400 | 422,
                         ..
                     }),
                     _,
-                ) if mode == StreamMode::Recap => return error,
+                ) if mode.verifies() => return error,
                 (outcome, _) => return outcome.map_err(|e| self.explain(e)),
             }
         }
@@ -913,8 +848,8 @@ impl OpenAiClient {
             .header("content-type", "application/json");
         // Override only this request. Changing the cached client's timeout
         // would create a second permanent pool and runtime thread.
-        if mode == StreamMode::Recap {
-            req = req.timeout(crate::stream::RECAP_TIMEOUT);
+        if let StreamMode::Verified(timeout) = mode {
+            req = req.timeout(timeout);
         }
         if let Some(key) = &auth.bearer {
             req = req.bearer_auth(key);
@@ -1255,8 +1190,7 @@ fn drain_responses(
             return SseStep::Done;
         }
         let (event, marker) = super::responses::parse_stream_event(data, mode);
-        if mode == StreamMode::Recap
-            && let Some(stop) = marker
+        if let Some(stop) = marker
             && stop != Completion::Incomplete
         {
             stopped = Some(stop);
@@ -1389,7 +1323,7 @@ fn drain_anthropic(
             return SseStep::Continue;
         };
         let step = acc.on_frame(data);
-        if mode == StreamMode::Recap
+        if mode.verifies()
             && acc
                 .stop_reason()
                 .is_some_and(|r| Completion::interrupted(r) != Completion::Incomplete)
@@ -1507,7 +1441,7 @@ fn drain_cloud_code(
             return SseStep::Continue;
         };
         let step = acc.on_line(line);
-        if mode == StreamMode::Recap && acc.stopped_short() {
+        if mode.verifies() && acc.stopped_short() {
             return SseStep::Done;
         }
         match step {
@@ -1524,7 +1458,7 @@ fn drain_cloud_code(
             }),
         }
     })?;
-    if mode == StreamMode::Recap && acc.prompt_blocked {
+    if mode.verifies() && acc.prompt_blocked {
         return Ok(Drained {
             outcome: StreamOutcome::default(),
             completion: Completion::ContentFilter,
@@ -1610,10 +1544,7 @@ fn drain_stream(
 ) -> Result<Drained> {
     let mut splitter = ThinkingSplitter::new();
     let mut tools = ToolCallAccumulator::default();
-    let mut finish = ChatFinish {
-        recap: mode == StreamMode::Recap,
-        ..ChatFinish::default()
-    };
+    let mut finish = ChatFinish::new(mode);
     let mut usage: Option<TokenUsage> = None;
     // A response that ignored `stream:true` has no SSE framing at all —
     // collect its raw lines (bounded) so EOF can fall back to parsing one
@@ -1638,7 +1569,7 @@ fn drain_stream(
             &mut usage,
             &mut on_delta,
         );
-        if mode == StreamMode::Recap && finish.stop.is_some() {
+        if finish.stop.is_some() {
             return SseStep::Done;
         }
         step
@@ -1663,9 +1594,7 @@ fn drain_stream(
                     on_delta(d);
                 },
             );
-            if mode == StreamMode::Recap
-                && let Some(stop) = finish.stop
-            {
+            if let Some(stop) = finish.stop {
                 return Ok(Drained {
                     outcome: StreamOutcome::default(),
                     completion: stop,
@@ -1692,14 +1621,7 @@ fn drain_stream(
             tool_calls: Vec::new(),
         });
     }
-    // Some chat servers omit the sentinel after an explicit stop.
-    // A refusal or truncation overrides even a well-formed [DONE].
-    let complete = !finish.rejected
-        && if saw_sse_framing {
-            done || finish.reason.is_some()
-        } else {
-            finish.whole_message
-        };
+    let complete = finish.confirmed(saw_sse_framing, done);
     let outcome = StreamOutcome {
         text: splitter.finish(),
         tool_calls: tools.finish(),
@@ -1863,39 +1785,24 @@ fn process_payload(
     usage: &mut Option<TokenUsage>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
-    if let Some(err) = parse_sse_error(data, finish) {
+    // LM Studio also emits a bare JSON string on failure.
+    if data.trim_start().starts_with('"') {
+        return string_error(data).map_or(SseStep::Continue, SseStep::Fail);
+    }
+    let frame = parse_chat_frame(data, finish);
+    if let Some(raw) = frame.error
+        && let Some(err) = parse_sse_error(data, raw.get(), finish)
+    {
         return SseStep::Fail(err);
     }
-    // The round's usage rides one (usually final) frame — capture the last
-    // non-empty report; delta frames carry `"usage": null` until then.
-    if let Some(report) = parse_sse_usage(data) {
+    if let Some(report) = frame.usage.and_then(|raw| parse_sse_usage(raw.get())) {
         *usage = Some(report);
     }
-    // Tool-call fragments and the finish reason ride the same JSON frame as the
-    // text delta — fold them in before the content early-return so a
-    // tool-call-only frame (no content) is never skipped. Each name/argument
-    // piece is also surfaced, under the slot it folded into, so the caller
-    // can count the model *generating* the call (docs/screen/status-indicator.md)
-    // and preview it (docs/tools/write-streaming.md).
-    let tool_deltas = parse_sse_tool_calls(data, finish);
-    let mut pieces: Vec<ToolCallFragment> = Vec::new();
-    for td in tool_deltas {
-        let slot = tools.push(
-            td.index,
-            td.id.as_deref(),
-            td.name.as_deref(),
-            td.arguments.as_deref(),
-        );
-        let piece = ToolCallFragment {
-            index: slot,
-            name: td.name.unwrap_or_default(),
-            arguments: td.arguments.unwrap_or_default(),
-        };
-        if !piece.name.is_empty() || !piece.arguments.is_empty() {
-            pieces.push(piece);
-        }
-    }
-    let (content, reasoning) = parse_sse_data(data);
+    let Delta {
+        response: content,
+        reasoning,
+        tool_calls: pieces,
+    } = chat_delta(frame.choices.unwrap_or_default(), finish, tools);
     // Nothing to surface this frame (a keep-alive, or a finish_reason-only frame).
     if content.is_empty() && reasoning.is_empty() && pieces.is_empty() {
         return SseStep::Continue;
@@ -1911,17 +1818,53 @@ fn process_payload(
     SseStep::Continue
 }
 
-/// The wire shape of an in-band error frame: `{"error": {"message", "code"?}}`.
-/// The code is a number for HTTP-like statuses (OpenRouter) but some providers
-/// send a string tag — both map into [`LlmError::Api`] (a string code becomes
-/// status 0, keeping the message). The error is kept a borrowed slice so a
-/// frame naming none — every ordinary delta, `"error": null` included — costs
-/// no more than the scan it always did, and a string-valued one
-/// (`{"error": "Model unloaded."}`) is read as its message.
-#[derive(Debug, Deserialize)]
-struct ErrorPayload<'a> {
+/// Decode choices once for text, reasoning, tool calls and completion.
+/// Only the occasional error or usage block needs its own decoder. A
+/// malformed usage report must never cost an otherwise valid delta.
+#[derive(Deserialize)]
+struct ChatFrame<'a> {
     #[serde(borrow)]
-    error: &'a serde_json::value::RawValue,
+    choices: Option<Vec<StreamChoice<'a>>>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+    #[serde(borrow)]
+    usage: Option<&'a RawValue>,
+}
+
+fn parse_chat_frame<'a>(data: &'a str, finish: &mut ChatFinish) -> ChatFrame<'a> {
+    if let Ok(frame) = serde_json::from_str(data) {
+        return frame;
+    }
+    // A malformed or repeated field must not hide *other* fields.
+    // Only on this path read the three parts independently.
+    #[derive(Deserialize)]
+    struct Choices<'a> {
+        #[serde(borrow)]
+        choices: &'a RawValue,
+    }
+    #[derive(Deserialize)]
+    struct Error<'a> {
+        #[serde(borrow)]
+        error: &'a RawValue,
+    }
+    #[derive(Deserialize)]
+    struct Usage<'a> {
+        #[serde(borrow)]
+        usage: &'a RawValue,
+    }
+    let choices = serde_json::from_str::<Choices>(data)
+        .ok()
+        .and_then(|frame| {
+            let raw = frame.choices.get();
+            serde_json::from_str(raw)
+                .inspect_err(|_| finish.recover(raw))
+                .ok()
+        });
+    ChatFrame {
+        choices,
+        error: serde_json::from_str::<Error>(data).ok().map(|f| f.error),
+        usage: serde_json::from_str::<Usage>(data).ok().map(|f| f.usage),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1932,39 +1875,34 @@ struct ErrorBody {
     code: Option<serde_json::Value>,
 }
 
-/// Detect an in-band failure in one SSE `data:` payload: an `{"error": …}`
-/// frame, or a frame that is **only a JSON string** — how LM Studio reports a
-/// prompt longer than the context it loaded the model with, before it ends
-/// the stream (`docs/providers/local-models.md`); skipped, that ended the turn with no
-/// reply and no error. `None` for ordinary delta frames (including
-/// unparseable ones — those stay skipped, a keep-alive shouldn't kill the
-/// stream).
-fn parse_sse_error(data: &str, finish: &mut ChatFinish) -> Option<LlmError> {
-    let in_band = |message: String| {
-        (!message.trim().is_empty()).then_some(LlmError::Api {
-            status: 0,
-            body: message,
-        })
-    };
-    if data.trim_start().starts_with('"') {
-        return in_band(serde_json::from_str(data).ok()?);
-    }
-    let payload: ErrorPayload = serde_json::from_str(data).ok()?;
-    let raw = payload.error.get();
-    if raw.trim_start().starts_with('"') {
-        return in_band(serde_json::from_str(raw).ok()?);
+fn string_error(raw: &str) -> Option<LlmError> {
+    let message: String = serde_json::from_str(raw).ok()?;
+    (!message.trim().is_empty()).then_some(LlmError::Api {
+        status: 0,
+        body: message,
+    })
+}
+
+/// Handle both object and string errors, including LM Studio's
+/// context-limit messages (docs/providers/local-models.md).
+fn parse_sse_error(data: &str, raw: &str, finish: &mut ChatFinish) -> Option<LlmError> {
+    if raw.starts_with('"') {
+        return string_error(raw);
     }
     let Ok(error) = serde_json::from_str::<ErrorBody>(raw) else {
-        if finish.recap {
-            finish.stop = super::recap::http_stop(data);
+        if finish.verifies() {
+            finish.stop = Completion::http_stop(data).or(finish.stop);
         }
         return None;
     };
-    finish.stop = error
-        .code
-        .as_ref()
-        .and_then(serde_json::Value::as_str)
-        .and_then(Completion::api_code);
+    if finish.verifies() {
+        finish.stop = error
+            .code
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .and_then(Completion::api_code)
+            .or(finish.stop);
+    }
     let status = error
         .code
         .as_ref()
@@ -2003,20 +1941,12 @@ fn sse_data(line: &str) -> Option<&str> {
     )
 }
 
-/// The wire shape of one streamed chunk. `choices[].delta` carries the
-/// incremental text; a non-streaming server may put it under `message` instead.
-#[derive(Debug, Deserialize)]
-struct StreamPayload<'a> {
-    #[serde(default, borrow)]
-    choices: Vec<StreamChoice<'a>>,
-}
-
+/// A streamed choice carries a delta. Whole replies carry a message.
 #[derive(Debug, Deserialize)]
 struct StreamChoice<'a> {
-    // A shim can omit the index or quote it. Reading it for recaps must
-    // not make an ordinary turn drop a frame with an unfamiliar spelling.
+    // A shim can omit the index, quote it or use a nonnumeric tag.
     #[serde(default, borrow)]
-    index: Option<&'a serde_json::value::RawValue>,
+    index: Option<&'a RawValue>,
     #[serde(default, borrow)]
     delta: Option<StreamDelta<'a>>,
     #[serde(default, borrow)]
@@ -2029,7 +1959,7 @@ struct StreamChoice<'a> {
 struct StreamDelta<'a> {
     // Keep unfamiliar refusal shapes from invalidating the whole frame.
     #[serde(default, borrow)]
-    refusal: Option<&'a serde_json::value::RawValue>,
+    refusal: Option<&'a RawValue>,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
@@ -2061,149 +1991,48 @@ struct FunctionDelta {
     arguments: Option<String>,
 }
 
-/// One parsed tool-call fragment, flattened for the accumulator.
-struct ToolCallDeltaParsed {
-    index: Option<usize>,
-    id: Option<String>,
-    name: Option<String>,
-    arguments: Option<String>,
-}
-
-/// Ordinary turns keep the last reason. A recap must also reject a
-/// refusal or interruption earlier in the stream, and must never join
-/// multiple alternative choices into one apparent answer.
-#[derive(Default)]
-struct ChatFinish {
-    recap: bool,
-    choice: Option<u64>,
-    reason: Option<String>,
-    rejected: bool,
-    stop: Option<Completion>,
-    whole_message: bool,
-}
-
-// Compatible servers can send a blank placeholder instead of null.
-fn is_chat_refusal(value: &serde_json::value::RawValue) -> bool {
-    !serde_json::from_str::<String>(value.get()).is_ok_and(|text| text.trim().is_empty())
-}
-
-impl ChatFinish {
-    // Compatible servers also report their native end-of-sequence or
-    // stop-sequence marker. An unknown finish never confirms a recap.
-    fn check_reason(&mut self, reason: &str) {
-        if !reason.is_empty()
-            && !["stop", "eos", "eos_token", "end_turn", "stop_sequence"]
-                .iter()
-                .any(|stop| reason.eq_ignore_ascii_case(stop))
-        {
-            self.rejected = true;
-            let interruption = Completion::interrupted(reason);
-            if interruption != Completion::Incomplete {
-                self.stop.get_or_insert(interruption);
-            }
-        }
-    }
-}
-
-/// A shim can send a filter beside e.g. an array-valued `content`. Only
-/// when the ordinary frame decoder failed, read the stop signals without
-/// depending on the types of text, reasoning or tool-call fields. Never
-/// recover an answer from a frame we could not read.
-fn recover_chat_stop(data: &str, finish: &mut ChatFinish) {
-    use serde_json::value::RawValue;
-    #[derive(Deserialize)]
-    struct Frame<'a> {
-        #[serde(borrow)]
-        choices: Vec<&'a RawValue>,
-    }
-    #[derive(Deserialize)]
-    struct Choice<'a> {
-        #[serde(borrow)]
-        finish_reason: Option<&'a RawValue>,
-        #[serde(borrow)]
-        delta: Option<&'a RawValue>,
-        #[serde(borrow)]
-        message: Option<&'a RawValue>,
-    }
-    #[derive(Deserialize)]
-    struct Refusal<'a> {
-        #[serde(borrow)]
-        refusal: Option<&'a RawValue>,
-    }
-    let Ok(frame) = serde_json::from_str::<Frame>(data) else {
-        return;
-    };
-    finish.rejected |= frame.choices.len() > 1;
-    for raw in frame.choices {
-        let Ok(choice) = serde_json::from_str::<Choice>(raw.get()) else {
-            continue;
-        };
-        if let Some(reason) = choice.finish_reason {
-            match serde_json::from_str::<String>(reason.get()) {
-                Ok(reason) => finish.check_reason(&reason),
-                Err(_) => finish.rejected = true,
-            }
-        }
-        for part in [choice.delta, choice.message].into_iter().flatten() {
-            if let Ok(signal) = serde_json::from_str::<Refusal>(part.get())
-                && signal.refusal.is_some_and(is_chat_refusal)
-            {
-                finish.stop = Some(Completion::Refused);
-                return;
-            }
-        }
-    }
-}
-
-/// Extract tool-call fragments and record how the chat reply ended.
-fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDeltaParsed> {
-    let Ok(payload) = serde_json::from_str::<StreamPayload>(data) else {
-        if finish.recap {
-            recover_chat_stop(data, finish);
-        }
-        return Vec::new();
-    };
-    finish.rejected |= payload.choices.len() > 1;
-    finish.whole_message = matches!(
-        payload.choices.as_slice(),
-        [choice] if choice.message.is_some() && choice.delta.is_none()
-    );
-    let mut calls = Vec::new();
-    for choice in payload.choices {
-        if let Some(index) = choice.index
-            && let Ok(index) = index.get().trim_matches('"').parse::<u64>()
-        {
-            finish.rejected |= *finish.choice.get_or_insert(index) != index;
-        }
+/// Fold every part of each choice into the same delta. A call can
+/// start with an ID only. Its first visible piece still uses that slot.
+fn chat_delta(
+    choices: Vec<StreamChoice<'_>>,
+    finish: &mut ChatFinish,
+    tools: &mut ToolCallAccumulator,
+) -> Delta {
+    finish.observe(&choices);
+    let mut out = Delta::default();
+    for choice in choices {
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
-            finish.check_reason(&reason);
             finish.reason = Some(reason);
         }
-        if choice
-            .delta
-            .iter()
-            .chain(&choice.message)
-            .any(|part| part.refusal.is_some_and(is_chat_refusal))
-        {
-            finish.stop = Some(Completion::Refused);
+        let Some(delta) = choice.delta.or(choice.message) else {
+            continue;
+        };
+        if let Some(text) = delta.content {
+            out.response.push_str(&text);
         }
-        let delta = choice.delta.or(choice.message).unwrap_or_default();
-        if let Some(tool_calls) = delta.tool_calls {
-            for tc in tool_calls {
-                let (name, arguments) = match tc.function {
-                    Some(f) => (f.name, f.arguments),
-                    None => (None, None),
-                };
-                calls.push(ToolCallDeltaParsed {
-                    index: tc.index,
-                    id: tc.id,
+        if let Some(reasoning) = delta.reasoning_content.or(delta.reasoning) {
+            out.reasoning.push_str(&reasoning);
+        }
+        for call in delta.tool_calls.unwrap_or_default() {
+            let function = call.function.unwrap_or_default();
+            let index = tools.push(
+                call.index,
+                call.id.as_deref(),
+                function.name.as_deref(),
+                function.arguments.as_deref(),
+            );
+            let name = function.name.unwrap_or_default();
+            let arguments = function.arguments.unwrap_or_default();
+            if !name.is_empty() || !arguments.is_empty() {
+                out.tool_calls.push(ToolCallFragment {
+                    index,
                     name,
                     arguments,
                 });
             }
         }
     }
-    calls
+    out
 }
 
 /// The `usage` block of a streamed frame (or a whole non-SSE completion) —
@@ -2248,18 +2077,9 @@ struct PromptTokensDetails {
     cache_creation_input_tokens: Option<u64>,
 }
 
-/// Extract the frame's usage report as a [`TokenUsage`], or `None` when the
-/// frame carries none (`"usage": null` on delta frames) or an all-zero block
-/// (meaningless — never a real round). A third targeted parse of the same
-/// JSON, like [`parse_sse_tool_calls`].
+/// A null, malformed or all-zero usage block is not a report.
 fn parse_sse_usage(data: &str) -> Option<TokenUsage> {
-    #[derive(Deserialize)]
-    struct UsageEnvelope {
-        #[serde(default)]
-        usage: Option<UsagePayload>,
-    }
-    let envelope: UsageEnvelope = serde_json::from_str(data).ok()?;
-    let u = envelope.usage?;
+    let u: UsagePayload = serde_json::from_str(data).ok()?;
     let input = u.prompt_tokens.unwrap_or(0);
     let output = u.completion_tokens.unwrap_or(0);
     if input == 0 && output == 0 {
@@ -2287,28 +2107,6 @@ fn parse_sse_usage(data: &str) -> Option<TokenUsage> {
         cache_write,
         reasoning,
     })
-}
-
-/// Parse one SSE `data:` JSON payload into `(content, reasoning)`, concatenating
-/// across choices (chat completions almost always have exactly one). Unparseable
-/// payloads yield empty deltas (skipped by the caller), never an error — a
-/// provider's keep-alive or non-delta frames shouldn't kill the stream.
-fn parse_sse_data(data: &str) -> (String, String) {
-    let Ok(payload) = serde_json::from_str::<StreamPayload>(data) else {
-        return (String::new(), String::new());
-    };
-    let mut content = String::new();
-    let mut reasoning = String::new();
-    for choice in payload.choices {
-        let delta = choice.delta.or(choice.message).unwrap_or_default();
-        if let Some(c) = delta.content {
-            content.push_str(&c);
-        }
-        if let Some(r) = delta.reasoning_content.or(delta.reasoning) {
-            reasoning.push_str(&r);
-        }
-    }
-    (content, reasoning)
 }
 
 #[cfg(test)]
@@ -2704,7 +2502,7 @@ mod tests {
         let recap = client.for_recap(None).unwrap();
         assert_eq!(timeout(&client, StreamMode::Chat), None);
         assert_eq!(
-            timeout(&recap, StreamMode::Recap),
+            timeout(&recap, StreamMode::Verified(crate::stream::RECAP_TIMEOUT)),
             Some(Duration::from_secs(180))
         );
     }
@@ -2734,7 +2532,7 @@ mod tests {
                     ),
                 ],
                 &CancelToken::new(),
-                StreamMode::Recap,
+                StreamMode::Verified(crate::stream::RECAP_TIMEOUT),
                 |_| {},
             )
             .expect("the provider accepts the schema without a fallback");
@@ -3420,6 +3218,15 @@ mod tests {
         assert_eq!(sse_data("\n"), None);
     }
 
+    fn parse_sse_data(data: &str) -> (String, String) {
+        let mut finish = ChatFinish::default();
+        let choices = parse_chat_frame(data, &mut finish)
+            .choices
+            .unwrap_or_default();
+        let delta = chat_delta(choices, &mut finish, &mut ToolCallAccumulator::default());
+        (delta.response, delta.reasoning)
+    }
+
     #[test]
     fn parse_sse_data_reads_content_delta() {
         let (c, r) = parse_sse_data(r#"{"choices":[{"delta":{"content":"Hi"}}]}"#);
@@ -3450,17 +3257,22 @@ mod tests {
     fn only_recaps_recover_stop_signals_from_unreadable_chat_deltas() {
         let filtered = r#"{"choices":[{"delta":{"content":[]},"finish_reason":"content_filter"}]}"#;
         let mut finish = ChatFinish::default();
-        assert!(parse_sse_tool_calls(filtered, &mut finish).is_empty());
+        assert!(parse_chat_frame(filtered, &mut finish).choices.is_none());
         assert_eq!(finish.reason, None);
         assert_eq!(finish.stop, None);
 
-        finish.recap = true;
+        let verified = StreamMode::Verified(crate::stream::RECAP_TIMEOUT);
+        let mut finish = ChatFinish::new(verified);
         for blank in [json!(null), json!("  ")] {
             let frame = json!({"choices":[{"delta":{"content":[],"refusal":blank}}]});
-            assert!(parse_sse_tool_calls(&frame.to_string(), &mut finish).is_empty());
+            assert!(
+                parse_chat_frame(&frame.to_string(), &mut finish)
+                    .choices
+                    .is_none()
+            );
             assert_eq!(finish.stop, None);
         }
-        assert!(parse_sse_tool_calls(filtered, &mut finish).is_empty());
+        assert!(parse_chat_frame(filtered, &mut finish).choices.is_none());
         assert_eq!(finish.stop, Some(Completion::ContentFilter));
         for (choices, expected) in [
             (
@@ -3473,11 +3285,8 @@ mod tests {
             ),
         ] {
             let frame = json!({"choices":choices}).to_string();
-            let mut finish = ChatFinish {
-                recap: true,
-                ..ChatFinish::default()
-            };
-            parse_sse_tool_calls(&frame, &mut finish);
+            let mut finish = ChatFinish::new(verified);
+            parse_chat_frame(&frame, &mut finish);
             assert_eq!(finish.stop, Some(expected));
         }
     }
@@ -3488,7 +3297,6 @@ mod tests {
         assert_eq!(parse_sse_data("{}"), (String::new(), String::new()));
     }
 
-    /// Run a line's bytes through `process_sse_line`, collecting emitted deltas.
     /// One streamed tool-call piece under slot `index`.
     fn fragment(index: usize, name: &str, arguments: &str) -> ToolCallFragment {
         ToolCallFragment {
@@ -3498,6 +3306,7 @@ mod tests {
         }
     }
 
+    /// Run a line's bytes through `process_sse_line`, collecting emitted deltas.
     fn drive_line(line: &str) -> (SseStep, Vec<Delta>) {
         let mut splitter = ThinkingSplitter::new();
         let mut tools = ToolCallAccumulator::default();
@@ -3664,6 +3473,23 @@ mod tests {
         );
         assert_eq!(deltas.len(), 1);
         assert_eq!(deltas[0].tool_calls, [fragment(0, "", r#""ls"}"#)]);
+    }
+
+    #[test]
+    fn chat_keeps_a_mixed_delta_and_its_tool_slot_despite_bad_usage() {
+        let (out, deltas) = drain_queued(vec![Ok(br#"data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c"}]}}]}
+data: {"choices":[{"delta":{"content":"Hi","reasoning_content":"why","tool_calls":[{"index":1,"function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":"?"}}
+data: [DONE]
+"#.to_vec())]);
+        let reply = out.unwrap();
+        assert_eq!(reply.usage, None);
+        assert_eq!(reply.finish_reason.as_deref(), Some("tool_calls"));
+        assert_eq!(reply.tool_calls.len(), 1);
+        assert_eq!(reply.tool_calls[0].id, "c");
+        assert_eq!(deltas.len(), 1);
+        assert_eq!(deltas[0].response, "Hi");
+        assert_eq!(deltas[0].reasoning, "why");
+        assert_eq!(deltas[0].tool_calls, [fragment(0, "read", "{}")]);
     }
 
     #[test]

@@ -25,7 +25,8 @@ release heading when a version is cut.
   recap. Turn off **Automatic recaps** in `/settings` to request them
   only by hand. Both kinds use the conversation's model unless you choose
   another on the same provider with `ALTER_ZERO_RECAP_MODEL`. A recap
-  appears only after the provider confirms the reply is complete.
+  appears only after the provider confirms the reply is complete and
+  sends no tool calls, even partial ones.
   Slow models have up to three minutes per request. Recaps respect the
   current model's thinking opt-out and Responses verbosity setting.
   They accept common JSON variations,

@@ -525,7 +525,7 @@ pub(super) fn parse_stream_event(
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let marker = if mode == StreamMode::Recap {
+    let marker = if mode.verifies() {
         completion_marker(&value, kind)
     } else {
         None

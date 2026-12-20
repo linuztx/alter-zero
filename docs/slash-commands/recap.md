@@ -117,7 +117,8 @@ Completions, a missing, null or blank `refusal` is a placeholder. Any
 other value signals a refusal, even alongside a complete answer.
 Check both `delta` and `message`. If a Chat frame has an unfamiliar
 field type, read its stop signals separately. An array in `content` or
-a non-text error message must never hide a provider filter.
+a non-text error message must never hide a provider filter. A partial
+tool call, even one carrying only an ID, also rules out a recap.
 
 Each attempt counts streamed reasoning separately from the answer.
 Crossing 128 KiB of reasoning or 8 KiB of answer text cancels that

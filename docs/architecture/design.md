@@ -306,7 +306,8 @@ an installer.
   `/compact` or follow-up unless that turn has feedback of its own.
   The worker checks the provider's completion signal before accepting
   an answer, even when the partial text already forms a valid JSON object. If a Chat frame fails
-  to decode, recaps still check for a refusal, filter or limit.
+  to decode, recaps still check for a refusal, filter, limit or tool
+  fragment. Ordinary turns continue to accumulate partial calls.
   Each attempt allows 8 KiB of answer text and 128 KiB of reasoning.
   A blank Chat refusal field or a short offer to help can accompany a
   valid answer. The parser checks for retractions even after an offer.

@@ -6514,6 +6514,24 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn a_chat_recap_rejects_even_an_unnamed_tool_fragment_after_the_answer() {
+        let first = delta_frame("content", RECAP_JSON);
+        for choice in [
+            serde_json::json!({"delta":{"tool_calls":[{"index":0,"id":"call_1"}]}}),
+            serde_json::json!({"delta":{},"message":{"tool_calls":[{"id":"call_1"}]}}),
+            serde_json::json!({"delta":{"content":[],"tool_calls":[{"id":"call_1"}]}}),
+        ] {
+            let stop = serde_json::json!({"choices":[choice]});
+            let body = format!("data: {first}\n\ndata: {stop}\n\ndata: [DONE]\n\n");
+            assert_eq!(
+                recap_from_wire(WireApi::Chat, "text/event-stream", body),
+                Err(RecapError::ToolCall),
+                "{stop}"
+            );
+        }
+    }
+
+    #[test]
     fn a_chat_recap_keeps_stop_signals_even_with_unfamiliar_delta_fields() {
         use serde_json::json;
         let first = delta_frame("content", RECAP_JSON);
@@ -6554,6 +6572,36 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 Err(error),
                 "{stop}"
             );
+        }
+    }
+
+    #[test]
+    fn repeated_usage_cannot_hide_a_chat_recap() {
+        let answer = delta_frame("content", RECAP_JSON);
+        let repeated = answer.replacen('{', r#"{"usage":null,"usage":null,"#, 1);
+        let body = format!("data: {repeated}\n\ndata: [DONE]\n\n");
+        let recap = recap_from_wire(WireApi::Chat, "text/event-stream", body);
+        assert_eq!(recap.unwrap().summary, "Fixed login");
+    }
+
+    #[test]
+    fn bad_chat_metadata_cannot_hide_a_recap_refusal() {
+        let answer = delta_frame("content", RECAP_JSON);
+        let ask = |frames: &str| {
+            recap_from_wire(
+                WireApi::Chat,
+                "text/event-stream",
+                format!("data: {frames}\n\ndata: [DONE]\n\n"),
+            )
+        };
+        for metadata in [
+            r#""error":false"#,
+            r#""error":{"message":[]}"#,
+            r#""usage":null,"usage":null"#,
+        ] {
+            let refusal = r#""choices":[{"delta":{"content":[],"refusal":"Declined"}}]"#;
+            let frames = format!("{answer}\n\ndata: {{{metadata},{refusal}}}");
+            assert_eq!(ask(&frames), Err(RecapError::Refused), "{metadata}");
         }
     }
 

@@ -38,7 +38,7 @@ pub(super) fn spawn(
                 client.stream_with_completion(
                     messages.clone(),
                     &cancel,
-                    StreamMode::Recap,
+                    StreamMode::Verified(RECAP_TIMEOUT),
                     on_delta,
                 )
             },
@@ -116,7 +116,7 @@ fn reach_recap(
         } = &error
         {
             if *status != 0
-                && let Some(stop) = http_stop(body)
+                && let Some(stop) = Completion::http_stop(body)
             {
                 check_completion(stop)?;
             }
@@ -143,22 +143,6 @@ fn reach_recap(
         }
         sleep(wait, cancel);
     }
-}
-
-/// HTTP errors and in-band failures can carry the same stop code.
-/// Ignore the message shape and any echoed prompt.
-pub(super) fn http_stop(body: &str) -> Option<Completion> {
-    #[derive(serde::Deserialize)]
-    struct Failure<'a> {
-        #[serde(borrow)]
-        error: Code<'a>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Code<'a> {
-        code: &'a str,
-    }
-    let failure: Failure<'_> = serde_json::from_str(body).ok()?;
-    Completion::api_code(failure.error.code)
 }
 
 fn check_completion(completion: Completion) -> Result<(), RecapError> {

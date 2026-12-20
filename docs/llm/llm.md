@@ -35,6 +35,7 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/reasoning.rs` | `ThinkingMode`/`ReasoningSupport` — the Ctrl+T thinking-mode cycle + its request body (`docs/llm/reasoning.md`) | **pure** |
 | `llm/service_tier.rs` | `ServiceTier`/`SpeedState` — codex's fast mode: the speed tiers a ChatGPT model lists, each one a palette command of its own (`/fast`, `/ultrafast`) that toggles it, riding the request as `service_tier` (`docs/llm/fast-mode.md`) | **pure** |
 | `llm/openai.rs` | `OpenAiClient` — endpoint/payload build (pure) + the blocking SSE stream (boundary). The request is a typed `ChatRequest` written from the messages by reference; `build_payload` is the JSON-tree view the tests read | split |
+| `llm/openai/completion.rs` | Completion evidence and stop signals for verified replies | pure |
 | `llm/body.rs` | how a request leaves the process (`docs/performance/memory.md`): `BodySource`, the trait each wire's owned request implements by writing its typed, borrowed form; `streamed_request`, which serializes it on its own thread into a bounded pipe of 64 KB chunks the transport pumps, with `Content-Length` from a counting pass — so a body carrying a picture is never held whole | **pure** |
 | `llm/models.rs` | `/v1/models` response → `Vec<ModelEntry>` (parse pure; fetch boundary; each entry carries its model's reasoning capability — `docs/llm/reasoning.md`; records decode one at a time off borrowed `RawValue` slices, never a whole-list tree — `docs/performance/memory.md`; the Ollama wire's `/api/tags` + `/api/show` walk lives here too, as does a Cline sign-in's: the ClinePass plan's published list, each model's facts borrowed from Cline's catalog — `docs/providers/cline.md`) | split |
 | `llm/model_cache.rs` | the `/model` picker's list cache — the kept listing's file format (`CachedListing`), what a kept list is worth when the picker opens (`freshness`: fresh, stale and shown while fetched again, or another server's), the fingerprint of what a listing is fetched through, the file a provider's listing lives in, and the fetches still out (`FetchLedger`: one live ticket per provider, superseded by a newer fetch, waited on by a reopen, retired by a `/login` save or by an open that will not wait on it) with what an open does about each provider (`plan`) (`docs/llm/model-cache.md`) | **pure** |
@@ -81,6 +82,13 @@ A [recap](../slash-commands/recap.md) overrides the HTTP timeout on
 its own request so a slow model can take three minutes to respond.
 It reuses the same client and connection pool. The recap worker enforces
 one three-minute deadline across all attempts.
+
+Chat Completions decodes each frame's choices once for text, reasoning,
+tool calls and finish signals. A malformed usage report cannot swallow
+a valid choice. Ordinary turns keep partial text. A caller that needs a
+complete answer can request verification and supply a timeout. Only
+these calls inspect a malformed choice for a terminal error or refusal.
+See `src/llm/openai/completion.rs` and `docs/slash-commands/recap.md`.
 
 `reqwest` honours `HTTPS_PROXY` from the environment; the
 agent proxy's custom CA is loaded at runtime from `SSL_CERT_FILE` (or
