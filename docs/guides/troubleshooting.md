@@ -144,6 +144,7 @@ key avoids the browser altogether.
 | `Meta refused this API key — check it at https://dev.meta.ai/api-keys or paste another with /login` | Copy the key again from dev.meta.ai, or make a new one, and paste it with `/login` |
 | `Meta rejected the temporary key — send your message again to get a new one` | Send the message again; Meta Muse makes a new key for it |
 | `this Meta account has no billing set up — …` | Add a payment method at dev.meta.ai, or switch providers with `/model` |
+| `Meta signed you in but refused to issue an API key for this account …` | The Meta account has no Muse subscription: check it at dev.meta.ai, or make an API key there and connect the **Meta** row instead |
 | `this account has reached its Anthropic spend limit — …` | Raise the limit in the Anthropic Console, or switch providers with `/model` |
 | `… is rate-limiting this account — …` | Wait for the limit to reset, or switch models |
 

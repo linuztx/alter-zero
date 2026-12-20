@@ -43,6 +43,11 @@ class Stub(BaseHTTPRequestHandler):
         global polls, keys, turns
         self.record()
         body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        # An account Meta signs in but issues no key: the same flow under
+        # /noplan, logged as such, with a refused mint.
+        no_plan = self.path.startswith("/noplan/")
+        if no_plan:
+            self.path = self.path[len("/noplan"):]
         # auth.meta.com redirects unnamed clients to an HTML page. A form
         # submission must never follow that redirect and parse the page as JSON.
         if self.path.startswith("/redirect/") or (
@@ -81,6 +86,9 @@ class Stub(BaseHTTPRequestHandler):
             assert self.headers["Authorization"] == "Bearer identity-200"
             assert self.headers["x-api-version"] == "1.0.0"
             assert json.loads(body) == {}
+            if no_plan:
+                self.reply(403, {"title": "Forbidden", "detail": "Forbidden", "status": 403})
+                return
             keys += 1
             self.reply(200, {"api_key": f"minted-{keys}"})
         else:
@@ -150,6 +158,16 @@ for failure in redirect portal; do
 	expect_lacks "$page" -F "line 1 column 1" "the sign-in page showed a JSON parse error"
 done
 expect_lacks "$(cat "$META_LOG")" -F "/unsupported-browser" "followed a device-code redirect"
+
+# A key refused right after approval names the plan, never another
+# sign-in, which would end the same way.
+session="${S}_noplan"
+start_muse_login "$session" "$META_BASE/noplan"
+page="$(wait_pane 10 "$session" -F "refused to issue an API key")"
+dump "Meta without a plan" "$page"
+expect_has "$page" -F "(HTTP 403)" "the refusal did not keep Meta's status"
+expect_has "$page" -F "subscription" "the refusal did not name the plan"
+expect_lacks "$page" -F "sign in to Meta Muse again" "the refusal sent the user round the sign-in again"
 
 start_muse_login "$S200" "$META_BASE"
 device="$(wait_pane 5 "$S200" -F "MUSE-TEST")"

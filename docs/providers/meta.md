@@ -91,10 +91,15 @@ keeps the response body private.
    bearer to `POST https://api.meta.ai/muse-code/key` with `{}` and
    `x-api-version: 1.0.0`. Only report success once this returns an
    `api_key`. An account that still needs setup may receive an
-   `action_url` instead.
+   `action_url` instead, which the page shows as the sentence alone with
+   the link when it is a secure one. A 401 or 403 here comes moments after
+   Meta approved the identity, so the page names the account's Muse
+   subscription and the status rather than another sign-in, which would
+   end the same way. Any other failure keeps the message fields of Meta's
+   refusal, and never the rest of its body.
 4. Store the identity under `META_MUSE_IDENTITY_TOKEN`. Cache the Model
    API key in memory for just under a day and use it for listing and
-   inference. Mint a new one after expiry or rejection. If the mint itself
+   inference. Mint a new one after expiry or rejection. If a later mint
    returns 401 or 403, repeat `/login`. Meta issues no refresh token.
 
 `/usage` reports that Muse subscription limits are unavailable here. The

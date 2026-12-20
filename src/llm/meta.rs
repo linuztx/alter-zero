@@ -169,7 +169,8 @@ pub fn await_approval(device: &DeviceCode, cancel: &CancelToken) -> Result<Strin
         return Err(LlmError::Cancelled);
     }
     keys.0.remove(&identity);
-    keys.resolve(&identity, Instant::now(), || mint(&identity))?;
+    keys.resolve(&identity, Instant::now(), || mint(&identity))
+        .map_err(first_mint_refusal)?;
     Ok(identity)
 }
 
@@ -193,15 +194,20 @@ fn minted_key(status: u16, body: &str) -> Result<String> {
         action_url: Option<String>,
     }
     // Never put the raw mint response on the login page. It can carry a key.
+    // Only a refusal's message fields are read for Meta's own words.
     if !(200..300).contains(&status) {
         let message = if matches!(status, 401 | 403) {
             "Meta no longer accepts this sign-in — run /login and sign in to Meta Muse again"
+                .to_string()
         } else {
-            "Meta could not issue a Model API key — try again later"
+            match Refusal::parse(body).sentence() {
+                Some(words) => format!("Meta could not issue a Model API key: {words}"),
+                None => "Meta could not issue a Model API key — try again later".to_string(),
+            }
         };
         return Err(LlmError::Api {
             status,
-            body: message.into(),
+            body: message,
         });
     }
     let mint: Mint = serde_json::from_str(body)
@@ -213,7 +219,33 @@ fn minted_key(status: u16, body: &str) -> Result<String> {
         Some(link) => format!("Meta did not issue a key — complete setup at {link}"),
         None => "Meta did not issue a key — check your Muse subscription".into(),
     };
-    Err(LlmError::Decode(message))
+    // Meta answered and said why, so this is no decode failure: status 0
+    // shows the sentence alone.
+    Err(LlmError::Api {
+        status: 0,
+        body: message,
+    })
+}
+
+/// The sign-in page's wording of a mint that refused a **fresh** identity:
+/// the token was issued a moment ago, so the account is what lacks access,
+/// and [`minted_key`]'s "sign in again" would send the user round the same
+/// loop. Any other failure passes through.
+fn first_mint_refusal(error: LlmError) -> LlmError {
+    match error {
+        LlmError::Api {
+            status: status @ (401 | 403),
+            ..
+        } => LlmError::Api {
+            status: 0,
+            body: format!(
+                "Meta signed you in but refused to issue an API key for this account (HTTP \
+                 {status}) — check that it has a Muse subscription at dev.meta.ai, then press \
+                 Esc and try again"
+            ),
+        },
+        other => other,
+    }
 }
 
 /// Serialize mints so the picker, chat and background workers share a key.
@@ -565,5 +597,56 @@ mod tests {
         let advice = advise(401, BAD_KEY, Some(identity)).unwrap();
         assert!(advice.contains("send your message again"), "{advice}");
         assert!(!cache().0.contains_key(identity));
+    }
+
+    #[test]
+    fn a_mint_with_no_key_shows_its_sentence_alone() {
+        // Not a decode failure: Meta answered, and said why it gave no key.
+        let setup = minted_key(200, r#"{"action_url":"https://dev.meta.ai/billing"}"#)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            setup,
+            "Meta did not issue a key — complete setup at https://dev.meta.ai/billing"
+        );
+        let blank = minted_key(200, r#"{"api_key":" "}"#)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            blank,
+            "Meta did not issue a key — check your Muse subscription"
+        );
+    }
+
+    #[test]
+    fn a_key_refused_at_sign_in_names_the_plan_rather_than_another_sign_in() {
+        // The identity was issued a moment ago, so "run /login and sign in
+        // again" on the sign-in page would be a loop.
+        for status in [401, 403] {
+            let error = first_mint_refusal(minted_key(status, "{}").unwrap_err()).to_string();
+            assert!(!error.contains("/login"), "{error}");
+            assert!(error.contains("Muse subscription"), "{error}");
+            assert!(error.contains(&status.to_string()), "{error}");
+        }
+        // Any other failure keeps its own words.
+        let kept = first_mint_refusal(minted_key(502, "<html>").unwrap_err()).to_string();
+        assert_eq!(kept, minted_key(502, "<html>").unwrap_err().to_string());
+    }
+
+    #[test]
+    fn any_other_mint_failure_keeps_meta_s_words() {
+        let error = minted_key(
+            500,
+            r#"{"title":"Server Error","detail":"try later","status":500}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("try later"), "{error}");
+        // Words come from the refusal's message fields alone.
+        let error = minted_key(500, r#"{"api_key":"do-not-display","detail":"busy"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("busy"), "{error}");
+        assert!(!error.contains("do-not-display"), "{error}");
     }
 }
