@@ -43,8 +43,9 @@ context.
 | `/secrets` | Store credentials the agent uses by placeholder without seeing them |
 | `/quit` | Exit |
 
-Keep typing while `● Recapping…` appears. Sending a message cancels the
-request and briefly shows why progress stopped. The current model keeps
+Keep typing while `● Recapping…` appears. A message, shell command,
+`/compact` or follow-up turn cancels the request. A brief notice explains
+why unless the turn has other feedback. The current model keeps
 an explicit thinking opt-out. For temporary failures, `/recap` retries
 up to the **Error retry** count in `/settings` within three minutes. A
 failure message suggests what to try next. Each attempt allows 8 KiB

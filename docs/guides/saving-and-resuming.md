@@ -152,8 +152,9 @@ to return to the main conversation first.
 
 You can keep typing while the dot in `● Recapping…` blinks. A blank
 line separates it from the composer when space permits.
-Sending a message cancels the pending recap. A brief notice confirms
-the cancellation unless there's another message above the composer.
+A new message, shell command, `/compact` or follow-up turn cancels
+the pending recap. A brief notice explains why unless the new turn
+has other feedback to show.
 
 The **Recap** summarizes the task, recent progress and any blockers.
 If you stopped a turn, the model can flag unfinished work even after

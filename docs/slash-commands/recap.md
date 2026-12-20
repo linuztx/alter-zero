@@ -28,8 +28,9 @@ A transient automatic failure gets one silent retry after 30 seconds
 while the same conversation remains idle and unfocused. Manual requests
 show `● Recapping…` with a blinking dot and a blank row before the
 composer when space permits. A failure replaces progress with a toast.
-Sending a new message shows a cancellation toast unless
-the new turn already has feedback to show. Automatic work ends silently.
+Starting a turn with a message, a shell command, `/compact` or a
+follow-up cancels the request. A toast names the cause unless the
+new turn already has feedback to show. Automatic work ends silently.
 
 ## What the model receives
 
@@ -139,8 +140,9 @@ Headless runs never request a recap.
 deadline and retry. Loopback tests in `src/llm/backend.rs` check successful
 and interrupted replies on all five provider formats. `scripts/smoke.sh 200`
 checks focus reports, the opt-out, model override, progress spacing at
-two widths, transient retry, an early end of stream, cancellation and
-the next turn's request in a real terminal. Phase 201 pastes a false
+two widths, transient retry, an early end of stream, cancellation by
+message, shell command and `/compact`, and the next turn's request in
+a real terminal. Phase 201 pastes a false
 pending request into the offline demo, resizes the terminal and checks
 the saved recap on `--continue`. It then interrupts a batch of tools
 and checks that a fresh recap remembers the interruption after a restart.

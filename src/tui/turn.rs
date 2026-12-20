@@ -34,7 +34,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use alter_zero::app::{QueuedTurn, Role, ToastKind};
+use alter_zero::app::{App, QueuedTurn, Role, ToastKind};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
@@ -57,6 +57,17 @@ pub(crate) struct TurnInput {
 }
 
 impl Session<'_> {
+    /// Every turn revokes any pending recap. Only a manual one needs a
+    /// notice. Check for other feedback after the turn has cleared the
+    /// obsolete "already in progress" toast (docs/slash-commands/recap.md).
+    fn begin_app_turn(&mut self, begin: impl FnOnce(&mut App), reason: &str) {
+        let manual = self.app.recap_pending();
+        begin(&mut self.app);
+        if manual && self.app.toast().is_none() {
+            self.toast(format!("Recap cancelled when {reason}"), ToastKind::Info);
+        }
+    }
+
     /// Start one turn for `input`'s texts: record + commit each user bullet to
     /// scrollback, open the stream, reset the per-turn clocks, and spawn the
     /// backend on the joined prompt. Shared by the `Submit` key arm *and* every
@@ -95,13 +106,7 @@ impl Session<'_> {
                 ));
             }
         }
-        // The new turn revokes a manual /recap. Explain the disappearing
-        // progress row without covering feedback such as a masked secret.
-        let cancelled_recap = self.app.recap_pending();
-        self.app.begin_stream();
-        if cancelled_recap && self.app.toast().is_none() {
-            self.toast("Recap cancelled when you sent a message", ToastKind::Info);
-        }
+        self.begin_app_turn(App::begin_stream, "you sent a message");
         if !self.headless && self.models.is_real() && self.app.settings().tools {
             self.app.include_goal_guidance();
         }
@@ -214,7 +219,7 @@ impl Session<'_> {
         // codex-style exec cell (docs/input/shell-command.md). Suppressed under an
         // agent session view — and an active view flow — like every main
         // commit (docs/agents/agent-tool.md, docs/architecture/view-flow.md).
-        self.app.begin_shell(&command);
+        self.begin_app_turn(|app| app.begin_shell(&command), "you ran a shell command");
         if self.commits_allowed() {
             self.term
                 .insert_before(ui::message_lines(Role::Shell, &command, width));
@@ -316,7 +321,7 @@ impl Session<'_> {
     /// fabricate a user message or fire UserPromptSubmit (docs/extensions/hooks.md).
     fn start_synthetic_turn(&mut self, prompt: String) {
         self.models.mark_synthetic_turn();
-        self.app.begin_stream();
+        self.begin_app_turn(App::begin_stream, "a follow-up turn started");
         self.app.count_user_input(&prompt);
         self.render.reset();
         // A follow-up turn begins with text and no running command.
@@ -357,7 +362,7 @@ impl Session<'_> {
         let compact_backend = self
             .models
             .compact_backend(self.app.thinking.as_ref().map(|t| t.mode), false);
-        self.app.begin_compact(false);
+        self.begin_app_turn(|app| app.begin_compact(false), "you started /compact");
         self.app.count_user_input(context::SUMMARIZATION_PROMPT);
         self.render.reset();
         self.clocks.start_turn();

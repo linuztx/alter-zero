@@ -4,9 +4,9 @@
 # Hold a turn and a recap at the loopback provider while the composer
 # handles another /recap. Check the progress gap at two widths, model
 # selection, transient retry, fenced JSON, safe failures, focus events,
-# cancellation and isolation from later model input. A filter and a
-# reasoning overrun must each explain why an otherwise valid answer
-# never reaches the conversation.
+# cancellation by a message, shell command or /compact, and isolation
+# from later model input. A filter and a reasoning overrun must each
+# explain why an otherwise valid answer never reaches the conversation.
 # See docs/slash-commands/recap.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -40,6 +40,9 @@ replies = [
     '{"summary":"Filtered answer","next_action":null}',
     '{"summary":"Over-budget answer","next_action":null}',
     '{"summary":"Recovered after the overrun","next_action":null}',
+    '{"summary":"Outdated before the shell command","next_action":null}',
+    '{"summary":"Outdated before compaction","next_action":null}',
+    "Summary of the parser checks.",
 ]
 
 class Stub(BaseHTTPRequestHandler):
@@ -53,7 +56,7 @@ class Stub(BaseHTTPRequestHandler):
         if n > len(replies):
             self.send_error(400, "Unexpected request")
             return
-        if n in (1, 2, 7, 10):
+        if n in (1, 2, 7, 10, 15, 16):
             deadline = time.monotonic() + 20
             while not (root / f"release-{n}").exists():
                 if time.monotonic() >= deadline:
@@ -80,7 +83,7 @@ class Stub(BaseHTTPRequestHandler):
         try:
             self.reply((data + "data: [DONE]\n\n").encode(), "text/event-stream")
         except ConnectionError:
-            if n not in (7, 10, 13):  # A cancelled recap can close the connection.
+            if n not in (7, 10, 13, 15, 16):  # A cancelled recap can close the connection.
                 raise
 
     def reply(self, data, kind):
@@ -245,3 +248,22 @@ expect_lacks "$overrun" -F "Over-budget answer" "the reply outlived the reasonin
 submit "$S200" /recap
 recovered="$(wait_pane 5 "$S200" -F "⎿  Recovered after the overrun")" || fail "the next recap could not run after cancellation"
 expect_lacks "$recovered" -F "Recapping…" "progress remained after recovery"
+
+# Both non-message commands revoke the worker. The toast explains why
+# progress vanished, and neither command waits for the old provider call.
+submit "$S200" /recap
+wait_file 5 "$SMOKE_TMP/request-15" -F "loopback-recap" || fail "the pre-shell recap never started"
+submit "$S200" '!printf "SHELL_%s\n" Done'
+shell="$(wait_settled 5 "$S200" -F "SHELL_Done")" || fail "the pending recap blocked the shell command"
+expect_has "$shell" -F "Recap cancelled when you ran a shell command" "a shell command cancelled the recap silently"
+expect_lacks "$shell" -F "Recapping…" "progress survived the shell command"
+touch "$SMOKE_TMP/release-15"
+
+submit "$S200" /recap
+wait_file 5 "$SMOKE_TMP/request-16" -F "loopback-recap" || fail "the pre-compaction recap never started"
+submit "$S200" /compact
+compacted="$(wait_pane 5 "$S200" -F "Context compacted")" || fail "the pending recap blocked compaction"
+expect_has "$compacted" -F "Recap cancelled when you started /compact" "/compact cancelled the recap silently"
+expect_lacks "$compacted" -F "Recapping…" "progress survived compaction"
+expect_lacks "$compacted" -F "Outdated before" "a cancelled recap reached the conversation"
+touch "$SMOKE_TMP/release-16"

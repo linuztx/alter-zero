@@ -443,9 +443,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Manual recap progress** borrows the toast row for `● Recapping…`.
   Leave a blank row before the composer rule when two rows fit.
   Only the dim bullet blinks. Toasts take priority. Hidden progress and
-  automatic recaps schedule no frames. Sending cancels the request and
-  shows `Recap cancelled when you sent a message` unless the new turn
-  has feedback of its own. Name the refusal, filter, limit or interruption
+  automatic recaps schedule no frames. A cancellation toast names the
+  message, shell command, `/compact` or follow-up unless the new turn
+  has its own feedback. Name the refusal, filter, limit or interruption
   and suggest an action.
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`

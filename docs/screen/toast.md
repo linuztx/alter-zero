@@ -37,7 +37,10 @@ there" and fades it after a few seconds.
 | `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
 | `/recap` without conversation text | `Nothing to recap` | info |
 | `/recap` repeated during a request | `A recap is already in progress` | info |
-| Message sent during a manual recap | `Recap cancelled when you sent a message` unless another toast takes priority | info |
+| Message sent during a manual recap | `Recap cancelled when you sent a message` | info |
+| Shell command during a manual recap | `Recap cancelled when you ran a shell command` | info |
+| `/compact` during a manual recap | `Recap cancelled when you started /compact` | info |
+| Follow-up during a manual recap | `Recap cancelled when a follow-up turn started` | info |
 | Manual recap failed | `Recap failed: {reason} — {action}` | error |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
@@ -53,7 +56,8 @@ tool's clock (`docs/rendering/tool-pulse.md`). Only the bullet changes.
 A blank row separates the progress line from the box when space permits.
 A toast replaces both rows and pauses the blink. When the toast expires,
 progress returns if the request is still running. Hidden progress and
-automatic recaps schedule no frames. A successful recap becomes a local
+automatic recaps schedule no frames. Cancellation notices yield to any
+other feedback from the new turn. A successful recap becomes a local
 transcript cell (`docs/slash-commands/recap.md`).
 
 For a failed `/recap`, the error toast distinguishes a provider filter,

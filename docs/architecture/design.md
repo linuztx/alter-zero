@@ -300,11 +300,11 @@ an installer.
   a different model on the same provider. Recaps keep sampling controls and
   the current model's explicit thinking opt-out. Each request has a
   three-minute deadline across retries. Manual requests show progress
-  with a blank row above the composer when space permits. Sending a
-  message cancels the request and shows a notice unless the new turn
-  has feedback of its own. The worker checks the provider's completion
-  signal before reading a single answer from the reply, even when the
-  partial text already forms a valid JSON object. If a Chat frame fails
+  with a blank row above the composer when space permits. A new turn
+  cancels the request. A notice names the message, shell command,
+  `/compact` or follow-up unless that turn has feedback of its own.
+  The worker checks the provider's completion signal before accepting
+  an answer, even when the partial text already forms a valid JSON object. If a Chat frame fails
   to decode, recaps still check for a refusal, filter or limit.
   Each attempt allows 8 KiB of answer text and 128 KiB of reasoning.
   A blank Chat refusal field or a short offer to help can accompany a

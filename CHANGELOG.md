@@ -16,9 +16,11 @@ release heading when a version is cut.
 
 - **Catch up with `/recap`.** See what changed, what remains blocked and
   any agreed next step. Recaps can flag work you interrupted, even
-  after you reopen the conversation. Keep typing while `● Recapping…` appears a
-  blank line above the composer. After three successful turns, Alter Zero can
-  prepare a recap after 30 minutes away from the idle main conversation.
+  after you reopen the conversation. Keep typing while `● Recapping…`
+  appears a blank line above the composer. A notice explains when a
+  message, shell command, `/compact` or follow-up cancels the request.
+  After three successful turns, Alter Zero can prepare a recap when
+  you've been away from the idle main conversation for 30 minutes.
   Regaining focus, pressing a key or pasting cancels a pending automatic
   recap. Turn off **Automatic recaps** in `/settings` to request them
   only by hand. Both kinds use the conversation's model unless you choose
