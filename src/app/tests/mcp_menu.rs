@@ -255,6 +255,41 @@ fn a_snapshot_update_clamps_selections_in_place() {
     assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::List);
 }
 
+/// The config edited while the session runs adds and removes servers
+/// around the one on screen (`docs/extensions/mcp.md` *Edited while the
+/// session runs*): the open page follows its server by name, and a page
+/// whose server was removed falls back to the list, on the row it had.
+#[test]
+fn the_open_page_follows_its_server_when_servers_come_and_go() {
+    let mut app = mcp_app();
+    app.on_key(key(KeyCode::Down)); // linear
+    app.update_mcp_snapshot(vec![
+        snapshot("team", McpServerStatus::Pending, 0),
+        snapshot("deepwiki", McpServerStatus::Connected, 3),
+        snapshot("linear", McpServerStatus::NeedsAuth, 0),
+        snapshot("github", McpServerStatus::Disabled, 0),
+    ]);
+    let menu = app.mcp_menu.as_ref().unwrap();
+    assert_eq!(menu.servers[menu.selected].name, "linear");
+
+    app.on_key(key(KeyCode::Enter)); // linear's page
+    app.update_mcp_snapshot(vec![
+        snapshot("linear", McpServerStatus::NeedsAuth, 0),
+        snapshot("github", McpServerStatus::Disabled, 0),
+    ]);
+    let menu = app.mcp_menu.as_ref().unwrap();
+    assert_eq!(menu.page, McpPage::Server);
+    assert_eq!(menu.current_server().unwrap().name, "linear");
+
+    app.on_key(key(KeyCode::Enter)); // Authenticate: the auth page
+    assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Auth);
+    app.update_mcp_snapshot(vec![snapshot("github", McpServerStatus::Disabled, 0)]);
+    let menu = app.mcp_menu.as_ref().unwrap();
+    assert_eq!(menu.page, McpPage::List);
+    assert_eq!(menu.servers[menu.selected].name, "github");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseMcpMenu);
+}
+
 #[test]
 fn ctrl_c_closes_and_cancels_an_active_auth() {
     let mut app = mcp_app();
