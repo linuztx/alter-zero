@@ -101,27 +101,84 @@ fn valid_aside(text: &str) -> bool {
         return false;
     }
 
-    // Sample labels end with a colon. A correction must start a new
-    // clause, so e.g. "let me know if that was wrong" stays an offer.
-    static WITHDRAWN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
-            r"(?ix)
-            \b(example|sample\s+json|for\s+instance)\s*[:：]\s*$
-          | \b(ignore|disregard|do\s+not\s+use)\s+(that|this|it)\b
-          | (^|[.!?,;:])\s*(
-                actually\s*, | correction\s*: | my\s+mistake\b
-              | i\s+(retract|take\s+(that|it)\s+back|was\s+wrong|can(not|['’]t)\s+(help|confirm))\b
-              | (that|this|it)(
-                    (['’]s|\s+(is|was))\s+(incorrect|inaccurate|wrong|false|an\s+example)
-                  | (['’]s\s+not|\s+(is|was)(n['’]t|\s+not))\s+(true|correct|accurate|a\s+recap)
-                )\b
-              | (eso|esto)\s+no\s+(es|era)\s+(correcto|cierto)\b
+    !withdraws_answer(text)
+}
+
+// The surrounding notes are short. Read one clause at a time and reuse
+// its storage. A caveat about CI can follow an answer about local tests.
+fn withdraws_answer(text: &str) -> bool {
+    let mut text = text.replace('’', "'");
+    text.make_ascii_lowercase();
+    let punctuation = ['.', '!', '?', ',', ';', ':', '：'];
+    let mut words = Vec::new();
+    let mut after_actually = false;
+    for clause in text.split_inclusive(punctuation) {
+        words.clear();
+        for word in clause.trim_end_matches(punctuation).split_whitespace() {
+            match word {
+                "that's" => words.extend(["that", "is"]),
+                "it's" => words.extend(["it", "is"]),
+                "isn't" => words.extend(["is", "not"]),
+                "wasn't" => words.extend(["was", "not"]),
+                _ => words.push(word),
+            }
+        }
+        let words = words.as_slice();
+        if clause.ends_with([':', '：'])
+            && matches!(
+                words,
+                ["correction"] | [.., "example"] | [.., "sample", "json"] | [.., "for", "instance"]
             )
-        ",
+        {
+            return true;
+        }
+        if (after_actually && words.starts_with(&["only"])) || retracts(words) {
+            return true;
+        }
+        after_actually = words == ["actually"] && clause.ends_with(',');
+    }
+    false
+}
+
+// “I can't confirm that” retracts an answer. “I can't confirm that CI
+// passed” does not. Require a reference to the answer as a whole.
+fn retracts(words: &[&str]) -> bool {
+    let answer = |words: &[&str]| {
+        matches!(
+            words,
+            ["it" | "this" | "that"]
+                | ["the", "above"]
+                | ["the" | "this" | "that", "answer" | "recap"]
         )
-        .expect("valid recap correction pattern")
-    });
-    !WITHDRAWN.is_match(text)
+    };
+    match words {
+        ["my", "mistake"]
+        | ["i", "was", "wrong"]
+        | ["i", "take", "that" | "it", "back"]
+        | ["eso" | "esto", "no", "es" | "era", "correcto" | "cierto"] => true,
+        ["i", "retract", target @ ..]
+        | ["i", "cannot" | "can't", "confirm", target @ ..]
+        | ["i", "cannot" | "can't", "help", "with", target @ ..]
+        | [
+            target @ ..,
+            "is" | "was",
+            "wrong" | "false" | "inaccurate" | "incorrect",
+        ]
+        | [
+            target @ ..,
+            "is" | "was",
+            "not",
+            "true" | "correct" | "accurate",
+        ]
+        | [target @ .., "is" | "was", "not", "a", "recap"] => answer(target),
+        ["that" | "this" | "it", "is" | "was", "an", "example", ..] => true,
+        // An imperative can follow a preamble such as “if in doubt”.
+        _ => words.iter().enumerate().any(|(i, word)| match *word {
+            "ignore" | "disregard" => answer(&words[i + 1..]),
+            "use" if words[..i].ends_with(&["do", "not"]) => answer(&words[i + 1..]),
+            _ => false,
+        }),
+    }
 }
 
 // Only a single named wrapper is meaningful. Check its shape before
@@ -803,6 +860,34 @@ mod tests {
             format!("{object} It wasn’t incorrect."),
         ] {
             assert_eq!(parse_recap(&reply), parse_recap(object), "{reply}");
+        }
+    }
+
+    #[test]
+    fn a_caveat_about_other_work_does_not_retract_the_recap() {
+        let object = r#"{"summary":"Fixed the login test locally."}"#;
+        for note in [
+            "I can't confirm the deploy finished.",
+            "I can’t confirm that CI passed.",
+            "Actually, the branch isn't pushed.",
+            "I cannot help with the deployment.",
+            "Do not use this command in production.",
+        ] {
+            let reply = format!("{object} {note}");
+            assert_eq!(parse_recap(&reply), parse_recap(object), "{note}");
+        }
+    }
+
+    #[test]
+    fn a_correction_can_refer_to_the_answer_by_name() {
+        let object = r#"{"summary":"Deployed"}"#;
+        for note in [
+            "The above is wrong.",
+            "The recap is not correct.",
+            "I cannot confirm this recap.",
+            "Disregard the above.",
+        ] {
+            assert_eq!(parse_recap(&format!("{object} {note}")), None, "{note}");
         }
     }
 

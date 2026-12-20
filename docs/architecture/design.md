@@ -310,8 +310,8 @@ an installer.
   fragment. Ordinary turns continue to accumulate partial calls.
   Each attempt allows 8 KiB of answer text and 128 KiB of reasoning.
   A blank Chat refusal field, inline formatting in an introduction or
-  a short note can accompany a valid answer. The parser checks for
-  explicit corrections separately from the JSON structure.
+  a short note can accompany a valid answer. The parser distinguishes
+  direct retractions of the answer from caveats about other work.
   The worker distinguishes actual refusals, filters and limits so the
   app can explain them and skip a futile automatic retry.
   The result is a local cell in the transcript. It leaves the context and

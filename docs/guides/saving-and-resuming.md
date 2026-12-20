@@ -161,6 +161,9 @@ If you stopped a turn, the model can flag unfinished work even after
 you reopen the conversation. **Next** appears for an open question,
 an agreed step or a known way past a blocker.
 
+A short note can accompany the summary. If the model takes the answer
+back in that note, you may see `invalid model response`.
+
 The recap stays in the saved transcript (**Ctrl+O**) and leaves the model's
 context unchanged. To free up space, use [`/compact`](#keep-a-long-conversation-going).
 

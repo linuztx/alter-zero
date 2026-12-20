@@ -127,9 +127,11 @@ request and rules out an automatic retry.
 Accept one JSON object within 8 KiB. A short introduction and sign-off
 can each occupy up to 256 bytes. Formatting such as a backtick-quoted
 branch name must close on the same side of the object. A Markdown code
-fence can surround the entire object. A note like “Tests were not run”
-does not invalidate the answer. The parser checks for explicit sample
-labels and corrections, but cannot recognize every retraction in prose.
+fence can surround the entire object. A caveat about other work, such
+as “I can’t confirm the deploy finished”, can accompany the answer.
+An explicit withdrawal such as “I can’t confirm that” rules it out.
+The parser checks for sample labels and a few direct corrections.
+It cannot recognize every retraction in prose or every language.
 It accepts extra scalar metadata or one `recap` wrapper and rejects
 competing answers, error envelopes, tool calls and
 interrupted output. Each reply needs a nonempty `summary`. A missing,
