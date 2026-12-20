@@ -34,7 +34,8 @@ release heading when a version is cut.
   appears only after the provider confirms the reply is complete and
   sends no tool calls, even partial ones.
   Slow models have up to three minutes per request. Recaps respect the
-  current model's thinking opt-out and Responses verbosity setting.
+  current model's thinking opt-out, Responses verbosity and OpenRouter
+  Chat settings for `transforms` and `top_a`.
   A brief caveat about other work or a branch name in backticks can
   accompany the JSON. Recaps reject direct retractions and competing answers.
   Each attempt allows up to 128 KiB of reasoning alongside an 8 KiB answer.

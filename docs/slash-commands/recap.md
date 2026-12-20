@@ -61,6 +61,9 @@ its own defaults. Both keep the provider's routing, privacy and token
 limits, sampling options such as `temperature`, and reasoning controls
 such as `thinking`, `think`, `reasoning` and `reasoning_effort`. Only
 boolean thinking switches pass through from `chat_template_kwargs`.
+Chat Completions keeps OpenRouter’s `transforms` list, including an empty
+list to disable transforms, and the `top_a` sampling setting. A transform
+must be a string. Plugins such as web search stay off.
 Ollama also keeps `options` and `keep_alive`. The Responses API keeps
 `text.verbosity` set to `low`, `medium` or `high`, including on a retry
 without `text.format`. If the server rejects `text` itself the retry

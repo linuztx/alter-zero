@@ -139,6 +139,11 @@ fn retain_provider_settings(cfg: &mut ModelConfig, off: bool) {
         | "frequency_penalty"
         | "presence_penalty"
         | "repetition_penalty" => true,
+        // An empty list explicitly disables OpenRouter's default transform.
+        "transforms" if cfg.wire_api == WireApi::Chat => value
+            .as_array()
+            .is_some_and(|names| names.iter().all(Value::is_string)),
+        "top_a" if cfg.wire_api == WireApi::Chat => value.is_number(),
         "reasoning" | "reasoning_effort" => !off,
         "enable_thinking" | "disable_thinking" => keep_switch(key, value),
         "thinking" | "think" if off && cfg.wire_api == WireApi::Chat => {
@@ -579,6 +584,48 @@ mod tests {
         assert_eq!(body["provider"], routing);
         assert!(body.get("session_id").is_none());
         assert!(body.get("prompt_cache_key").is_none());
+    }
+
+    #[test]
+    fn a_chat_recap_keeps_transform_choices_and_top_a_without_plugins() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = "https://openrouter.ai/api/v1".into();
+        cfg.extra_body.insert("top_a".into(), json!(0.3));
+        cfg.extra_body
+            .insert("plugins".into(), json!([{"id":"web"}]));
+        let payload =
+            |cfg: &ModelConfig| OpenAiClient::new(config(cfg, None).unwrap()).build_payload(&[]);
+        for transforms in [json!(["middle-out"]), json!([])] {
+            cfg.extra_body
+                .insert("transforms".into(), transforms.clone());
+            let body = payload(&cfg);
+            assert_eq!(body["transforms"], transforms);
+            assert_eq!(body["top_a"], 0.3);
+            assert!(body.get("plugins").is_none());
+        }
+        cfg.drop_params = vec!["transforms".into(), "top_a".into()];
+        let body = payload(&cfg);
+        assert!(body.get("transforms").is_none());
+        assert!(body.get("top_a").is_none());
+    }
+
+    #[test]
+    fn a_recap_only_accepts_well_formed_chat_controls() {
+        let mut cfg = ModelConfig::fallback();
+        cfg.extra_body.insert(
+            "transforms".into(),
+            json!(["middle-out", {"prompt":"replace"}]),
+        );
+        cfg.extra_body.insert("top_a".into(), json!("high"));
+        let body = config(&cfg, None).unwrap().extra_body;
+        assert!(!body.contains_key("transforms"));
+        assert!(!body.contains_key("top_a"));
+        cfg.wire_api = WireApi::Responses;
+        cfg.extra_body.insert("transforms".into(), json!([]));
+        cfg.extra_body.insert("top_a".into(), json!(0.3));
+        let body = config(&cfg, None).unwrap().extra_body;
+        assert!(!body.contains_key("transforms"));
+        assert!(!body.contains_key("top_a"));
     }
 
     #[test]
