@@ -99,7 +99,9 @@ limit in the error message alone. Ignore any separate echoed request.
 The stream reader records whether the provider confirmed completion.
 Ordinary turns can keep partial text. Recaps require confirmation because
 the JSON can be valid even when a later event refuses the reply or the
-connection closes early.
+connection closes early. A Cloud Code recap cannot write tool signatures
+to the conversation’s cache, even when the provider sends a tool call
+with the same ID as an earlier turn.
 
 | Provider format | Evidence of completion |
 | --- | --- |

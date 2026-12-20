@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::{StopReason, StreamChoice, StreamOutcome};
+use super::{ErrorBody, StopReason, StreamChoice, StreamOutcome};
 
 /// An ordinary turn can use partial text. A recap needs confirmation
 /// from the wire, even when the partial text already parses as JSON.
@@ -103,16 +103,76 @@ impl StreamMode {
     }
 }
 
-/// Ordinary turns keep the last reason. A recap must also reject a
-/// refusal or interruption earlier in the stream, and must never join
-/// multiple alternative choices into one apparent answer.
+/// An ordinary Chat stream records just the last finish reason. Extra
+/// evidence is collected only for a caller that requested verification.
 #[derive(Default)]
 pub(super) struct ChatFinish {
-    mode: StreamMode,
-    choice: Option<u64>,
     pub(super) reason: Option<String>,
+    verification: Option<Verification>,
+}
+
+impl ChatFinish {
+    pub(super) fn new(mode: StreamMode) -> Self {
+        Self {
+            reason: None,
+            verification: mode.verifies().then(Verification::default),
+        }
+    }
+
+    pub(super) fn observe(&mut self, choice: &mut StreamChoice<'_>, single: bool) {
+        if let Some(checks) = &mut self.verification {
+            checks.observe(choice, single);
+        }
+        if let Some(reason) = choice.finish_reason.take().filter(|r| !r.is_empty()) {
+            self.reason = Some(reason);
+        }
+    }
+
+    pub(super) fn observe_error(&mut self, data: &str, error: Option<&ErrorBody>) {
+        if let Some(checks) = &mut self.verification {
+            // A non-text error message can hide a perfectly valid code.
+            let stop = match error {
+                Some(error) => error
+                    .code
+                    .as_ref()
+                    .and_then(|code| code.as_str())
+                    .and_then(Completion::api_code),
+                None => Completion::http_stop(data),
+            };
+            checks.stop = stop.or(checks.stop);
+        }
+    }
+
+    pub(super) fn recover(&mut self, choices: &str) {
+        if let Some(checks) = &mut self.verification {
+            checks.recover(choices);
+        }
+    }
+
+    pub(super) fn stop(&self) -> Option<Completion> {
+        self.verification.as_ref()?.stop
+    }
+
+    pub(super) fn drain(self, mut outcome: StreamOutcome, streamed: bool, done: bool) -> Drained {
+        outcome.finish_reason = self.reason;
+        let ended = streamed && (done || outcome.finish_reason.is_some());
+        let Some(checks) = self.verification else {
+            return Drained::new(outcome, ended);
+        };
+        let confirmed = !checks.rejected && (ended || (!streamed && checks.whole_message));
+        let mut reply = Drained::new(outcome, confirmed);
+        if let Some(stop) = checks.stop {
+            reply.completion = stop;
+        }
+        reply
+    }
+}
+
+#[derive(Default)]
+struct Verification {
+    choice: Option<u64>,
     rejected: bool,
-    pub(super) stop: Option<Completion>,
+    stop: Option<Completion>,
     whole_message: bool,
 }
 
@@ -121,47 +181,21 @@ fn is_chat_refusal(value: &RawValue) -> bool {
     !serde_json::from_str::<String>(value.get()).is_ok_and(|text| text.trim().is_empty())
 }
 
-impl ChatFinish {
-    pub(super) fn new(mode: StreamMode) -> Self {
-        Self {
-            mode,
-            ..Self::default()
+impl Verification {
+    fn observe(&mut self, choice: &StreamChoice<'_>, single: bool) {
+        self.rejected |= !single;
+        self.whole_message = choice.message.is_some() && choice.delta.is_none();
+        self.observe_index(choice.index);
+        if let Some(reason) = &choice.finish_reason {
+            self.check_reason(reason);
         }
-    }
-
-    pub(super) fn verifies(&self) -> bool {
-        self.mode.verifies()
-    }
-
-    pub(super) fn confirmed(&self, streamed: bool, done: bool) -> bool {
-        !self.rejected
-            && if streamed {
-                done || self.reason.is_some()
-            } else {
-                self.whole_message
-            }
-    }
-
-    pub(super) fn observe(&mut self, choices: &[StreamChoice<'_>]) {
-        if !self.verifies() {
-            return;
-        }
-        self.rejected |= choices.len() > 1;
-        self.whole_message =
-            matches!(choices, [choice] if choice.message.is_some() && choice.delta.is_none());
-        for choice in choices {
-            self.observe_index(choice.index);
-            if let Some(reason) = &choice.finish_reason {
-                self.check_reason(reason);
-            }
-            for part in choice.delta.iter().chain(&choice.message) {
-                self.check_part(
-                    part.refusal,
-                    part.tool_calls
-                        .as_ref()
-                        .is_some_and(|calls| !calls.is_empty()),
-                );
-            }
+        for part in choice.delta.iter().chain(&choice.message) {
+            self.check_part(
+                part.refusal,
+                part.tool_calls
+                    .as_ref()
+                    .is_some_and(|calls| !calls.is_empty()),
+            );
         }
     }
 
@@ -203,10 +237,7 @@ impl ChatFinish {
     /// when the ordinary frame decoder failed, read the stop signals without
     /// depending on the types of text, reasoning or tool-call fields. Never
     /// recover an answer from a frame we could not read.
-    pub(super) fn recover(&mut self, choices: &str) {
-        if !self.verifies() {
-            return;
-        }
+    fn recover(&mut self, choices: &str) {
         #[derive(Deserialize)]
         struct Choice<'a> {
             #[serde(borrow)]

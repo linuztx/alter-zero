@@ -87,7 +87,9 @@ Chat Completions decodes each frame's choices once for text, reasoning,
 tool calls and finish signals. A malformed usage report cannot swallow
 a valid choice. Ordinary turns keep partial text. A caller that needs a
 complete answer can request verification and supply a timeout. Only
-these calls inspect a malformed choice for a terminal error or refusal.
+these calls track conflicting choices and refusals or inspect a malformed
+choice for a stop signal. Cloud Code keeps tool signatures from ordinary
+turns alone so an unexpected call in a recap cannot replace one.
 See `src/llm/openai/completion.rs` and `docs/slash-commands/recap.md`.
 
 `reqwest` honours `HTTPS_PROXY` from the environment; the

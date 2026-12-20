@@ -218,9 +218,10 @@ request whose tool call comes back unsigned
 (`Function call is missing a thought_signature`). The crate deliberately
 keeps no reasoning in the derived context (`docs/rendering/thinking-stream.md`), so the
 signatures live **beside** it: `cloud_code` keeps a process-wide memo keyed by
-call id, bounded in bytes, filled from each finished round
+call id, bounded in bytes, filled from each finished chat round
 (`StreamAccumulator::finish` → `RoundEnd::signatures`), and the request
-builder looks every call up in it:
+builder looks every call up in it. A [recap](../slash-commands/recap.md)
+rejects unexpected tool calls and leaves the memo unchanged.
 
 - the **first** `functionCall` of each model content carries its signature —
   the real one when the memo has it, else Google's documented

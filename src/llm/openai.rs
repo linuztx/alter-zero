@@ -1468,7 +1468,11 @@ fn drain_cloud_code(
     // transport failure, which the bounded retry answers by voiding the
     // attempt (`docs/llm/offline.md` *A connection lost mid-reply*).
     let end = acc.finish().map_err(LlmError::Http)?;
-    super::cloud_code::remember_round(model, &end);
+    // Only a chat round can start a tool loop. A rejected side request
+    // must never overwrite a signature the next chat round will replay.
+    if let StreamMode::Chat = mode {
+        super::cloud_code::remember_round(model, &end);
+    }
     let complete = end.finish_reason.as_deref() == Some("stop");
     let outcome = StreamOutcome {
         text: super::thinking::ChatStreamResult {
@@ -1569,7 +1573,7 @@ fn drain_stream(
             &mut usage,
             &mut on_delta,
         );
-        if finish.stop.is_some() {
+        if finish.stop().is_some() {
             return SseStep::Done;
         }
         step
@@ -1594,7 +1598,7 @@ fn drain_stream(
                     on_delta(d);
                 },
             );
-            if let Some(stop) = finish.stop {
+            if let Some(stop) = finish.stop() {
                 return Ok(Drained {
                     outcome: StreamOutcome::default(),
                     completion: stop,
@@ -1621,20 +1625,15 @@ fn drain_stream(
             tool_calls: Vec::new(),
         });
     }
-    let complete = finish.confirmed(saw_sse_framing, done);
+
     let outcome = StreamOutcome {
         text: splitter.finish(),
         tool_calls: tools.finish(),
-        finish_reason: finish.reason,
         usage,
         // A cut call stays in `tool_calls`, its arguments truncated.
-        unfinished_call: None,
+        ..StreamOutcome::default()
     };
-    let mut reply = Drained::new(outcome, complete);
-    if let Some(stop) = finish.stop {
-        reply.completion = stop;
-    }
-    Ok(reply)
+    Ok(finish.drain(outcome, saw_sse_framing, done))
 }
 
 /// Folds the streamed `tool_calls` deltas — each keyed by an `index`, its
@@ -1889,20 +1888,9 @@ fn parse_sse_error(data: &str, raw: &str, finish: &mut ChatFinish) -> Option<Llm
     if raw.starts_with('"') {
         return string_error(raw);
     }
-    let Ok(error) = serde_json::from_str::<ErrorBody>(raw) else {
-        if finish.verifies() {
-            finish.stop = Completion::http_stop(data).or(finish.stop);
-        }
-        return None;
-    };
-    if finish.verifies() {
-        finish.stop = error
-            .code
-            .as_ref()
-            .and_then(serde_json::Value::as_str)
-            .and_then(Completion::api_code)
-            .or(finish.stop);
-    }
+    let error = serde_json::from_str::<ErrorBody>(raw).ok();
+    finish.observe_error(data, error.as_ref());
+    let error = error?;
     let status = error
         .code
         .as_ref()
@@ -1998,12 +1986,10 @@ fn chat_delta(
     finish: &mut ChatFinish,
     tools: &mut ToolCallAccumulator,
 ) -> Delta {
-    finish.observe(&choices);
     let mut out = Delta::default();
-    for choice in choices {
-        if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
-            finish.reason = Some(reason);
-        }
+    let single = choices.len() == 1;
+    for mut choice in choices {
+        finish.observe(&mut choice, single);
         let Some(delta) = choice.delta.or(choice.message) else {
             continue;
         };
@@ -3259,7 +3245,7 @@ mod tests {
         let mut finish = ChatFinish::default();
         assert!(parse_chat_frame(filtered, &mut finish).choices.is_none());
         assert_eq!(finish.reason, None);
-        assert_eq!(finish.stop, None);
+        assert_eq!(finish.stop(), None);
 
         let verified = StreamMode::Verified(crate::stream::RECAP_TIMEOUT);
         let mut finish = ChatFinish::new(verified);
@@ -3270,10 +3256,10 @@ mod tests {
                     .choices
                     .is_none()
             );
-            assert_eq!(finish.stop, None);
+            assert_eq!(finish.stop(), None);
         }
         assert!(parse_chat_frame(filtered, &mut finish).choices.is_none());
-        assert_eq!(finish.stop, Some(Completion::ContentFilter));
+        assert_eq!(finish.stop(), Some(Completion::ContentFilter));
         for (choices, expected) in [
             (
                 json!([null, {"finish_reason":"content_filter"}]),
@@ -3287,7 +3273,7 @@ mod tests {
             let frame = json!({"choices":choices}).to_string();
             let mut finish = ChatFinish::new(verified);
             parse_chat_frame(&frame, &mut finish);
-            assert_eq!(finish.stop, Some(expected));
+            assert_eq!(finish.stop(), Some(expected));
         }
     }
 

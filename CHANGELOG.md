@@ -32,7 +32,8 @@ release heading when a version is cut.
   only by hand. Both kinds use the conversation's model unless you choose
   another on the same provider with `ALTER_ZERO_RECAP_MODEL`. A recap
   appears only after the provider confirms the reply is complete and
-  sends no tool calls, even partial ones.
+  sends no tool calls, even partial ones. A rejected recap leaves Cloud
+  Code tool signatures from earlier turns intact.
   Slow models have up to three minutes per request. Recaps respect the
   current model's thinking opt-out, Responses verbosity and OpenRouter
   Chat settings for `transforms` and `top_a`.

@@ -6782,6 +6782,44 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn a_recap_cannot_replace_a_cloud_code_tool_signature() {
+        use crate::llm::cloud_code::{RoundEnd, memos_for, remember_round};
+
+        let id = "recap-signature-collision";
+        let history = [ChatMessage::assistant_tool_calls(
+            "",
+            vec![ToolCallSpec::function(id, "read", "{}")],
+        )];
+        let round = RoundEnd {
+            signatures: vec![(id.into(), "Y2hhdA==".into())],
+            ..RoundEnd::default()
+        };
+        remember_round("gemini-3-flash", &round);
+
+        // The last line can arrive at EOF, so cancellation after the delta
+        // cannot prevent the drain from finishing the round.
+        let event = serde_json::json!({"response":{"candidates":[{
+            "content":{"parts":[{
+                "functionCall":{"name":"read", "args":{}, "id":id},
+                "thoughtSignature":"c2lkZQ=="
+            }]},
+            "finishReason":"STOP"
+        }]}});
+        assert_eq!(
+            recap_from_wire(
+                WireApi::CloudCode,
+                "text/event-stream",
+                format!("data: {event}")
+            ),
+            Err(RecapError::ToolCall)
+        );
+        assert_eq!(
+            memos_for(&history)[id].signature.as_deref(),
+            Some("Y2hhdA==")
+        );
+    }
+
+    #[test]
     fn a_recap_preserves_a_definitive_stop_before_a_later_error_or_success() {
         use serde_json::json;
         let failed = json!({"type":"error","error":{"message":"stream closed"}});
