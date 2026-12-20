@@ -1,13 +1,8 @@
 # TUI design guide
 
-The design language of everything Alter Zero draws, so that a new page, cell
-or band reads as part of the same app. Each rule names the code that carries
-it and the page that says why. `CLAUDE.md` loads this page into every coding
-session beside `AGENTS.md`; any other reader reads it before changing
-`src/ui/`, a page's keys in `src/app/`, or what `src/tui/` paints.
-`ui::tests::tui_design` holds it to the code (*Keeping this page true*).
-Where the code breaks a rule here, follow the rule, not the code
-(*Known drift*).
+`CLAUDE.md` loads this guide beside `AGENTS.md` in every coding session.
+Read it before changing `src/ui/`, a page's keys in `src/app/`, or what
+`src/tui/` paints. Where the code differs, follow the guide (*Known drift*).
 
 ## Build from the sibling
 
@@ -280,6 +275,11 @@ Reach for these before writing a builder.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
+  `/mcp` follows the selected server by name. Removing or replacing it
+  clears any sign-in form and returns to the list. Server reviews name
+  the source. Personal changes start unchecked. Space selects, Enter
+  enables immediately. With no selection, only `Disable all` responds
+  to Enter. Disabling applies to this directory.
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
@@ -539,7 +539,7 @@ says why. A new page adds its row in the same commit.
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
 | `classifier_view` | Ctrl+D, Tab | pager, `context_view` | pager | `docs/tools/permissions.md` |
-| `config_review_view` | startup review | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
+| `config_review_view` | startup review and changes to personal MCP servers | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
 | `context_usage_view` | `/context` | info, `donate_view` | terse | `docs/context/context-usage.md` |
 | `context_view` | Ctrl+D | pager, Ctrl+O's | pager | `docs/context/context.md` |
 | `diff_view` | `/diff` | pager, workbench | keyed | `docs/slash-commands/diff.md` |
@@ -614,12 +614,10 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 
 ## Keeping this page true
 
-This page changes in the commit that changes what it describes, or it
-teaches the drift it exists to prevent. `ui::tests::tui_design` fails the
-`cargo test --lib ui::` loop when a `*_view` module has no row in *Every
-page*, a `Palette` role is missing from *Colour*, a code span names what the
-tree no longer has, or the page outgrows 40 KiB: keep the rule here and the
-reasons on the feature's page.
+Update this guide in the same commit as the code. `ui::tests::tui_design`
+checks each `*_view` row in *Every page*, each `Palette` role in *Colour*,
+cited names and the 40 KiB limit. Keep rules here and reasons on the
+feature's page.
 
 Testing what a user sees: build on plain lines and a `Buffer`, read back
 with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in

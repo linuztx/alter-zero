@@ -242,32 +242,31 @@ pub struct McpFile {
 /// error; a malformed document is one error naming the problem.
 #[must_use]
 pub fn parse_mcp_file(contents: &str) -> McpFile {
-    let mut out = McpFile::default();
-    if contents.trim().is_empty() {
-        return out;
-    }
-    let value: Value = match serde_json::from_str(contents.trim()) {
-        Ok(value) => value,
-        Err(e) => {
-            out.errors.push(format!("not valid JSON: {e}"));
-            return out;
+    McpFile::parse(contents).unwrap_or_else(|error| McpFile {
+        servers: Vec::new(),
+        errors: vec![error],
+    })
+}
+
+impl McpFile {
+    /// Distinguish a broken document from an empty server list on reload.
+    /// A bad entry in a valid document still leaves its siblings usable.
+    ///
+    /// # Errors
+    /// The document is not a JSON object with an optional server map.
+    pub fn parse(contents: &str) -> Result<Self, String> {
+        let root = parse_document(contents)?;
+        let mut out = Self::default();
+        if let Some(map) = root.get("mcpServers").and_then(Value::as_object) {
+            for (name, entry) in map {
+                match parse_server(entry) {
+                    Ok(config) => out.servers.push((name.clone(), config)),
+                    Err(reason) => out.errors.push(format!("{name}: {reason}")),
+                }
+            }
         }
-    };
-    let Some(servers) = value.get("mcpServers") else {
-        return out;
-    };
-    let Some(map) = servers.as_object() else {
-        out.errors
-            .push("\"mcpServers\" must be an object".to_string());
-        return out;
-    };
-    for (name, entry) in map {
-        match parse_server(entry) {
-            Ok(config) => out.servers.push((name.clone(), config)),
-            Err(reason) => out.errors.push(format!("{name}: {reason}")),
-        }
+        Ok(out)
     }
-    out
 }
 
 /// The per-project disabled sets the **user** file also carries
@@ -310,7 +309,7 @@ pub fn record_disabled(
     name: &str,
     disabled: bool,
 ) -> Result<String, McpWriteError> {
-    let mut root = parse_document(contents)?;
+    let mut root = parse_document(contents).map_err(McpWriteError::InvalidJson)?;
     let projects = root
         .entry("projects")
         .or_insert_with(|| Value::Object(Default::default()));
@@ -606,30 +605,23 @@ fn parse_oauth(
     }))
 }
 
-/// Parse the whole document for a CLI write: empty/whitespace contents are a
+/// Parse the whole document for reads and writes: empty/whitespace contents are a
 /// fresh `{}` (a `touch`ed file, or the boundary's missing-file read);
 /// anything else must be a JSON object whose `mcpServers`, when present, is
-/// an object too — else the write is refused ([`McpWriteError::InvalidJson`]).
-fn parse_document(contents: &str) -> Result<serde_json::Map<String, Value>, McpWriteError> {
+/// an object too.
+fn parse_document(contents: &str) -> Result<serde_json::Map<String, Value>, String> {
     let trimmed = contents.trim();
     if trimmed.is_empty() {
         return Ok(serde_json::Map::new());
     }
-    let value: Value = serde_json::from_str(trimmed)
-        .map_err(|e| McpWriteError::InvalidJson(format!("not valid JSON: {e}")))?;
-    match value {
-        Value::Object(map) => {
-            if map.get("mcpServers").is_some_and(|s| !s.is_object()) {
-                return Err(McpWriteError::InvalidJson(
-                    "\"mcpServers\" must be an object".to_string(),
-                ));
-            }
-            Ok(map)
-        }
-        _ => Err(McpWriteError::InvalidJson(
-            "the document must be a JSON object".to_string(),
-        )),
+    let value: Value = serde_json::from_str(trimmed).map_err(|e| format!("not valid JSON: {e}"))?;
+    let Value::Object(map) = value else {
+        return Err("the document must be a JSON object".to_string());
+    };
+    if map.get("mcpServers").is_some_and(|s| !s.is_object()) {
+        return Err("\"mcpServers\" must be an object".to_string());
     }
+    Ok(map)
 }
 
 /// Re-render the user file with `name`'s entry added — `record_disabled`'s
@@ -643,7 +635,7 @@ pub fn record_server(
     name: &str,
     config: &McpServerConfig,
 ) -> Result<String, McpWriteError> {
-    let mut root = parse_document(contents)?;
+    let mut root = parse_document(contents).map_err(McpWriteError::InvalidJson)?;
     let servers = root
         .entry("mcpServers")
         .or_insert_with(|| Value::Object(Default::default()));
@@ -661,7 +653,7 @@ pub fn record_server(
 /// its declaration order. Removing the last server drops the empty
 /// `mcpServers` key (the file stays a diff from empty), never the document.
 pub fn remove_server(contents: &str, name: &str) -> Result<String, McpWriteError> {
-    let mut root = parse_document(contents)?;
+    let mut root = parse_document(contents).map_err(McpWriteError::InvalidJson)?;
     let Some(servers) = root.get_mut("mcpServers").and_then(Value::as_object_mut) else {
         return Err(McpWriteError::Missing);
     };
@@ -1166,6 +1158,11 @@ mod tests {
         assert!(file.servers.is_empty());
         assert_eq!(file.errors.len(), 1);
         assert!(file.errors[0].contains("not valid JSON"));
+        // An invalid top level must never look like a deletion on reload.
+        for contents in ["[]", "null", "42"] {
+            assert!(McpFile::parse(contents).is_err(), "{contents}");
+            assert_eq!(parse_mcp_file(contents).errors.len(), 1, "{contents}");
+        }
         // An empty or serverless document is fine.
         assert!(parse_mcp_file("").errors.is_empty());
         assert!(parse_mcp_file("{}").errors.is_empty());

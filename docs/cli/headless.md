@@ -202,10 +202,10 @@ with a note on stderr: a log with one stray byte is still worth reading.
    variables) — a CI job "succeeding" on a canned demo reply is the worst
    failure a misconfiguration could have. `ALTER_ZERO_DUMMY=1` still forces
    the demo, which is how the tests run offline.
-4. **MCP servers settle first**: the TUI connects servers in the background
-   and a turn simply runs without the ones still connecting; a headless run
-   is over in seconds, so it waits until no server is `Pending` (each is
-   bounded by its own startup timeout) before the first request.
+4. **MCP servers settle first**. A headless run uses its startup snapshot
+   and waits until no server is `Pending` (each has its own startup
+   timeout) before the first request. The TUI connects startup servers in
+   the background and waits for personal additions approved mid-session.
 5. **The prompt is submitted** through the same path as the `[PROMPT]`
    shortcut — redacted against the secrets, then `start_turn`. A
    `--continue`d conversation already past its start line starts a summary

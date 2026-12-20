@@ -34,10 +34,12 @@ PowerShell script or a new executable launch. Legacy shell text retains its
 identity: a trusted matching pre-tool guard reports its launch failure rather
 than being silently dropped or interpreted as PowerShell.
 
-Not reviewed: the user's own MCP servers (`~/.alter-zero/mcp.json`, written by
-the user or `alter-zero mcp add` — Claude Code does not ask about them
-either), skills and subagent definitions (markdown that runs nothing on load,
-`docs/config/project-config.md`).
+At startup the user's personal MCP file is trusted. During an interactive
+session new or changed personal entries wait for the same servers page
+(`docs/extensions/mcp.md`). File edits alone can introduce them in modes
+where launching the command would have required permission. Skills and
+subagent definitions are markdown that runs nothing on load
+(`docs/config/project-config.md`).
 
 ## The store: `trust.json`
 
@@ -186,21 +188,23 @@ Every item shows **verbatim** what would run — a hook's whole command, a
 server's command line or URL and its environment — word-wrapped, never cut,
 since the tail of a command (`| sh`, a redirect) is the part worth reading.
 Items are grouped by the file they came from. A changed item says so in amber
-and shows what it was. Everything starts selected, as in Claude Code: the
-dialog exists to make sure the user saw what runs, not to make running it
-hard.
+and shows what it was. At startup everything starts selected. On a page
+that includes personal MCP changes during a session, all boxes start
+clear. The user can see this page just after pressing Enter to send
+a message, so a repeated Enter must leave the decision open.
 
 Keys: ↑/↓ move over the items and the two action rows (wrapping at the ends),
 Home/End jump, **Space** toggles the highlighted item, **Enter** confirms the
 selection from an item or the first action row and declines from the second,
-**Esc** declines. **Ctrl+C quits** without answering anything — unlike the
-pickers, whose Ctrl+C only closes them: this page opens by itself, a user
-who did not mean to face it wants out, and a decline on the servers page
-would record every server disabled. Nothing it asked about runs, and the
-next launch asks again. The one review the user opens on purpose — **Hooks**
-turned on in `/settings` (*After startup*) — is a picker they asked for, so
-its Ctrl+C closes it the pickers' way: nothing answered, nothing recorded,
-the session goes on (`ConfigReview::requested`).
+**Esc** declines. On a servers page opened during a session, confirming
+an empty selection does nothing. Use **Disable all** or **Esc** to
+decline every server.
+
+At startup **Ctrl+C** quits without answering anything. Nothing the
+review asked about runs, and the next launch asks again. During a
+session **Ctrl+C** closes the review without recording a decision
+(`ConfigReview::requested`). Pending personal changes come up again
+at the next message or when opening `/mcp`.
 
 What the answers mean:
 
@@ -281,9 +285,11 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
 
 - **It pins the command, not what the command reads.** `./fmt.sh` stays
   trusted when `fmt.sh` changes; both references draw the same line.
-- **No per-turn rescan.** Hooks and MCP files keep their read-once-at-startup
-  lifetime (`docs/config/project-config.md`); a hook added mid-session is reviewed at
-  the next launch.
+- Hooks and project MCP files stay at their startup versions until the next
+  launch (`docs/config/project-config.md`). Only personal MCP entries are
+  checked again at turn start and on opening `/mcp`. Declining one uses the
+  user file's per-directory switch. Approving one releases just the entry
+  shown, without writing to `trust.json`.
 
 ## Module split
 

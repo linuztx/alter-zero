@@ -30,9 +30,33 @@ directly, not `npx.cmd` or another batch launcher. Use an installed server's
 native executable, or pass its script to `node.exe` as an argument. Remote
 servers work the same way on both platforms.
 
-Servers are read when Alter Zero starts, so restart it to connect a server you
-just added. They're yours, in `~/.alter-zero/mcp.json`, and available in every
-project.
+You can also ask the agent to run either command for you. Your servers live
+in `~/.alter-zero/mcp.json` and are available in every project.
+
+### Use a new server in the same session
+
+Send your next message or open `/mcp`. Alter Zero checks your personal file
+and asks before starting a new or changed server. Check the command or URL,
+then press **Space** to select each server you trust and **Enter** to
+enable the selection. This disables the remaining servers on the page
+for this directory.
+
+Nothing starts selected. Pressing **Enter** again right after sending
+your message leaves the review open. **Esc** disables all listed servers
+for this directory. **Ctrl+C** closes the review without answering, so
+you'll see it again on your next message or in `/mcp`.
+
+You can ask to use the server in that next message. Alter Zero holds the
+request while you decide and the server connects. If it needs a login or
+fails to start, the turn continues without it. Check `/mcp` for details.
+Removing a server takes effect at the same checks. A turn already running
+keeps its tool list.
+
+The review protects a running session because a file edit can start a
+program or send credentials to a URL. At launch, personal entries still
+start automatically unless disabled. Remove any entry you don't trust
+with `az mcp remove <name>` before using it in another directory. Changes
+to a **project** file still need a restart and startup review.
 
 ### Use Keenable for web search
 
@@ -43,8 +67,8 @@ client. To use the same service as native MCP tools instead, run:
 az mcp add keenable --url https://api.keenable.ai/mcp --transport http
 ```
 
-No key or sign-in is needed. Restart Alter Zero and check that `keenable` is
-connected in `/mcp`. The skill then uses its search and page-read tools
+No key or sign-in is needed. Open `/mcp`, enable `keenable` and check that
+it connects. The skill then uses its search and page-read tools
 instead of the scripts, as it does for a connected Exa, Parallel or Tavily
 server; these go through your ordinary MCP permissions and don't need Python.
 
@@ -114,7 +138,7 @@ with its status:
 | `△ needs authentication` | Waiting for you to sign in |
 | `✘ failed` | Couldn't connect; its page says why |
 | `◯ disabled` | Turned off by you |
-| `⚠ awaiting review` | A project server you haven't answered the startup review for |
+| `⚠ awaiting review` | A server waiting for a decision in the review |
 | `◯ off` | MCP is turned off for this session |
 
 Choose a server to see its details (the command or URL, where it's
@@ -122,6 +146,11 @@ configured, its tools) and the actions that fit its state: **View tools**,
 **Authenticate**, **Re-authenticate**, **Clear authentication**, **Reconnect**,
 and **Disable** or **Enable**. Disabling a server is remembered for the current
 directory. **Esc** goes back a page; **Ctrl+C** closes the menu.
+
+If the list changes, `/mcp` keeps the same server highlighted. If the
+server you're viewing disappears or its configuration changes, you return
+to the list and any sign-in form closes. Check the new details before
+starting sign-in again.
 
 `/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.
@@ -222,9 +251,10 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
 
 ## When a server doesn't work
 
-- **It isn't listed.** Check the file is one of the three above, then restart:
-  the files are read at startup. A mistake in a file shows as a red message at
-  startup, starting `MCP config:`.
+- **It isn't listed.** Check the file location and open `/mcp` again.
+  A red `MCP config:` message points to a file problem. Invalid JSON leaves
+  the previous servers in place while you fix it. For project files,
+  restart Alter Zero.
 - **`✘ failed`.** Open its page in `/mcp` and read the `Error:` line. Common
   causes are a program that isn't installed
   (`could not start … (is it installed and on PATH?)`), an environment variable

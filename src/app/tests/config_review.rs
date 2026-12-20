@@ -162,6 +162,38 @@ fn enter_on_an_item_confirms_the_selection() {
 }
 
 #[test]
+fn a_second_enter_cannot_answer_an_unselected_live_server_review() {
+    let mut app = App::new();
+    let mut servers = servers_page(&["one", "two"]);
+    for item in &mut servers.sections[0].items {
+        item.checked = false;
+    }
+    app.open_requested_review(vec![servers.clone()]);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(checked(&app), [false, false]);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Char(' ')));
+    let Action::ReviewAnswered(answer) = app.on_key(key(KeyCode::Enter)) else {
+        panic!("an explicit selection can be enabled");
+    };
+    assert!(answer.confirmed);
+    assert_eq!(
+        answer.choices,
+        [
+            (server_item("one").key, false),
+            (server_item("two").key, true)
+        ]
+    );
+
+    app.open_requested_review(vec![servers]);
+    app.on_key(key(KeyCode::End));
+    let Action::ReviewAnswered(answer) = app.on_key(key(KeyCode::Enter)) else {
+        panic!("Disable all is always available");
+    };
+    assert!(!answer.confirmed);
+}
+
+#[test]
 fn enter_on_the_first_action_confirms_and_on_the_second_declines() {
     let mut app = App::new();
     app.open_config_review(vec![servers_page(&["gh"])]);

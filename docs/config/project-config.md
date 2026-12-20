@@ -94,9 +94,10 @@ out of the session (`mcp::merge_project_scopes`). Both project files are
 
 Project hooks/MCP files keep their subsystems' **read-once-at-bootstrap**
 lifetime; a decision made in the review, `/hooks` or `/mcp` applies to the
-copy read then. Mid-session edits need a restart, exactly like the
-user-level `hooks.json`/`mcp.json`, and are reviewed at the next launch.
-Skills keep their per-turn rescan.
+copy read then. Edits to those files and the user's `hooks.json` are
+reviewed at the next launch. Skills and personal MCP servers are checked
+again before each interactive turn. Opening `/mcp` also checks the personal
+file (`docs/extensions/mcp.md`).
 
 - `ALTER_ZERO_PROJECT_CONFIG` — default on; `0`/`false`/`no`/`off` turns the
   whole project layer off: no project hooks/MCP discovery, and so nothing of
@@ -137,7 +138,5 @@ Boundary (smoke-verified):
 - **No project-level `permissions.json`/`settings.json`.** Those are
   preference files, not capabilities; nothing in them is worth the trust
   surface today.
-- **No file watcher / per-turn rescan for hooks+MCP.** They keep their
-  established read-once lifetime; skills keep their rescan. A project layer
-  that appears mid-session is a restart away, like every other hooks/MCP
-  edit.
+- **No file watcher or per-turn rescan for project hooks and servers.**
+  A project layer that appears mid-session waits for a restart.

@@ -14,6 +14,12 @@ release heading when a version is cut.
 
 ### Added
 
+- **Add an MCP server without restarting.** Ask the agent to run
+  `az mcp add`, then send your next message or open `/mcp`. Review the
+  command or URL, press Space to select the server, then press Enter
+  to use its tools on that turn.
+  [Using MCP servers](docs/guides/using-mcp-servers.md#use-a-new-server-in-the-same-session)
+
 - **Catch up with `/recap`.** See what changed, what remains blocked and
   any agreed next step. Recaps can flag work you interrupted, even
   after you reopen the conversation. Keep typing while `● Recapping…`
@@ -37,6 +43,7 @@ release heading when a version is cut.
   Automatic recaps skip the retry. This includes context limits reported
   by LM Studio.
   [Conversation recaps](docs/guides/saving-and-resuming.md#catch-up-with-a-recap)
+
 - **Connect Meta with a Model API key or a Muse subscription** in `/login`.
   Choose **Meta** to paste a [Model API key](https://dev.meta.ai/api-keys)
   or **Meta Muse** to sign in with a device code.
@@ -54,6 +61,10 @@ release heading when a version is cut.
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 
 ### Fixed
+
+- **`/mcp` keeps the right server selected** when the list changes.
+  Removing or replacing an open server closes its details and clears
+  any sign-in form.
 
 - **Meta Muse sign-in** now identifies Alter Zero to Meta so the device
   request can get a code. If a redirect or web page intervenes, the error

@@ -500,10 +500,9 @@ impl<'t> Session<'t> {
         // the run), nothing connects at all. The event channel is a select!
         // source like the background shells'.
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mcp_manager = alter_zero::llm::mcp::McpManager::new(
-            mcp_tx,
-            super::mcp::load_mcp_sources(&cwd, &project, &trust, &plugins, &startup_providers.0),
-        );
+        let (sources, mcp_revision) =
+            super::mcp::load_mcp_sources(&cwd, &project, &trust, &plugins, &startup_providers.0);
+        let mcp_manager = alter_zero::llm::mcp::McpManager::new(mcp_tx, sources);
         if settings.mcp {
             mcp_manager.start_connections();
         } else {
@@ -815,6 +814,7 @@ impl<'t> Session<'t> {
             subagents,
             secrets,
             mcp: mcp_manager,
+            mcp_revision,
             trust,
             held_prompt: None,
             // Seeded with the startup walk's failures, so the first turn's
@@ -1375,7 +1375,7 @@ impl<'t> Session<'t> {
         // interrupt-lag freeze, on the quit path). The process exits right after
         // `term.restore()`, reaping any detached thread — the backend's and its
         // transport thread alike.
-        if let Some((cancel, handle)) = self.inflight.take() {
+        if let Some(super::turn::InFlight::Running(cancel, handle)) = self.inflight.take() {
             cancel.cancel();
             // A `!` shell turn's child is a separate PROCESS: the runner thread
             // dies with this process before its 20ms cancel poll can run, so the
@@ -1439,6 +1439,7 @@ impl<'t> Session<'t> {
     /// position), the herdr pane's state, the transcript worker's next jobs,
     /// and the detached-thread sweep.
     pub(crate) fn after_iteration(&mut self) {
+        self.resume_after_mcp();
         self.sync_recaps();
         // The context gauge (docs/context/token-estimate.md): whatever this iteration
         // added to the history — a message sent, a tool's output — shows on
