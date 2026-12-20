@@ -48,7 +48,7 @@ pub fn parse_recap(text: &str) -> Option<Recap> {
     }
     let text = text.trim();
     let (intro, mut body) = text.split_at(text.find(['{', '`'])?);
-    if !plain_aside(intro.trim_end()) {
+    if !plain_aside(intro.trim_end(), false) {
         return None;
     }
     let fenced = body.starts_with("```");
@@ -65,7 +65,7 @@ pub fn parse_recap(text: &str) -> Option<Recap> {
     if fenced {
         tail = tail.strip_prefix("```")?.trim_start();
     }
-    if !plain_aside(tail) {
+    if !plain_aside(tail, true) {
         return None;
     }
     let mut recap = recap_object(object)?;
@@ -80,7 +80,7 @@ pub fn parse_recap(text: &str) -> Option<Recap> {
 // Allow short introductions and sign-offs in the user's language. Reject
 // structural punctuation (including a second JSON value or a quotation)
 // and common indications that the model is disowning the answer.
-fn plain_aside(text: &str) -> bool {
+fn plain_aside(text: &str, sign_off: bool) -> bool {
     if text.is_empty() || text == "." {
         return true;
     }
@@ -93,18 +93,42 @@ fn plain_aside(text: &str) -> bool {
         return false;
     }
     let lower = text.to_ascii_lowercase().replace('’', "'");
-    // A conditional offer of help can say "if this is not enough".
-    // End the exception at a clause break or a "do not" instruction.
+    // An offer after the answer can mention an example or an error.
+    // The same words before the object can introduce a sample answer.
+    // Only the clause starting with the offer gets that exception.
     for clause in lower.split([',', '.', '!', '?', ';', ':', '\n', '—']) {
+        let clause = clause.trim_start();
+        if clause.contains("take that back") || clause.contains("take it back") {
+            return false;
+        }
+        let offer = sign_off
+            && [
+                "let me know ",
+                "please let me know ",
+                "happy to ",
+                "i'm happy to ",
+                "if you'd like ",
+                "if you would like ",
+                "if you need ",
+                "if you want ",
+                "would you like ",
+                "do you need ",
+                "do you want ",
+            ]
+            .iter()
+            .any(|phrase| clause.starts_with(phrase));
         let mut conditional = false;
         for word in clause.split(|c: char| !c.is_alphabetic() && c != '\'') {
             match word {
-                "if" => conditional = true,
-                "do" => conditional = false,
-                "not" if conditional => conditional = false,
-                "example" | "sample" | "instance" | "ignore" | "disregard" | "correction"
-                | "actually" | "error" | "refusal" | "cannot" | "can't" | "unable" | "won't"
-                | "not" => return false,
+                "if" if sign_off => conditional = true,
+                "do" | "but" | "however" => conditional = false,
+                "not" | "isn't" | "wasn't" | "wrong" if conditional => conditional = false,
+                "example" | "sample" | "error" | "mistake" if !offer => return false,
+                "incorrect" | "inaccurate" | "wrong" | "mistaken" | "retract" | "false"
+                | "isn't" | "wasn't" | "instance" | "ignore" | "disregard" | "correction"
+                | "actually" | "refusal" | "cannot" | "can't" | "unable" | "won't" | "not" => {
+                    return false;
+                }
                 _ => {}
             }
         }
@@ -658,6 +682,15 @@ mod tests {
             "Let me know if this is not enough.",
             "If anything is not clear, just ask!",
             "Is this helpful? If not, I can add details.",
+            "Let me know if you'd like an example.",
+            "Let me know if you need help fixing this error.",
+            "If you’d like a code sample, just ask!",
+            "Would you like an example of how to fix the error?",
+            "Please let me know if an example would help.",
+            "Happy to provide an example!",
+            "If this isn’t enough, just ask.",
+            "Let me know if you spot a mistake.",
+            "If anything looks wrong, let me know.",
         ] {
             let reply = format!("{object} {aside}");
             assert_eq!(parse_recap(&reply), parse_recap(object), "{reply}");
@@ -709,6 +742,18 @@ mod tests {
             r#"{"summary":"deployed"} I cannot confirm that."#,
             r#"This is not a recap: {"summary":"deployed"}"#,
             r#"{"summary":"deployed"} That is not correct."#,
+            r#"{"summary":"deployed"} Sorry, that was incorrect. It only reached staging."#,
+            r#"{"summary":"deployed"} That isn't correct."#,
+            r#"{"summary":"deployed"} That wasn’t accurate."#,
+            r#"{"summary":"deployed"} My mistake, it only reached staging."#,
+            r#"{"summary":"deployed"} I was wrong."#,
+            r#"{"summary":"deployed"} I retract that."#,
+            r#"{"summary":"deployed"} I take that back."#,
+            r#"{"summary":"deployed"} That’s false."#,
+            r#"If you'd like an example: {"summary":"deployed"}"#,
+            r#"{"summary":"deployed"} That was an example if you need one."#,
+            r#"{"summary":"deployed"} Let me know if you need more. This was an example."#,
+            r#"{"summary":"deployed"} If you need help, disregard that answer."#,
             r#"{"summary":"deployed"} If you read this, do not use it."#,
             r#"{"summary":"deployed"} If in doubt do not use this answer."#,
             r#"{"summary":"deployed"} Let me know if you need more. That is not true."#,
