@@ -94,6 +94,10 @@ wait_settled 15 "$sess" -F "Server installed" || { fail "agent could not install
 printf '%s\n' '{"mcpServers":{"project":{"command":"touch","args":["project-ran"]}}}' >"$work/.mcp.json"
 submit "$sess" "read ink"
 wait_pane 5 "$sess" -F "1 new MCP server found in your personal file" || { fail "next turn skipped the personal server review"; exit 1; }
+wait_for 3 "$sess" -F "[ ] notes · stdio" || { fail "the personal server was preselected"; exit 1; }
+# An extra Enter from sending the prompt cannot answer the review.
+keys "$sess" Enter Space
+wait_for 3 "$sess" -F "[✔] notes · stdio" || { fail "a stray Enter answered the review"; exit 1; }
 [ ! -e "$work/runs" ] || fail "server started before approval"
 # A concurrent edit cannot change which program the user is approving.
 cp "$file" "$work/good"
@@ -114,6 +118,14 @@ wait_for 5 "$sess" -E '^❯' || fail "manager did not close"
 sed 's|/runs|/other|g' "$work/good" >"$file"
 submit "$sess" "/mcp"
 wait_pane 5 "$sess" -F "1 MCP server changed in your personal file" || fail "/mcp skipped review of the changed command"
+wait_for 3 "$sess" -F "[ ] notes · stdio" || fail "the replacement was preselected"
+# Leaving with a box checked grants nothing. A fresh review starts clear.
+keys "$sess" Space C-c
+wait_for 5 "$sess" -F "notes · ⚠ awaiting review" || fail "Ctrl+C answered the review"
+keys "$sess" Escape
+wait_for 5 "$sess" -E '^❯' || fail "manager did not close after Ctrl+C"
+submit "$sess" "/mcp"
+wait_for 5 "$sess" -F "[ ] notes · stdio" || fail "the unanswered review did not reopen clear"
 keys "$sess" Escape
 wait_for 5 "$sess" -F "notes · ◯ disabled" || fail "declining did not return to a disabled server"
 wait_file 5 "$work/runs" -F stopped || fail "old server did not stop"
@@ -134,7 +146,7 @@ wait_for 5 "$sess" -E '^❯' || fail "empty manager did not close"
 printf '%s\n' '{"mcpServers":{"unavailable":{"command":"./absent"}}}' >"$file"
 submit "$sess" "check failure"
 wait_for 5 "$sess" -F "1 new MCP server found in your personal file" || fail "missing server skipped review"
-keys "$sess" Enter
+keys "$sess" Space Enter
 wait_settled 10 "$sess" -F "Failure handled" || fail "a failed connect lost the turn"
 submit "$sess" "/mcp"
 wait_pane 5 "$sess" -F "unavailable · ✘ failed" || fail "the failed server did not settle in /mcp"

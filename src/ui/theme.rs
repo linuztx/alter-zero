@@ -2712,12 +2712,14 @@ URL, whenever a session starts here. Its tool calls still follow your permission
 pub(super) const REVIEW_PERSONAL_SCOPE: &str = "User";
 pub(super) const REVIEW_PERSONAL_ORIGIN: &str = "your personal file";
 pub(super) const REVIEW_MIXED_ORIGIN: &str = "your configuration";
-pub(super) const REVIEW_PERSONAL_INFO: &str = "An enabled server starts now. Disabling a server \
-applies in this directory. Tool calls still follow your permission mode.";
+pub(super) const REVIEW_PERSONAL_INFO: &str = "Each selected server starts now. Others are \
+disabled in this directory. Tool calls still follow your permission mode.";
 
 /// The servers page's question, under its title on every rung that keeps
 /// the title.
 pub(super) const REVIEW_MCP_QUESTION: &str = "Select any you wish to enable.";
+pub(super) const REVIEW_PERSONAL_QUESTION: &str =
+    "Press Space to select servers, then Enter to enable them.";
 
 /// The two action rows on each page — what Enter on them answers.
 pub(super) const REVIEW_TRUST_LABEL: &str = "Trust selected and continue";

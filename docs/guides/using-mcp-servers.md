@@ -37,9 +37,14 @@ in `~/.alter-zero/mcp.json` and are available in every project.
 
 Send your next message or open `/mcp`. Alter Zero checks your personal file
 and asks before starting a new or changed server. Check the command or URL,
-then press **Enter** to enable it. **Space** changes the selection, and
-**Esc** disables all the listed servers for this directory. **Ctrl+C**
-leaves the review unanswered.
+then press **Space** to select each server you trust and **Enter** to
+enable the selection. This disables the remaining servers on the page
+for this directory.
+
+Nothing starts selected. Pressing **Enter** again right after sending
+your message leaves the review open. **Esc** disables all listed servers
+for this directory. **Ctrl+C** closes the review without answering, so
+you'll see it again on your next message or in `/mcp`.
 
 You can ask to use the server in that next message. Alter Zero holds the
 request while you decide and the server connects. If it needs a login or

@@ -454,19 +454,20 @@ fn build(
     let mut lines = vec![model_rule(width)];
     if shape.title {
         lines.push(title_line(page, position, width));
+        let has_personal =
+            page.kind == ReviewKind::McpServers && page.sections.iter().any(personal);
         if page.kind == ReviewKind::McpServers {
-            lines.extend(wrapped(
-                REVIEW_MCP_QUESTION,
-                Style::new().fg(model_id_color()),
-                width,
-            ));
+            let question = if has_personal {
+                REVIEW_PERSONAL_QUESTION
+            } else {
+                REVIEW_MCP_QUESTION
+            };
+            lines.extend(wrapped(question, Style::new().fg(model_id_color()), width));
         }
         if shape.info {
             let info = match page.kind {
                 ReviewKind::Hooks => REVIEW_HOOKS_INFO,
-                ReviewKind::McpServers if page.sections.iter().any(personal) => {
-                    REVIEW_PERSONAL_INFO
-                }
+                ReviewKind::McpServers if has_personal => REVIEW_PERSONAL_INFO,
                 ReviewKind::McpServers => REVIEW_MCP_INFO,
             };
             lines.extend(wrapped(info, dim, width));

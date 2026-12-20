@@ -372,6 +372,9 @@ impl TrustState {
         reviews.retain(|review| {
             awaiting.contains(&review.name) && !personal.iter().any(|p| p.name == review.name)
         });
+        // A live review may open immediately after Enter sends a message.
+        // Require a deliberate selection for every row on that page.
+        let preselect = personal.is_empty();
         let configured = reviews.into_iter().map(|review| (review, false));
         let personal = personal.into_iter().map(|review| (review, true));
         for (review, user) in configured.chain(personal) {
@@ -385,7 +388,7 @@ impl TrustState {
                 title: format!("{} · {}", review.name, review.config.transport_label()),
                 detail: server_detail(&review.config, user),
                 change,
-                checked: true,
+                checked: preselect,
                 key: ReviewKey::Server {
                     source: review.source.clone(),
                     name: review.name.clone(),

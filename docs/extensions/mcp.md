@@ -149,8 +149,11 @@ in place. An empty or deleted file removes the personal entries.
 File edits can run without asking in `edit` and `auto`. Starting a new
 program or sending headers to a different URL needs its own decision.
 The existing server review therefore holds each new or changed personal
-entry before it can connect. Approval covers the entry shown in the
-review. Declining uses the same per-directory disable as `/mcp`.
+entry before it can connect. On a page with personal changes, every box
+starts clear. Pressing Enter a second time after submitting a message
+leaves the decision open. Space selects a server and Enter confirms the
+selection. Approval covers the entry shown in the review. Declining
+uses the same per-directory disable as `/mcp`.
 Startup keeps its existing trust policy for personal files. A headless
 run uses its startup snapshot because it has nobody to answer a review.
 

@@ -550,6 +550,7 @@ fn a_live_personal_server_review_names_the_user_file_and_immediate_start() {
         lines[1].contains("1 new MCP server found in your personal file"),
         "{lines:#?}"
     );
+    assert!(lines[2].contains("Space to select"), "{lines:#?}");
     assert!(
         lines.iter().any(|line| line.contains("starts now")),
         "{lines:#?}"

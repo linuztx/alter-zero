@@ -953,7 +953,8 @@ an installer.
   unread if the lead hears how that run ended first.
 - **Personal MCP servers** (`docs/extensions/mcp.md`): opening `/mcp` or
   starting an interactive model turn checks the user file. New or changed
-  entries wait for review. The turn waits for approved connections before
+  entries wait for an explicit selection in the review, so a repeated
+  Enter cannot enable them. The turn waits for approved connections before
   deriving its tool set and reminder. Project files stay at the versions
   reviewed at startup, and unchanged servers keep their connections.
   The open `/mcp` menu follows a server by name as rows move. A change

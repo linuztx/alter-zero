@@ -141,8 +141,9 @@ such as the footer, a toast or a red cell, you cannot see: ask.
 When asked to add a personal MCP server, use `alter-zero mcp add <name>
 --url <URL>` or `alter-zero mcp add <name> -- <command> [args...]`.
 Keep credentials out of commands and replies. Tell the user to review the
-server on their next message or in `/mcp`. Once they approve and it connects,
-you can use its tools in that next turn. Project files still need a restart.
+server on their next message or in `/mcp`. They press Space to select it
+and Enter to enable it. Once it connects, you can use its tools in that
+next turn. Project files still need a restart.
 
 ## Report a bug
 

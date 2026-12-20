@@ -175,9 +175,9 @@ directory's rules.
 
 ## Nothing runs on its own unseen
 
-Hooks run commands of their own whenever their event fires, and MCP servers
-start programs or connect to URLs, so neither runs until you've seen it. When
-Alter Zero starts, it lists anything new or changed:
+Hooks run commands whenever their event fires, and MCP servers start
+programs or connect to URLs. At startup, Alter Zero asks you to review
+new or changed items from these sources.
 
 - hooks from your `~/.alter-zero/hooks.json`, from the project's
   `.alter-zero/hooks.json`, and from enabled plugins
@@ -190,10 +190,10 @@ headers. A changed item shows what it was before.
 
 | Key | What it does |
 | --- | --- |
-| **Space** | Select or deselect an item. Everything starts selected |
+| **Space** | Select or deselect an item. At startup, everything starts selected |
 | **Enter** | Trust the selected hooks, or enable the selected servers |
 | **Esc** | Continue without trusting any hook, or with every server disabled |
-| **Ctrl+C** | Quit without answering; you're asked again next time |
+| **Ctrl+C** | At startup, quit without answering. During a session, close the review |
 
 A hook you don't trust doesn't run, and you're asked about it again at the next
 launch. A server you don't enable stays disabled until you turn it on in
@@ -213,6 +213,10 @@ Personal servers already in `~/.alter-zero/mcp.json` at launch start
 without review unless disabled. During a session, the agent can edit
 that file. Opening `/mcp` or sending another message
 [asks before starting new or changed entries](using-mcp-servers.md#use-a-new-server-in-the-same-session).
+This review starts with every box clear. Press **Space** to select the
+servers you trust, then **Enter** to enable them. A second **Enter** after
+sending a message can't approve a server.
+
 Skills and agent definitions need no review.
 
 ## Give the agent credentials it never sees

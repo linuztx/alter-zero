@@ -188,21 +188,23 @@ Every item shows **verbatim** what would run — a hook's whole command, a
 server's command line or URL and its environment — word-wrapped, never cut,
 since the tail of a command (`| sh`, a redirect) is the part worth reading.
 Items are grouped by the file they came from. A changed item says so in amber
-and shows what it was. Everything starts selected, as in Claude Code: the
-dialog exists to make sure the user saw what runs, not to make running it
-hard.
+and shows what it was. At startup everything starts selected. On a page
+that includes personal MCP changes during a session, all boxes start
+clear. The user can see this page just after pressing Enter to send
+a message, so a repeated Enter must leave the decision open.
 
 Keys: ↑/↓ move over the items and the two action rows (wrapping at the ends),
 Home/End jump, **Space** toggles the highlighted item, **Enter** confirms the
 selection from an item or the first action row and declines from the second,
-**Esc** declines. **Ctrl+C quits** without answering anything — unlike the
-pickers, whose Ctrl+C only closes them: this page opens by itself, a user
-who did not mean to face it wants out, and a decline on the servers page
-would record every server disabled. Nothing it asked about runs, and the
-next launch asks again. The one review the user opens on purpose — **Hooks**
-turned on in `/settings` (*After startup*) — is a picker they asked for, so
-its Ctrl+C closes it the pickers' way: nothing answered, nothing recorded,
-the session goes on (`ConfigReview::requested`).
+**Esc** declines. On a servers page opened during a session, confirming
+an empty selection does nothing. Use **Disable all** or **Esc** to
+decline every server.
+
+At startup **Ctrl+C** quits without answering anything. Nothing the
+review asked about runs, and the next launch asks again. During a
+session **Ctrl+C** closes the review without recording a decision
+(`ConfigReview::requested`). Pending personal changes come up again
+at the next message or when opening `/mcp`.
 
 What the answers mean:
 

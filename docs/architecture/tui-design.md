@@ -283,7 +283,10 @@ Reach for these before writing a builder.
   clears any sign-in form.
   The servers review names the source in its headline. For personal
   changes it says an enabled server starts now and that disabling applies
-  in this directory. It uses the startup review's checkboxes and hint.
+  in this directory. It uses the startup review's checkboxes and hint,
+  with every box initially clear and a prompt to press Space to select,
+  then Enter to enable. Enter with no selection leaves the review open
+  unless the highlight is on `Disable all`.
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
