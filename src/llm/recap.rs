@@ -137,9 +137,9 @@ fn reach_recap(
     }
 }
 
-/// A request rejected before streaming can carry the same stop code as
-/// an in-band failure. Ignore free text, including any echoed prompt.
-fn http_stop(body: &str) -> Option<Completion> {
+/// HTTP errors and in-band failures can carry the same stop code.
+/// Ignore the message shape and any echoed prompt.
+pub(super) fn http_stop(body: &str) -> Option<Completion> {
     #[derive(serde::Deserialize)]
     struct Failure<'a> {
         #[serde(borrow)]

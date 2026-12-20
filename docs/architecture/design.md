@@ -302,7 +302,8 @@ an installer.
   message cancels the request and shows a notice unless the new turn
   has feedback of its own. The worker checks the provider's completion
   signal before reading a single answer from the reply, even when the
-  partial text already forms a valid JSON object.
+  partial text already forms a valid JSON object. If a Chat frame fails
+  to decode, recaps still check for a refusal, filter or limit.
   Each attempt allows 8 KiB of answer text and 128 KiB of reasoning.
   A blank Chat refusal field or a short offer to help can accompany a
   valid answer. The parser checks for retractions even after an offer.

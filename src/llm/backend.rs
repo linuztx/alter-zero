@@ -6514,6 +6514,61 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn a_chat_recap_keeps_stop_signals_even_with_unfamiliar_delta_fields() {
+        use serde_json::json;
+        let first = delta_frame("content", RECAP_JSON);
+        for (choice, error) in [
+            (
+                json!({"delta":{"content":[]},"finish_reason":"content_filter"}),
+                RecapError::ContentFilter,
+            ),
+            (
+                json!({"delta":{"reasoning":{}},"finish_reason":"length"}),
+                RecapError::OutputLimit,
+            ),
+            (
+                json!({"delta":{"tool_calls":{},"refusal":"Declined"}}),
+                RecapError::Refused,
+            ),
+            (
+                json!({"message":{"reasoning_content":[],"refusal":"Declined"}}),
+                RecapError::Refused,
+            ),
+            (
+                json!({"delta":{"content":[]},"finish_reason":"error"}),
+                RecapError::Incomplete,
+            ),
+            (
+                json!({"delta":{},"finish_reason":{}}),
+                RecapError::Incomplete,
+            ),
+            (
+                json!({"delta":{},"message":{"refusal":"Declined"},"finish_reason":"stop"}),
+                RecapError::Refused,
+            ),
+        ] {
+            let stop = json!({"choices":[choice]});
+            let body = format!("data: {first}\n\ndata: {stop}\n\ndata: [DONE]\n\n");
+            assert_eq!(
+                recap_from_wire(WireApi::Chat, "text/event-stream", body),
+                Err(error),
+                "{stop}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chat_recap_reads_a_filter_code_even_with_a_non_text_error_message() {
+        let first = delta_frame("content", RECAP_JSON);
+        let stop = r#"{"error":{"code":"content_filter","message":[]}}"#;
+        let body = format!("data: {first}\n\ndata: {stop}\n\ndata: [DONE]\n\n");
+        assert_eq!(
+            recap_from_wire(WireApi::Chat, "text/event-stream", body),
+            Err(RecapError::ContentFilter)
+        );
+    }
+
+    #[test]
     fn a_chat_recap_ignores_only_null_or_blank_refusal_placeholders() {
         use serde_json::json;
         for (refusal, accepted) in [

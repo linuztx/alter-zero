@@ -1828,7 +1828,10 @@ fn drain_stream(
 ) -> Result<Drained> {
     let mut splitter = ThinkingSplitter::new();
     let mut tools = ToolCallAccumulator::default();
-    let mut finish = ChatFinish::default();
+    let mut finish = ChatFinish {
+        recap: mode == StreamMode::Recap,
+        ..ChatFinish::default()
+    };
     let mut usage: Option<TokenUsage> = None;
     // A response that ignored `stream:true` has no SSE framing at all —
     // collect its raw lines (bounded) so EOF can fall back to parsing one
@@ -2169,7 +2172,12 @@ fn parse_sse_error(data: &str, finish: &mut ChatFinish) -> Option<LlmError> {
     if raw.trim_start().starts_with('"') {
         return in_band(serde_json::from_str(raw).ok()?);
     }
-    let error: ErrorBody = serde_json::from_str(raw).ok()?;
+    let Ok(error) = serde_json::from_str::<ErrorBody>(raw) else {
+        if finish.recap {
+            finish.stop = super::recap::http_stop(data);
+        }
+        return None;
+    };
     finish.stop = error
         .code
         .as_ref()
@@ -2284,6 +2292,7 @@ struct ToolCallDeltaParsed {
 /// multiple alternative choices into one apparent answer.
 #[derive(Default)]
 struct ChatFinish {
+    recap: bool,
     choice: Option<u64>,
     reason: Option<String>,
     rejected: bool,
@@ -2291,9 +2300,85 @@ struct ChatFinish {
     whole_message: bool,
 }
 
+// Compatible servers can send a blank placeholder instead of null.
+fn is_chat_refusal(value: &serde_json::value::RawValue) -> bool {
+    !serde_json::from_str::<String>(value.get()).is_ok_and(|text| text.trim().is_empty())
+}
+
+impl ChatFinish {
+    // Compatible servers also report their native end-of-sequence or
+    // stop-sequence marker. An unknown finish never confirms a recap.
+    fn check_reason(&mut self, reason: &str) {
+        if !reason.is_empty()
+            && !["stop", "eos", "eos_token", "end_turn", "stop_sequence"]
+                .iter()
+                .any(|stop| reason.eq_ignore_ascii_case(stop))
+        {
+            self.rejected = true;
+            let interruption = Completion::interrupted(reason);
+            if interruption != Completion::Incomplete {
+                self.stop.get_or_insert(interruption);
+            }
+        }
+    }
+}
+
+/// A shim can send a filter beside e.g. an array-valued `content`. Only
+/// when the ordinary frame decoder failed, read the stop signals without
+/// depending on the types of text, reasoning or tool-call fields. Never
+/// recover an answer from a frame we could not read.
+fn recover_chat_stop(data: &str, finish: &mut ChatFinish) {
+    use serde_json::value::RawValue;
+    #[derive(Deserialize)]
+    struct Frame<'a> {
+        #[serde(borrow)]
+        choices: Vec<&'a RawValue>,
+    }
+    #[derive(Deserialize)]
+    struct Choice<'a> {
+        #[serde(borrow)]
+        finish_reason: Option<&'a RawValue>,
+        #[serde(borrow)]
+        delta: Option<&'a RawValue>,
+        #[serde(borrow)]
+        message: Option<&'a RawValue>,
+    }
+    #[derive(Deserialize)]
+    struct Refusal<'a> {
+        #[serde(borrow)]
+        refusal: Option<&'a RawValue>,
+    }
+    let Ok(frame) = serde_json::from_str::<Frame>(data) else {
+        return;
+    };
+    finish.rejected |= frame.choices.len() > 1;
+    for raw in frame.choices {
+        let Ok(choice) = serde_json::from_str::<Choice>(raw.get()) else {
+            continue;
+        };
+        if let Some(reason) = choice.finish_reason {
+            match serde_json::from_str::<String>(reason.get()) {
+                Ok(reason) => finish.check_reason(&reason),
+                Err(_) => finish.rejected = true,
+            }
+        }
+        for part in [choice.delta, choice.message].into_iter().flatten() {
+            if let Ok(signal) = serde_json::from_str::<Refusal>(part.get())
+                && signal.refusal.is_some_and(is_chat_refusal)
+            {
+                finish.stop = Some(Completion::Refused);
+                return;
+            }
+        }
+    }
+}
+
 /// Extract tool-call fragments and record how the chat reply ended.
 fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDeltaParsed> {
     let Ok(payload) = serde_json::from_str::<StreamPayload>(data) else {
+        if finish.recap {
+            recover_chat_stop(data, finish);
+        }
         return Vec::new();
     };
     finish.rejected |= payload.choices.len() > 1;
@@ -2309,29 +2394,18 @@ fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDelt
             finish.rejected |= *finish.choice.get_or_insert(index) != index;
         }
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
-            // Compatible servers also report their native end-of-sequence
-            // or stop-sequence marker. Keep the raw reason for ordinary turns.
-            if !["stop", "eos", "eos_token", "end_turn", "stop_sequence"]
-                .iter()
-                .any(|stop| reason.eq_ignore_ascii_case(stop))
-            {
-                let interruption = Completion::interrupted(&reason);
-                if interruption != Completion::Incomplete {
-                    finish.stop.get_or_insert(interruption);
-                }
-                finish.rejected = true;
-            }
+            finish.check_reason(&reason);
             finish.reason = Some(reason);
         }
-        let delta = choice.delta.or(choice.message).unwrap_or_default();
-        // Compatible servers can send a blank placeholder instead of null.
-        // Only a decoded blank string is safe to ignore here.
-        if let Some(refusal) = delta.refusal
-            && !serde_json::from_str::<String>(refusal.get())
-                .is_ok_and(|text| text.trim().is_empty())
+        if choice
+            .delta
+            .iter()
+            .chain(&choice.message)
+            .any(|part| part.refusal.is_some_and(is_chat_refusal))
         {
             finish.stop = Some(Completion::Refused);
         }
+        let delta = choice.delta.or(choice.message).unwrap_or_default();
         if let Some(tool_calls) = delta.tool_calls {
             for tc in tool_calls {
                 let (name, arguments) = match tc.function {
@@ -3880,6 +3954,42 @@ mod tests {
     fn parse_sse_data_falls_back_to_message_for_non_streaming() {
         let (c, _r) = parse_sse_data(r#"{"choices":[{"message":{"content":"full"}}]}"#);
         assert_eq!(c, "full");
+    }
+
+    #[test]
+    fn only_recaps_recover_stop_signals_from_unreadable_chat_deltas() {
+        let filtered = r#"{"choices":[{"delta":{"content":[]},"finish_reason":"content_filter"}]}"#;
+        let mut finish = ChatFinish::default();
+        assert!(parse_sse_tool_calls(filtered, &mut finish).is_empty());
+        assert_eq!(finish.reason, None);
+        assert_eq!(finish.stop, None);
+
+        finish.recap = true;
+        for blank in [json!(null), json!("  ")] {
+            let frame = json!({"choices":[{"delta":{"content":[],"refusal":blank}}]});
+            assert!(parse_sse_tool_calls(&frame.to_string(), &mut finish).is_empty());
+            assert_eq!(finish.stop, None);
+        }
+        assert!(parse_sse_tool_calls(filtered, &mut finish).is_empty());
+        assert_eq!(finish.stop, Some(Completion::ContentFilter));
+        for (choices, expected) in [
+            (
+                json!([null, {"finish_reason":"content_filter"}]),
+                Completion::ContentFilter,
+            ),
+            (
+                json!([{"delta":{"refusal":"Declined"},"finish_reason":{}}]),
+                Completion::Refused,
+            ),
+        ] {
+            let frame = json!({"choices":choices}).to_string();
+            let mut finish = ChatFinish {
+                recap: true,
+                ..ChatFinish::default()
+            };
+            parse_sse_tool_calls(&frame, &mut finish);
+            assert_eq!(finish.stop, Some(expected));
+        }
     }
 
     #[test]
