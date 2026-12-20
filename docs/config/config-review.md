@@ -34,10 +34,12 @@ PowerShell script or a new executable launch. Legacy shell text retains its
 identity: a trusted matching pre-tool guard reports its launch failure rather
 than being silently dropped or interpreted as PowerShell.
 
-Not reviewed: the user's own MCP servers (`~/.alter-zero/mcp.json`, written by
-the user or `alter-zero mcp add` — Claude Code does not ask about them
-either), skills and subagent definitions (markdown that runs nothing on load,
-`docs/config/project-config.md`).
+At startup the user's personal MCP file is trusted. During an interactive
+session new or changed personal entries wait for the same servers page
+(`docs/extensions/mcp.md`). File edits alone can introduce them in modes
+where launching the command would have required permission. Skills and
+subagent definitions are markdown that runs nothing on load
+(`docs/config/project-config.md`).
 
 ## The store: `trust.json`
 
@@ -281,9 +283,11 @@ whole; only the last rung, with nothing else left to shed, cuts it to one row.
 
 - **It pins the command, not what the command reads.** `./fmt.sh` stays
   trusted when `fmt.sh` changes; both references draw the same line.
-- **No per-turn rescan.** Hooks and MCP files keep their read-once-at-startup
-  lifetime (`docs/config/project-config.md`); a hook added mid-session is reviewed at
-  the next launch.
+- Hooks and project MCP files stay at their startup versions until the next
+  launch (`docs/config/project-config.md`). Only personal MCP entries are
+  checked again at turn start and on opening `/mcp`. Declining one uses the
+  user file's per-directory switch. Approving one releases just the entry
+  shown, without writing to `trust.json`.
 
 ## Module split
 

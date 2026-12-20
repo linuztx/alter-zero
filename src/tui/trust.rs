@@ -359,12 +359,22 @@ impl TrustState {
 
     /// The servers page: the servers the manager holds for the review
     /// (`awaiting`), each under the file declaring it.
-    pub(crate) fn mcp_page(&self, awaiting: &[String], home: Option<&Path>) -> Option<ReviewPage> {
+    fn mcp_page(
+        &self,
+        awaiting: &[String],
+        personal: Vec<ServerReview>,
+        home: Option<&Path>,
+    ) -> Option<ReviewPage> {
         let mut sections: Vec<ReviewSection> = Vec::new();
-        for review in self.server_reviews() {
-            if !awaiting.contains(&review.name) {
-                continue;
-            }
+        // A personal entry can shadow a declined project or plugin entry.
+        // Show only the declaration whose approval would actually run it.
+        let mut reviews = self.server_reviews();
+        reviews.retain(|review| {
+            awaiting.contains(&review.name) && !personal.iter().any(|p| p.name == review.name)
+        });
+        let configured = reviews.into_iter().map(|review| (review, false));
+        let personal = personal.into_iter().map(|review| (review, true));
+        for (review, user) in configured.chain(personal) {
             let change = match &review.trust {
                 ServerTrust::Changed { changes } => Some(ItemChange::Parts(
                     changes.iter().map(ServerChange::describe).collect(),
@@ -373,7 +383,7 @@ impl TrustState {
             };
             let item = ReviewItem {
                 title: format!("{} · {}", review.name, review.config.transport_label()),
-                detail: server_detail(&review.config),
+                detail: server_detail(&review.config, user),
                 change,
                 checked: true,
                 key: ReviewKey::Server {
@@ -385,7 +395,9 @@ impl TrustState {
             // A plugin's server is shown as its plugin's; a project's as the
             // project's (`docs/extensions/plugins.md` *Trust*).
             let source = Path::new(&review.source);
-            let scope = if self.plugins.owners.contains_key(source) {
+            let scope = if user {
+                "User".to_string()
+            } else if self.plugins.owners.contains_key(source) {
                 self.plugin_scope(source)
             } else {
                 "Project".to_string()
@@ -482,12 +494,22 @@ impl TrustState {
 }
 
 /// A server's detail rows on the review: its command line or URL, then for
-/// a local server its environment (`KEY=value` — what the program starts
-/// with is part of what runs), and for a remote one the names of the
-/// headers it sends (never their values, a token's usual home).
-fn server_detail(config: &mcp::McpServerConfig) -> Vec<String> {
+/// a local server its environment (names only for personal entries),
+/// and for a remote one the names of the headers it sends (never their
+/// values, a token's usual home).
+fn server_detail(config: &mcp::McpServerConfig, user: bool) -> Vec<String> {
     let mut out = vec![config.target()];
+    if user && let mcp::McpServerConfig::Stdio { cwd: Some(cwd), .. } = config {
+        out.push(format!("cwd  {cwd}"));
+    }
     match config {
+        // Personal env values, like headers, often contain access tokens.
+        mcp::McpServerConfig::Stdio { env, .. } if user && !env.is_empty() => {
+            out.push(format!(
+                "env  {}",
+                env.keys().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
         mcp::McpServerConfig::Stdio { env, .. } if !env.is_empty() => {
             let pairs: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
             out.push(format!("env  {}", pairs.join("  ")));
@@ -612,9 +634,11 @@ impl Session<'_> {
         }
         if servers
             && self.mcp.is_active()
-            && let Some(page) = self
-                .trust
-                .mcp_page(&self.mcp.awaiting_review(), home.as_deref())
+            && let Some(page) = self.trust.mcp_page(
+                &self.mcp.awaiting_review(),
+                self.mcp.user_reviews(),
+                home.as_deref(),
+            )
         {
             pages.push(page);
         }
@@ -694,19 +718,32 @@ impl Session<'_> {
     /// it was selected; a declined one records every server disabled. The
     /// enabled ones connect at once.
     fn apply_servers_answer(&mut self, answer: &ReviewAnswer) -> Result<(), String> {
-        let decisions: Vec<(String, String, bool)> = answer
-            .choices
-            .iter()
-            .filter_map(|(key, checked)| match key {
-                ReviewKey::Server { source, name } => {
-                    Some((source.clone(), name.clone(), answer.confirmed && *checked))
+        let personal = self.mcp.user_reviews();
+        let mut decisions = Vec::new();
+        let mut result = Ok(());
+        for (key, checked) in &answer.choices {
+            let ReviewKey::Server { source, name } = key else {
+                continue;
+            };
+            let enabled = answer.confirmed && *checked;
+            if personal
+                .iter()
+                .any(|p| &p.name == name && &p.source == source)
+            {
+                if enabled {
+                    self.mcp.set_approved(name, true);
+                } else if let Err(error) = self.mcp.set_disabled(name, true) {
+                    result = Err(format!("{name} disabled for this session only — {error}"));
                 }
-                ReviewKey::Hook { .. } => None,
-            })
-            .collect();
-        let result = self.trust.record_servers(&decisions);
-        for (_, name, enabled) in &decisions {
-            self.mcp.set_approved(name, *enabled);
+            } else {
+                decisions.push((source.clone(), name.clone(), enabled));
+            }
+        }
+        if !decisions.is_empty() {
+            result = result.and(self.trust.record_servers(&decisions));
+            for (_, name, enabled) in &decisions {
+                self.mcp.set_approved(name, *enabled);
+            }
         }
         result
     }

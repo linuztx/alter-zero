@@ -951,6 +951,11 @@ an installer.
   user's own message starts again is announced to the lead as it starts, so
   the lead never goes on believing it failed or finished — the note dropped
   unread if the lead hears how that run ended first.
+- **Personal MCP servers** (`docs/extensions/mcp.md`): opening `/mcp` or
+  starting an interactive model turn checks the user file. New or changed
+  entries wait for review. The turn waits for approved connections before
+  deriving its tool set and reminder. Project files stay at the versions
+  reviewed at startup, and unchanged servers keep their connections.
 - **Subagent definitions** (`docs/agents/subagents.md`): which `subagent_type`s exist
   is authored, not compiled in — `agents/*.md` files of YAML frontmatter
   (`name`, `description`, `model`, `tools`) over a body that replaces the

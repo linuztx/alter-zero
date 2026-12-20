@@ -14,6 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
+- **Add an MCP server without restarting.** Ask the agent to run
+  `az mcp add`, then send your next message or open `/mcp`. Review the
+  command or URL and press Enter to use its tools on that turn.
+  [Using MCP servers](docs/guides/using-mcp-servers.md#use-a-new-server-in-the-same-session)
+
 - **The turn summary says when the turn finished**, after how long it took:
   `Glimmered for 3s · 11:14 PM`. A conversation resumed on a later day names
   the day too (`Dec 17 at 11:58 PM`). Turns recorded by older versions show no

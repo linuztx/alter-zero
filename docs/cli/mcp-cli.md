@@ -20,6 +20,12 @@ MCP servers in /home/user/.alter-zero/mcp.json:
   everything: npx -y @modelcontextprotocol/server-everything (stdio)
 ```
 
+The command writes the personal file. An interactive session checks that
+file before its next turn and when opening `/mcp`, including when the
+agent ran the command. New and changed servers wait for the user's
+approval before connecting (`docs/extensions/mcp.md`). The CLI needs
+no connection to the running session.
+
 ## What the references do (findings)
 
 Both reference implementations were read end to end; the grammars differ in

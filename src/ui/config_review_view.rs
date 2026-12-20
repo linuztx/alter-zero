@@ -106,6 +106,10 @@ fn counted(count: usize, noun: &str) -> String {
     }
 }
 
+fn personal(section: &ReviewSection) -> bool {
+    section.scope.as_deref() == Some(REVIEW_PERSONAL_SCOPE)
+}
+
 /// Where a servers page's servers come from, by the scope each file is
 /// shown under: a plugin's (`Plugin hello@demo`) is no project's.
 fn servers_origin(page: &ReviewPage) -> &'static str {
@@ -115,7 +119,11 @@ fn servers_origin(page: &ReviewPage) -> &'static str {
             .as_deref()
             .is_some_and(|scope| scope.starts_with(REVIEW_PLUGIN_SCOPE))
     };
-    if page.sections.iter().all(plugin) {
+    if page.sections.iter().all(personal) {
+        REVIEW_PERSONAL_ORIGIN
+    } else if page.sections.iter().any(personal) {
+        REVIEW_MIXED_ORIGIN
+    } else if page.sections.iter().all(plugin) {
         "your plugins"
     } else if page.sections.iter().any(plugin) {
         "this project and your plugins"
@@ -456,6 +464,9 @@ fn build(
         if shape.info {
             let info = match page.kind {
                 ReviewKind::Hooks => REVIEW_HOOKS_INFO,
+                ReviewKind::McpServers if page.sections.iter().any(personal) => {
+                    REVIEW_PERSONAL_INFO
+                }
                 ReviewKind::McpServers => REVIEW_MCP_INFO,
             };
             lines.extend(wrapped(info, dim, width));

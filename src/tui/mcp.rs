@@ -20,14 +20,15 @@ use super::{config, host};
 /// listed but held — plus this project's disabled set, the token-store path,
 /// and the timeout knobs. Pure parse/merge over boundary reads. Without a
 /// project layer (`ALTER_ZERO_PROJECT_CONFIG` off) no project file
-/// contributes at all.
+/// contributes at all. Keep a digest of the same read so the first
+/// interactive turn can skip merging an unchanged file too.
 pub(crate) fn load_mcp_sources(
     cwd: &Path,
     project: &str,
     trust: &super::trust::TrustState,
     plugins: &alter_zero::plugins::LoadedPlugins,
     providers: &alter_zero::llm::ProvidersFile,
-) -> McpSources {
+) -> (McpSources, Option<String>) {
     let project = project.to_string();
     let user_path = config::mcp_user_file_path();
     let user_contents = user_path
@@ -38,9 +39,51 @@ pub(crate) fn load_mcp_sources(
         .as_deref()
         .map(|contents| mcp::parse_disabled(contents, &project))
         .unwrap_or_default();
+    let declarations = merge_declarations(cwd, trust, plugins, user_path.as_deref(), user_file);
+    // The era cache is retired — a connect re-derives the verdict every
+    // time now, so the file only ever misleads (`docs/extensions/mcp.md`).
+    config::remove_retired_mcp_era_cache();
+    // Every provider's key variable — what a project's remote server may not
+    // have expanded into its URL or headers. The launch's own read of
+    // `providers.toml`, handed in (docs/performance/startup.md).
+    let protected_env = providers
+        .providers
+        .keys()
+        .map(|id| config::key_env_name(providers, id))
+        .collect();
+    let sources = McpSources {
+        disabled,
+        project,
+        user_file: user_path,
+        auth_path: config::mcp_auth_path(),
+        cwd: Some(cwd.to_path_buf()),
+        // This binary, for the tier that detaches a stdio server where no
+        // `setsid` binary exists (`docs/tools/tty-detach.md`) — the shells' helper.
+        detach_helper: std::env::current_exe().ok(),
+        startup_timeout: config::mcp_startup_timeout(),
+        tool_timeout: config::mcp_tool_timeout(),
+        protected_env,
+        ..declarations
+    };
+    (sources, user_contents.as_deref().and_then(revision))
+}
+
+/// A missing file and the CLI's empty-file read are the same revision.
+fn revision(contents: &str) -> Option<String> {
+    (!contents.is_empty()).then(|| alter_zero::trust::fingerprint(contents.as_bytes()))
+}
+
+/// The same approval-aware merge at startup and on reload. Only the
+/// personal file is fresh. A checkout cannot change what was reviewed.
+fn merge_declarations(
+    cwd: &Path,
+    trust: &super::trust::TrustState,
+    plugins: &alter_zero::plugins::LoadedPlugins,
+    user_path: Option<&Path>,
+    user_file: Option<mcp::McpFile>,
+) -> McpSources {
     let home = host::home_dir();
     let user_display = user_path
-        .as_deref()
         .map(|path| alter_zero::ui::display_cwd(path, home.as_deref()))
         .unwrap_or_else(|| "~/.alter-zero/mcp.json".to_string());
     // Where each project server stands with the review, and so which of
@@ -129,41 +172,66 @@ pub(crate) fn load_mcp_sources(
         }
         entries.push(entry);
     }
-    // The era cache is retired — a connect re-derives the verdict every
-    // time now, so the file only ever misleads (`docs/extensions/mcp.md`).
-    config::remove_retired_mcp_era_cache();
-    // Every provider's key variable — what a project's remote server may not
-    // have expanded into its URL or headers. The launch's own read of
-    // `providers.toml`, handed in (docs/performance/startup.md).
-    let protected_env = providers
-        .providers
-        .keys()
-        .map(|id| config::key_env_name(providers, id))
-        .collect();
     McpSources {
         entries,
         errors,
-        disabled,
         held,
-        project,
-        user_file: user_path,
-        auth_path: config::mcp_auth_path(),
-        cwd: Some(cwd.to_path_buf()),
-        // This binary, for the tier that detaches a stdio server where no
-        // `setsid` binary exists (`docs/tools/tty-detach.md`) — the shells' helper.
-        detach_helper: std::env::current_exe().ok(),
-        startup_timeout: config::mcp_startup_timeout(),
-        tool_timeout: config::mcp_tool_timeout(),
-        protected_env,
+        ..Default::default()
     }
 }
 
 impl Session<'_> {
+    /// Like the skills rescan, at the two places that need fresh data.
+    /// Skip the merge on unchanged bytes, including repeat errors. Never
+    /// change the declarations under a decision already on screen.
+    pub(crate) fn rescan_mcp(&mut self) {
+        if self.headless || self.app.config_review.is_some() {
+            return;
+        }
+        let Some(path) = config::mcp_user_file_path() else {
+            return;
+        };
+        let read = super::mcp_cli::read_user_file(&path);
+        let current = match &read {
+            Ok(text) => revision(text),
+            Err(error) => Some(error.clone()),
+        };
+        if self.mcp_revision != current {
+            self.mcp_revision = current;
+            let before = self.mcp.config_errors();
+            let updated = read.and_then(|text| {
+                let file = mcp::McpFile::parse(&text)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                let mut sources = merge_declarations(
+                    &self.cwd,
+                    &self.trust,
+                    &self.plugins,
+                    Some(&path),
+                    Some(file),
+                );
+                sources.disabled =
+                    mcp::parse_disabled(&text, &self.started_in.display().to_string());
+                Ok(sources)
+            });
+            self.mcp.refresh_servers(updated);
+            self.sync_setting_availability();
+            // As for a /mcp operation, the manager posts Changed. A
+            // submitted prompt also checks for it before spawning.
+            if self.mcp.config_errors() != before {
+                self.report_mcp_errors();
+            }
+        }
+        if self.mcp.is_active() && !self.mcp.user_reviews().is_empty() {
+            self.open_servers_review();
+        }
+    }
+
     /// `/mcp`: open the manager over the live snapshot — the
     /// `open_skills_menu` injection seam. It opens with MCP off too (the
     /// `/settings` **MCP** row), the `/hooks` and `/skills` rule: the list
     /// says so, and each server's own switch still moves.
     pub(crate) fn open_mcp_menu(&mut self) {
+        self.rescan_mcp();
         let snapshot = self.mcp.snapshot();
         self.app.open_mcp_menu(snapshot);
     }

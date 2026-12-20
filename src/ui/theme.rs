@@ -2709,6 +2709,12 @@ event fires, outside the permission prompt. Only hooks you trust will run.";
 pub(super) const REVIEW_MCP_INFO: &str = "An enabled server runs its command, or connects to its \
 URL, whenever a session starts here. Its tool calls still follow your permission mode.";
 
+pub(super) const REVIEW_PERSONAL_SCOPE: &str = "User";
+pub(super) const REVIEW_PERSONAL_ORIGIN: &str = "your personal file";
+pub(super) const REVIEW_MIXED_ORIGIN: &str = "your configuration";
+pub(super) const REVIEW_PERSONAL_INFO: &str = "An enabled server starts now. Disabling a server \
+applies in this directory. Tool calls still follow your permission mode.";
+
 /// The servers page's question, under its title on every rung that keeps
 /// the title.
 pub(super) const REVIEW_MCP_QUESTION: &str = "Select any you wish to enable.";

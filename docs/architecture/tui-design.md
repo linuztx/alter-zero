@@ -278,6 +278,9 @@ Reach for these before writing a builder.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
+  The servers review names the source in its headline. For personal
+  changes it says an enabled server starts now and that disabling applies
+  in this directory. It uses the startup review's checkboxes and hint.
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
@@ -528,7 +531,7 @@ says why. A new page adds its row in the same commit.
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
 | `classifier_view` | Ctrl+D, Tab | pager, `context_view` | pager | `docs/tools/permissions.md` |
-| `config_review_view` | startup review | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
+| `config_review_view` | startup review and changes to personal MCP servers | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
 | `context_usage_view` | `/context` | info, `donate_view` | terse | `docs/context/context-usage.md` |
 | `context_view` | Ctrl+D | pager, Ctrl+O's | pager | `docs/context/context.md` |
 | `diff_view` | `/diff` | pager, workbench | keyed | `docs/slash-commands/diff.md` |

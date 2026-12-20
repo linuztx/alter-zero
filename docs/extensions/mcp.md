@@ -137,6 +137,32 @@ The **user** file can be edited from the command line — `alter-zero mcp add
 {name} --url {url}` (and `add-json`/`remove`/`get`/`list`), resolved before
 the TUI boots like `--continue`/`--resume`; see `docs/cli/mcp-cli.md`.
 
+### Changes to the personal file during a session
+
+The interactive session checks the personal file when opening `/mcp` and
+before a model turn. This covers a CLI command run by the agent as well as
+an edit in another terminal. There is no idle watcher. The merge uses the
+project files read at launch, the session's review decisions and the
+currently loaded plugins. A broken document leaves the last working set
+in place. An empty or deleted file removes the personal entries.
+
+File edits can run without asking in `edit` and `auto`. Starting a new
+program or sending headers to a different URL needs its own decision.
+The existing server review therefore holds each new or changed personal
+entry before it can connect. Approval covers the entry shown in the
+review. Declining uses the same per-directory disable as `/mcp`.
+Startup keeps its existing trust policy for personal files. A headless
+run uses its startup snapshot because it has nobody to answer a review.
+
+Unchanged servers keep their transports. Removing or replacing a server
+withdraws its tools immediately, and a late connection result cannot
+attach to another entry that reused the name. A submitted turn waits
+for review and the first connection of approved entries, within the
+startup budget. The terminal loop keeps servicing input. The backend and
+the reminder are refreshed before that turn's first request, including
+the deferred tool listing and server instructions. A failed server or
+one that needs a login leaves the other tools available.
+
 Env knobs: `ALTER_ZERO_MCP` (seeds the `/settings` **MCP** row for the run,
 never saved — falsy starts the session with MCP off, *MCP off for the
 session* below), `ALTER_ZERO_MCP_FILE` (replaces the

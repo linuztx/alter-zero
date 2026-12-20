@@ -13,7 +13,7 @@
 #[cfg(unix)]
 use std::io::IsTerminal;
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use alter_zero::cli::{self, HelpPage, McpCli};
 use alter_zero::mcp::{self, McpServerConfig, McpWriteError};
@@ -201,7 +201,7 @@ fn with_user_file(body: impl FnOnce(&Path, String) -> Result<(), String>) -> i32
 
 /// Read the user file — a missing one is an empty config, any other failure
 /// is a loud error.
-fn read_user_file(path: &PathBuf) -> Result<String, String> {
+pub(super) fn read_user_file(path: &Path) -> Result<String, String> {
     match std::fs::read_to_string(path) {
         Ok(contents) => Ok(contents),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),

@@ -207,9 +207,13 @@ what the scripts in a project do before trusting hooks that call them.
 Change your mind later in `/hooks`, where **Enter** on a hook trusts it or
 stops trusting it, and in `/mcp`. Decisions are kept in
 `~/.alter-zero/trust.json`, outside the project, so a repository can't
-pre-approve itself. Servers in your own `~/.alter-zero/mcp.json` aren't
-reviewed, since you added them yourself, and neither are skills or agent
-definitions.
+pre-approve itself.
+
+Personal servers already in `~/.alter-zero/mcp.json` at launch start
+without review unless disabled. During a session, the agent can edit
+that file. Opening `/mcp` or sending another message
+[asks before starting new or changed entries](using-mcp-servers.md#use-a-new-server-in-the-same-session).
+Skills and agent definitions need no review.
 
 ## Give the agent credentials it never sees
 
