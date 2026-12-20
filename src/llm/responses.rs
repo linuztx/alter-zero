@@ -85,6 +85,11 @@ fn request<'a>(
     fields.insert("instructions".to_string(), json!(instructions));
     fields.insert("store".to_string(), json!(false));
     fields.insert("stream".to_string(), json!(true));
+    if super::meta::serves(cfg)
+        && let Some(limit) = super::meta::max_output(&cfg.model)
+    {
+        fields.insert("max_output_tokens".to_string(), json!(limit));
+    }
     let mut specs = match native {
         Some(native) => native_tools(tools, native),
         None => responses_tools(tools),
@@ -989,6 +994,39 @@ mod tests {
         assert!(
             build_payload(&cfg, &[], &[user("hi")])
                 .get("reasoning")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn meta_limits_output_by_model_and_keeps_the_session_cache_and_effort() {
+        use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+        let mut cfg = ModelConfig {
+            provider_id: "meta".into(),
+            cache_key: Some("session".into()),
+            thinking: Some(ThinkingMode::Effort(ReasoningEffort::High)),
+            ..ModelConfig::default()
+        };
+        for (id, limit) in [
+            ("muse-ember-1.1", 524_288),
+            ("muse-spark-1.3", 131_072),
+            ("muse-wonder-1.0", 131_072),
+        ] {
+            cfg.model = id.into();
+            let body = build_payload(&cfg, &[], &[user("hi")]);
+            assert_eq!(body["max_output_tokens"], limit);
+            assert_eq!(body["reasoning"], json!({"effort":"high","summary":"auto"}));
+            assert_eq!(body["prompt_cache_key"], "session");
+            assert_eq!(body["store"], false);
+        }
+        cfg.extra_body
+            .insert("max_output_tokens".into(), json!(512));
+        assert_eq!(build_payload(&cfg, &[], &[])["max_output_tokens"], 512);
+        cfg.extra_body.clear();
+        cfg.provider_id = "other".into();
+        assert!(
+            build_payload(&cfg, &[], &[])
+                .get("max_output_tokens")
                 .is_none()
         );
     }

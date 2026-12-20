@@ -106,6 +106,10 @@ pub(crate) fn not_a_listing(body: &str) -> LlmError {
 /// Returns a decode error when the body is neither the envelope nor a bare
 /// array of records.
 pub fn parse_models(body: &str, provider: &str) -> Result<Vec<ModelEntry>> {
+    parse_listing(body, provider, super::meta::is_provider(provider))
+}
+
+fn parse_listing(body: &str, provider: &str, meta: bool) -> Result<Vec<ModelEntry>> {
     let decode = |e: serde_json::Error| LlmError::Decode(e.to_string());
     // Most servers wrap the records in an envelope; Together AI answers with
     // the bare array (`docs/providers/user-providers.md`). Either way the records stay
@@ -131,7 +135,12 @@ pub fn parse_models(body: &str, provider: &str) -> Result<Vec<ModelEntry>> {
             // validated by the envelope parse, so the re-parse can only fail
             // on a shape the per-record skip covers anyway.
             let record: serde_json::Value = serde_json::from_str(raw.get()).ok()?;
-            entry_of(&record, provider)
+            let entry = entry_of(&record, provider)?;
+            if meta {
+                super::meta::chat_entry(entry)
+            } else {
+                Some(entry)
+            }
         })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1044,6 +1053,18 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             let _ = (&mut resp)
                 .take(MODELS_BODY_MAX_BYTES)
                 .read_to_string(&mut body);
+            let advice = match cfg.auth {
+                super::AuthScheme::MetaMuse => {
+                    super::meta::advise(status, &body, cfg.api_key.as_deref())
+                }
+                super::AuthScheme::ApiKey if super::meta::serves(cfg) => {
+                    super::meta::key_advice(status, &body)
+                }
+                _ => None,
+            };
+            if let Some(advice) = advice {
+                body = advice;
+            }
             return Err(LlmError::Api { status, body });
         }
         if cancel.is_cancelled() {
@@ -1103,7 +1124,10 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             .unwrap_or_else(|| cfg.api_model_base.clone());
         return ollama_catalog(&client, cfg, &auth, &base, &body, cancel);
     }
-    catalog_or_error(parse_models(&body, &cfg.provider_id)?, cfg.auth)
+    catalog_or_error(
+        parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?,
+        cfg.auth,
+    )
 }
 
 /// An xAI catalog out of its two listings' answers (`docs/providers/xai.md` *What
@@ -1400,6 +1424,74 @@ const MODELS_BODY_MAX_BYTES: u64 = 8 * 1024 * 1024;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_only_lists_the_accounts_chat_models_and_fills_in_missing_facts() {
+        let body = r#"{"data":[{"id":"muse-image-2.0"},{"id":"muse-video-2.0"},
+            {"id":"muse-realtime-voice-1.0"},{"id":"sam-3.1"},{"id":"muse-voice-transcribe-1.0"},
+            {"id":"muse-spark-1.3"},{"id":"muse-ember-1.1","owned_by":"meta"},
+            {"id":"muse-spark-2.0"},{"id":"muse-spark-1.2","context_length":32000,
+            "name":"My Spark","input_modalities":["text"]}]}"#;
+        let rows = parse_models(body, "meta").unwrap();
+        assert_eq!(
+            rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            [
+                "muse-ember-1.1",
+                "muse-spark-1.2",
+                "muse-spark-1.3",
+                "muse-spark-2.0"
+            ]
+        );
+        assert_eq!(rows[0].display_name, "Muse Ember 1.1");
+        assert_eq!(rows[0].vision, Some(true));
+        assert_eq!(rows[1].display_name, "My Spark");
+        assert_eq!(rows[1].context, Some(32_000));
+        assert_eq!(rows[1].vision, Some(false));
+        assert_eq!(rows[2].context, Some(1_048_576));
+        assert_eq!(rows[3].context, None);
+        assert!(rows[3].reasoning.is_none());
+        let mut account = parse_models(body, "meta_muse").unwrap();
+        for row in &mut account {
+            assert_eq!(row.provider, "meta_muse");
+            row.provider = "meta".into();
+        }
+        assert_eq!(rows, account);
+        let others = parse_models(body, "other").unwrap();
+        assert_eq!(others.len(), 9);
+        assert!(others.iter().all(|m| m.reasoning.is_none()));
+    }
+
+    #[test]
+    fn meta_thinking_is_mandatory_with_the_ladder_for_each_version() {
+        use ReasoningEffort::{High, Low, Max, Medium, Minimal, XHigh};
+        // A fresh pick starts where Meta runs with no level sent, the
+        // default each model's page names (`docs/llm/reasoning.md`).
+        for (model, has_max, default) in [
+            ("muse-ember-1.0", true, Max),
+            ("muse-ember-1.1", true, Max),
+            ("muse-spark-1.1", false, High),
+            ("muse-spark-1.2", false, High),
+            ("muse-spark-1.2-contributor", false, High),
+            ("muse-spark-1.3", true, High),
+            ("muse-spark-1.3-contributor", true, High),
+            ("muse-wonder-1.0", true, Max),
+        ] {
+            let rows = parse_models(&format!(r#"[{{"id":"{model}"}}]"#), "meta").unwrap();
+            let support = rows[0].reasoning.as_ref().expect("thinking available");
+            let mut expected = vec![Minimal, Low, Medium, High, XHigh];
+            if has_max {
+                expected.push(Max);
+            }
+            assert_eq!(support.efforts, expected, "{model}");
+            assert!(!support.can_disable);
+            assert_eq!(
+                support.default_mode(),
+                ThinkingMode::Effort(default),
+                "{model}"
+            );
+            assert!(support.descriptions.is_some());
+        }
+    }
 
     // --- Anthropic's `/v1/models` (docs/providers/claude.md) ---
 
@@ -3375,6 +3467,26 @@ mod tests {
             support.default_mode(),
             ThinkingMode::Effort(ReasoningEffort::Medium)
         );
+    }
+
+    #[test]
+    fn a_pasted_meta_key_refused_by_the_listing_says_what_to_do() {
+        let (port, _) = serve(|_| {
+            (
+                "401 Unauthorized",
+                r#"{"error":{"code":"invalid_api_key","message":"Unauthorized","param":null,"type":"authentication_error"}}"#,
+            )
+        });
+        let mut cfg = ModelConfig::fallback();
+        cfg.provider_id = "meta".to_string();
+        cfg.wire_api = crate::llm::WireApi::Responses;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_model_base = cfg.api_base.clone();
+        cfg.api_key = Some("LLM_1_mistyped".to_string());
+        let error = fetch_models(&cfg, &CancelToken::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Meta refused this API key"), "{error}");
     }
 
     /// An xAI sign-in's config listing from the stub at `port`.
