@@ -587,24 +587,32 @@ impl App {
         self.mcp_menu = None;
     }
 
-    /// Re-inject a fresh snapshot (an MCP event landed while the menu is
-    /// open) — selections clamp, the page holds, so a reconnect resolving
-    /// under the user never yanks them elsewhere. Servers are followed by
-    /// name, since the list can gain and lose servers around the one on
-    /// screen — a plugin turned off, the config read again
-    /// (`docs/extensions/mcp.md`) — and a page whose server left falls back
-    /// to the list, on the row it had.
+    /// Follow the highlighted server by name across snapshot updates.
+    /// An open page belongs to the declaration it showed. A different
+    /// server under the same name must never inherit its actions or
+    /// sign-in form (`docs/extensions/mcp.md`).
     pub fn update_mcp_snapshot(&mut self, servers: Vec<McpServerSnapshot>) {
         let Some(menu) = &mut self.mcp_menu else {
             return;
         };
-        let current = menu.current_server().map(|server| server.name.clone());
-        let listed = (menu.page == McpPage::List)
-            .then(|| menu.servers.get(menu.selected).map(|s| s.name.clone()))
-            .flatten();
-        let position = |servers: &[McpServerSnapshot], name: Option<&str>| {
-            name.and_then(|name| servers.iter().position(|server| server.name == name))
+        let row = if menu.page == McpPage::List {
+            menu.selected
+        } else {
+            menu.server
         };
+        let old = menu.servers.get(row);
+        let position = old.and_then(|old| servers.iter().position(|s| s.name == old.name));
+        if menu.page != McpPage::List
+            && !old.zip(position).is_some_and(|(old, index)| {
+                let new = &servers[index];
+                old.scope == new.scope
+                    && old.config_path == new.config_path
+                    && old.config == new.config
+            })
+        {
+            menu.page = McpPage::List;
+            menu.auth = McpAuthView::default();
+        }
         // On a server's page the selection is an *action*: a state change
         // reorders the list under it (a Reconnect turns the server
         // `connecting…`, whose list is shorter), and following the index
@@ -616,33 +624,11 @@ impl App {
                     .and_then(|s| server_actions(s).get(menu.selected).copied())
             })
             .flatten();
+        let clamp = |selected: usize, len: usize| selected.min(len.saturating_sub(1));
+        menu.server = position.unwrap_or_else(|| clamp(row, servers.len()));
         menu.servers = servers;
-        let server_count = menu.servers.len();
-        if server_count == 0 {
-            menu.page = McpPage::List;
-            menu.server = 0;
-            menu.selected = 0;
-            return;
-        }
-        match position(&menu.servers, current.as_deref()) {
-            Some(index) => menu.server = index,
-            None => {
-                menu.server = menu.server.min(server_count - 1);
-                if menu.page != McpPage::List {
-                    menu.page = McpPage::List;
-                    menu.selected = menu.server;
-                    menu.auth = McpAuthView::default();
-                }
-            }
-        }
-        let clamp = |selected: usize, len: usize| {
-            if len == 0 { 0 } else { selected.min(len - 1) }
-        };
         match menu.page {
-            McpPage::List => {
-                menu.selected = position(&menu.servers, listed.as_deref())
-                    .unwrap_or_else(|| clamp(menu.selected, server_count));
-            }
+            McpPage::List => menu.selected = menu.server,
             McpPage::Server => {
                 let actions = menu
                     .current_server()

@@ -956,6 +956,8 @@ an installer.
   entries wait for review. The turn waits for approved connections before
   deriving its tool set and reminder. Project files stay at the versions
   reviewed at startup, and unchanged servers keep their connections.
+  The open `/mcp` menu follows a server by name as rows move. A change
+  to its declaration closes its detail page and discards any sign-in form.
 - **Subagent definitions** (`docs/agents/subagents.md`): which `subagent_type`s exist
   is authored, not compiled in — `agents/*.md` files of YAML frontmatter
   (`name`, `description`, `model`, `tools`) over a body that replaces the

@@ -30,6 +30,12 @@ release heading when a version is cut.
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 
+### Fixed
+
+- **`/mcp` keeps the right server selected** when the list changes.
+  Removing or replacing an open server closes its details and clears
+  any sign-in form.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

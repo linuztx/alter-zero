@@ -256,9 +256,8 @@ fn a_snapshot_update_clamps_selections_in_place() {
 }
 
 /// The config edited while the session runs adds and removes servers
-/// around the one on screen (`docs/extensions/mcp.md` *Edited while the
-/// session runs*): the open page follows its server by name, and a page
-/// whose server was removed falls back to the list, on the row it had.
+/// around the one on screen (`docs/extensions/mcp.md`). The open page
+/// follows its server by name. Removing it returns to the same list row.
 #[test]
 fn the_open_page_follows_its_server_when_servers_come_and_go() {
     let mut app = mcp_app();
@@ -543,6 +542,38 @@ fn form_app(request: &McpClientRequest) -> App {
     let mut app = auth_page_app();
     assert!(app.ask_mcp_client("linear", request));
     app
+}
+
+#[test]
+fn removing_the_last_server_discards_its_client_form() {
+    let mut app = form_app(&client_request());
+    type_text(&mut app, "old-client");
+    app.update_mcp_snapshot(Vec::new());
+    let menu = app.mcp_menu.as_ref().unwrap();
+    assert_eq!(menu.page, McpPage::List);
+    assert_eq!(menu.auth, Default::default());
+}
+
+#[test]
+fn a_replacement_with_the_same_name_cannot_inherit_an_oauth_form() {
+    let mut app = form_app(&client_request());
+    type_text(&mut app, "old-client");
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.paste_into_mcp_auth("fixture-secret"));
+
+    // A status change and a move in the list preserve the form.
+    let mut linear = snapshot("linear", McpServerStatus::Pending, 0);
+    app.update_mcp_snapshot(vec![linear.clone()]);
+    assert_eq!(form(&app).client_id.text(), "old-client");
+
+    // A different endpoint under the same name is a different decision.
+    linear.config = snapshot("other", McpServerStatus::NeedsAuth, 0).config;
+    app.update_mcp_snapshot(vec![linear]);
+    let menu = app.mcp_menu.as_ref().unwrap();
+    assert_eq!(menu.page, McpPage::List);
+    assert_eq!(menu.auth, Default::default());
+    assert!(!app.ask_mcp_client("linear", &client_request()));
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
 }
 
 fn form(app: &App) -> &McpClientForm {

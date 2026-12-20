@@ -1782,9 +1782,15 @@ or closing purge-rebuilds so no stale page text survives
 Ops dispatch as `Action::McpOp(op)` to `tui::mcp::Session::apply_mcp_op`,
 which runs connection work on worker threads and persists disabled state
 via the user-file read-modify-write; every completion reports on the MCP
-event channel, which re-injects the snapshot (`App::set_mcp_snapshot`) and
+event channel, which re-injects the snapshot (`App::update_mcp_snapshot`) and
 schedules a frame — the picker is always looking at live state, and a
 pending row shows `… connecting` until its thread reports.
+
+The list follows the highlighted server by name when rows move. A detail
+page, including sign-in, stays open across status changes only while the
+name, scope, source file and configuration still match. Removing the server
+or replacing its declaration returns to the list and drops any sign-in
+form, even when the list becomes empty.
 
 ## Plugin servers
 

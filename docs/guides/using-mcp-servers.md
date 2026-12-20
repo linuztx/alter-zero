@@ -142,6 +142,11 @@ configured, its tools) and the actions that fit its state: **View tools**,
 and **Disable** or **Enable**. Disabling a server is remembered for the current
 directory. **Esc** goes back a page; **Ctrl+C** closes the menu.
 
+If the list changes, `/mcp` keeps the same server highlighted. If the
+server you're viewing disappears or its configuration changes, you return
+to the list and any sign-in form closes. Check the new details before
+starting sign-in again.
+
 `/mcp` can't remove a server. Use `az mcp remove <name>`, or delete it
 from the file.
 

@@ -278,6 +278,9 @@ Reach for these before writing a builder.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
+  In `/mcp`, the highlight follows the server when the list reorders.
+  Removing or replacing the server on screen returns to the list and
+  clears any sign-in form.
   The servers review names the source in its headline. For personal
   changes it says an enabled server starts now and that disabling applies
   in this directory. It uses the startup review's checkboxes and hint.
