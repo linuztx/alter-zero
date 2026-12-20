@@ -88,6 +88,9 @@ pub enum AuthScheme {
     /// the provider file uses. A test pins it for the same silent degradation
     /// reason [`Self::AnthropicConsole`]'s does.
     XaiGrok,
+    /// Meta Muse subscription. The device grant stores an identity token,
+    /// exchanged for a short-lived Model API key (`docs/providers/meta.md`).
+    MetaMuse,
     /// A key that is **accepted but not required** — a model server the user
     /// runs. Ollama's or LM Studio's local server takes no credential unless
     /// it was set to, while a hosted one (or a proxy in front of one) takes
@@ -976,6 +979,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn meta_requires_a_model_api_key_and_uses_responses() {
+        let file = ProvidersFile::builtin();
+        assert_eq!(
+            file.get("meta").unwrap().api_key_url.as_deref(),
+            Some("https://dev.meta.ai/api-keys")
+        );
+        let mut selection = Selection {
+            provider_id: "meta".into(),
+            model: "muse-spark-1.3".into(),
+            ..Selection::default()
+        };
+        assert!(
+            !file
+                .model_config(&selection)
+                .expect("Meta shipped")
+                .is_usable()
+        );
+        selection.api_key = Some("test-key".into());
+        let cfg = file.model_config(&selection).unwrap();
+        assert!(cfg.is_usable());
+        assert_eq!(cfg.provider_name, "Meta");
+        assert_eq!(cfg.api_key_env, "META_API_KEY");
+        assert_eq!(cfg.auth, AuthScheme::ApiKey);
+        assert_eq!(cfg.wire_api, WireApi::Responses);
+        assert_eq!(cfg.api_base, "https://api.meta.ai/v1");
+        assert_eq!(cfg.api_model_base, cfg.api_base);
+        assert_eq!(
+            crate::llm::auth::request_auth(&cfg).unwrap().bearer,
+            selection.api_key
+        );
+    }
+
+    #[test]
     fn builtin_providers_parse() {
         let file = ProvidersFile::builtin();
         let ids = file.ids();
@@ -1407,6 +1443,30 @@ api_base = "https://api.cline.bot/api/v1"
         let account = file.get("cline_account").unwrap();
         assert_eq!(account.auth, AuthScheme::ClineAccount);
         assert!(account.auth.is_subscription());
+    }
+
+    #[test]
+    fn meta_muse_is_a_separate_subscription_on_the_same_wire() {
+        let file = ProvidersFile::builtin();
+        let account = file.get("meta_muse").expect("Muse subscription shipped");
+        let key = file.get("meta").expect("Meta key shipped");
+        assert_eq!(account.name, "Meta Muse");
+        assert_eq!(account.auth, AuthScheme::MetaMuse);
+        assert!(account.auth.is_subscription());
+        assert_eq!(account.key_env("meta_muse"), "META_MUSE_IDENTITY_TOKEN");
+        assert_eq!(account.wire_api, key.wire_api);
+        assert_eq!(account.kwargs.api_base, key.kwargs.api_base);
+        let cfg = file
+            .model_config(&Selection {
+                provider_id: "meta_muse".into(),
+                ..Selection::default()
+            })
+            .unwrap();
+        assert!(!cfg.is_usable());
+        assert_eq!(
+            crate::llm::auth::request_auth(&cfg).unwrap(),
+            Default::default()
+        );
     }
 
     #[test]

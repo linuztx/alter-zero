@@ -50,7 +50,7 @@ served from cache.
 
 OpenAI-compatible providers split in two:
 
-- **Implicit** — OpenAI, DeepSeek, Grok, Gemini 2.5+, Moonshot, Z.ai and
+- **Implicit** — OpenAI, DeepSeek, Grok, Meta Muse (`docs/providers/meta.md`), Gemini 2.5+, Moonshot, Z.ai and
   **Venice** cache repeated prefixes automatically; the request needs no
   markers. Venice even injects Anthropic's markers itself for the Claude
   models it serves — verified live: a marker-free request for

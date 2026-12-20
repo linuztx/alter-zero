@@ -167,7 +167,7 @@ left of the call, so the app made the model read two different wrong things:
   off nor that nothing was written, and the model often wrote the same file
   again, to be cut off again — the loop had no bound on that, since a round
   with a call counted as progress.
-- **The Responses API drops it** (ChatGPT, xAI): a call is delivered whole,
+- **The Responses API drops it** (ChatGPT, Meta, xAI). A call arrives whole,
   on its `output_item.done`, and a cut call never gets one. The round then
   looked like a reply cut off mid-sentence, and the continuation said
   *continue directly from where it stopped* — which a model halfway through

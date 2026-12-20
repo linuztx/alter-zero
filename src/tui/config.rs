@@ -414,8 +414,12 @@ fn signin_kinds(auth: AuthScheme) -> Vec<SigninKind> {
         // WorkOS one, which is also the way its extension and CLI sign in
         // (`docs/providers/cline.md`), and the one Grok's own CLI runs for xAI — which
         // works over SSH and in a container, with no callback to reach
-        // (`docs/providers/xai.md`).
-        AuthScheme::GithubCopilot | AuthScheme::ClineAccount | AuthScheme::XaiGrok => {
+        // (`docs/providers/xai.md`). Meta Muse shares its device page
+        // (`docs/providers/meta.md`).
+        AuthScheme::GithubCopilot
+        | AuthScheme::ClineAccount
+        | AuthScheme::XaiGrok
+        | AuthScheme::MetaMuse => {
             vec![SigninKind::DeviceCode]
         }
         AuthScheme::ApiKey | AuthScheme::OptionalKey => vec![SigninKind::DeviceCode],

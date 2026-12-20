@@ -665,6 +665,16 @@ use alter_zero::worktree::{
     short_commit,
 };
 
+// Keep the existing xAI paths when the device grant is shared with Muse.
+#[test]
+fn xai_device_types_and_poll_helpers_remain_public() {
+    use alter_zero::llm::xai::{DeviceCode, MAX_INTERVAL, Poll, TokenSet, is_trusted_link, slowed};
+    let _ = DeviceCode::parse;
+    let _ = Poll::Approved(TokenSet::default());
+    assert!(is_trusted_link("https://auth.x.ai/"));
+    assert_eq!(slowed(MAX_INTERVAL, None), MAX_INTERVAL);
+}
+
 /// Bodyless on purpose: the `use` declarations above are the assertion, and this
 /// gives `cargo test` a name to report if they stop resolving.
 #[test]

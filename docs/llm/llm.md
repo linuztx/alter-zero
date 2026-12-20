@@ -41,7 +41,9 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/ollama.rs` | Ollama's **native** wire format (`wire_api = "ollama"`): the `OLLAMA_HOST` grammar, the `/api/chat` body (`options.num_ctx` — the reason it exists beside Ollama's `/v1`), the NDJSON fold, the catalog parse with the context-window rule, and the explained refusals (`docs/providers/ollama.md`) | **pure** |
 | `llm/cloud_code.rs` | Google's **Cloud Code Assist** wire format (`wire_api = "cloud_code"`): the `{project, model, request}` envelope around Gemini's `generateContent` body, the per-family tool schemas (`parametersJsonSchema` for Gemini, the bridge's six keywords for Claude/GPT-OSS), thinking per family, the SSE fold, and the process-wide memo of the thought signatures (and Claude thinking) a later request must hand back (`docs/providers/antigravity.md`) | mostly |
 | `llm/antigravity.rs` | the Google Antigravity sign-in: the PKCE URLs and grants, the agy CLI `User-Agent`, `loadCodeAssist`/`onboardUser`'s shapes, the catalog's curation and level grouping, the explained refusals (pure); the flow, the token cache, the project lookup and the catalog fetch (`docs/providers/antigravity.md`) | split |
-| `llm/xai.rs` | the xAI Grok sign-in: the device-code/poll/refresh bodies and verdicts, the poll's cadence, the link check, the cache-lifetime rule, the account's name, the advice, and what a request to xAI's API does differently — the schema keywords it refuses, Off as the effort `none` (pure); the flow, the token cache with its single-use rotations, and the issuer override (`docs/providers/xai.md`) | split |
+| `llm/meta.rs` | the Muse catalog and per-model output limit, device sign-in, Model API key exchange and in-memory cache (`docs/providers/meta.md`) | split |
+| `llm/device.rs` | shared RFC 8628 form, device code and token responses, link checks, polling and cancellation (`docs/providers/xai.md`, `docs/providers/meta.md`) | split |
+| `llm/xai.rs` | the xAI Grok sign-in, its grant and refresh bodies, the cache-lifetime rule, the account's name, the advice, and what a request to xAI's API does differently — the schema keywords it refuses, Off as the effort `none` (pure); the flow, the token cache with its single-use rotations, and the issuer override (`docs/providers/xai.md`) | split |
 | `llm/backend.rs` | `LlmBackend: ReplySource` — bridges the SSE deltas to `StreamEvent`s | boundary |
 | `llm/recap.rs` | Tool-free conversation recaps, response limits and retry policy (`docs/slash-commands/recap.md`) | split |
 
@@ -166,7 +168,8 @@ table is the shipped providers (`a0_venice` — the Agent Zero/Venice proxy —
 and `venice`, Venice's own API behind it, `docs/providers/venice.md`; `openrouter`;
 `github_copilot`; `chatgpt_codex`; `anthropic` and `anthropic_console`;
 `cline` and `cline_pass` (`docs/providers/cline.md`); `antigravity`
-(`docs/providers/antigravity.md`); `xai_grok` (`docs/providers/xai.md`); `ollama` and
+(`docs/providers/antigravity.md`); `xai_grok` (`docs/providers/xai.md`),
+`meta` and `meta_muse` (`docs/providers/meta.md`), `ollama` and
 `ollama_cloud`; and `lmstudio`,
 `docs/providers/local-models.md`), with
 the user's own `~/.alter-zero/providers.toml` **laid over** them: a block with
@@ -197,6 +200,7 @@ directory's entry being only what a *new* session starts on
 | `ALTER_ZERO_PROVIDERS_FILE` | a provider file that stands **alone** — only its providers, none of the built-ins (`docs/providers/user-providers.md`) | the built-ins + `{config_home}/providers.toml` |
 | `ALTER_ZERO_ENV_FILE` | the `.env` key store `/login` reads and writes (and where a rotated ChatGPT refresh token is written back — `docs/providers/chatgpt.md`) | `{config_home}/.env` |
 | `ALTER_ZERO_OPENAI_ISSUER` | the auth server ChatGPT Codex's browser and device-code sign-ins talk to — a fork's own, or the smoke suite's local stub (`docs/providers/chatgpt.md`) | `https://auth.openai.com` |
+| `ALTER_ZERO_META_ISSUER` | IPv4 loopback server for the Muse device grant and key exchange in local tests (`docs/providers/meta.md`) | unset, uses `https://auth.meta.com` and `https://api.meta.ai` |
 | `ALTER_ZERO_CLINE_AUTH_BASE` / `ALTER_ZERO_CLINE_API_BASE` | the two hosts Cline's account sign-in talks to — WorkOS and Cline's own API — a fork's own, or the smoke suite's local stub (`docs/providers/cline.md`) | `https://api.workos.com` / `https://api.cline.bot` |
 | `OLLAMA_HOST` / `OLLAMA_HOST_API_KEY` / `OLLAMA_CONTEXT_LENGTH` | the `ollama` provider's host (pointing at it is what configures it), that server's optional bearer, and the mirrored server default window (`docs/providers/ollama.md`) | unset |
 | `OLLAMA_API_KEY` | `ollama_cloud`'s key alone — the two Ollama providers read two variables, so one does not configure the other (`docs/providers/ollama.md`) | unset |
@@ -593,7 +597,8 @@ local half — a server's address, **tested before it is saved** — is
   with `KeyStep::SigninMethod` between them for a row that offers two ways
   in) is a provider sign-in rather than a secret to paste — GitHub Copilot's
   device code (`docs/providers/copilot.md`), Cline's WorkOS device code
-  (`docs/providers/cline.md`), ChatGPT Codex's browser PKCE **or** its device code for
+  (`docs/providers/cline.md`), xAI Grok and Meta Muse's device codes
+  (`docs/providers/xai.md`, `docs/providers/meta.md`), ChatGPT Codex's browser PKCE **or** its device code for
   a headless machine (`docs/providers/chatgpt.md` — Enter on that row opens a titled
   two-row choice, `Browser login (default)` / `Device code login (headless)`,
   before any page), or Anthropic's Console PKCE (`docs/providers/claude.md`), the row's

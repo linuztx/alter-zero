@@ -271,8 +271,8 @@ Reach for these before writing a builder.
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters. `/settings` and `/skills` match a row's description too.
-  The **Automatic recaps** description fits both the 30-minute wait without
-  terminal focus and the option to run `/recap` with it off in 80 columns.
+  **Automatic recaps** fits the 30-minute focus wait and manual
+  `/recap` option in 80 columns.
   **Terminal title** follows **Thread title** in `/settings`. It cycles
   through `thread + project`, `thread only` and `off` without changing
   the label on the composer. Hosts without a title writer show
@@ -295,6 +295,8 @@ Reach for these before writing a builder.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
+  When Meta Muse receives a redirect or a web page during device sign-in,
+  the error names the host to check and keeps the response body private.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
@@ -388,10 +390,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
   accent `●`; a failure behind the red `●`; a `!` command behind the red
   `!`.
-- **Recaps** (`ui::message_lines`, `docs/slash-commands/recap.md`) borrow
-  the goal cell's bold heading and hanging gutter. A dim italic summary
-  wraps below `● Recap`. An optional next step starts on its own line with
-  a bold accent `Next:` label that keeps its colour across a wrap.
+- **Recaps** (`ui::message_lines`, `docs/slash-commands/recap.md`) hang a
+  dim italic summary under the bold `● Recap` heading like goal cells.
+  Optional `Next:` starts a line and stays bold accent across wraps.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the tool result's
@@ -440,13 +441,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
   (`docs/screen/toast.md`).
-- **Manual recap progress** borrows the toast row for `● Recapping…`.
-  Leave a blank row before the composer rule when two rows fit.
-  Only the dim bullet blinks. Toasts take priority. Hidden progress and
-  automatic recaps schedule no frames. A cancellation toast names the
-  message, shell command, `/compact` or follow-up unless the new turn
-  has its own feedback. Name the refusal, filter, limit or interruption
-  and suggest an action.
+- **Manual recap progress** uses the toast row for `● Recapping…` with a
+  blank row before the composer if space permits. Only the dim dot blinks.
+  Hidden and automatic recaps schedule no frames. Cancellation names the
+  new turn unless it has its own toast. Failures name the cause and fix.
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
@@ -551,7 +549,7 @@ says why. A new page adds its row in the same commit.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
+| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |

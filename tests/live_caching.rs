@@ -19,6 +19,7 @@
 //! VENICE_API_KEY=…             cargo test --test live_caching -- --ignored --nocapture live_venice_direct
 //! OPENROUTER_API_KEY=sk-or-…   cargo test --test live_caching -- --ignored --nocapture live_openrouter
 //! ANTHROPIC_API_KEY=sk-ant-…   cargo test --test live_caching -- --ignored --nocapture live_anthropic_api_key
+//! META_API_KEY=…               cargo test --test live_caching -- --ignored --nocapture live_meta
 //! OLLAMA_API_KEY=…             cargo test --test live_caching -- --ignored --nocapture live_ollama_cloud
 //! GITHUB_COPILOT_TOKEN=ghu_…   cargo test --test live_caching -- --ignored --nocapture live_copilot
 //! ANTHROPIC_CONSOLE_REFRESH_TOKEN=sk-ant-ort01-… ALTER_ZERO_LIVE_TOKEN_STORE=/tmp/live.env \
@@ -777,6 +778,26 @@ fn live_xai_grok_lists_its_models_and_reads_the_prefix_from_cache() {
         second.cached > 1_000,
         "turn 2 read the prefix from xAI's cache: {second:?}"
     );
+}
+
+#[test]
+#[ignore = "hits the network and spends tokens on META_API_KEY"]
+fn live_meta_lists_muse_models_and_reads_the_prefix_from_cache() {
+    let salt = salt();
+    let model = model_or("ALTER_ZERO_LIVE_META_MODEL", "muse-ember-1.1");
+    let mut cfg = config("meta", &model, Some(credential("META_API_KEY")), salt);
+    let rows = fetch_models(&cfg, &CancelToken::new()).expect("Meta model listing");
+    let entry = rows
+        .iter()
+        .find(|row| row.id == model)
+        .expect("listed Muse model");
+    assert_eq!(entry.context, Some(1_048_576));
+    assert_eq!(entry.vision, Some(true));
+    cfg.thinking = Some(entry.reasoning.as_ref().unwrap().modes()[0]);
+    let backend = LlmBackend::configure(cfg, Some(big_system_prompt(salt)), false);
+    let (first, second) = two_turns(&backend);
+    assert!(first.input > 1_000 && first.output > 0);
+    assert!(second.cached > 1_000, "second turn usage: {second:?}");
 }
 
 // ---------------------------------------------------------------------------

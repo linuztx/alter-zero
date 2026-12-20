@@ -32,6 +32,7 @@ pub mod cloud_code;
 pub mod compaction;
 pub mod config;
 pub mod copilot;
+mod device;
 pub mod exec;
 mod goal;
 pub mod hooks;
@@ -41,6 +42,7 @@ pub mod local;
 mod loopback;
 pub mod mcp;
 mod message_text;
+pub mod meta;
 pub mod model_cache;
 pub mod models;
 pub mod ollama;
@@ -540,6 +542,9 @@ enum ClientKind {
     McpServer,
     /// An MCP sign-in's: named, and any redirect.
     McpAuth,
+    /// Muse device login and key exchange require a named client and
+    /// direct replies from the API (`docs/providers/meta.md`).
+    MetaAuth,
 }
 
 fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::blocking::Client> {
@@ -561,7 +566,9 @@ fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::bloc
     if kind != ClientKind::Provider {
         builder = builder.user_agent(crate::mcp::user_agent());
     }
-    if kind == ClientKind::McpServer {
+    if kind == ClientKind::MetaAuth {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    } else if kind == ClientKind::McpServer {
         builder = builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
             let same_origin = attempt
                 .previous()
