@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 use super::mcp::form_encode;
-use super::{LlmError, Result};
+use super::{ClientKind, LlmError, Result};
 use crate::stream::CancelToken;
 
 /// RFC 8628's device-code grant type.
@@ -374,8 +374,8 @@ pub(super) fn read_body(resp: reqwest::blocking::Response) -> String {
 }
 
 /// POST a form to `url`, returning the status and the bounded body.
-pub(super) fn post_form(url: &str, body: String) -> Result<(u16, String)> {
-    let client = super::http_client(OP_TIMEOUT)?;
+pub(super) fn post_form(kind: ClientKind, url: &str, body: String) -> Result<(u16, String)> {
+    let client = super::cached_client(OP_TIMEOUT, kind)?;
     let resp = client
         .post(url)
         .header("content-type", "application/x-www-form-urlencoded")
@@ -418,6 +418,7 @@ pub fn slowed(interval: Duration, named: Option<u64>) -> Duration {
 /// Wait before the first poll. Cap each wait at the code's remaining life
 /// and check cancellation throughout, including after a slow response.
 pub(super) fn await_token(
+    kind: ClientKind,
     device: &DeviceCode,
     cancel: &CancelToken,
     client_id: &str,
@@ -437,7 +438,7 @@ pub(super) fn await_token(
                 "the device code expired — press Esc and sign in again".to_string(),
             ));
         }
-        let (status, text) = post_form(url, body.clone())?;
+        let (status, text) = post_form(kind, url, body.clone())?;
         if cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
         }

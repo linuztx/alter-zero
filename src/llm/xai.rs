@@ -48,7 +48,7 @@ use super::config::{AuthScheme, ModelConfig};
 use super::device::{self, OP_TIMEOUT, post_form};
 pub use super::device::{DeviceCode, MAX_INTERVAL, Poll, TokenSet, is_trusted_link, slowed};
 use super::mcp::form_encode;
-use super::{LlmError, Result};
+use super::{ClientKind, LlmError, Result};
 use crate::stream::CancelToken;
 
 /// The **public** client id Grok's own CLI signs in with, and the one both
@@ -688,7 +688,7 @@ fn token_url() -> String {
 /// A code request xAI refused, an answer [`DeviceCode::parse`] refuses, or a
 /// transport failure.
 pub fn request_device_code() -> Result<DeviceCode> {
-    let (status, text) = post_form(&device_code_url(), device_code_body())?;
+    let (status, text) = post_form(ClientKind::Provider, &device_code_url(), device_code_body())?;
     if !(200..300).contains(&status) {
         let shown = match envelope_message(&text) {
             Some(words) => format!("xAI refused the device code request: {words}"),
@@ -740,7 +740,14 @@ fn signed_in(tokens: &TokenSet) -> Result<SignedIn> {
 /// # Errors
 /// A cancelled flow, an expired code, a denial, or a poll xAI refused.
 pub fn await_approval(device: &DeviceCode, cancel: &CancelToken) -> Result<SignedIn> {
-    let tokens = device::await_token(device, cancel, CLIENT_ID, &token_url(), poll_verdict)?;
+    let tokens = device::await_token(
+        ClientKind::Provider,
+        device,
+        cancel,
+        CLIENT_ID,
+        &token_url(),
+        poll_verdict,
+    )?;
     signed_in(&tokens)
 }
 
@@ -866,7 +873,7 @@ fn authorize_with(
 }
 
 fn exchange_refresh(presented: &str) -> Result<TokenSet> {
-    let (status, text) = post_form(&token_url(), refresh_body(presented))?;
+    let (status, text) = post_form(ClientKind::Provider, &token_url(), refresh_body(presented))?;
     if !(200..300).contains(&status) {
         return Err(LlmError::Api {
             status,

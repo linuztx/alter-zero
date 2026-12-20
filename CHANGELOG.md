@@ -29,6 +29,12 @@ release heading when a version is cut.
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 
+### Fixed
+
+- **Meta Muse sign-in** now identifies Alter Zero to Meta so the device
+  request can get a code. If a redirect or web page intervenes, the error
+  names the host to check.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

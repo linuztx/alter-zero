@@ -52,6 +52,13 @@ the public Muse Code client ID from
 [Pi's sign-in](https://github.com/earendil-works/pi/blob/ca0d6ac109cf78dd573babf398b11492bbab463d/packages/ai/src/auth/oauth/meta.ts).
 The endpoints or access rules may change.
 
+All three login requests identify Alter Zero with its versioned `User-Agent`
+and stop at redirects. Without that header `auth.meta.com` can redirect
+the request to an unsupported-browser page. Following it turns a refusal
+into a successful HTTP response containing HTML. On a redirect or web page
+at either device endpoint, the sign-in page names the host to check and
+keeps the response body private.
+
 1. The shared device-code worker posts the client ID as a form to
    `https://auth.meta.com/oidc/device/authorization/`. Show the user code and
    the secure prefilled verification link, falling back to the plain link.
@@ -77,3 +84,8 @@ token counts for individual turns still come from the Responses stream.
 The offline integration test in `scripts/smoke/phases/200-meta.sh` points
 the device and mint endpoints at a local stub with `ALTER_ZERO_META_ISSUER`.
 Changing the models or inference base alone never redirects the identity.
+
+To check device authorization against Meta, leave `ALTER_ZERO_META_ISSUER`
+unset and run `cargo test --test live_meta -- --ignored`. The test requests
+a code and checks the approval link without printing either. It stops before
+approval, needs no account credentials and saves nothing.

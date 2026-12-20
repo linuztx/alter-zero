@@ -32,6 +32,9 @@ class Stub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.record()
+        if self.path == "/unsupported-browser":
+            self.reply(200, "<html>Unsupported browser</html>", "text/html")
+            return
         assert self.path == "/v1/models"
         assert self.headers["Authorization"] == "Bearer minted-1"
         self.reply(200, {"data": [{"id": "muse-image-2.0"}, {"id": "muse-spark-1.3"}]})
@@ -40,6 +43,20 @@ class Stub(BaseHTTPRequestHandler):
         global polls, keys, turns
         self.record()
         body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        # auth.meta.com redirects unnamed clients to an HTML page. A form
+        # submission must never follow that redirect and parse the page as JSON.
+        if self.path.startswith("/redirect/") or (
+            self.path.startswith("/oidc/") and not self.headers.get("User-Agent")
+        ):
+            self.send_response(302)
+            self.send_header("Location", "/unsupported-browser")
+            self.end_headers()
+            return
+        if self.path.startswith("/portal/"):
+            self.reply(200, "<html>private portal body</html>", "text/html")
+            return
+        if self.path.startswith(("/oidc/", "/muse-code/")):
+            assert self.headers.get("User-Agent", "").startswith("alter-zero/")
         if self.path.startswith("/oidc/"):
             assert self.headers["Content-Type"] == "application/x-www-form-urlencoded"
             assert self.headers.get("Authorization") is None
@@ -108,18 +125,39 @@ api_base = "$META_BASE/v1"
 api_base = "$META_BASE/v1"
 EOF
 
-launch -c "$(work_dir)" "$S200" 110 34 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_META_ISSUER=$META_BASE $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS"
-submit "$S200" /login
-wait_for 5 "$S200" -F "Select login method" || fail "no login page"
-keys "$S200" Enter
-subs="$(wait_pane 5 "$S200" -F "Meta Muse")"
-dump "account sign-ins" "$subs"
-expect_has "$subs" -F "Meta Muse · ◯ unconfigured" "no Muse subscription"
-type_text "$S200" "muse"
-wait_for 5 "$S200" -F "❯ muse" || fail "no account filter"
-keys "$S200" Enter
+start_muse_login() {
+	local session="$1" issuer="$2" subs
+	launch -c "$(work_dir)" "$session" 110 34 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_META_ISSUER=$issuer $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS"
+	submit "$session" /login
+	wait_for 5 "$session" -F "Select login method" || fail "no login page"
+	keys "$session" Enter
+	subs="$(wait_pane 5 "$session" -F "Meta Muse")"
+	dump "account sign-ins" "$subs"
+	expect_has "$subs" -F "Meta Muse · ◯ unconfigured" "no Muse subscription"
+	type_text "$session" "muse"
+	wait_for 5 "$session" -F "❯ muse" || fail "no account filter"
+	keys "$session" Enter
+}
+
+# A redirect or a proxy's HTML page must leave a usable error in the UI.
+for failure in redirect portal; do
+	session="${S}_$failure"
+	start_muse_login "$session" "$META_BASE/$failure"
+	page="$(wait_pane 5 "$session" -F "check access to auth.meta.com")"
+	dump "Meta $failure" "$page"
+	expect_has "$page" -F "check access to auth.meta.com" "no sign-in advice"
+	expect_lacks "$page" -F "private portal body" "the sign-in page leaked a response"
+	expect_lacks "$page" -F "line 1 column 1" "the sign-in page showed a JSON parse error"
+done
+expect_lacks "$(cat "$META_LOG")" -F "/unsupported-browser" "followed a device-code redirect"
+
+start_muse_login "$S200" "$META_BASE"
 device="$(wait_pane 5 "$S200" -F "MUSE-TEST")"
 dump "Meta device code" "$device"
+if [[ "$device" != *MUSE-TEST* ]]; then
+	fail "no Meta code — check the authorization request's User-Agent"
+	exit 1
+fi
 expect_has "$device" -F "$META_BASE/device?code=MUSE-TEST" "missing prefilled link"
 expect_lacks "$device" -F "secret+code" "the private device code was displayed"
 wait_for 10 "$S200" -F "Signed in to Meta Muse" || fail "Meta sign-in never succeeded"

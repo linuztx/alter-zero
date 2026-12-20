@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::device::{self, DeviceCode};
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport};
-use super::{LlmError, ModelEntry, Result};
+use super::{ClientKind, LlmError, ModelEntry, Result};
 use crate::stream::CancelToken;
 
 /// Facts absent from both /models and /models/{id}. Keep the version table
@@ -101,13 +101,32 @@ fn endpoint(origin: &str, path: &str) -> String {
     )
 }
 
+/// Without a User-Agent Meta can redirect to an unsupported-browser page.
+/// A proxy can also answer with HTML directly. Never display either body.
+fn device_page_error(status: u16, body: &str) -> Option<&'static str> {
+    match status {
+        300..=399 => Some("Meta redirected sign-in — check access to auth.meta.com"),
+        200..=299 if !body.trim_start().starts_with('{') => {
+            Some("Missing Meta sign-in data — check access to auth.meta.com")
+        }
+        _ => None,
+    }
+}
+
 /// Start a Meta Muse device sign-in.
 ///
 /// # Errors
 /// Returns an error if the request fails or has no usable approval page.
 pub fn request_device_code() -> Result<DeviceCode> {
     let url = endpoint(AUTH, "/oidc/device/authorization/");
-    let (status, body) = device::post_form(&url, format!("client_id={CLIENT_ID}"))?;
+    let (status, body) =
+        device::post_form(ClientKind::MetaAuth, &url, format!("client_id={CLIENT_ID}"))?;
+    if let Some(message) = device_page_error(status, &body) {
+        return Err(LlmError::Api {
+            status,
+            body: message.into(),
+        });
+    }
     if !(200..300).contains(&status) {
         return Err(LlmError::Api {
             status,
@@ -118,6 +137,9 @@ pub fn request_device_code() -> Result<DeviceCode> {
 }
 
 fn poll_verdict(status: u16, body: &str) -> device::Poll {
+    if let Some(message) = device_page_error(status, body) {
+        return device::Poll::Denied(message.into());
+    }
     device::poll_verdict("Meta", status, body, false)
 }
 
@@ -128,7 +150,15 @@ fn poll_verdict(status: u16, body: &str) -> device::Poll {
 /// A cancelled, expired or denied device grant, or a failed key exchange.
 pub fn await_approval(device: &DeviceCode, cancel: &CancelToken) -> Result<String> {
     let url = endpoint(AUTH, "/oidc/device/token/");
-    let identity = device::await_token(device, cancel, CLIENT_ID, &url, poll_verdict)?.access_token;
+    let identity = device::await_token(
+        ClientKind::MetaAuth,
+        device,
+        cancel,
+        CLIENT_ID,
+        &url,
+        poll_verdict,
+    )?
+    .access_token;
     let mut keys = cache();
     if cancel.is_cancelled() {
         return Err(LlmError::Cancelled);
@@ -139,7 +169,7 @@ pub fn await_approval(device: &DeviceCode, cancel: &CancelToken) -> Result<Strin
 }
 
 fn mint(identity: &str) -> Result<String> {
-    let response = super::http_client(device::OP_TIMEOUT)?
+    let response = super::cached_client(device::OP_TIMEOUT, ClientKind::MetaAuth)?
         .post(endpoint(API, "/muse-code/key"))
         .bearer_auth(identity)
         .header("accept", "application/json")
@@ -230,6 +260,21 @@ pub(super) fn advise(status: u16, body: &str, identity: Option<&str>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_intercepted_poll_reports_the_login_host_without_echoing_the_page() {
+        for (status, body) in [
+            (302, ""),
+            (200, "  <!DOCTYPE html><title>private page</title>"),
+        ] {
+            let device::Poll::Denied(reason) = poll_verdict(status, body) else {
+                panic!("a browser page cannot approve the device");
+            };
+            assert!(reason.contains("check access to auth.meta.com"), "{reason}");
+            assert!(!reason.contains("private page"));
+        }
+        assert_eq!(poll_verdict(503, "<html>busy"), device::Poll::Retry);
+    }
 
     #[test]
     fn only_successful_polls_can_supply_a_meta_identity() {

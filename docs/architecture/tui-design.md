@@ -293,6 +293,8 @@ Reach for these before writing a builder.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
+  When Meta Muse receives a redirect or a web page during device sign-in,
+  the error names the host to check and keeps the response body private.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows

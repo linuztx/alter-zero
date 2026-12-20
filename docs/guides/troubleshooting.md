@@ -117,6 +117,14 @@ the provider's key ([Connect a model](connecting-models.md#connect-with-environm
 - `Can't switch to <model>: run /login to set <VARIABLE>` means that
   provider's key is missing.
 
+### Meta Muse fails before showing a device code
+
+If you see `expected value at line 1 column 1`, update Alter Zero and
+retry `/login`. If the message says `check access to auth.meta.com`,
+make sure the machine running Alter Zero can reach `auth.meta.com`
+over HTTPS without a proxy redirecting it to a web page. The key exchange
+also needs access to `api.meta.ai`.
+
 ### A browser sign-in never finishes on a remote machine
 
 The browser has to reach a port on the machine running Alter Zero. Use the
