@@ -29,7 +29,8 @@ release heading when a version is cut.
   Each attempt allows up to 128 KiB of reasoning alongside an 8 KiB answer.
   If the model declines, a provider filter intervenes or a limit is reached,
   `/recap` explains why even if a filter arrives after the answer.
-  Automatic recaps skip the retry.
+  Automatic recaps skip the retry. This includes context limits reported
+  by LM Studio.
   [Conversation recaps](docs/guides/saving-and-resuming.md#catch-up-with-a-recap)
 - **The turn summary says when the turn finished**, after how long it took:
   `Glimmered for 3s · 11:14 PM`. A conversation resumed on a later day names

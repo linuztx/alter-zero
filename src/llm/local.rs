@@ -236,6 +236,12 @@ pub fn refused_advice(name: &str, base: &str, message: &str) -> Option<String> {
 /// tokens, which is not enough.`).
 const OVERFLOW_TELLS: [&str; 2] = ["greater than the context length", "context length of only"];
 
+/// The server's own description of exceeding its loaded context window.
+pub(super) fn context_overflow(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    OVERFLOW_TELLS.iter().any(|tell| lower.contains(tell))
+}
+
 /// The advice for a session's request that a keyless server refused, in words
 /// that say what to do (`docs/providers/local-models.md`): a prompt longer than the
 /// context LM Studio loaded `model` with, and a token the server wants.
@@ -249,8 +255,7 @@ pub fn refusal_advice(
     status: u16,
     body: &str,
 ) -> Option<String> {
-    let lower = body.to_ascii_lowercase();
-    if OVERFLOW_TELLS.iter().any(|tell| lower.contains(tell)) {
+    if context_overflow(body) {
         return Some(format!(
             "{model} is loaded with a context window too small for this conversation — raise \
              its context length in LM Studio, or load it with `lms load {model} \

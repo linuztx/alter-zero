@@ -174,7 +174,7 @@ including retries.
 | `HTTP 429` | Wait for the provider's rate limit to reset before running `/recap` again |
 | `incomplete model response` | The provider interrupted the reply or never confirmed it finished. Run `/recap` again |
 | `output limit reached` | Raise the provider's output token limit or choose another [recap model](saving-and-resuming.md#choose-a-recap-model) |
-| `context limit reached` | Choose a recap model with a larger context window |
+| `context limit reached` | Increase the loaded context length in LM Studio or choose a recap model with a larger context window |
 | `reasoning exceeded 128 KiB` | Turn thinking off for the current model if supported, or choose a different recap model |
 | `provider filtered the reply` | Check the provider's content policy before trying again |
 | `model declined the request` | Review the recent conversation before requesting another recap |

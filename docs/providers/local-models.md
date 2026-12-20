@@ -256,7 +256,9 @@ api_base = "http://127.0.0.1:1234/v1"
   small for this conversation — raise its context length in LM Studio, or
   load it with lms load qwen/qwen3-8b --context-length 32768, then try
   again.` An in-band failure has no HTTP status, so it shows without an
-  `HTTP 0:` prefix.
+  `HTTP 0:` prefix. A recap checks the provider's error code first. It
+  also recognizes these two descriptions in the error itself, so
+  `/recap` can report `context limit reached` without quoting the server.
 - **A token the server wants, mid-session, is `/login`'s.** A keyless server
   set to require a token after `/login` saved its address (or whose token
   changed) refuses with 401/403, answered `LM Studio at 127.0.0.1:1234 wants

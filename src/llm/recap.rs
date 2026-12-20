@@ -109,12 +109,18 @@ fn reach_recap(
             Err(error) => error,
         };
         if let LlmError::Api {
-            status: 400 | 422,
+            status: status @ (0 | 400 | 422),
             body,
         } = &error
-            && let Some(stop) = http_stop(body)
         {
-            check_completion(stop)?;
+            if *status != 0
+                && let Some(stop) = http_stop(body)
+            {
+                check_completion(stop)?;
+            }
+            if client.local_context_overflow(body) {
+                return Err(RecapError::ContextLimit);
+            }
         }
         if bytes == 0 && client.retry_recap_without_schema(&error) {
             continue;

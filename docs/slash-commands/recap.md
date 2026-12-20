@@ -77,6 +77,9 @@ the HTTP timeout on that request so a slow first response can use the full
 window. Ordinary turns keep their usual timeout and share the same client.
 The delayed automatic retry starts a new request. Errors identify the
 failure without copying provider response bodies into the terminal.
+For a local server, check its error code before substituting chat
+advice. A server such as LM Studio can also report the loaded context
+limit in the error message alone. Ignore any separate echoed request.
 
 The stream reader records whether the provider confirmed completion.
 Ordinary turns can keep partial text. Recaps require confirmation because

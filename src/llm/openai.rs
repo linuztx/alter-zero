@@ -413,6 +413,15 @@ impl OpenAiClient {
         Some(Self::new(cfg).as_side_request())
     }
 
+    /// Local servers may only describe the loaded context limit in words.
+    /// Ignore unknown envelopes and any input echoed beside an error.
+    pub(super) fn local_context_overflow(&self, body: &str) -> bool {
+        self.cfg.auth.key_optional()
+            && tool_search::error_words(body).iter().any(|part| {
+                !part.trim_start().starts_with(['{', '[']) && super::local::context_overflow(part)
+            })
+    }
+
     /// Only an explicit rejection of the field this request actually sent
     /// permits a prompt-only retry. Removing it also consumes that retry.
     pub(super) fn retry_recap_without_schema(&mut self, error: &LlmError) -> bool {
@@ -1114,6 +1123,15 @@ impl OpenAiClient {
                     native = self.native_render(&kept, level);
                     messages = kept;
                 }
+                // Recaps classify the provider's error code before deciding
+                // whether to retry. Chat advice can replace that code.
+                (
+                    error @ Err(LlmError::Api {
+                        status: 0 | 400 | 422,
+                        ..
+                    }),
+                    _,
+                ) if mode == StreamMode::Recap => return error,
                 (outcome, _) => return outcome.map_err(|e| self.explain(e)),
             }
         }
@@ -3779,6 +3797,62 @@ mod tests {
     }
 
     #[test]
+    fn a_local_recap_keeps_context_limits_before_chat_advice_rewrites_the_error() {
+        use crate::llm::{AuthScheme, LlmBackend};
+        use crate::stream::{RecapError, RecapRequest, ReplySource};
+
+        for (status, body, expected) in [
+            (
+                400,
+                r#"{"error":{"code":"context_length_exceeded","message":"Prompt is greater than the context length."}}"#,
+                RecapError::ContextLimit,
+            ),
+            (
+                422,
+                r#"{"error":"The model is loaded with context length of only 4096 tokens."}"#,
+                RecapError::ContextLimit,
+            ),
+            (
+                200,
+                "data: \"Prompt is greater than the context length.\"\n\n",
+                RecapError::ContextLimit,
+            ),
+            (
+                400,
+                r#"{"error":{"code":"content_filter","message":"Prompt is greater than the context length."}}"#,
+                RecapError::ContentFilter,
+            ),
+            (
+                400,
+                r#"{"error":"Invalid model","request":"greater than the context length"}"#,
+                RecapError::Http(400),
+            ),
+            (
+                401,
+                r#"{"error":"greater than the context length"}"#,
+                RecapError::Http(401),
+            ),
+        ] {
+            let (base, _requests) = super::native_tests::answering(vec![(status, body.into())]);
+            let mut cfg = ModelConfig::fallback();
+            cfg.api_base = base;
+            cfg.auth = AuthScheme::OptionalKey;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let request = RecapRequest {
+                history: "Fix login".into(),
+                automatic: false,
+            };
+            LlmBackend::configure(cfg, None, false)
+                .with_max_retries(0)
+                .spawn_recap(request, tx, CancelToken::new())
+                .unwrap()
+                .join()
+                .unwrap();
+            assert_eq!(rx.blocking_recv().unwrap(), Err(expected), "{body}");
+        }
+    }
+
+    #[test]
     fn a_keyless_servers_refusals_are_explained_but_a_keyed_ones_pass_through() {
         // docs/providers/local-models.md: LM Studio's prompt longer than the loaded
         // context, sent inside the stream, becomes advice to raise it; a
@@ -5325,7 +5399,9 @@ mod native_tests {
     /// A provider stand-in answering its `n`th request with `answers[n]` — a
     /// status and a body, an event stream when the status is 200 — and
     /// handing each request's body back.
-    fn answering(answers: Vec<(u16, String)>) -> (String, std::sync::mpsc::Receiver<String>) {
+    pub(super) fn answering(
+        answers: Vec<(u16, String)>,
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}/v1", listener.local_addr().unwrap());
