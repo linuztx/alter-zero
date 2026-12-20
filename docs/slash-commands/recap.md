@@ -36,8 +36,8 @@ the new turn already has feedback to show. Automatic work ends silently.
 Like a thread title, a recap uses a separate request to the current provider
 and model. Set `ALTER_ZERO_RECAP_MODEL` to choose another model on that
 provider for recaps alone. These requests can count toward provider
-usage. The model has no tools and sees only recent user and assistant text.
-The newest eight answered exchanges
+usage. The model has no tools. It sees recent user and assistant text
+and which exchanges ended in an interruption. The newest eight exchanges
 and a later unanswered request fit within a 32 KiB prompt budget. Drop
 older exchanges whole first. If necessary keep both ends of the newest
 messages, splitting only at UTF-8 boundaries. Skip thoughts, tool output,
@@ -45,6 +45,14 @@ local notices, attachments and hook notes. Escape message text inside
 `<user>`, `<assistant>` and `<pending_request>` tags. A pasted transcript
 cannot close a tag and add an apparent turn. Count escaping and tags
 against the same budget.
+
+An exchange that ended when the user stopped a turn gets an
+`<interrupted/>` marker after `</assistant>`, even if the turn produced
+only tool calls. Keep the marker when shortening a long reply. Derive it
+from the interruption notice and the saved turn summary. A cancelled
+`/compact` has no such summary. A later reply to the same request can
+finish the exchange. The prompt asks the model to flag relevant
+interruptions and wait for evidence before describing work as complete.
 
 A recap on the same model honors an explicit **Off** for thinking. A
 different model can have different thinking controls, so it starts with
@@ -134,7 +142,8 @@ checks focus reports, the opt-out, model override, progress spacing at
 two widths, transient retry, an early end of stream, cancellation and
 the next turn's request in a real terminal. Phase 201 pastes a false
 pending request into the offline demo, resizes the terminal and checks
-the saved recap on `--continue`.
+the saved recap on `--continue`. It then interrupts a batch of tools
+and checks that a fresh recap remembers the interruption after a restart.
 
 The optional `live_anthropic_recap_schema` test sends a synthetic exchange
 directly to the Messages API. It disables the prompt-only fallback so a

@@ -15,7 +15,8 @@ release heading when a version is cut.
 ### Added
 
 - **Catch up with `/recap`.** See what changed, what remains blocked and
-  any agreed next step. Keep typing while `● Recapping…` appears a
+  any agreed next step. Recaps can flag work you interrupted, even
+  after you reopen the conversation. Keep typing while `● Recapping…` appears a
   blank line above the composer. After three successful turns, Alter Zero can
   prepare a recap after 30 minutes away from the idle main conversation.
   Regaining focus, pressing a key or pasting cancels a pending automatic

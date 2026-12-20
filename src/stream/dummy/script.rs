@@ -140,21 +140,24 @@ pub fn dummy_response(prompt: &str) -> String {
 /// step. Like the demo title, run it through the real response parser
 /// (`docs/slash-commands/recap.md`).
 pub(super) fn demo_recap(history: &str) -> Option<crate::recap::Recap> {
-    use crate::recap::{ASSISTANT, PENDING, USER, parse_recap};
+    use crate::recap::{ASSISTANT, INTERRUPTED, PENDING, USER, parse_recap};
 
     let pending = PENDING.latest_quote(history, 200);
-    let (summary, next_action) = match (
-        USER.latest_quote(history, 120),
-        ASSISTANT.latest_quote(history, 220),
-    ) {
-        (Some(request), Some(reply)) => (
-            format!("You asked “{request}”. The reply began “{reply}”"),
-            pending,
-        ),
-        _ => (
+    let (summary, next_action) = if let Some(request) = USER.latest_quote(history, 120) {
+        let status = match INTERRUPTED.latest_quote(history, 220) {
+            Some(reply) if reply.is_empty() => "The turn was interrupted before a reply".to_owned(),
+            Some(reply) => format!("The interrupted reply began “{reply}”"),
+            None => format!(
+                "The reply began “{}”",
+                ASSISTANT.latest_quote(history, 220)?
+            ),
+        };
+        (format!("You asked “{request}”. {status}"), pending)
+    } else {
+        (
             format!("You asked “{}” and are waiting for a reply", pending?),
             None,
-        ),
+        )
     };
     parse_recap(&serde_json::json!({ "summary": summary, "next_action": next_action }).to_string())
 }

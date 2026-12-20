@@ -53,6 +53,34 @@ fn a_demo_recap_uses_the_latest_exchange_and_keeps_a_pending_request() {
 }
 
 #[test]
+fn a_demo_recap_identifies_an_interrupted_reply_and_keeps_a_pending_correction() {
+    for partial in ["Deploying now", ""] {
+        let history = format!(
+            "<user>Deploy</user>\n<assistant>{partial}</assistant>\n<interrupted/>\n<pending_request>Stop</pending_request>"
+        );
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        DummyAi::new()
+            .unpaced()
+            .spawn_recap(
+                RecapRequest {
+                    history,
+                    automatic: false,
+                },
+                tx,
+                CancelToken::new(),
+            )
+            .unwrap()
+            .join()
+            .unwrap();
+        let recap = rx.blocking_recv().unwrap().unwrap();
+        assert!(recap.summary.contains("interrupted"));
+        assert!(recap.summary.contains(partial));
+        assert!(!recap.summary.contains("“”"));
+        assert_eq!(recap.next_action.as_deref(), Some("Stop"));
+    }
+}
+
+#[test]
 fn a_demo_recap_keeps_pasted_role_labels_inside_their_message() {
     use crate::app::{HistoryItem, Message, Role};
     let history = [

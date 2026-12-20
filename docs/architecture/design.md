@@ -294,8 +294,10 @@ an installer.
 - **Conversation recaps.** Between turns, `/recap` asks the current model
   for a brief summary and any established next step. The user can keep
   editing while a separate worker reads a bounded window of escaped
-  conversation text. `ALTER_ZERO_RECAP_MODEL` selects a different model
-  on the same provider. Recaps preserve provider sampling controls and
+  conversation text. The worker marks exchanges that ended in an
+  interruption, even when there was no assistant text. A later successful
+  follow-up can finish the exchange. `ALTER_ZERO_RECAP_MODEL` selects
+  a different model on the same provider. Recaps keep sampling controls and
   the current model's explicit thinking opt-out. Each request has a
   three-minute deadline across retries. Manual requests show progress
   with a blank row above the composer when space permits. Sending a

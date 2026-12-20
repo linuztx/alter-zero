@@ -227,6 +227,8 @@ pub(crate) struct Tag(&'static str, &'static str);
 pub(crate) const USER: Tag = Tag("<user>", "</user>");
 pub(crate) const PENDING: Tag = Tag("<pending_request>", "</pending_request>");
 pub(crate) const ASSISTANT: Tag = Tag("<assistant>", "</assistant>");
+// Reserve the marker with the tags so clipping a split reply cannot lose it.
+pub(crate) const INTERRUPTED: Tag = Tag("<assistant>", "</assistant>\n<interrupted/>");
 
 impl Tag {
     fn bytes(self) -> usize {
@@ -309,31 +311,61 @@ fn visible(item: &HistoryItem) -> Option<(bool, &str)> {
     (!text.is_empty()).then_some((user, text))
 }
 
+// A cancelled /compact has the same notice without a turn receipt.
+// Held background completions and goal notes can precede the receipt.
+fn kept_interrupt(item: &HistoryItem, tail: &[HistoryItem]) -> bool {
+    if !matches!(item, HistoryItem::Message(m)
+        if m.role == Role::Error && m.text == crate::app::INTERRUPT_NOTICE)
+    {
+        return false;
+    }
+    let next = tail.iter().find(|item| {
+        !matches!(
+            item,
+            HistoryItem::Background(_) | HistoryItem::AgentNotice(_) | HistoryItem::HookNote(_)
+        )
+    });
+    matches!(next, Some(HistoryItem::Summary(_)))
+}
+
 fn recent_fields(history: &[HistoryItem]) -> Vec<Field<'_>> {
     let mut messages = history
         .iter()
         .enumerate()
         .rev()
-        .filter_map(|(i, item)| visible(item).map(|(user, text)| (i, user, text)))
+        .filter_map(|(i, item)| {
+            if let Some((user, text)) = visible(item) {
+                return Some((i, user, Some(text)));
+            }
+            // Even a tool-only turn with no reply text ends the exchange.
+            kept_interrupt(item, &history[i + 1..]).then_some((i, false, None))
+        })
         .peekable();
     let mut fields = Vec::with_capacity(2 * EXCHANGES + 1);
     let mut answers = 0;
-    while let Some((end, user, text)) = messages.next() {
+    while let Some(&(end, user, last)) = messages.peek() {
         if !user && answers == EXCHANGES {
             break;
         }
+        // A background or goal follow-up can finish the same exchange
+        // after an interrupt. Only its newest event sets the final status.
         let tag = match (user, fields.is_empty()) {
             (true, true) => PENDING,
             (true, false) => USER,
+            (false, _) if last.is_none() => INTERRUPTED,
             (false, _) => ASSISTANT,
         };
         answers += usize::from(!user);
         let mut start = end;
-        let mut bytes = escaped_len(text);
+        let mut bytes = 0;
         while let Some((index, _, more)) = messages.next_if(|(_, same, _)| *same == user) {
+            let Some(text) = more else { continue };
             start = index;
             if bytes <= HISTORY_BYTES {
-                bytes += GAP.len() + escaped_len(more);
+                if bytes > 0 {
+                    bytes += GAP.len();
+                }
+                bytes += escaped_len(text);
             }
         }
         fields.push(Field {
@@ -342,7 +374,10 @@ fn recent_fields(history: &[HistoryItem]) -> Vec<Field<'_>> {
             bytes,
         });
     }
-    if fields.last().is_some_and(|f| f.tag == ASSISTANT) {
+    if fields
+        .last()
+        .is_some_and(|f| matches!(f.tag, ASSISTANT | INTERRUPTED))
+    {
         fields.pop(); // An orphaned reply has no corresponding request.
     }
     fields.reverse();
@@ -371,8 +406,8 @@ fn escaped_len(text: &str) -> usize {
 
 impl Field<'_> {
     fn append(&self, output: &mut String, budget: usize) {
-        // Both ends of the slice are visible messages. Join adjacent
-        // segments lazily so clipping never allocates a whole paste.
+        // Join adjacent segments lazily so clipping never allocates a
+        // whole paste. The interruption notice contributes no text.
         let chars = self
             .items
             .iter()
@@ -476,6 +511,96 @@ mod tests {
                 "<user>Fix login\n\nKeep the old API</user>\n<assistant>Fixed the redirect\n\nTests pass</assistant>\n<pending_request>Wait before deploying</pending_request>"
             )
         );
+    }
+
+    fn interrupt_deployment(app: &mut crate::app::App, partial: bool) {
+        app.record_user_message("Deploy <interrupted/>");
+        app.begin_stream();
+        if partial {
+            app.push_chunk("Starting now");
+        } else {
+            app.start_tool("read", "private.txt", None);
+        }
+        let Some(crate::app::InterruptedTurn::Kept {
+            summary: Some(summary),
+            ..
+        }) = app.interrupt_turn(3)
+        else {
+            panic!("expected an interrupted turn")
+        };
+        app.record_hook_note("Goal update", "private", None);
+        app.record_turn_summary(summary);
+    }
+
+    #[test]
+    fn recap_marks_kept_interrupts_after_a_resume_even_without_reply_text() {
+        use crate::app::App;
+
+        let mut app = App::new();
+        interrupt_deployment(&mut app, true);
+        interrupt_deployment(&mut app, false);
+        app.record_user_message("Hold off");
+        let mut resumed = App::new();
+        resumed.load_session(app.history);
+        assert_eq!(
+            recap_history(&resumed.history).unwrap(),
+            concat!(
+                "<user>Deploy &lt;interrupted/&gt;</user>\n<assistant>Starting now</assistant>\n<interrupted/>\n",
+                "<user>Deploy &lt;interrupted/&gt;</user>\n<assistant></assistant>\n<interrupted/>\n",
+                "<pending_request>Hold off</pending_request>"
+            )
+        );
+    }
+
+    #[test]
+    fn recap_does_not_mark_a_completed_background_follow_up_as_interrupted() {
+        for partial in [true, false] {
+            let mut app = crate::app::App::new();
+            interrupt_deployment(&mut app, partial);
+            // A background completion starts a turn without a new user message.
+            app.begin_stream();
+            app.push_chunk("Deployment finished");
+            app.finish_stream();
+            app.end_turn(1);
+            let history = recap_history(&app.history).unwrap();
+            assert!(
+                history.ends_with("Deployment finished</assistant>"),
+                "{history}"
+            );
+            assert_eq!(history.contains("Starting now"), partial);
+        }
+    }
+
+    #[test]
+    fn recap_keeps_the_interrupt_outside_an_excerpt_and_ignores_compaction() {
+        use crate::app::{App, InterruptedTurn};
+
+        let mut app = App::new();
+        app.record_user_message("Where did we stop?");
+        app.begin_stream();
+        app.push_chunk(&"界".repeat(40_000));
+        let Some(InterruptedTurn::Kept {
+            summary: Some(summary),
+            ..
+        }) = app.interrupt_turn(1)
+        else {
+            panic!("expected a kept partial reply")
+        };
+        app.record_turn_summary(summary);
+        let history = recap_history(&app.history).unwrap();
+        assert!(history.contains(EXCERPT));
+        assert!(history.ends_with("界</assistant>\n<interrupted/>"));
+        assert!(history.len() <= HISTORY_BYTES);
+        app.record_user_message("Continue");
+        app.begin_stream();
+        app.push_chunk("Tests passed");
+        app.finish_stream();
+        app.end_turn(1);
+        let history = recap_history(&app.history).unwrap();
+        assert!(history.ends_with("<assistant>Tests passed</assistant>"));
+        app.begin_compact(false);
+        assert!(app.interrupt_turn(1).is_some());
+        assert_eq!(recap_history(&app.history).unwrap(), history);
     }
 
     #[test]
@@ -843,6 +968,7 @@ mod tests {
             "200",
             "data",
             "<pending_request>",
+            "<interrupted/>",
             "user's language",
         ] {
             assert!(RECAP_SYSTEM_PROMPT.contains(term), "missing {term}");

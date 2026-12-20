@@ -341,7 +341,9 @@ leaving the scripted turns in order. `demo_recap` reads the same bounded
 excerpt a provider receives. Message text is escaped inside `<user>`,
 `<assistant>` and `<pending_request>` tags, so a pasted label or closing
 tag stays part of the message. The demo quotes the latest request and
-the beginning of its reply. A newer unanswered request appears under
+the beginning of its reply. When the latest exchange ends with
+`<interrupted/>`, the demo identifies the partial reply or says the
+turn stopped before a reply. A newer unanswered request appears under
 **Next**. If no exchange has finished, the demo quotes the pending
 request and says it's waiting for a reply. The answer goes through the
 same `parse_recap` checks as a provider reply (`docs/slash-commands/recap.md`).

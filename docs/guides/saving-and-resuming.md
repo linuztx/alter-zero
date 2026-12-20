@@ -155,8 +155,10 @@ line separates it from the composer when space permits.
 Sending a message cancels the pending recap. A brief notice confirms
 the cancellation unless there's another message above the composer.
 
-The **Recap** summarizes the task, recent progress and any blockers. **Next** appears when there's an
-open question, an agreed step or a known way past a blocker.
+The **Recap** summarizes the task, recent progress and any blockers.
+If you stopped a turn, the model can flag unfinished work even after
+you reopen the conversation. **Next** appears for an open question,
+an agreed step or a known way past a blocker.
 
 The recap stays in the saved transcript (**Ctrl+O**) and leaves the model's
 context unchanged. To free up space, use [`/compact`](#keep-a-long-conversation-going).
