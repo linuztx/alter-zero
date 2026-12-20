@@ -1457,15 +1457,17 @@ mod tests {
     #[test]
     fn meta_thinking_is_mandatory_with_the_ladder_for_each_version() {
         use ReasoningEffort::{High, Low, Max, Medium, Minimal, XHigh};
-        for (model, has_max) in [
-            ("muse-ember-1.0", true),
-            ("muse-ember-1.1", true),
-            ("muse-spark-1.1", false),
-            ("muse-spark-1.2", false),
-            ("muse-spark-1.2-contributor", false),
-            ("muse-spark-1.3", true),
-            ("muse-spark-1.3-contributor", true),
-            ("muse-wonder-1.0", true),
+        // A fresh pick starts where Meta runs with no level sent, the
+        // default each model's page names (`docs/llm/reasoning.md`).
+        for (model, has_max, default) in [
+            ("muse-ember-1.0", true, Max),
+            ("muse-ember-1.1", true, Max),
+            ("muse-spark-1.1", false, High),
+            ("muse-spark-1.2", false, High),
+            ("muse-spark-1.2-contributor", false, High),
+            ("muse-spark-1.3", true, High),
+            ("muse-spark-1.3-contributor", true, High),
+            ("muse-wonder-1.0", true, Max),
         ] {
             let rows = parse_models(&format!(r#"[{{"id":"{model}"}}]"#), "meta").unwrap();
             let support = rows[0].reasoning.as_ref().expect("thinking available");
@@ -1475,7 +1477,11 @@ mod tests {
             }
             assert_eq!(support.efforts, expected, "{model}");
             assert!(!support.can_disable);
-            assert_eq!(support.default_mode(), ThinkingMode::Effort(Medium));
+            assert_eq!(
+                support.default_mode(),
+                ThinkingMode::Effort(default),
+                "{model}"
+            );
             assert!(support.descriptions.is_some());
         }
     }

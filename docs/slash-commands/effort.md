@@ -66,6 +66,7 @@ each shape `llm::models::reasoning_support_of` sniffs:
 | a gateway's flat list (OmniRoute) | `capabilities.effort_tiers` | no | none |
 | Venice (and the Agent Zero proxy) | `model_spec.capabilities.reasoningEffortOptions` | no | `defaultReasoningEffort` |
 | Antigravity | level-suffixed model ids, grouped | no | for one group: the level `defaultAgentModelId` names |
+| Meta | none: the listing names ids alone, so `llm::meta` keeps a table of the levels the API accepts | no | the table's — the level each family's page names, which the API runs with none sent: `high` for Spark, `max` for Ember and Wonder (`docs/providers/meta.md`) |
 | Ollama, Cline | a flag or a parameter name | no | none |
 
 OpenRouter's was checked against its live public listing: 476 records, the

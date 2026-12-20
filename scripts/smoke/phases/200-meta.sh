@@ -87,7 +87,7 @@ class Stub(BaseHTTPRequestHandler):
             assert self.path == "/v1/responses"
             request = json.loads(body)
             assert request["model"] == "muse-spark-1.3"
-            assert request["reasoning"]["effort"] == "high"
+            assert request["reasoning"]["effort"] == "xhigh"
             assert request["max_output_tokens"] == 131072
             assert request["prompt_cache_key"]
             turns += 1
@@ -169,9 +169,10 @@ dump "Muse models" "$picker"
 expect_has "$picker" -F "muse-spark-1.3 [meta_muse]" "Muse not listed"
 expect_lacks "$picker" -F "muse-image" "image generator listed as a chat model"
 keys "$S200" Enter
-wait_for 5 "$S200" -F "muse-spark-1.3 medium" || fail "missing thinking level"
+# A fresh pick starts at the level Meta runs with none sent: high for Spark.
+wait_for 5 "$S200" -F "muse-spark-1.3 high" || fail "Spark did not start at Meta's default"
 keys "$S200" C-t
-wait_for 5 "$S200" -F "muse-spark-1.3 high" || fail "Ctrl+T did not raise the effort"
+wait_for 5 "$S200" -F "muse-spark-1.3 xhigh" || fail "Ctrl+T did not raise the effort"
 submit "$S200" "$USER_MSG"
 wait_for 10 "$S200" -F "send your message again" || fail "no rejected-key advice"
 submit "$S200" "hello again"

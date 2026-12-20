@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::device::{self, DeviceCode};
-use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport};
+use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::{ClientKind, LlmError, ModelEntry, Result};
 use crate::stream::CancelToken;
 
@@ -17,24 +17,29 @@ struct Muse {
     name: &'static str,
     max_output: u64,
     supports_max: bool,
+    /// The level Meta runs with none sent, as each family's page names it.
+    default_effort: ReasoningEffort,
 }
 
 fn muse(id: &str) -> Option<Muse> {
-    let (name, max_output, supports_max) = match id {
-        "muse-ember-1.0" => ("Muse Ember 1.0", 524_288, true),
-        "muse-ember-1.1" => ("Muse Ember 1.1", 524_288, true),
-        "muse-spark-1.1" => ("Muse Spark 1.1", 131_072, false),
-        "muse-spark-1.2" => ("Muse Spark 1.2", 131_072, false),
-        "muse-spark-1.2-contributor" => ("Muse Spark 1.2 Contributor", 131_072, false),
-        "muse-spark-1.3" => ("Muse Spark 1.3", 131_072, true),
-        "muse-spark-1.3-contributor" => ("Muse Spark 1.3 Contributor", 131_072, true),
-        "muse-wonder-1.0" => ("Muse Wonder 1.0", 131_072, true),
+    use ReasoningEffort::{High, Max};
+
+    let (name, max_output, supports_max, default_effort) = match id {
+        "muse-ember-1.0" => ("Muse Ember 1.0", 524_288, true, Max),
+        "muse-ember-1.1" => ("Muse Ember 1.1", 524_288, true, Max),
+        "muse-spark-1.1" => ("Muse Spark 1.1", 131_072, false, High),
+        "muse-spark-1.2" => ("Muse Spark 1.2", 131_072, false, High),
+        "muse-spark-1.2-contributor" => ("Muse Spark 1.2 Contributor", 131_072, false, High),
+        "muse-spark-1.3" => ("Muse Spark 1.3", 131_072, true, High),
+        "muse-spark-1.3-contributor" => ("Muse Spark 1.3 Contributor", 131_072, true, High),
+        "muse-wonder-1.0" => ("Muse Wonder 1.0", 131_072, true, Max),
         _ => return None,
     };
     Some(Muse {
         name,
         max_output,
         supports_max,
+        default_effort,
     })
 }
 
@@ -74,7 +79,7 @@ pub(super) fn chat_entry(mut entry: ModelEntry) -> Option<ModelEntry> {
         ReasoningSupport {
             efforts,
             can_disable: false,
-            default_effort: None,
+            default_effort: Some(ThinkingMode::Effort(model.default_effort)),
             descriptions: Some(LevelDescriptions::NONE),
         }
     });

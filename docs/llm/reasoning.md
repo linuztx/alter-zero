@@ -76,7 +76,8 @@ read as their pages describe (`docs/providers/copilot.md`, `docs/providers/chatg
 `docs/providers/claude.md`, `docs/providers/xai.md` — xAI's `capabilities.reasoning_effort`,
 whose listed `"none"` is the one way its `Off` is offered).
 Meta's listing gives model IDs alone. For known Muse models the version
-determines the ladder, starting at minimal and ending at xhigh or max.
+determines the ladder, starting at minimal and ending at xhigh or max, and
+the family its default: high for Spark, max for Ember and Wonder.
 They always reason (see `docs/providers/meta.md`).
 A model advertising none of these shapes has no thinking: no footer mode, and
 Ctrl+T explains.
@@ -100,7 +101,8 @@ effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
 mode the model no longer offers steps to `default_mode()`: the
 provider-reported default (OpenRouter's `default_effort`, or `off` where its
 `default_enabled` is false; the ChatGPT backend's `default_reasoning_level`;
-xAI's `default_reasoning_effort`; Venice's `defaultReasoningEffort`; for one
+xAI's `default_reasoning_effort`; Venice's `defaultReasoningEffort`; Meta's
+table, `high` for Spark and `max` for Ember and Wonder; for one
 Antigravity group, the level its catalog's `defaultAgentModelId` names)
 where the model offers it — a `none`
 default being `off` — else medium, else the ladder's middle, else `On`. It
