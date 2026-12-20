@@ -20,6 +20,11 @@ release heading when a version is cut.
   to use its tools on that turn.
   [Using MCP servers](docs/guides/using-mcp-servers.md#use-a-new-server-in-the-same-session)
 
+- **Connect Meta with a Model API key or a Muse subscription** in `/login`.
+  Choose **Meta** to paste a [Model API key](https://dev.meta.ai/api-keys)
+  or **Meta Muse** to sign in with a device code.
+  Pick a [Muse chat model](docs/providers/meta.md) in `/model` to use its
+  million-token window, image input, thinking levels and prompt caching.
 - **The turn summary says when the turn finished**, after how long it took:
   `Glimmered for 3s · 11:14 PM`. A conversation resumed on a later day names
   the day too (`Dec 17 at 11:58 PM`). Turns recorded by older versions show no
@@ -36,6 +41,10 @@ release heading when a version is cut.
 - **`/mcp` keeps the right server selected** when the list changes.
   Removing or replacing an open server closes its details and clears
   any sign-in form.
+
+- **Meta Muse sign-in** now identifies Alter Zero to Meta so the device
+  request can get a code. If a redirect or web page intervenes, the error
+  names the host to check.
 
 ## [0.24.0] - 2026-12-18
 

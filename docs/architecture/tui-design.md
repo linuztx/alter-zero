@@ -302,6 +302,8 @@ Reach for these before writing a builder.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
+  When Meta Muse receives a redirect or a web page during device sign-in,
+  the error names the host to check and keeps the response body private.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
@@ -547,7 +549,7 @@ says why. A new page adds its row in the same commit.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
+| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |

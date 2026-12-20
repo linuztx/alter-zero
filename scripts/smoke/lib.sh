@@ -122,6 +122,7 @@ smoke_sanitize_env() {
 	# would mark that subscription configured and send every /model open to
 	# xAI; Phase 174 signs in against its own stub.
 	unset XAI_GROK_REFRESH_TOKEN
+	unset META_MUSE_IDENTITY_TOKEN
 	# Run from inside a herdr pane (docs/cli/herdr.md), every phase's app would
 	# report its turns to the developer's real herdr — the pane the suite was
 	# started from flickering through a hundred agents' states. The herdr

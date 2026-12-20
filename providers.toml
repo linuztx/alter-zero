@@ -32,7 +32,7 @@
 #   - `auth` (optional) is how the provider authenticates: a pasted key by
 #     default, a subscription sign-in (`github_copilot`, `chatgpt_codex`,
 #     `anthropic_console`, `cline_account`, `google_antigravity`,
-#     `xai_grok`), or `optional_key` for a server
+#     `xai_grok`, `meta_muse`), or `optional_key` for a server
 #     that needs none. It also decides the `/login` list a provider is under:
 #     Sign in with an account, Sign in with an API key, or Sign in with a
 #     local model, whose page tests the server's address before saving it
@@ -378,3 +378,26 @@ api_key_env = "XAI_GROK_REFRESH_TOKEN"
 
 [providers.xai_grok.kwargs]
 api_base = "https://api.x.ai/v1"
+
+# Meta's Model API returns IDs alone. The picker adds Muse's model-specific
+# limits for the chat models this credential can use (docs/providers/meta.md).
+[providers.meta]
+name = "Meta"
+description = "Use Muse Spark, Ember and Wonder with a Meta Model API key."
+api_key_url = "https://dev.meta.ai/api-keys"
+wire_api = "responses"
+
+[providers.meta.kwargs]
+api_base = "https://api.meta.ai/v1"
+
+# The Muse subscription signs in by device code. Only the identity token
+# stays on disk. It is exchanged for a Model API key (docs/providers/meta.md).
+[providers.meta_muse]
+name = "Meta Muse"
+auth = "meta_muse"
+wire_api = "responses"
+description = "Sign in with your Meta account to use your Muse subscription with a device code (unofficial)"
+api_key_env = "META_MUSE_IDENTITY_TOKEN"
+
+[providers.meta_muse.kwargs]
+api_base = "https://api.meta.ai/v1"

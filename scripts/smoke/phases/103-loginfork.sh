@@ -40,7 +40,7 @@ printf '%s\n' "$login_subs"
 # The rows are names and their ✓, not sentences: the one-line descriptions
 # used to trail each name and were dropped so the three lists read as one
 # shape. What the list must still show is every subscription, by name.
-for want in "Anthropic Console" "GitHub Copilot" "ChatGPT Codex" "xAI Grok" "enter sign in"; do
+for want in "Anthropic Console" "GitHub Copilot" "ChatGPT Codex" "Meta Muse" "xAI Grok" "enter sign in"; do
 	expect_has "$login_subs" -F "$want" "the subscription list did not show \"$want\""
 done
 expect_lacks "$login_subs" -F "Sign in with your" "a row still trails its description"
@@ -71,10 +71,11 @@ echo "==== Phase 103: the API-key provider list ===="
 printf '%s\n' "$login_keys"
 # Venice is here twice on purpose — through the Agent Zero proxy and directly
 # (docs/providers/venice.md) — and both rows must be offered a key field.
-for want in "Agent Zero API" "Venice" "OpenRouter" "Keys are saved to" "esc back"; do
+for want in "Agent Zero API" "Venice" "Meta · ◯ unconfigured" "OpenRouter" "Keys are saved to" "esc back"; do
 	expect_has "$login_keys" -F "$want" "the API-key list did not show \"$want\""
 done
 expect_lacks "$login_keys" -F "GitHub Copilot" "a subscription provider was offered a key field"
+expect_lacks "$login_keys" -F "Meta Muse" "the Muse subscription was offered a key field"
 # Nor does a row trail its env var. The step's own hint names the file every
 # key lands in, and the save toast names the variable — on the row it only
 # pushed the names apart.

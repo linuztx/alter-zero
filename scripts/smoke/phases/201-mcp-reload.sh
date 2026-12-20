@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 200 — an agent adds a personal MCP server and calls it on the next turn
+# Phase 201 — an agent adds a personal MCP server and calls it on the next turn
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin

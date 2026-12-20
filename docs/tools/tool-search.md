@@ -200,7 +200,7 @@ error, so the schema's `required` list would refuse calls that run.
 | --- | --- | --- | --- | --- |
 | Anthropic Messages, the Claude models the tool search docs list (4.5 and later) | yes, `"defer_loading": true` | a client tool of ours | `tool_reference` blocks in a tool result; the API expands each in place | directly |
 | Responses, `gpt-5.4` and later | no | the native `{"type": "tool_search", "execution": "client"}` | a `tool_search_output` item, for a search; an `additional_tools` item, for a parent's companions | directly |
-| Chat Completions, Ollama, Cloud Code; older models on the two above; xAI's `/responses` | no | a function tool | its JSON schema as text in the tool result | through `toolcall`, or by its own name |
+| Chat Completions, Ollama, Cloud Code, older models on the two above, Meta and xAI on `/responses` | no | a function tool | its JSON schema as text in the tool result | through `toolcall`, or by its own name |
 
 - **Anthropic.**
   - Every tool the session may load is in `tools`, deferred. The API
