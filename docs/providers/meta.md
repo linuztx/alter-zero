@@ -45,6 +45,23 @@ which tokens to reuse. The completion event reports `input_tokens_details.cached
 and `output_tokens_details.reasoning_tokens` alongside total input and output
 (see `docs/llm/prompt-caching.md`). Cache hits vary by request.
 
+## When Meta refuses a request
+
+Meta wraps a refusal in `{"error": {"code", "message"}}`. A turn and the
+`/model` listing replace that envelope with what to do, through
+`meta::key_advice` for a pasted key and `meta::advise` for Meta Muse:
+
+| Meta answers | Shown |
+| --- | --- |
+| 401, or `invalid_api_key` on any status | pasted key: *Meta refused this API key — check it at https://dev.meta.ai/api-keys or paste another with /login*. Meta Muse drops the minted key and says *send your message again*, which mints another |
+| 402, or `billing_not_configured` | no billing on a pasted key's account, or a Muse plan that doesn't cover the request, with `https://dev.meta.ai/billing` |
+| 429 | *Meta is rate-limiting this account*, with Meta's words on which limit, then to wait or switch provider |
+| anything else with a message | Meta's message alone |
+
+Only the envelope's message fields are read, so nothing else a body
+carries reaches the screen. A body with no message passes through as it
+came.
+
 ## Muse subscription
 
 **Meta Muse** is a separate `meta_muse` account entry. It shares the catalog

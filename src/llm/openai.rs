@@ -922,6 +922,12 @@ impl OpenAiClient {
             super::AuthScheme::ApiKey if super::cline::is_api_base(&self.cfg.api_base) => {
                 super::cline::key_advice(*status, body)
             }
+            // A pasted Meta key meets the sign-in's billing and rate
+            // refusals, and a refused key whose fix is the key page rather
+            // than another mint (`docs/providers/meta.md`).
+            super::AuthScheme::ApiKey if super::meta::serves(&self.cfg) => {
+                super::meta::key_advice(*status, body)
+            }
             // A server the user runs: a prompt longer than the context LM
             // Studio loaded the model with, and a token the server was set to
             // require after `/login` saved its address (docs/providers/local-models.md).
@@ -2743,6 +2749,25 @@ mod tests {
         // Another provider's key meeting the same words keeps them.
         let plain = OpenAiClient::new(ModelConfig::fallback()).explain(failure());
         assert_eq!(plain.to_string(), failure().to_string());
+    }
+
+    #[test]
+    fn a_pasted_meta_key_refused_in_chat_says_what_to_do() {
+        let cfg = ModelConfig {
+            provider_id: "meta".into(),
+            api_base: "https://api.meta.ai/v1".into(),
+            api_key: Some("LLM_1_mistyped".into()),
+            wire_api: crate::llm::WireApi::Responses,
+            ..ModelConfig::default()
+        };
+        let refused = OpenAiClient::new(cfg)
+            .explain(LlmError::Api {
+                status: 401,
+                body: r#"{"error":{"code":"invalid_api_key","message":"Unauthorized","param":null,"type":"authentication_error"}}"#.into(),
+            })
+            .to_string();
+        assert!(refused.contains("Meta refused this API key"), "{refused}");
+        assert!(!refused.contains("authentication_error"), "{refused}");
     }
 
     #[test]

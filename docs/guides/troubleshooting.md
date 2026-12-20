@@ -141,6 +141,9 @@ key avoids the browser altogether.
 | `This account has no Copilot access yet — enable Copilot Free at github.com/settings/copilot, then run /login again.` | Do that; a Business or Enterprise seat may need your admin to allow third-party editors |
 | `Your ChatGPT sign-in has expired. Run /login and sign in again.` | Sign in again with `/login` |
 | `OpenAI refused this request. A ChatGPT plan that includes Codex is needed.` | The account's plan doesn't include Codex |
+| `Meta refused this API key — check it at https://dev.meta.ai/api-keys or paste another with /login` | Copy the key again from dev.meta.ai, or make a new one, and paste it with `/login` |
+| `Meta rejected the temporary key — send your message again to get a new one` | Send the message again; Meta Muse makes a new key for it |
+| `this Meta account has no billing set up — …` | Add a payment method at dev.meta.ai, or switch providers with `/model` |
 | `this account has reached its Anthropic spend limit — …` | Raise the limit in the Anthropic Console, or switch providers with `/model` |
 | `… is rate-limiting this account — …` | Wait for the limit to reset, or switch models |
 

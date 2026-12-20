@@ -1053,9 +1053,16 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             let _ = (&mut resp)
                 .take(MODELS_BODY_MAX_BYTES)
                 .read_to_string(&mut body);
-            if cfg.auth == super::AuthScheme::MetaMuse
-                && let Some(advice) = super::meta::advise(status, &body, cfg.api_key.as_deref())
-            {
+            let advice = match cfg.auth {
+                super::AuthScheme::MetaMuse => {
+                    super::meta::advise(status, &body, cfg.api_key.as_deref())
+                }
+                super::AuthScheme::ApiKey if super::meta::serves(cfg) => {
+                    super::meta::key_advice(status, &body)
+                }
+                _ => None,
+            };
+            if let Some(advice) = advice {
                 body = advice;
             }
             return Err(LlmError::Api { status, body });
@@ -3460,6 +3467,26 @@ mod tests {
             support.default_mode(),
             ThinkingMode::Effort(ReasoningEffort::Medium)
         );
+    }
+
+    #[test]
+    fn a_pasted_meta_key_refused_by_the_listing_says_what_to_do() {
+        let (port, _) = serve(|_| {
+            (
+                "401 Unauthorized",
+                r#"{"error":{"code":"invalid_api_key","message":"Unauthorized","param":null,"type":"authentication_error"}}"#,
+            )
+        });
+        let mut cfg = ModelConfig::fallback();
+        cfg.provider_id = "meta".to_string();
+        cfg.wire_api = crate::llm::WireApi::Responses;
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_model_base = cfg.api_base.clone();
+        cfg.api_key = Some("LLM_1_mistyped".to_string());
+        let error = fetch_models(&cfg, &CancelToken::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Meta refused this API key"), "{error}");
     }
 
     /// An xAI sign-in's config listing from the stub at `port`.

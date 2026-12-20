@@ -250,16 +250,155 @@ pub(super) fn authorize(identity: &str) -> Result<String> {
     cache().resolve(identity, Instant::now(), || mint(identity))
 }
 
-/// Only the Model API rejected its key. An expired identity is reported
-/// separately by the mint endpoint, which alone sees the identity token.
-pub(super) fn advise(status: u16, body: &str, identity: Option<&str>) -> Option<String> {
-    if status != 401 && !(status == 403 && body.contains("invalid_api_key")) {
-        return None;
+/// The advice's sentences, one per thing a user can do. A sign-in's are
+/// about its minted key and its plan, a pasted key's about the key page.
+const PASTED_KEY_REFUSED: &str = "Meta refused this API key — check it at \
+     https://dev.meta.ai/api-keys or paste another with /login";
+const MINTED_KEY_REFUSED: &str =
+    "Meta rejected the temporary key — send your message again to get a new one";
+const NO_BILLING: &str = "this Meta account has no billing set up — add a payment method at \
+     https://dev.meta.ai/billing or switch provider with /model";
+const NO_PLAN: &str = "this Meta account's Muse plan doesn't cover this request — check it at \
+     https://dev.meta.ai/billing or switch provider with /model";
+
+/// Is this a refusal of the key itself: a 401, or Meta's `invalid_api_key`
+/// on any status?
+fn is_rejected_key(status: u16, body: &str) -> bool {
+    status == 401 || Refusal::parse(body).code().as_deref() == Some("invalid_api_key")
+}
+
+/// Explain a refused Model API request in words a user can act on: a
+/// refused key (the minted one when `signed_in`, else a pasted one), an
+/// account without billing or plan, a rate limit. Anything else is Meta's
+/// own sentence lifted out of its envelope, and a refusal with none passes
+/// through untouched (`None`).
+pub(super) fn auth_advice(status: u16, body: &str, signed_in: bool) -> Option<String> {
+    if is_rejected_key(status, body) {
+        let sentence = if signed_in {
+            MINTED_KEY_REFUSED
+        } else {
+            PASTED_KEY_REFUSED
+        };
+        return Some(sentence.to_string());
     }
-    if let Some(identity) = identity {
+    let refusal = Refusal::parse(body);
+    if status == 402 || refusal.code().as_deref() == Some("billing_not_configured") {
+        let sentence = if signed_in { NO_PLAN } else { NO_BILLING };
+        return Some(sentence.to_string());
+    }
+    let words = refusal.sentence();
+    match status {
+        429 => {
+            let which = words
+                .map(|words| format!(" ({})", words.trim_end_matches('.')))
+                .unwrap_or_default();
+            Some(format!(
+                "Meta is rate-limiting this account{which} — wait a moment and try again, or \
+                 switch provider with /model"
+            ))
+        }
+        _ => words,
+    }
+}
+
+/// [`auth_advice`] for a pasted key.
+pub(super) fn key_advice(status: u16, body: &str) -> Option<String> {
+    auth_advice(status, body, false)
+}
+
+/// [`auth_advice`] for a Meta Muse sign-in. A refusal of the minted key
+/// drops it, so the next request mints another instead of sending the dead
+/// one for the rest of its day. An expired identity is reported by the
+/// mint, which alone sees the identity token.
+pub(super) fn advise(status: u16, body: &str, identity: Option<&str>) -> Option<String> {
+    if is_rejected_key(status, body)
+        && let Some(identity) = identity
+    {
         cache().0.remove(identity);
     }
-    Some("Meta rejected the temporary key — send your message again to get a new one".into())
+    auth_advice(status, body, true)
+}
+
+/// The fields of a Meta refusal the advice reads, from any of its three
+/// envelopes: the API's `{"error": {"code", "message"}}`, the sign-in's
+/// OAuth `{"error", "error_description"}`, and the key mint's problem
+/// document `{"title", "detail"}`. Nothing else in a body is read, so a
+/// refusal's text can never carry a key out. A field of an unexpected type
+/// is passed over.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct Refusal {
+    error: Option<ErrorField>,
+    error_description: Option<Text>,
+    detail: Option<Text>,
+    title: Option<Text>,
+    message: Option<Text>,
+}
+
+/// A refusal's `error`: an OAuth code, or the API envelope's object.
+#[derive(Debug, serde::Deserialize)]
+#[serde(untagged)]
+enum ErrorField {
+    Code(String),
+    Object {
+        #[serde(default)]
+        code: Option<Text>,
+        #[serde(default)]
+        message: Option<Text>,
+    },
+    Other(serde::de::IgnoredAny),
+}
+
+/// A JSON string, or anything else, which reads as absent.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(untagged)]
+enum Text {
+    Text(String),
+    Other(serde::de::IgnoredAny),
+}
+
+impl Text {
+    /// The string, trimmed, when it says anything.
+    fn words(self) -> Option<String> {
+        match self {
+            Self::Text(text) => Some(text.trim().to_string()).filter(|text| !text.is_empty()),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+impl Refusal {
+    /// The fields read from `body`; a body that is no JSON object has none.
+    fn parse(body: &str) -> Self {
+        serde_json::from_str(body.trim()).unwrap_or_default()
+    }
+
+    /// The machine code, lowercased: an OAuth `error`, or the API
+    /// envelope's `error.code`.
+    fn code(&self) -> Option<String> {
+        let code = match &self.error {
+            Some(ErrorField::Code(code)) => Some(code.clone()),
+            Some(ErrorField::Object { code, .. }) => code.clone().and_then(Text::words),
+            Some(ErrorField::Other(_)) | None => None,
+        };
+        code.map(|code| code.trim().to_ascii_lowercase())
+            .filter(|code| !code.is_empty())
+    }
+
+    /// The sentence: the API envelope's `error.message`, an OAuth
+    /// `error_description`, a problem's `detail` (else its `title`), or a
+    /// top-level `message`.
+    fn sentence(self) -> Option<String> {
+        let nested = match self.error {
+            Some(ErrorField::Object { message, .. }) => message.and_then(Text::words),
+            _ => None,
+        };
+        nested
+            .or_else(|| self.error_description.and_then(Text::words))
+            .or_else(|| self.detail.and_then(Text::words))
+            .or_else(|| self.title.and_then(Text::words))
+            .or_else(|| self.message.and_then(Text::words))
+    }
 }
 
 #[cfg(test)]
@@ -352,5 +491,79 @@ mod tests {
                 .unwrap(),
             "other"
         );
+    }
+
+    /// Meta's live answer to a key it does not know.
+    const BAD_KEY: &str = r#"{"error":{"code":"invalid_api_key","message":"Unauthorized","param":null,"type":"authentication_error"}}"#;
+
+    #[test]
+    fn a_refused_key_says_which_key_and_what_to_do() {
+        let pasted = key_advice(401, BAD_KEY).unwrap();
+        assert!(pasted.contains("https://dev.meta.ai/api-keys"), "{pasted}");
+        assert!(pasted.contains("/login"), "{pasted}");
+        assert!(!pasted.contains("invalid_api_key"), "{pasted}");
+        let minted = auth_advice(401, BAD_KEY, true).unwrap();
+        assert!(minted.contains("send your message again"), "{minted}");
+        // Meta's code names the key whatever the status says.
+        assert_eq!(key_advice(403, BAD_KEY), key_advice(401, BAD_KEY));
+    }
+
+    #[test]
+    fn an_account_without_billing_is_told_where_to_add_it() {
+        let body = r#"{"error":{"code":"billing_not_configured","message":"Billing is not configured for this team.","param":null,"type":"billing_error"}}"#;
+        let pasted = key_advice(402, body).unwrap();
+        assert!(pasted.contains("https://dev.meta.ai/billing"), "{pasted}");
+        let signed_in = auth_advice(402, body, true).unwrap();
+        assert!(signed_in.contains("Muse"), "{signed_in}");
+        assert!(!signed_in.contains("billing_not_configured"), "{signed_in}");
+    }
+
+    #[test]
+    fn any_other_refusal_is_meta_s_sentence_without_the_envelope() {
+        let body = r#"{"error":{"code":"model_not_found","message":"The requested model was not found.","param":null,"type":"invalid_request_error"}}"#;
+        assert_eq!(
+            key_advice(404, body).as_deref(),
+            Some("The requested model was not found.")
+        );
+        assert_eq!(
+            auth_advice(404, body, true).as_deref(),
+            Some("The requested model was not found.")
+        );
+        // A body with no sentence in it passes through untouched.
+        assert_eq!(key_advice(500, "<html>oops</html>"), None);
+    }
+
+    #[test]
+    fn a_rate_limit_says_to_wait() {
+        let body = r#"{"error":{"code":"rate_limit_exceeded","message":"Output token rate limit exceeded","param":null,"type":"rate_limit_error"}}"#;
+        // The siblings' sentence, with Meta's own words on which limit.
+        let advice = auth_advice(429, body, true).unwrap();
+        assert!(
+            advice.starts_with(
+                "Meta is rate-limiting this account (Output token rate limit exceeded) — "
+            ),
+            "{advice}"
+        );
+        assert!(advice.contains("try again"), "{advice}");
+        let bare = key_advice(429, "").unwrap();
+        assert!(
+            bare.starts_with("Meta is rate-limiting this account — "),
+            "{bare}"
+        );
+    }
+
+    #[test]
+    fn only_a_refused_key_drops_the_minted_one() {
+        let identity = "identity-advise-test";
+        let fresh = Instant::now() + Duration::from_secs(60);
+        cache()
+            .0
+            .insert(identity.into(), ("LLM_1_cached".into(), fresh));
+        // A refusal of something else keeps the key, and still explains.
+        assert!(advise(429, "", Some(identity)).is_some());
+        assert!(cache().0.contains_key(identity));
+        let advice = advise(401, BAD_KEY, Some(identity)).unwrap();
+        assert!(advice.contains("send your message again"), "{advice}");
+        assert!(!cache().0.contains_key(identity));
     }
 }
