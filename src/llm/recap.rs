@@ -1,6 +1,8 @@
 //! The conversation recap's model request (docs/slash-commands/recap.md).
 //! Like a thread title, it has its own client and silent retry policy.
 
+pub(super) mod request;
+
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 

@@ -61,7 +61,10 @@ its own defaults. Both keep the provider's routing, privacy and token
 limits, sampling options such as `temperature`, and reasoning controls
 such as `thinking`, `think`, `reasoning` and `reasoning_effort`. Only
 boolean thinking switches pass through from `chat_template_kwargs`.
-Ollama also keeps `options` and `keep_alive`. Explicit Off takes precedence
+Ollama also keeps `options` and `keep_alive`. The Responses API keeps
+`text.verbosity` set to `low`, `medium` or `high`, including on a retry
+without `text.format`. If the server rejects `text` itself the retry
+omits the whole parameter. Explicit Off takes precedence
 over conflicting thinking settings. The usual `drop_params` still apply.
 
 The client excludes other body overrides. Provider settings cannot attach

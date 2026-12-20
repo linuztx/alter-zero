@@ -297,8 +297,9 @@ an installer.
   conversation text. The worker marks exchanges that ended in an
   interruption, even when there was no assistant text. A later successful
   follow-up can finish the exchange. `ALTER_ZERO_RECAP_MODEL` selects
-  a different model on the same provider. Recaps keep sampling controls and
-  the current model's explicit thinking opt-out. Each request has a
+  a different model on the same provider. The recap request module
+  selects the schema and preserves sampling controls, Responses verbosity
+  and the current model's explicit thinking opt-out. Each request has a
   three-minute deadline across retries. Manual requests show progress
   with a blank row above the composer when space permits. A new turn
   cancels the request. A notice names the message, shell command,

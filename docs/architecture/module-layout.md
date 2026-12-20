@@ -34,6 +34,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/recap.rs` | Conversation excerpts, the bounded JSON reply and the local notice (`docs/slash-commands/recap.md`). |
+| `src/llm/recap/request.rs` | Recap provider settings, output schemas and format fallback (`docs/slash-commands/recap.md`). |
 | `src/llm/recap.rs` | Isolated recap model requests, response limits and retry policy (`docs/slash-commands/recap.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
 | `src/llm/meta.rs` | Meta's Muse subscription sign-in and key exchange, chat models, context windows, thinking levels and output limits (`docs/providers/meta.md`). |

@@ -175,7 +175,8 @@ recaps for that run.
 If you turned thinking off, a recap on the current model keeps it off.
 A different recap model uses its own defaults. The request keeps provider
 sampling and thinking settings, including local template switches such
-as `enable_thinking`. Only [selected provider fields](../slash-commands/recap.md#what-the-model-receives)
+as `enable_thinking`. On the Responses API, it also keeps your
+`text.verbosity` setting. Only [selected provider fields](../slash-commands/recap.md#what-the-model-receives)
 pass through so the recap can use its own instructions and conversation excerpt.
 
 The request includes text from up to eight recent exchanges and any

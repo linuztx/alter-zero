@@ -45,6 +45,7 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/device.rs` | shared RFC 8628 form, device code and token responses, link checks, polling and cancellation (`docs/providers/xai.md`, `docs/providers/meta.md`) | split |
 | `llm/xai.rs` | the xAI Grok sign-in, its grant and refresh bodies, the cache-lifetime rule, the account's name, the advice, and what a request to xAI's API does differently — the schema keywords it refuses, Off as the effort `none` (pure); the flow, the token cache with its single-use rotations, and the issuer override (`docs/providers/xai.md`) | split |
 | `llm/backend.rs` | `LlmBackend: ReplySource` — bridges the SSE deltas to `StreamEvent`s | boundary |
+| `llm/recap/request.rs` | Derive the tool-free model configuration, select a schema and handle a rejected format | pure |
 | `llm/recap.rs` | Tool-free conversation recaps, response limits and retry policy (`docs/slash-commands/recap.md`) | split |
 
 ### Why blocking `reqwest`, a transport thread, and a hand-rolled SSE reader
