@@ -302,8 +302,10 @@ an installer.
   the provider's completion signal before reading a single answer from
   the reply, even when the partial text already forms a valid JSON object.
   Each attempt allows 8 KiB of answer text and 128 KiB of reasoning.
-  The worker reports refusals, filters and limits as distinct errors so
-  the app can explain them and skip a futile automatic retry.
+  Blank Chat refusal fields and short conditional offers of help can
+  accompany a valid answer. The worker distinguishes actual refusals,
+  filters and limits so the app can explain them and skip a futile
+  automatic retry.
   The result is a local cell in the transcript. It leaves the context and
   the last reply available to `/copy` unchanged. **Automatic recaps** in
   `/settings` enables the same request after 30 minutes away from an idle

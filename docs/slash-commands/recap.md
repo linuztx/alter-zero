@@ -94,14 +94,17 @@ stop reason or structured error code without displaying its explanation.
 Manual requests name the problem above the composer. Automatic requests
 stop silently on those errors. An interrupted stream without a definitive
 reason can still get one retry while the user is away. Chat replies with
-several choices are ambiguous and cannot form a single recap.
+several choices are ambiguous and cannot form a single recap. In Chat
+Completions, a missing, null or blank `refusal` is a placeholder. Any
+other value signals a refusal, even alongside a complete answer.
 
 Each attempt counts streamed reasoning separately from the answer.
 Crossing 128 KiB of reasoning or 8 KiB of answer text cancels that
 request and rules out an automatic retry.
 
 Validate a single JSON object within 8 KiB. The introduction and
-sign-off can each occupy up to 256 bytes. The parser rejects common
+sign-off can each occupy up to 256 bytes. The parser accepts a conditional
+offer such as “Let me know if this is not enough.” It rejects common
 English phrases that introduce an example or retract the answer. It
 accepts a Markdown fence, extra scalar metadata or a single `recap`
 wrapper. It rejects competing answers, error envelopes, tool calls and

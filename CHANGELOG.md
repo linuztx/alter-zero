@@ -24,7 +24,8 @@ release heading when a version is cut.
   another on the same provider with `ALTER_ZERO_RECAP_MODEL`. A recap
   appears only after the provider confirms the reply is complete.
   Slow models have up to two minutes per request. Recaps respect the
-  current model's thinking opt-out and accept common JSON variations.
+  current model's thinking opt-out and accept common JSON variations,
+  blank refusal fields and short sign-offs offering more help.
   Each attempt allows up to 128 KiB of reasoning alongside an 8 KiB answer.
   If the model declines, a provider filter intervenes or a limit is reached,
   `/recap` explains why and automatic recaps skip the retry.

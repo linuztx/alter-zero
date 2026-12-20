@@ -2221,18 +2221,19 @@ struct StreamChoice<'a> {
     // not make an ordinary turn drop a frame with an unfamiliar spelling.
     #[serde(default, borrow)]
     index: Option<&'a serde_json::value::RawValue>,
-    #[serde(default)]
-    delta: Option<StreamDelta>,
-    #[serde(default)]
-    message: Option<StreamDelta>,
+    #[serde(default, borrow)]
+    delta: Option<StreamDelta<'a>>,
+    #[serde(default, borrow)]
+    message: Option<StreamDelta<'a>>,
     #[serde(default)]
     finish_reason: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct StreamDelta {
-    #[serde(default)]
-    refusal: Option<serde::de::IgnoredAny>,
+struct StreamDelta<'a> {
+    // Keep unfamiliar refusal shapes from invalidating the whole frame.
+    #[serde(default, borrow)]
+    refusal: Option<&'a serde_json::value::RawValue>,
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
@@ -2317,7 +2318,12 @@ fn parse_sse_tool_calls(data: &str, finish: &mut ChatFinish) -> Vec<ToolCallDelt
             finish.reason = Some(reason);
         }
         let delta = choice.delta.or(choice.message).unwrap_or_default();
-        if delta.refusal.is_some() {
+        // Compatible servers can send a blank placeholder instead of null.
+        // Only a decoded blank string is safe to ignore here.
+        if let Some(refusal) = delta.refusal
+            && !serde_json::from_str::<String>(refusal.get())
+                .is_ok_and(|text| text.trim().is_empty())
+        {
             finish.stop = Some(Completion::Refused);
         }
         if let Some(tool_calls) = delta.tool_calls {

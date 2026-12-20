@@ -6514,6 +6514,36 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn a_chat_recap_ignores_only_null_or_blank_refusal_placeholders() {
+        use serde_json::json;
+        for (refusal, accepted) in [
+            (json!(null), true),
+            (json!(""), true),
+            (json!(" \t\n\u{2003}"), true),
+            (json!("  Declined  "), false),
+            (json!({"reason":"blocked"}), false),
+        ] {
+            let answer = json!({"content":RECAP_JSON,"refusal":refusal});
+            let chunk = json!({"choices":[{"delta":answer,"finish_reason":"stop"}]});
+            let whole = json!({"choices":[{"message":answer,"finish_reason":"stop"}]});
+            for (kind, body) in [
+                ("application/json", whole.to_string()),
+                (
+                    "text/event-stream",
+                    format!("data: {chunk}\n\ndata: [DONE]\n\n"),
+                ),
+            ] {
+                let result = recap_from_wire(WireApi::Chat, kind, body);
+                if accepted {
+                    assert_eq!(result.unwrap().summary, "Fixed login");
+                } else {
+                    assert_eq!(result, Err(RecapError::Refused), "{kind}: {refusal}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_recap_never_combines_different_chat_choices_into_one_answer() {
         // Streaming choices can arrive one at a time. Neither option
         // answers the request, but their concatenation would parse.

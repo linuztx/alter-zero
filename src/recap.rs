@@ -93,27 +93,23 @@ fn plain_aside(text: &str) -> bool {
         return false;
     }
     let lower = text.to_ascii_lowercase().replace('’', "'");
-    !lower
-        .split(|c: char| !c.is_alphabetic() && c != '\'')
-        .any(|word| {
-            matches!(
-                word,
-                "example"
-                    | "sample"
-                    | "instance"
-                    | "ignore"
-                    | "disregard"
-                    | "correction"
-                    | "actually"
-                    | "error"
-                    | "refusal"
-                    | "cannot"
-                    | "can't"
-                    | "unable"
-                    | "won't"
-                    | "not"
-            )
-        })
+    // A conditional offer of help can say "if this is not enough".
+    // End the exception at a clause break or a "do not" instruction.
+    for clause in lower.split([',', '.', '!', '?', ';', ':', '\n', '—']) {
+        let mut conditional = false;
+        for word in clause.split(|c: char| !c.is_alphabetic() && c != '\'') {
+            match word {
+                "if" => conditional = true,
+                "do" => conditional = false,
+                "not" if conditional => conditional = false,
+                "example" | "sample" | "instance" | "ignore" | "disregard" | "correction"
+                | "actually" | "error" | "refusal" | "cannot" | "can't" | "unable" | "won't"
+                | "not" => return false,
+                _ => {}
+            }
+        }
+    }
+    true
 }
 
 // Only a single named wrapper is meaningful. Check its shape before
@@ -656,6 +652,19 @@ mod tests {
     }
 
     #[test]
+    fn a_conditional_offer_of_help_does_not_retract_the_recap() {
+        let object = r#"{"summary":"Fixed login","next_action":"Run tests"}"#;
+        for aside in [
+            "Let me know if this is not enough.",
+            "If anything is not clear, just ask!",
+            "Is this helpful? If not, I can add details.",
+        ] {
+            let reply = format!("{object} {aside}");
+            assert_eq!(parse_recap(&reply), parse_recap(object), "{reply}");
+        }
+    }
+
+    #[test]
     fn a_single_recap_can_have_metadata_or_a_recap_wrapper() {
         let expected = parse_recap(r#"{"summary":"ok"}"#).unwrap();
         for reply in [
@@ -698,6 +707,11 @@ mod tests {
             r#"Sample JSON: {"summary":"deployed"}"#,
             r#"{"summary":"deployed"} Correction: only staged."#,
             r#"{"summary":"deployed"} I cannot confirm that."#,
+            r#"This is not a recap: {"summary":"deployed"}"#,
+            r#"{"summary":"deployed"} That is not correct."#,
+            r#"{"summary":"deployed"} If you read this, do not use it."#,
+            r#"{"summary":"deployed"} If in doubt do not use this answer."#,
+            r#"{"summary":"deployed"} Let me know if you need more. That is not true."#,
             r#"A quoted object: '{"summary":"deployed"}'"#,
             r#"{"summary":"deployed"} ]"#,
             r#"Example: {"summary":"deployed"}. Actual recap: {"summary":"pending"}"#,
