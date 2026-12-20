@@ -74,6 +74,11 @@ re-hitting the same wall (`retrying 1/3 … 3/3`, then the surfaced timeout),
 and a slow header exchange flashed spurious retry counters a few seconds into
 a normal text turn.
 
+A [recap](../slash-commands/recap.md) overrides the HTTP timeout on
+its own request so a slow model can take three minutes to respond.
+It reuses the same client and connection pool. The recap worker enforces
+one three-minute deadline across all attempts.
+
 `reqwest` honours `HTTPS_PROXY` from the environment; the
 agent proxy's custom CA is loaded at runtime from `SSL_CERT_FILE` (or
 `ALTER_ZERO_CA_FILE`) and added as an extra trust root, so `rustls` keeps the

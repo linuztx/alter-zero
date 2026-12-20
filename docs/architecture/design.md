@@ -297,7 +297,7 @@ an installer.
   conversation text. `ALTER_ZERO_RECAP_MODEL` selects a different model
   on the same provider. Recaps preserve provider sampling controls and
   the current model's explicit thinking opt-out. Each request has a
-  120-second deadline across retries. Manual requests show progress and
+  three-minute deadline across retries. Manual requests show progress and
   report cancellation when a new message starts a turn. The worker checks
   the provider's completion signal before reading a single answer from
   the reply, even when the partial text already forms a valid JSON object.

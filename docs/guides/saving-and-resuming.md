@@ -180,7 +180,7 @@ model has no tools for this request. The offline demo quotes the latest
 exchange locally.
 
 If a temporary error interrupts `/recap`, Alter Zero retries up to the
-**Error retry** count in `/settings`. All attempts share a 120-second
+**Error retry** count in `/settings`. All attempts share a three-minute
 limit. If the request still fails, a message above the composer explains
 [what went wrong](troubleshooting.md#recap-failed).
 

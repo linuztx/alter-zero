@@ -23,7 +23,7 @@ release heading when a version is cut.
   only by hand. Both kinds use the conversation's model unless you choose
   another on the same provider with `ALTER_ZERO_RECAP_MODEL`. A recap
   appears only after the provider confirms the reply is complete.
-  Slow models have up to two minutes per request. Recaps respect the
+  Slow models have up to three minutes per request. Recaps respect the
   current model's thinking opt-out and accept common JSON variations,
   blank refusal fields and short sign-offs offering more help.
   Each attempt allows up to 128 KiB of reasoning alongside an 8 KiB answer.

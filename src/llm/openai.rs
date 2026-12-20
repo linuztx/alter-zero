@@ -154,12 +154,12 @@ impl Drained {
     }
 }
 
-/// Some wires report a refusal as a failed request before any text arrives.
-/// Only a caller requiring a complete reply needs that signal separately.
+/// A recap gets its own deadline and requires a confirmed completion.
+/// Ordinary turns can keep partial text from an interrupted stream.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StreamMode {
     Chat,
-    RequireComplete,
+    Recap,
 }
 
 /// Why a stream ended, in the crate's own terms — every wire's spelling of
@@ -1070,7 +1070,7 @@ impl OpenAiClient {
         loop {
             let kept = native.as_ref().map(|_| messages.clone());
             let loaded_companions = native.as_ref().is_some_and(NativeRender::loads_companions);
-            let req = self.request_builder(&client, &url, &auth, &messages);
+            let req = self.request_builder(&client, &url, &auth, &messages, mode);
             // The body streams out of a serializer thread as the transport
             // uploads it — never held whole (`docs/performance/memory.md`).
             let (body, len) = self.request_body(messages, auth.project.as_deref(), native)?;
@@ -1087,7 +1087,7 @@ impl OpenAiClient {
             // megabyte image upload, a provider sitting on the headers, a
             // mid-stream stall). On cancel the receiver drops; the transport
             // exits at its next channel send — or when its current network
-            // operation hits NET_OP_TIMEOUT on a silent socket — detached and
+            // operation times out on a silent socket — detached and
             // bounded, never joined (the loop's detach-don't-join discipline,
             // docs/input/interrupt.md).
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1127,6 +1127,7 @@ impl OpenAiClient {
         url: &str,
         auth: &super::auth::RequestAuth,
         messages: &[ChatMessage],
+        mode: StreamMode,
     ) -> reqwest::blocking::RequestBuilder {
         // Ollama streams NDJSON rather than SSE; the header names which.
         let accept = match self.cfg.wire_api {
@@ -1137,6 +1138,11 @@ impl OpenAiClient {
             .post(url)
             .header("accept", accept)
             .header("content-type", "application/json");
+        // Override only this request. Changing the cached client's timeout
+        // would create a second permanent pool and runtime thread.
+        if mode == StreamMode::Recap {
+            req = req.timeout(crate::stream::RECAP_TIMEOUT);
+        }
         if let Some(key) = &auth.bearer {
             req = req.bearer_auth(key);
         }
@@ -1369,8 +1375,8 @@ impl Reachability {
 /// a `Result` — body bytes, or the failure that ended the stream (a transport
 /// error, or a non-2xx status with its body); a clean EOF just drops the
 /// sender, the disconnect being the signal. Each blocking operation here is
-/// bounded by [`NET_OP_TIMEOUT`]; a failed channel send (the drain dropped its
-/// receiver after a cancel) exits early. Boundary code — real HTTP.
+/// bounded by the request timeout (normally [`NET_OP_TIMEOUT`]). A failed
+/// channel send after cancellation exits early. Boundary code — real HTTP.
 fn run_transport(
     req: reqwest::blocking::RequestBuilder,
     tx: &Sender<Result<Vec<u8>>>,
@@ -1467,7 +1473,7 @@ fn drain_responses(
             return SseStep::Done;
         }
         let (event, marker) = super::responses::parse_stream_event(data, mode);
-        if mode == StreamMode::RequireComplete
+        if mode == StreamMode::Recap
             && let Some(stop) = marker
             && stop != Completion::Incomplete
         {
@@ -1601,7 +1607,7 @@ fn drain_anthropic(
             return SseStep::Continue;
         };
         let step = acc.on_frame(data);
-        if mode == StreamMode::RequireComplete
+        if mode == StreamMode::Recap
             && acc
                 .stop_reason()
                 .is_some_and(|r| Completion::interrupted(r) != Completion::Incomplete)
@@ -1719,7 +1725,7 @@ fn drain_cloud_code(
             return SseStep::Continue;
         };
         let step = acc.on_line(line);
-        if mode == StreamMode::RequireComplete && acc.stopped_short() {
+        if mode == StreamMode::Recap && acc.stopped_short() {
             return SseStep::Done;
         }
         match step {
@@ -1736,7 +1742,7 @@ fn drain_cloud_code(
             }),
         }
     })?;
-    if mode == StreamMode::RequireComplete && acc.prompt_blocked {
+    if mode == StreamMode::Recap && acc.prompt_blocked {
         return Ok(Drained {
             outcome: StreamOutcome::default(),
             completion: Completion::ContentFilter,
@@ -1847,7 +1853,7 @@ fn drain_stream(
             &mut usage,
             &mut on_delta,
         );
-        if mode == StreamMode::RequireComplete && finish.stop.is_some() {
+        if mode == StreamMode::Recap && finish.stop.is_some() {
             return SseStep::Done;
         }
         step
@@ -1872,7 +1878,7 @@ fn drain_stream(
                     on_delta(d);
                 },
             );
-            if mode == StreamMode::RequireComplete
+            if mode == StreamMode::Recap
                 && let Some(stop) = finish.stop
             {
                 return Ok(Drained {
@@ -2823,6 +2829,31 @@ mod tests {
     }
 
     #[test]
+    fn only_recaps_override_the_shared_clients_stall_timeout() {
+        let http = reqwest::blocking::Client::new();
+        let client = OpenAiClient::new(ModelConfig::fallback());
+        let timeout = |client: &OpenAiClient, mode| {
+            let request = client
+                .request_builder(
+                    &http,
+                    "https://example.test/",
+                    &Default::default(),
+                    &[],
+                    mode,
+                )
+                .build()
+                .unwrap();
+            request.timeout().copied()
+        };
+        let recap = client.for_recap(None).unwrap();
+        assert_eq!(timeout(&client, StreamMode::Chat), None);
+        assert_eq!(
+            timeout(&recap, StreamMode::Recap),
+            Some(Duration::from_secs(180))
+        );
+    }
+
+    #[test]
     fn a_recap_selects_the_requested_model_and_overrides_provider_formats() {
         let mut cfg = ModelConfig::fallback();
         for key in [
@@ -3023,7 +3054,7 @@ mod tests {
                     ),
                 ],
                 &CancelToken::new(),
-                StreamMode::RequireComplete,
+                StreamMode::Recap,
                 |_| {},
             )
             .expect("the provider accepts the schema without a fallback");

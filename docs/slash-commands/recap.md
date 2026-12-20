@@ -71,9 +71,11 @@ can report an unsupported format in an HTTP error's `detail` field or
 in a streamed failure.
 
 Manual requests follow the configured retry count for transient failures.
-Each request has 120 seconds, including its retries. The delayed
-automatic retry starts a new request. Errors identify the failure
-without copying provider response bodies into the terminal.
+Each request has three minutes, including its retries. A recap overrides
+the HTTP timeout on that request so a slow first response can use the full
+window. Ordinary turns keep their usual timeout and share the same client.
+The delayed automatic retry starts a new request. Errors identify the
+failure without copying provider response bodies into the terminal.
 
 The stream reader records whether the provider confirmed completion.
 Ordinary turns can keep partial text. Recaps require confirmation because

@@ -46,7 +46,7 @@ context.
 Keep typing while `● Recapping…` appears. Sending a message cancels the
 request and briefly shows why progress stopped. The current model keeps
 an explicit thinking opt-out. For temporary failures, `/recap` retries
-up to the **Error retry** count in `/settings` within 120 seconds. A
+up to the **Error retry** count in `/settings` within three minutes. A
 failure message suggests what to try next. Each attempt allows 8 KiB
 of answer text and 128 KiB of reasoning.
 

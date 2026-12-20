@@ -36,7 +36,7 @@ pub(super) fn spawn(
                 client.stream_with_completion(
                     messages.clone(),
                     &cancel,
-                    StreamMode::RequireComplete,
+                    StreamMode::Recap,
                     on_delta,
                 )
             },
@@ -493,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_model_can_finish_within_the_provider_timeout() {
+    fn a_manual_or_automatic_recap_can_take_almost_three_minutes() {
         for automatic in [false, true] {
             let elapsed = Cell::new(Duration::ZERO);
             let result = reach_recap(
@@ -502,7 +502,7 @@ mod tests {
                 0,
                 &CancelToken::new(),
                 |_, _| {
-                    elapsed.set(Duration::from_secs(119));
+                    elapsed.set(Duration::from_secs(179));
                     Ok(good())
                 },
                 |_, _| panic!("no retry needed"),
@@ -523,7 +523,7 @@ mod tests {
                 &CancelToken::new(),
                 |_, _| {
                     if success {
-                        elapsed.set(RECAP_TIMEOUT);
+                        elapsed.set(Duration::from_secs(180));
                         Ok(good())
                     } else {
                         elapsed.set(RECAP_TIMEOUT - Duration::from_millis(1));

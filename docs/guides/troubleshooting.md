@@ -163,12 +163,12 @@ waiting. Set **Error retry** to `0` in `/settings` to fail at once instead.
 ### Recap failed
 
 If [`/recap`](saving-and-resuming.md#catch-up-with-a-recap) fails, look
-above the composer for the reason. The request has 120 seconds to finish,
+above the composer for the reason. The request has three minutes to finish,
 including retries.
 
 | Message | What to do |
 | --- | --- |
-| `provider unreachable`, `connection lost` or `timed out after 120 seconds` | Check your connection and run `/recap` again |
+| `provider unreachable`, `connection lost` or `timed out after 3 minutes` | Check your connection and run `/recap` again |
 | `HTTP 401` or `HTTP 403` | Check access with `/login` |
 | `HTTP 404` | Check that `ALTER_ZERO_RECAP_MODEL` names a model from the current provider. Unset it and restart Alter Zero to use the conversation's model |
 | `HTTP 429` | Wait for the provider's rate limit to reset before running `/recap` again |
