@@ -11,7 +11,7 @@ key store. The backend these feed is in [llm/](../llm/).
 | [claude.md](claude.md) | Anthropic with a Console key or an account sign-in, over the Messages wire | `src/llm/anthropic.rs`, `src/llm/claude.rs` |
 | [cline.md](cline.md) | Cline with an API key or a ClinePass sign-in | `src/llm/cline.rs` |
 | [antigravity.md](antigravity.md) | Google Antigravity: Google sign-in, project onboarding, the Cloud Code wire | `src/llm/antigravity.rs`, `src/llm/cloud_code.rs` |
-| [meta.md](meta.md) | Meta Model API keys, Muse models and their Responses limits | `src/llm/meta.rs`, `src/llm/models.rs`, `src/llm/responses.rs` |
+| [meta.md](meta.md) | Meta Model API keys, Muse subscription sign-in and model limits | `src/llm/meta.rs`, `src/llm/models.rs`, `src/llm/responses.rs` |
 | [xai.md](xai.md) | xAI Grok on SuperGrok: device sign-in, single-use refresh tokens shared across sessions | `src/llm/xai.rs`, `src/llm/keystore.rs` |
 | [venice.md](venice.md) | Venice.ai over Chat Completions | `providers.toml`, `src/llm/openai.rs` |
 | [ollama.md](ollama.md) | Ollama's native `/api/chat` wire and the `num_ctx` it carries | `src/llm/ollama.rs` |

@@ -14,7 +14,8 @@ release heading when a version is cut.
 
 ### Added
 
-- **Connect Meta with a Model API key** in `/login` or set `META_API_KEY`.
+- **Connect Meta with a Model API key or a Muse subscription** in `/login`.
+  Choose **Meta** for a key or **Meta Muse** for account sign-in by device code.
   Pick a [Muse chat model](docs/providers/meta.md) in `/model` to use its
   million-token window, image input, thinking levels and prompt caching.
 - **The turn summary says when the turn finished**, after how long it took:

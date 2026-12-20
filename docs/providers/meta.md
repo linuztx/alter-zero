@@ -42,3 +42,38 @@ The shared Responses wire sends `store: false` and the session's
 which tokens to reuse. The completion event reports `input_tokens_details.cached_tokens`
 and `output_tokens_details.reasoning_tokens` alongside total input and output
 (see `docs/llm/prompt-caching.md`). Cache hits vary by request.
+
+## Muse subscription
+
+**Meta Muse** is a separate `meta_muse` account entry. It shares the catalog
+and request code with `meta`, so a user can switch between subscriptions and
+pasted keys without overwriting either credential. This unofficial flow uses
+the public Muse Code client ID from
+[Pi's sign-in](https://github.com/earendil-works/pi/blob/ca0d6ac109cf78dd573babf398b11492bbab463d/packages/ai/src/auth/oauth/meta.ts).
+The endpoints or access rules may change.
+
+1. The shared device-code worker posts the client ID as a form to
+   `https://auth.meta.com/oidc/device/authorization/`. Show the user code and
+   the secure prefilled verification link, falling back to the plain link.
+   The device code stays private.
+2. Wait one interval before posting the device-code grant, client ID and
+   device code to `https://auth.meta.com/oidc/device/token/`. Keep waiting
+   on `authorization_pending`, respect `slow_down`, and stop on cancellation,
+   denial or expiry. This is the same RFC 8628 poll as xAI's
+   (`src/llm/device.rs`, `docs/providers/xai.md`).
+3. The returned `access_token` identifies the account. Present it as a
+   bearer to `POST https://api.meta.ai/muse-code/key` with `{}` and
+   `x-api-version: 1.0.0`. Only report success once this returns an
+   `api_key`. An account that still needs setup may receive an
+   `action_url` instead.
+4. Store the identity under `META_MUSE_IDENTITY_TOKEN`. Cache the Model
+   API key in memory for just under a day and use it for listing and
+   inference. Mint a new one after expiry or rejection. If the mint itself
+   returns 401 or 403, repeat `/login`. Meta issues no refresh token.
+
+`/usage` reports that Muse subscription limits are unavailable here. The
+token counts for individual turns still come from the Responses stream.
+
+The offline integration test in `scripts/smoke/phases/200-meta.sh` points
+the device and mint endpoints at a local stub with `ALTER_ZERO_META_ISSUER`.
+Changing the models or inference base alone never redirects the identity.

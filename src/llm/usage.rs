@@ -1225,7 +1225,10 @@ pub fn dashboard_url(auth: AuthScheme) -> Option<&'static str> {
         AuthScheme::XaiGrok => Some(XAI_DASHBOARD),
         // Google publishes no page of Antigravity quotas; the app shows them
         // in its own settings, which no link can open.
-        AuthScheme::GoogleAntigravity | AuthScheme::ApiKey | AuthScheme::OptionalKey => None,
+        AuthScheme::GoogleAntigravity
+        | AuthScheme::MetaMuse
+        | AuthScheme::ApiKey
+        | AuthScheme::OptionalKey => None,
     }
 }
 
@@ -1456,6 +1459,14 @@ pub fn fetch_usage(cfg: &ModelConfig, cancel: &CancelToken) -> Result<UsageRepor
         AuthScheme::AnthropicConsole => console_report(),
         // Nothing to read: xAI publishes no usage endpoint (`xai_report`).
         AuthScheme::XaiGrok => xai_report(),
+        // The Model API reports tokens per response, without plan limits.
+        AuthScheme::MetaMuse => UsageReport {
+            notes: vec![UsageNote::new(
+                NoteTone::Info,
+                "Muse subscription limits are unavailable here. See each turn for token usage.",
+            )],
+            ..UsageReport::default()
+        },
         // The catalog carries each model's quota: the same seam as the chat
         // request mints the bearer and finds the project, then one
         // `fetchAvailableModels` (`docs/providers/antigravity.md` */usage*).
@@ -2473,6 +2484,17 @@ mod tests {
         assert_eq!(dashboard_url(AuthScheme::XaiGrok), Some(XAI_DASHBOARD));
         assert_eq!(dashboard_url(AuthScheme::ApiKey), None);
         assert_eq!(dashboard_url(AuthScheme::OptionalKey), None);
+    }
+
+    #[test]
+    fn meta_muse_explains_plan_limits_without_minting_a_key() {
+        let cfg = ModelConfig {
+            auth: crate::llm::AuthScheme::MetaMuse,
+            ..ModelConfig::default()
+        };
+        let report = fetch_usage(&cfg, &CancelToken::new()).unwrap();
+        assert!(report.meters.is_empty());
+        assert!(report.notes[0].text.contains("Muse"));
     }
 
     // --- xAI Grok ---

@@ -170,7 +170,8 @@ pub(crate) fn spawn_server_test(
 /// device code (`docs/providers/chatgpt.md` — the one scheme offering two, so its
 /// `kind` is what the user picked on the method choice), Anthropic's browser
 /// PKCE (`docs/providers/claude.md`), Cline's WorkOS device code (`docs/providers/cline.md`), the
-/// device code Grok's own CLI runs for xAI (`docs/providers/xai.md`), or Google's
+/// device grant for xAI or Meta Muse (`docs/providers/xai.md`,
+/// `docs/providers/meta.md`), or Google's
 /// browser PKCE for Antigravity (`docs/providers/antigravity.md`) — the one
 /// sign-in that also sets the account up, on `base`, the provider's own host.
 /// All report on the same two messages, because every page is the same page
@@ -195,7 +196,7 @@ pub(crate) fn spawn_signin(
         (AuthScheme::ChatGptCodex, SigninKind::BrowserLink) => spawn_chatgpt_login(cancel, tx),
         (AuthScheme::AnthropicConsole, _) => spawn_claude_login(cancel, tx),
         (AuthScheme::ClineAccount, _) => spawn_cline_login(cancel, tx),
-        (AuthScheme::XaiGrok, _) => spawn_xai_login(cancel, tx),
+        (AuthScheme::XaiGrok | AuthScheme::MetaMuse, _) => spawn_device_grant(auth, cancel, tx),
         (AuthScheme::GoogleAntigravity, _) => spawn_antigravity_login(base, cancel, tx),
         (AuthScheme::GithubCopilot, _) => spawn_copilot_login(cancel, tx),
         // A pasted key has nothing to sign in to. `start_device_login`
@@ -287,12 +288,22 @@ fn spawn_cline_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender
     });
 }
 
-/// Run the xAI device-code sign-in: ask for a code, publish it with the page
-/// to approve it at — the prefilled one, so a click is the whole step — then
-/// poll until the user approves it there. See `docs/providers/xai.md`.
-fn spawn_xai_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
+/// The RFC 8628 page is shared. Meta stores the identity after a successful
+/// key mint, while xAI stores the refresh token and names the account.
+/// See `docs/providers/meta.md` and `docs/providers/xai.md`.
+fn spawn_device_grant(
+    auth: AuthScheme,
+    cancel: CancelToken,
+    tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>,
+) {
     std::thread::spawn(move || {
-        let device = match llm::xai::request_device_code() {
+        let meta = auth == AuthScheme::MetaMuse;
+        let request = if meta {
+            llm::meta::request_device_code
+        } else {
+            llm::xai::request_device_code
+        };
+        let device = match request() {
             Ok(device) => device,
             Err(e) => {
                 let _ = tx.send(DeviceEvent::Done(Err(e.to_string())));
@@ -309,11 +320,13 @@ fn spawn_xai_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<D
         {
             return;
         }
-        let result = llm::xai::await_approval(&device, &cancel)
-            // The account rides back with the token: *whose* account this is
-            // is what a browser approval leaves open.
-            .map(|signed_in| (signed_in.refresh_token, signed_in.account))
-            .map_err(|e| e.to_string());
+        let result = if meta {
+            llm::meta::await_approval(&device, &cancel).map(|identity| (identity, None))
+        } else {
+            llm::xai::await_approval(&device, &cancel)
+                .map(|signed_in| (signed_in.refresh_token, signed_in.account))
+        }
+        .map_err(|e| e.to_string());
         if !cancel.is_cancelled() {
             let _ = tx.send(DeviceEvent::Done(result));
         }

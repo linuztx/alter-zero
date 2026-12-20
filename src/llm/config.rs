@@ -88,6 +88,9 @@ pub enum AuthScheme {
     /// the provider file uses. A test pins it for the same silent degradation
     /// reason [`Self::AnthropicConsole`]'s does.
     XaiGrok,
+    /// Meta Muse subscription. The device grant stores an identity token,
+    /// exchanged for a short-lived Model API key (`docs/providers/meta.md`).
+    MetaMuse,
     /// A key that is **accepted but not required** — a model server the user
     /// runs. Ollama's or LM Studio's local server takes no credential unless
     /// it was set to, while a hosted one (or a proxy in front of one) takes
@@ -1436,6 +1439,30 @@ api_base = "https://api.cline.bot/api/v1"
         let account = file.get("cline_account").unwrap();
         assert_eq!(account.auth, AuthScheme::ClineAccount);
         assert!(account.auth.is_subscription());
+    }
+
+    #[test]
+    fn meta_muse_is_a_separate_subscription_on_the_same_wire() {
+        let file = ProvidersFile::builtin();
+        let account = file.get("meta_muse").expect("Muse subscription shipped");
+        let key = file.get("meta").expect("Meta key shipped");
+        assert_eq!(account.name, "Meta Muse");
+        assert_eq!(account.auth, AuthScheme::MetaMuse);
+        assert!(account.auth.is_subscription());
+        assert_eq!(account.key_env("meta_muse"), "META_MUSE_IDENTITY_TOKEN");
+        assert_eq!(account.wire_api, key.wire_api);
+        assert_eq!(account.kwargs.api_base, key.kwargs.api_base);
+        let cfg = file
+            .model_config(&Selection {
+                provider_id: "meta_muse".into(),
+                ..Selection::default()
+            })
+            .unwrap();
+        assert!(!cfg.is_usable());
+        assert_eq!(
+            crate::llm::auth::request_auth(&cfg).unwrap(),
+            Default::default()
+        );
     }
 
     #[test]

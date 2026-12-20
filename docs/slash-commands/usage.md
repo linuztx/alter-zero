@@ -314,6 +314,12 @@ its `currentTier` (which reads `free-tier` even on a paid seat), and the
 account the `userinfo` email. Google publishes no quota page, so the section
 links none. `smoke.sh` Phase 148 reads it against a stub.
 
+### Meta Muse
+
+The Muse subscription section explains that plan limits are unavailable
+here. It makes no API request. Per-turn input, output, reasoning and cache
+counts come from each Responses stream (`docs/providers/meta.md`).
+
 ### xAI Grok
 
 xAI publishes no usage or limits endpoint for a Grok sign-in — neither

@@ -538,7 +538,7 @@ says why. A new page adds its row in the same commit.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md` |
+| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |

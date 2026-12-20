@@ -85,7 +85,7 @@ fn request<'a>(
     fields.insert("instructions".to_string(), json!(instructions));
     fields.insert("store".to_string(), json!(false));
     fields.insert("stream".to_string(), json!(true));
-    if cfg.provider_id == "meta"
+    if super::meta::serves(cfg)
         && let Some(limit) = super::meta::max_output(&cfg.model)
     {
         fields.insert("max_output_tokens".to_string(), json!(limit));

@@ -120,7 +120,7 @@ the provider's key ([Connect a model](connecting-models.md#connect-with-environm
 ### A browser sign-in never finishes on a remote machine
 
 The browser has to reach a port on the machine running Alter Zero. Use the
-device-code option where there is one: GitHub Copilot, ClinePass, xAI Grok,
+device-code option where there is one: GitHub Copilot, ClinePass, Meta Muse, xAI Grok,
 and **Device code login (headless)** for ChatGPT Codex. Otherwise forward the
 port in your SSH session: `ssh -L 1455:127.0.0.1:1455` for ChatGPT Codex,
 `ssh -L 51121:127.0.0.1:51121` for Google Antigravity. For Anthropic, an API

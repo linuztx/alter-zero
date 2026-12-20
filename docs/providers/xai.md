@@ -346,7 +346,7 @@ try again"*.
 | `src/llm/openai.rs` | `explain`'s xAI arm, which also drops a rejected bearer |
 | `src/llm/usage.rs` | the `/usage` page's xAI section |
 | `src/tui/config.rs` | `signin_kinds` — the device page this row offers; the issuer override |
-| `src/tui/workers.rs` | `spawn_xai_login` — the flow the device page runs, picked by the row's auth scheme |
+| `src/tui/workers.rs` | `spawn_device_grant` — the flow the device page runs, picked by the row's auth scheme |
 | `src/tui/models.rs` | the store path and the issuer override, handed in once at startup |
 | `providers.toml` | the `xai_grok` row |
 | `scripts/smoke/phases/174-xai.sh` | the row, the device page and the whole wire against a local stub: the sign-in, the stored token, `/model`'s merged listing, a turn, and a missing subscription read as advice |

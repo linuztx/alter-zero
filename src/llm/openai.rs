@@ -899,6 +899,9 @@ impl OpenAiClient {
             // a spent quota, an account to verify, a model this account
             // cannot reach (`docs/providers/antigravity.md`).
             super::AuthScheme::GoogleAntigravity => super::antigravity::auth_advice(*status, body),
+            super::AuthScheme::MetaMuse => {
+                super::meta::advise(*status, body, self.cfg.api_key.as_deref())
+            }
             // xAI's refusals are 403s in a `{code, error}` envelope, each
             // wanting its own answer — and one refusing the bearer itself
             // drops it, so the next request mints a new one instead of
@@ -2740,6 +2743,24 @@ mod tests {
         // Another provider's key meeting the same words keeps them.
         let plain = OpenAiClient::new(ModelConfig::fallback()).explain(failure());
         assert_eq!(plain.to_string(), failure().to_string());
+    }
+
+    #[test]
+    fn meta_muse_rejected_inference_key_is_different_from_an_expired_sign_in() {
+        let cfg = ModelConfig {
+            auth: crate::llm::AuthScheme::MetaMuse,
+            api_key: Some("test-identity".into()),
+            ..ModelConfig::default()
+        };
+        let client = OpenAiClient::new(cfg);
+        let refused = client
+            .explain(LlmError::Api {
+                status: 401,
+                body: r#"{"error":{"code":"invalid_api_key","message":"Unauthorized"}}"#.into(),
+            })
+            .to_string();
+        assert!(refused.contains("send your message again"), "{refused}");
+        assert!(!refused.contains("test-identity"));
     }
 
     #[test]

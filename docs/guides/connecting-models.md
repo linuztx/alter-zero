@@ -19,6 +19,7 @@ shows `dummy_model_name`.
 | ClinePass | Sign in with an account | A ClinePass subscription on a personal Cline account |
 | GitHub Copilot | Sign in with an account | A Copilot plan, including Copilot Free once it is enabled on your account |
 | Google Antigravity | Sign in with an account | A Google account with Antigravity quota (unofficial, see below) |
+| Meta Muse | Sign in with an account | A Meta account with a Muse subscription (unofficial, see below) |
 | xAI Grok | Sign in with an account | A SuperGrok subscription (unofficial, see below) |
 | Agent Zero API | Sign in with an API key | A key from the [Agent Zero dashboard](https://agent-zero.ai/p/community/api-dashboard/) |
 | Anthropic | Sign in with an API key | A key from the [Claude Console](https://platform.claude.com/settings/keys) |
@@ -61,12 +62,13 @@ the reason replaces the waiting line in red.
 | Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
 | ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
 | Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
+| Meta Muse | Device code | Approve in your browser. The [unofficial Muse sign-in](../providers/meta.md#muse-subscription) checks Model API access and renews temporary keys automatically. If Meta rejects the account token, sign in again. |
 | xAI Grok | Device code; the link already carries the code, which you confirm | Grok models with their context windows and reasoning levels. Unofficial: xAI doesn't document this sign-in for other apps ([details](../providers/xai.md)). |
 
 ### Signing in on a remote machine
 
 Device-code sign-ins work anywhere, because you approve them from any device:
-GitHub Copilot, ChatGPT Codex's **Device code login (headless)**, ClinePass and
+GitHub Copilot, ChatGPT Codex's **Device code login (headless)**, ClinePass, Meta Muse and
 xAI Grok.
 
 A browser sign-in finishes by sending your browser back to a port on the
@@ -180,7 +182,8 @@ while it's on. It uses more of your plan, so it stays off until you turn it on.
 `/usage` shows the limits of each subscription you've signed in to: how much of
 each window you've used and when it resets. The one in use is listed first.
 **r** refreshes, **c** copies the link to the provider's own usage page, and
-**Esc** closes it. API keys don't appear there, since they're billed per token.
+**Esc** closes it. Meta Muse reports token counts on each turn but has no
+plan figures here. API keys don't appear here, since they're billed per token.
 
 ## Add your own provider
 
@@ -245,6 +248,7 @@ alter-zero
 | Google Antigravity | `antigravity` | `ANTIGRAVITY_REFRESH_TOKEN` |
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
 | Meta | `meta` | `META_API_KEY` |
+| Meta Muse | `meta_muse` | `META_MUSE_IDENTITY_TOKEN` |
 | Ollama | `ollama` | `OLLAMA_HOST` for the address; `OLLAMA_HOST_API_KEY` if it needs one |
 | Ollama Cloud | `ollama_cloud` | `OLLAMA_API_KEY` |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |
@@ -258,7 +262,9 @@ How these combine with what `/login` saved:
 - `ALTER_ZERO_PROVIDER` and `ALTER_ZERO_MODEL` win over the model saved for the
   directory, and over the model a resumed conversation was using. They apply
   to that run only and are never saved.
-- The tokens of account sign-ins renew themselves and are written back to
+- Meta Muse keeps the identity token until Meta expires it. Run `/login`
+  again when prompted. The temporary Model API key stays in memory.
+- Account sign-ins with rotating refresh tokens write the new token back to
   `.env`. Copy them from there for a machine that can't sign in, but expect an
   exported copy to stop working once the token has renewed; signing in on that
   machine avoids it.

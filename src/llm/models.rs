@@ -106,6 +106,10 @@ pub(crate) fn not_a_listing(body: &str) -> LlmError {
 /// Returns a decode error when the body is neither the envelope nor a bare
 /// array of records.
 pub fn parse_models(body: &str, provider: &str) -> Result<Vec<ModelEntry>> {
+    parse_listing(body, provider, super::meta::is_provider(provider))
+}
+
+fn parse_listing(body: &str, provider: &str, meta: bool) -> Result<Vec<ModelEntry>> {
     let decode = |e: serde_json::Error| LlmError::Decode(e.to_string());
     // Most servers wrap the records in an envelope; Together AI answers with
     // the bare array (`docs/providers/user-providers.md`). Either way the records stay
@@ -132,7 +136,7 @@ pub fn parse_models(body: &str, provider: &str) -> Result<Vec<ModelEntry>> {
             // on a shape the per-record skip covers anyway.
             let record: serde_json::Value = serde_json::from_str(raw.get()).ok()?;
             let entry = entry_of(&record, provider)?;
-            if provider == "meta" {
+            if meta {
                 super::meta::chat_entry(entry)
             } else {
                 Some(entry)
@@ -1049,6 +1053,11 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             let _ = (&mut resp)
                 .take(MODELS_BODY_MAX_BYTES)
                 .read_to_string(&mut body);
+            if cfg.auth == super::AuthScheme::MetaMuse
+                && let Some(advice) = super::meta::advise(status, &body, cfg.api_key.as_deref())
+            {
+                body = advice;
+            }
             return Err(LlmError::Api { status, body });
         }
         if cancel.is_cancelled() {
@@ -1108,7 +1117,10 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             .unwrap_or_else(|| cfg.api_model_base.clone());
         return ollama_catalog(&client, cfg, &auth, &base, &body, cancel);
     }
-    catalog_or_error(parse_models(&body, &cfg.provider_id)?, cfg.auth)
+    catalog_or_error(
+        parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?,
+        cfg.auth,
+    )
 }
 
 /// An xAI catalog out of its two listings' answers (`docs/providers/xai.md` *What
@@ -1431,6 +1443,12 @@ mod tests {
         assert_eq!(rows[2].context, Some(1_048_576));
         assert_eq!(rows[3].context, None);
         assert!(rows[3].reasoning.is_none());
+        let mut account = parse_models(body, "meta_muse").unwrap();
+        for row in &mut account {
+            assert_eq!(row.provider, "meta_muse");
+            row.provider = "meta".into();
+        }
+        assert_eq!(rows, account);
         let others = parse_models(body, "other").unwrap();
         assert_eq!(others.len(), 9);
         assert!(others.iter().all(|m| m.reasoning.is_none()));

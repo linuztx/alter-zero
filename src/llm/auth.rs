@@ -1,8 +1,7 @@
 //! What a request authenticates with, and where it goes — the one seam every
 //! outbound call resolves through, whatever the provider's [`AuthScheme`].
 //!
-//! Six providers here are *sign-ins* rather than pasted keys, and all six
-//! keep the same two-layer split: a long-lived token in the `.env` key store,
+//! Account providers keep a long-lived token in the `.env` key store,
 //! exchanged (and cached in memory) for the short-lived credential the API
 //! actually takes. GitHub Copilot's exchange additionally names the account's
 //! own host; OpenAI's additionally names the account the backend routes on,
@@ -105,6 +104,8 @@ pub(crate) const NOT_SIGNED_IN: &str =
 /// - **[`AuthScheme::XaiGrok`]** → an access token minted from the stored
 ///   refresh token — which every mint rotates — and nothing beside it
 ///   (`docs/providers/xai.md`).
+/// - **[`AuthScheme::MetaMuse`]** → a Model API key minted from the stored
+///   Meta identity token (`docs/providers/meta.md`).
 ///
 /// A subscription config with no stored token resolves to an empty
 /// [`RequestAuth`] rather than calling out: the `/model` picker builds configs
@@ -176,6 +177,9 @@ pub(crate) fn request_auth(cfg: &ModelConfig) -> Result<RequestAuth> {
                 project: Some(access.project),
             })
         }
+        AuthScheme::MetaMuse => Ok(RequestAuth::key(
+            stored.map(super::meta::authorize).transpose()?,
+        )),
         AuthScheme::XaiGrok => {
             let Some(refresh) = stored else {
                 return Ok(RequestAuth::default());
@@ -303,6 +307,7 @@ mod tests {
             AuthScheme::ClineAccount,
             AuthScheme::GoogleAntigravity,
             AuthScheme::XaiGrok,
+            AuthScheme::MetaMuse,
         ] {
             let mut cfg = ModelConfig::fallback();
             cfg.auth = scheme;
