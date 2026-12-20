@@ -32,6 +32,7 @@ pub mod cloud_code;
 pub mod compaction;
 pub mod config;
 pub mod copilot;
+mod device;
 pub mod exec;
 mod goal;
 pub mod hooks;

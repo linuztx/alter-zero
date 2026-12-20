@@ -336,7 +336,8 @@ try again"*.
 
 | file | what's in it |
 | --- | --- |
-| `src/llm/xai.rs` | the client id, scopes and endpoints; the device-code/poll/refresh shapes and verdicts, the poll's cadence (the slow-down rule and its cap), the link check, the cache-lifetime rule, the account's name, the schema sanitizer, the advice and which refresh token to present (pure); the code request, the cancel-aware poll, the token mint, the cache, the store's re-read, the rotation write-back and the issuer override (boundary) |
+| `src/llm/device.rs` | the shared device-code grant, link check, poll verdicts, slow-down rule and cancellation, also used by Meta Muse (`docs/providers/meta.md`) |
+| `src/llm/xai.rs` | the client id, scopes, endpoints, refresh shapes and verdicts, the cache-lifetime rule, the account's name, the schema sanitizer, the advice and which refresh token to present (pure); the code request, the cancel-aware poll, the token mint, the cache, the store's re-read, the rotation write-back and the issuer override (boundary) |
 | `src/llm/keystore.rs` | `lock_credential` — the per-credential lock beside the key store that sessions sharing it take around a refresh; the store's own lock every write takes (`EnvFile::update_if`) |
 | `src/llm/auth.rs` | `request_auth` — the one seam every outbound call resolves through, handing the mint the variable the provider's key is stored under |
 | `src/llm/config.rs` | `AuthScheme::XaiGrok` — the scheme that puts the row under *Sign in with an account* and runs the device page |
