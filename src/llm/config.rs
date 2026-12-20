@@ -976,6 +976,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn meta_requires_a_model_api_key_and_uses_responses() {
+        let file = ProvidersFile::builtin();
+        let mut selection = Selection {
+            provider_id: "meta".into(),
+            model: "muse-spark-1.3".into(),
+            ..Selection::default()
+        };
+        assert!(
+            !file
+                .model_config(&selection)
+                .expect("Meta shipped")
+                .is_usable()
+        );
+        selection.api_key = Some("test-key".into());
+        let cfg = file.model_config(&selection).unwrap();
+        assert!(cfg.is_usable());
+        assert_eq!(cfg.provider_name, "Meta");
+        assert_eq!(cfg.api_key_env, "META_API_KEY");
+        assert_eq!(cfg.auth, AuthScheme::ApiKey);
+        assert_eq!(cfg.wire_api, WireApi::Responses);
+        assert_eq!(cfg.api_base, "https://api.meta.ai/v1");
+        assert_eq!(cfg.api_model_base, cfg.api_base);
+        assert_eq!(
+            crate::llm::auth::request_auth(&cfg).unwrap().bearer,
+            selection.api_key
+        );
+    }
+
+    #[test]
     fn builtin_providers_parse() {
         let file = ProvidersFile::builtin();
         let ids = file.ids();

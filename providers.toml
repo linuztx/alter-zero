@@ -378,3 +378,14 @@ api_key_env = "XAI_GROK_REFRESH_TOKEN"
 
 [providers.xai_grok.kwargs]
 api_base = "https://api.x.ai/v1"
+
+# Meta's Model API returns IDs alone. The picker adds Muse's model-specific
+# limits for the chat models this credential can use (docs/providers/meta.md).
+[providers.meta]
+name = "Meta"
+description = "Use Muse Spark, Ember and Wonder with a Meta Model API key."
+api_key_url = "https://dev.meta.ai/"
+wire_api = "responses"
+
+[providers.meta.kwargs]
+api_base = "https://api.meta.ai/v1"

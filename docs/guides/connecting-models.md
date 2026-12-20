@@ -23,6 +23,7 @@ shows `dummy_model_name`.
 | Agent Zero API | Sign in with an API key | A key from the [Agent Zero dashboard](https://agent-zero.ai/p/community/api-dashboard/) |
 | Anthropic | Sign in with an API key | A key from the [Claude Console](https://platform.claude.com/settings/keys) |
 | Cline | Sign in with an API key | A key from your [Cline account](https://app.cline.bot/dashboard/account), paid from its credits |
+| Meta | Sign in with an API key | A [Meta Model API key](https://dev.meta.ai/) for Muse models |
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
@@ -159,10 +160,12 @@ Models that reason before they answer offer levels such as `low`, `medium` and
 - `/effort` lays the levels out on a slider: **←/→** move, **d** goes back to
   the model's default, **Enter** confirms and **Esc** cancels.
 
-Both work mid-turn and apply from your next message. Which levels exist comes
-from the provider: ChatGPT, OpenRouter, Copilot, Anthropic, xAI, Venice,
-Cline, Antigravity and Ollama models offer them where the model supports
-thinking. A model that doesn't think says so when you press **Ctrl+T**.
+Both work mid-turn and apply from your next message. ChatGPT, OpenRouter,
+Copilot, Anthropic, xAI, Venice, Cline, Antigravity and Ollama offer levels
+where the model supports thinking. [Meta Muse](../providers/meta.md) models
+always think. They start at `medium` and go from `minimal` to `xhigh` or
+`max`, depending on the model. A model that doesn't think says so when you
+press **Ctrl+T**.
 
 ## Use a faster speed tier
 
@@ -241,6 +244,7 @@ alter-zero
 | GitHub Copilot | `github_copilot` | `GITHUB_COPILOT_TOKEN` |
 | Google Antigravity | `antigravity` | `ANTIGRAVITY_REFRESH_TOKEN` |
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
+| Meta | `meta` | `META_API_KEY` |
 | Ollama | `ollama` | `OLLAMA_HOST` for the address; `OLLAMA_HOST_API_KEY` if it needs one |
 | Ollama Cloud | `ollama_cloud` | `OLLAMA_API_KEY` |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` |

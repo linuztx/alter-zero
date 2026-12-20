@@ -131,7 +131,12 @@ pub fn parse_models(body: &str, provider: &str) -> Result<Vec<ModelEntry>> {
             // validated by the envelope parse, so the re-parse can only fail
             // on a shape the per-record skip covers anyway.
             let record: serde_json::Value = serde_json::from_str(raw.get()).ok()?;
-            entry_of(&record, provider)
+            let entry = entry_of(&record, provider)?;
+            if provider == "meta" {
+                super::meta::chat_entry(entry)
+            } else {
+                Some(entry)
+            }
         })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1400,6 +1405,62 @@ const MODELS_BODY_MAX_BYTES: u64 = 8 * 1024 * 1024;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_only_lists_the_accounts_chat_models_and_fills_in_missing_facts() {
+        let body = r#"{"data":[{"id":"muse-image-2.0"},{"id":"muse-video-2.0"},
+            {"id":"muse-realtime-voice-1.0"},{"id":"sam-3.1"},{"id":"muse-voice-transcribe-1.0"},
+            {"id":"muse-spark-1.3"},{"id":"muse-ember-1.1","owned_by":"meta"},
+            {"id":"muse-spark-2.0"},{"id":"muse-spark-1.2","context_length":32000,
+            "name":"My Spark","input_modalities":["text"]}]}"#;
+        let rows = parse_models(body, "meta").unwrap();
+        assert_eq!(
+            rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            [
+                "muse-ember-1.1",
+                "muse-spark-1.2",
+                "muse-spark-1.3",
+                "muse-spark-2.0"
+            ]
+        );
+        assert_eq!(rows[0].display_name, "Muse Ember 1.1");
+        assert_eq!(rows[0].vision, Some(true));
+        assert_eq!(rows[1].display_name, "My Spark");
+        assert_eq!(rows[1].context, Some(32_000));
+        assert_eq!(rows[1].vision, Some(false));
+        assert_eq!(rows[2].context, Some(1_048_576));
+        assert_eq!(rows[3].context, None);
+        assert!(rows[3].reasoning.is_none());
+        let others = parse_models(body, "other").unwrap();
+        assert_eq!(others.len(), 9);
+        assert!(others.iter().all(|m| m.reasoning.is_none()));
+    }
+
+    #[test]
+    fn meta_thinking_is_mandatory_with_the_ladder_for_each_version() {
+        use ReasoningEffort::{High, Low, Max, Medium, Minimal, XHigh};
+        for (model, has_max) in [
+            ("muse-ember-1.0", true),
+            ("muse-ember-1.1", true),
+            ("muse-spark-1.1", false),
+            ("muse-spark-1.2", false),
+            ("muse-spark-1.2-contributor", false),
+            ("muse-spark-1.3", true),
+            ("muse-spark-1.3-contributor", true),
+            ("muse-wonder-1.0", true),
+        ] {
+            let rows = parse_models(&format!(r#"[{{"id":"{model}"}}]"#), "meta").unwrap();
+            let support = rows[0].reasoning.as_ref().expect("thinking available");
+            let mut expected = vec![Minimal, Low, Medium, High, XHigh];
+            if has_max {
+                expected.push(Max);
+            }
+            assert_eq!(support.efforts, expected, "{model}");
+            assert!(!support.can_disable);
+            assert_eq!(support.default_mode(), ThinkingMode::Effort(Medium));
+            assert!(support.descriptions.is_some());
+        }
+    }
 
     // --- Anthropic's `/v1/models` (docs/providers/claude.md) ---
 

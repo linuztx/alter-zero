@@ -41,6 +41,7 @@ pub mod local;
 mod loopback;
 pub mod mcp;
 mod message_text;
+mod meta;
 pub mod model_cache;
 pub mod models;
 pub mod ollama;

@@ -14,6 +14,9 @@ release heading when a version is cut.
 
 ### Added
 
+- **Connect Meta with a Model API key** in `/login` or set `META_API_KEY`.
+  Pick a [Muse chat model](docs/providers/meta.md) in `/model` to use its
+  million-token window, image input, thinking levels and prompt caching.
 - **The turn summary says when the turn finished**, after how long it took:
   `Glimmered for 3s · 11:14 PM`. A conversation resumed on a later day names
   the day too (`Dec 17 at 11:58 PM`). Turns recorded by older versions show no

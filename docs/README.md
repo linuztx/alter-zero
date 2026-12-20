@@ -44,7 +44,7 @@ use and extending the agent. Every other folder here is design notes.
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
 | [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
-| [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Venice, Ollama, local servers, your own `providers.toml` |
+| [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search |
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
@@ -256,6 +256,7 @@ message — is the page of that name below.
 | [mcp](extensions/mcp.md) | extensions |
 | [mcp-cli](cli/mcp-cli.md) | cli |
 | [memory](performance/memory.md) | performance |
+| [meta](providers/meta.md) | providers |
 | [model-cache](llm/model-cache.md) | llm |
 | [module-layout](architecture/module-layout.md) | architecture |
 | [npm](distribution/npm.md) | distribution |

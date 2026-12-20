@@ -75,6 +75,9 @@ Copilot, the ChatGPT backend, Anthropic and xAI publish their own ladders,
 read as their pages describe (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`,
 `docs/providers/claude.md`, `docs/providers/xai.md` — xAI's `capabilities.reasoning_effort`,
 whose listed `"none"` is the one way its `Off` is offered).
+Meta's listing gives model IDs alone. For known Muse models the version
+determines the ladder, starting at minimal and ending at xhigh or max.
+They always reason (see `docs/providers/meta.md`).
 A model advertising none of these shapes has no thinking: no footer mode, and
 Ctrl+T explains.
 
