@@ -38,10 +38,10 @@ use std::ops::Range;
 
 use super::theme::*;
 use super::tool::{
-    bullet_span, cut_rows, display_command, header_cut, is_command_tool, result_row,
+    bullet_span, cut_row, cut_rows, display_command, header_cut, is_command_tool, result_row,
     running_line_count,
 };
-use super::wrap::{cols, truncate_cols, wrap_output};
+use super::wrap::{cols, wrap_output};
 use super::*;
 use crate::app::{
     EditLines, GroupCounts, GroupHintItem, GroupKind, ToolDraft, group_counts, group_kind,
@@ -258,9 +258,8 @@ fn fit(mut spans: Vec<Span<'static>>, hint: Style, room: usize) -> Vec<Span<'sta
         return spans;
     }
     let style = spans.first().map_or_else(Style::new, |span| span.style);
-    let cut = truncate_cols(&text, room.saturating_sub(cols(TOOL_HEADER_ELLIPSIS)));
     vec![Span::styled(
-        format!("{}{TOOL_HEADER_ELLIPSIS}", cut.trim_end()),
+        cut_row(&text, room, ""),
         style.remove_modifier(Modifier::BOLD),
     )]
 }
@@ -417,8 +416,8 @@ fn path_hint_rows(path: &str, room: usize) -> Vec<Line<'static>> {
 /// then [`cut_rows`]): its first two lines and 160 columns, at most two
 /// rows, the `…` on the last kept word, so a heredoc that writes a whole
 /// file is two rows rather than the file (`docs/tools/tool-groups.md` *What the
-/// row says*). Its `tail` (the clock, or how the call ended) goes whole at
-/// the end: on the last row when it fits there, else on a row of its own.
+/// row says*). An already clipped command gives up space before its `…`
+/// for the clock or outcome. A fully visible command keeps all its text.
 fn command_hint_rows(
     prompt: &str,
     command: &str,
@@ -433,12 +432,20 @@ fn command_hint_rows(
         &format!("{shown}{marker}"),
         u16::try_from(text_room).unwrap_or(u16::MAX),
     );
+    let clipped = cut || rows.len() > TOOL_HEADER_MAX_ROWS;
     let mut rows = cut_rows(rows, TOOL_HEADER_MAX_ROWS, text_room, "");
     if let Some(tail) = tail {
+        let tail_width = cols(tail);
         match rows.last_mut() {
-            Some(last) if cols(last.trim_end()) + cols(tail) <= text_room => {
+            Some(last) if cols(last.trim_end()) + tail_width <= text_room => {
                 last.truncate(last.trim_end().len());
                 last.push_str(tail);
+            }
+            // The last update before exit can widen "1 line" to "2 lines".
+            // Move the existing ellipsis back instead of growing the strip
+            // for a single frame.
+            Some(last) if clipped && cols(TOOL_HEADER_ELLIPSIS) + tail_width <= text_room => {
+                *last = cut_row(last, text_room, tail);
             }
             _ => rows.push(tail.trim_start().to_string()),
         }

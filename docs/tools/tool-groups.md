@@ -166,9 +166,15 @@ for each step (`App::group_hint_step_in`), the prompt otherwise drawing none
 A command that is still running after two seconds (`TOOL_GROUP_CLOCK_DELAY`,
 the reference's threshold) wears its own **clock** at the end of the row —
 `$ grep -rn todo . (12s)`, then `(12s · 34 lines)` once it has printed — so a
-long search reads as alive rather than frozen. The clock stays whole: it
-rides the command's last row while it fits there, and moves to a row of its
-own under the command when it does not. The clock is the command's own
+long search reads as alive rather than frozen. The clock stays whole on the
+command's last row when it fits. If the command is already cut, move the
+`…` back just enough to fit the clock or the outcome, such as `(exit 101)`.
+Otherwise a final update from `1 line` to `2 lines` can push the clock onto
+a new row for a single frame. Keep a fully visible command intact. The
+clock goes below it if needed, as it does when even the `…` and clock
+cannot share a row.
+
+The clock is the command's own
 (`App::command_elapsed`) and rides only its own value: while the row is still
 showing an earlier call, it shows no clock at all. A command running long
 enough for Ctrl+B shows that hint on the group's last row if it fits. For
@@ -719,7 +725,8 @@ session counted once, a failed command counted once across its session's
 steps, a read's late exit counting no failure with its launch in the group or
 before it, the description cleaned for a headline and a step borrowing its
 launch's; the two looks, the path display, the narrow-width fit, a wrapped
-path and command, the clock moving under a command too wide for it, the `+A
+path and command, the clock fitting beside a clipped command as its line
+count grows and moving below a fully shown command when necessary, the `+A
 -D` counts, a parallel batch's first value then its next, a thought inside the
 open group leaving the strip to its cell and the conversation to the group's
 line, the rebuild, and for the shell — the settled `Ran 2 shell commands · 1

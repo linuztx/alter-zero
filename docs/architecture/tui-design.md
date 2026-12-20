@@ -461,6 +461,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   its counts, then its bar, and the path and branch share their row
   (`docs/screen/footer.md`). A goal adds a dim status before the permission
   mode. Narrow rows shed the detail in parentheses, then the whole status.
+- A clipped command in a collapsed group makes room before its `…` for
+  the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
   row when it fits. Omit the hint rather than grow the cell or cut its clock
   (`docs/tools/background.md`).

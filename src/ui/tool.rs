@@ -386,10 +386,16 @@ pub(super) fn cut_rows(
     }
     rows.truncate(keep);
     let last = keep - 1;
-    let room = width.saturating_sub(cols(TOOL_HEADER_ELLIPSIS) + cols(close));
-    let kept = truncate_cols(&rows[last], room);
-    rows[last] = format!("{}{TOOL_HEADER_ELLIPSIS}{close}", kept.trim_end());
+    rows[last] = cut_row(&rows[last], width, close);
     rows
+}
+
+/// End a clipped row with an ellipsis and its full suffix, keeping the
+/// marker against the last visible word.
+pub(super) fn cut_row(row: &str, width: usize, suffix: &str) -> String {
+    let room = width.saturating_sub(cols(TOOL_HEADER_ELLIPSIS) + cols(suffix));
+    let kept = truncate_cols(row, room);
+    format!("{}{TOOL_HEADER_ELLIPSIS}{suffix}", kept.trim_end())
 }
 
 /// A `bash` command's `"$(cat <<'EOF'\n{body}\nEOF\n)"` message collapsed into

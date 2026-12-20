@@ -187,6 +187,9 @@ folds into one line such as
 `Read 1 file, listed 1 directory (ctrl+o to expand)`, and long output is cut
 after a few lines.
 
+When a long command ends in `…`, the preview can shorten a little more
+to keep the elapsed time and line count on the same row as output arrives.
+
 - **Ctrl+O** opens the full transcript with every call and its whole output.
   **↑/↓** scroll, **←/→** jump between entries, and **q** closes it.
 - **Ctrl+D** shows exactly what is sent to the model. **Tab** switches to what

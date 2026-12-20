@@ -331,6 +331,64 @@ fn a_command_running_two_seconds_shows_its_clock_on_the_hint_row() {
 }
 
 #[test]
+fn the_last_output_line_cannot_push_a_clipped_commands_clock_onto_a_new_row() {
+    // At 87 columns the date's "(2s · 1 line)" fits exactly. The weather
+    // can reach the screen one frame before ToolEnd, with one more "s".
+    let command = concat!(
+        "TZ=Europe/Warsaw date '+%A, %B %-d, %Y, %-I:%M %p %Z'; curl -sS --max-time 12 ",
+        "'https://wttr.in/Warsaw?format=j1' | python3 -c 'import json,sys; ",
+        "d=json.load(sys.stdin); print(d[\"current_condition\"][0])'",
+    );
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", command, None);
+    app.push_tool_screen("", "Warsaw time");
+    app.set_command_elapsed(Some(Duration::from_secs(2)));
+    let preview = |app: &App| texts(&crate::ui::live::preview_tool_lines(app, 87));
+    let before = preview(&app);
+    assert_eq!(before.len(), 3);
+    assert_eq!(cols(&before[2]), 87);
+    assert!(before[2].ends_with("json,sys;… (2s · 1 line)"));
+
+    app.push_tool_screen("", "Warsaw time\nObserved weather");
+    let after = preview(&app);
+    assert_eq!(after.len(), before.len(), "{after:#?}");
+    assert_eq!(after[..2], before[..2]);
+    assert!(after[2].ends_with("… (2s · 2 lines)"));
+    assert!(cols(&after[2]) <= 87);
+
+    app.end_tool("Exit code: 0\nWarsaw time\nObserved weather", true);
+    app.place_resolved_tool();
+    assert_eq!(usize::from(preview_rows(&app, 87)), before.len());
+}
+
+#[test]
+fn a_clipped_command_makes_room_for_the_clock_in_display_columns() {
+    // Both the two-row cut and the 160-column cut can leave a full last
+    // row. Keep the earlier rows intact even when a wide glyph has to go.
+    let command = format!("echo {}", "界".repeat(90));
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", &command, None);
+    app.push_tool_output(&"line\n".repeat(10));
+    for width in [40, 90, 167] {
+        app.set_command_elapsed(None);
+        let before = texts(&live_group_lines(&app, width, None, true));
+        let last = before.len() - 1;
+        assert!(before[last].ends_with('…'));
+        app.set_command_elapsed(Some(Duration::from_secs(65)));
+        let after = texts(&live_group_lines(&app, width, None, true));
+        assert_eq!(after.len(), before.len(), "{after:#?}");
+        assert_eq!(after[..last], before[..last]);
+        assert!(
+            after[last].ends_with("界… (1m 5s · 10 lines)"),
+            "{after:#?}"
+        );
+        assert!(cols(&after[last]) <= usize::from(width));
+    }
+}
+
+#[test]
 fn a_grouped_command_counts_only_what_it_printed_since_the_last_frame() {
     // The hint row's `· N lines` counted by copying every line the command
     // had printed, every frame: a grouped `grep -r` over a big tree cost the
