@@ -1,13 +1,8 @@
 # TUI design guide
 
-The design language of everything Alter Zero draws, so that a new page, cell
-or band reads as part of the same app. Each rule names the code that carries
-it and the page that says why. `CLAUDE.md` loads this page into every coding
-session beside `AGENTS.md`; any other reader reads it before changing
-`src/ui/`, a page's keys in `src/app/`, or what `src/tui/` paints.
-`ui::tests::tui_design` holds it to the code (*Keeping this page true*).
-Where the code breaks a rule here, follow the rule, not the code
-(*Known drift*).
+`CLAUDE.md` loads this guide beside `AGENTS.md` in every coding session.
+Read it before changing `src/ui/`, a page's keys in `src/app/`, or what
+`src/tui/` paints. Where the code differs, follow the guide (*Known drift*).
 
 ## Build from the sibling
 
@@ -278,15 +273,11 @@ Reach for these before writing a builder.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
-  In `/mcp`, the highlight follows the server when the list reorders.
-  Removing or replacing the server on screen returns to the list and
-  clears any sign-in form.
-  The servers review names the source in its headline. For personal
-  changes it says an enabled server starts now and that disabling applies
-  in this directory. It uses the startup review's checkboxes and hint,
-  with every box initially clear and a prompt to press Space to select,
-  then Enter to enable. Enter with no selection leaves the review open
-  unless the highlight is on `Disable all`.
+  `/mcp` follows the selected server by name. Removing or replacing it
+  clears any sign-in form and returns to the list. Server reviews name
+  the source. Personal changes start unchecked. Space selects, Enter
+  enables immediately. With no selection, only `Disable all` responds
+  to Enter. Disabling applies to this directory.
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
@@ -614,12 +605,10 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 
 ## Keeping this page true
 
-This page changes in the commit that changes what it describes, or it
-teaches the drift it exists to prevent. `ui::tests::tui_design` fails the
-`cargo test --lib ui::` loop when a `*_view` module has no row in *Every
-page*, a `Palette` role is missing from *Colour*, a code span names what the
-tree no longer has, or the page outgrows 40 KiB: keep the rule here and the
-reasons on the feature's page.
+Update this guide in the same commit as the code. `ui::tests::tui_design`
+checks each `*_view` row in *Every page*, each `Palette` role in *Colour*,
+cited names and the 40 KiB limit. Keep rules here and reasons on the
+feature's page.
 
 Testing what a user sees: build on plain lines and a `Buffer`, read back
 with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in

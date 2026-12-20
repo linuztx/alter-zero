@@ -3,3 +3,7 @@
 # checkout that rewrote their line endings would embed bytes no release ever
 # wrote (docs/extensions/builtin-updates.md).
 prompts/** text eol=lf
+
+# The TUI guide has a 40 KiB limit on the bytes read from the checkout.
+# Keep that budget identical on Windows and Unix.
+docs/architecture/tui-design.md text eol=lf
