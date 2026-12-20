@@ -24,7 +24,7 @@ shows `dummy_model_name`.
 | Agent Zero API | Sign in with an API key | A key from the [Agent Zero dashboard](https://agent-zero.ai/p/community/api-dashboard/) |
 | Anthropic | Sign in with an API key | A key from the [Claude Console](https://platform.claude.com/settings/keys) |
 | Cline | Sign in with an API key | A key from your [Cline account](https://app.cline.bot/dashboard/account), paid from its credits |
-| Meta | Sign in with an API key | A [Meta Model API key](https://dev.meta.ai/) for Muse models |
+| Meta | Sign in with an API key | A [Meta Model API key](https://dev.meta.ai/api-keys) for Muse models |
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |

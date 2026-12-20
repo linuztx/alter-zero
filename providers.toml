@@ -384,7 +384,7 @@ api_base = "https://api.x.ai/v1"
 [providers.meta]
 name = "Meta"
 description = "Use Muse Spark, Ember and Wonder with a Meta Model API key."
-api_key_url = "https://dev.meta.ai/"
+api_key_url = "https://dev.meta.ai/api-keys"
 wire_api = "responses"
 
 [providers.meta.kwargs]

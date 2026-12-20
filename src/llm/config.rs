@@ -981,6 +981,10 @@ mod tests {
     #[test]
     fn meta_requires_a_model_api_key_and_uses_responses() {
         let file = ProvidersFile::builtin();
+        assert_eq!(
+            file.get("meta").unwrap().api_key_url.as_deref(),
+            Some("https://dev.meta.ai/api-keys")
+        );
         let mut selection = Selection {
             provider_id: "meta".into(),
             model: "muse-spark-1.3".into(),

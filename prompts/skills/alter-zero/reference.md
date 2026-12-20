@@ -179,7 +179,7 @@ Each applies to the run it is set for and is never saved;
 | Variable | What it does |
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | Choose the provider and model before launch |
-| `META_API_KEY` | Use a [Meta Model API key](https://dev.meta.ai/) with provider `meta`. For a Muse subscription, choose Meta Muse under account sign-in in `/login` and use `meta_muse` instead |
+| `META_API_KEY` | Use a [Meta Model API key](https://dev.meta.ai/api-keys) with provider `meta`. For a Muse subscription, choose Meta Muse under account sign-in in `/login` and use `meta_muse` instead |
 | `ALTER_ZERO_CONFIG_DIR` | Use another configuration folder |
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |
 | `ALTER_ZERO_SYSTEM_PROMPT` | Replace the built-in system prompt |
