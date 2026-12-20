@@ -1331,7 +1331,7 @@ fn recap_progress_borrows_the_toast_row_and_yields_to_feedback() {
     app.record_user_message("Check the parser");
     app.on_paste("/recap");
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert_eq!(toast_rows(&app), 1);
+    assert_eq!(toast_rows(&app), 2, "progress and the gap below it");
     let progress = toast_line(&app, 40);
     assert_eq!(plain(&progress), "● Recapping…");
     assert_eq!(
@@ -1345,8 +1345,10 @@ fn recap_progress_borrows_the_toast_row_and_yields_to_feedback() {
     app.set_pulse(theme::TOOL_PULSE_PERIOD);
     assert!(app.toast().is_none());
     app.show_toast("Check failed", ToastKind::Error);
+    assert_eq!(toast_rows(&app), 1, "feedback sits directly above the rule");
     assert_eq!(plain(&toast_line(&app, 40)), "  Check failed");
     app.clear_toast();
+    assert_eq!(toast_rows(&app), 2);
     assert_eq!(toast_line(&app, 40), progress);
     app.open_agent_view("other");
     assert_eq!(toast_rows(&app), 0);

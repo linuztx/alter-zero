@@ -2,14 +2,20 @@
 # Phase 200 — /recap catches up between turns with automatic recaps off
 #
 # Hold a turn and a recap at the loopback provider while the composer
-# handles another /recap. Verify model selection, transient retry, fenced
-# JSON, safe failures, focus events, cancellation, and isolation from
-# later model input. A filter and a reasoning overrun must each explain
-# why an otherwise valid answer never reaches the conversation.
+# handles another /recap. Check the progress gap at two widths, model
+# selection, transient retry, fenced JSON, safe failures, focus events,
+# cancellation and isolation from later model input. A filter and a
+# reasoning overrun must each explain why an otherwise valid answer
+# never reaches the conversation.
 # See docs/slash-commands/recap.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
+
+# The bullet blinks. The text stays one blank row above the composer rule.
+expect_recap_gap() {
+	[[ "$1" == *$'Recapping…\n\n───'* ]] || fail "expected one blank row under Recapping… at $2 columns"
+}
 
 S200="${S}_recap"
 python3 - "$SMOKE_TMP" <<'PY' &
@@ -139,6 +145,7 @@ wait_summaries 10 "$S200" 1 >/dev/null || fail "the first turn never finished"
 submit "$S200" /recap
 progress="$(wait_pane 5 "$S200" -F "Recapping…")" || fail "manual progress never appeared"
 dump "waiting for a recap" "$progress"
+expect_recap_gap "$progress" 100
 submit "$S200" /recap
 wait_for 5 "$S200" -F "A recap is already in progress" || fail "duplicate /recap was not refused"
 touch "$SMOKE_TMP/release-2"
@@ -208,9 +215,12 @@ expect_lacks "$partial" -F "Recapping…" "progress survived the unfinished resp
 # with a transient explanation and starts the turn without waiting.
 submit "$S200" /recap
 wait_file 5 "$SMOKE_TMP/request-10" -F "First answer in the new session." || fail "the pending recap never started"
+tmux resize-window -t "$S200" -x 72 -y 40
 type_text "$S200" "Keep working"
 draft="$(wait_settled 5 "$S200" -F "❯ Keep working")" || fail "could not edit during a recap"
+dump "editing during a recap at 72 columns" "$draft"
 expect_has "$draft" -F "Recapping…" "editing cancelled the manual recap"
+expect_recap_gap "$draft" 72
 keys "$S200" Enter
 wait_file 5 "$SMOKE_TMP/request-11" -F "Keep working" || fail "the pending recap blocked the next turn"
 sent="$(wait_pane 5 "$S200" -F "Recap cancelled when you sent a message")" || fail "sending a message cancelled the manual recap silently"
@@ -219,6 +229,7 @@ touch "$SMOKE_TMP/release-10"
 settled="$(wait_summaries 10 "$S200" 2)" || fail "the new message never settled"
 expect_has "$settled" -F "New message received." "the new turn lost its reply"
 expect_lacks "$settled" -F "Outdated after sending" "the superseded recap reached the conversation"
+tmux resize-window -t "$S200" -x 100 -y 40
 
 # The filter wins over [DONE], even after a complete JSON object.
 submit "$S200" /recap

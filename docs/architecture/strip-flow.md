@@ -41,13 +41,14 @@ the strip. Two halves:
 1. **The strip is one line builder, painted bottom-anchored.**
    `ui::live::strip_lines` produces every strip row in paint order — the
    preview slot and its gap, the status line with the task checklist hanging
-   off it and its gap, the queued messages, the toast — exactly
-   `strip_rows(has_status, preview_n, task_rows) + queued_rows + toast_rows` of
-   them, so the rows `live_height`/`live_layout` reserve and the rows drawn
-   agree by construction. `render_strip` paints it through the framed views'
-   own `render_framed_tail`, so a strip whose content outgrew its rows keeps
-   its **last** ones: the newest streamed rows, the `+N lines` footer, the
-   ctrl+b hint, the status line.
+   off it and its gap, the queued messages, then the toast or manual recap
+   progress. The count is
+   `strip_rows(has_status, preview_n, task_rows) + queued_rows + fitted_toast_rows`.
+   If only one row fits, recap progress sheds its trailing gap to keep
+   the text visible. The scrollback calculation uses the same count.
+   `render_strip` uses the framed views' `render_framed_tail`. If the strip
+   overflows, it keeps its **last** rows visible, including the newest
+   streamed rows, the `+N lines` footer, the ctrl+b hint and the status line.
 
 2. **The head flows into real scrollback, frozen.** `ui::view_flow` gains a
    branch for the strip, so the rows the anchor skips are committed above the

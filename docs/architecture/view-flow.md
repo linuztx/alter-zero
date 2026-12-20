@@ -382,10 +382,11 @@ their facts.
   one.
 - **Flow (frozen) + bottom anchor**: the **streaming strip** itself
   (`docs/architecture/strip-flow.md`) — the running tool cell, the `● Thinking…` block, the
-  live agent tree, the spinner status line, the queued messages, the toast. It
-  is the region's only elastic content, so `preview_budget` used to *throw
-  away* the rows it could not afford: on a 13-row terminal a running `bash`
-  call lost its `+N lines` footer and its ctrl+b hint, on a 9-row one its whole
+  live agent tree, the spinner status line, the queued messages and the toast
+  or manual recap progress. The strip is the region's only elastic content.
+  `preview_budget` used to *throw away* the rows it could not afford.
+  On a 13-row terminal a running `bash` call lost its `+N lines` footer
+  and its ctrl+b hint, on a 9-row one its whole
   output block, on a 4-row one the status line. `ui::live::strip_lines` builds
   it as one page now and `render_strip` paints it through
   `render_framed_tail`, so the strip keeps its newest rows and its head flows.

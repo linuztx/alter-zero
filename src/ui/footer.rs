@@ -701,13 +701,16 @@ pub(super) fn recap_progress_visible(app: &App) -> bool {
     app.recap_pending() && app.agent_view.is_none() && app.toast().is_none()
 }
 
-/// How many rows the toast or recap progress reserves above the box: 0 when none is
-/// live, else 1 (a single row, truncated to the width). Added to the strip by
-/// [`live_height`]/`live_layout`, between the queued messages and the box's
-/// top rule. See `docs/screen/toast.md`.
+/// Rows reserved above the box. A toast sits directly on the rule. Manual
+/// recap progress borrows the status line's trailing gap until a toast
+/// takes its place. See `docs/screen/toast.md`.
 #[must_use]
 pub fn toast_rows(app: &App) -> u16 {
-    u16::from(app.toast().is_some() || recap_progress_visible(app))
+    if recap_progress_visible(app) {
+        STATUS_ROWS + STATUS_GAP_ROWS
+    } else {
+        u16::from(app.toast().is_some())
+    }
 }
 
 /// The transient toast's single line: the `TOAST_INDENT` then the message,

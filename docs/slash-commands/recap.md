@@ -26,8 +26,9 @@ forking or replacing the conversation invalidates pending work. A local
 notice or background result can arrive without invalidating the request.
 A transient automatic failure gets one silent retry after 30 seconds
 while the same conversation remains idle and unfocused. Manual requests
-show a blinking `● Recapping…` row and report failures directly. Sending
-a new message replaces manual progress with a cancellation toast unless
+show `● Recapping…` with a blinking dot and a blank row before the
+composer when space permits. A failure replaces progress with a toast.
+Sending a new message shows a cancellation toast unless
 the new turn already has feedback to show. Automatic work ends silently.
 
 ## What the model receives
@@ -122,11 +123,11 @@ Headless runs never request a recap.
 `src/app/tests/recap.rs` advances an injected clock across the focus
 deadline and retry. Loopback tests in `src/llm/backend.rs` check successful
 and interrupted replies on all five provider formats. `scripts/smoke.sh 200`
-checks focus reports, the opt-out, model override, progress row, transient
-retry, an early end of stream, cancellation and the next turn's request
-in a real terminal. Phase 201 pastes a false pending request into the
-offline demo, resizes the terminal and checks the saved recap on
-`--continue`.
+checks focus reports, the opt-out, model override, progress spacing at
+two widths, transient retry, an early end of stream, cancellation and
+the next turn's request in a real terminal. Phase 201 pastes a false
+pending request into the offline demo, resizes the terminal and checks
+the saved recap on `--continue`.
 
 The optional `live_anthropic_recap_schema` test sends a synthetic exchange
 directly to the Messages API. It disables the prompt-only fallback so a

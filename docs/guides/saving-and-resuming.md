@@ -150,7 +150,8 @@ Between turns in the main conversation, type `/recap` on its own and
 press **Enter**. In a subagent's view, press **Esc** on an empty composer
 to return to the main conversation first.
 
-You can keep typing while the dot in `● Recapping…` blinks above the composer.
+You can keep typing while the dot in `● Recapping…` blinks. A blank
+line separates it from the composer when space permits.
 Sending a message cancels the pending recap. A brief notice confirms
 the cancellation unless there's another message above the composer.
 

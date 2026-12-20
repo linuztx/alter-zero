@@ -515,6 +515,26 @@ fn render_live_paints_the_footer_on_the_last_rows() {
 }
 
 #[test]
+fn manual_recap_clears_the_composer_by_one_row_when_space_allows() {
+    let mut app = with_session();
+    app.record_user_message("Check the parser");
+    app.begin_recap().unwrap();
+    app.on_paste("draft");
+    let width = 80;
+    for (height, rule) in [(24, 2), (6, 1), (7, 2)] {
+        let buf = one_draw(&app, width, height);
+        assert_eq!(row(&buf, 0, width).trim_end(), "● Recapping…");
+        if rule == 2 {
+            assert!(row(&buf, 1, width).trim().is_empty());
+        }
+        assert_eq!(buf[(0, rule)].symbol(), "─");
+        assert_eq!(row(&buf, rule + 1, width).trim_end(), "❯ draft");
+        assert_eq!(cursor_position(buf.area, &app).1, rule + 1);
+        assert!(view_flow(&app, width, height, 10).is_none());
+    }
+}
+
+#[test]
 fn render_live_paints_the_toast_directly_above_the_box_when_idle() {
     let mut app = App::new();
     app.show_toast("Copied last message to clipboard", ToastKind::Info);

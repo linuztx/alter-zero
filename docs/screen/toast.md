@@ -50,7 +50,8 @@ there" and fades it after a few seconds.
 While a manual recap runs, the main conversation borrows this row for
 `● Recapping…`. Its dim bullet switches every half second, using the running
 tool's clock (`docs/rendering/tool-pulse.md`). Only the bullet changes.
-A toast takes over the row and pauses the blink. When the toast expires,
+A blank row separates the progress line from the box when space permits.
+A toast replaces both rows and pauses the blink. When the toast expires,
 progress returns if the request is still running. Hidden progress and
 automatic recaps schedule no frames. A successful recap becomes a local
 transcript cell (`docs/slash-commands/recap.md`).
@@ -168,8 +169,10 @@ scheduled frame fires on its own.
 The toast is a single row (truncated with `…` at the width, like the footer's
 model row) pinned **at the bottom of the strip, directly above the box's top
 rule** — below the status/gap and any queued messages when a turn streams, and
-directly above the box when idle. It is reserved by `toast_rows(app)` (0 or 1)
-and threaded through `live_height` / `live_layout` / `input_box` /
+directly above the box when idle. `toast_rows(app)` reserves one row for
+a toast, two for visible manual recap progress and zero otherwise. If the
+strip has room for just one row, `fitted_toast_rows` drops the progress
+gap. The reservation passes through `live_height` / `live_layout` / `input_box` /
 `render_live_with_preview` / `cursor_position` beside `queued_rows` — the same
 "rows above the box" the strip already grows by. Because it lives *above* the
 box, showing/clearing it grows/shrinks the region from the top exactly as the

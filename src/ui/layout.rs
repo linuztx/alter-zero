@@ -293,8 +293,8 @@ pub(super) fn text_field_width(cells: u16) -> u16 {
 /// `hang_rows` under the status line — see `strip_rows` for how they size
 /// it) plus the
 /// `queued_rows` queued-message lines stacked under it (the strip's
-/// [`queued_rows`]), the `toast_rows` transient toast row just above the box
-/// ([`toast_rows`], 0 or 1), two framing rules, one row per wrapped input line —
+/// [`queued_rows`]), the toast or manual recap progress and its gap just above
+/// the box ([`toast_rows`]), two framing rules, one row per wrapped input line —
 /// so the box **grows** as the message wraps — the band below it (`band_rows`:
 /// the command palette's [`menu_rows`] plus the shortcuts band's
 /// [`shortcuts_rows`] — both sized by `width` — 0 when both are closed), and
@@ -708,8 +708,8 @@ pub fn repin(top: u16, old_height: u16, new_height: u16, screen_height: u16) -> 
 /// Split `area` into the live region's four stacked sub-areas
 /// `[strip, input, band, footer]`. The strip holds the streaming preview, gap,
 /// status, gap, **the `queued_rows` queued-message lines below them, and the
-/// `toast_rows` transient toast row at its very bottom (just above the box)**
-/// (height 0 when idle and no toast); the band — the command palette *or* the
+/// `toast_rows` for feedback or manual recap progress just above the box**;
+/// the band — the command palette *or* the
 /// `?` shortcuts overview — takes its fixed `band_rows` below the box (0 when
 /// closed); the session-context footer sits on the very last `footer_rows` (0
 /// when unset or displaced by the band); the input box takes whatever rows

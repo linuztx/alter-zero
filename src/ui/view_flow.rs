@@ -381,10 +381,10 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     let preview_n = super::live::strip_content_preview_rows(app, width, term_height);
     // The row count first — this check runs on every draw tick, and a strip
     // that fits must not cost a full build (`strip_content_rows`).
-    if super::live::strip_content_rows(app, width, preview_n) <= painted {
+    if super::live::strip_content_rows(app, width, preview_n, painted) <= painted {
         return None;
     }
-    let lines = super::live::strip_lines(app, width, None, preview_n);
+    let lines = super::live::strip_lines(app, width, None, preview_n, painted);
     if lines.len() > usize::from(painted) {
         return Some(FlowPage {
             sign: FlowSign::Frozen(super::live::strip_flow_key(app)),

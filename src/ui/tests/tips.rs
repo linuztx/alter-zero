@@ -107,7 +107,8 @@ fn the_tip_names_the_program_as_it_was_run() {
         .expect("a tip for --continue");
     let mut app = turn_at(resume, TIP_DELAY);
     let width = 80;
-    let tip_row = |app: &App| plain(&crate::ui::live::strip_lines(app, width, None, 0)[1]);
+    let tip_row =
+        |app: &App| plain(&crate::ui::live::strip_lines(app, width, None, 0, u16::MAX)[1]);
     assert_eq!(
         tip_row(&app),
         "  ⎿  Tip: Run alter-zero --continue to resume the last session here",
@@ -160,12 +161,12 @@ fn the_strip_counts_the_tip_it_paints() {
     // with what `strip_lines` builds, tip included.
     let app = turn_at(0, TIP_DELAY);
     let width = 80;
-    let lines = crate::ui::live::strip_lines(&app, width, None, 0);
+    let lines = crate::ui::live::strip_lines(&app, width, None, 0, u16::MAX);
     let texts: Vec<String> = lines.iter().map(plain).collect();
     assert_eq!(texts.len(), 3, "{texts:?}");
     assert_eq!(texts[1], format!("  ⎿  Tip: {}", TIPS[0]));
     assert_eq!(
-        crate::ui::live::strip_content_rows(&app, width, 0),
+        crate::ui::live::strip_content_rows(&app, width, 0, u16::MAX),
         u16::try_from(lines.len()).unwrap()
     );
 }

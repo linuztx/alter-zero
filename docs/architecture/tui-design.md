@@ -441,6 +441,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   never asks, never enters `history`, and nothing is refused silently
   (`docs/screen/toast.md`).
 - **Manual recap progress** borrows the toast row for `● Recapping…`.
+  Leave a blank row before the composer rule when two rows fit.
   Only the dim bullet blinks. Toasts take priority. Hidden progress and
   automatic recaps schedule no frames. Sending cancels the request and
   shows `Recap cancelled when you sent a message` unless the new turn

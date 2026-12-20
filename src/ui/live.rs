@@ -465,11 +465,18 @@ pub(super) fn draft_preview_lines(
     lines
 }
 
+/// The bottom anchor must keep the progress line when just one row fits.
+/// Shed its gap first, leaving the line itself eligible for scrollback
+/// when the strip has no room at all.
+fn fitted_toast_rows(app: &App, painted: u16) -> u16 {
+    toast_rows(app).min(painted.max(1))
+}
+
 /// Every row of the streaming strip for `app` at `width`, in paint order:
 /// the preview slot and its trailing gap, the status line with its hanging
 /// rows — the task checklist, else the spinner tip (`docs/screen/tips.md`) — and its
-/// trailing gap, the queued messages, and the toast on the last row. Exactly
-/// `strip_rows(has_status, preview_n, hang_rows) + queued_rows + toast_rows`
+/// trailing gap, the queued messages, and the toast or recap progress. Exactly
+/// `strip_rows(has_status, preview_n, hang_rows) + queued_rows + fitted_toast_rows`
 /// lines, so the rows `live_height` / `live_layout` reserve and the rows this
 /// draws agree by construction.
 ///
@@ -483,6 +490,7 @@ pub(super) fn strip_lines(
     width: u16,
     stream_preview: Option<&[Line<'static>]>,
     preview_n: u16,
+    painted: u16,
 ) -> Vec<Line<'static>> {
     let mut lines = preview_lines(app, width, stream_preview, preview_n);
     if !lines.is_empty() {
@@ -547,12 +555,12 @@ pub(super) fn strip_lines(
     // box's top rule — only while a turn streams (the only time the queue is
     // non-empty). codex's pending-input preview, in our user-message style.
     lines.extend(queued_lines(app, width));
-    // The transient toast, on the strip's very last row — directly above the
-    // box's top rule, below the status/queue when a turn streams and directly
-    // above the box when idle. Self-clears after a few seconds (the expiry is
-    // timed at the boundary). See docs/screen/toast.md.
-    if toast_rows(app) > 0 {
+    // Only manual progress has a trailing gap. A toast replaces both
+    // the progress and its gap with one line (docs/screen/toast.md).
+    let toast = fitted_toast_rows(app, painted);
+    if toast > 0 {
         lines.push(toast_line(app, width));
+        lines.extend((1..toast).map(|_| Line::default()));
     }
     lines
 }
@@ -573,7 +581,7 @@ fn render_strip(
     super::view_flow::render_framed_tail(
         strip,
         buf,
-        strip_lines(app, strip.width, stream_preview, preview_n),
+        strip_lines(app, strip.width, stream_preview, preview_n, strip.height),
     );
 }
 
@@ -624,14 +632,14 @@ fn strip_preview_is_live_cells(app: &App) -> bool {
 /// An over-estimate at worst, never an under-estimate: for a streaming reply's
 /// frontier the caller passes the *reserved* count and the fallback build can
 /// come back shorter, so "fits" here always means "fits".
-pub(super) fn strip_content_rows(app: &App, width: u16, preview_n: u16) -> u16 {
+pub(super) fn strip_content_rows(app: &App, width: u16, preview_n: u16, painted: u16) -> u16 {
     super::layout::strip_rows(
         strip_has_status(app),
         preview_n,
         super::layout::hang_rows(app, width),
     )
     .saturating_add(queued_rows(app, width))
-    .saturating_add(toast_rows(app))
+    .saturating_add(fitted_toast_rows(app, painted))
 }
 
 /// The key the strip's scrollback flow is **signed** on
