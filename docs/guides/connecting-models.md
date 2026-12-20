@@ -165,7 +165,8 @@ Models that reason before they answer offer levels such as `low`, `medium` and
 Both work mid-turn and apply from your next message. ChatGPT, OpenRouter,
 Copilot, Anthropic, xAI, Venice, Cline, Antigravity and Ollama offer levels
 where the model supports thinking. [Meta Muse](../providers/meta.md) models
-always think. They start at `medium` and go from `minimal` to `xhigh` or
+always think. Muse Spark defaults to `high`; Muse Ember and Muse Wonder
+default to `max`. The available levels run from `minimal` to `xhigh` or
 `max`, depending on the model. A model that doesn't think says so when you
 press **Ctrl+T**.
 
