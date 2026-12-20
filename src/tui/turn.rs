@@ -32,6 +32,7 @@
 //! (`docs/input/interrupt.md`).
 
 use std::path::PathBuf;
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use alter_zero::app::{QueuedTurn, Role};
@@ -54,6 +55,18 @@ use super::shell::spawn_shell_command;
 pub(crate) struct TurnInput {
     pub(crate) texts: Vec<String>,
     pub(crate) images: Vec<(String, PathBuf)>,
+}
+
+/// Keep a prompt waiting for MCP in the ordinary in-flight slot. Esc,
+/// /clear and shutdown can discard it exactly as they stop a running turn.
+pub(super) enum InFlight {
+    Running(CancelToken, JoinHandle<()>),
+    WaitingForMcp {
+        prompt: String,
+        images: Vec<PathBuf>,
+        synthetic: bool,
+        deadline: Option<Instant>,
+    },
 }
 
 impl Session<'_> {
@@ -111,6 +124,7 @@ impl Session<'_> {
         // here.
         self.clocks.start_turn();
         self.refresh_project();
+        self.rescan_mcp();
         // …and re-walk the skill roots for the same reason (docs/extensions/skills.md):
         // the turn that just ended may have written a `SKILL.md`, and a skill
         // the user drops in mid-session must not need a restart to be seen.
@@ -126,16 +140,6 @@ impl Session<'_> {
         self.telemetry_day_check();
         // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
         self.update_day_check();
-        // The whole conversation — the just-recorded user message included —
-        // rides the request so a real model keeps its context across turns (the
-        // AGENTS.md instructions in front); the image paths also travel the
-        // original typed channel (codex's `UserInput::LocalImage`). See
-        // docs/context/context.md.
-        let context = context::context_messages_full(
-            self.app.user_instructions.as_deref(),
-            self.app.listings.as_deref(),
-            &self.app.history,
-        );
         // The rollout exists before the turn's thread does (codex's rule: the
         // file exists before the hook runs), so the turn's first hook — its
         // `UserPromptSubmit` — already names the transcript instead of racing
@@ -147,17 +151,7 @@ impl Session<'_> {
         } else {
             self.sync_rollout();
         }
-        // A real prompt is the user's, whatever a loop-initiated turn left
-        // marked (docs/extensions/hooks.md).
-        self.models.clear_synthetic_turn();
-        self.spawn_reply(prompt, paths, context);
-        if submitting_goal {
-            self.goal_clearance = self.models.backend().prompt_clearance();
-        }
-        // The conversation's title, asked beside the turn the moment it
-        // starts — after the spawn, so the backend's request waits on this
-        // turn's opening hooks (docs/screen/thread-title.md).
-        self.request_thread_title();
+        self.begin_reply(prompt, paths, false);
     }
 
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the
@@ -225,7 +219,7 @@ impl Session<'_> {
             cancel.clone(),
             self.registry.clone(),
         );
-        self.inflight = Some((cancel, handle));
+        self.inflight = Some(InFlight::Running(cancel, handle));
     }
 
     /// An automatic goal turn can follow a change of branch or an edit to
@@ -309,7 +303,6 @@ impl Session<'_> {
     /// The cause is already in history. A loop-initiated turn must never
     /// fabricate a user message or fire UserPromptSubmit (docs/extensions/hooks.md).
     fn start_synthetic_turn(&mut self, prompt: String) {
-        self.models.mark_synthetic_turn();
         self.app.begin_stream();
         self.app.count_user_input(&prompt);
         self.render.reset();
@@ -318,13 +311,9 @@ impl Session<'_> {
         // The agent that just finished in the background may have written a
         // skill; this turn is a real model turn, so it re-walks like any other
         // (docs/extensions/skills.md).
+        self.rescan_mcp();
         self.rescan_skills();
         self.rescan_agents();
-        let context = context::context_messages_full(
-            self.app.user_instructions.as_deref(),
-            self.app.listings.as_deref(),
-            &self.app.history,
-        );
         // The classifier logs the plain prompt as a request from the user.
         // Only the demo needs a fallback string to select a scenario.
         let fallback = if self.models.is_real() {
@@ -332,7 +321,7 @@ impl Session<'_> {
         } else {
             prompt
         };
-        self.spawn_reply(fallback, Vec::new(), context);
+        self.begin_reply(fallback, Vec::new(), true);
     }
 
     /// Start the `/compact` summarization turn (`docs/context/compact.md`,
@@ -378,18 +367,88 @@ impl Session<'_> {
             self.tx.clone(),
             cancel.clone(),
         );
-        self.inflight = Some((cancel, handle));
+        self.inflight = Some(InFlight::Running(cancel, handle));
     }
 
-    /// Spawn the session backend on `prompt` and hold the turn's cancel token +
-    /// thread handle, so a quit or an interrupt can stop it. The tail every
-    /// model-facing turn start shares.
-    fn spawn_reply(
-        &mut self,
-        prompt: String,
-        images: Vec<PathBuf>,
-        context: Vec<context::ContextMessage>,
-    ) {
+    /// A live server review holds the prompt until the user decides. A
+    /// connection started from /mcp can still be pending when Enter lands.
+    /// Leave startup servers and the headless startup wait alone.
+    fn begin_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        if !self.headless
+            && (self.app.config_review.is_some()
+                || (self.app.settings().tools
+                    && self.models.is_real()
+                    && self.mcp.connecting_after_review()))
+        {
+            if self.app.submitting_goal() && self.models.is_real() {
+                // Keep the objective off disk and reversible until its
+                // opening hooks have actually run (docs/slash-commands/goal.md).
+                self.goal_clearance = Some(alter_zero::llm::PromptClearance::default());
+            }
+            self.inflight = Some(InFlight::WaitingForMcp {
+                prompt,
+                images,
+                synthetic,
+                deadline: None,
+            });
+            return;
+        }
+        // Input can beat the event announcing a connection from /mcp.
+        // Avoid hashing every schema again on an ordinary, unchanged turn.
+        if !self.headless && !self.mcp_rx.is_empty() {
+            self.models.refresh_mcp();
+            self.sync_listings();
+        }
+        self.spawn_reply(prompt, images, synthetic);
+    }
+
+    /// The review can close on a key (including Ctrl+C without an answer),
+    /// and connections settle on the MCP channel. The status clock keeps
+    /// ticking while they do. Only connection time counts against the cap.
+    pub(super) fn resume_after_mcp(&mut self) {
+        let Some(InFlight::WaitingForMcp { deadline, .. }) = &mut self.inflight else {
+            return;
+        };
+        if self.app.config_review.is_some() {
+            return;
+        }
+        if self.app.settings().tools && self.models.is_real() && self.mcp.connecting_after_review()
+        {
+            let until = deadline
+                .get_or_insert_with(|| Instant::now() + super::config::mcp_startup_timeout());
+            let remaining = until.saturating_duration_since(Instant::now());
+            if !remaining.is_zero() {
+                self.frame.schedule_frame_in(remaining);
+                return;
+            }
+        }
+        if let Some(InFlight::WaitingForMcp {
+            prompt,
+            images,
+            synthetic,
+            ..
+        }) = self.inflight.take()
+        {
+            // The connection can settle before its event reaches the loop.
+            self.models.refresh_mcp();
+            self.sync_listings();
+            self.spawn_reply(prompt, images, synthetic);
+        }
+    }
+
+    /// Derive the request from the conversation and the final tool listing
+    /// only once the review and any first connection have settled.
+    fn spawn_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        let context = context::context_messages_full(
+            self.app.user_instructions.as_deref(),
+            self.app.listings.as_deref(),
+            &self.app.history,
+        );
+        if synthetic {
+            self.models.mark_synthetic_turn();
+        } else {
+            self.models.clear_synthetic_turn();
+        }
         // The gauge the turn's first round top measures from, and what the
         // tool schemas add to a list it estimates whole
         // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -404,7 +463,14 @@ impl Session<'_> {
             self.models
                 .backend()
                 .spawn(prompt, images, context, self.tx.clone(), cancel.clone());
-        self.inflight = Some((cancel, handle));
+        self.inflight = Some(InFlight::Running(cancel, handle));
+        if !synthetic {
+            if self.app.submitting_goal() && self.models.is_real() {
+                self.goal_clearance = self.models.backend().prompt_clearance();
+            }
+            // The title worker must see this turn's opening-hook verdict.
+            self.request_thread_title();
+        }
     }
 
     /// The every-turn-end dispatch (`docs/tools/background.md`, `docs/input/queue.md`):
@@ -541,7 +607,7 @@ impl Session<'_> {
         // in the middle of it — so herdr-core is told idle when it ends, not
         // done (docs/cli/herdr.md).
         self.herdr_interrupted();
-        if let Some((cancel, handle)) = self.inflight.take() {
+        if let Some(InFlight::Running(cancel, handle)) = self.inflight.take() {
             cancel.cancel();
             self.reaping.push(handle);
         }

@@ -19,7 +19,7 @@ use crate::trust::HookIdentity;
 pub enum ReviewKind {
     /// Hooks waiting for trust — the user's own and the project's.
     Hooks,
-    /// The project's MCP servers waiting for a decision.
+    /// MCP servers waiting for a decision.
     McpServers,
 }
 
@@ -32,7 +32,7 @@ pub enum ReviewKey {
         source: String,
         identity: HookIdentity,
     },
-    /// A project server: the absolute path of the file declaring it, and
+    /// A server: the absolute path of the file declaring it, and
     /// its name.
     Server { source: String, name: String },
 }
@@ -171,10 +171,8 @@ pub struct ConfigReview {
     pub pages: Vec<ReviewPage>,
     /// How many pages the review has had — the `1/2` beside a title.
     pub total: usize,
-    /// Whether the user asked for it — **Hooks** turned on in `/settings`
-    /// over hooks waiting for trust — rather than the session opening it at
-    /// startup. Its Ctrl+C then closes it the pickers' way instead of
-    /// quitting.
+    /// A review opened during the session, including one prompted by a
+    /// personal MCP file change. Ctrl+C closes it without quitting.
     pub requested: bool,
 }
 
@@ -191,7 +189,7 @@ impl ConfigReview {
 pub struct ReviewAnswer {
     pub kind: ReviewKind,
     /// `true` — the selection stands (Enter on an item or the first action
-    /// row). `false` — declined (the second action row, Esc, Ctrl+C).
+    /// row). `false` — declined (the second action row or Esc).
     pub confirmed: bool,
     /// Every item the page asked about, and whether it was selected.
     pub choices: Vec<(ReviewKey, bool)>,
@@ -276,11 +274,10 @@ impl App {
             }
             return Action::Quit;
         }
-        let Some(page) = self
-            .config_review
-            .as_mut()
-            .and_then(|review| review.pages.first_mut())
-        else {
+        let Some(review) = self.config_review.as_mut() else {
+            return Action::None;
+        };
+        let Some(page) = review.pages.first_mut() else {
             return Action::None;
         };
         let rows = page.row_count();
@@ -301,6 +298,15 @@ impl App {
             }
             KeyCode::Enter => {
                 let confirmed = page.action_at(page.selected) != Some(ReviewChoice::Decline);
+                // A repeated Enter after sending a message must not save a
+                // refusal either. Esc and Disable all still do that explicitly.
+                if confirmed
+                    && review.requested
+                    && page.kind == ReviewKind::McpServers
+                    && !page.items().any(|item| item.checked)
+                {
+                    return Action::None;
+                }
                 return self.answer_review_page(confirmed);
             }
             KeyCode::Esc => return self.answer_review_page(false),

@@ -534,3 +534,30 @@ fn a_plugins_servers_are_said_to_come_from_the_plugins() {
         "{page:#?}"
     );
 }
+
+#[test]
+fn a_live_personal_server_review_names_the_user_file_and_immediate_start() {
+    let page = ReviewPage::new(
+        ReviewKind::McpServers,
+        vec![ReviewSection {
+            scope: Some("User".to_string()),
+            path: "~/.alter-zero/mcp.json".to_string(),
+            items: vec![server("notes", "stdio", &["notes-server"])],
+        }],
+    );
+    let lines = texts(&review_app(vec![page]), 120, TALL);
+    assert!(
+        lines[1].contains("1 new MCP server found in your personal file"),
+        "{lines:#?}"
+    );
+    assert!(lines[2].contains("Space to select"), "{lines:#?}");
+    assert!(
+        lines.iter().any(|line| line.contains("starts now")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("User · ~/.alter-zero/mcp.json"))
+    );
+}

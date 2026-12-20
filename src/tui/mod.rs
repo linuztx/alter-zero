@@ -458,6 +458,9 @@ pub(crate) struct Session<'t> {
     /// (seeded by `ALTER_ZERO_MCP`) says — it switches the manager on and off
     /// for the session, so there is always one to switch.
     mcp: alter_zero::llm::mcp::McpManager,
+    /// Last personal MCP file checked during this session. A digest keeps
+    /// credentials out of the change detector.
+    mcp_revision: Option<String>,
     /// What the startup review decides over (`docs/config/config-review.md`):
     /// `trust.json`, the user's hooks file and the project's `.alter-zero`
     /// layer, read once at bootstrap — every review answer and `/hooks` or
@@ -502,8 +505,8 @@ pub(crate) struct Session<'t> {
     tips_saved: Option<usize>,
 
     // ----- the in-flight turn -----
-    /// The streaming reply's cancel token + thread handle; `None` when idle.
-    inflight: Option<(CancelToken, JoinHandle<()>)>,
+    /// One turn, including any wait for newly approved MCP servers.
+    inflight: Option<turn::InFlight>,
     /// Opening hooks for the submitted prompt (docs/slash-commands/goal.md).
     goal_clearance: Option<alter_zero::llm::PromptClearance>,
     /// Backend threads whose turn was interrupted or `/clear`ed: cancelled and

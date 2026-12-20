@@ -18,6 +18,7 @@ use crate::mcp::{
     ServerIdentity, call_params_retrying, parse_call_result,
 };
 use crate::stream::CancelToken;
+use crate::trust::{ServerParts, ServerReview, ServerTrust};
 
 use super::client::{ConnectError, connect_with_helper};
 use super::oauth::{self, AuthProgress, EnteredClient};
@@ -241,9 +242,12 @@ struct ServerState {
     /// publishes off the well-known path, and the `scope` the resource
     /// actually wants (`docs/extensions/mcp.md`).
     challenge: Option<String>,
-    /// Bumped on disable/reconnect so a stale connect thread's result is
-    /// dropped instead of resurrecting an old state.
+    /// Unique across the manager, even if a different entry reuses this
+    /// name. Zero invalidates every worker of the previous connection.
     generation: u64,
+    /// A personal entry discovered while running, from review through
+    /// the first connect. Startup connections never delay a typed prompt.
+    live_review: Option<ServerTrust>,
     /// A listing prompted by the server's change notification is running —
     /// a burst of them is one listing, plus one more if any arrived while it
     /// ran (`relist_again`), never one each.
@@ -293,7 +297,7 @@ impl ServerState {
     /// needs-auth refusal and a fresh connect all start from: the `/mcp`
     /// page shows the *live* connection's facts, so none may outlive it.
     fn drop_connection(&mut self) {
-        self.generation += 1;
+        self.generation = 0;
         self.transport = None;
         self.identity = None;
         self.tools.clear();
@@ -303,6 +307,7 @@ impl ServerState {
 
 struct Inner {
     servers: Vec<ServerState>,
+    next_generation: u64,
     /// Whether MCP runs at all this session — the `/settings` **MCP** row
     /// (`docs/extensions/mcp.md`). Off, nothing connects whoever asks, and every
     /// server the user hasn't switched off reads [`McpServerStatus::Off`].
@@ -325,6 +330,92 @@ struct Inner {
     /// a plugin's remote server may not have expanded into its URL or
     /// headers, kept for the plugin servers added later.
     protected_env: std::collections::BTreeSet<String>,
+}
+
+impl Inner {
+    /// Match by declaration, never just by name. Recompute wire-name
+    /// collisions over the whole ordered set, including servers that a
+    /// removal might have unblocked. Return only the new connects.
+    fn replace_declarations(&mut self, mut sources: McpSources) -> Vec<String> {
+        let names: Vec<_> = sources.entries.iter().map(|e| e.name.as_str()).collect();
+        let problems = crate::mcp::server_name_problems(&names);
+        let mut old = std::mem::take(&mut self.servers);
+        let mut connect = Vec::new();
+        for (entry, problem) in sources.entries.into_iter().zip(problems) {
+            let prior = old.iter().position(|s| s.entry.name == entry.name);
+            let previous = prior.map(|i| old.swap_remove(i));
+            let disabled = sources.disabled.contains(&entry.name);
+            let same = previous.as_ref().is_some_and(|s| {
+                s.entry == entry && self.disabled.contains(&entry.name) == disabled
+            });
+            let mut review = None;
+            if entry.scope == McpScope::User && !disabled {
+                if same {
+                    if let Some(hold) = self.held.get(&entry.name) {
+                        sources.held.insert(entry.name.clone(), *hold);
+                    }
+                    review = previous.as_ref().and_then(|s| s.live_review.clone());
+                } else {
+                    sources.held.insert(entry.name.clone(), McpHold::Review);
+                    review = Some(match &previous {
+                        Some(old) if old.entry.scope == McpScope::User => ServerTrust::Changed {
+                            changes: ServerParts::of(&old.entry.config)
+                                .changes(&ServerParts::of(&entry.config)),
+                        },
+                        _ => ServerTrust::New,
+                    });
+                }
+            }
+            let hold = sources.held.get(&entry.name).copied();
+            if let Some(server) = previous
+                && same
+                && server.name_problem == problem
+                && self.held.get(&entry.name).copied() == hold
+            {
+                self.servers.push(server);
+                continue;
+            }
+            self.cancel_server_auth(&entry.name);
+            let mut state = server_state(
+                entry,
+                problem,
+                disabled,
+                hold,
+                self.auth_path.as_deref(),
+                &self.protected_env,
+            );
+            state.live_review = review;
+            if !self.active
+                && !matches!(
+                    state.status,
+                    McpServerStatus::Disabled | McpServerStatus::AwaitingReview
+                )
+            {
+                state.status = McpServerStatus::Off;
+            }
+            if state.status == McpServerStatus::Pending {
+                connect.push(state.entry.name.clone());
+            }
+            self.servers.push(state);
+        }
+        for removed in old {
+            self.cancel_server_auth(&removed.entry.name);
+        }
+        self.held = sources.held;
+        self.disabled = sources.disabled;
+        connect
+    }
+
+    fn cancel_server_auth(&mut self, name: &str) {
+        if self
+            .auth_flow
+            .as_ref()
+            .is_some_and(|flow| flow.server == name)
+            && let Some(flow) = self.auth_flow.take()
+        {
+            flow.cancel.cancel();
+        }
+    }
 }
 
 /// One server's state as declared: its config resolved — `${VAR}`s from the
@@ -380,6 +471,7 @@ fn server_state(
         kept_client,
         challenge: None,
         generation: 0,
+        live_review: None,
         relisting: false,
         relist_again: false,
         entry,
@@ -407,6 +499,7 @@ enum SignInPurpose {
 /// can tell it is no longer the one), its paste channel and its cancel.
 struct AuthFlow {
     id: u64,
+    server: String,
     paste: mpsc::Sender<String>,
     cancel: CancelToken,
 }
@@ -450,6 +543,7 @@ impl McpManager {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 servers,
+                next_generation: 1,
                 active: true,
                 errors: sources.errors,
                 disabled: sources.disabled,
@@ -526,94 +620,91 @@ impl McpManager {
         entries: Vec<McpServerEntry>,
         held: BTreeMap<String, McpHold>,
     ) -> Vec<String> {
-        let (connect, refused) = {
-            let mut inner = self.lock();
-            let wanted: Vec<&McpServerEntry> = entries.iter().collect();
-            let stale: Vec<String> = inner
-                .servers
-                .iter()
-                .filter(|server| server.entry.scope == McpScope::Plugin)
-                .filter(|server| {
-                    !wanted.iter().any(|entry| {
-                        entry.name == server.entry.name
-                            && entry.config == server.entry.config
-                            && entry.literal == server.entry.literal
-                    })
-                })
-                .map(|server| server.entry.name.clone())
-                .collect();
-            inner.servers.retain_mut(|server| {
-                let gone =
-                    server.entry.scope == McpScope::Plugin && stale.contains(&server.entry.name);
-                if gone {
-                    server.drop_connection();
-                }
-                !gone
-            });
-            for name in &stale {
-                inner.held.remove(name);
-            }
-            let mut refused = Vec::new();
-            let mut fresh = Vec::new();
-            for entry in entries {
-                match inner
-                    .servers
-                    .iter()
-                    .find(|server| server.entry.name == entry.name)
-                {
-                    Some(server) if server.entry.scope == McpScope::Plugin => {}
-                    Some(_) => refused.push(entry.name),
-                    None if fresh.iter().any(|e: &McpServerEntry| e.name == entry.name) => {
-                        refused.push(entry.name);
-                    }
-                    None => fresh.push(entry),
-                }
-            }
-            let names: Vec<String> = inner
-                .servers
-                .iter()
-                .map(|server| server.entry.name.clone())
-                .chain(fresh.iter().map(|entry| entry.name.clone()))
-                .collect();
-            let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
-            let problems = crate::mcp::server_name_problems(&borrowed);
-            let start = inner.servers.len();
-            let mut connect = Vec::new();
-            for (entry, name_problem) in fresh.into_iter().zip(problems.into_iter().skip(start)) {
-                let hold = held.get(&entry.name).copied();
-                match hold {
-                    Some(hold) => {
-                        inner.held.insert(entry.name.clone(), hold);
-                    }
-                    None => {
-                        inner.held.remove(&entry.name);
-                    }
-                }
-                let disabled = inner.disabled.contains(&entry.name);
-                let mut state = server_state(
-                    entry,
-                    name_problem,
-                    disabled,
-                    hold,
-                    inner.auth_path.as_deref(),
-                    &inner.protected_env,
-                );
-                if state.status == McpServerStatus::Pending {
-                    if inner.active {
-                        connect.push(state.entry.name.clone());
-                    } else {
-                        state.status = McpServerStatus::Off;
-                    }
-                }
-                inner.servers.push(state);
-            }
-            (connect, refused)
+        let mut inner = self.lock();
+        let mut merged = McpSources {
+            disabled: inner.disabled.clone(),
+            ..Default::default()
         };
+        for server in &inner.servers {
+            if server.entry.scope != McpScope::Plugin {
+                merged.entries.push(server.entry.clone());
+                if let Some(hold) = inner.held.get(&server.entry.name) {
+                    merged.held.insert(server.entry.name.clone(), *hold);
+                }
+            }
+        }
+        let mut refused = Vec::new();
+        for entry in entries {
+            if merged.entries.iter().any(|e| e.name == entry.name) {
+                refused.push(entry.name);
+                continue;
+            }
+            if let Some(hold) = held.get(&entry.name) {
+                merged.held.insert(entry.name.clone(), *hold);
+            }
+            merged.entries.push(entry);
+        }
+        let connect = inner.replace_declarations(merged);
+        drop(inner);
+        self.connect_changes(connect);
+        refused
+    }
+
+    /// Apply the personal file merged with the session's reviewed project
+    /// and plugin declarations. Paths, timeouts and provider keys stay at
+    /// their launch values. Only new or changed personal entries need a
+    /// live decision, even if a server of another scope had the same name.
+    /// A read or document error updates diagnostics and keeps the last
+    /// usable declarations intact.
+    pub fn refresh_servers(&self, updated: Result<McpSources, String>) {
+        let mut inner = self.lock();
+        let mut sources = match updated {
+            Ok(sources) => sources,
+            Err(error) => {
+                inner.errors = vec![error];
+                return;
+            }
+        };
+        inner.errors = std::mem::take(&mut sources.errors);
+        let connect = inner.replace_declarations(sources);
+        drop(inner);
+        self.connect_changes(connect);
+    }
+
+    fn connect_changes(&self, connect: Vec<String>) {
         self.notify(McpEvent::Changed);
         for name in connect {
             self.spawn_connect(&name);
         }
-        refused
+    }
+
+    /// Personal entries held for review, from the exact declarations
+    /// that approval would launch. No configuration file is read again.
+    #[must_use]
+    pub fn user_reviews(&self) -> Vec<ServerReview> {
+        let inner = self.lock();
+        inner
+            .servers
+            .iter()
+            .filter_map(|server| {
+                let trust = server.live_review.as_ref()?;
+                (server.status == McpServerStatus::AwaitingReview).then(|| ServerReview {
+                    source: server.entry.config_path.clone(),
+                    name: server.entry.name.clone(),
+                    config: server.entry.config.clone(),
+                    trust: trust.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Only the first connection after live approval holds a turn.
+    #[must_use]
+    pub fn connecting_after_review(&self) -> bool {
+        self.lock()
+            .servers
+            .iter()
+            .any(|s| s.live_review.is_some() && s.status == McpServerStatus::Pending)
     }
 
     /// Turn MCP on or off for the whole session — the `/settings` **MCP**
@@ -678,20 +769,15 @@ impl McpManager {
     fn spawn_connect(&self, name: &str) {
         let (config, auth_path, cwd, timeout, generation, names_client) = {
             let mut inner = self.lock();
-            if inner.held.contains_key(name) {
+            if inner.held.contains_key(name) || inner.disabled.contains(name) {
                 return;
             }
             // MCP is off for the session: the server waits, off, for it to
             // come back on — unless its own switch says off, which it keeps.
             if !inner.active {
-                let status = if inner.disabled.contains(name) {
-                    McpServerStatus::Disabled
-                } else {
-                    McpServerStatus::Off
-                };
                 if let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) {
                     server.drop_connection();
-                    server.status = status;
+                    server.status = McpServerStatus::Off;
                 }
                 drop(inner);
                 self.notify(McpEvent::Changed);
@@ -702,6 +788,8 @@ impl McpManager {
                 (inner.cwd.clone(), inner.detach_helper.clone()),
                 inner.startup_timeout,
             );
+            let generation = inner.next_generation;
+            inner.next_generation += 1;
             let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) else {
                 return;
             };
@@ -716,7 +804,7 @@ impl McpManager {
             // never initializes must not leave the last one's behind.
             server.drop_connection();
             server.status = McpServerStatus::Pending;
-            let generation = server.generation;
+            server.generation = generation;
             server.has_tokens = server
                 .url()
                 .is_some_and(|url| oauth::load_tokens(auth_path.as_deref(), url).is_some());
@@ -819,6 +907,7 @@ impl McpManager {
             if server.generation != generation {
                 return; // a reconnect/disable superseded this attempt
             }
+            server.live_review = None;
             match result {
                 Ok(mut connection) => {
                     // The server's change notifications list its tools again;
@@ -973,11 +1062,13 @@ impl McpManager {
             } else {
                 inner.disabled.remove(name);
             }
-            if let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) {
-                server.generation += 1;
-                if disabled {
-                    server.drop_connection();
-                    server.status = McpServerStatus::Disabled;
+            if disabled
+                && let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name)
+            {
+                server.drop_connection();
+                server.status = McpServerStatus::Disabled;
+                if server.live_review.take().is_some() {
+                    inner.held.remove(name);
                 }
             }
             (inner.user_file.clone(), inner.project.clone())
@@ -1178,6 +1269,7 @@ impl McpManager {
             inner.next_auth_flow += 1;
             inner.auth_flow = Some(AuthFlow {
                 id,
+                server: name.to_string(),
                 paste: paste_tx,
                 cancel: cancel.clone(),
             });
@@ -1241,6 +1333,7 @@ impl McpManager {
             };
             let current = manager.end_flow(id, &name, result.is_ok());
             match result {
+                _ if !current || cancel.is_cancelled() => manager.notify(McpEvent::Changed),
                 Ok(()) => {
                     manager.notify(McpEvent::AuthDone {
                         server: name.clone(),
@@ -1249,8 +1342,6 @@ impl McpManager {
                     });
                     manager.spawn_connect(&name);
                 }
-                // The user's own Esc, or a newer flow's page: nothing to say.
-                Err(_) if !current || cancel.is_cancelled() => manager.notify(McpEvent::Changed),
                 // The flow ended asking for a client: the page's form, not a
                 // failure.
                 Err(oauth::AuthError::NeedsClient(request)) => {
@@ -1278,7 +1369,10 @@ impl McpManager {
         if current {
             inner.auth_flow = None;
         }
-        if granted && let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name) {
+        if current
+            && granted
+            && let Some(server) = inner.servers.iter_mut().find(|s| s.entry.name == name)
+        {
             server.has_tokens = true;
         }
         current
@@ -1826,7 +1920,7 @@ impl McpManager {
                 .servers
                 .iter_mut()
                 .filter_map(|server| {
-                    server.generation += 1;
+                    server.generation = 0;
                     server.transport.take()
                 })
                 .collect()
@@ -5386,6 +5480,114 @@ done
             .into_iter()
             .map(|server| (server.name, server.scope))
             .collect()
+    }
+
+    #[test]
+    fn live_personal_servers_wait_for_review_and_only_replacements_disconnect() {
+        let original = stdio_entry("original");
+        let (manager, _rx) = manager_with(vec![original.clone()]);
+        manager.start_connections();
+        wait_connected(&manager, "original");
+        let generation = manager.lock().servers[0].generation;
+        manager.refresh_servers(Err("broken file".into()));
+        assert_eq!(manager.config_errors(), ["broken file"]);
+        assert!(manager.has_tools());
+        let refresh = |entries| {
+            manager.refresh_servers(Ok(McpSources {
+                entries,
+                ..Default::default()
+            }));
+        };
+        let added = stdio_entry("added");
+        refresh(vec![original.clone(), added.clone()]);
+        assert_eq!(manager.awaiting_review(), ["added"]);
+        assert_eq!(manager.lock().servers[0].generation, generation);
+        assert_eq!(offered_names(&manager), ["mcp__original__echo"]);
+        manager.reconnect("added");
+        assert_eq!(
+            status_of(&manager, "added"),
+            McpServerStatus::AwaitingReview
+        );
+        manager.set_approved("added", true);
+        wait_connected(&manager, "added");
+        assert_eq!(
+            offered_names(&manager),
+            ["mcp__added__echo", "mcp__original__echo"]
+        );
+
+        // Reordering the declarations cannot invalidate a decision.
+        refresh(vec![added.clone(), original]);
+        assert_eq!(manager.lock().servers[1].generation, generation);
+        assert!(manager.awaiting_review().is_empty());
+        let mut changed = added;
+        let McpServerConfig::Stdio { env, .. } = &mut changed.config else {
+            unreachable!()
+        };
+        env.insert("TOKEN".into(), "private".into());
+        refresh(vec![changed.clone()]);
+        assert!(!manager.has_tools());
+        assert_eq!(manager.awaiting_review(), ["added"]);
+        assert!(matches!(
+            manager.user_reviews()[0].trust,
+            crate::trust::ServerTrust::Changed { .. }
+        ));
+        manager.set_disabled("added", true).unwrap();
+        assert!(!manager.is_held("added"));
+        manager.set_disabled("added", false).unwrap();
+        wait_connected(&manager, "added");
+        refresh(Vec::new());
+        assert!(!manager.has_servers());
+        assert!(manager.fingerprint().is_empty());
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_personal_reload_respects_the_session_switch_disabled_set_and_other_scopes() {
+        let (manager, _rx) = manager_with(Vec::new());
+        manager.set_active(false);
+        let mut project = stdio_entry("project");
+        project.scope = McpScope::Project;
+        manager.refresh_servers(Ok(McpSources {
+            entries: vec![
+                project,
+                stdio_entry("mine"),
+                stdio_entry("off"),
+                plugin_entry("plugin"),
+            ],
+            disabled: ["off".to_string()].into(),
+            held: [
+                ("project".to_string(), McpHold::Declined),
+                ("plugin".to_string(), McpHold::Review),
+            ]
+            .into(),
+            ..Default::default()
+        }));
+        assert!(!manager.has_tools());
+        assert_eq!(status_of(&manager, "off"), McpServerStatus::Disabled);
+        assert_eq!(status_of(&manager, "project"), McpServerStatus::Disabled);
+        assert_eq!(manager.awaiting_review(), ["mine", "plugin"]);
+        assert_eq!(manager.user_reviews().len(), 1);
+        manager.set_active(true);
+        assert_eq!(manager.awaiting_review(), ["mine", "plugin"]);
+        assert!(!manager.has_tools());
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_reused_server_name_cannot_accept_the_old_workers_results() {
+        let (manager, _rx) = manager_with(Vec::new());
+        let add = || {
+            manager.set_plugin_servers(vec![plugin_entry("local")], BTreeMap::new());
+            manager.lock().servers[0].generation
+        };
+        let original = add();
+        manager.set_plugin_servers(Vec::new(), BTreeMap::new());
+        let replacement = add();
+        assert_ne!(
+            original, replacement,
+            "a late connect could replace the new server"
+        );
+        manager.shutdown();
     }
 
     #[test]
