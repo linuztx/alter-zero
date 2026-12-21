@@ -238,8 +238,9 @@ until then. A link's target streaming in a table cell was the worst such
 state: the raw `[See FAQs](https://…` widened its column until the `)`
 landed and the grid shrank back to its labels, leaving eleven blank rows
 under a six-row grid at 135 columns. So the strip previews a link still
-forming as its label, whose finished form is never narrower
-(`docs/rendering/links.md` *A link still forming*).
+forming as its label (one with no label, as its address so far), whose
+finished form is never narrower (`docs/rendering/links.md` *A link still
+forming*).
 
 The rule lives in the renderer rather than the strip because only the
 renderer knows what it answered a token ago and what committed since:

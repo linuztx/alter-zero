@@ -136,6 +136,56 @@ fn a_link_still_forming_in_the_preview_reads_as_its_label_in_every_block() {
 }
 
 #[test]
+fn a_link_with_no_label_previews_its_address_as_it_arrives() {
+    // A link whose label shows nothing finishes as its target, so while the
+    // target streams the strip shows the address so far, the way a bare URL
+    // still forming reads — in the link dress, with nothing behind it and
+    // nothing interned — rather than an empty cell the `)` fills
+    // (`docs/rendering/links.md` *A link still forming*). A badge whose
+    // image has no alt text is such a link.
+    let target = "https://qx-label-less.test/docs/getting-started";
+    let forming = &target[..target.len() - 8];
+    crate::links::with_target_display(crate::links::TargetDisplay::Hidden, || {
+        for (block, label) in [
+            ("Read ", ""),
+            ("Read ", " "),
+            ("| Doc | Link |\n|---|---|\n| Guide | ", ""),
+            ("Build ", "![](https://img.test/badge.svg)"),
+        ] {
+            let mut render = StreamRender::new();
+            let reply = format!("{block}[{label}]({forming}");
+            let _ = render.commit(&reply, 80);
+            let strip = render.preview(&reply, 80, usize::MAX);
+            let rows: Vec<String> = strip.iter().map(plain).collect();
+            let address = strip
+                .iter()
+                .flat_map(|line| &line.spans)
+                .find(|span| span.content.contains(forming))
+                .unwrap_or_else(|| panic!("{reply:?} previews its address so far: {rows:?}"));
+            assert_eq!(address.style.fg, Some(crate::ui::theme::link_url_color()));
+            assert!(address.style.add_modifier.contains(Modifier::UNDERLINED));
+            assert_eq!(crate::links::style_link(&address.style), None, "{reply:?}");
+            let whole = format!("{block}[{label}]({target})");
+            let _ = render.commit(&whole, 80);
+            let linked = render.preview(&whole, 80, usize::MAX);
+            assert!(links_to(&linked, target), "{whole:?}");
+        }
+    });
+    assert_eq!(crate::links::interned_prefixes_of(target), [target]);
+    // An image shows its alt text and never its target, so one with no alt
+    // text previews as nothing while its source streams, as it ends.
+    let mut render = StreamRender::new();
+    let image = "Look ![](https://qx-label-less-image.test/chart.png";
+    let _ = render.commit(image, 80);
+    let strip: Vec<String> = render
+        .preview(image, 80, usize::MAX)
+        .iter()
+        .map(plain)
+        .collect();
+    assert_eq!(strip, ["● Look"]);
+}
+
+#[test]
 fn a_streamed_url_in_a_code_block_is_interned_once() {
     // A code line is withheld whole until its newline, and previewed on
     // every chunk meanwhile — the same rule holds for a URL in it.

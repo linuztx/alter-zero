@@ -565,22 +565,36 @@ as blank rows between the table and the status line until the block closed:
 eleven of them under a six-row table of `[View](https://…)` cells at 135
 columns.
 
-So on the line still growing, and only there, a destination that has opened
-and that no `)` closes yet is read as empty
-(`markdown::close_forming_link`: `see [the docs](https://exa` reads
-`see [the docs]()`), and the link previews as a link with no target
-renders: its label, as prose, with nothing behind it and nothing interned.
-A table row gets the same in its last cell, the one no `|` has closed yet
-(`markdown::close_forming_link_in_row`); a cell a `|` closed is complete and
-stays as written. The renderer applies it while it feeds the strip its tail
-(`AssistantRenderer::feed_growing_line`, from `StreamRender::preview`), in a
-paragraph, a list item, a quote, a heading or a table cell; an image's
-`![alt](src` previews as its alt text the same way.
+So on the line still growing, and only there, the strip previews the link
+as what it shows so far (`ui::inline::preview_forming_link`, over the parts
+`markdown::forming_link` finds). A destination that has opened and that no
+`)` closes yet is read as empty — `see [the docs](https://exa` reads
+`see [the docs]()` — and the link previews as a link with no target renders:
+its label, as prose, with nothing behind it and nothing interned. An image's
+`![alt](src` previews as its alt text the same way, all it ever shows.
 
-The finished link is never narrower than its label — the label alone where
-the target hides, `label (url)` where it shows — so when the `)` lands the
-strip only grows, and the label takes its dress and its hyperlink in that
-frame. Scrollback is untouched: a line with an open link is withheld whole
+A link whose label shows nothing — `[](https://…`, a blank label, a badge
+`[![](badge.svg)](https://…` with no alt text — finishes as its target
+(*Labelled links*), so its label is no preview of it: an empty one would
+leave the cell blank until the whole address appeared at once. It previews
+as its address so far instead, read as the finished link will read it (a
+title dropped, escapes resolved, a `<…>` target's inside) and written in as
+escaped plain text, so no `*`, `` ` `` or `|` in it can open emphasis, code
+or a cell. A web address wears the link dress as soon as it reads as one,
+like a bare URL still forming (*A URL still forming*): looked up, never
+interned, nothing behind it until the `)` lands.
+
+A table row gets the same in its last cell, the one no `|` has closed yet
+(`markdown::split_last_cell`); a cell a `|` closed is complete and stays as
+written. The renderer applies it while it feeds the strip its tail
+(`AssistantRenderer::feed_growing_line`, from `StreamRender::preview`), in a
+paragraph, a list item, a quote, a heading or a table cell.
+
+The finished link is never narrower than its preview — the label alone where
+the target hides, `label (url)` where it shows, the whole address where the
+label shows nothing — so when the `)` lands the strip only grows, and the
+link takes its dress and its hyperlink in that frame. Scrollback is
+untouched: a line with an open link is withheld whole
 (`markdown::has_open_inline`) and commits as it ends, and a line that ends
 with no `)` is the literal text CommonMark makes it, in the strip as in
 scrollback.
@@ -609,12 +623,15 @@ character at a time is interned once, not once per prefix. The streaming
 comparisons share a fresh test-local interner between both renders so a
 parallel test cannot settle their growing URL between the two renders.
 Production still shares one interner across threads. A link still forming
-has its own: `markdown.rs` pins `close_forming_link` and its row twin over
-titles, `<…>` targets, images, badges, escaped pipes and code spans, and
-`ui/tests/stream_render.rs` previews one in every block as its label alone,
-linked once the `)` lands, and streams the reported table of
-`[View](https://…)` cells and a labelled link in prose a character at a
-time, requiring the strip never to end on a padding row.
+has its own: `markdown.rs` pins `forming_link`, its destination and
+`split_last_cell` over titles, `<…>` targets, images, badges, escaped pipes
+and code spans; `ui/tests/inline.rs` pins each preview, a label-less link's
+escaped address and a row's last cell; and `ui/tests/stream_render.rs`
+previews one in every block as its label alone, a label-less one as its
+address so far with nothing interned, each linked once the `)` lands. It
+streams the reported table of `[View](https://…)` cells and a labelled link
+in prose a character at a time, requiring the strip never to end on a
+padding row.
 Quote-delimited code URLs, punctuation-ending
 literals, carrier-only diff repaints, and combining marks in painted
 headings have explicit regressions. The decoration parens have both halves

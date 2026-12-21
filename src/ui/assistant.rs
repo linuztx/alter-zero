@@ -4,7 +4,10 @@
 
 use std::borrow::Cow;
 
-use super::inline::{inline_spans, linkify_code_segments, wrap_inline_hanging};
+use super::inline::{
+    inline_spans, linkify_code_segments, preview_forming_link, preview_forming_link_in_row,
+    wrap_inline_hanging,
+};
 use super::table::{join_wrapped_table_row, table_block_rows};
 use super::theme::*;
 use super::wrap::cols;
@@ -616,13 +619,14 @@ impl AssistantRenderer {
     /// [`Self::feed_line`] for a reply's **trailing line, still streaming** —
     /// what the strip previews ([`StreamRender::preview`]). A link or image
     /// whose destination is still arriving (`[label](https://exa`) reads as
-    /// its label alone, the link with no target it is so far, instead of the
-    /// raw source: the target streaming there is text the finished link
-    /// never shows where the terminal opens hyperlinks, and a forming table
-    /// re-fit its columns around it, then shrank when the `)` landed — the
-    /// blank rows the strip's floor kept (`docs/rendering/links.md` *A link
-    /// still forming*). The finished link is never narrower than its label,
-    /// so the strip only grows when it lands. None of this reaches
+    /// what the finished one shows so far — its label alone, or a link with
+    /// no label to show its address so far — instead of the raw source: the
+    /// target streaming there is text the finished link never shows beside a
+    /// label where the terminal opens hyperlinks, and a forming table re-fit
+    /// its columns around it, then shrank when the `)` landed — the blank
+    /// rows the strip's floor kept (`docs/rendering/links.md` *A link still
+    /// forming*). The finished link is never narrower than its preview, so
+    /// the strip only grows when it lands. None of this reaches
     /// scrollback: a line with an open link is withheld whole
     /// (`markdown::has_open_inline`) and committed as it ends.
     pub(super) fn feed_growing_line(&mut self, line: &str) -> Vec<Line<'static>> {
@@ -633,26 +637,26 @@ impl AssistantRenderer {
     }
 
     /// The inline `text` of the line being fed, as it renders: on the line
-    /// still streaming ([`Self::feed_growing_line`]), with a destination
-    /// still arriving closed on an empty one
-    /// ([`markdown::close_forming_link`]); untouched on any other.
+    /// still streaming ([`Self::feed_growing_line`]), with a link whose
+    /// destination is still arriving as the link it is so far
+    /// (`inline::preview_forming_link`); untouched on any other.
     fn previewed<'a>(&self, text: &'a str) -> Cow<'a, str> {
         if self.growing {
-            markdown::close_forming_link(text)
+            preview_forming_link(text)
         } else {
             Cow::Borrowed(text)
         }
     }
 
     /// [`Self::previewed`] for a table row about to be buffered: on the line
-    /// still streaming, its last cell's destination still arriving closed
-    /// ([`markdown::close_forming_link_in_row`]).
+    /// still streaming, its last cell's link whose destination is still
+    /// arriving as the link it is so far (`inline::preview_forming_link_in_row`).
     fn previewed_row(&self, row: String) -> String {
         if !self.growing {
             return row;
         }
-        match markdown::close_forming_link_in_row(&row) {
-            Cow::Owned(closed) => closed,
+        match preview_forming_link_in_row(&row) {
+            Cow::Owned(previewed) => previewed,
             Cow::Borrowed(_) => row,
         }
     }

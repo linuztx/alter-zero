@@ -751,8 +751,8 @@ is always fully on screen, split between scrollback and the strip, with nothing
 shown twice. The line still growing is rendered the way the strip renders it,
 which never draws what its finished form won't: a bare URL running to its end
 carries no target yet, and a link whose target is still arriving reads as its
-label (`docs/rendering/links.md` *A URL still forming*, *A link still
-forming*). The streaming tests hold the screen to that render of the reply so
+label, or a link with no label as its address so far
+(`docs/rendering/links.md` *A URL still forming*, *A link still forming*). The streaming tests hold the screen to that render of the reply so
 far (`ui::tests::reply_so_far`).
 
 It has to be *derived* from the frontier rather than chosen alongside it. The
