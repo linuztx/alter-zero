@@ -54,3 +54,23 @@ the switch therefore never disagree.
 
 See `docs/llm/llm.md` for credential precedence, `docs/llm/model-cache.md`
 for list invalidation and `docs/architecture/view-flow.md` for compact pages.
+
+## Testing
+
+- `src/llm/keystore.rs`: removing every spelling while unrelated lines
+  stay byte for byte, refusing a busy store rather than writing without
+  the lock, refusing a replaced sign-in or an unreadable store, and writing
+  a first rotation only while its source still resolves. Each rotating
+  provider also checks that a late rotation cannot undo a sign-out.
+- `src/llm/meta.rs`: forgetting only the chosen provider's minted key.
+- `src/app/tests/login.rs`: the refusal mid-turn and at a confirmation a
+  follow-up turn overtook, filtering and the Cancel default, Esc and Ctrl+C
+  never removing anything, shell-only rows, shared variables and the
+  shared key.
+- `src/ui/tests/login_view.rs`: shedding to the search line at every
+  height, a confirmation that shows no value, hints that keep `esc close`
+  and `esc back` on a narrow terminal, and the `in use` mark with the
+  offline-demo warning, left out when the shell supplies the credential.
+- `scripts/smoke/phases/202-logout.sh`: the whole flow against a stub
+  provider, from the legacy ChatGPT spelling and a stale confirmation to
+  the switch to the offline demo, `/model` afterwards, and shell copies.
