@@ -8,7 +8,7 @@
 //! [`archive_view_lines`] builds the whole framed body line by line, so the
 //! height is content-driven and falls out as `lines.len()`.
 
-use super::model_view::{model_placeholder_row, model_rule, model_wrapped_rows};
+use super::model_view::{framed_page, model_placeholder_row, model_wrapped_rows};
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize};
 use super::*;
@@ -118,23 +118,16 @@ pub(super) fn confirmation_with_hint(
         .map(|(i, (label, _))| answer_line(i, label, i == selected, width))
         .collect();
     let (_, detail) = answers.get(selected).unwrap_or(&answers[0]);
-    let blocks: Vec<Vec<Line<'static>>> = vec![
-        vec![super::header::page_title_line(title, width)],
-        model_wrapped_rows(blurb, model_meta_color(), width),
-        rows,
-        model_wrapped_rows(detail, model_meta_color(), width),
-        vec![model_placeholder_row(hint, model_meta_color(), width)],
-    ];
-
-    let mut lines = vec![model_rule(width)];
-    for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {
-        if i > 0 {
-            lines.push(Line::default());
-        }
-        lines.extend(block);
-    }
-    lines.push(model_rule(width));
-    lines
+    framed_page(
+        vec![
+            vec![super::header::page_title_line(title, width)],
+            model_wrapped_rows(blurb, model_meta_color(), width),
+            rows,
+            model_wrapped_rows(detail, model_meta_color(), width),
+            vec![model_placeholder_row(hint, model_meta_color(), width)],
+        ],
+        width,
+    )
 }
 
 /// The rows the page's own frame occupies — the built page's line count
