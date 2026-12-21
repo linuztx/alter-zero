@@ -19,22 +19,20 @@ pub(super) fn model_placeholder_row(text: &str, color: Color, width: u16) -> Lin
 }
 
 /// A terse hint (`↑↓ navigate  enter select  esc close`) as its page's
-/// one dim row: whole while it fits `width`, else giving up its clauses
-/// from the front — the move, then the act — so it never ends on a cut word
-/// and always keeps the key that closes (`docs/architecture/tui-design.md`
-/// *Hints*). Only a terminal too narrow for that last clause cuts it, on a
-/// `…` ([`model_placeholder_row`]). Never through `wrap::wrap_text`, which
-/// would collapse the two spaces between its clauses.
+/// one dim row, fitted the way [`fitted_hint`] fits a spoken one: its
+/// clauses give way from the front — the move, then the act — so it never
+/// ends on a cut word and always keeps the key that closes
+/// (`docs/architecture/tui-design.md` *Hints*). Only a terminal too narrow
+/// for that last clause cuts it, on a `…`. Never through `wrap::wrap_text`,
+/// which would collapse the two spaces between its clauses.
 pub(super) fn terse_hint_row(text: &str, width: u16) -> Line<'static> {
-    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
-    let mut kept = text;
-    while cols(kept) > room {
-        let Some((_, rest)) = kept.split_once(TERSE_HINT_SEPARATOR) else {
-            break;
-        };
-        kept = rest;
-    }
-    model_placeholder_row(kept, model_meta_color(), width)
+    let last = text.matches(TERSE_HINT_SEPARATOR).count();
+    let ranked: Vec<(&str, u8)> = text
+        .split(TERSE_HINT_SEPARATOR)
+        .enumerate()
+        .map(|(i, clause)| (clause, u8::try_from(last - i).unwrap_or(u8::MAX)))
+        .collect();
+    fit_clauses(&ranked, TERSE_HINT_SEPARATOR, width)
 }
 
 /// [`model_placeholder_row`] behind `indent` — [`MODEL_DETAIL_INDENT`] for a
@@ -165,12 +163,17 @@ pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'
 /// left out whole — a hint never ends on a cut word, and always keeps the
 /// key that closes the page.
 pub(super) fn fitted_hint(clauses: &[(&str, u8)], width: u16) -> Line<'static> {
+    fit_clauses(clauses, FOOTER_SEPARATOR, width)
+}
+
+/// [`fitted_hint`]'s fit, with the dialect's `separator` between clauses.
+fn fit_clauses(clauses: &[(&str, u8)], separator: &str, width: u16) -> Line<'static> {
     let mut kept: Vec<(&str, u8)> = clauses.to_vec();
     let text = |kept: &[(&str, u8)]| {
         kept.iter()
             .map(|(clause, _)| *clause)
             .collect::<Vec<_>>()
-            .join(FOOTER_SEPARATOR)
+            .join(separator)
     };
     while cols(MODEL_INDENT) + cols(&text(&kept)) > usize::from(width) {
         let Some(drop) = kept
