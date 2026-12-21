@@ -17,6 +17,39 @@
 //! every other line — comments and all — untouched, so hand-edited files
 //! round-trip.
 
+/// The names [`EnvFile::remove`] took out of each store in this process
+/// (docs/providers/logout.md). A shell that still exports one keeps the
+/// session signed in, and the session keeps rotating its token in memory.
+/// Written back, a rotation would recreate the copy the user removed.
+fn removed_names() -> &'static std::sync::Mutex<Vec<(std::path::PathBuf, String)>> {
+    static REMOVED: std::sync::Mutex<Vec<(std::path::PathBuf, String)>> =
+        std::sync::Mutex::new(Vec::new());
+    &REMOVED
+}
+
+/// Remember each name once, so repeated sign-outs cannot grow the list.
+fn note_removed(path: &std::path::Path, keys: &[&str]) {
+    if let Ok(mut names) = removed_names().lock() {
+        for key in keys {
+            if !lists(&names, path, key) {
+                names.push((path.to_path_buf(), (*key).to_owned()));
+            }
+        }
+    }
+}
+
+fn was_removed(path: &std::path::Path, name: &str) -> bool {
+    removed_names()
+        .lock()
+        .is_ok_and(|names| lists(&names, path, name))
+}
+
+fn lists(names: &[(std::path::PathBuf, String)], path: &std::path::Path, name: &str) -> bool {
+    names
+        .iter()
+        .any(|(store, key)| store == path && key == name)
+}
+
 /// A parsed `.env` file: the `KEY=VALUE` pairs, in file order. Comments and
 /// blank lines are dropped from the in-memory view (they're only preserved by
 /// the text-level [`upsert`](EnvFile::upsert)).
@@ -67,7 +100,9 @@ impl EnvFile {
     /// Remove all definitions of `keys` together. A confirmation covers the
     /// snapshot the user saw. A newer sign-in or rotation cancels it, while
     /// edits to unrelated lines survive byte for byte. Returns `None` if
-    /// nothing was saved or the selected entries changed.
+    /// nothing was saved or the selected entries changed. For the rest of
+    /// the process, a shell that exports one of `keys` is no source of a
+    /// first rotation here, so the removed copy stays removed.
     ///
     /// # Errors
     /// As [`update`](Self::update), or `WouldBlock` if another writer
@@ -81,7 +116,7 @@ impl EnvFile {
                 "couldn't lock the credential file — retry /logout",
             )
         })?;
-        Self::edit_locked(path, |text, store| {
+        let updated = Self::edit_locked(path, |text, store| {
             let selected = |(name, _): &&(String, String)| keys.contains(&name.as_str());
             if !keys.iter().any(|key| self.has(key))
                 || !self
@@ -99,8 +134,12 @@ impl EnvFile {
                     })
                     .collect(),
             )
-        })
-        .map(|updated| updated.map(|text| Self::parse(&text)))
+        })?;
+        if updated.is_some() {
+            // Still under the lock, so no rotation lands in between.
+            note_removed(path, keys);
+        }
+        Ok(updated.map(|text| Self::parse(&text)))
     }
 
     /// A missing token can mean either an exported credential or a logout.
@@ -114,17 +153,22 @@ impl EnvFile {
         exported: impl Fn(&str) -> Option<String>,
     ) -> bool {
         Self::edit(path, |text, store| {
-            let source = |name: &str| {
+            // A shell copy whose saved one `/logout` removed keeps the
+            // session signed in, but writing its rotation would undo that.
+            let shell = |name: &str| {
                 exported(name)
                     .filter(|v| !v.is_empty())
-                    .or_else(|| store.get(name).filter(|v| !v.is_empty()).map(str::to_owned))
+                    .filter(|_| !was_removed(path, name))
+            };
+            let source = |name: &str| {
+                shell(name).or_else(|| store.get(name).filter(|v| !v.is_empty()).map(str::to_owned))
             };
             // A newer saved sign-in always wins over an exported old chain.
             let held = store
                 .get(key)
                 .filter(|v| !v.is_empty())
                 .map(str::to_owned)
-                .or_else(|| exported(key).filter(|v| !v.is_empty()))
+                .or_else(|| shell(key))
                 .or_else(|| super::chatgpt::legacy_key_env(key).and_then(source))
                 .or_else(|| source("ALTER_ZERO_API_KEY"));
             held.as_deref()
@@ -938,6 +982,44 @@ mod tests {
             |held| held == "old",
             |_| None
         ));
+    }
+
+    #[test]
+    fn a_removed_copy_is_not_saved_again_from_the_shell() {
+        // `/logout` removed the saved copy of a sign-in the shell still
+        // exports. The session keeps rotating it in memory, but a first
+        // write from the shell would put the removed copy back
+        // (docs/providers/logout.md).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, "TOKEN=saved\n").unwrap();
+        let rotate = |value: &str, source: &str| {
+            EnvFile::rotate(
+                &path,
+                "TOKEN",
+                value,
+                |held| held == source,
+                |key| (key == "TOKEN").then(|| "shell".to_string()),
+            )
+        };
+        let snapshot = EnvFile::parse("TOKEN=saved\n");
+        assert!(snapshot.remove(&path, &["TOKEN"]).unwrap().is_some());
+        assert!(!rotate("rotated", "shell"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+        // A sign-in saved afterwards still keeps its rotations.
+        std::fs::write(&path, "TOKEN=newer\n").unwrap();
+        assert!(rotate("newest", "newer"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "TOKEN=newest\n");
+        // A name is remembered once, however often it is removed.
+        let snapshot = EnvFile::parse("TOKEN=newest\n");
+        assert!(snapshot.remove(&path, &["TOKEN"]).unwrap().is_some());
+        let remembered = removed_names()
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(store, _)| *store == path)
+            .count();
+        assert_eq!(remembered, 1);
     }
 
     #[test]

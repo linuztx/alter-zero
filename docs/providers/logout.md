@@ -51,7 +51,10 @@ the switch therefore never disagree.
   session goes on presenting it. That chain is not forgotten
   (`llm::auth::forget_removed`): the shell's token would then present
   the retired original. Another account's saved copy is forgotten as
-  usual.
+  usual. The chain's later rotations stay in memory: written back, they
+  would recreate the removed copy, so for the rest of the process
+  `EnvFile::rotate` takes no first write from a shell variable
+  `EnvFile::remove` took out of that store.
 - Refuse `/logout` while a turn runs, and again at the confirmation if a
   follow-up started one, worded like `/resume` and `/fork`:
   `/logout is disabled while a task is in progress`. Unlike `/login`, it
@@ -67,9 +70,10 @@ for list invalidation and `docs/architecture/view-flow.md` for compact pages.
 - `src/llm/keystore.rs`: removing every spelling while unrelated lines
   stay byte for byte, refusing a busy store rather than writing without
   the lock, refusing a replaced sign-in or an unreadable store, and writing
-  a first rotation only while its source still resolves. Each rotating
-  provider also checks that a late rotation cannot undo a sign-out, and
-  that a sign-out keeps the chain an exported token still presents.
+  a first rotation only while its source still resolves, never from a
+  shell copy whose saved one was removed. Each rotating provider also
+  checks that a late rotation cannot undo a sign-out, and that a sign-out
+  keeps the chain an exported token still presents.
 - `src/llm/meta.rs`: forgetting only the chosen provider's minted key,
   and keeping the one the shell still exports.
 - `src/app/tests/login.rs`: the refusal mid-turn and at a confirmation a

@@ -133,7 +133,9 @@ goes ahead **only while this session's chain still resolves**. A newer
 saved token takes priority. For a first write the exported token, legacy
 name or fallback must still resolve to the token the session started with
 or presented. An absent variable alone used to count as an exported
-credential. That let a late refresh undo a local sign-out.
+credential. That let a late refresh undo a local sign-out. A shell
+variable whose saved copy `/logout` removed in this process is no such
+source either (`docs/providers/logout.md`).
 
 Sign-in, sign-out and rotation share the same read, update and atomic
 replacement in `EnvFile`. The store lock covers the source check too
