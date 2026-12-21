@@ -960,3 +960,124 @@ fn emphasis_flips_the_slant_of_the_text_around_it() {
         "only the slant flips: {stressed:?}"
     );
 }
+
+// --- A link still forming: what the strip previews (docs/rendering/links.md) ---
+
+#[test]
+fn a_forming_link_previews_as_its_label_and_an_image_as_its_alt() {
+    use crate::ui::inline::preview_forming_link;
+    for (growing, preview) in [
+        ("see [the docs](https://exa", "see [the docs]()"),
+        ("[the docs](", "[the docs]()"),
+        ("[a](https://x.com \"A ti", "[a]()"),
+        ("[`code`](https://x", "[`code`]()"),
+        ("![chart](https://img.example/c", "![chart]()"),
+        // An image shows its alt text alone, finished or not: none, here.
+        ("![](https://img.example/c", "![]()"),
+        // The destination the next `)` would close is the last one open.
+        ("[a](b [c](d", "[a](b [c]()"),
+    ] {
+        assert_eq!(preview_forming_link(growing), preview, "{growing:?}");
+    }
+    for settled in [
+        "plain words",
+        "[a](https://x.com)",
+        "[the do",
+        "[the docs]",
+        r"\[a](https://x",
+    ] {
+        assert!(
+            matches!(preview_forming_link(settled), std::borrow::Cow::Borrowed(same) if same == settled),
+            "{settled:?}"
+        );
+    }
+}
+
+#[test]
+fn a_forming_link_with_no_label_previews_its_address_as_plain_text() {
+    // A link whose label shows nothing finishes as its target, so the
+    // address so far takes the label's place — read back as the one run of
+    // text it is, whatever markdown its characters would spell, with the
+    // title dropped and escapes resolved as the finished link reads them.
+    use crate::markdown::Inline;
+    use crate::ui::inline::preview_forming_link;
+    for (growing, label, address) in [
+        ("Read [](https://exa", vec![], "https://exa"),
+        (
+            "Read [ ](https://exa",
+            vec![Inline::Text(" ".into())],
+            "https://exa",
+        ),
+        (
+            "Read [\u{200b}](https://exa",
+            vec![Inline::Text("\u{200b}".into())],
+            "https://exa",
+        ),
+        (
+            "Read [](https://x.com/a_b*c*~~d~~`e`&amp;f<g>[h]",
+            vec![],
+            "https://x.com/a_b*c*~~d~~`e`&amp;f<g>[h]",
+        ),
+        (r"Read [](https://x.com/a\_b", vec![], "https://x.com/a_b"),
+        ("Read [](https://x.com \"A ti", vec![], "https://x.com"),
+        ("Read [](<https://x.com/a b", vec![], "https://x.com/a b"),
+        (
+            "Read [![](https://img.example/b.svg)](https://ci.exa",
+            vec![Inline::Image { alt: String::new() }],
+            "https://ci.exa",
+        ),
+    ] {
+        assert_eq!(
+            parse_inline(&preview_forming_link(growing)),
+            vec![
+                Inline::Text("Read ".into()),
+                Inline::Link {
+                    text: label,
+                    url: String::new(),
+                },
+                Inline::Text(address.into()),
+            ],
+            "{growing:?}"
+        );
+    }
+}
+
+#[test]
+fn a_forming_link_in_a_table_row_previews_only_in_its_last_cell() {
+    use crate::markdown::{Inline, table_cells};
+    use crate::ui::inline::preview_forming_link_in_row;
+    assert_eq!(
+        preview_forming_link_in_row("| Docs | [Read](https://exa"),
+        "| Docs | [Read]()"
+    );
+    assert_eq!(
+        preview_forming_link_in_row("a | [b](https://x"),
+        "a | [b]()",
+        "a row with no leading pipe"
+    );
+    // An escaped pipe is cell text, not a boundary: a label-less link's
+    // address keeps it, and no other character opens a cell.
+    let row = preview_forming_link_in_row(r"| a | [](https://x.com/a\|b*c");
+    assert_eq!(
+        parse_inline(&table_cells(&row)[1]),
+        vec![
+            Inline::Link {
+                text: vec![],
+                url: String::new(),
+            },
+            Inline::Text("https://x.com/a|b*c".into()),
+        ],
+        "{row:?}"
+    );
+    for row in [
+        "| [a](https://x | b",
+        "| a | [b](https://x |",
+        "| a | [b](https://x.com) |",
+        "| a | b",
+    ] {
+        assert!(
+            matches!(preview_forming_link_in_row(row), std::borrow::Cow::Borrowed(same) if same == row),
+            "a cell a `|` closed is complete, however its link reads: {row:?}"
+        );
+    }
+}

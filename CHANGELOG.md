@@ -64,6 +64,13 @@ release heading when a version is cut.
 - **Long shell commands** no longer flash an extra row in narrow terminals
   when the line count grows just before the command finishes.
 
+- **A streaming table of links** no longer leaves a band of blank rows
+  between the table and the status line. While a link's address is still
+  arriving, the reply shows its label, so the table no longer widens to the
+  address and shrinks back when the link is complete. A link with no label
+  shows its address as it arrives.
+  [Clickable links](docs/rendering/links.md#a-link-still-forming)
+
 - **`/mcp` keeps the right server selected** when the list changes.
   Removing or replacing an open server closes its details and clears
   any sign-in form.

@@ -841,10 +841,7 @@ fn a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply() {
                     .map(plain)
                     .collect();
                 screen.extend(render.preview(prefix, width, usize::MAX).iter().map(plain));
-                let batch: Vec<String> = message_lines(Role::Assistant, prefix, width)
-                    .iter()
-                    .map(plain)
-                    .collect();
+                let batch: Vec<String> = reply_so_far(prefix, width).iter().map(plain).collect();
                 assert!(
                     matches_up_to_padding(&screen, &batch, |s| blank_text(s)),
                     "case {case}: a rebuild at {prefix:?} (w={width}) does not \

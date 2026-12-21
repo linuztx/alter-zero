@@ -373,7 +373,11 @@ the bottom of its own strip.
   correct widths, and it is how Claude Code behaves.
 - While forming, the grid's columns may visibly re-fit as wider rows arrive
   (the strip re-renders per frame). That is the point: the *committed* grid is
-  final and correct.
+  final and correct. A link's target still streaming is not one of them: its
+  cell reads as the label until the `)` lands (`docs/rendering/links.md`
+  *A link still forming*), so no column is fit to an address the finished
+  cell hides. One was, and the re-fit back when the `)` landed left the rows
+  it gave up as blank rows under the grid until the block closed.
 - A table taller than `stream_preview_max_rows` previews only its newest rows
   while forming (tail-follow). The committed block is always complete.
 - Opening a band mid-table therefore *shortens* the forming grid on screen —
@@ -416,6 +420,10 @@ the bottom of its own strip.
   `committed + preview` to be the *whole* batch render).
 - `preview_never_shows_a_committed_row_while_streaming` — unchanged property,
   now over every preview row.
+- `a_forming_table_of_labelled_links_never_pads_the_strip` — the blank-rows
+  bug: a table of `[View](https://…)` cells, streamed a character at a time at
+  100 and 135 columns where the terminal opens hyperlinks, never leaves the
+  strip ending on a padding row.
 - The fit: `allocate_column_widths_spends_the_surplus_where_the_content_is`
   (the screenshot's shape → [23, 48], not a levelled [35, 36]),
   `allocate_column_widths_wraps_words_before_shattering_a_token` (the ping
