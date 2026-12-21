@@ -42,7 +42,8 @@ the switch therefore never disagree.
 - Refresh key resolution and image generation, forget cached credentials,
   retire pending model lists and discard kept listings for affected providers.
   When the active model loses its credential, return to the offline demo
-  and keep the conversation and saved model preference. A provider named
+  and keep the conversation and saved model preference. The recorder
+  follows, so a conversation started there is saved as the demo's. A provider named
   in `ALTER_ZERO_PROVIDER` still needs a credential unless it accepts
   keyless requests. A new sign-in and `/model` can switch back.
 - Refuse `/logout` while a turn runs, and again at the confirmation if a
@@ -73,4 +74,5 @@ for list invalidation and `docs/architecture/view-flow.md` for compact pages.
   offline-demo warning, left out when the shell supplies the credential.
 - `scripts/smoke/phases/202-logout.sh`: the whole flow against a stub
   provider, from the legacy ChatGPT spelling and a stale confirmation to
-  the switch to the offline demo, `/model` afterwards, and shell copies.
+  the switch to the offline demo, the rollout a demo conversation then
+  writes, `/model` afterwards, and shell copies.

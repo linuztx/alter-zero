@@ -59,6 +59,10 @@ impl Session<'_> {
             self.app.set_thinking(None);
             self.app.set_speed(None);
             self.sync_backend_info();
+            // The demo is a fallback, not a pick: a kept record stays, and
+            // a conversation started from here is saved as the demo's
+            // (docs/sessions/session-model.md).
+            self.record_session_model(false);
         }
         self.rescan_skills();
         let notice = if let Some(var) = &choice.exported {

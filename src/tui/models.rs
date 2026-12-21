@@ -2562,7 +2562,8 @@ impl Session<'_> {
     /// Mirror the session's model selection into the recorder
     /// (`docs/sessions/session-model.md`), after every site that moves it or learns
     /// about it: a `/model` pick (`chosen`, which also overrides a kept
-    /// record), a Ctrl+T cycle, the probe's answer, a resume. The recorder
+    /// record), a Ctrl+T cycle, the probe's answer, a resume, a sign-out
+    /// that leaves the session on the offline demo. The recorder
     /// flushes a changed selection as the rollout's next `model` line at the
     /// loop bottom.
     pub(crate) fn record_session_model(&mut self, chosen: bool) {

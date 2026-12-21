@@ -3,7 +3,8 @@
 #
 # An idle real backend with a loopback address and a second, unused OAuth
 # sign-in. The row the model runs on says "in use", and its question warns
-# of the switch to the offline demo. No service or account is needed. See
+# of the switch to the offline demo, which then records the conversation as
+# its own. No service or account is needed. See
 # docs/providers/logout.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -83,6 +84,16 @@ done_page="$(wait_pane 5 "$session" -F "◆ dummy_model_name")"
 dump "active key removed" "$done_page"
 expect_has "$done_page" -F "Signed out of Demo provider" "no active sign-out confirmation"
 expect_eq "$(cat "$store")" $'# keep this\nUNRELATED=keep' "wrong variables removed"
+
+# The conversation that starts on the demo is recorded as the demo's, so a
+# resume never tries to bring back the provider signed out of.
+submit "$session" "table demo"
+wait_summaries 20 "$session" 1 >/dev/null || fail "the demo did not answer after sign-out"
+rollout="$(find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | head -1)"
+[ -n "$rollout" ] || fail "the first message after sign-out recorded no rollout"
+dump "rollout head after sign-out" "$(head -2 "$rollout" | cut -c1-240)"
+expect_has "$(head -1 "$rollout")" -F '"model":"dummy_model_name"' "the rollout's meta names the signed-out model"
+expect_lacks "$(grep -F '"type":"model"' "$rollout" || true)" -F '"provider":"stub"' "the rollout recorded the signed-out provider"
 submit "$session" /logout
 wait_for 5 "$session" -F "No saved sign-ins" || fail "empty picker did not show guidance"
 submit "$session" /model
