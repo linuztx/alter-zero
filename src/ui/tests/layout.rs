@@ -500,8 +500,8 @@ fn all_failed_picker_height_covers_each_error_row() {
     app.finish_model_fetch("openrouter", Err("HTTP 500".into()), 0);
     app.finish_model_fetch("a0_venice", Err("HTTP 401".into()), 0);
     // The placeholder page's chrome — rule, title, subtitle, gap, search,
-    // gap, rule (7) — + 2 error rows + the `ctrl+r to try again` row = 10.
-    assert_eq!(model_picker_height(&app, 74, 40), Some(10));
+    // gap, gap, hint, rule (9) — plus two error rows.
+    assert_eq!(model_picker_height(&app, 74, 40), Some(11));
 }
 
 #[test]
@@ -509,15 +509,15 @@ fn model_picker_height_covers_the_chrome_plus_list() {
     let mut app = App::new();
     app.open_model_picker("a");
     app.set_models(three_models());
-    // 10 chrome rows + 3 list rows.
-    assert_eq!(model_picker_height(&app, 74, 40), Some(13));
+    // 12 chrome rows + 3 list rows.
+    assert_eq!(model_picker_height(&app, 74, 40), Some(15));
     // A terminal shorter than the page gets the rung that fits it
     // (`compact_page`): on 8 rows, the 7-row page without the overflow pair.
     assert_eq!(model_picker_height(&app, 74, 8), Some(7));
     // A placeholder state (still loading — no models) drops the counter +
-    // name detail rows: 7 collapsed chrome + 1 placeholder row = 8.
+    // name detail rows: 9 collapsed chrome + 1 placeholder row = 10.
     app.open_model_picker("a");
-    assert_eq!(model_picker_height(&app, 74, 40), Some(8));
+    assert_eq!(model_picker_height(&app, 74, 40), Some(10));
     // None when the picker is closed.
     app.close_model_picker();
     assert_eq!(model_picker_height(&app, 74, 40), None);
@@ -558,10 +558,10 @@ fn the_model_picker_reserves_the_running_tool_strip_above_it() {
     let preview = preview_rows(&app, 74);
     assert!(preview > 0, "the running tool previews mid-turn");
     let strip = preview + GAP_ROWS + STATUS_ROWS + STATUS_GAP_ROWS;
-    // 10 chrome rows + 3 list rows, over the strip.
+    // 12 chrome rows + 3 list rows, over the strip.
     assert_eq!(
         model_picker_height(&app, 74, 40),
-        Some(strip + 13),
+        Some(strip + 15),
         "the picker keeps the streaming strip above its own frame"
     );
     // A queued follow-up and a toast ride the strip too — the same rows the
@@ -570,7 +570,7 @@ fn the_model_picker_reserves_the_running_tool_strip_above_it() {
     app.show_toast("Switched model to kimi-k3", ToastKind::Info);
     let extra = queued_rows(&app, 74) + toast_rows(&app);
     assert!(extra > 0);
-    assert_eq!(model_picker_height(&app, 74, 40), Some(strip + extra + 13));
+    assert_eq!(model_picker_height(&app, 74, 40), Some(strip + extra + 15));
     // Clamped to the terminal height like every region.
     assert_eq!(model_picker_height(&app, 74, 8), Some(8));
     // Idle again (turn over, tool resolved, toast/queue gone), the picker is
@@ -580,7 +580,7 @@ fn the_model_picker_reserves_the_running_tool_strip_above_it() {
     app.end_tool("done", true);
     app.finish_stream();
     app.end_turn(1);
-    assert_eq!(model_picker_height(&app, 74, 40), Some(13));
+    assert_eq!(model_picker_height(&app, 74, 40), Some(15));
 }
 
 #[test]
@@ -620,9 +620,9 @@ fn a_squeezed_region_keeps_the_picker_whole_and_drops_strip_rows() {
     app.start_tool("Bash", "sleep 100", None);
     app.open_model_picker("a");
     app.set_models(three_models());
-    let picker = 13; // 10 chrome + 3 list rows
+    let picker = 15; // 12 chrome + 3 list rows
     let search_row = 4; // rule, title, subtitle, gap, then the search line
-    let term = 14; // shorter than the strip (4) + picker (13) would want…
+    let term = 16; // shorter than the strip (4) + picker (15) would want…
     app.queued.push_back(batch(&["a queued follow-up"]));
     assert!(
         model_picker_height(&app, 60, 40).unwrap() > term,

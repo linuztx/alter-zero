@@ -178,9 +178,9 @@ passes, and the provider counts as configured once the variable resolves:
 Ollama's rule (`docs/providers/ollama.md`). No shipped provider is configured by its
 block alone — a test pins it — because the shipped `ollama` and `lmstudio`
 are for the users who run those servers, and every `/model` open would
-otherwise fetch from one most users don't. A server of the user's own that
-isn't running costs `/model` a `· llama.cpp unavailable` beside its counter,
-nothing more.
+otherwise fetch from one most users don't. If your own server is down, `/model`
+shows `llama.cpp unavailable` with the reason below the other choices. If a
+cached list is still usable, the message reads `llama.cpp not refreshed`.
 
 LM Studio itself no longer needs a block: it ships, with its native listing
 and its `LM_API_TOKEN` (`docs/providers/local-models.md`). A `[providers.lmstudio]`

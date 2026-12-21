@@ -400,11 +400,11 @@ device flow and the same exchange serve it, and `sku` comes back as
 `free_limited_copilot`. What differs is the model set (server-filtered, and in
 active churn — the picker discovers it rather than hardcoding) and the meter.
 
-The `/model` picker shows it. Its counter suffix collapses a failed provider to
-`GitHub Copilot unavailable`, which names the provider and nothing else; the
-reason now renders **beneath the list** (`model_error_lines`), red and wrapped,
-bounded to `MODEL_ERROR_MAX_ROWS` with the cut marked — a provider that answers
-with an HTML page would otherwise push the model list off the frame.
+When other models are available, `/model` shows `GitHub Copilot unavailable`
+in red with the reason in dim text **beneath the list**. A failed refresh
+with usable cached models reads `GitHub Copilot not refreshed` in amber.
+`model_error_lines` wraps these messages and caps them at `MODEL_ERROR_MAX_ROWS`
+so a long HTML error page cannot push the choices off screen.
 
 ## The flow at the boundary
 

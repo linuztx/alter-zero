@@ -219,7 +219,7 @@ PY
 submit "$S148" "/model"
 picker="$(wait_pane 10 "$S148" -F "gemini-9-flash")"
 dump "the /model picker" "$picker"
-expect_has "$picker" -F "gemini-9-flash [antigravity]" "the catalog's level siblings were not one row"
+expect_has "$picker" -E "gemini-9-flash +\[antigravity\]" "the catalog's level siblings were not one row"
 expect_lacks "$picker" -F "gemini-9-flash-low" "a level sibling was listed as a row of its own"
 expect_lacks "$picker" -F "chat_20706" "a router slot was listed"
 type_text "$S148" "gemini-9-flash"

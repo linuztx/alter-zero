@@ -47,22 +47,28 @@ snapshot per stage through `vgdb`.
 
 ## Idle RAM across configured coding harnesses
 
-Measured in this repository on 2026-12-13 (Linux 7.3.6-17-omarchy x86_64,
-tmux 3.8), before sending a message:
+We measured RAM in the same twelve launches as the
+[idle CPU benchmark](idle-cpu.md#idle-cpu-across-configured-coding-harnesses)
+on 2026-12-21, before sending a message. Alter Zero's mascot animation
+was off for these runs.
 
 | Harness | Command | Version | PSS (MiB) | RSS (MiB) |
 | --- | --- | --- | ---: | ---: |
-| Alter Zero | `az` | 0.23.0 | 6.03 | 12.45 |
-| Claude Code | `claude` | 2.1.345 | 184.27 | 187.62 |
-| Codex CLI | `codex` | 0.177.1 | 260.80 | 271.06 |
-| OpenCode | `opencode` | 2.5.1 | 150.04 | 171.79 |
+| Alter Zero | `az` | 0.24.0 | 9.80 | 12.30 |
+| Claude Code | `claude` | 2.1.345 | 192.61 | 195.90 |
+| Codex CLI | `codex` | 0.177.1 | 279.83 | 296.24 |
+| OpenCode | `opencode` | 2.5.1 | 385.66 | 445.78 |
 
-Run `python3 scripts/idle_mem.py` from a trusted checkout on Linux with
-Python 3, tmux, procps and all four commands on `PATH`. First finish login,
-trust and onboarding for each CLI in that directory. This uses your normal
-profiles: startup can contact services and run configured hooks. The probe
-sends no input. It checks for an English prompt before and during sampling;
-if a prompt changes or a dialog blocks it, inspect startup manually.
+Use a trusted checkout on Linux with Python 3, tmux, procps and all four
+commands on `PATH`. First finish login, trust and onboarding for each CLI in
+that directory. Startup uses your normal profiles and may contact services
+or run configured hooks. The probe sends no input. It checks for an English
+prompt before and during sampling. If a dialog blocks the prompt, inspect
+startup manually.
+
+Run `ALTER_ZERO_MASCOT_ANIMATION=0 python3 scripts/idle_mem.py --cpu` to
+reproduce the combined benchmark with cgroup v2 and a systemd user manager.
+Omit `--cpu` for RAM alone.
 
 Each of three rounds launches the tools one at a time in fresh 120×36 tmux
 panes. After the prompt appears, wait eight seconds, then take five samples

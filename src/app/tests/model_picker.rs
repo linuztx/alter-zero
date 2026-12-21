@@ -28,6 +28,23 @@ fn backtab_with_the_model_picker_open_is_inert() {
 }
 
 #[test]
+fn both_provider_spellings_find_and_select_the_configured_id() {
+    let models = [
+        model("other", "local", "Local"),
+        model("gpt-6.3-astra", "chatgpt_codex", "Astra"),
+    ];
+    for query in ["ChatGPT-Codex", "chatgpt_codex", "gpt-cod"] {
+        let mut app = model_app(&models);
+        type_chars(&mut app, query);
+        assert!(matches!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::SelectModel { provider, id, .. }
+                if provider == "chatgpt_codex" && id == "gpt-6.3-astra"
+        ));
+    }
+}
+
+#[test]
 fn selecting_a_model_carries_its_reasoning_support() {
     // Enter on a picker row hands the loop the entry's parsed support, so
     // a successful switch can seed the cycle without refetching /models.

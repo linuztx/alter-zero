@@ -1289,9 +1289,8 @@ pub(super) fn resume_choice_fg() -> Color {
 // like the input box. The picker family's page (docs/architecture/view-flow.md *A
 // picker's page*): a title over a dim subtitle, the search line, the rows
 // with their `→` under the `❯`, the palette's cyan selection accent, a dim
-// `[provider]` tag, a green ✓ on the active model, then a `(n/total)`
-// counter and a `Model Name:` line hanging under the ids — the shape of the
-// user's mock. ---
+// `[provider]` column, and a green ✓ on the active model. Below the list,
+// the count, capabilities and key guide follow the /settings layout. ---
 
 /// The two-space inset shared by every picker row (title, search, list rows,
 /// hint) so the content sits off the frame's left edge.
@@ -1304,7 +1303,7 @@ pub(super) const TERSE_HINT_SEPARATOR: &str = "  ";
 
 /// The column a list's **detail** hangs at — past [`MODEL_INDENT`] and the
 /// [`MODEL_MARKER`]'s width, so the `(n/total)` counter, the highlighted
-/// row's description and `/model`'s `Model Name:` line line up under the
+/// row's description and `/model`'s capability summary line up under the
 /// row names they speak for, while the title, the search line and the hint
 /// keep the frame's own inset.
 pub(super) const MODEL_DETAIL_INDENT: &str = "    ";
@@ -1344,7 +1343,7 @@ pub(super) fn model_id_color() -> Color {
     palette().text_muted
 }
 
-/// Dim — the `[provider]` tag, the counter, and the `Model Name:` line.
+/// Dim — the `[provider]` tag, the counter, capability facts and hints.
 pub(super) fn model_meta_color() -> Color {
     tool_dim_color()
 }
@@ -1357,8 +1356,20 @@ pub(super) fn model_active_color() -> Color {
 /// The mark appended to the active model's row.
 pub(super) const MODEL_ACTIVE_MARK: &str = " ✓";
 
-/// The label opening the friendly-name line under the list.
-pub(super) const MODEL_NAME_LABEL: &str = "Model Name: ";
+/// Maximum gap between the longest visible model id and the provider column.
+pub(super) const MODEL_PROVIDER_GAP: usize = 4;
+pub(super) const MODEL_PROVIDER_OPEN: &str = "[";
+pub(super) const MODEL_PROVIDER_CLOSE: &str = "]";
+pub(super) const MODEL_FAILURE_SEP: &str = " — ";
+pub(super) const MODEL_ERROR_PREFIX: &str = "Error: ";
+pub(super) const MODEL_SEARCH_PLACEHOLDER: &str = "Search by model or provider";
+
+/// Facts after the highlighted model's name, in display order.
+pub(super) const MODEL_CONTEXT_SUFFIX: &str = " context";
+pub(super) const MODEL_REASONING: &str = "Reasoning";
+pub(super) const MODEL_IMAGES: &str = "Image input";
+pub(super) const MODEL_NO_IMAGES: &str = "No image input";
+pub(super) const MODEL_FAST: &str = "Fast mode";
 
 /// The most model rows shown at once; longer lists scroll to keep the selection
 /// **centered** (`centered_window`) so the user sees the models above and below
@@ -1382,9 +1393,6 @@ pub(super) const MODEL_NO_MATCH: &str = "No matching models";
 /// a local server, which has none (`docs/providers/local-models.md`).
 pub(super) const MODEL_LOGIN_HINT: &str = "No provider set up yet — run /login to add one";
 
-/// The separator between the `(n/total)` counter and its trailing load status.
-pub(super) const MODEL_STATUS_SEP: &str = "   ·   ";
-
 /// The counter's dim suffix while other providers are still being fetched (the
 /// list shows what's landed so far and keeps growing). See `docs/llm/llm.md`.
 pub(super) const MODEL_LOADING_MORE: &str = "loading more…";
@@ -1404,14 +1412,14 @@ pub(super) const MODEL_UPDATED: &str = "updated ";
 /// page fresh off the network stays the page it always was.
 pub(super) const MODEL_AGE_SHOWN_SECS: i64 = 60;
 
-/// The key that asks every provider for its list again
-/// (`docs/llm/model-cache.md`), said beside the counter where pressing it is
-/// worth something: the lists are old, or a provider failed. Left out whole
-/// rather than cut when the row has no room for it.
-pub(super) const MODEL_REFRESH_HINT: &str = "ctrl+r to refresh";
-
-/// Under the red rows of a page where every provider failed.
-pub(super) const MODEL_RETRY_HINT: &str = "ctrl+r to try again";
+/// The key guide sheds movement first, then refresh, then selection.
+/// Esc always describes its current action when the words fit.
+pub(super) const MODEL_MOVE_HINT: (&str, u8) = ("↑/↓ to navigate", 3);
+pub(super) const MODEL_SELECT_HINT: (&str, u8) = ("Enter to select", 1);
+pub(super) const MODEL_REFRESH_HINT: (&str, u8) = ("Ctrl+R to refresh", 2);
+pub(super) const MODEL_RETRY_HINT: (&str, u8) = ("Ctrl+R to try again", 2);
+pub(super) const MODEL_CLEAR_HINT: (&str, u8) = ("Esc to clear", 0);
+pub(super) const MODEL_CLOSE_HINT: (&str, u8) = ("Esc to close", 0);
 
 /// What a provider whose fetch failed with nothing of it to show is noted
 /// as, in red — `GitHub Copilot unavailable`.
@@ -1421,18 +1429,13 @@ pub(super) const MODEL_UNAVAILABLE: &str = "unavailable";
 /// `OpenRouter not refreshed`, beside the rows it still shows.
 pub(super) const MODEL_NOT_REFRESHED: &str = "not refreshed";
 
-/// The amber a list kept through a failed refresh is noted in, and its
-/// reason: its rows are still there and still usable, so not the red of a
-/// provider with nothing to show — the `/usage` page's failed-refresh note.
+/// Use the `/usage` page's amber for a failed refresh with usable rows.
 pub(super) fn model_stale_color() -> Color {
     usage_warn_color()
 }
 
-/// The most display rows a failed provider's *reason* block may take under the
-/// list. The collapsed `{provider} unavailable` note names the provider and
-/// nothing else, so the reason is rendered beneath it — but a provider that
-/// answers with an HTML page (an intercepting proxy, a captive portal) would
-/// otherwise push the model list off the top of the frame.
+/// Cap diagnostics below usable models so a long server response cannot
+/// push the choices off screen.
 pub(super) const MODEL_ERROR_MAX_ROWS: u16 = 3;
 
 // --- The `/login` onboarding flow (docs/llm/llm.md). An inline flow sharing the
@@ -2982,15 +2985,15 @@ pub(super) const PLUGINS_HINT_REMOVE: (&str, u8) = ("Ctrl+R remove", 1);
 pub(super) const PLUGINS_HINT_TABS: (&str, u8) = ("←/→ tabs", 4);
 pub(super) const PLUGINS_HINT_OPEN: (&str, u8) = ("Enter to open", 3);
 pub(super) const PLUGINS_HINT_TOGGLE: (&str, u8) = ("Space to toggle", 5);
-pub(super) const PLUGINS_HINT_CLOSE: (&str, u8) = ("Esc to close", 0);
+pub(super) const PLUGINS_HINT_CLOSE: (&str, u8) = MODEL_CLOSE_HINT;
 pub(super) const PLUGINS_HINT_TYPE: (&str, u8) = ("type a source", 5);
 pub(super) const PLUGINS_HINT_ADD: (&str, u8) = ("Enter to add", 0);
 
 /// A detail page's hint and the confirmation's, clause by clause in the
 /// order they give way (the list's rule): the way back is never left out.
 pub(super) const PLUGINS_PAGE_HINT: [(&str, u8); 3] = [
-    ("↑/↓ to navigate", 2),
-    ("Enter to select", 1),
+    (MODEL_MOVE_HINT.0, 2),
+    MODEL_SELECT_HINT,
     ("Esc to go back", 0),
 ];
 pub(super) const PLUGINS_CONFIRM_HINT: [(&str, u8); 2] =

@@ -32,9 +32,9 @@ use super::mcp_view::{
 };
 use super::model_view::{
     Description, age_text, compact_page, compact_page_with_header, first_page_that_fits,
-    list_counter_line, list_window, marked_row_head, model_description_rows, model_linked_rows,
-    model_placeholder_row, model_rule, model_wrapped_rows, picker_page, placeholder_window,
-    row_head_cols, search_line, view_prompt_row,
+    fitted_hint, list_counter_line, list_window, marked_row_head, model_description_rows,
+    model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, picker_page,
+    placeholder_window, row_head_cols, search_line, view_prompt_row,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize};
@@ -124,33 +124,6 @@ fn job_line(label: &str, secs: u64, width: u16) -> Line<'static> {
         ],
         usize::from(width),
     )
-}
-
-/// `clauses` as one hint row that fits `width`: every clause while they
-/// fit, else the ones that give way first (the highest rank; `0` never)
-/// left out whole — a hint never ends on a cut word, and always keeps the
-/// key that closes the page.
-fn fitted_hint(clauses: &[(&str, u8)], width: u16) -> Line<'static> {
-    let mut kept: Vec<(&str, u8)> = clauses.to_vec();
-    let text = |kept: &[(&str, u8)]| {
-        kept.iter()
-            .map(|(clause, _)| *clause)
-            .collect::<Vec<_>>()
-            .join(FOOTER_SEPARATOR)
-    };
-    while cols(MODEL_INDENT) + cols(&text(&kept)) > usize::from(width) {
-        let Some(drop) = kept
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, rank))| *rank > 0)
-            .max_by_key(|(_, (_, rank))| *rank)
-            .map(|(i, _)| i)
-        else {
-            break;
-        };
-        kept.remove(drop);
-    }
-    model_placeholder_row(&text(&kept), model_meta_color(), width)
 }
 
 /// The list's hint for its tab: a marketplace's tab leads on its own keys

@@ -165,7 +165,7 @@ from the live state — `App::setting_rows()` — rather than stored, exactly as
 `/model` picker derives its matches, so the value column can never drift from
 what the session is actually doing.
 
-The layout is the `/model` picker's plus one hint row — the picker family's
+The layout matches the `/model` picker — the picker family's
 page (`docs/architecture/view-flow.md` *A picker's page*):
 
 ```
@@ -198,7 +198,7 @@ the highlighted row's description hanging under the labels
 A search that matches **nothing** has no count and nothing to describe, so
 those slots collapse to a single gap — `rule · header · gap · ❯ search · gap ·
 No matching settings · gap · hint · rule` — instead of painting four
-blank rows mid-frame (the `/model` picker's `model_has_detail` rule, shared
+blank rows mid-frame (the `/model` picker's `model_view_lines` rule, shared
 now by `/mascot`, `/skills` and `/login`). No blank row hugs either rule
 (`docs/architecture/view-flow.md` *The frame hugs its content*).
 

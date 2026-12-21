@@ -63,15 +63,17 @@ fn counter_notes_more_providers_still_loading() {
         fetching: true,
         error: None,
     });
-    let mut buf = buffer(60, 13);
+    let mut buf = buffer(60, 15);
     render_model_picker(buf.area, &mut buf, &picker);
-    let counter = row(&buf, 9, 60);
+    let counter = (0..buf.area.height)
+        .map(|y| row(&buf, y, 60))
+        .find(|line| line.contains("loading more…"))
+        .expect("progress while another provider loads");
     assert!(counter.contains("(1/3)"), "{counter:?}");
-    assert!(counter.contains("loading more"), "{counter:?}");
 }
 
 #[test]
-fn counter_notes_a_provider_that_failed() {
+fn a_failed_provider_and_its_reason_share_one_row_below_the_counter() {
     let mut picker = model_picker(three_models(), 0, "x");
     picker.lists.push(ProviderList {
         id: "a0_venice".into(),
@@ -81,19 +83,15 @@ fn counter_notes_a_provider_that_failed() {
         fetching: false,
         error: Some("HTTP 401".into()),
     });
-    // Found by content, not by row index: the page grew a reason row under the
-    // list (`model_error_lines`) and it is bottom-anchored, so a fixed row
-    // number pins the assertion to a layout rather than to the behaviour.
     let lines = crate::ui::model_view::model_view_lines(&picker, 60, 200);
-    let counter = lines
+    let rows: Vec<_> = lines.iter().map(plain).collect();
+    let counter = rows.iter().position(|s| s.contains("(1/3)")).unwrap();
+    let failure = rows
         .iter()
-        .map(plain)
-        .find(|l| l.contains("unavailable"))
-        .expect("the counter's failure note");
-    assert!(counter.contains("Agent Zero API"), "{counter:?}");
-    // …and the reason itself now sits below it, so the note is not a dead end.
-    let text = lines.iter().map(plain).collect::<Vec<_>>().join("\n");
-    assert!(text.contains("HTTP 401"), "{text}");
+        .position(|s| s.contains("Agent Zero API unavailable — HTTP 401"))
+        .expect("provider status with its reason");
+    assert!(failure > counter);
+    assert!(!rows[counter].contains("Agent Zero API"));
 }
 
 #[test]
@@ -113,16 +111,14 @@ fn all_failed_picker_shows_one_red_row_per_provider() {
         error: Some(error.into()),
     })
     .to_vec();
-    // Natural height: collapsed chrome (4) + 2 error rows + the dim
-    // `ctrl+r to try again` row = 7.
     let mut buf = buffer(60, 7);
     render_model_picker(buf.area, &mut buf, &picker);
-    let r0 = row(&buf, 3, 60);
-    let r1 = row(&buf, 4, 60);
-    assert!(r0.contains("OpenRouter"), "{r0:?}");
-    assert!(r0.contains("HTTP 500"), "{r0:?}");
-    assert!(r1.contains("Agent Zero API"), "{r1:?}");
-    assert_eq!(buf[(2, 3)].fg, error_color(), "error rows are red");
+    let errors = (0..buf.area.height)
+        .filter(|&y| buf[(2, y)].fg == error_color())
+        .map(|y| row(&buf, y, 60).trim().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(errors, ["OpenRouter: HTTP 500", "Agent Zero API: HTTP 401"]);
+    assert!((0..buf.area.height).any(|y| row(&buf, y, 60).contains("Ctrl+R to try again")));
 }
 
 #[test]

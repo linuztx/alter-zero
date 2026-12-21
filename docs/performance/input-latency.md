@@ -13,6 +13,41 @@ command that printed a lot, and most of a second late at the end of a long
 code reply. This document is what was measured, what caused each delay, and
 what guards the fix.
 
+## Active CPU across configured coding harnesses
+
+We measured CPU time in the same twelve launches as the startup benchmark
+on 2026-12-21 with Alter Zero's mascot animation disabled. Each round
+shows CPU milliseconds consumed during 13.204 to 13.209 seconds of
+editing. The last column gives the median of the three CPU percentages,
+each calculated using that round's actual elapsed time.
+
+| Harness | Version | Round 1 (ms) | Round 2 (ms) | Round 3 (ms) | Median CPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Alter Zero | 0.24.0 | 46.316 | 57.579 | 55.088 | 0.417% |
+| Claude Code | 2.1.345 | 636.506 | 629.725 | 553.061 | 4.768% |
+| Codex CLI | 0.177.1 | 256.388 | 254.539 | 219.314 | 1.927% |
+| OpenCode | 2.5.1 | 1841.306 | 2372.621 | 2221.891 | 16.824% |
+
+Run `ALTER_ZERO_MASCOT_ANIMATION=0 python3 scripts/active_cpu.py` as
+described in the
+[startup comparison](startup.md#startup-across-configured-coding-harnesses).
+After the startup marker disappears, the probe waits eight seconds and
+checks that the composer is still empty. It then repeats this edit three
+times at one action every 100 ms.
+
+1. Type `check the changes` one character at a time.
+2. Paste ` for bugs` in one action from a private tmux buffer.
+3. Erase all 26 characters with individual Backspace presses.
+
+The probe checks the typed draft, the pasted draft and the return to the
+empty prompt on each pass. A failed check or missed action deadline
+invalidates the run. The 132 actions take about 13.2 seconds.
+The probe measures the CLI and its helpers
+using the [idle CPU counter](idle-cpu.md#idle-cpu-across-configured-coding-harnesses)
+over this entire interval, including background work. One fully occupied
+logical CPU is 100%. This measures prompt editing. No message is submitted
+and no model response is timed.
+
 ## The probe
 
 `examples/latency_probe.rs` is the terminal. It starts the real binary in a

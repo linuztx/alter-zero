@@ -57,10 +57,9 @@ pub struct ModelPicker {
     /// them — where its rows on screen came from, whether this round is
     /// fetching it, and why its fetch failed — the `/model` picker fetches
     /// **every** configured provider in parallel and merges their lists as
-    /// they arrive (`docs/llm/llm.md`, `docs/llm/model-cache.md`). What the counter's
-    /// notes are read off (`loading more…`, `refreshing…`, `updated 2h ago`,
-    /// `… unavailable`, `… not refreshed`), and with no rows and nothing
-    /// out, whether the page settles on the all-failed error.
+    /// they arrive (`docs/llm/llm.md`, `docs/llm/model-cache.md`). Supplies the
+    /// counter's age and progress, each provider's failure and the verdict
+    /// on whether the whole round failed.
     pub lists: Vec<ProviderList>,
     /// The wall clock, in Unix seconds — injected by the boundary every draw
     /// ([`App::set_model_picker_now`]), so the page says how old its lists
@@ -116,18 +115,29 @@ pub struct ProviderLoad {
 }
 
 impl ModelPicker {
-    /// The rows the picker shows: models whose id, provider, or friendly name
-    /// contains the query (case-insensitive substring; every model for an empty
-    /// query), keeping the fetched (alphabetical) order.
+    /// The provider spelling shown in the picker. The configured id stays
+    /// on the entry for selection, active checks and persistence.
+    pub(crate) fn provider_label(id: &str) -> String {
+        id.replace('_', "-")
+    }
+
+    /// Filter by model id, either spelling of the provider, or friendly
+    /// name. Keep the fetched order and match substrings case-insensitively.
     #[must_use]
     pub fn matches(&self) -> Vec<&ModelEntry> {
         let query = self.query.to_lowercase();
+        let dashed = query.contains('-');
+        let provider_matches = |id: &str| {
+            let id = id.to_lowercase();
+            id.contains(&query)
+                || (dashed && id.contains('_') && Self::provider_label(&id).contains(&query))
+        };
         self.models
             .iter()
             .filter(|m| {
                 query.is_empty()
                     || m.id.to_lowercase().contains(&query)
-                    || m.provider.to_lowercase().contains(&query)
+                    || provider_matches(&m.provider)
                     || m.display_name.to_lowercase().contains(&query)
             })
             .collect()
