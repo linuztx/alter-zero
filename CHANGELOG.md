@@ -87,6 +87,12 @@ release heading when a version is cut.
   request can get a code. If a redirect or web page intervenes, the error
   names the host to check.
 
+- **Models stop reloading a skill they already have.** A loaded skill's
+  instructions now end by telling the model that they stay in context and
+  not to load the skill again, so a follow-up request of the same kind uses
+  them without calling the Skill tool a second time.
+  [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

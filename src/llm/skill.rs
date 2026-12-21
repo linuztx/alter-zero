@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use super::tools::{ToolCallRequest, ToolOutcome};
 use super::{ChatMessage, MessageContent};
 use crate::skills::{
-    SKILL_FILE_NAME, SKILL_LOADED_DISPLAY, SkillError, SkillMetadata, SkillRegistry, parse_skill,
-    render_skill,
+    SKILL_FILE_NAME, SKILL_LOADED_DISPLAY, SkillError, SkillMetadata, SkillRegistry,
+    loaded_skill_result, parse_skill, render_skill,
 };
 
 /// The built-in skills the binary carries, as `<name>/SKILL.md` → its bytes.
@@ -506,7 +506,8 @@ impl LoadedSkills {
     }
 }
 
-/// Run one `skill` call: load the named skill's body for the model, and
+/// Run one `skill` call: load the named skill's body for the model, closed by
+/// the line saying not to load it again ([`loaded_skill_result`]), and
 /// resolve the *cell* as the one-line `Successfully loaded skill`.
 ///
 /// That split is [`ToolOutcome::context`] — the seam built for the ask tool —
@@ -563,9 +564,9 @@ pub fn run_skill_tool(
             }
         }
     };
-    let rendered = render_skill(&skill, &body);
+    let result = loaded_skill_result(&skill.name, &render_skill(&skill, &body));
     loaded.files.insert(skill.path);
-    ToolOutcome::ok(SKILL_LOADED_DISPLAY).with_context(rendered)
+    ToolOutcome::ok(SKILL_LOADED_DISPLAY).with_context(result)
 }
 
 /// The recoverable error an unknown skill name resolves with.
@@ -938,6 +939,89 @@ mod tests {
         assert_eq!(
             repeated.output,
             "Skill dataviz is already loaded. Follow its instructions; do not load it again."
+        );
+    }
+
+    #[test]
+    fn a_first_load_tells_the_model_not_to_load_the_skill_again() {
+        // Caught live: with the body alone, nothing in the result said the
+        // skill was now loaded, and a model reached the next matching task by
+        // calling the tool again. The body closes on that fact, the header
+        // still leading: it is how a later round recognises the load.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_skill(
+            tmp.path(),
+            "dataviz",
+            &skill_md("Charts.", "Use the palette."),
+        );
+        let (skills, _) = discover_skills(&[tmp.path().to_path_buf()]);
+        let registry = SkillRegistry::new(skills);
+        let request = call(r#"{"skill":"dataviz"}"#);
+
+        let first = run_skill_tool(&registry, &mut LoadedSkills::default(), &request);
+        assert_eq!(first.output, SKILL_LOADED_DISPLAY, "the cell keeps one row");
+        let body = first.context.expect("first load");
+        assert!(
+            body.starts_with("Base directory for this skill: "),
+            "{body}"
+        );
+        assert!(
+            body.ends_with(
+                "Use the palette.\n\n\
+                 Skill dataviz is now loaded and stays in context. \
+                 Follow the instructions above; do not load it again."
+            ),
+            "{body}"
+        );
+        let messages = vec![
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![super::super::ToolCallSpec::function(
+                    "c",
+                    "skill",
+                    &request.arguments,
+                )],
+            ),
+            ChatMessage::tool_result("c", body),
+        ];
+        let mut loaded = LoadedSkills::from_messages(&registry, &messages, None);
+        assert!(
+            run_skill_tool(&registry, &mut loaded, &request)
+                .context
+                .is_none(),
+            "a body closing on the line still marks the load"
+        );
+    }
+
+    #[test]
+    fn a_truncated_body_still_closes_on_the_load_once_line() {
+        // The line is added after the cap, so a body cut at
+        // SKILL_BODY_MAX_BYTES cannot cut it off.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let huge = "x".repeat(crate::skills::SKILL_BODY_MAX_BYTES + 1_000);
+        write_skill(tmp.path(), "big", &skill_md("Big.", &huge));
+        let (skills, _) = discover_skills(&[tmp.path().to_path_buf()]);
+        let registry = SkillRegistry::new(skills);
+
+        let body = run_skill_tool(
+            &registry,
+            &mut LoadedSkills::default(),
+            &call(r#"{"skill":"big"}"#),
+        )
+        .context
+        .expect("first load");
+        assert!(
+            body.contains(crate::skills::SKILL_TRUNCATION_MARKER),
+            "the body was cut"
+        );
+        assert!(
+            body.ends_with(
+                "(skill truncated)\n\n\
+                 Skill big is now loaded and stays in context. \
+                 Follow the instructions above; do not load it again."
+            ),
+            "{}",
+            &body[body.len() - 200..]
         );
     }
 

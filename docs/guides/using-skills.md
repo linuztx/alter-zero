@@ -47,6 +47,9 @@ request matches its description. You see it happen as:
   ⎿  Successfully loaded skill
 ```
 
+Once loaded, a skill's instructions stay in the conversation, so a later
+request that needs the same skill uses them without loading it again.
+
 To ask for one by name, type `$` in the composer and pick it from the list, or
 type its name: `$web-search what changed in the newest Postgres release?`. The
 mention stays in your message, and the agent loads that skill before it

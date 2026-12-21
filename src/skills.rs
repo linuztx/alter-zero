@@ -11,7 +11,8 @@
 //!   it heads ([`skill_section`]) and the subagent briefing that section
 //!   is on its own ([`listing_message`]);
 //! - the **body render** ([`render_skill_body`]) — the base-directory header,
-//!   `${…SKILL_DIR}` expansion, byte cap;
+//!   `${…SKILL_DIR}` expansion, byte cap — and the load-once line a first
+//!   load closes on ([`loaded_skill_result`]);
 //! - the [`SkillRegistry`] handle the boundary and the loop share.
 //!
 //! The filesystem walk and the tool executor live in [`crate::llm::skill`].
@@ -382,6 +383,24 @@ pub fn render_skill(skill: &SkillMetadata, body: &str) -> String {
     render_skill_body(
         &plugin.root,
         &format!("Command file: {}\n\n{body}", skill.path.display()),
+    )
+}
+
+/// What a skill's **first** load returns to the model: `rendered` (the
+/// [`render_skill`] body) closed by one line saying the skill is now loaded.
+/// With the body alone, nothing in the result said so, and models called the
+/// tool again for the next matching task (`docs/extensions/skills.md`).
+///
+/// The line follows the body, so the base-directory header still leads,
+/// which is how a later round recognises the load
+/// (`llm::skill::LoadedSkills`), in results recorded before the line existed
+/// too. It follows the [`SKILL_BODY_MAX_BYTES`] cap as well, so a truncated
+/// body still ends on it.
+#[must_use]
+pub fn loaded_skill_result(name: &str, rendered: &str) -> String {
+    format!(
+        "{rendered}\n\nSkill {name} is now loaded and stays in context. \
+         Follow the instructions above; do not load it again."
     )
 }
 

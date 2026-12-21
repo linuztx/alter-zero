@@ -301,6 +301,7 @@ use alter_zero::skills::{
     is_skill_tool,
     listing_budget,
     listing_message,
+    loaded_skill_result,
     mention_token,
     parse_skill,
     rank_skills,

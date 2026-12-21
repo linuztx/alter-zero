@@ -1371,8 +1371,9 @@ const SKILLS_REPLY: &str = concat!(
 /// skill, resolving to the same one-line cell over the same rendered body the
 /// live tool produces.
 ///
-/// The two texts come from [`crate::skills`]'s own constants and
-/// [`crate::skills::render_skill_body`] — the very formatter
+/// The two texts come from [`crate::skills`]'s own constants,
+/// [`crate::skills::render_skill_body`] and
+/// [`crate::skills::loaded_skill_result`] — the very formatters
 /// `llm::skill::run_skill_tool` calls — so the offline cell and the offline
 /// context entry are byte-for-byte the live ones, the rule every scripted
 /// demo follows.
@@ -1400,7 +1401,10 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
     // recorded call keeps both and Ctrl+D shows what was really sent.
     events.push(StreamEvent::ToolAnswered {
         display: crate::skills::SKILL_LOADED_DISPLAY.to_string(),
-        result: crate::skills::render_skill_body(std::path::Path::new(SKILL_DIR), SKILL_BODY),
+        result: crate::skills::loaded_skill_result(
+            SKILL_NAME,
+            &crate::skills::render_skill_body(std::path::Path::new(SKILL_DIR), SKILL_BODY),
+        ),
         truncated: false,
         run: crate::stream::ToolRun::default(),
     });

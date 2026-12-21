@@ -83,7 +83,8 @@ The deliberate divergence from codex: their injection is deterministic but
 invisible (no cell, no record of *whether* the model needed it); the tool
 path shows the user the load as the green `● Skill(name)` cell, keeps the
 body out of the transcript, and asks the model to reuse a manual already in
-context. If the model calls again anyway, the executor returns only a short
+context: the tool's description says so, and so does the line the loaded body
+closes on. If the model calls again anyway, the executor returns only a short
 successful "already loaded" reminder, with no disk reread or duplicate body
 (`docs/extensions/skills.md`). An unmatched `$name` is a no-op in both designs — the
 literal text reaches the model.

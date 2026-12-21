@@ -870,6 +870,43 @@ fn the_tool_search_demo_loads_deferred_tools_through_the_real_search() {
 }
 
 #[test]
+fn the_skills_demo_answers_with_what_a_live_first_load_sends() {
+    // docs/extensions/skills.md: the cell's one row over the body the model
+    // reads, closing on the load-once line a live first load ends with, so
+    // Ctrl+D shows offline what a real call sends
+    // (docs/testing/dummy-backend.md).
+    let scenario = SCENARIOS
+        .iter()
+        .find(|s| s.name == "skills")
+        .expect("the skills demo is registered");
+    let Play::Script(script) = scenario.play else {
+        panic!("the skills demo is a script");
+    };
+    let events = script(&Cue::new("load a skill for me", 0));
+    let (display, result) = events
+        .iter()
+        .find_map(|e| match e {
+            StreamEvent::ToolAnswered {
+                display, result, ..
+            } => Some((display.as_str(), result.as_str())),
+            _ => None,
+        })
+        .expect("the skill is answered");
+    assert_eq!(display, crate::skills::SKILL_LOADED_DISPLAY);
+    assert!(
+        result.starts_with("Base directory for this skill: "),
+        "{result}"
+    );
+    assert!(
+        result.ends_with(
+            "Skill dataviz is now loaded and stays in context. \
+             Follow the instructions above; do not load it again."
+        ),
+        "{result}"
+    );
+}
+
+#[test]
 fn a_dollar_mention_of_the_demo_skill_selects_the_skills_demo() {
     // The composer's `$` picker inserts mentions like `$dataviz`
     // (docs/input/skill-mentions.md); a prompt carrying one must play the skills

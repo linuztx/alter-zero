@@ -14,7 +14,8 @@ That cell is the whole visible surface. What the *model* reads is the skill's
 entire `SKILL.md` body; what the *user* sees is one green line saying it
 loaded. The split is the point — a 400-line skill would otherwise dump itself
 into the transcript every time it is used. Once loaded, the model reuses the
-instructions while they remain in its context; repeated calls return a short
+instructions while they remain in its context: the body closes on a line
+telling it not to load the skill again, and a repeated call returns a short
 reminder instead of another copy of the body.
 
 ## On disk
@@ -682,33 +683,56 @@ listing means the tool has nothing to do, and both references omit it too.
 below.
 
 The body the model receives is prefixed with its own directory so relative
-references resolve:
+references resolve, and closes on one line saying the skill is loaded
+([below](#load-once-while-the-instructions-remain-in-context)):
 
 ```
 Base directory for this skill: /home/u/.claude/skills/dataviz
 
 # Data visualization
 …
+
+Skill dataviz is now loaded and stays in context. Follow the instructions above; do not load it again.
 ```
 
 `${ALTER_ZERO_SKILL_DIR}` / `${CLAUDE_SKILL_DIR}` in the body expand to that
 same directory (the second spelling for ecosystem compatibility). That
-expansion is the **only** rewrite the loader performs; everything else in a
-body reaches the model exactly as its author wrote it.
+expansion is the **only** rewrite the loader performs: between the header
+line above it and the closing line below it, a body reaches the model
+exactly as its author wrote it.
 
 ### Load once while the instructions remain in context
 
 The tool description briefly tells the model when to load a skill, recognizes
 `$<name>` mentions, points to the `<system-reminder>` for valid names, and says
 to load each skill only once while its instructions remain in context.
-The executor enforces that rule too: a repeated call succeeds with only:
+
+The result says it too, where the model reads the instructions. A first load
+closes on one line (`skills::loaded_skill_result`, which the offline demo
+calls as well):
+
+```text
+Skill dataviz is now loaded and stays in context. Follow the instructions above; do not load it again.
+```
+
+With the description alone, nothing in the result said the skill was now
+loaded. Measured against Google Antigravity, over two turns in one
+conversation — a `$changelog-entry` task, then `-c` with a second request of
+the same kind — `gemini-3-flash` called the tool again on the second turn in
+7 of 20 runs without the line and in none of 20 with it; every run, either
+way, still finished the task. The line goes **after** the body: the
+directory header must stay first, since it is how `LoadedSkills` (below)
+recognises a load, in results recorded before the line existed too. It also
+goes after the byte cap, so a truncated body still ends on it.
+
+The executor enforces the rule as well: a repeated call succeeds with only:
 
 ```text
 Skill dataviz is already loaded. Follow its instructions; do not load it again.
 ```
 
 It neither rereads `SKILL.md` nor appends its body again. This saves the body
-tokens even when a model ignores the description. The normal name and enabled
+tokens even when a model ignores both. The normal name and enabled
 skill checks still run first, and a failed read or parse does not mark a skill
 as loaded, so a repaired file can be retried.
 
@@ -773,7 +797,8 @@ one thing, the model reads another" — built for `AskUserQuestion`
 parallel mechanism:
 
 - `output` = `Successfully loaded skill` → the committed cell's `⎿` row;
-- `context` = the whole rendered body → what the tool call returns to the model.
+- `context` = the whole rendered body and its closing line → what the tool
+  call returns to the model.
 
 Everything downstream is inherited and needs no new code: the green
 `StreamEvent::ToolAnswered` path, `ToolCall::context_output` recording,
@@ -798,7 +823,8 @@ the `skill({})` an unmapped tool would have replayed, which is why the
 reconstruction exists at all).
 
 The body is capped at [`SKILL_BODY_MAX_BYTES`] (100 KiB — the reference's
-`maxResultSizeChars`), truncated with a marker rather than refused.
+`maxResultSizeChars`), truncated with a marker rather than refused. The
+closing line is added after the cap, so a truncated body still ends on it.
 
 A call naming an unknown skill resolves **red and recoverable** with the
 available names listed, so the model can correct itself in the same turn
@@ -1017,7 +1043,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 
 | Where | What |
 |---|---|
-| `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, name validation, listing + budget, body render, the `SkillRegistry` handle |
+| `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
 | `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + six `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, and the tool executor (`run_skill_tool`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
@@ -1046,8 +1072,9 @@ travel together, or neither does. Its budget is the default 8 000 characters —
 `SubagentConfig` carries no context window, and a roster is small.
 
 The offline `DummyAi` carries a `skills` scenario (cue `skill`) whose cell and
-context entry are built by [`SKILL_LOADED_DISPLAY`] and [`render_skill_body`] —
-the very constants and formatter `run_skill_tool` uses — so the offline demo is
-byte-for-byte the live one, the rule every scripted demo follows. `smoke.sh`
+context entry are built by [`SKILL_LOADED_DISPLAY`], [`render_skill_body`] and
+[`loaded_skill_result`] — the very constants and formatters `run_skill_tool`
+uses — so the offline demo is byte-for-byte the live one, the rule every
+scripted demo follows. `smoke.sh`
 Phase 76 drives it, and gets its hermetic (skill-free) session for every other
 phase from `ALTER_ZERO_SKILLS_DIR` pointed at an empty temp dir.

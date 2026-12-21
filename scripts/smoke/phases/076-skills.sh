@@ -12,7 +12,9 @@ smoke_begin
 # what was really sent) and Ctrl+O must expand it, while the inline conversation
 # shows neither.
 S76="${S}_skills"
-tmux new-session -d -s "$S76" -x 100 -y 30 "$APP; echo CLI_APP_EXITED; sleep 60"
+# Tall enough that Ctrl+D, which opens on the context's last screen, shows the
+# whole skill result, from its `Base directory` header to its closing line.
+tmux new-session -d -s "$S76" -x 100 -y 40 "$APP; echo CLI_APP_EXITED; sleep 60"
 sleep 0.5
 submit "$S76" "load a skill for me"
 wait_for 24 "$S76" -S -80 -- -E "$SUMMARY_RE"
@@ -25,14 +27,16 @@ expect_has "$skills_pane" -F "Successfully loaded skill" "the cell is missing it
 # inline conversation.
 expect_lacks "$skills_pane" -F "Base directory for this skill" "the skill body leaked into the inline conversation"
 expect_lacks "$skills_pane" -F "references/palette.md" "the skill body's text leaked into the inline conversation"
+expect_lacks "$skills_pane" -F "Skill dataviz is now loaded" "the body's load-once line leaked into the inline conversation"
 # Ctrl+D: the derived context must carry the body, because that IS what the
-# model was sent (the ToolOutcome::context split, docs/extensions/skills.md).
+# model was sent (the ToolOutcome::context split, docs/extensions/skills.md),
+# down to the line it closes on telling the model not to load it again.
 tmux send-keys -t "$S76" C-d
 sleep 0.6
 skills_ctx="$(tmux capture-pane -t "$S76" -p -S -400)"
 echo "==== Phase 76: the Ctrl+D context ===="
 printf '%s\n' "$skills_ctx"
-for expect in "Base directory for this skill" "references/palette.md"; do
+for expect in "Base directory for this skill" "references/palette.md" "Skill dataviz is now loaded"; do
 	expect_has "$skills_ctx" -F "$expect" "the context view is missing '$expect'"
 done
 tmux send-keys -t "$S76" q
@@ -50,6 +54,7 @@ printf '%s\n' "$skills_tx"
 expect_has "$skills_tx" -E "● Skill\(dataviz\)" "the transcript lost the skill cell"
 expect_has "$skills_tx" -F "Successfully loaded skill" "the transcript lost the cell's resolved row"
 expect_lacks "$skills_tx" -F "Base directory for this skill" "the transcript dumped the skill body (that belongs to ctrl+d)"
+expect_lacks "$skills_tx" -F "Skill dataviz is now loaded" "the transcript dumped the body's load-once line (that belongs to ctrl+d)"
 tmux send-keys -t "$S76" q
 sleep 0.5
 skills_back="$(tmux capture-pane -t "$S76" -p)"
