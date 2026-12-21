@@ -18,9 +18,10 @@
 //! round-trip.
 
 /// The names [`EnvFile::remove`] took out of each store in this process
-/// (docs/providers/logout.md). A shell that still exports one keeps the
-/// session signed in, and the session keeps rotating its token in memory.
-/// Written back, a rotation would recreate the copy the user removed.
+/// (docs/providers/logout.md). The sign-in may go on rotating in memory,
+/// through a shell that still exports it, the shared key or a refresh
+/// still in flight. Written back first, a rotation would recreate the
+/// copy the user removed.
 fn removed_names() -> &'static std::sync::Mutex<Vec<(std::path::PathBuf, String)>> {
     static REMOVED: std::sync::Mutex<Vec<(std::path::PathBuf, String)>> =
         std::sync::Mutex::new(Vec::new());
@@ -101,8 +102,8 @@ impl EnvFile {
     /// snapshot the user saw. A newer sign-in or rotation cancels it, while
     /// edits to unrelated lines survive byte for byte. Returns `None` if
     /// nothing was saved or the selected entries changed. For the rest of
-    /// the process, a shell that exports one of `keys` is no source of a
-    /// first rotation here, so the removed copy stays removed.
+    /// the process, no first rotation is written to one of `keys` here, nor
+    /// from a shell that exports one, so the removed copy stays removed.
     ///
     /// # Errors
     /// As [`update`](Self::update), or `WouldBlock` if another writer
@@ -143,8 +144,9 @@ impl EnvFile {
     }
 
     /// A missing token can mean either an exported credential or a logout.
-    /// Only write the first rotation if the chain can still be resolved.
-    /// Check the legacy ChatGPT name under the same lock as the write.
+    /// Only write the first rotation if the chain can still be resolved,
+    /// and never to a name `/logout` removed here. Check the legacy ChatGPT
+    /// name under the same lock as the write.
     pub(super) fn rotate(
         path: &std::path::Path,
         key: &str,
@@ -163,14 +165,22 @@ impl EnvFile {
             let source = |name: &str| {
                 shell(name).or_else(|| store.get(name).filter(|v| !v.is_empty()).map(str::to_owned))
             };
+            // A first write to a name `/logout` removed here would recreate
+            // the removed sign-in, whatever its source.
+            let first = || {
+                if was_removed(path, key) {
+                    return None;
+                }
+                shell(key)
+                    .or_else(|| super::chatgpt::legacy_key_env(key).and_then(source))
+                    .or_else(|| source("ALTER_ZERO_API_KEY"))
+            };
             // A newer saved sign-in always wins over an exported old chain.
             let held = store
                 .get(key)
                 .filter(|v| !v.is_empty())
                 .map(str::to_owned)
-                .or_else(|| shell(key))
-                .or_else(|| super::chatgpt::legacy_key_env(key).and_then(source))
-                .or_else(|| source("ALTER_ZERO_API_KEY"));
+                .or_else(first);
             held.as_deref()
                 .is_some_and(accepts)
                 .then(|| Self::upsert(text, key, value))
@@ -1020,6 +1030,35 @@ mod tests {
             .filter(|(store, _)| *store == path)
             .count();
         assert_eq!(remembered, 1);
+    }
+
+    #[test]
+    fn a_removed_key_is_not_written_first_from_the_shared_key() {
+        // A sign-in that began as the shared key saved its first rotation
+        // under the provider's own name. Once `/logout` removed that name,
+        // a refresh still in flight must not write it back from the shared
+        // key (docs/providers/logout.md).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        let before = "ALTER_ZERO_API_KEY=original\nTOKEN=rotated\n";
+        std::fs::write(&path, before).unwrap();
+        let rotate = |value: &str, source: &str| {
+            EnvFile::rotate(&path, "TOKEN", value, |held| held == source, |_| None)
+        };
+        let snapshot = EnvFile::parse(before);
+        assert!(snapshot.remove(&path, &["TOKEN"]).unwrap().is_some());
+        assert!(!rotate("late", "original"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "ALTER_ZERO_API_KEY=original\n"
+        );
+        // A sign-in saved afterwards still keeps its rotations.
+        std::fs::write(&path, "ALTER_ZERO_API_KEY=original\nTOKEN=newer\n").unwrap();
+        assert!(rotate("newest", "newer"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "ALTER_ZERO_API_KEY=original\nTOKEN=newest\n"
+        );
     }
 
     #[test]

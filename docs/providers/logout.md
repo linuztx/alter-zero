@@ -38,7 +38,11 @@ the switch therefore never disagree.
   atomic replacement as `/login`. Remove every matching assignment, including
   duplicates and exported lines. Preserve other variables, blank lines and
   comments. Refuse a change to the selected credential since the picker
-  opened. A late OAuth rotation must not recreate a removed sign-in.
+  opened. A late OAuth rotation must not recreate a removed sign-in: for
+  the rest of the process `EnvFile::rotate` writes no first rotation to a
+  name `EnvFile::remove` took out of that store, whatever its source (the
+  shell, a legacy name, the shared key a sign-in began as), nor from a
+  shell variable it took out. A sign-in saved later rotates as usual.
 - Refresh key resolution and image generation, forget cached credentials,
   retire pending model lists and discard kept listings for affected providers.
   When the active model loses its credential, return to the offline demo
@@ -51,10 +55,8 @@ the switch therefore never disagree.
   session goes on presenting it. That chain is not forgotten
   (`llm::auth::forget_removed`): the shell's token would then present
   the retired original. Another account's saved copy is forgotten as
-  usual. The chain's later rotations stay in memory: written back, they
-  would recreate the removed copy, so for the rest of the process
-  `EnvFile::rotate` takes no first write from a shell variable
-  `EnvFile::remove` took out of that store.
+  usual. The chain's later rotations stay in memory: the removal above
+  keeps them out of the file, where they would recreate the removed copy.
 - Refuse `/logout` while a turn runs, and again at the confirmation if a
   follow-up started one, worded like `/resume` and `/fork`:
   `/logout is disabled while a task is in progress`. Unlike `/login`, it
@@ -70,10 +72,11 @@ for list invalidation and `docs/architecture/view-flow.md` for compact pages.
 - `src/llm/keystore.rs`: removing every spelling while unrelated lines
   stay byte for byte, refusing a busy store rather than writing without
   the lock, refusing a replaced sign-in or an unreadable store, and writing
-  a first rotation only while its source still resolves, never from a
-  shell copy whose saved one was removed. Each rotating provider also
-  checks that a late rotation cannot undo a sign-out, and that a sign-out
-  keeps the chain an exported token still presents.
+  a first rotation only while its source still resolves, never to a
+  removed name, even from the shared key, nor from a removed shell copy.
+  Each rotating provider also checks that a late rotation cannot undo a
+  sign-out, and that a sign-out keeps the chain an exported token still
+  presents.
 - `src/llm/meta.rs`: forgetting only the chosen provider's minted key,
   and keeping the one the shell still exports.
 - `src/app/tests/login.rs`: the refusal mid-turn and at a confirmation a
