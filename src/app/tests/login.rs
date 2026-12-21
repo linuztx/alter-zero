@@ -750,3 +750,109 @@ fn a_save_the_environment_overrides_says_which_variable_to_unset() {
     );
     assert_eq!(save.overridden_notice(&["PATH".into()]), None);
 }
+
+#[test]
+fn slash_logout_never_submits_a_prompt_or_changes_a_running_turn() {
+    let mut app = App::new();
+    type_chars(&mut app, "/logout");
+    let action = app.on_key(key(KeyCode::Enter));
+    assert_eq!(action, Action::OpenLogout);
+    assert!(app.input.is_empty());
+    app.begin_stream();
+    type_chars(&mut app, "/logout");
+    // Worded like the other commands a turn holds back (docs/screen/toast.md).
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast("/logout is disabled while a task is in progress".into())
+    );
+    assert!(app.turn_active());
+}
+
+fn logout_app() -> App {
+    let mut app = App::new();
+    let store = crate::llm::EnvFile::parse(
+        "OPENROUTER_API_KEY=private-key\nOPENAI_CHATGPT_REFRESH_TOKEN=private-token\nOLLAMA_HOST=localhost\nUNRELATED=secret\n",
+    );
+    let choices =
+        LogoutChoice::from_providers(&crate::llm::ProvidersFile::builtin(), &store, |name| {
+            name == "META_API_KEY"
+        });
+    assert!(!format!("{choices:?}").contains("private-"));
+    assert_eq!(choices.len(), 3);
+    app.open_logout(choices, "~/.alter-zero/.env");
+    app
+}
+
+#[test]
+fn logout_confirms_only_the_filtered_row_and_defaults_to_cancel() {
+    let mut app = logout_app();
+    app.paste_into_key_onboarding("chatgpt");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    app.paste_into_key_onboarding("ignored");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    let page = app.key_onboarding.as_ref().unwrap();
+    assert_eq!(page.step, KeyStep::Logout);
+    assert_eq!(page.query, "chatgpt");
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Up));
+    let Action::Logout(choice) = app.on_key(key(KeyCode::Enter)) else {
+        panic!("expected sign-out")
+    };
+    assert_eq!(choice.name, "ChatGPT Codex");
+    assert!(choice.oauth);
+    assert!(app.key_onboarding.is_none());
+}
+
+#[test]
+fn logout_escape_and_ctrl_c_never_remove_a_key() {
+    let mut app = logout_app();
+    type_chars(&mut app, "no-match");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::End));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+    let page = app.key_onboarding.as_ref().unwrap();
+    assert_eq!(page.selected, 2);
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.on_key(ctrl('c')), Action::CloseKeyOnboarding);
+    assert!(app.key_onboarding.is_none());
+    assert!(app.input.is_empty());
+}
+
+#[test]
+fn logout_explains_shell_keys_and_rechecks_a_turn_before_confirming() {
+    let mut app = logout_app();
+    type_chars(&mut app, "meta");
+    assert!(
+        matches!(app.on_key(key(KeyCode::Enter)), Action::Toast(s) if s.contains("META_API_KEY"))
+    );
+    app.on_key(key(KeyCode::Esc));
+    type_chars(&mut app, "openrouter");
+    app.on_key(key(KeyCode::Enter));
+    app.begin_stream();
+    assert!(
+        matches!(app.on_key(key(KeyCode::Char('2'))), Action::Toast(s) if s.contains("/logout"))
+    );
+}
+
+#[test]
+fn logout_groups_shared_keys_and_shows_the_generic_fallback_once() {
+    let mut providers = crate::llm::ProvidersFile::builtin();
+    let mut alias = providers.get("openrouter").unwrap().clone();
+    alias.name = "Second".into();
+    alias.api_key_env = Some("OPENROUTER_API_KEY".into());
+    providers.providers.insert("second".into(), alias);
+    let store = crate::llm::EnvFile::parse(
+        "OPENROUTER_API_KEY=key\nALTER_ZERO_API_KEY=fallback\nLM_API_TOKEN=local\n",
+    );
+    let choices =
+        LogoutChoice::from_providers(&providers, &store, |name| name == "OPENROUTER_API_KEY");
+    assert_eq!(choices.len(), 3);
+    let shared = choices.iter().find(|c| c.name.contains("Second")).unwrap();
+    assert!(shared.name.contains("OpenRouter"));
+    assert!(!shared.saved.is_empty() && !shared.oauth);
+    assert_eq!(shared.exported.as_deref(), Some("OPENROUTER_API_KEY"));
+    assert!(choices.iter().any(|c| c.env_var == "ALTER_ZERO_API_KEY"));
+    assert!(choices.iter().any(|c| c.name == "LM Studio"));
+}

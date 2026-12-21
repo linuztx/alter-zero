@@ -1296,6 +1296,11 @@ pub(super) fn resume_choice_fg() -> Color {
 /// hint) so the content sits off the frame's left edge.
 pub(super) const MODEL_INDENT: &str = "  ";
 
+/// What joins a terse hint's clauses (`↑↓ navigate  enter select  esc
+/// close`): two spaces, which `model_view::terse_hint_row` gives up whole
+/// clauses at on a narrow terminal.
+pub(super) const TERSE_HINT_SEPARATOR: &str = "  ";
+
 /// The column a list's **detail** hangs at — past [`MODEL_INDENT`] and the
 /// [`MODEL_MARKER`]'s width, so the `(n/total)` counter, the highlighted
 /// row's description and `/model`'s capability summary line up under the
@@ -1626,6 +1631,32 @@ pub(super) const LOGIN_NO_MATCH: &str = "No matching providers";
 /// The most provider rows shown at once (longer lists scroll to keep the
 /// selection **centered**, like the `/model` list — `centered_window`).
 pub(super) const LOGIN_MENU_MAX_ROWS: u16 = 8;
+
+// /logout uses /login's list and /archive's safe confirmation (docs/providers/logout.md).
+pub(super) const LOGOUT_TITLE: &str = "Sign out";
+pub(super) const LOGOUT_SUBTITLE: &str =
+    "Remove a saved API key or OAuth sign-in for all directories";
+pub(super) const LOGOUT_API_KEY: &str = "API key";
+pub(super) const LOGOUT_OAUTH: &str = "OAuth";
+pub(super) const LOGOUT_SHELL: &str = "shell";
+pub(super) const LOGOUT_HINT: &str = EXPORT_HINT;
+pub(super) const LOGOUT_CONFIRM_HINT: &str = LOGIN_PROVIDER_HINT;
+pub(super) const LOGOUT_CANCEL: &str = ASK_CANCEL_LABEL;
+pub(super) const LOGOUT_CANCEL_DESC: &str = "Keep the saved credential and return to the list.";
+pub(super) const LOGOUT_SIGN_OUT: &str = "Sign out";
+pub(super) const LOGOUT_DESC: &str = "Remove the local copy. Access at the provider stays valid.";
+pub(super) const LOGOUT_QUESTION: &str = "Sign out of ";
+pub(super) const LOGOUT_REMOVE: &str = "Remove";
+pub(super) const LOGOUT_FROM: &str = "from";
+pub(super) const LOGOUT_UNSET: &str = "To sign out, unset";
+pub(super) const LOGOUT_RESTART: &str = "in your shell and restart.";
+pub(super) const LOGOUT_OVERRIDE: &str = "Your shell still supplies";
+/// The fact after a row's kind when the session's model runs on it.
+pub(super) const LOGOUT_IN_USE: &str = "in use";
+/// The question's warning when Sign out leaves the session's model with no
+/// credential, so the session switches to the offline demo.
+pub(super) const LOGOUT_TO_DEMO: &str =
+    "The session runs on it, so it switches to the offline demo.";
 
 // --- The inline `/settings` menu (docs/config/settings.md). The `/model` picker's
 // framed shape with one extra row — the key hint under the description — and a

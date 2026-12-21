@@ -18,6 +18,23 @@ pub(super) fn model_placeholder_row(text: &str, color: Color, width: u16) -> Lin
     inset_placeholder_row(MODEL_INDENT, text, color, width)
 }
 
+/// A terse hint (`↑↓ navigate  enter select  esc close`) as its page's
+/// one dim row, fitted the way [`fitted_hint`] fits a spoken one: its
+/// clauses give way from the front — the move, then the act — so it never
+/// ends on a cut word and always keeps the key that closes
+/// (`docs/architecture/tui-design.md` *Hints*). Only a terminal too narrow
+/// for that last clause cuts it, on a `…`. Never through `wrap::wrap_text`,
+/// which would collapse the two spaces between its clauses.
+pub(super) fn terse_hint_row(text: &str, width: u16) -> Line<'static> {
+    let last = text.matches(TERSE_HINT_SEPARATOR).count();
+    let ranked: Vec<(&str, u8)> = text
+        .split(TERSE_HINT_SEPARATOR)
+        .enumerate()
+        .map(|(i, clause)| (clause, u8::try_from(last - i).unwrap_or(u8::MAX)))
+        .collect();
+    fit_clauses(&ranked, TERSE_HINT_SEPARATOR, width)
+}
+
 /// [`model_placeholder_row`] behind `indent` — [`MODEL_DETAIL_INDENT`] for a
 /// row of a list's detail.
 fn inset_placeholder_row(indent: &str, text: &str, color: Color, width: u16) -> Line<'static> {
@@ -35,6 +52,22 @@ fn inset_placeholder_row(indent: &str, text: &str, color: Color, width: u16) -> 
 pub(super) fn picker_header(title: &str, subtitle: &str, width: u16) -> Vec<Line<'static>> {
     let mut lines = vec![super::header::page_title_line(title, width)];
     lines.extend(model_wrapped_rows(subtitle, model_meta_color(), width));
+    lines
+}
+
+/// A page's `blocks` between the family's rules, exactly one blank row
+/// between two of them, so none ever stacks and none hugs a rule
+/// (`docs/architecture/view-flow.md` *The frame hugs its content*). An
+/// empty block takes no row.
+pub(super) fn framed_page(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
+    let mut lines = vec![model_rule(width)];
+    for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {
+        if i > 0 {
+            lines.push(Line::default());
+        }
+        lines.extend(block);
+    }
+    lines.push(model_rule(width));
     lines
 }
 
@@ -130,12 +163,17 @@ pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'
 /// left out whole — a hint never ends on a cut word, and always keeps the
 /// key that closes the page.
 pub(super) fn fitted_hint(clauses: &[(&str, u8)], width: u16) -> Line<'static> {
+    fit_clauses(clauses, FOOTER_SEPARATOR, width)
+}
+
+/// [`fitted_hint`]'s fit, with the dialect's `separator` between clauses.
+fn fit_clauses(clauses: &[(&str, u8)], separator: &str, width: u16) -> Line<'static> {
     let mut kept: Vec<(&str, u8)> = clauses.to_vec();
     let text = |kept: &[(&str, u8)]| {
         kept.iter()
             .map(|(clause, _)| *clause)
             .collect::<Vec<_>>()
-            .join(FOOTER_SEPARATOR)
+            .join(separator)
     };
     while cols(MODEL_INDENT) + cols(&text(&kept)) > usize::from(width) {
         let Some(drop) = kept

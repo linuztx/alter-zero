@@ -435,6 +435,17 @@ fn live_refresh_token(stored: &str) -> String {
         .unwrap_or_else(|| stored.to_string())
 }
 
+/// Whether `a` and `b` are one sign-in in this process: the same token, or
+/// two that rotated into the same one. One lock covers both reads, so a
+/// rotation landing between them cannot split the chain
+/// (`docs/providers/logout.md`).
+pub(super) fn same_chain(a: &str, b: &str) -> bool {
+    a == b
+        || rotations().lock().is_ok_and(|map| {
+            map.get(a).map_or(a, String::as_str) == map.get(b).map_or(b, String::as_str)
+        })
+}
+
 /// Note that `stored` (and the token actually presented, when they differ)
 /// has been superseded by `rotated`.
 fn note_rotation(stored: &str, presented: &str, rotated: &str) {
@@ -806,19 +817,16 @@ fn persist_refresh(rotated: &str, chain: &[&str]) {
     persist_refresh_to(&path, rotated, chain);
 }
 
-/// Write `rotated` under [`REFRESH_ENV_VAR`] in the store at `path`, but
-/// only while the store still holds this session's own `chain` — the token
-/// it started with and the one it actually presented — or no token at all
-/// (a credential from the process environment, or a store not created
-/// yet). A sign-in that landed while the refresh was in flight wrote its
-/// own token there, and a rotation of the chain that sign-in replaced must
-/// not overwrite it: the next launch would present a retired token and
-/// force the re-login the sign-in had just done. Returns whether it wrote.
+/// Keep a rotation only while its source still resolves. A later sign-in
+/// or logout wins (`docs/providers/logout.md`).
 fn persist_refresh_to(path: &std::path::Path, rotated: &str, chain: &[&str]) -> bool {
-    super::EnvFile::update_if(path, REFRESH_ENV_VAR, rotated, |current| {
-        current.is_none_or(|held| held.is_empty() || chain.contains(&held))
-    })
-    .is_ok_and(|written| written.is_some())
+    super::EnvFile::rotate(
+        path,
+        REFRESH_ENV_VAR,
+        rotated,
+        |held| chain.contains(&held),
+        |name| std::env::var(name).ok(),
+    )
 }
 
 /// What the sign-in confirmation names beside the provider: the organisation
@@ -1122,22 +1130,9 @@ mod tests {
             &["original", "rotated-2"]
         ));
         assert_eq!(stored(&path).as_deref(), Some("newer-sign-in"));
-        // No token in the store (a credential from the process environment) or
-        // no store at all: written, as it always was.
+        // A logout also wins. EnvFile tests cover first writes from an exported token.
         std::fs::write(&path, "OTHER=keep\n").unwrap();
-        assert!(persist_refresh_to(
-            &path,
-            "rotated-4",
-            &["original", "original"]
-        ));
-        assert_eq!(stored(&path).as_deref(), Some("rotated-4"));
-        let fresh = dir.path().join("fresh").join(".env");
-        assert!(persist_refresh_to(
-            &fresh,
-            "rotated-5",
-            &["original", "original"]
-        ));
-        assert_eq!(stored(&fresh).as_deref(), Some("rotated-5"));
+        assert!(!persist_refresh_to(&path, "late", &["original"]));
     }
 
     #[test]
@@ -1212,6 +1207,20 @@ mod tests {
             assert_eq!(live_refresh_token(key), key);
             assert!(!cache().lock().unwrap().contains_key(key));
         }
+    }
+
+    #[test]
+    fn logout_keeps_the_chain_an_exported_token_still_presents() {
+        // The shell's sign-in stays in effect (docs/providers/logout.md).
+        use crate::llm::{AuthScheme, auth};
+        let exported = "claude-shell-exported";
+        let saved = "claude-shell-saved";
+        authorize_with(exported, |_| Ok(cache_test_tokens(saved))).unwrap();
+        auth::forget_removed(AuthScheme::AnthropicConsole, saved, Some(exported));
+        assert_eq!(live_refresh_token(exported), saved);
+        assert!(cache().lock().unwrap().contains_key(saved));
+        auth::forget_removed(AuthScheme::AnthropicConsole, saved, None);
+        assert_eq!(live_refresh_token(exported), exported);
     }
 
     #[test]

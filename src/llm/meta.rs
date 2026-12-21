@@ -278,6 +278,11 @@ fn cache() -> MutexGuard<'static, KeyCache> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// Discard the key minted for an account removed by `/logout`.
+pub(super) fn forget(identity: &str) {
+    cache().0.remove(identity);
+}
+
 pub(super) fn authorize(identity: &str) -> Result<String> {
     cache().resolve(identity, Instant::now(), || mint(identity))
 }
@@ -346,7 +351,7 @@ pub(super) fn advise(status: u16, body: &str, identity: Option<&str>) -> Option<
     if is_rejected_key(status, body)
         && let Some(identity) = identity
     {
-        cache().0.remove(identity);
+        forget(identity);
     }
     auth_advice(status, body, true)
 }
@@ -648,5 +653,37 @@ mod tests {
             .to_string();
         assert!(error.contains("busy"), "{error}");
         assert!(!error.contains("do-not-display"), "{error}");
+    }
+
+    #[test]
+    fn logout_forgets_only_the_chosen_providers_key() {
+        use crate::llm::{AuthScheme, auth};
+
+        let identity = "identity-logout-test";
+        cache().0.insert(
+            identity.into(),
+            ("minted".into(), Instant::now() + Duration::from_secs(60)),
+        );
+        auth::forget(AuthScheme::ChatGptCodex, identity);
+        assert!(cache().0.contains_key(identity));
+        auth::forget(AuthScheme::MetaMuse, identity);
+        assert!(!cache().0.contains_key(identity));
+    }
+
+    #[test]
+    fn logout_keeps_the_key_the_shell_still_exports() {
+        // A token that never rotates is one sign-in only with itself
+        // (docs/providers/logout.md).
+        use crate::llm::{AuthScheme, auth};
+
+        let identity = "identity-shell-test";
+        cache().0.insert(
+            identity.into(),
+            ("minted".into(), Instant::now() + Duration::from_secs(60)),
+        );
+        auth::forget_removed(AuthScheme::MetaMuse, identity, Some(identity));
+        assert!(cache().0.contains_key(identity));
+        auth::forget_removed(AuthScheme::MetaMuse, identity, Some("identity-other"));
+        assert!(!cache().0.contains_key(identity));
     }
 }

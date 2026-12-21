@@ -232,6 +232,8 @@ impl Session<'_> {
                 // confirmed level arrives as SetThinking (docs/slash-commands/effort.md).
             }
             Action::OpenKeyOnboarding => self.open_key_onboarding(),
+            Action::OpenLogout => self.open_logout(),
+            Action::Logout(choice) => self.logout(&choice),
             Action::CloseKeyOnboarding => {
                 // Esc/Ctrl+C dismissed the flow. A device sign-in it was
                 // *past* answers Action::CancelDeviceLogin instead, so there

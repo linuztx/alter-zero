@@ -19,7 +19,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 
 | Path | What it holds |
 | --- | --- |
-| `.env` | Keys and sign-in tokens saved by `/login` |
+| `.env` | Keys and sign-in tokens saved by `/login` and removed by `/logout` |
 | `providers.toml` | Providers you've added yourself |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |

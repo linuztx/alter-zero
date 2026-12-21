@@ -32,6 +32,7 @@ turns the line into an ordinary message. If you see `No matching commands`,
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/goal` | Show the current goal. Add an objective to start work or use `clear`, `edit`, `pause` or `resume` | [Everyday use](everyday-use.md#set-a-goal) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
+| `/logout` | Remove a saved API key or OAuth sign-in | [Sign out](connecting-models.md#change-or-remove-a-sign-in) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
 | `/theme` | Choose the colour theme | [Configure Alter Zero](configuration.md#change-how-it-looks) |
 | `/mascot` | Choose the banner mascot | [Configure Alter Zero](configuration.md#change-how-it-looks) |
@@ -177,6 +178,7 @@ Some pages add their own:
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
+| `/logout` | **1** returns to the list, **2** confirms sign-out |
 | `/archive` | **1** keeps the conversation, **2** archives it |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
 

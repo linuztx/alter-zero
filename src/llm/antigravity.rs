@@ -970,6 +970,17 @@ fn live_refresh_token(stored: &str) -> String {
         .unwrap_or_else(|| stored.to_string())
 }
 
+/// Whether `a` and `b` are one sign-in in this process: the same token, or
+/// two that rotated into the same one. One lock covers both reads, so a
+/// rotation landing between them cannot split the chain
+/// (`docs/providers/logout.md`).
+pub(super) fn same_chain(a: &str, b: &str) -> bool {
+    a == b
+        || rotations().lock().is_ok_and(|map| {
+            map.get(a).map_or(a, String::as_str) == map.get(b).map_or(b, String::as_str)
+        })
+}
+
 fn cached_bearer(refresh_token: &str) -> Option<String> {
     let presented = live_refresh_token(refresh_token);
     let map = bearers().lock().ok()?;
@@ -1341,17 +1352,18 @@ fn bearer_for(refresh_token: &str) -> Result<String> {
 }
 
 /// Write a rotated refresh token back into the `.env` store — only while the
-/// store still holds this session's own chain (or nothing), so a sign-in
+/// source still holds this session's own chain, so a sign-in or logout
 /// that landed meanwhile is never overwritten. Best-effort.
 fn persist_refresh(rotated: &str, chain: &[&str]) {
     let Some(path) = setting(&STORE_PATH) else {
         return;
     };
-    let _ = super::EnvFile::update_if(
+    super::EnvFile::rotate(
         std::path::Path::new(&path),
         REFRESH_ENV_VAR,
         rotated,
-        |held| held.is_none_or(|held| held.is_empty() || chain.contains(&held)),
+        |held| chain.contains(&held),
+        |name| std::env::var(name).ok(),
     );
 }
 
@@ -1800,6 +1812,22 @@ mod tests {
         );
         assert_eq!(entries[2].reasoning, None);
         assert!(entries.iter().all(|e| e.service_tiers.is_empty()));
+    }
+
+    #[test]
+    fn logout_keeps_the_chain_an_exported_token_still_presents() {
+        // The shell's sign-in stays in effect (docs/providers/logout.md).
+        use crate::llm::{AuthScheme, auth};
+        let exported = "1//shell-exported";
+        let saved = "1//shell-saved";
+        rotations()
+            .lock()
+            .unwrap()
+            .insert(exported.to_string(), saved.to_string());
+        auth::forget_removed(AuthScheme::GoogleAntigravity, saved, Some(exported));
+        assert_eq!(live_refresh_token(exported), saved);
+        auth::forget_removed(AuthScheme::GoogleAntigravity, saved, None);
+        assert_eq!(live_refresh_token(exported), exported);
     }
 
     #[test]
