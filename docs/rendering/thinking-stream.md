@@ -31,6 +31,21 @@ the turn, in the bullet-less shape `Done for 7s` already uses, with the
 `(ctrl+o to expand)` hint saying where the thought went — the same promise a
 capped tool peek makes.
 
+## Brief phases
+
+In the main conversation with **Verbose output** off, the live block and
+the `Thinking for Ns` status clause first appear on a draw at least
+`REASONING_PREVIEW_DELAY` (150 ms) into the current phase. The strip uses
+the phase duration already injected by `App::set_status_times`. A short
+phase therefore spends no preview rows, even in a long turn. An open tool
+group keeps the preview slot throughout. Its status clause follows the
+same delay.
+
+The delay applies only to the live display. Token counting and Ctrl+O
+start with the first chunk. The phase ends immediately on text or a tool
+call, preserving the summary, history and the group's usual folding rules.
+Verbose output and agent session views keep the immediate preview.
+
 ## Where the weight goes
 
 All of it to the live block, none to the settled line:
@@ -208,8 +223,8 @@ the cell splices itself into the paragraph that was streaming, and `history` —
 where the thought was just appended — disagrees with scrollback, so a resize
 repaint reorders them.
 
-**The flush happens at `ThinkingStart`, as the live block goes up** (updated
-2026-08-08) — not at the phase's end. The block is a cell like a tool's, and a
+**The flush happens at `ThinkingStart`**, even when the live preview waits.
+The block is a cell like a tool's, and a
 cell needs the spacer above it *while it is live*, not once it settles: the
 `● Thinking…` header used to butt straight against the paragraph that was
 still streaming (the reported bug) and then jolt down a row when the phase
@@ -219,8 +234,7 @@ line, `finish` doesn't — so the text the model just wrote is whole on screen
 while it thinks about what to do next. The gate is the display: a hidden
 phase (`show_thinking()` false) shows no block, so it must not split the
 reply, and nothing about that path changes. A *shown* phase that ends up with
-no text still leaves the split — but its header was on screen, so the break
-is honest, and the real backend only ever opens a phase holding a reasoning
+no text still leaves the split. The real backend opens a phase on a reasoning
 delta (`llm::backend` sends `ThinkingStart` from inside
 `if !delta.reasoning.is_empty()`). `settle_reasoning` keeps its own flush:
 it is a no-op after the start's, and it is still the one that runs for an

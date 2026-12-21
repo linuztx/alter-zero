@@ -605,8 +605,22 @@ fn a_thinking_phase_inside_the_group_leaves_the_strip_to_its_cell() {
     // the model is thinking and Ctrl+O shows the thought
     // (docs/tools/tool-groups.md *Thoughts*).
     let mut app = holding_a_read("a.py");
+    let frozen = crate::ui::view_flow_signature(&app, 44, 6, usize::MAX);
+    assert!(frozen.is_some());
     app.begin_reasoning();
     app.push_thinking("Now the tests.");
+    for ms in [12, 200] {
+        app.set_status_times(Duration::from_secs(3), Some(Duration::from_millis(ms)));
+        assert_eq!(
+            crate::ui::view_flow_signature(&app, 44, 6, usize::MAX),
+            frozen
+        );
+        let strip = crate::ui::live::strip_lines(&app, 100, None, 2);
+        assert_eq!(
+            strip.iter().any(|l| plain(l).contains("Thinking for")),
+            ms == 200
+        );
+    }
     let rows = preview_rows(&app, 80);
     let preview = texts(&preview_lines(&app, 80, None, rows));
     assert_eq!(usize::from(rows), preview.len());
@@ -622,6 +636,7 @@ fn a_thought_with_no_group_open_keeps_its_own_block() {
     app.begin_stream();
     app.begin_reasoning();
     app.push_thinking("Before anything is read.");
+    app.set_status_times(Duration::from_secs(1), Some(Duration::from_secs(1)));
     let rows = preview_rows(&app, 80);
     let preview = texts(&preview_lines(&app, 80, None, rows));
     assert_eq!(usize::from(rows), preview.len());

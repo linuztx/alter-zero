@@ -680,10 +680,9 @@ the block in `ui::live::preview_lines` and `ui::preview_rows` alike, so the
 rows drawn and the rows reserved agree). A block there grew the strip by a
 gap and its rows on every thought and gave them back at the next call, the
 box bouncing between two reads; the group's line and its hint row hold still
-instead. The status line still says the model is thinking
-(`Thinking for 6s`), and Ctrl+O shows the thought as it streams. A thought
-with no group open — before the first read, or in a turn with none — keeps
-its block and its line (`docs/rendering/thinking-stream.md`).
+instead. The status clause (`Thinking for 6s`) appears after 150 ms and
+Ctrl+O shows the thought as it streams. Outside a group, a shorter phase
+goes straight to its summary (`docs/rendering/thinking-stream.md`).
 
 ## Where it does not apply
 

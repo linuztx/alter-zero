@@ -66,6 +66,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Brief thinking phases** go straight to their summary with **Verbose
+  output** off. The live thinking block and status label wait 150 ms, so
+  a quick response no longer flashes extra rows above the prompt.
+
 - **Scratchpad writes** no longer flash a file preview or push the prompt
   down while the file path is arriving with **Verbose output** off. Ctrl+O
   still shows the file as it streams.

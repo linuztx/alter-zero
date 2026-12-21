@@ -131,7 +131,9 @@ real backend's own latency plays the same role.
   it from a `StreamEvent::Retrying`; the next streamed chunk clears it (the
   request recovered). The dummy never retries.
 - **Thinking for {m}** — shown *only while actively thinking* (the `{m}`
-  humanized by `format_elapsed` like the elapsed); dropped once thinking ends.
+  humanized by `format_elapsed` like the elapsed). With **Verbose output**
+  off, the main turn waits 150 ms into each phase, matching the live block
+  (`docs/rendering/thinking-stream.md`). The clause disappears at phase end.
   It wears the palette's **purple** (`status_thinking_color()`), the hue that
   means *reasoning* on this screen: the footer's thinking mode wears it too
   (`docs/screen/footer.md`), so the effort and the thinking it buys read as one fact.

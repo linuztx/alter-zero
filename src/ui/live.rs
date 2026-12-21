@@ -217,8 +217,24 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     if !group.is_empty() {
         return Some(group);
     }
+    strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
+}
+
+/// A short phase settles directly. Only its live indicators wait, so Ctrl+O,
+/// the token tally and the reply all advance immediately.
+fn thinking_ready(app: &App) -> bool {
+    app.settings().verbose
+        || app
+            .status()
+            .and_then(|status| status.thinking)
+            .is_some_and(|elapsed| elapsed >= REASONING_PREVIEW_DELAY)
+}
+
+/// A group holds the preview through a thought. A hidden block must leave
+/// the group's frozen rows alone even when the strip overflows.
+fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
     app.live_thought()
-        .map(|thought| live_reasoning_lines(thought, app.pulse(), width))
+        .filter(|_| app.tool_group_range().is_none() && thinking_ready(app))
 }
 
 /// In the compact strip a write can still join the scratchpad group until
@@ -521,8 +537,15 @@ pub(super) fn strip_lines(
         } else {
             // While some task is in progress the spinner wears its
             // activeForm instead of the turn's verb (docs/tools/task-tools.md).
-            app.status()
-                .map(|status| styled_status_line(status, app.live_verb(), app.spinner(), width))
+            app.status().map(|status| {
+                super::status::render_status_line(
+                    status,
+                    app.live_verb(),
+                    app.spinner(),
+                    width,
+                    thinking_ready(app),
+                )
+            })
         };
         lines.push(line.unwrap_or_default());
         // The rows hanging off the status line, in `hang_rows`' sum: the
@@ -615,7 +638,7 @@ fn strip_preview_is_live_cells(app: &App) -> bool {
     app.agent_group().is_some()
         || !app.tool_queue().is_empty()
         || strip_drafts(app).next().is_some()
-        || app.reasoning().is_some()
+        || strip_thought(app).is_some()
         || app.tool_group_range().is_some()
 }
 
@@ -660,7 +683,7 @@ pub(super) fn strip_flow_key(app: &App) -> u64 {
     let mut hasher = DefaultHasher::new();
     app.agent_view.hash(&mut hasher);
     strip_has_status(app).hash(&mut hasher);
-    app.reasoning().is_some().hash(&mut hasher);
+    strip_thought(app).is_some().hash(&mut hasher);
     app.streaming_text().is_some().hash(&mut hasher);
     let queue = app
         .viewed_agent()

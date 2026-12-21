@@ -1569,12 +1569,13 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - On `ToolEnd{output,ok,truncated}`: `end_tool` records the finished tool; commit it
   *collapsed* (green/red) to scrollback. The full output is kept for the Ctrl+O
   view.
-- On `ThinkingStart`/`ThinkingEnd`: the loop flips its `thinking_start` `Instant`
-  so the status line shows/drops `Thinking for Ns`; nothing is committed (thinking
-  is live-only). Each `ThinkingChunk` in between is counted into the token tally
-  (`App::push_thinking`, which also accumulates it for the thinking stream's
-  live block when a phase is open — `docs/rendering/thinking-stream.md`), so the count keeps
-  ticking while the model thinks.
+- On `ThinkingStart`/`ThinkingEnd` the loop starts and stops the phase
+  clock. Each `ThinkingChunk` counts toward the tally immediately. In the
+  main conversation with **Verbose output** off, the live block and
+  `Thinking for Ns` clause wait 150 ms on that clock. The transcript
+  receives the thought immediately when thinking is shown. The phase
+  settles without delay, either as a summary or inside an open group
+  (`docs/rendering/thinking-stream.md`).
 - On `ToolCallDelta(piece)`: the model is generating a call. The piece is
   counted into the tally and folded into the round's drafts
   (`App::push_tool_call_fragment`). The piece that opens a `write` flushes

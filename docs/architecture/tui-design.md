@@ -411,10 +411,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
   `… +N lines (ctrl+o to expand)` or show a lone extra row whole. Files
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
-- **Live things settle into facts**: `● Thinking…` becomes a dim,
-  bullet-less `Thought for 1m 5s · 1.5k tokens`; a group's `● Reading 2
-  files…` becomes `Read 2 files (ctrl+o to expand)`; a turn ends on
-  `Hatched for 12s · 11:14 PM`, the time it finished (`docs/rendering/thinking-stream.md`,
+- **Live cells settle into facts**. With **Verbose output** off, show the thinking
+  block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less
+  `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
+  `Read 2 files (ctrl+o to expand)`. End turns with the finish time,
+  `Hatched for 12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
   `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
