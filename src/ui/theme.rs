@@ -1351,8 +1351,8 @@ pub(super) fn model_active_color() -> Color {
 /// The mark appended to the active model's row.
 pub(super) const MODEL_ACTIVE_MARK: &str = " ✓";
 
-/// The model id and provider tag share the settings picker's column gap.
-pub(super) const MODEL_PROVIDER_GAP: usize = SETTINGS_VALUE_GAP;
+/// Maximum gap between the longest visible model id and the provider column.
+pub(super) const MODEL_PROVIDER_GAP: usize = 4;
 pub(super) const MODEL_PROVIDER_OPEN: &str = "[";
 pub(super) const MODEL_PROVIDER_CLOSE: &str = "]";
 pub(super) const MODEL_FAILURE_SEP: &str = " — ";

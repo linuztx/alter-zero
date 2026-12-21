@@ -497,8 +497,9 @@ an installer.
   under `refreshing…` while it is fetched again, each fetch outliving the
   picker that started it (kept when it lands, waited on by a reopen,
   retired by a `/login` save) — merging them into one
-  searchable list as they land. The id and provider columns stay aligned
-  across the seven-row window. The arrow tracks the highlight and the
+  searchable list as they land. Provider tags align just beyond the
+  longest visible model id. Search accepts both the hyphenated tag and
+  the configured provider id. The arrow tracks the highlight and the
   check marks the model in use. The highlighted entry supplies the name
   and capability summary below the counter. Failed providers appear with
   their reasons there, followed by the keys available for this search

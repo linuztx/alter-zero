@@ -33,8 +33,10 @@ release heading when a version is cut.
 
 ### Changed
 
-- **Compare models before switching.** `/model` aligns providers with model
-  ids and shows the highlighted model’s context window and capabilities.
+- **Compare models before switching.** `/model` aligns provider tags beside
+  the visible model ids. Search accepts both `chatgpt-codex` and
+  `chatgpt_codex`. The highlighted model’s context window and capabilities
+  appear below the list.
   The search field and keyboard guide explain how to filter and select.
   Provider failures appear once with the reason.
   [Choose a model](docs/guides/connecting-models.md#choose-a-model)

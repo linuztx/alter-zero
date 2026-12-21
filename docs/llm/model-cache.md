@@ -206,8 +206,8 @@ An age that cannot be computed is omitted. A pending first listing reads
 notes fit whole or yield, with work in progress taking priority over age.
 
 ```
-  → anthropic/claude-sonnet-5   [openrouter] ✓
-    deepseek/deepseek-r1        [openrouter]
+  → anthropic/claude-sonnet-5    [openrouter] ✓
+    deepseek/deepseek-r1         [openrouter]
     (1/2) · updated 2h ago · refreshing…
 
     Anthropic: Claude Sonnet 5 · 200k context · Reasoning · Image input

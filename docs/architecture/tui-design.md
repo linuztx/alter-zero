@@ -171,8 +171,9 @@ tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
   (`THEME_MENU_MAX_ROWS`), three on a compact page (`COMPACT_LIST_ROWS`).
 - **Columns hold still**: a column is sized from every row it could show,
   never the visible window or one row's text (the `/settings` value column,
-  `/usage`'s one bar length). Every frame of a spinner, mascot or ripple is
-  one width.
+  `/usage`'s one bar length). The `/model` tag is the exception so a long
+  off-screen id cannot force a wide gap. Every frame of a spinner, mascot
+  or ripple is one width.
 - **Width is display columns** (`wrap::cols`), never `chars().count()`, and
   every painted cell goes through `term::visible_cells`
   (`docs/rendering/table-streaming.md`).
@@ -265,9 +266,10 @@ Reach for these before writing a builder.
   lists, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
-  filters. `/model` aligns provider tags like `/settings` values, reserves the
-  check and cuts long ids in the middle. It keeps the name and whole
-  capability facts as the window shrinks to three. Like `/skills`, its search
+  filters. `/model` aligns dim hyphenated provider tags four spaces past
+  the longest visible id. It reserves the active check and narrows the gap
+  to one space before cutting long ids in the middle. It keeps the name and
+  whole capability facts as the window shrinks to three. Like `/skills`, its search
   field suggests what to type and scrolls with the caret.
   `/settings` and `/skills` match a row's description too.
   **Terminal title** follows **Thread title** in `/settings`. It cycles

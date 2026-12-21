@@ -87,13 +87,13 @@ fn the_whole_page_is_titled_and_lists_seven_models_under_the_search_prompt() {
             "",
             "  ❯ Search by model or provider",
             "",
-            "  → stub/model-00   [stub] ✓",
-            "    stub/model-01   [stub]",
-            "    stub/model-02   [stub]",
-            "    stub/model-03   [stub]",
-            "    stub/model-04   [stub]",
-            "    stub/model-05   [stub]",
-            "    stub/model-06   [stub]",
+            "  → stub/model-00    [stub] ✓",
+            "    stub/model-01    [stub]",
+            "    stub/model-02    [stub]",
+            "    stub/model-03    [stub]",
+            "    stub/model-04    [stub]",
+            "    stub/model-05    [stub]",
+            "    stub/model-06    [stub]",
             "    (1/12) · loading more…",
             "",
             "    Stub: Model 0",
@@ -1222,29 +1222,44 @@ fn a_list_dated_at_the_edge_of_time_names_no_age() {
 }
 
 #[test]
-fn model_columns_hold_still_across_windows_and_keep_the_active_provider() {
+fn model_tags_align_to_the_visible_ids_and_keep_the_active_provider() {
     use crate::ui::wrap::cols;
 
     let mut models = twelve_stub_models();
-    models[0] = model_entry("界", "local", "Local");
-    models[1] = model_entry("shared", "first", "First");
-    models[2] = model_entry("shared", "second", "Second");
+    models[0] = model_entry("界_id", "local", "Local");
+    models[1] = model_entry("gpt-6.3-astra", "chatgpt_codex", "Astra");
+    models[2] = model_entry("gpt-6.3-astra", "other_api_v2", "Astra");
     models[11] = model_entry("outside-the-first-window", "other", "Other");
-    let mut picker = model_picker(models, 1, "shared");
-    picker.active_provider = "second".into();
-    for (height, selected) in [(TALL, 1), (TALL, 10), (12, 1), (12, 10)] {
-        picker.selected = selected;
-        let page = page_at(&picker, 80, height);
-        let rows: Vec<_> = page.iter().filter(|s| s.contains('[')).collect();
-        assert_eq!(rows.len(), if height == TALL { 7 } else { 3 });
-        for row in rows {
-            let (id, tag) = row.split_once('[').unwrap();
-            assert_eq!(cols(id), cols("    outside-the-first-window   "), "{row}");
-            assert_eq!(tag.contains('✓'), tag.starts_with("second]"), "{row}");
-            if tag.starts_with("first]") {
-                assert!(id.starts_with("  → shared"));
+    let mut picker = model_picker(models, 1, "gpt-6.3-astra");
+    picker.active_provider = "other_api_v2".into();
+    for height in [TALL, 12] {
+        for (selected, longest) in [(1, "gpt-6.3-astra"), (10, "outside-the-first-window")] {
+            picker.selected = selected;
+            let page = page_at(&picker, 80, height);
+            let rows: Vec<_> = page.iter().filter(|s| s.contains('[')).collect();
+            assert_eq!(rows.len(), if height == TALL { 7 } else { 3 });
+            for row in &rows {
+                let (id, tag) = row.split_once('[').unwrap();
+                assert_eq!(cols(id), cols("    ") + cols(longest) + 4, "{row}");
+                assert_eq!(tag.contains('✓'), tag.starts_with("other-api-v2]"), "{row}");
+            }
+            if selected == 1 {
+                assert!(rows[0].starts_with("    界_id"));
+                assert_eq!(rows[1], "  → gpt-6.3-astra    [chatgpt-codex]");
+                assert_eq!(rows[2], "    gpt-6.3-astra    [other-api-v2] ✓");
             }
         }
+    }
+}
+
+#[test]
+fn the_provider_gap_shrinks_before_either_label_is_cut() {
+    let id = "gpt-6.3-astra";
+    let picker = model_picker(vec![model_entry(id, "chatgpt_codex", "Astra")], 0, id);
+    for (width, gap) in [(38, "    "), (37, "   "), (36, "  "), (35, " ")] {
+        let page = page_at(&picker, width, TALL);
+        let row = page.iter().find(|line| line.contains('→')).unwrap();
+        assert_eq!(row, &format!("  → {id}{gap}[chatgpt-codex] ✓"));
     }
 }
 

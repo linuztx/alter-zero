@@ -752,37 +752,43 @@ pub(super) fn linked_segments(line: &str, base: Style) -> Vec<(String, Style)> {
     out
 }
 
-/// Size both columns once for the filtered catalog. The id gets at least
-/// half the space when both are long. A short column lends the other its
-/// spare room. Reserve the check even when the active row is off screen.
+/// Size both columns from just the visible rows so a long id elsewhere in
+/// the catalog cannot push the tags away. The id gets at least half the
+/// space when both are long. Reserve the check even when it is off screen.
 struct ModelColumns {
     id: usize,
+    gap: usize,
     provider: usize,
 }
 
 impl ModelColumns {
-    fn new(matches: &[&ModelEntry], width: u16) -> Self {
+    fn new(visible: &[&ModelEntry], width: u16) -> Self {
         let mut id = 0;
         let mut provider = 0;
-        for entry in matches {
+        for entry in visible {
             id = id.max(cols(&entry.id));
             provider = provider.max(cols(&entry.provider));
         }
         let room = usize::from(width).saturating_sub(row_head_cols() + cols(MODEL_ACTIVE_MARK));
-        let available = room.saturating_sub(
-            MODEL_PROVIDER_GAP + cols(MODEL_PROVIDER_OPEN) + cols(MODEL_PROVIDER_CLOSE),
-        );
+        let inner = room.saturating_sub(cols(MODEL_PROVIDER_OPEN) + cols(MODEL_PROVIDER_CLOSE));
+        // Give up padding before cutting a variant suffix or provider.
+        let gap = inner
+            .saturating_sub(id + provider)
+            .clamp(1, MODEL_PROVIDER_GAP);
+        let available = inner.saturating_sub(gap);
         let cap = (available / 2).max(available.saturating_sub(id));
         // A tag containing only an ellipsis cannot identify a provider.
         if provider == 0 || (cap < provider && cap <= cols(STATUS_ELLIPSIS)) {
             return Self {
                 id: room,
+                gap: 0,
                 provider: 0,
             };
         }
         let provider = provider.min(cap);
         Self {
             id: id.min(available - provider),
+            gap,
             provider,
         }
     }
@@ -791,8 +797,9 @@ impl ModelColumns {
         let id = ellipsize_middle(&entry.id, self.id);
         let mut spans = marked_row_head(&id, selected);
         if self.provider > 0 {
-            let pad = self.id.saturating_sub(cols(&id)) + MODEL_PROVIDER_GAP;
-            let provider = ellipsize_middle(&entry.provider, self.provider);
+            let pad = self.id.saturating_sub(cols(&id)) + self.gap;
+            let provider =
+                ModelPicker::provider_label(&ellipsize_middle(&entry.provider, self.provider));
             spans.push(Span::raw(" ".repeat(pad)));
             spans.push(Span::styled(
                 format!("{MODEL_PROVIDER_OPEN}{provider}{MODEL_PROVIDER_CLOSE}"),
@@ -1118,10 +1125,11 @@ pub(super) fn model_view_lines(
     }
 
     let selected = picker.selected.min(matches.len() - 1);
-    let columns = ModelColumns::new(&matches, width);
     let window = |max| {
         let (above, range, below) = list_window(matches.len(), selected, max);
-        let rows = matches[range.clone()]
+        let visible = &matches[range.clone()];
+        let columns = ModelColumns::new(visible, width);
+        let rows = visible
             .iter()
             .zip(range)
             .map(|(m, i)| columns.row(m, i == selected, picker.is_active(m)))

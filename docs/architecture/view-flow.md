@@ -104,8 +104,8 @@ because there they say where one thing ends and the next begins.
                                              (blocks keep their gaps…)
   ❯ cla
 
-  → anthropic/claude-3-haiku   [openrouter]
-    claude-opus-4-8-fast       [a0_venice] ✓
+  → anthropic/claude-3-haiku    [openrouter]
+    claude-opus-4-8-fast        [a0-venice] ✓
     (1/2)
 
     Anthropic: Claude 3 Haiku · 200k context

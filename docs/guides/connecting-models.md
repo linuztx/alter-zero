@@ -135,11 +135,14 @@ listed under Ollama.
 
 ## Choose a model
 
-Run `/model` to see models from all your connected providers. Each row pairs
-a model id with its `[provider]`. The **✓** marks the one in use. Move the
-**→** to preview a different model before switching. Below the list you can
-see its name and any reported context window, reasoning, image input and
-fast mode that fit on the line.
+Run `/model` to see models from all your connected providers. The provider
+tags line up beside the visible models. You can search for either the
+displayed `chatgpt-codex` or its configured id, `chatgpt_codex`.
+
+The **✓** marks the model in use. Move the **→** to preview a different
+model before switching. Below the list you can see its name and any
+reported context window, reasoning, image input and fast mode that fit
+on the line.
 
 If a provider says `not refreshed`, you can still pick from its saved list.
 An `unavailable` provider has no saved list. Check the reason below the list

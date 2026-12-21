@@ -182,9 +182,9 @@ wait_for 10 "$S200" -F "Signed in to Meta Muse" || fail "Meta sign-in never succ
 expect_eq "$(cat "$SMOKE_CFG/.env")" "META_MUSE_IDENTITY_TOKEN=identity-200" "wrong stored credential"
 
 submit "$S200" /model
-picker="$(wait_pane 10 "$S200" -E "muse-spark-1\.3 +\[meta_muse\]")"
+picker="$(wait_pane 10 "$S200" -E "muse-spark-1\.3 +\[meta-muse\]")"
 dump "Muse models" "$picker"
-expect_has "$picker" -E "muse-spark-1\.3 +\[meta_muse\]" "Muse not listed"
+expect_has "$picker" -E "muse-spark-1\.3 +\[meta-muse\]" "Muse not listed"
 expect_lacks "$picker" -F "muse-image" "image generator listed as a chat model"
 keys "$S200" Enter
 # A fresh pick starts at the level Meta runs with none sent: high for Spark.

@@ -304,8 +304,8 @@ queries scroll at the caret, just as in `/skills`.
 
   ❯ cla
 
-  → anthropic/claude-3-haiku   [openrouter]
-    claude-opus-4-8-fast       [a0_venice] ✓
+  → anthropic/claude-3-haiku    [openrouter]
+    claude-opus-4-8-fast        [a0-venice] ✓
     (1/2) · loading more…
 
     Anthropic: Claude 3 Haiku · 200k context · Image input
@@ -314,11 +314,17 @@ queries scroll at the caret, just as in `/skills`.
 ──────────────────────────────────────────────────────────────────────
 ```
 
-The seven-row window (`MODEL_MENU_MAX_ROWS`) centres on the arrow. As in
-`/settings`, every matching row contributes to the column widths, including
-rows outside the window. A long id keeps both ends around an ellipsis so
-version suffixes remain visible. The active check has a reserved seat, even
-when the provider tag must shrink.
+The seven-row window (`MODEL_MENU_MAX_ROWS`) centres on the arrow. The
+provider column starts four spaces after the longest visible id. The
+gap shrinks to one space before either label is cut. Only the current
+window sets the widths, so a long id elsewhere in a large catalog
+cannot push the tags away. Long ids keep both ends around an
+ellipsis so version suffixes remain visible. The active check has a
+reserved seat even when the tag shrinks.
+
+Provider tags show hyphens in place of underscores. Search accepts both
+the tag spelling and the configured id. Selection and storage use the
+configured id.
 
 The detail row identifies the highlighted model and shows the context
 window, reasoning support, image input and fast mode when listed. An
