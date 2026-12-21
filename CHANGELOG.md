@@ -14,6 +14,10 @@ release heading when a version is cut.
 
 ### Added
 
+- **Sign out with [`/logout`](docs/guides/connecting-models.md#change-or-remove-a-sign-in).**
+  Pick a provider and confirm to remove its saved API key or OAuth sign-in.
+  The picker tells you when your shell still supplies the credential.
+
 - **Add an MCP server without restarting.** Ask the agent to run
   `az mcp add`, then send your next message or open `/mcp`. Review the
   command or URL, press Space to select the server, then press Enter

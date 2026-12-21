@@ -906,7 +906,10 @@ pub fn cursor_visible(app: &App) -> bool {
     if let Some(onboarding) = &app.key_onboarding
         && matches!(
             onboarding.step,
-            KeyStep::Device | KeyStep::SigninMethod | KeyStep::Method
+            KeyStep::Device
+                | KeyStep::SigninMethod
+                | KeyStep::Method
+                | KeyStep::ConfirmLogout { .. }
         )
     {
         return false;
@@ -1367,14 +1370,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             // frame's top, off the code and out of the way of the countdown's
             // redraws.
             KeyStep::Device => (0, DEVICE_CURSOR_ROW),
+            KeyStep::ConfirmLogout { .. } => return menu_marker_seat(&lines, area),
             // One mask glyph per key character sits after the prompt.
             KeyStep::Key => (
                 onboarding.key_input.chars().count(),
                 prompt.unwrap_or(DEVICE_CURSOR_ROW),
             ),
-            // The three lists are one shape — none carries a title — so their
-            // filter is the frame's first content row.
-            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local => {
+            // Find the filter even when the sign-out header wraps or yields.
+            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local | KeyStep::Logout => {
                 (cols(&onboarding.query), prompt.unwrap_or(DEVICE_CURSOR_ROW))
             }
             // After what was typed: the address as typed, or one mask glyph

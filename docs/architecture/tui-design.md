@@ -262,7 +262,7 @@ Reach for these before writing a builder.
 ### The families
 
 - **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login`'s
-  lists, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
+  lists, `/logout`, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters. `/settings` and `/skills` match a row's description too.
@@ -284,7 +284,7 @@ Reach for these before writing a builder.
   undone; copying keeps the page open, with a toast.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
-- **Confirmations** — `/archive`, `/goal`'s replacement and resume pages and
+- **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume pages and
   `/worktree`'s removal ask the question in the title. A dim line below
   states the change or objective. The safe answer comes first and starts
   highlighted, so pressing Enter right away changes nothing. A paused goal
@@ -333,7 +333,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | dialect | shape | where |
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
-| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
@@ -542,7 +542,7 @@ says why. A new page adds its row in the same commit.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md` |
+| `login_view` | `/login`, `/logout` | pickers, questions, forms, waits, `archive_view` confirmation | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |

@@ -1,0 +1,37 @@
+# Signing out with `/logout`
+
+The account and key lists in `/login` both write to the same credential
+file. A single searchable list in `/logout` lets someone who uses both
+find a provider without remembering which list it came from. The rows
+label the credential as an API key or OAuth. A local server can have a
+token too. Its address alone never counts as a credential.
+
+The picker uses `KeyOnboarding`'s filter, window, paste and escape handling.
+Enter opens the two-answer confirmation from `/archive`, with **Cancel**
+selected. Going back preserves the filter and selection. The question names
+the provider and the text names the variable and file. Only variable names
+and provider metadata reach the page. A shell-only row explains how to
+unset the variable. If both sources exist, removing the file copy leaves
+the shell copy in effect. No request is sent to revoke a key or account.
+
+## What changes
+
+- Read the provider table and credential file when opening the picker.
+  Group providers sharing a variable. Treat ChatGPT Codex's legacy variable
+  as part of its sign-in. Show the generic `ALTER_ZERO_API_KEY` once as a
+  shared key, never as a separate account at every provider.
+- Apply the removal to the current file under the same lock and private
+  atomic replacement as `/login`. Remove every matching assignment, including
+  duplicates and exported lines. Preserve other variables, blank lines and
+  comments. Refuse a change to the selected credential since the picker
+  opened. A late OAuth rotation must not recreate a removed sign-in.
+- Refresh key resolution and image generation, forget cached credentials,
+  retire pending model lists and discard kept listings for affected providers.
+  When the active model loses its credential, return to the offline demo
+  and keep the conversation and saved model preference. A provider named
+  in `ALTER_ZERO_PROVIDER` still needs a credential unless it accepts
+  keyless requests. A new sign-in and `/model` can switch back. Leave running
+  turns alone by asking the user to finish or interrupt before signing out.
+
+See `docs/llm/llm.md` for credential precedence, `docs/llm/model-cache.md`
+for list invalidation and `docs/architecture/view-flow.md` for compact pages.

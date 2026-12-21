@@ -1834,3 +1834,76 @@ fn every_server_page_hugs_its_frame_and_never_stacks_blanks() {
         }
     }
 }
+
+#[test]
+fn logout_picker_sheds_to_the_filter_and_confirms_without_showing_secrets() {
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    use crate::ui::login_view::key_onboarding_lines;
+    let mut app = App::new();
+    let store = EnvFile::parse(
+        "OPENROUTER_API_KEY=private-key\nCHATGPT_CODEX_REFRESH_TOKEN=private-token\n",
+    );
+    let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |name| {
+        name == "CHATGPT_CODEX_REFRESH_TOKEN"
+    });
+    app.open_logout(choices, "~/.alter-zero/.env");
+    for width in [36, 90] {
+        let lines = key_onboarding_lines(app.key_onboarding.as_ref().unwrap(), width, 40);
+        assert_frame_hugs_content("logout list", &lines);
+        assert!(wears_the_title_dress(&lines[1]));
+        let text = login_page_at(&app, width, 40).join("\n");
+        assert!(
+            text.contains("ChatGPT Codex · OAuth") && text.contains("OpenRouter · API key"),
+            "{text}"
+        );
+        assert!(!text.contains("private-"));
+        assert_sheds_to_its_search_line(
+            |height| login_page_at(&app, width, height),
+            "",
+            "→ ChatGPT",
+            "enter",
+        );
+        for height in 1..=25 {
+            assert_caret_on_search_line(&app, &login_page_at(&app, width, height), width, "");
+        }
+    }
+    app.key_onboarding.as_mut().unwrap().step = KeyStep::ConfirmLogout { selected: 0 };
+    let lines = key_onboarding_lines(app.key_onboarding.as_ref().unwrap(), 78, 40);
+    assert_frame_hugs_content("logout confirmation", &lines);
+    assert!(wears_the_title_dress(&lines[1]));
+    assert!(!cursor_visible(&app));
+    let text = login_page_at(&app, 78, 40).join("\n");
+    for part in [
+        "Sign out of ChatGPT Codex?",
+        "❯ 1. Cancel",
+        "2. Sign out",
+        "CHATGPT_CODEX_REFRESH_TOKEN",
+        "shell",
+        "~/.alter-zero/.env",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(!text.contains("private-"));
+}
+
+#[test]
+fn logout_keeps_escape_visible_on_a_narrow_terminal() {
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    let mut app = App::new();
+    let store = EnvFile::parse("OPENROUTER_API_KEY=example");
+    let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |_| false);
+    app.open_logout(choices, "~/.alter-zero/.env");
+    assert!(login_page_at(&app, 20, 40).join("\n").contains("esc close"));
+    app.paste_into_key_onboarding("no-match");
+    assert!(
+        login_page_at(&app, 40, 30)
+            .join("\n")
+            .contains("No matching providers")
+    );
+    let page = app.key_onboarding.as_mut().unwrap();
+    page.query.clear();
+    page.step = KeyStep::ConfirmLogout { selected: 0 };
+    assert!(login_page_at(&app, 20, 40).join("\n").contains("esc back"));
+}

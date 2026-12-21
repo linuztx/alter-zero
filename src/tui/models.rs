@@ -33,16 +33,16 @@
 //!   directory each keep their own model.
 //!
 //! The dummy backend is the fallback throughout, so the app always runs
-//! offline; a real model activates only when a provider, a model and a key all
-//! resolve.
+//! offline. Removing the active credential restores the same offline
+//! backend (docs/providers/logout.md).
 
 use std::path::Path;
 use std::time::Duration;
 
 use alter_zero::agents::AgentRegistry;
 use alter_zero::app::{
-    LocalChoice, ProviderChoice, ProviderLoad, ServerTest, SubscriptionChoice, ToastKind,
-    UsageTarget,
+    LocalChoice, LogoutChoice, ProviderChoice, ProviderLoad, ServerTest, SubscriptionChoice,
+    ToastKind, UsageTarget,
 };
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
@@ -72,6 +72,47 @@ type Thinking = (ReasoningSupport, ThinkingMode);
 pub(crate) struct ModelRound {
     pub(crate) loads: Vec<ProviderLoad>,
     pub(crate) jobs: Vec<ModelFetchJob>,
+}
+
+/// The offline demo, at startup or after signing out of the active provider.
+fn offline_backend(
+    scratchpad: Option<&Path>,
+    agents: &AgentRegistry,
+    steer: &alter_zero::steer::SteerQueue,
+    registry: &BackgroundRegistry,
+    ask: Option<&alter_zero::ask::AskGate>,
+    permissions: Option<&PermissionGate>,
+) -> Box<dyn ReplySource> {
+    // The subagent registry rides the dummy too: the "subagent"
+    // demo streams a launched agent's own round on that channel,
+    // which is the only offline way to drive the agent session
+    // view (`docs/agents/agent-view-streaming.md`).
+    let dummy = DummyAi::with_startup_delay(config::startup_delay())
+        // …and the per-chunk pace, so `ALTER_ZERO_CHUNK_DELAY_MS`
+        // makes the demo stream as slowly as a struggling model
+        // (docs/architecture/slow-stream.md).
+        .with_chunk_delay(config::chunk_delay())
+        // …and the session's scratchpad, where its scratchpad demo
+        // writes (docs/tools/tool-groups.md *Scratchpad edits*).
+        .with_scratchpad(scratchpad.map(Path::to_path_buf))
+        .with_agents(agents.clone())
+        // …and the mid-turn queue, so the offline demo takes a
+        // queued message once its tool round resolves, exactly as
+        // a real round boundary does (docs/input/queue.md) — and the
+        // notice board beside it, so a background notice that
+        // lands mid-turn settles where the turn reads it
+        // (docs/tools/background.md).
+        .with_steer(steer.clone())
+        .with_background(registry.clone());
+    // The asking demo only where somebody can answer it.
+    let dummy = match ask {
+        Some(gate) => dummy.with_ask(gate.clone()),
+        None => dummy,
+    };
+    Box::new(match permissions {
+        Some(gate) => dummy.with_permissions(gate.clone()),
+        None => dummy,
+    })
 }
 
 /// The reply backend plus the configuration that chose it.
@@ -556,38 +597,7 @@ impl ModelSession {
                 round_budget,
                 imagegen.as_ref().filter(|_| imagegen_offered),
             )),
-            (None, None) => {
-                // The subagent registry rides the dummy too: the "subagent"
-                // demo streams a launched agent's own round on that channel,
-                // which is the only offline way to drive the agent session
-                // view (`docs/agents/agent-view-streaming.md`).
-                let dummy = DummyAi::with_startup_delay(config::startup_delay())
-                    // …and the per-chunk pace, so `ALTER_ZERO_CHUNK_DELAY_MS`
-                    // makes the demo stream as slowly as a struggling model
-                    // (docs/architecture/slow-stream.md).
-                    .with_chunk_delay(config::chunk_delay())
-                    // …and the session's scratchpad, where its scratchpad demo
-                    // writes (docs/tools/tool-groups.md *Scratchpad edits*).
-                    .with_scratchpad(scratchpad.map(Path::to_path_buf))
-                    .with_agents(agents.clone())
-                    // …and the mid-turn queue, so the offline demo takes a
-                    // queued message once its tool round resolves, exactly as
-                    // a real round boundary does (docs/input/queue.md) — and the
-                    // notice board beside it, so a background notice that
-                    // lands mid-turn settles where the turn reads it
-                    // (docs/tools/background.md).
-                    .with_steer(steer.clone())
-                    .with_background(registry.clone());
-                // The asking demo only where somebody can answer it.
-                let dummy = match ask {
-                    Some(gate) => dummy.with_ask(gate.clone()),
-                    None => dummy,
-                };
-                Box::new(match permissions {
-                    Some(gate) => dummy.with_permissions(gate.clone()),
-                    None => dummy,
-                })
-            }
+            (None, None) => offline_backend(scratchpad, agents, steer, registry, ask, permissions),
         };
         // The active model tracks what the backend actually answers as, so a
         // dummy fallback shows `dummy_model_name`.
@@ -1863,29 +1873,128 @@ impl ModelSession {
                     .into(),
             );
         };
-        match EnvFile::update(path, env_var, key) {
-            Ok(updated) => {
-                self.env_file = EnvFile::parse(&updated);
-                // What the providers reading this variable sign in with, or
-                // where they point, just changed: their kept lists may be
-                // another account's or another server's
-                // (`docs/llm/model-cache.md`).
-                let stale = config::providers_reading(&self.providers, env_var);
-                for provider in &stale {
-                    // A fetch still out read with the credential just
-                    // replaced: neither kept nor shown when it lands.
-                    self.fetch_ledger.retire(provider);
-                }
-                if let Some(dir) = config::model_cache_dir() {
-                    config::forget_model_listings(&dir, &stale);
-                }
-                // A ChatGPT sign-in reaches the image tool's next call at
-                // once (docs/tools/imagegen.md).
-                self.sync_imagegen_signin();
-                Ok(())
-            }
-            Err(e) => Err(format!("Couldn't write {}: {e}", path.display())),
+        let updated = EnvFile::update(path, env_var, key)
+            .map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+        let stale = config::providers_reading(&self.providers, env_var);
+        self.credentials_changed(EnvFile::parse(&updated), &stale);
+        Ok(())
+    }
+
+    /// A picker must distinguish a missing file from one we cannot read.
+    pub(crate) fn logout_choices(&mut self) -> Result<Vec<LogoutChoice>, String> {
+        if let Some(path) = &self.env_file_path {
+            self.env_file = match std::fs::read_to_string(path) {
+                Ok(text) => EnvFile::parse(&text),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => EnvFile::default(),
+                Err(e) => return Err(format!("Couldn't read {}: {e}", path.display())),
+            };
         }
+        Ok(LogoutChoice::from_providers(
+            &self.providers,
+            &self.env_file,
+            |var| std::env::var(var).is_ok_and(|value| !value.is_empty()),
+        ))
+    }
+
+    /// Remove the confirmed entries together. Return whether the session
+    /// fell back to the offline demo, so the caller resets the footer too.
+    pub(crate) fn logout(&mut self, choice: &LogoutChoice) -> Result<bool, String> {
+        let path = self
+            .env_file_path
+            .as_deref()
+            .ok_or("No credential file configured")?;
+        let keys: Vec<_> = LogoutChoice::variables(&choice.env_var).collect();
+        let updated = self
+            .env_file
+            .remove(path, &keys)
+            .map_err(|e| format!("Couldn't update {}: {e}", path.display()))?
+            .ok_or("Sign-in changed — reopen /logout and try again")?;
+        // A generic key is shared only by providers without a key of
+        // their own. Never send a turn to an unrelated fallback account.
+        let stale = if choice.env_var == "ALTER_ZERO_API_KEY" {
+            self.providers
+                .ids()
+                .into_iter()
+                .filter(|id| {
+                    let key = self.key_env(id);
+                    key == choice.env_var
+                        || !LogoutChoice::variables(&key)
+                            .any(|var| config::resolve_env(&self.env_file, var).is_some())
+                })
+                .collect()
+        } else {
+            config::providers_reading(&self.providers, &choice.env_var)
+        };
+        for auth in stale.iter().filter_map(|id| self.subscription_auth(id)) {
+            for key in &choice.saved {
+                let Some(token) = self.env_file.get(key) else {
+                    continue;
+                };
+                if auth == AuthScheme::MetaMuse {
+                    // Meta holds its cache lock across the mint request.
+                    let identity = token.to_owned();
+                    std::thread::spawn(move || llm::auth::forget(auth, &identity));
+                } else {
+                    llm::auth::forget(auth, token);
+                }
+            }
+        }
+        let active = self.real_backend
+            && self
+                .active_provider
+                .as_ref()
+                .is_some_and(|id| stale.contains(id));
+        self.credentials_changed(updated, &stale);
+        if active {
+            if choice.exported.is_some() {
+                self.rebuild_current();
+            } else {
+                self.use_offline_demo();
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Invalidate both kept and in-flight listings built for the old
+    /// account or server (docs/llm/model-cache.md).
+    fn credentials_changed(&mut self, updated: EnvFile, stale: &[String]) {
+        self.env_file = updated;
+        for provider in stale {
+            self.fetch_ledger.retire(provider);
+        }
+        if let Some(dir) = config::model_cache_dir() {
+            config::forget_model_listings(&dir, stale);
+        }
+        self.sync_imagegen_signin();
+    }
+
+    /// Drop the backend that owns the key, including all one-off request
+    /// capabilities. Leave the directory's saved selection untouched.
+    fn use_offline_demo(&mut self) {
+        self.backend = offline_backend(
+            self.hooks
+                .as_ref()
+                .and_then(|hooks| hooks.scratchpad_dir.as_deref()),
+            &self.agents,
+            &self.steer,
+            &self.registry,
+            self.ask.as_ref(),
+            self.permissions.as_ref(),
+        );
+        self.real_backend = false;
+        self.active_provider = None;
+        self.active_model = self.backend.model_name();
+        self.active_vision = None;
+        self.active_context = None;
+        self.active_thinking = None;
+        self.active_speed = None;
+        self.speed_known = false;
+        self.session_selection = None;
+        self.skills_attached = false;
+        self.imagegen_attached = false;
+        self.probe_pending = false;
+        self.probe = None;
     }
 }
 

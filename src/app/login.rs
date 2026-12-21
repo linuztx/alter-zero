@@ -5,7 +5,8 @@
 //! Ollama, LM Studio — enter its address, and the connection is tested before
 //! anything is saved). See `docs/llm/llm.md`, `docs/providers/copilot.md`,
 //! `docs/providers/chatgpt.md`, `docs/providers/claude.md`, `docs/providers/cline.md` and
-//! `docs/providers/local-models.md`.
+//! `docs/providers/local-models.md`. The `/logout` picker shares the filter
+//! and uses the safe confirmation from `/archive` (docs/providers/logout.md).
 
 use std::time::Duration;
 
@@ -16,8 +17,8 @@ use crate::llm::local::Verdict;
 /// How many rows PageUp/PageDown move the `/login` lists.
 const LOGIN_PAGE: usize = TOOL_VIEW_PAGE;
 
-/// Which step of the inline `/login` onboarding flow is showing
-/// (`docs/llm/llm.md`).
+/// Which step of `/login` or `/logout` is showing
+/// (`docs/llm/llm.md`, `docs/providers/logout.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KeyStep {
     /// The root: which way in — an account sign-in, an API key, or a local
@@ -44,6 +45,71 @@ pub enum KeyStep {
     /// and its API token, when the server turns out to want one
     /// ([`ServerPage`], `docs/providers/local-models.md`).
     Server,
+    /// The searchable list of configured credentials, rooted at `/logout`.
+    Logout,
+    /// The list stays put beneath the question. Answer zero is Cancel.
+    ConfirmLogout { selected: usize },
+}
+
+pub(super) const LOGOUT_BUSY: &str = "Finish or interrupt the current turn before using /logout";
+
+/// One credential shared by every provider that reads this variable.
+/// Only names reach the page or the action (docs/providers/logout.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogoutChoice {
+    pub name: String,
+    pub env_var: String,
+    pub oauth: bool,
+    /// Saved variable names, including a legacy spelling when present.
+    pub saved: Vec<String>,
+    /// Which shell variable will keep working after the file edit.
+    pub exported: Option<String>,
+}
+
+impl LogoutChoice {
+    /// Group provider aliases and list the generic fallback only once. A
+    /// local address on its own carries no credential to remove.
+    pub fn from_providers(
+        providers: &crate::llm::ProvidersFile,
+        store: &crate::llm::EnvFile,
+        exported: impl Fn(&str) -> bool,
+    ) -> Vec<Self> {
+        let mut groups = std::collections::BTreeMap::new();
+        for (id, provider) in &providers.providers {
+            let key = provider.key_env(id);
+            let (names, oauth) = groups.entry(key).or_insert((Vec::new(), false));
+            names.push(provider.name.as_str());
+            *oauth |= provider.auth.is_subscription();
+        }
+        groups.insert("ALTER_ZERO_API_KEY".into(), (vec!["Shared API key"], false));
+        let mut rows = Vec::new();
+        for (env_var, (names, oauth)) in groups {
+            let saved: Vec<_> = Self::variables(&env_var)
+                .filter(|key| store.has(key))
+                .map(str::to_owned)
+                .collect();
+            let exported = Self::variables(&env_var)
+                .find(|key| exported(key))
+                .map(str::to_owned);
+            if !saved.is_empty() || exported.is_some() {
+                rows.push(Self {
+                    name: names.join(", "),
+                    env_var,
+                    oauth,
+                    saved,
+                    exported,
+                });
+            }
+        }
+        rows.sort_by_key(|row| row.name.to_lowercase());
+        rows
+    }
+
+    /// All spellings covered by the confirmation, including an absent
+    /// spelling whose appearance would signal a concurrent sign-in.
+    pub fn variables(key: &str) -> impl Iterator<Item = &str> {
+        std::iter::once(key).chain(crate::llm::chatgpt::legacy_key_env(key))
+    }
 }
 
 /// The three ways in, in the order the method step lists them.
@@ -380,9 +446,9 @@ impl DeviceLogin {
     }
 }
 
-/// The inline `/login` onboarding flow's state (`None` on [`App`] when closed).
-/// Like the `/model` picker it **replaces the composer** in the bottom live
-/// region; unlike it, it's a multi-step flow rooted at [`KeyStep::Method`] —
+/// The inline credential pages' state (`None` on [`App`] when closed).
+/// Both flows replace the composer. `/logout` starts at [`KeyStep::Logout`]
+/// and confirms before removing a credential. `/login` starts at [`KeyStep::Method`] —
 /// a subscription sign-in ([`KeyStep::Subscription`] → [`KeyStep::Device`],
 /// with [`KeyStep::SigninMethod`] between them for a subscription that offers
 /// two ways in), an API key ([`KeyStep::Provider`] → [`KeyStep::Key`]), or a
@@ -400,6 +466,8 @@ pub struct KeyOnboarding {
     pub subscriptions: Vec<SubscriptionChoice>,
     /// The local model servers to choose from, injected at the same time.
     pub locals: Vec<LocalChoice>,
+    /// Provider names and credential sources for `/logout`.
+    pub logouts: Vec<LogoutChoice>,
     /// Which step is showing.
     pub step: KeyStep,
     /// Index of the highlighted row within the current step's filtered
@@ -585,6 +653,22 @@ impl KeyOnboarding {
             .collect()
     }
 
+    pub(crate) fn logout_matches(&self) -> Vec<&LogoutChoice> {
+        let query = self.query.to_lowercase();
+        self.logouts
+            .iter()
+            .filter(|row| {
+                row.name.to_lowercase().contains(&query)
+                    || LogoutChoice::variables(&row.env_var)
+                        .any(|key| key.to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+
+    pub(crate) fn highlighted_logout(&self) -> Option<&LogoutChoice> {
+        self.logout_matches().get(self.selected).copied()
+    }
+
     /// How many rows the current list step offers — the wrap/clamp bound the
     /// key handling shares across the lists.
     fn list_len(&self) -> usize {
@@ -594,7 +678,8 @@ impl KeyOnboarding {
             KeyStep::SigninMethod => self.signin_kinds().len(),
             KeyStep::Provider => self.matches().len(),
             KeyStep::Local => self.local_matches().len(),
-            KeyStep::Device | KeyStep::Key | KeyStep::Server => 0,
+            KeyStep::Logout => self.logout_matches().len(),
+            KeyStep::Device | KeyStep::Key | KeyStep::Server | KeyStep::ConfirmLogout { .. } => 0,
         }
     }
 
@@ -639,19 +724,33 @@ impl App {
         locals: Vec<LocalChoice>,
         env_path: impl Into<String>,
     ) {
-        self.shortcuts_open = false;
-        self.command_menu = None;
-        self.file_search = None;
-        self.skill_picker = None;
-        self.model_picker = None;
-        self.backtrack = Backtrack::default();
-        self.key_onboarding = Some(KeyOnboarding {
+        self.open_credentials(KeyOnboarding {
             providers,
             subscriptions,
             locals,
             env_path: env_path.into(),
             ..KeyOnboarding::default()
         });
+    }
+
+    /// Open the `/logout` list over the same composer as `/login`.
+    pub fn open_logout(&mut self, logouts: Vec<LogoutChoice>, env_path: impl Into<String>) {
+        self.open_credentials(KeyOnboarding {
+            step: KeyStep::Logout,
+            logouts,
+            env_path: env_path.into(),
+            ..KeyOnboarding::default()
+        });
+    }
+
+    fn open_credentials(&mut self, page: KeyOnboarding) {
+        self.shortcuts_open = false;
+        self.command_menu = None;
+        self.file_search = None;
+        self.skill_picker = None;
+        self.model_picker = None;
+        self.backtrack = Backtrack::default();
+        self.key_onboarding = Some(page);
     }
 
     /// Is a local server's connection test in flight? Ctrl+C then cancels it
@@ -726,9 +825,7 @@ impl App {
         }
     }
 
-    /// Dismiss the inline `/login` flow (Esc on the empty method filter,
-    /// Ctrl+C, or right after saving a key): the composer returns. No view
-    /// change — it was never an overlay.
+    /// Dismiss the credential pages and return to the composer.
     pub fn close_key_onboarding(&mut self) {
         self.key_onboarding = None;
     }
@@ -775,16 +872,18 @@ impl App {
         }
     }
 
-    /// Keys while the inline `/login` flow is open. The steps have distinct
+    /// Keys while `/login` or `/logout` is open. The steps have distinct
     /// grammars:
     ///
-    /// - **The lists** (method / subscription / provider / local): ↑/↓ move
+    /// - **The lists** (method / subscription / provider / local / logout): ↑/↓ move
     ///   wrapping at the ends, PageUp/PageDown/Home/End jump (clamped),
     ///   type-to-filter with Backspace, `Enter` activates the highlighted row,
-    ///   `Esc` clears a non-empty filter then steps *back* (the method step,
-    ///   being the root, closes instead), `Ctrl+C` closes. The method step
+    ///   `Esc` clears a non-empty filter then steps *back* (the method and
+    ///   logout roots close instead), `Ctrl+C` closes. The method step
     ///   has no filter — three rows are a question, not a list to search —
     ///   so typing there does nothing.
+    /// - **Sign-out confirmation** starts on Cancel. A digit or Enter
+    ///   picks an answer. Esc returns to the same search and selection.
     /// - **Sign-in method** (a subscription offering two ways in): ↑/↓ move
     ///   wrapping, Home/End jump, `Enter` opens the highlighted way's page,
     ///   `Esc` steps back to the subscription list, `Ctrl+C` closes. No
@@ -821,9 +920,12 @@ impl App {
             return Action::None;
         };
         match step {
-            KeyStep::Method | KeyStep::Subscription | KeyStep::Provider | KeyStep::Local => {
-                self.on_key_login_list(key)
-            }
+            KeyStep::ConfirmLogout { selected } => self.on_key_logout_confirm(key, selected),
+            KeyStep::Method
+            | KeyStep::Subscription
+            | KeyStep::Provider
+            | KeyStep::Local
+            | KeyStep::Logout => self.on_key_login_list(key),
             KeyStep::SigninMethod => self.on_key_signin_method(key),
             KeyStep::Device => self.on_key_device(key),
             KeyStep::Key => self.on_key_login_key(key),
@@ -854,9 +956,8 @@ impl App {
                     onboarding.selected = 0;
                     return Action::None;
                 }
-                // The method step is the root: Esc there closes the flow; the
-                // two lists below it step back to it.
-                if onboarding.step == KeyStep::Method {
+                // Esc closes either root. The sign-in lists go back a step.
+                if matches!(onboarding.step, KeyStep::Method | KeyStep::Logout) {
                     self.close_key_onboarding();
                     return Action::CloseKeyOnboarding;
                 }
@@ -943,9 +1044,65 @@ impl App {
                 }
                 Action::None
             }
-            KeyStep::SigninMethod | KeyStep::Device | KeyStep::Key | KeyStep::Server => {
+            KeyStep::Logout => {
+                let Some(choice) = onboarding.highlighted_logout() else {
+                    return Action::None;
+                };
+                if choice.saved.is_empty() {
+                    return Action::Toast(format!(
+                        "Unset {} in your shell and restart",
+                        choice.exported.as_ref().unwrap_or(&choice.env_var)
+                    ));
+                }
+                onboarding.step = KeyStep::ConfirmLogout { selected: 0 };
                 Action::None
             }
+            KeyStep::SigninMethod
+            | KeyStep::Device
+            | KeyStep::Key
+            | KeyStep::Server
+            | KeyStep::ConfirmLogout { .. } => Action::None,
+        }
+    }
+
+    fn on_key_logout_confirm(&mut self, key: KeyEvent, selected: usize) -> Action {
+        let Some(page) = &mut self.key_onboarding else {
+            return Action::None;
+        };
+        let confirm = match key.code {
+            KeyCode::Esc => false,
+            KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                let selected = match key.code {
+                    KeyCode::Home => 0,
+                    KeyCode::End => 1,
+                    _ => 1 - selected,
+                };
+                page.step = KeyStep::ConfirmLogout { selected };
+                return Action::None;
+            }
+            KeyCode::Enter => selected == 1,
+            KeyCode::Char(c @ ('1' | '2'))
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                c == '2'
+            }
+            _ => return Action::None,
+        };
+        if !confirm {
+            page.step = KeyStep::Logout;
+            return Action::None;
+        }
+        let Some(choice) = page.highlighted_logout().cloned() else {
+            return Action::None;
+        };
+        self.close_key_onboarding();
+        // A background follow-up can start a turn under the confirmation.
+        if self.turn_active() {
+            Action::Toast(LOGOUT_BUSY.into())
+        } else {
+            Action::Logout(choice)
         }
     }
 
@@ -1162,14 +1319,13 @@ impl App {
         }
     }
 
-    /// A bracketed paste while the `/login` flow is open. On the key step the
+    /// A bracketed paste in `/login` or `/logout`. On the key step the
     /// pasted text is the API key — interior whitespace and control characters
     /// (a trailing newline from the paste, say) are dropped and the rest
     /// appended; a server page's address or token field takes it the same
     /// way, unless its test is running or its address is fixed. On a list
     /// step it extends the filter query like a [`paste_into_resume_search`],
-    /// whitespace collapsed; the method root, the sign-in method choice and
-    /// the device page have no field, so a paste there is ignored.
+    /// whitespace collapsed. Questions and waits ignore a paste.
     ///
     /// [`paste_into_resume_search`]: App::paste_into_resume_search
     pub fn paste_into_key_onboarding(&mut self, pasted: &str) {
@@ -1208,8 +1364,11 @@ impl App {
                 field.push_str(&cleaned);
                 page.failure = None;
             }
-            KeyStep::Method | KeyStep::SigninMethod | KeyStep::Device => {}
-            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local => {
+            KeyStep::Method
+            | KeyStep::SigninMethod
+            | KeyStep::Device
+            | KeyStep::ConfirmLogout { .. } => {}
+            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local | KeyStep::Logout => {
                 let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
                 if flat.is_empty() {
                     return;

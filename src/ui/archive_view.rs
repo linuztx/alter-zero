@@ -1,5 +1,5 @@
 //! The `/archive` confirmation page and the two-answer frame shared with
-//! `/goal`. See `docs/sessions/archive.md` and `docs/slash-commands/goal.md`.
+//! `/goal` and `/logout` (docs/providers/logout.md). See `docs/sessions/archive.md` and `docs/slash-commands/goal.md`.
 //!
 //! The `/export` page's frame ([`super::export_view`]) — the family's rules
 //! and two-column inset, the `❯` marker on the highlighted row, the dim hint
@@ -100,6 +100,18 @@ pub(super) fn confirmation_lines(
     selected: usize,
     width: u16,
 ) -> Vec<Line<'static>> {
+    confirmation_with_hint(title, blurb, answers, selected, ARCHIVE_HINT, width)
+}
+
+/// A nested confirmation can go back to its list instead of closing.
+pub(super) fn confirmation_with_hint(
+    title: &str,
+    blurb: &str,
+    answers: [(&str, &str); 2],
+    selected: usize,
+    hint: &str,
+    width: u16,
+) -> Vec<Line<'static>> {
     let rows = answers
         .iter()
         .enumerate()
@@ -111,11 +123,7 @@ pub(super) fn confirmation_lines(
         model_wrapped_rows(blurb, model_meta_color(), width),
         rows,
         model_wrapped_rows(detail, model_meta_color(), width),
-        vec![model_placeholder_row(
-            ARCHIVE_HINT,
-            model_meta_color(),
-            width,
-        )],
+        vec![model_placeholder_row(hint, model_meta_color(), width)],
     ];
 
     let mut lines = vec![model_rule(width)];

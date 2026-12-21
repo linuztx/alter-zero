@@ -126,7 +126,7 @@ the live ticket's answer is kept or shown (`FetchLedger::settle`).
   kept instead. A minute is far past any listing that is coming, and short
   enough that a fetch hung on a dead connection does not stop the picker
   from asking for a minute more.
-- **A `/login` save retires** the fetch out for every provider the saved
+- **A `/login` save or `/logout` removal retires** the fetch out for every provider the saved
   variable configures (`FetchLedger::retire`): its token is cancelled and
   its ticket closed, so a list read with the credential the save replaced is
   neither kept nor shown when it lands. This is the race the first version
@@ -146,7 +146,7 @@ already arriving is read to its end, and the worker then sends nothing.
 ## When a kept list is dropped
 
 A `/login` save (a pasted key, a sign-in's token, a local server's address
-or token) removes the kept list of **every provider the saved variable
+or token) or `/logout` removal drops the kept list of **every provider the saved variable
 configures**, by key or by address (`tui::config::providers_reading`), and
 retires any fetch still out for them (above). Signing in again is how a
 user changes accounts, and another account can list other models (a

@@ -44,7 +44,7 @@ use and extending the agent. Every other folder here is design notes.
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
 | [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
-| [providers/](providers/) | Each provider and its sign-in: the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
+| [providers/](providers/) | Each provider and its sign-in: `/logout`, the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search |
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
@@ -135,6 +135,7 @@ For a whole area:
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/goal` | [slash-commands/goal](slash-commands/goal.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
+| `/logout` | [providers/logout](providers/logout.md) |
 | `/settings` | [config/settings](config/settings.md) |
 | `/theme` | [rendering/theme](rendering/theme.md) |
 | `/mascot` | [screen/mascot](screen/mascot.md) |
@@ -249,6 +250,7 @@ message — is the page of that name below.
 | [links](rendering/links.md) | rendering |
 | [llm](llm/llm.md) | llm |
 | [local-models](providers/local-models.md) | providers |
+| [logout](providers/logout.md) | providers |
 | [long-lines](rendering/long-lines.md) | rendering |
 | [markdown](rendering/markdown.md) | rendering |
 | [mascot](screen/mascot.md) | screen |

@@ -28,6 +28,7 @@ context.
 | `/diff` | Review the git changes in a full-screen viewer |
 | `/goal` | Show the saved conversation goal. `/goal <objective>` sends the objective and its active status together. Ctrl+D shows the message sent to the model. Type a space after `/goal` for `clear`, `edit`, `pause` and `resume`. Tab completes and Enter submits the literal text. Ctrl+O shows the original objective under **Goal set** and each later change |
 | `/login` | Sign in, add an API key, or connect a local model |
+| `/logout` | Remove a saved API key or OAuth sign-in |
 | `/settings` | Open the settings menu |
 | `/theme` | Choose the colour theme |
 | `/mascot` | Choose the banner mascot |

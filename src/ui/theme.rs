@@ -1624,6 +1624,29 @@ pub(super) const LOGIN_NO_MATCH: &str = "No matching providers";
 /// selection **centered**, like the `/model` list — `centered_window`).
 pub(super) const LOGIN_MENU_MAX_ROWS: u16 = 8;
 
+// /logout uses /login's list and /archive's safe confirmation (docs/providers/logout.md).
+pub(super) const LOGOUT_TITLE: &str = "Sign out";
+pub(super) const LOGOUT_SUBTITLE: &str =
+    "Remove a saved API key or OAuth sign-in for all directories";
+pub(super) const LOGOUT_API_KEY: &str = "API key";
+pub(super) const LOGOUT_OAUTH: &str = "OAuth";
+pub(super) const LOGOUT_SHELL: &str = "shell";
+pub(super) const LOGOUT_HINT: &str = EXPORT_HINT;
+pub(super) const LOGOUT_SHORT_HINT: &str = "enter select  esc close";
+pub(super) const LOGOUT_CONFIRM_HINT: &str = LOGIN_PROVIDER_HINT;
+pub(super) const LOGOUT_SHORT_CONFIRM_HINT: &str = "enter select  esc back";
+pub(super) const LOGOUT_BACK: &str = "esc back";
+pub(super) const LOGOUT_CANCEL: &str = ASK_CANCEL_LABEL;
+pub(super) const LOGOUT_CANCEL_DESC: &str = "Keep the saved credential and return to the list.";
+pub(super) const LOGOUT_SIGN_OUT: &str = "Sign out";
+pub(super) const LOGOUT_DESC: &str = "Remove the local copy. Access at the provider stays valid.";
+pub(super) const LOGOUT_QUESTION: &str = "Sign out of ";
+pub(super) const LOGOUT_REMOVE: &str = "Remove";
+pub(super) const LOGOUT_FROM: &str = "from";
+pub(super) const LOGOUT_UNSET: &str = "To sign out, unset";
+pub(super) const LOGOUT_RESTART: &str = "in your shell and restart.";
+pub(super) const LOGOUT_OVERRIDE: &str = "Your shell still supplies";
+
 // --- The inline `/settings` menu (docs/config/settings.md). The `/model` picker's
 // framed shape with one extra row — the key hint under the description — and a
 // value column instead of a `[provider]` tag. Every colour is borrowed from the

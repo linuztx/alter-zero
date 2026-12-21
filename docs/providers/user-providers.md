@@ -289,7 +289,7 @@ at launch instead, with `ALTER_ZERO_PROVIDER` and `ALTER_ZERO_MODEL`.
 ## When the file is wrong
 
 Nothing about the file is skipped in silence. Every problem is one row, raised
-as a red toast at startup and again **every time** `/login` or `/model` opens,
+as a red toast at startup and again **every time** `/login`, `/logout` or `/model` opens,
 showing the first row with the rest counted (`(+2 more)`), each led by the
 file, `~`-relative (`~/.alter-zero/providers.toml: …`). Every time, because
 a toast is easily lost: the startup one can be covered at once by the next
@@ -331,7 +331,7 @@ reported, never read.
 
 ## Editing it while the app runs
 
-`/login` and `/model` re-read the file as they open, so it is often read
+`/login`, `/logout` and `/model` re-read the file as they open, so it is often read
 mid-edit: saved half-written, a block cut to be pasted elsewhere, a base being
 retyped. A re-read never takes anything away from the model that is running:
 
@@ -377,7 +377,7 @@ goes too, at the next re-read, and a restart leaves the file alone to decide.
   the file `~`-relative; `startup_providers` falls back to the built-ins, read
   once per launch by `Session::bootstrap`, which hands the table to the MCP
   sources and to `ModelSession::resolve` (`docs/performance/startup.md`), and
-  `ModelSession::reload_providers`, run whenever `/login` or `/model` opens,
+  `ModelSession::reload_providers`, run whenever `/login`, `/logout` or `/model` opens,
   to the session's own table, handing in the provider in use;
   `Session::report_provider_issues` raises the toast.
 

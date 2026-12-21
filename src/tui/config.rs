@@ -316,17 +316,22 @@ fn choices_where(
 /// llama.cpp or vLLM server a user described in their own file — is
 /// configured by that description alone (`docs/providers/user-providers.md`).
 fn is_configured(providers: &ProvidersFile, env_file: &EnvFile, id: &str) -> bool {
-    let provider = providers.get(id);
-    let keyed = resolve_api_key(providers, env_file, id).is_some();
-    let host_var = provider
-        .filter(|p| p.auth.key_optional())
-        .and_then(|p| p.api_base_env.as_deref());
-    let pointed_at = host_var.is_some_and(|var| resolve_env(env_file, var).is_some())
+    if resolve_api_key(providers, env_file, id).is_some() {
+        return true;
+    }
+    // An explicit selection can point at a keyless server. It cannot
+    // supply a missing credential after /logout.
+    let Some(local) = providers.get(id).filter(|p| p.auth.key_optional()) else {
+        return false;
+    };
+    local.configured_by_definition()
+        || local
+            .api_base_env
+            .as_deref()
+            .is_some_and(|var| resolve_env(env_file, var).is_some())
         || std::env::var("ALTER_ZERO_PROVIDER")
             .ok()
-            .is_some_and(|env| alter_zero::llm::chatgpt::canonical_provider_id(&env) == id);
-    let defined = provider.is_some_and(Provider::configured_by_definition);
-    keyed || pointed_at || defined
+            .is_some_and(|env| alter_zero::llm::chatgpt::canonical_provider_id(&env) == id)
 }
 
 /// The **local model** rows the `/login` flow shows: every provider whose key
