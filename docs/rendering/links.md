@@ -631,7 +631,8 @@ previews one in every block as its label alone, a label-less one as its
 address so far with nothing interned, each linked once the `)` lands. It
 streams the reported table of `[View](https://…)` cells and a labelled link
 in prose a character at a time, requiring the strip never to end on a
-padding row.
+padding row, and holds the one blank row between a forming table and the
+status line on the live region the app draws, in both display modes.
 Quote-delimited code URLs, punctuation-ending
 literals, carrier-only diff repaints, and combining marks in painted
 headings have explicit regressions. The decoration parens have both halves

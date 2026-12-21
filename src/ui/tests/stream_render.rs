@@ -1300,6 +1300,61 @@ fn a_forming_table_of_labelled_links_never_pads_the_strip() {
 }
 
 #[test]
+fn a_forming_table_of_links_keeps_one_blank_row_above_the_status() {
+    // The reported screen, held on the live region the app draws: the
+    // forming grid, one blank row, then the status line, on every chunk —
+    // as a long target streams into a link's cell and when its `)` lands,
+    // in both display modes. The grid used to shrink there, and the floor
+    // kept the rows it gave back between the grid and the status line.
+    let width = 135;
+    let url = format!("https://example.com/{}", "long-section/".repeat(40));
+    for display in [
+        crate::links::TargetDisplay::Hidden,
+        crate::links::TargetDisplay::Shown,
+    ] {
+        crate::links::with_target_display(display, || {
+            let mut render = StreamRender::new();
+            let mut app = App::new();
+            app.begin_stream();
+            for chunk in [
+                "| Title | Description | Link |\n|---|---|---|\n",
+                "| Example resource | A detailed reference page | [View](",
+                &url,
+                ") |\n| Getting started",
+            ] {
+                app.push_chunk(chunk);
+                let text = app.streaming_text().unwrap();
+                assert!(render.commit(text, width).is_empty());
+                let preview = render.preview(text, width, stream_preview_max_rows(&app, width, 36));
+                app.set_stream_preview_rows(u16::try_from(preview.len()).unwrap());
+                let strip = crate::ui::live::strip_lines(
+                    &app,
+                    width,
+                    Some(&preview),
+                    preview_rows(&app, width),
+                );
+                let rows: Vec<String> = strip.iter().map(plain).collect();
+                let screen = rows.join("\n");
+                let bottom = rows
+                    .iter()
+                    .position(|row| row.contains('└'))
+                    .unwrap_or_else(|| panic!("{display:?}, {chunk:?}: no grid\n{screen}"));
+                let status = rows
+                    .iter()
+                    .position(|row| row.contains(crate::ui::theme::STATUS_INTERRUPT_HINT))
+                    .unwrap_or_else(|| panic!("{display:?}, {chunk:?}: no status\n{screen}"));
+                assert_eq!(status - bottom, 2, "{display:?}, {chunk:?}\n{screen}");
+                assert!(rows[bottom + 1].trim().is_empty(), "{screen}");
+            }
+            let text = app.streaming_text().unwrap();
+            let committed = render.finish(text, width);
+            assert!(links_to(&committed, &url), "{display:?}");
+            assert_eq!(committed, message_lines(Role::Assistant, text, width));
+        });
+    }
+}
+
+#[test]
 fn a_labelled_link_still_forming_never_pads_the_strip() {
     // The same shape in prose: the raw `[installation guide](https://…`
     // wrapped across rows the finished link never needs, and the floor kept
