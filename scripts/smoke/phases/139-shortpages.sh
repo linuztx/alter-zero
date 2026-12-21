@@ -269,6 +269,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 port = int(sys.argv[1])
 models = [{"id": f"stub/model-{i:02}", "name": f"Stub: Model {i}"} for i in range(12)]
+models[1]["context_length"] = 128000
 
 class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -329,6 +330,24 @@ expect_eq "$(printf '%s\n' "$tiny_model" | sed -n 2p)" "  ❯ Search by model or
 expect_has "$tiny_model" -E '^  → stub/model-00 +\[stub\]' "/model on 7 rows lost its highlighted model"
 expect_has "$tiny_model" -F "Enter to select · Esc to close" "/model on 7 rows lost its key guide"
 expect_eq "$(tmux display-message -p -t "$S139" '#{cursor_x},#{cursor_y}')" "4,1" "/model on 7 rows: the caret is not on the search line"
+# Filter and move on the compact page, then grow it in place. The search,
+# selection and key guide must agree with the detail that comes back.
+type_text "$S139" "model-0"
+wait_for 5 "$S139" -F "Esc to clear" || fail "/model did not offer to clear the search"
+keys "$S139" Down
+wait_for 5 "$S139" -E '^  → stub/model-01 +\[stub\]' || fail "/model lost the selection after filtering"
+tmux resize-window -t "$S139" -x 87 -y 18
+grown_model="$(wait_pane 5 "$S139" -F "Stub: Model 1 · 128k context")"
+echo "==== Phase 139: /model after filtering, moving and resizing ===="
+printf '%s\n' "$grown_model"
+expect_has "$grown_model" -F "❯ model-0" "/model lost its search on resize"
+expect_has "$grown_model" -F "(2/10)" "/model lost its filtered selection on resize"
+expect_has "$grown_model" -F "Stub: Model 1 · 128k context" "/model did not restore the highlighted model's context"
+expect_has "$grown_model" -F "stub/model-05" "/model did not use the space for a sixth result"
+expect_lacks "$grown_model" -F "stub/model-06" "/model crowded out the detail and guide"
+expect_has "$grown_model" -F "Enter to select · Esc to clear" "/model lost its filtered key guide"
+keys "$S139" Escape
+wait_for 5 "$S139" -F "Esc to close" || fail "Esc did not clear the search before closing /model"
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 tmux kill-session -t "$S139" 2>/dev/null
