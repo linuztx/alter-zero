@@ -2,10 +2,13 @@
 """Configured idle RAM and CPU on Linux.
 
 See docs/performance/memory.md and docs/performance/idle-cpu.md before running.
+The startup comparison in docs/performance/startup.md shares the prompt and scope.
 """
 import argparse
+from contextlib import contextmanager
 from pathlib import Path
 import re
+import shlex
 import shutil
 from statistics import median
 import subprocess
@@ -77,6 +80,13 @@ def cpu_percent(start, end):
     return 100 * used_us * 1000 / elapsed_ns
 
 
+def report_cpu(start, end):
+    percent = cpu_percent(start, end)
+    print(f'  {(end[1]-start[1])/1000:.3f} ms CPU in {(end[0]-start[0])/1e9:.3f} s'
+          f' ({percent:.6f}%)', file=sys.stderr)
+    return percent
+
+
 def cpu_supported():
     if not shutil.which('systemd-run') or not shutil.which('systemctl'):
         return False
@@ -101,39 +111,38 @@ def measure(tool, root, at_prompt, scope):
             readings.append(sample(root, processes))
     if start is None:
         return medians(readings)
-    end = cpu_reading(scope)
-    percent = cpu_percent(start, end)
-    print(f'  {(end[1]-start[1])/1000:.3f} ms CPU in {(end[0]-start[0])/1e9:.3f} s'
-          f' ({percent:.6f}%)', file=sys.stderr)
+    percent = report_cpu(start, cpu_reading(scope))
     return (*medians(readings), percent)
 
 
-def launch(tool, cpu=False):
+def screen(tmux):
+    return subprocess.check_output(tmux + ['capture-pane', '-p'], text=True)
+
+
+@contextmanager
+def prompt(tool, cpu, *, command=None, poll=0.25):
+    """Yield the first recognized prompt, keeping the private pane and scope alive."""
     with tempfile.TemporaryDirectory() as directory:
         tmux = ['tmux', '-S', f'{directory}/socket', '-f', '/dev/null']
-        command = tool
+        command = command or [tool]
         scope = None
         if cpu:
             unit = f'alter-zero-idle-{Path(directory).name}.scope'
-            command = f'systemd-run --user --scope --quiet --unit={unit} -- {tool}'
-
-        def at_prompt():
-            screen = subprocess.check_output(tmux + ['capture-pane', '-p'], text=True)
-            return ready(tool, screen)
+            command = ['systemd-run', '--user', '--scope', '--quiet', f'--unit={unit}',
+                       '--', *command]
 
         try:
             root = int(subprocess.check_output(tmux + [
                 'new-session', '-dP', '-F', '#{pane_pid}', '-x', '120', '-y', '36',
-                f'exec {command}']))
+                f'exec {shlex.join(command)}']))
             deadline = time.monotonic() + 45
-            while not at_prompt():
+            while not ready(tool, screen(tmux)):
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f'{tool}: no prompt; check login and project trust')
-                time.sleep(0.25)
-            time.sleep(8)
+                time.sleep(poll)
             if cpu:
                 scope = cpu_scope(root, unit)
-            return measure(tool, root, at_prompt, scope)
+            yield tmux, root, scope
         finally:
             subprocess.run(tmux + ['kill-server'], stderr=subprocess.DEVNULL)
             if cpu:
@@ -142,6 +151,12 @@ def launch(tool, cpu=False):
                                       stderr=subprocess.DEVNULL)
                 if stop.returncode and scope is not None and scope.exists():
                     raise RuntimeError(f'could not stop {unit}')
+
+
+def launch(tool, cpu=False):
+    with prompt(tool, cpu) as (tmux, root, scope):
+        time.sleep(8)
+        return measure(tool, root, lambda: ready(tool, screen(tmux)), scope)
 
 
 def main(argv=None):

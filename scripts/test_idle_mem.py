@@ -9,6 +9,18 @@ import idle_mem
 
 
 class IdleCpu(unittest.TestCase):
+    @patch('idle_mem.subprocess.run')
+    @patch('idle_mem.subprocess.check_output', side_effect=['42', '', '❯\n? shortcuts'])
+    @patch('idle_mem.time.sleep')
+    def test_prompt_can_run_a_timed_launcher_before_the_idle_settle(self, sleep, output, run):
+        with idle_mem.prompt('az', False, command=['/test path/run', 'az'], poll=0.005) as pane:
+            tmux, root, scope = pane
+            self.assertEqual((root, scope), (42, None))
+            self.assertEqual(output.call_args_list[0].args[0][-1], "exec '/test path/run' az")
+            sleep.assert_called_once_with(0.005)
+            run.assert_not_called()
+        self.assertEqual(run.call_args.args[0], tmux + ['kill-server'])
+
     def test_only_the_pane_private_scope_can_supply_cpu_time(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

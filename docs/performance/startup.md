@@ -11,6 +11,29 @@ This page is what a launch costs, where the time goes, and what each fix
 bought. Read it before "optimising" startup again: the obvious suspects are
 measured below, and some of them cost nothing.
 
+## Startup across configured coding harnesses
+
+Run `python3 scripts/active_cpu.py` in a trusted Linux checkout with the
+[idle CPU prerequisites](idle-cpu.md#idle-cpu-across-configured-coding-harnesses).
+This uses the installed commands and your usual profiles. Startup may run
+hooks or contact services. The probe types and clears a draft in a private
+tmux pane. It never presses Enter.
+
+Each of three rounds starts the four CLIs one at a time. In a fresh 120×36
+pane, a helper inside the CPU accounting scope records a monotonic timestamp
+just before executing the installed command. This includes any launcher on
+`PATH` and excludes setting up tmux and the scope. Once the English prompt
+appears, the probe sends `zqx` as literal text. Startup ends when those
+characters appear in the composer. A visible prompt can precede working
+input, so the echo matters. The time includes tmux input and screen capture
+overhead, with a 5 ms pause between polls.
+
+The probe clears the marker before measuring
+[CPU while editing](input-latency.md#active-cpu-across-configured-coding-harnesses).
+It reports the median startup time and median active CPU independently.
+These are repeat launches with existing profiles and normal filesystem
+caches. The first-frame probe below has a different endpoint.
+
 ## How it is measured
 
 `examples/startup_probe.rs` is the terminal. It starts the release binary in

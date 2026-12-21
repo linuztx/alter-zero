@@ -14,9 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
-- **Compare idle CPU and RAM** for Alter Zero, Claude Code, Codex CLI and
-  OpenCode in the same Linux sessions. The [benchmark](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses)
-  measures each agent and its helpers while they wait for the first message.
+- **Compare startup, CPU and RAM** for Alter Zero, Claude Code, Codex CLI
+  and OpenCode on Linux. The benchmarks measure
+  [time to first input](docs/performance/startup.md#startup-across-configured-coding-harnesses),
+  [CPU while editing](docs/performance/input-latency.md#active-cpu-across-configured-coding-harnesses)
+  and [idle CPU and RAM](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses).
 
 - **Add an MCP server without restarting.** Ask the agent to run
   `az mcp add`, then send your next message or open `/mcp`. Review the
