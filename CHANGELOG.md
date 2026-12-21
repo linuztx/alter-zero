@@ -38,6 +38,9 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Long shell commands** no longer flash an extra row in narrow terminals
+  when the line count grows just before the command finishes.
+
 - **`/mcp` keeps the right server selected** when the list changes.
   Removing or replacing an open server closes its details and clears
   any sign-in form.

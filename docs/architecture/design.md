@@ -1526,6 +1526,10 @@ left them — writes nothing at all, as an unchanged overlay frame does
 layout change between two complete frames: when a command's delayed Ctrl+B
 hint becomes eligible, it shares an existing tool row if it fits instead of
 growing the strip for a tick (`docs/tools/background.md` *Ctrl+B*).
+In a collapsed group, the final output update can widen `1 line` to
+`2 lines` one frame before the command finishes. An already truncated
+command gives up enough columns before its `…` to keep the clock and count
+on that row (`docs/tools/tool-groups.md` *The hint row*).
 
 ```
 keyboard / resize ──► EventStream ─┐
