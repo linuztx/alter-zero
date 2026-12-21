@@ -82,6 +82,110 @@ fn a_url_still_forming_in_the_preview_looks_like_a_link_and_opens_nothing_yet() 
 }
 
 #[test]
+fn a_link_still_forming_in_the_preview_reads_as_its_label_in_every_block() {
+    // While a labelled link's target streams, the strip shows the rows a
+    // link with no target renders as — its label alone, whatever block
+    // holds it, with nothing behind it and nothing interned — and the `)`
+    // links it (`docs/rendering/links.md` *A link still forming*).
+    let target = "https://qx-forming-label.test/docs/getting-started";
+    let forming = &target[..target.len() - 8];
+    crate::links::with_target_display(crate::links::TargetDisplay::Hidden, || {
+        for block in [
+            "Read ",
+            "- Read ",
+            "> Read ",
+            "## Read ",
+            "| Doc | Link |\n|---|---|\n| Guide | ",
+        ] {
+            let mut render = StreamRender::new();
+            let reply = format!("{block}[the guide]({forming}");
+            let _ = render.commit(&reply, 80);
+            let strip = render.preview(&reply, 80, usize::MAX);
+            let label_alone = message_lines(Role::Assistant, &format!("{block}[the guide]()"), 80);
+            assert_eq!(
+                strip.iter().map(plain).collect::<Vec<_>>(),
+                label_alone.iter().map(plain).collect::<Vec<_>>(),
+                "{reply:?}"
+            );
+            assert!(
+                !strip
+                    .iter()
+                    .flat_map(|line| &line.spans)
+                    .any(|span| crate::links::style_link(&span.style).is_some()),
+                "nothing opens before the target is whole: {reply:?}"
+            );
+            let whole = format!("{block}[the guide]({target})");
+            let _ = render.commit(&whole, 80);
+            let linked = render.preview(&whole, 80, usize::MAX);
+            assert!(links_to(&linked, target), "{whole:?}");
+        }
+    });
+    assert_eq!(crate::links::interned_prefixes_of(target), [target]);
+    // A line that ended on an unclosed link is the literal text CommonMark
+    // makes it, in the strip as in scrollback.
+    let ended = "Read [the guide](https://qx-forming-ended.test/do\nnext";
+    let mut render = StreamRender::new();
+    let mut screen: Vec<String> = render.commit(ended, 80).iter().map(plain).collect();
+    screen.extend(render.preview(ended, 80, usize::MAX).iter().map(plain));
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.contains("[the guide](https://qx-forming-ended.test/do")),
+        "{screen:?}"
+    );
+}
+
+#[test]
+fn a_link_with_no_label_previews_its_address_as_it_arrives() {
+    // A link whose label shows nothing finishes as its target, so while the
+    // target streams the strip shows the address so far, the way a bare URL
+    // still forming reads — in the link dress, with nothing behind it and
+    // nothing interned — rather than an empty cell the `)` fills
+    // (`docs/rendering/links.md` *A link still forming*). A badge whose
+    // image has no alt text is such a link.
+    let target = "https://qx-label-less.test/docs/getting-started";
+    let forming = &target[..target.len() - 8];
+    crate::links::with_target_display(crate::links::TargetDisplay::Hidden, || {
+        for (block, label) in [
+            ("Read ", ""),
+            ("Read ", " "),
+            ("| Doc | Link |\n|---|---|\n| Guide | ", ""),
+            ("Build ", "![](https://img.test/badge.svg)"),
+        ] {
+            let mut render = StreamRender::new();
+            let reply = format!("{block}[{label}]({forming}");
+            let _ = render.commit(&reply, 80);
+            let strip = render.preview(&reply, 80, usize::MAX);
+            let rows: Vec<String> = strip.iter().map(plain).collect();
+            let address = strip
+                .iter()
+                .flat_map(|line| &line.spans)
+                .find(|span| span.content.contains(forming))
+                .unwrap_or_else(|| panic!("{reply:?} previews its address so far: {rows:?}"));
+            assert_eq!(address.style.fg, Some(crate::ui::theme::link_url_color()));
+            assert!(address.style.add_modifier.contains(Modifier::UNDERLINED));
+            assert_eq!(crate::links::style_link(&address.style), None, "{reply:?}");
+            let whole = format!("{block}[{label}]({target})");
+            let _ = render.commit(&whole, 80);
+            let linked = render.preview(&whole, 80, usize::MAX);
+            assert!(links_to(&linked, target), "{whole:?}");
+        }
+    });
+    assert_eq!(crate::links::interned_prefixes_of(target), [target]);
+    // An image shows its alt text and never its target, so one with no alt
+    // text previews as nothing while its source streams, as it ends.
+    let mut render = StreamRender::new();
+    let image = "Look ![](https://qx-label-less-image.test/chart.png";
+    let _ = render.commit(image, 80);
+    let strip: Vec<String> = render
+        .preview(image, 80, usize::MAX)
+        .iter()
+        .map(plain)
+        .collect();
+    assert_eq!(strip, ["● Look"]);
+}
+
+#[test]
 fn a_streamed_url_in_a_code_block_is_interned_once() {
     // A code line is withheld whole until its newline, and previewed on
     // every chunk meanwhile — the same rule holds for a URL in it.
@@ -589,10 +693,7 @@ fn stream_render_matches_batch_render_on_every_prefix() {
                 // uncommitted tail (the forming block) while one is open
                 // (docs/rendering/table-streaming.md).
                 let batch_prefix: Vec<Vec<(String, Option<Color>, Modifier)>> =
-                    message_lines(Role::Assistant, prefix, width)
-                        .iter()
-                        .map(styled)
-                        .collect();
+                    reply_so_far(prefix, width).iter().map(styled).collect();
                 let got_preview: Vec<Vec<(String, Option<Color>, Modifier)>> = render
                     .preview(prefix, width, usize::MAX)
                     .iter()
@@ -1001,10 +1102,7 @@ fn preview_and_scrollback_together_show_the_whole_reply() {
                     .map(plain)
                     .collect();
 
-                let mut want: Vec<String> = message_lines(Role::Assistant, prefix, width)
-                    .iter()
-                    .map(plain)
-                    .collect();
+                let mut want: Vec<String> = reply_so_far(prefix, width).iter().map(plain).collect();
                 trim_trailing_blank_rows(&mut want);
                 let mut have = committed.clone();
                 have.extend(preview.iter().cloned());
@@ -1159,6 +1257,127 @@ fn a_fence_line_previews_one_blank_placeholder_row() {
     let mut render = StreamRender::new();
     let first = stream(&mut render, "```py");
     assert_eq!(first, vec!["● ".to_string()]);
+}
+
+/// Stream `reply` in the boundary's rhythm — a commit, then the frame's
+/// preview, per character — and return the first strip that ends on a blank
+/// padding row (`docs/architecture/slow-stream.md`), with the prefix that drew it.
+fn first_padded_strip(reply: &str, width: u16) -> Option<(String, Vec<String>)> {
+    let mut render = StreamRender::new();
+    for end in (1..=reply.len()).filter(|&end| reply.is_char_boundary(end)) {
+        let prefix = &reply[..end];
+        let _ = render.commit(prefix, width);
+        let strip = render.preview(prefix, width, usize::MAX);
+        if strip.last().is_some_and(crate::ui::assistant::row_is_blank) {
+            return Some((prefix.to_string(), strip.iter().map(plain).collect()));
+        }
+    }
+    None
+}
+
+#[test]
+fn a_forming_table_of_labelled_links_never_pads_the_strip() {
+    // The reported bug (`docs/rendering/links.md` *A link still forming*):
+    // where the terminal opens hyperlinks a `[See FAQs](https://…)` cell
+    // shows its label alone, but while its target streamed the strip drew
+    // the raw `[See FAQs](https://example.com/…` — a hundred columns the
+    // finished cell never takes. The forming grid re-fit around it and its
+    // rows wrapped taller; when the `)` landed the grid snapped back to its
+    // compact width, and the strip's no-shrink floor held the tall height:
+    // a band of blank rows between the table and the status line until the
+    // block closed. Both widths fit the finished grid on one row a record.
+    let reply = "| Title | Description | Link |\n|---|---|---|\n\
+        | Example resource | A detailed reference page | [View](https://example.com/resources/a-very-long-and-descriptive-example-link/with-multiple-sections) |\n\
+        | Getting started | An introductory guide for new users | [Read](https://example.com/guides/getting-started/an-introductory-guide-for-new-users-with-steps) |\n\
+        | Frequently asked questions | Answers to common questions | [See FAQs](https://example.com/support/frequently-asked-questions/answers-to-the-most-common-ones) |\n\
+        | Community guidelines | Rules for respectful participation | [Read guidelines](https://example.com/community/guidelines/rules-and-expectations-for-participation) |\n\
+        \nThat is the list.";
+    crate::links::with_target_display(crate::links::TargetDisplay::Hidden, || {
+        for width in [100u16, 135] {
+            assert_eq!(first_padded_strip(reply, width), None, "w={width}");
+        }
+    });
+}
+
+#[test]
+fn a_forming_table_of_links_keeps_one_blank_row_above_the_status() {
+    // The reported screen, held on the live region the app draws: the
+    // forming grid, one blank row, then the status line, on every chunk —
+    // as a long target streams into a link's cell and when its `)` lands,
+    // in both display modes. The grid used to shrink there, and the floor
+    // kept the rows it gave back between the grid and the status line.
+    let width = 135;
+    let url = format!("https://example.com/{}", "long-section/".repeat(40));
+    for display in [
+        crate::links::TargetDisplay::Hidden,
+        crate::links::TargetDisplay::Shown,
+    ] {
+        crate::links::with_target_display(display, || {
+            let mut render = StreamRender::new();
+            let mut app = App::new();
+            app.begin_stream();
+            for chunk in [
+                "| Title | Description | Link |\n|---|---|---|\n",
+                "| Example resource | A detailed reference page | [View](",
+                &url,
+                ") |\n| Getting started",
+            ] {
+                app.push_chunk(chunk);
+                let text = app.streaming_text().unwrap();
+                assert!(render.commit(text, width).is_empty());
+                let preview = render.preview(text, width, stream_preview_max_rows(&app, width, 36));
+                app.set_stream_preview_rows(u16::try_from(preview.len()).unwrap());
+                let strip = crate::ui::live::strip_lines(
+                    &app,
+                    width,
+                    Some(&preview),
+                    preview_rows(&app, width),
+                );
+                let rows: Vec<String> = strip.iter().map(plain).collect();
+                let screen = rows.join("\n");
+                let bottom = rows
+                    .iter()
+                    .position(|row| row.contains('└'))
+                    .unwrap_or_else(|| panic!("{display:?}, {chunk:?}: no grid\n{screen}"));
+                let status = rows
+                    .iter()
+                    .position(|row| row.contains(crate::ui::theme::STATUS_INTERRUPT_HINT))
+                    .unwrap_or_else(|| panic!("{display:?}, {chunk:?}: no status\n{screen}"));
+                assert_eq!(status - bottom, 2, "{display:?}, {chunk:?}\n{screen}");
+                assert!(rows[bottom + 1].trim().is_empty(), "{screen}");
+            }
+            let text = app.streaming_text().unwrap();
+            let committed = render.finish(text, width);
+            assert!(links_to(&committed, &url), "{display:?}");
+            assert_eq!(committed, message_lines(Role::Assistant, text, width));
+        });
+    }
+}
+
+#[test]
+fn a_labelled_link_still_forming_never_pads_the_strip() {
+    // The same shape in prose: the raw `[installation guide](https://…`
+    // wrapped across rows the finished link never needs, and the floor kept
+    // them as blank rows once the `)` landed — under the label alone, and
+    // under `label (url)`, whose target breaks at other places than the raw
+    // source's. Not at 30 columns: there `Read the [installation guide]`
+    // takes two rows and the label alone one, so the two brackets the `(`
+    // drops cost a row the next words fill — the residual that page names.
+    let reply = "Read the [installation guide](https://example.com/docs/getting-started/installation/linux/from-source-with-cargo) before you start.\n\nThen run it.";
+    for display in [
+        crate::links::TargetDisplay::Hidden,
+        crate::links::TargetDisplay::Shown,
+    ] {
+        crate::links::with_target_display(display, || {
+            for width in [40u16, 60, 80] {
+                assert_eq!(
+                    first_padded_strip(reply, width),
+                    None,
+                    "{display:?}, w={width}"
+                );
+            }
+        });
+    }
 }
 
 #[test]

@@ -573,6 +573,33 @@ fn split_cells(body: &str) -> Vec<String> {
     cells
 }
 
+/// A table row split before its **last cell**, the one no `|` has closed
+/// yet: everything up to and including its last unescaped `|` — the
+/// boundary `split_cells` splits at — and the source after it. A row with no
+/// pipe is all last cell. On a row still streaming only that cell can hold a
+/// destination still arriving ([`forming_link`]): every cell before it is
+/// complete, and a `[label](https://x` there is the literal text its `|`
+/// made it.
+#[must_use]
+pub fn split_last_cell(row: &str) -> (&str, &str) {
+    let bytes = row.as_bytes();
+    let mut start = 0;
+    let mut j = 0;
+    while j < bytes.len() {
+        match bytes[j] {
+            // The escaped byte is skipped; `|` and `\` are ASCII, so a
+            // multibyte character's own bytes are never taken for either.
+            b'\\' => j += 2,
+            b'|' => {
+                j += 1;
+                start = j;
+            }
+            _ => j += 1,
+        }
+    }
+    row.split_at(start)
+}
+
 /// If `line` is a table **delimiter row** — after ≤3 leading spaces, an unescaped
 /// pipe plus cells each matching `:?-+:?` (dashes with optional alignment colons)
 /// — return the per-column [`Alignment`]s, else `None`. Requiring a pipe keeps a
@@ -702,6 +729,70 @@ pub fn has_open_inline(text: &str) -> bool {
     InlineScan::scan(text).open
 }
 
+/// A link or image whose **destination is still arriving**, on a line still
+/// streaming ([`forming_link`]): its label closed, its `(` opened, and no
+/// `)` matching it yet, so the destination runs to the end of the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FormingLink<'a> {
+    /// The line up to and including the destination's `(`: the text before
+    /// the link, then its `[label](` or `![alt](`.
+    pub head: &'a str,
+    /// The source between the label's brackets, as written.
+    pub label: &'a str,
+    /// Whether it is an image (`![alt](`), which shows only its alt text.
+    pub image: bool,
+    /// The source after the `(` so far: the rest of the line.
+    pub target: &'a str,
+}
+
+impl FormingLink<'_> {
+    /// The destination so far as the finished link will read it: the part
+    /// of [`Self::target`] that is its address — a `<…>`-bracketed one's
+    /// inside (all of it, before its `>` arrives), else everything up to
+    /// the first space, an optional `"title"` after it dropped — with
+    /// escapes resolved, as `link_destination` reads a closed one.
+    #[must_use]
+    pub fn destination(&self) -> String {
+        let target = self.target.trim_start();
+        match target.strip_prefix('<') {
+            Some(inside) if !inside.contains('>') => unescape_punct(inside),
+            _ => link_destination(target),
+        }
+    }
+}
+
+/// The last link or image in `text` — the inline content of a line still
+/// streaming — whose **destination is still arriving**: its `(` follows a
+/// closed label and no `)` matches it, so it runs to the end of the text.
+/// Where several are open, the last is the one the next `)` closes.
+///
+/// The strip previews such a line with the link as it is so far rather
+/// than as its raw source (`ui::inline::preview_forming_link`;
+/// `docs/rendering/links.md` *A link still forming*). A line that has ended
+/// is never passed here, so an unclosed link stays the literal text
+/// CommonMark makes it. `None` for anything else: a complete link, a label
+/// still open (`[the do`), a `[label]` no `(` has followed yet, brackets
+/// inside a code span or escaped.
+#[must_use]
+pub fn forming_link(text: &str) -> Option<FormingLink<'_>> {
+    // Nearly every line has no `](` at all, and is told apart without a parse.
+    if !text.contains("](") {
+        return None;
+    }
+    let Forming {
+        bracket,
+        paren,
+        image,
+    } = InlineScan::scan(text).forming?;
+    Some(FormingLink {
+        head: &text[..=paren],
+        // The `]` sits right before the `(`.
+        label: &text[bracket + 1..paren - 1],
+        image,
+        target: &text[paren + 1..],
+    })
+}
+
 /// One delimiter run (`*`, `_`, or a `~~` pair) and what CommonMark's flanking
 /// rules let it do.
 #[derive(Debug, Clone, Copy)]
@@ -807,6 +898,21 @@ struct InlineScan {
     stack: Vec<Option<usize>>,
     /// An unsettled construct was seen (see [`has_open_inline`]).
     open: bool,
+    /// The last link or image whose destination no `)` closes — one still
+    /// arriving ([`forming_link`]).
+    forming: Option<Forming>,
+}
+
+/// Where a link or image with a destination still arriving sits in its line
+/// ([`InlineScan::forming`]).
+#[derive(Debug, Clone, Copy)]
+struct Forming {
+    /// The byte offset of its label's `[`.
+    bracket: usize,
+    /// The byte offset of its destination's `(`.
+    paren: usize,
+    /// Whether a `!` before the `[` makes it an image.
+    image: bool,
 }
 
 impl InlineScan {
@@ -820,9 +926,12 @@ impl InlineScan {
             tail: None,
             stack: Vec::new(),
             open: false,
+            forming: None,
         };
         let brackets = Brackets::new(text);
         let mut plain = String::new();
+        // The `!` of the last `![` no image was made from: its `[` is next.
+        let mut bang = None;
         let mut i = 0;
         while i < text.len() {
             let rest = &text[i..];
@@ -864,6 +973,7 @@ impl InlineScan {
                     } else {
                         scan.open |= link_openable(text, i, &brackets);
                         plain.push('!');
+                        bang = Some(i);
                         i += 1;
                     }
                 }
@@ -873,6 +983,14 @@ impl InlineScan {
                         scan.push(Piece::Node(node));
                         i = next;
                     } else {
+                        // An image's `[` lands here too, right past its `!`.
+                        if let Some(paren) = open_destination(text, i, &brackets) {
+                            scan.forming = Some(Forming {
+                                bracket: i,
+                                paren,
+                                image: bang.is_some_and(|bang| bang + 1 == i),
+                            });
+                        }
                         scan.open |= link_openable(text, i, &brackets);
                         plain.push('[');
                         i += 1;
@@ -1271,6 +1389,15 @@ fn link_openable(text: &str, i: usize, brackets: &Brackets) -> bool {
         Some('(') => brackets.round(text, after_label).is_none(), // `(url` unclosed
         Some(_) => false, // `[label]x` — settled, not a link
     }
+}
+
+/// The byte offset of the `(` after the label opening at byte `i`
+/// (`text[i] == '['`) when no `)` matches it — a destination still arriving,
+/// which then runs to the end of `text` ([`forming_link`]).
+fn open_destination(text: &str, i: usize, brackets: &Brackets) -> Option<usize> {
+    let (_, after_label) = brackets.square(text, i)?;
+    (text[after_label..].starts_with('(') && brackets.round(text, after_label).is_none())
+        .then_some(after_label)
 }
 
 /// Parse an autolink at byte `i` (`text[i] == '<'`): a URL — a 2–32 character
@@ -2096,7 +2223,8 @@ mod tests {
         // line, twice (once to try the link, once to ask whether it could
         // still form) — a 25 KB line of `![` took over a second per render,
         // which the strip pays on every chunk of a streaming reply. The
-        // brackets and parens are matched once per line now.
+        // brackets and parens are matched once per line now — and the
+        // strip's search for a destination still arriving is one more scan.
         let lines = [
             ("![a ".repeat(6_000), true),
             ("[a ".repeat(8_000), true),
@@ -2107,12 +2235,151 @@ mod tests {
         for (line, open) in &lines {
             assert_eq!(parse_inline(line), vec![Inline::Text(line.clone())]);
             assert_eq!(has_open_inline(line), *open, "{}", &line[..12]);
+            assert_eq!(
+                forming_link(line).is_some(),
+                line.starts_with("[a](b"),
+                "{}",
+                &line[..12]
+            );
         }
         assert!(
             started.elapsed() < std::time::Duration::from_millis(500),
             "took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn forming_link_finds_the_destination_still_arriving() {
+        // A link or image whose `(` no `)` matches yet, split into the parts
+        // the strip previews it from (`docs/rendering/links.md` *A link still
+        // forming*): the line up to its `(`, its label, whether it is an
+        // image, and the target so far.
+        for (growing, head, label, image, target) in [
+            (
+                "see [the docs](https://exa",
+                "see [the docs](",
+                "the docs",
+                false,
+                "https://exa",
+            ),
+            ("[the docs](", "[the docs](", "the docs", false, ""),
+            (
+                "![chart](https://img.example/c",
+                "![chart](",
+                "chart",
+                true,
+                "https://img.example/c",
+            ),
+            (
+                "[a](https://x.com \"A ti",
+                "[a](",
+                "a",
+                false,
+                "https://x.com \"A ti",
+            ),
+            ("[a(b](https://x", "[a(b](", "a(b", false, "https://x"),
+            (
+                "[`code`](https://x",
+                "[`code`](",
+                "`code`",
+                false,
+                "https://x",
+            ),
+            ("[](https://x", "[](", "", false, "https://x"),
+            // An escaped `!` is text before a link, not an image's.
+            (r"\![a](https://x", r"\![a](", "a", false, "https://x"),
+            // The destination the next `)` would close is the last one open.
+            ("[a](b [c](d", "[a](b [c](", "c", false, "d"),
+            // A badge: an image inside a link whose own target is arriving.
+            (
+                "[![build](https://img.example/b.svg)](https://ci.exa",
+                "[![build](https://img.example/b.svg)](",
+                "![build](https://img.example/b.svg)",
+                false,
+                "https://ci.exa",
+            ),
+            // An image after a complete one is an image too.
+            (
+                "![a](https://x) ![b](https://y",
+                "![a](https://x) ![b](",
+                "b",
+                true,
+                "https://y",
+            ),
+        ] {
+            assert_eq!(
+                forming_link(growing),
+                Some(FormingLink {
+                    head,
+                    label,
+                    image,
+                    target
+                }),
+                "{growing:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_forming_destination_reads_as_the_finished_link_will() {
+        // The address so far, as `link_destination` reads a closed one: a
+        // title dropped, escapes resolved, a `<…>` target's inside — all of
+        // it while its `>` has not arrived.
+        for (growing, destination) in [
+            ("[a](https://exa", "https://exa"),
+            ("[a](  https://exa", "https://exa"),
+            ("[a](https://x.com \"A ti", "https://x.com"),
+            (r"[a](https://x.com/a\_b", "https://x.com/a_b"),
+            ("[a](<https://x.com/a b", "https://x.com/a b"),
+            ("[a](<https://x.com/a b> \"t", "https://x.com/a b"),
+            ("[a](", ""),
+        ] {
+            let link = forming_link(growing).expect(growing);
+            assert_eq!(link.destination(), destination, "{growing:?}");
+        }
+    }
+
+    #[test]
+    fn forming_link_is_none_on_a_settled_or_undecided_line() {
+        for text in [
+            "plain words",
+            "[the docs](https://example.com) and more",
+            "[the docs](https://example.com)",
+            "[the do",
+            "[the docs]",
+            "[the docs] (https://x",
+            "`[a](b` is code",
+            r"\[a](https://x",
+            "(see https://x",
+        ] {
+            assert_eq!(forming_link(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn split_last_cell_splits_after_the_last_unescaped_pipe() {
+        // Only the last cell of a row still streaming — the one no `|` has
+        // closed yet — can hold a destination still arriving.
+        for (row, before, last) in [
+            (
+                "| Docs | [Read](https://exa",
+                "| Docs |",
+                " [Read](https://exa",
+            ),
+            ("a | [b](https://x", "a |", " [b](https://x"),
+            ("| a | b |", "| a | b |", ""),
+            ("no pipe at all", "", "no pipe at all"),
+            // An escaped pipe is cell text, not a boundary.
+            (
+                r"| a | [b](https://x.com/a\|b",
+                "| a |",
+                r" [b](https://x.com/a\|b",
+            ),
+            ("| é | ü", "| é |", " ü"),
+        ] {
+            assert_eq!(split_last_cell(row), (before, last), "{row:?}");
+        }
     }
 
     #[test]

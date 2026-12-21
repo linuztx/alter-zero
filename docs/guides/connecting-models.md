@@ -200,7 +200,7 @@ plan figures here. API keys don't appear here, since they're billed per token.
 
 Any service with an OpenAI-compatible API can be added in
 `~/.alter-zero/providers.toml`. The file adds to the built-in providers rather
-than replacing them, and `/login` and `/model` re-read it each time they open,
+than replacing them, and `/login`, `/logout` and `/model` re-read it each time they open,
 so there's no need to restart.
 
 ```toml
@@ -231,7 +231,7 @@ api_base = "http://localhost:8080/v1"   # vLLM: http://localhost:8000/v1
 
 A block that uses a built-in provider's id changes only the keys it sets, for
 example to send an extra header to OpenRouter. If the file has a mistake, a
-message names the line and what was wrong whenever `/login` or `/model` opens.
+message names the line and what was wrong whenever `/login`, `/logout` or `/model` opens.
 [docs/providers/user-providers.md](../providers/user-providers.md) lists every
 key and every message.
 
@@ -289,9 +289,19 @@ authorities to the ones built in.
 
 - **Replace a key or switch accounts:** run `/login` again for the same
   provider. The new value replaces the old one.
-- **Remove one:** there is no sign-out command. Delete the provider's line from
-  `~/.alter-zero/.env`, and unset the variable if you also export it in your
-  shell.
+- **Remove a saved key or OAuth sign-in** with `/logout` between turns.
+  Type part of the provider name, press **Enter** and review the file and
+  variable. **Cancel** is selected first. Choose **Sign out** to remove the
+  credential for every directory that uses that file. Providers sharing the
+  same key appear together. A local server keeps its address. If you use
+  `ALTER_ZERO_API_KEY`, it appears once as **Shared API key** and remains
+  available to providers without their own key until you remove it too.
+- The key your session is using is marked **in use**, and its
+  confirmation warns before you remove it. If the active model loses its
+  key, the conversation stays open in the offline demo. Use `/model` to
+  choose another provider or `/login` to reconnect. If a shell variable
+  still supplies the key, unset it and restart Alter Zero. To revoke
+  access on other machines, use the provider’s account settings.
 - After changing a key outside the app, press **Ctrl+R** in `/model` so the
   lists are fetched again with it.
 

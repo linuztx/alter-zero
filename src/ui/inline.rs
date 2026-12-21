@@ -2,6 +2,8 @@
 //! and emphasis turned into styled [`Span`]s, and the word-wrap that keeps those
 //! spans intact across a row boundary. See `docs/rendering/markdown.md`.
 
+use std::borrow::Cow;
+
 use crate::links;
 
 use super::theme::*;
@@ -103,10 +105,7 @@ fn link_spans(text: &[markdown::Inline], url: &str, base: Style, out: &mut Vec<(
     }
     let carrier = links::carrier(url);
     let mark = |style: Style| carrier.map_or(style, |carrier| carrier.stamp(style));
-    if !label
-        .iter()
-        .any(|(text, _)| text.chars().any(|c| !c.is_whitespace() && is_seen(c)))
-    {
+    if !shows_text(&label) {
         out.push((url.to_string(), mark(link_dress(base))));
         return;
     }
@@ -123,6 +122,74 @@ fn link_spans(text: &[markdown::Inline], url: &str, base: Style, out: &mut Vec<(
     out.push((" (".to_string(), base));
     out.push((url.to_string(), mark(link_dress(base))));
     out.push((")".to_string(), base));
+}
+
+/// Whether a rendered link `label` puts anything on screen to read: a
+/// character that is no space and reaches the screen ([`is_seen`]). A link
+/// whose label shows nothing is its target instead ([`link_spans`]).
+fn shows_text(label: &[(String, Style)]) -> bool {
+    label
+        .iter()
+        .any(|(text, _)| text.chars().any(|c| !c.is_whitespace() && is_seen(c)))
+}
+
+/// `text` — the inline source of a line still streaming — as the strip
+/// previews it while a link's destination is still arriving
+/// ([`markdown::forming_link`]; `docs/rendering/links.md` *A link still
+/// forming*), where its raw source would show the target streaming in:
+///
+/// - a link is closed on an empty destination, so it reads as its label
+///   alone, the link with no target it is so far: `see [the docs](https://exa`
+///   previews as `see the docs`;
+/// - a link whose label **shows nothing** ([`shows_text`]) finishes as its
+///   target, so it previews as its address so far instead, written as the
+///   plain text it is: a web address wears the link dress as soon as it
+///   reads as one, like a bare URL still forming, and nothing is behind it
+///   until its `)` lands;
+/// - an image is its alt text alone, all it ever shows.
+///
+/// Each is what the finished link shows, never wider, so what the strip
+/// shows only grows when the `)` lands. Anything else comes back untouched.
+pub(super) fn preview_forming_link(text: &str) -> Cow<'_, str> {
+    let Some(link) = markdown::forming_link(text) else {
+        return Cow::Borrowed(text);
+    };
+    let mut preview = format!("{})", link.head);
+    if !link.image
+        && !shows_text(&inline_spans(
+            &markdown::parse_inline(link.label),
+            Style::default(),
+        ))
+    {
+        preview.push_str(&literal(&link.destination()));
+    }
+    Cow::Owned(preview)
+}
+
+/// [`preview_forming_link`] for a table row still streaming: only its last
+/// cell, the one no `|` has closed yet, can hold a destination still
+/// arriving ([`markdown::split_last_cell`]).
+pub(super) fn preview_forming_link_in_row(row: &str) -> Cow<'_, str> {
+    let (before, cell) = markdown::split_last_cell(row);
+    match preview_forming_link(cell) {
+        Cow::Borrowed(_) => Cow::Borrowed(row),
+        Cow::Owned(cell) => Cow::Owned(format!("{before}{cell}")),
+    }
+}
+
+/// `text` with every ASCII punctuation character backslash-escaped, so
+/// [`markdown::parse_inline`] — and a table's cell split before it — reads
+/// it back as the one run of plain text it is, with no emphasis, code,
+/// link, entity or cell boundary opening inside it.
+fn literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Whether a link's target goes behind its `label` — one with something in

@@ -216,7 +216,9 @@ release before replacing the running copy and its short name in place
   written once, and a link with no target is its label. A label of several
   words is one
   underlined, clickable run, spaces included; `/export` spells the address
-  out whatever the screen shows. The URL
+  out whatever the screen shows. While a link's target is still streaming,
+  the strip shows its label (a link with no label, its address so far), so
+  a forming table never widens to an address it will hide. The URL
   rides from the renderer (where it is still whole) to the paint boundary in
   `Style::underline_color` as an
   interned 24-bit id, stripped at emission — `docs/rendering/links.md`. A
@@ -315,7 +317,7 @@ release before replacing the running copy and its short name in place
   a space/newline — a scrollable command **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -503,7 +505,7 @@ release before replacing the running copy and its short name in place
   server's list, or everything on **Ctrl+R** — a kept list shown at once
   under `refreshing…` while it is fetched again, each fetch outliving the
   picker that started it (kept when it lands, waited on by a reopen,
-  retired by a `/login` save) — merging them into one
+  retired by a `/login` save or `/logout`) — merging them into one
   searchable list as they land. Provider tags align just beyond the
   longest visible model id. Search accepts both the hyphenated tag and
   the configured provider id. The arrow tracks the highlight and the
@@ -538,10 +540,14 @@ release before replacing the running copy and its short name in place
   `unsafe` (forbidden here), the loaded keys live in an in-memory map, never
   the process env. Opens mid-turn — over the same kept streaming strip — like
   `/model`.
+- **`/logout`** (`docs/providers/logout.md`). Between turns, choose a saved
+  API key or OAuth sign-in and confirm its removal from the credential file.
+  Shell variables stay in effect. Losing the active credential returns the
+  conversation to the offline demo and keeps the saved model preference.
 - **Your own providers** (`docs/providers/user-providers.md`). The shipped providers are
   embedded; a user's `~/.alter-zero/providers.toml` is laid over them block by
   block — a new id adds a provider, a shipped id is patched key by key — and
-  re-read whenever `/login` or `/model` opens. A re-read never takes the
+  re-read whenever `/login`, `/logout` or `/model` opens. A re-read never takes the
   running model's provider away: a file that can't be used keeps the whole
   table, and one without a usable definition of the provider in use keeps
   that one's, since every rebuild resolves it again. Every problem in it is a
@@ -1641,15 +1647,15 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (Ctrl+O toggles the transcript; `/resume` opens the picker —
   `docs/sessions/resume.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Goal, Init, Compact, Resume, Model, Login, Quit, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/model`, `/login`,
+  Goal, Init, Compact, Resume, Model, Login, Logout, Quit, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/model`, `/login`, `/logout`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,
   chosen, chosen_subscription, chosen_local, key_input, device, server, … }` +
   `KeyStep { Method, Subscription, SigninMethod, Device, Provider, Key, Local,
-  Server }` + `ProviderChoice` / `SubscriptionChoice` / `LocalChoice` — the open
-  inline `/login` flow (`App::key_onboarding`, `None` when closed;
+  Server, Logout, ConfirmLogout }` + `ProviderChoice` / `SubscriptionChoice` /
+  `LocalChoice` / `LogoutChoice` — the inline `/login` and `/logout` flows (`App::key_onboarding`, `None` when closed;
   `docs/llm/llm.md`, `docs/providers/local-models.md`).
 - `ResumePicker { sessions, selected, query, cwd, filter, sort, focus }` —
   the open `/resume` picker (`App::resume_picker`, `None` when closed); the

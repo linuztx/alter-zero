@@ -19,6 +19,12 @@ release heading when a version is cut.
   copy you started and refreshes its `az.exe` link. Older builds need a
   [one-time manual upgrade](docs/guides/updating.md#update-on-windows).
 
+- **Sign out with [`/logout`](docs/guides/connecting-models.md#change-or-remove-a-sign-in).**
+  Pick a provider and confirm to remove its saved API key or OAuth sign-in.
+  The picker marks the credential your session is using, warns before
+  signing out switches the session to the offline demo, and tells you when
+  your shell still supplies the credential.
+
 - **Compare startup, CPU and RAM** for Alter Zero, Claude Code, Codex CLI
   and OpenCode on Linux. The benchmarks measure
   [time to first input](docs/performance/startup.md#startup-across-configured-coding-harnesses),
@@ -54,6 +60,9 @@ release heading when a version is cut.
 
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
+- On a narrow terminal, the `/archive` and `/goal` confirmations and the
+  `/login` lists drop whole clauses from their key hint instead of cutting it
+  off, so `esc close` or `esc back` stays visible.
 
 ### Fixed
 
@@ -62,6 +71,13 @@ release heading when a version is cut.
 
 - **Long shell commands** no longer flash an extra row in narrow terminals
   when the line count grows just before the command finishes.
+
+- **A streaming table of links** no longer leaves a band of blank rows
+  between the table and the status line. While a link's address is still
+  arriving, the reply shows its label, so the table no longer widens to the
+  address and shrinks back when the link is complete. A link with no label
+  shows its address as it arrives.
+  [Clickable links](docs/rendering/links.md#a-link-still-forming)
 
 - **`/mcp` keeps the right server selected** when the list changes.
   Removing or replacing an open server closes its details and clears

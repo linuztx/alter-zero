@@ -375,8 +375,9 @@ what would make it available: a ChatGPT sign-in, through `/login`.
 Signing in mid-session (`/login` → ChatGPT Codex) turns it on at once: the
 save rescans the skills, which checks the tool set against the new token, so
 `/settings` and `/skills` show both before the next turn — no restart and no
-`/model` switch. Every turn start checks again. There is no sign-out command,
-so the gate only ever flips from off to on through a sign-in.
+`/model` switch. Every turn start checks again. Removing that sign-in with
+`/logout` also rescans the skills. The tool and its skill disappear together
+unless another ChatGPT sign-in still resolves.
 
 ## The skill
 
