@@ -1889,11 +1889,39 @@ impl ModelSession {
                 Err(e) => return Err(format!("Couldn't read {}: {e}", path.display())),
             };
         }
-        Ok(LogoutChoice::from_providers(
-            &self.providers,
-            &self.env_file,
-            |var| std::env::var(var).is_ok_and(|value| !value.is_empty()),
-        ))
+        let mut rows = LogoutChoice::from_providers(&self.providers, &self.env_file, |var| {
+            std::env::var(var).is_ok_and(|value| !value.is_empty())
+        });
+        // The row the session's real model runs on says so, and its question
+        // warns of the switch to the offline demo (docs/providers/logout.md).
+        let active = self.active_provider.clone().filter(|_| self.real_backend);
+        for row in &mut rows {
+            row.in_use = active
+                .as_ref()
+                .is_some_and(|id| self.signed_in_by(row).contains(id));
+        }
+        Ok(rows)
+    }
+
+    /// The providers `choice`'s credential signs in: every provider reading
+    /// its variable, or, for the shared key, those without a key of their
+    /// own. What a sign-out retires and what "in use" is checked against,
+    /// so the row and the sign-out never disagree.
+    fn signed_in_by(&self, choice: &LogoutChoice) -> Vec<String> {
+        if choice.env_var == "ALTER_ZERO_API_KEY" {
+            self.providers
+                .ids()
+                .into_iter()
+                .filter(|id| {
+                    let key = self.key_env(id);
+                    key == choice.env_var
+                        || !LogoutChoice::variables(&key)
+                            .any(|var| config::resolve_env(&self.env_file, var).is_some())
+                })
+                .collect()
+        } else {
+            config::providers_reading(&self.providers, &choice.env_var)
+        }
     }
 
     /// Remove the confirmed entries together. Return whether the session
@@ -1911,20 +1939,7 @@ impl ModelSession {
             .ok_or("Sign-in changed — reopen /logout and try again")?;
         // A generic key is shared only by providers without a key of
         // their own. Never send a turn to an unrelated fallback account.
-        let stale = if choice.env_var == "ALTER_ZERO_API_KEY" {
-            self.providers
-                .ids()
-                .into_iter()
-                .filter(|id| {
-                    let key = self.key_env(id);
-                    key == choice.env_var
-                        || !LogoutChoice::variables(&key)
-                            .any(|var| config::resolve_env(&self.env_file, var).is_some())
-                })
-                .collect()
-        } else {
-            config::providers_reading(&self.providers, &choice.env_var)
-        };
+        let stale = self.signed_in_by(choice);
         for auth in stale.iter().filter_map(|id| self.subscription_auth(id)) {
             for key in &choice.saved {
                 let Some(token) = self.env_file.get(key) else {

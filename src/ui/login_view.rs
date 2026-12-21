@@ -39,7 +39,9 @@ fn login_title(text: &str, width: u16) -> Line<'static> {
 #[derive(Clone, Copy)]
 enum LoginTag {
     Configured(bool),
-    Credential(&'static str),
+    /// A saved credential's kind, and whether the session's model runs on
+    /// it (`/logout`, docs/providers/logout.md).
+    Credential(&'static str, bool),
 }
 
 /// One list row shared by every `/login` list, the root and the sign-in
@@ -79,7 +81,7 @@ enum LoginTag {
 /// [`KeyOnboarding::subscription_matches`]: crate::app::KeyOnboarding::subscription_matches
 fn login_row(name: &str, status: Option<LoginTag>, selected: bool, width: u16) -> Line<'static> {
     let tag = status.map(|status| match status {
-        LoginTag::Credential(label) => ("", label, model_meta_color()),
+        LoginTag::Credential(label, _) => ("", label, model_meta_color()),
         LoginTag::Configured(true) => (
             LOGIN_CONFIGURED_MARK,
             LOGIN_CONFIGURED_LABEL,
@@ -91,18 +93,30 @@ fn login_row(name: &str, status: Option<LoginTag>, selected: bool, width: u16) -
             model_meta_color(),
         ),
     });
+    // The credential the session runs on says so after its kind, a second
+    // fact as dim as the first.
+    let in_use = matches!(status, Some(LoginTag::Credential(_, true)));
     let reserved = row_head_cols()
         + tag.map_or(0, |(mark, label, _)| {
             cols(LOGIN_STATUS_SEP) + cols(mark) + cols(label)
-        });
+        })
+        + if in_use {
+            cols(LOGIN_STATUS_SEP) + cols(LOGOUT_IN_USE)
+        } else {
+            0
+        };
     let name_room = (width as usize).saturating_sub(reserved).max(1);
     // `…`-cut like the model id: the status keeps its seat and the cut shows.
     let mut spans = marked_row_head(&ellipsize(name, name_room), selected);
+    let dim = Style::new().fg(model_meta_color());
     if let Some((mark, label, mark_color)) = tag {
-        let dim = Style::new().fg(model_meta_color());
         spans.push(Span::styled(LOGIN_STATUS_SEP, dim));
         spans.push(Span::styled(mark, Style::new().fg(mark_color)));
         spans.push(Span::styled(label, dim));
+    }
+    if in_use {
+        spans.push(Span::styled(LOGIN_STATUS_SEP, dim));
+        spans.push(Span::styled(LOGOUT_IN_USE, dim));
     }
     Line::from(spans)
 }
@@ -123,7 +137,10 @@ fn login_rows(onboarding: &KeyOnboarding) -> Vec<(String, Option<LoginTag>)> {
                 } else {
                     LOGOUT_API_KEY
                 };
-                (choice.name.clone(), Some(LoginTag::Credential(label)))
+                (
+                    choice.name.clone(),
+                    Some(LoginTag::Credential(label, choice.in_use)),
+                )
             })
             .collect(),
         KeyStep::Method => onboarding
@@ -781,6 +798,11 @@ fn logout_confirm(page: &KeyOnboarding, selected: usize, width: u16) -> Vec<Line
     );
     if let Some(var) = &choice.exported {
         blurb.push_str(&format!("\n{LOGOUT_OVERRIDE} {var}."));
+    } else if choice.in_use {
+        // Nothing else keeps the session's model signed in, so Sign out
+        // takes it to the offline demo: say so before the choice.
+        blurb.push('\n');
+        blurb.push_str(LOGOUT_TO_DEMO);
     }
     super::archive_view::confirmation_with_hint(
         &title,

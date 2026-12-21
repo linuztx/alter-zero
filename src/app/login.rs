@@ -64,6 +64,10 @@ pub struct LogoutChoice {
     pub saved: Vec<String>,
     /// Which shell variable will keep working after the file edit.
     pub exported: Option<String>,
+    /// Whether the session's model runs on this credential, so signing out
+    /// moves it to the offline demo unless `exported` keeps it signed in.
+    /// The boundary marks it; [`Self::from_providers`] leaves it `false`.
+    pub in_use: bool,
 }
 
 impl LogoutChoice {
@@ -98,6 +102,7 @@ impl LogoutChoice {
                     oauth,
                     saved,
                     exported,
+                    in_use: false,
                 });
             }
         }

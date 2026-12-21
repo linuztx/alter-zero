@@ -1921,3 +1921,69 @@ fn logout_keeps_escape_visible_on_a_narrow_terminal() {
     page.step = KeyStep::ConfirmLogout { selected: 0 };
     assert!(login_page_at(&app, 20, 40).join("\n").contains("esc back"));
 }
+
+#[test]
+fn logout_marks_the_credential_in_use_and_warns_before_signing_out_of_it() {
+    // docs/providers/logout.md: the row the session's model runs on says
+    // so, and its question says what Sign out does to the session.
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    use crate::ui::login_view::key_onboarding_lines;
+    let open = |exported: bool| {
+        let mut app = App::new();
+        let store = EnvFile::parse(
+            "OPENROUTER_API_KEY=private-key\nCHATGPT_CODEX_REFRESH_TOKEN=private-token\n",
+        );
+        let mut choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |name| {
+            exported && name == "OPENROUTER_API_KEY"
+        });
+        for choice in &mut choices {
+            choice.in_use = choice.env_var == "OPENROUTER_API_KEY";
+        }
+        app.open_logout(choices, "~/.alter-zero/.env");
+        app
+    };
+    let mut app = open(false);
+    let list = login_page_at(&app, 90, 40).join("\n");
+    assert!(list.contains("OpenRouter · API key · in use"), "{list}");
+    assert!(
+        list.contains("ChatGPT Codex · OAuth") && !list.contains("OAuth · in use"),
+        "{list}"
+    );
+    // On a narrow row the name gives way; the facts keep their seat.
+    for width in [26u16, 36] {
+        let rows = login_page_at(&app, width, 40);
+        assert!(
+            rows.iter()
+                .all(|row| crate::ui::wrap::cols(row) <= usize::from(width)),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter().any(|row| row.ends_with("· API key · in use")),
+            "{rows:#?}"
+        );
+    }
+    let confirm = |app: &mut App, selected: usize| {
+        let page = app.key_onboarding.as_mut().expect("open");
+        page.selected = selected;
+        page.step = KeyStep::ConfirmLogout { selected: 0 };
+        let lines = key_onboarding_lines(app.key_onboarding.as_ref().expect("open"), 78, 40);
+        assert_frame_hugs_content("logout confirmation", &lines);
+        login_page_at(app, 78, 40).join("\n")
+    };
+    let text = confirm(&mut app, 1);
+    assert!(
+        text.contains("The session runs on it, so it switches to the offline demo."),
+        "{text}"
+    );
+    let text = confirm(&mut app, 0);
+    assert!(!text.contains("offline demo"), "not in use: {text}");
+    // A shell copy keeps the session signed in: there is no switch to warn of.
+    let mut app = open(true);
+    let text = confirm(&mut app, 1);
+    assert!(
+        text.contains("Your shell still supplies OPENROUTER_API_KEY."),
+        "{text}"
+    );
+    assert!(!text.contains("offline demo"), "{text}");
+}

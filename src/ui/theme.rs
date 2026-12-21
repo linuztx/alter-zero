@@ -1648,6 +1648,12 @@ pub(super) const LOGOUT_FROM: &str = "from";
 pub(super) const LOGOUT_UNSET: &str = "To sign out, unset";
 pub(super) const LOGOUT_RESTART: &str = "in your shell and restart.";
 pub(super) const LOGOUT_OVERRIDE: &str = "Your shell still supplies";
+/// The fact after a row's kind when the session's model runs on it.
+pub(super) const LOGOUT_IN_USE: &str = "in use";
+/// The question's warning when Sign out leaves the session's model with no
+/// credential, so the session switches to the offline demo.
+pub(super) const LOGOUT_TO_DEMO: &str =
+    "The session runs on it, so it switches to the offline demo.";
 
 // --- The inline `/settings` menu (docs/config/settings.md). The `/model` picker's
 // framed shape with one extra row — the key hint under the description — and a

@@ -286,11 +286,12 @@ authorities to the ones built in.
   same key appear together. A local server keeps its address. If you use
   `ALTER_ZERO_API_KEY`, it appears once as **Shared API key** and remains
   available to providers without their own key until you remove it too.
-- If the active model loses its key, the conversation stays open in the
-  offline demo. Use `/model` to choose another provider or `/login` to
-  reconnect. If a shell variable still supplies the key, unset it and
-  restart Alter Zero. To revoke access on other machines, use the
-  provider’s account settings.
+- The key your session is using is marked **in use**, and its
+  confirmation warns before you remove it. If the active model loses its
+  key, the conversation stays open in the offline demo. Use `/model` to
+  choose another provider or `/login` to reconnect. If a shell variable
+  still supplies the key, unset it and restart Alter Zero. To revoke
+  access on other machines, use the provider’s account settings.
 - After changing a key outside the app, press **Ctrl+R** in `/model` so the
   lists are fetched again with it.
 

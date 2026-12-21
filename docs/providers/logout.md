@@ -6,13 +6,27 @@ find a provider without remembering which list it came from. The rows
 label the credential as an API key or OAuth. A local server can have a
 token too. Its address alone never counts as a credential.
 
+Each row names its providers, then what the credential is: `API key`,
+`OAuth`, or `shell` when only the shell supplies it. The credential the
+session's model runs on adds `in use`, so the one row that changes the
+session stands out before Enter. On a narrow row the name gives way and
+the facts keep their seat.
+
 The picker uses `KeyOnboarding`'s filter, window, paste and escape handling.
 Enter opens the two-answer confirmation from `/archive`, with **Cancel**
 selected. Going back preserves the filter and selection. The question names
 the provider and the text names the variable and file. Only variable names
 and provider metadata reach the page. A shell-only row explains how to
 unset the variable. If both sources exist, removing the file copy leaves
-the shell copy in effect. No request is sent to revoke a key or account.
+the shell copy in effect. When the credential is in use and the shell
+does not supply it, the question also says that the session switches to
+the offline demo, the one consequence that reaches past the file. No
+request is sent to revoke a key or account.
+
+The boundary marks `in use` from the same providers the sign-out retires
+(`ModelSession::signed_in_by`: every provider reading the variable, or for
+the shared key those without one of their own). The row, the warning and
+the switch therefore never disagree.
 
 ## What changes
 

@@ -2,7 +2,9 @@
 # Phase 202 — /logout removes one saved sign-in and detaches its live model
 #
 # An idle real backend with a loopback address and a second, unused OAuth
-# sign-in. No service or account is needed. See docs/providers/logout.md.
+# sign-in. The row the model runs on says "in use", and its question warns
+# of the switch to the offline demo. No service or account is needed. See
+# docs/providers/logout.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -39,6 +41,8 @@ page="$(wait_pane 5 "$session" -F "Demo provider · API key")"
 dump "saved credentials" "$page"
 expect_has "$page" -F "Demo provider · API key" "missing saved API key"
 expect_has "$page" -F "ChatGPT Codex · OAuth" "missing legacy OAuth sign-in"
+expect_has "$page" -F "Demo provider · API key · in use" "the session's key is not marked in use"
+expect_lacks "$page" -F "OAuth · in use" "an unused sign-in is marked in use"
 expect_lacks "$page" -E 'private-|older-key|UNRELATED' "the picker leaked a value or unrelated entry"
 
 type_text "$session" chatgpt
@@ -48,6 +52,7 @@ confirm="$(wait_pane 5 "$session" -F "Sign out of ChatGPT Codex?")"
 dump "confirm OAuth sign-out" "$confirm"
 expect_has "$confirm" -F "❯ 1. Cancel" "confirmation did not default to cancel"
 expect_lacks "$confirm" -F "private-token" "confirmation exposed the token"
+expect_lacks "$confirm" -F "offline demo" "warned of a switch an unused sign-in cannot cause"
 keys "$session" Enter
 wait_for 5 "$session" -F "❯ chatgpt" || fail "cancel lost the search"
 expect_file_has "$store" -F "private-token" "cancel removed the token"
@@ -70,7 +75,9 @@ expect_has "$(pane "$session")" -F "◆ stub-model" "signing out of another prov
 submit "$session" /logout
 wait_for 5 "$session" -F "→ Demo provider" || fail "remaining provider missing"
 keys "$session" Enter
-wait_for 5 "$session" -F "Sign out of Demo provider?" || fail "wrong confirmation"
+active_confirm="$(wait_pane 5 "$session" -F "Sign out of Demo provider?")"
+dump "confirm the key in use" "$active_confirm"
+expect_has "$active_confirm" -F "so it switches to the offline demo" "no warning before dropping the model"
 keys "$session" 2
 done_page="$(wait_pane 5 "$session" -F "◆ dummy_model_name")"
 dump "active key removed" "$done_page"
@@ -94,6 +101,7 @@ keys "$shell_session" Enter
 overridden="$(wait_pane 5 "$shell_session" -F "Sign out of Demo provider?")"
 dump "confirm with shell override" "$overridden"
 expect_has "$overridden" -F "Your shell still supplies" "confirmation hid shell override"
+expect_lacks "$overridden" -F "offline demo" "warned of a switch the shell copy prevents"
 expect_lacks "$overridden" -F "private-" "confirmation leaked a credential"
 keys "$shell_session" 2
 wait_for 5 "$shell_session" -F "Removed saved copy" || fail "did not explain shell override"
