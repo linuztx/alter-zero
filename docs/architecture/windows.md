@@ -81,5 +81,9 @@ from its ZIP and tests the PowerShell installer against it
 (`docs/distribution/release.md`). Windows users can
 [run the one-liner](../guides/installation.md#install-on-windows),
 [download and verify their ZIP](../guides/installation.md#windows-zips), or
-build from source. `install.sh`, npm packages and the self-updater remain
-Unix-only.
+build from source. The daily release notice uses the same command as Unix.
+`alter-zero update` and `az update` run the bundled PowerShell installer over
+the directory they started from. Updating a ZIP leaves the user's Path
+alone. Windows keeps the old executable mapped until exit, so only cleanup
+of the backup runs asynchronously (`docs/distribution/update.md`).
+`install.sh` and npm packages remain Unix-only.

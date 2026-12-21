@@ -19,10 +19,11 @@ telemetry card's frame:
   ╰──────────────────────────────────────────────────────────────────────────╯
 ```
 
-On Linux and macOS, `alter-zero update` does the install: the same check,
-and — when a newer release exists — `install.sh` fetched to a temp file and
-run over the directory the running binary lives in, pinned to the version the
-check just resolved. The pure half is `src/update.rs`; the boundary is
+`alter-zero update` makes the same check and runs the platform installer
+over the running binary, pinned to the version the check resolved. Unix
+fetches `install.sh`. Windows runs the copy of `install.ps1` built into the
+executable, so even an unpacked ZIP can update in place. The pure half is
+`src/update.rs`. The boundary is
 `src/tui/update.rs` (the check, the card, the file) and `src/tui/update_cli.rs`
 (the subcommand); the design is `tui::telemetry`'s, rule for rule, so the two
 once-a-day features that touch the network read the same way.
@@ -107,10 +108,8 @@ own — `npm install -g @linuztx/alter-zero@latest` and kin,
 `update::update_command(bin, update::package_manager(exe))`, where `exe` is
 the running binary with links resolved, as the subcommand reads it below
 (`docs/distribution/npm.md` *Updating*) — because `alter-zero update`
-refuses such an install. There is no self-updater on
-native Windows: the notice points to the Windows ZIP on the linked release
-page instead of offering a command. Use the ZIP for your architecture, or
-rerun the PowerShell installer.
+refuses such an install. Windows uses the same command line on the card,
+dropping the `.exe` suffix.
 
 Three rules decide *when* it shows:
 
@@ -124,10 +123,11 @@ Three rules decide *when* it shows:
   waits in `Session::update_notice_pending` and
   `Session::flush_pending_update_notice` — run from `on_update_result` and
   from the loop bottom (`after_iteration`) — commits it at the first idle
-  moment: no turn in flight, nothing streaming, commits allowed (invariant 4,
-  the agent-view rule). Before committing it re-reads the file and re-asks
-  `notice_due`: the day may have rolled, or another launch may have shown the
-  card since the result was queued.
+  moment with no turn in flight, nothing streaming and commits allowed
+  (invariant 4, the agent-view rule). Before committing, re-read the notice
+  day in case another launch has shown the card. Use the version the worker
+  reported even if saving it failed. A read-only file can lose the record
+  of the day, so a later launch may check and show the card again.
 - **Chrome, never `history`.** The card rides `insert_before` like the banner
   and the telemetry notice; a purge rebuild (a resize, `/clear`) does not
   re-emit it. It is a notice, not a message.
@@ -201,9 +201,7 @@ cooked mode before the runtime and the terminal exist, prints as it goes, and
 exits `0` when the binary is already the newest release or the installer
 finished, `1` when it could not check, fetch or install. A problem line
 leads with the command as it was typed (`az update: …`); a release is named
-by the package (`alter-zero v0.2.0 is out`), as `--version` names it. On
-native Windows it exits `1`, points to the latest release's ZIP and gives
-source-build instructions. It fetches nothing.
+by the package (`alter-zero v0.2.0 is out`), as `--version` names it.
 
 ```
 $ alter-zero update
@@ -235,7 +233,8 @@ would be made about the link, and the release would land beside it.
    next install. Both exit `1`.
 2. **The same check** — `update::fetch_latest`, the `HEAD` above — and
    `is_newer`. Already newest prints so and exits `0`.
-3. **Fetches the installer** — `install.sh` from the repository's `main`
+3. **On Windows, runs the embedded installer** as described below.
+   **On Unix, fetches the installer** — `install.sh` from the repository's `main`
    branch (`update::installer_url`: `raw.githubusercontent.com/{slug}/main/
    install.sh` for a github.com repository, `{repo}/install.sh` for any other
    root, which is what lets the stand-in server serve it) — **to a temp
@@ -244,7 +243,7 @@ would be made about the link, and the release would land beside it.
    (`#!/bin/sh`, the `main "$@"` trailer, the `ALTER_ZERO_INSTALL_DIR`
    variable) before anything is run, so an HTML error page served with a
    `200` is refused as *did not serve the installer*.
-4. **Runs it** with three variables the installer already honours
+4. **Runs the Unix script** with three variables the installer already honours
    (`docs/distribution/release.md`): `ALTER_ZERO_INSTALL_DIR` = the running binary's own
    directory, so the update lands over the binary that asked for it (not
    `~/.local/bin` if that is not where it lives); `ALTER_ZERO_VERSION` =
@@ -256,6 +255,34 @@ would be made about the link, and the release would land beside it.
    environment reaches the installer too, so an `ALTER_ZERO_INSTALL_AZ=0`
    exported in a shell profile keeps `az` away on every update
    (`docs/distribution/command-name.md`).
+
+### Windows replacement
+
+The subcommand runs the bundled `install.ps1` with inbox PowerShell, using
+the same native architecture detection, exact `SHA256SUMS` entry, ZIP
+member and `--version` check as the one-liner. The release tag and repository
+come from the explicit check. Bundling the script keeps the verification
+and replacement code together across releases and avoids downloading code
+from a moving branch. A second ZIP implementation would duplicate these
+checks. A manually unpacked ZIP can live outside the default install path,
+so the running executable determines the destination. Pass paths and the
+launch name as child environment variables. Let Windows PowerShell build
+its own module path so a launch from PowerShell 7 can still find
+`Get-FileHash`. Forward both output pipes to the console.
+
+A Windows process can replace its own executable if it keeps the original
+file under another name until it exits. Stage beside the executable, keep a
+unique backup across replacement and relink an existing `az.exe` while the
+backup still exists. Only manage a short name that belongs to this install.
+Leave unrelated programs, the registry and PATH alone. Report the result
+synchronously so a failed check, download or replacement reaches the calling
+shell. Only removal of the old, still running file waits for exit. Once
+both names are in place, move the backup to the user's temporary folder
+when a rename is possible. This keeps an interrupted cleanup (for example,
+an SSH session ending) from leaving a copy in the install directory. On a
+different volume the cleanup helper deletes the backup in place.
+
+### Explicit checks on all platforms
 
 The subcommand ignores `ALTER_ZERO_UPDATE_CHECK`: that variable silences the
 *automatic* check, and an explicit command is the user's own request.
@@ -292,13 +319,18 @@ records its day.
   `settings::tests` the row's position, cycling, availability and its absence
   from `settings.json`; `cli::tests` and `tests/cli_help.rs` the `update`
   routing, the usage error for an argument, and the help page's rows.
+- **Windows** (`scripts/release/test-install-windows.ps1`) drives the
+  packaged executable against two local release tags, including a failed
+  checksum, the short command's hard link and a manual install beside an
+  unrelated program. See `docs/distribution/release.md`.
 - **Smoke** (`scripts/smoke.sh 116`): `scripts/release/release_server.py` —
   the stand-in for github.com's release pages the release tooling already
   uses — gained an optional third argument, the installer to serve at
   `/install.sh`. The phase packages a fake `v9.9.9` release from the debug
   binary with `package_dist`, points `ALTER_ZERO_UPDATE_URL` at the server,
   and drives: a fresh home showing the card and recording all four fields;
-  a relaunch the same day showing no card; the `/settings` row cycling into
+  a blocked `update.json` still showing the live result;
+  a relaunch with a saved notice day showing no card; the `/settings` row cycling into
   `update.json` and never `settings.json`; `ALTER_ZERO_UPDATE_CHECK=0`
   withdrawing the row and writing no file; a server whose latest release *is*
   the running version recording `latest` with no `notice_day`; `alter-zero

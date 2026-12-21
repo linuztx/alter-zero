@@ -512,7 +512,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
   A command it suggests (a tip, the update card) names the program as it
   was run, `App::program_name()` and `update::update_command()`, so a
-  session started as `az` reads `az update` (`docs/cli/cli.md` *The
+  session started as `az` or Windows’ `az.exe` reads `az update` (`docs/cli/cli.md` *The
   program's name*).
 
 ## Motion and frames

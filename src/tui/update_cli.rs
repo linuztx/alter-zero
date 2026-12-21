@@ -1,8 +1,8 @@
 //! The `update` subcommand boundary (`docs/distribution/update.md`): `alter-zero update`
 //! asks the repository for its newest release and, when it is newer than
-//! this binary, fetches the one-line installer and runs it over this
-//! binary's own directory on Unix. On native Windows the subcommand
-//! gives manual update instructions without fetching anything.
+//! this binary, runs the platform installer over this binary's directory.
+//! Unix fetches install.sh. Windows embeds install.ps1 so that the code
+//! replacing the running image always matches the binary calling it.
 //! Run by [`super::startup::resolve_cli`] in cooked
 //! mode — before the tokio runtime and the terminal, like every other CLI
 //! resolution (`docs/cli/cli.md`).
@@ -13,7 +13,7 @@
 //! over the binary that asked for it), `ALTER_ZERO_VERSION` (the release
 //! just resolved, so the two halves cannot disagree about which version is
 //! newest) and `ALTER_ZERO_INSTALL_BASE_URL` (the same repository the check
-//! read, so a fork or a stand-in server serves both). The script is fetched
+//! read, so a fork or a stand-in server serves both). The Unix script is fetched
 //! here and run from a file rather than piped: a fetch that fails must fail
 //! loudly, and `sh` reading an empty pipe exits 0.
 //!
@@ -22,7 +22,7 @@
 
 #[cfg(unix)]
 use std::io::Write;
-#[cfg(unix)]
+use std::path::Path;
 use std::process::Command;
 
 use alter_zero::update;
@@ -36,24 +36,20 @@ use super::config;
 /// is the link's, and the update would land beside it
 /// (`docs/distribution/update.md`). A path that no longer resolves (the
 /// binary replaced under a running process) is kept as it was read.
-#[cfg(unix)]
 pub(crate) fn running_binary() -> std::io::Result<std::path::PathBuf> {
     let exe = std::env::current_exe()?;
-    Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
-}
-
-/// Native Windows has no release installer. Direct users to the ZIP or
-/// their source checkout without making a network request.
-#[cfg(windows)]
-pub(crate) fn run() -> i32 {
-    let releases = update::latest_url(&config::update_repo_url());
-    eprintln!(
-        "{} update: self-update is not available on native Windows.\n\
-         Download the Windows ZIP from {releases} and replace alter-zero.exe.\n\
-         For a source build, run git pull and cargo install --locked --path . in the checkout.",
-        super::startup::bin_name(),
-    );
-    1
+    let resolved = std::fs::canonicalize(&exe).unwrap_or(exe);
+    // PowerShell 5.1's path provider needs ordinary drive and UNC paths.
+    #[cfg(windows)]
+    if let Some(path) = resolved.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        if let Some(share) = path.strip_prefix(r"UNC\") {
+            return Ok(format!(r"\\{share}").into());
+        }
+        if Path::new(path).is_absolute() {
+            return Ok(path.into());
+        }
+    }
+    Ok(resolved)
 }
 
 /// Run the subcommand and return the process exit code: `0` when this binary
@@ -63,7 +59,6 @@ pub(crate) fn run() -> i32 {
 /// install to overwrite, or a package manager's under `node_modules`, which
 /// that manager updates (`docs/distribution/npm.md`). The installer's own output is the
 /// progress report.
-#[cfg(unix)]
 pub(crate) fn run() -> i32 {
     // The command as it was typed (`az`, `alter-zero`) leads each problem
     // line; a release is named by the package's name.
@@ -97,6 +92,15 @@ pub(crate) fn run() -> i32 {
         eprintln!("{bin} update: {} has no parent directory", exe.display());
         return 1;
     };
+    #[cfg(windows)]
+    let Some(name) = exe.file_name().filter(|name| {
+        name.eq_ignore_ascii_case("alter-zero.exe") || name.eq_ignore_ascii_case("az.exe")
+    }) else {
+        eprintln!(
+            "{bin} update: unexpected executable name — restore the name alter-zero.exe first"
+        );
+        return 1;
+    };
     let repo = config::update_repo_url();
     println!("Checking {repo} for a newer release…");
     let latest = match update::fetch_latest(&repo, current) {
@@ -114,7 +118,18 @@ pub(crate) fn run() -> i32 {
         "{package} v{latest} is out — this is v{current}. Installing it over {}.",
         dir.display()
     );
-    let script = match update::fetch_installer(&repo, current) {
+    #[cfg(unix)]
+    return install(&bin, dir, &repo, &latest);
+    #[cfg(windows)]
+    install(dir, name, &repo, &latest).unwrap_or_else(|err| {
+        eprintln!("{bin} update: cannot install in {}: {err}", dir.display());
+        1
+    })
+}
+
+#[cfg(unix)]
+fn install(bin: &str, dir: &Path, repo: &str, latest: &str) -> i32 {
+    let script = match update::fetch_installer(repo, env!("CARGO_PKG_VERSION")) {
         Ok(script) => script,
         Err(err) => {
             eprintln!("{bin} update: could not fetch the installer: {err}");
@@ -143,7 +158,7 @@ pub(crate) fn run() -> i32 {
         .arg(file.path())
         .env("ALTER_ZERO_INSTALL_DIR", dir)
         .env("ALTER_ZERO_VERSION", format!("v{latest}"))
-        .env("ALTER_ZERO_INSTALL_BASE_URL", &repo)
+        .env("ALTER_ZERO_INSTALL_BASE_URL", repo)
         .status();
     match status {
         Ok(status) => status.code().unwrap_or(1),
@@ -151,5 +166,92 @@ pub(crate) fn run() -> i32 {
             eprintln!("{bin} update: could not run sh: {err}");
             1
         }
+    }
+}
+
+/// Keep the mapped image under a unique name until this command exits.
+/// The installer reports completion synchronously, including any failure
+/// to replace the executable or its hard link.
+#[cfg(windows)]
+fn install(dir: &Path, name: &std::ffi::OsStr, repo: &str, latest: &str) -> std::io::Result<i32> {
+    use std::io;
+
+    let mut files = tempfile::Builder::new();
+    files.prefix(".alter-zero-").suffix(".bak");
+    let backup = files.tempfile_in(dir)?;
+    let mut path = backup.path().to_owned();
+    backup.close()?;
+    const INSTALLER: &str = concat!(
+        "try {\n",
+        include_str!("../../install.ps1"),
+        "\n} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
+    );
+    let mut child = alter_zero::subprocess::spawn_shell_with(None, INSTALLER, |cmd| {
+        // Let inbox PowerShell find its own Get-FileHash. Inheriting
+        // PowerShell 7's module path can load an incompatible Utility module.
+        cmd.env_remove("PSModulePath")
+            .env("ALTER_ZERO_UPDATE_BACKUP", &path)
+            .env("ALTER_ZERO_UPDATE_NAME", name)
+            .env("ALTER_ZERO_VERSION", format!("v{latest}"))
+            .env("ALTER_ZERO_INSTALL_BASE_URL", repo);
+    })?;
+
+    // The job runs without a console, so inherited console handles lose
+    // messages. Forward both pipes concurrently, even on a real terminal.
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    std::thread::scope(|scope| {
+        scope.spawn(move || io::copy(&mut stderr, &mut io::stderr()));
+        let _ = io::copy(&mut stdout, &mut io::stdout());
+    });
+    let status = child.wait()?;
+    if status.success() {
+        // A closing shell (e.g. SSH) may terminate the cleanup helper.
+        // Move the old image out of the installation first where possible.
+        // Across volumes, keep the same-directory backup for cleanup.
+        if let Ok(file) = files.tempfile() {
+            let mut temp = file.into_temp_path();
+            if std::fs::rename(&path, &temp).is_ok() {
+                temp.disable_cleanup(true);
+                path = temp.to_path_buf();
+            }
+        }
+        remove_after_exit(&path);
+    }
+    Ok(status.code().unwrap_or(1))
+}
+
+/// Only the cleanup can outlive the updater. Never pass a path as shell
+/// source or keep the caller's output pipes open.
+#[cfg(windows)]
+fn remove_after_exit(backup: &Path) {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let shell = alter_zero::subprocess::tool_shell();
+    let result = Command::new(shell)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Wait-Process -Id $env:ALTER_ZERO_UPDATE_PID -ErrorAction SilentlyContinue; \
+             [IO.File]::Delete($env:ALTER_ZERO_UPDATE_BACKUP)",
+        ])
+        .env_remove("PSModulePath")
+        .env("ALTER_ZERO_UPDATE_PID", std::process::id().to_string())
+        .env("ALTER_ZERO_UPDATE_BACKUP", backup)
+        // Do not keep the caller's directory open after returning to the shell.
+        .current_dir(shell.parent().expect("absolute PowerShell path"))
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Err(err) = result {
+        eprintln!(
+            "Remove {} after closing Alter Zero: {err}",
+            backup.display()
+        );
     }
 }

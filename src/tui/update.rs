@@ -91,10 +91,12 @@ impl Session<'_> {
             return;
         };
         let today = host::utc_day();
-        // Re-check against the file: the day may have rolled, or the card
-        // may have been shown by a launch since this result was queued.
+        // Another launch may have shown the card while we waited. The
+        // queued version already passed notice_due. Requiring the same
+        // version on disk would lose a live result if the write failed.
         let file = config::load_update_file(config::update_json_path().as_deref());
-        if update::notice_due(&file, env!("CARGO_PKG_VERSION"), &today).as_deref() != Some(&*latest)
+        if !self.app.settings().update_check_active()
+            || file.notice_day.as_deref() == Some(today.as_str())
         {
             return;
         }
@@ -142,21 +144,18 @@ impl Session<'_> {
     /// same queue the banner rides. Chrome, never `history`; a purge rebuild
     /// does not re-emit it. Its advice matches the host and install method.
     fn commit_update_notice(&mut self, latest: &str) {
-        #[cfg(unix)]
-        let command = &update::update_command(
-            &super::startup::bin_name(),
+        let command = update::update_command(
+            self.app.program_name(),
             super::update_cli::running_binary()
                 .ok()
                 .and_then(|exe| update::package_manager(&exe)),
         );
-        #[cfg(windows)]
-        let command = "";
         self.term.insert_before(ui::update_notice_lines(
             self.term.screen().width,
             env!("CARGO_PKG_VERSION"),
             latest,
             &config::update_repo_url(),
-            command,
+            &command,
         ));
         self.term.insert_before(vec![Line::default()]);
     }

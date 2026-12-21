@@ -50,7 +50,7 @@ Read what changes between releases from the binary, never from memory:
   | npm's global `bin` | npm, pnpm, Yarn or Bun | that package manager |
   | `/usr/bin` | the AUR package | the AUR helper |
   | `~/.cargo/bin` | `cargo install --path .` in a clone | `git pull`, then the same command |
-  | `%LOCALAPPDATA%\AlterZero\bin` | the Windows installer | its install line again |
+  | `%LOCALAPPDATA%\AlterZero\bin` | the Windows installer | `alter-zero update` or `az update` |
   | a `target/` folder | a build in a clone | `git pull` and a rebuild |
 
   `alter-zero update` can't tell an AUR or `cargo install` copy from a

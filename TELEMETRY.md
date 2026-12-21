@@ -284,8 +284,9 @@ version. **No body, no install id, no query string**: nothing identifies the
 install, and nothing is recorded by this project. GitHub sees the connection
 the way it sees you opening that page in a browser, no more. It is not the
 GitHub API and it downloads nothing; only `alter-zero update`, when you run
-it, fetches the installer and a release archive — and that command is your
-own request, so it runs whatever the switches below say.
+it, downloads a release archive and checksums. The command fetches the Unix
+installer on Linux and macOS. Windows runs the bundled PowerShell installer.
+The explicit command runs whatever the switches below say.
 
 It is not covered by `DO_NOT_TRACK`, because it is not tracking: the
 convention is about analytics, and this measures nothing. It has its own

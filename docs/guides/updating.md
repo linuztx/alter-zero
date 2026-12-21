@@ -31,27 +31,39 @@ Turn off `/settings → Update check` or `ALTER_ZERO_UPDATE_CHECK=0`
 ```
 
 The **Update** line names the command the way you started Alter Zero, `az` or
-`alter-zero`. For an npm install, it gives the npm command instead. On native
-Windows it points to the ZIP on the linked release page. The check only
-offers full releases, never pre-releases, and never runs in `alter-zero -p`.
+`alter-zero`, including on Windows. For an npm install, it gives the npm
+command instead. The check only offers full releases, never pre-releases,
+and never runs in `alter-zero -p`.
+
+The app records each attempt in `update.json`. If the network was down,
+run `alter-zero update` to check again now. If the file is read-only, a
+successful check still shows the notice, but it may appear again on the
+next launch.
 
 To stop it, set **Update check** to `false` in `/settings`, which is kept for
 every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
 
 ## Update on Windows
 
-Close Alter Zero and rerun the [PowerShell installer](installation.md#install-on-windows)
-if you used it. It replaces `alter-zero.exe` and makes `az.exe` again from
-the new copy; replace `alter-zero.exe` by hand instead and `az` can go on
-starting the old version until you delete `az.exe` or rerun the installer.
-If you installed by hand, [verify the new ZIP for your architecture](installation.md#windows-zips)
-and replace `alter-zero.exe` with the extracted copy. There is no native
-`alter-zero update`. For a source install, run `git pull` and
-`cargo install --locked --path .` in the checkout instead.
+Run `az update` or `alter-zero update` in PowerShell. If you unpacked a ZIP
+and the folder isn't on PATH, run `.\alter-zero.exe update` from that folder.
+The command checks for a release immediately, even if the daily check is
+off or couldn't connect. It verifies the native x64 or ARM64 ZIP and its
+version, replaces the copy you started and refreshes its `az.exe` hard link.
+It leaves PATH alone. Restart open sessions to use the new version.
+
+**If your build says self-update is unavailable**, upgrade once by closing
+Alter Zero and rerunning the [PowerShell installer](installation.md#install-on-windows).
+For a manual install, [verify and unpack a newer ZIP](installation.md#windows-zips)
+instead. Replacing only the long name of an installer-managed pair by hand
+can leave `az.exe` running the previous version.
+
+For a source install, run `git pull` and `cargo install --locked --path .`
+in the checkout.
 
 ## Update with `az update`
 
-If you installed a Linux or macOS release with the script or by hand, run:
+For a Linux or macOS script or archive install, use the same command.
 
 ```bash
 az update
@@ -95,8 +107,8 @@ For a script install in a directory only root can write, such as
 | Installed with | Update with |
 | --- | --- |
 | Linux/macOS script or archive | `az update`, or run the install line again |
-| Windows PowerShell installer | Close Alter Zero, then [run the install line again](installation.md#install-on-windows) |
-| Windows ZIP | [Verify and extract the newer ZIP](installation.md#windows-zips), then replace `alter-zero.exe` |
+| Windows PowerShell installer | `az update` or `alter-zero update` |
+| Windows ZIP | `.\alter-zero.exe update` in the extracted folder |
 | npm | `npm install -g @linuztx/alter-zero@latest` |
 | pnpm, Yarn or Bun | `pnpm add -g @linuztx/alter-zero@latest`, `yarn global add @linuztx/alter-zero@latest` or `bun add -g @linuztx/alter-zero@latest` |
 | The AUR | Your AUR helper, such as `yay -Syu` |

@@ -29,14 +29,45 @@ function Expect-InstallFailure([string]$message) {
     throw "The installer did not fail with '$message'"
 }
 
+function Start-ReleaseServer([string]$tag) {
+    $portFile = Join-Path $scratch "port-$tag"
+    $serverErrors = Join-Path $scratch "server-$tag.err"
+    $serverScript = Join-Path $PSScriptRoot 'release_server.py'
+    $installer = Join-Path $root 'install.ps1'
+    $script:server = Start-Process -FilePath $python -ArgumentList "`"$serverScript`" `"$scratch`" $tag `"$installer`"" `
+        -NoNewWindow -PassThru -RedirectStandardOutput $portFile -RedirectStandardError $serverErrors
+    $port = 0
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        if ($server.HasExited) { throw "Release server stopped: $(Get-Content -LiteralPath $serverErrors -Raw)" }
+        if ([int]::TryParse((Get-Content -LiteralPath $portFile -TotalCount 1), [ref]$port)) { break }
+        Start-Sleep -Milliseconds 50
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($port -eq 0) { throw 'Release server did not announce its port' }
+    return "http://127.0.0.1:$port"
+}
+
+function Stop-ReleaseServer {
+    if ($server) {
+        if (-not $server.HasExited) { $server.Kill() }
+        $server.WaitForExit()
+        $server.Dispose()
+        $script:server = $null
+    }
+}
+
 $id = [Guid]::NewGuid().ToString('N')
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "alter-zero-install-test-$id"
 $registry = "Software\AlterZeroInstallerTest-$id"
 $oldPath = $env:Path
 $oldAppData = $env:LOCALAPPDATA
+$oldTemp = $env:TEMP
+$oldTmp = $env:TMP
 $oldVersion = $env:ALTER_ZERO_VERSION
 $oldBase = $env:ALTER_ZERO_INSTALL_BASE_URL
 $oldShort = $env:ALTER_ZERO_INSTALL_AZ
+$oldUpdate = $env:ALTER_ZERO_UPDATE_URL
+$oldCheck = $env:ALTER_ZERO_UPDATE_CHECK
 $oldProcessArch = $env:PROCESSOR_ARCHITECTURE
 $oldWow64Arch = $env:PROCESSOR_ARCHITEW6432
 $server = $null
@@ -52,20 +83,7 @@ try {
     $sumLine = "$hash  $($archiveFile.Name)`n"
     [IO.File]::WriteAllText($sums, $sumLine)
 
-    $portFile = Join-Path $scratch 'port'
-    $serverErrors = Join-Path $scratch 'server.err'
-    $serverScript = Join-Path $PSScriptRoot 'release_server.py'
-    $installer = Join-Path $root 'install.ps1'
-    $server = Start-Process -FilePath $python -ArgumentList "`"$serverScript`" `"$scratch`" $tag `"$installer`"" `
-        -NoNewWindow -PassThru -RedirectStandardOutput $portFile -RedirectStandardError $serverErrors
-    $port = 0
-    $deadline = [DateTime]::UtcNow.AddSeconds(10)
-    do {
-        if ($server.HasExited) { throw "Release server stopped: $(Get-Content -LiteralPath $serverErrors -Raw)" }
-        if ([int]::TryParse((Get-Content -LiteralPath $portFile -TotalCount 1), [ref]$port)) { break }
-        Start-Sleep -Milliseconds 50
-    } while ([DateTime]::UtcNow -lt $deadline)
-    if ($port -eq 0) { throw 'Release server did not announce its port' }
+    $base = Start-ReleaseServer $tag
 
     $testKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($registry)
     $key = $testKey.CreateSubKey('Environment')
@@ -80,7 +98,7 @@ try {
     $env:Path = $processPath
     $env:ALTER_ZERO_VERSION = $null
     $env:ALTER_ZERO_INSTALL_AZ = $null
-    $env:ALTER_ZERO_INSTALL_BASE_URL = "http://127.0.0.1:$port"
+    $env:ALTER_ZERO_INSTALL_BASE_URL = $base
     $bootstrap = [scriptblock]::Create($line[0].Replace($installerUrl, "$env:ALTER_ZERO_INSTALL_BASE_URL/install.ps1"))
     $install = {
         # Keep the real HKCU:\Environment untouched, including on test failure.
@@ -171,14 +189,90 @@ try {
     & $install
     if ([IO.File]::Exists($short)) { throw 'ALTER_ZERO_INSTALL_AZ=Off left az.exe behind' }
     Assert-Equal 1 @(Get-ChildItem -LiteralPath $dir -Force).Count 'Without the short name only the executable is installed'
+
+    # The real CLI must check even when automatic checks are off. Keep its
+    # repository independent of the one-liner's pin and download location.
+    $env:ALTER_ZERO_UPDATE_CHECK = '0'
+    $env:ALTER_ZERO_UPDATE_URL = $base
+    $env:ALTER_ZERO_INSTALL_BASE_URL = 'http://127.0.0.1:1'
+    $message = (& $exe update) -join ' '
+    Assert-Equal 0 $LASTEXITCODE 'Already current'
+    if (-not $message.Contains('is the newest release')) { throw $message }
+    Stop-ReleaseServer
+
+    # A tiny native program stands in for the next release. The test must
+    # observe both names change version while one of them is running.
+    $next = 'v999.0.0'
+    $stem = "alter-zero-$next-$archiveArch-pc-windows-msvc"
+    $source = Join-Path $scratch 'next.rs'
+    $candidate = Join-Path $scratch 'next.exe'
+    [IO.File]::WriteAllText($source, 'fn main() { println!("alter-zero 999.0.0"); }')
+    $env:Path = $oldPath
+    rustc $source -o $candidate
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the update fixture' }
+    $env:Path = "$processPath;$dir"
+    $archive = Join-Path $scratch "$stem.zip"
+    $release = [IO.Compression.ZipFile]::Open($archive, 'Create')
+    try {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($release, $candidate, "$stem/alter-zero.exe") | Out-Null
+    } finally { $release.Dispose() }
+    $env:ALTER_ZERO_UPDATE_URL = Start-ReleaseServer $next
+    $env:ALTER_ZERO_INSTALL_AZ = $null
+    New-Item -ItemType HardLink -Path $short -Value $exe | Out-Null
+    [IO.File]::WriteAllText($sums, "$('0' * 64)  $stem.zip")
+    & $short update
+    Assert-Equal 1 $LASTEXITCODE 'Checksum mismatch fails the command'
+    Assert-Equal $installedHash (Get-FileHash -LiteralPath $exe).Hash 'Bad update preserved the binary'
+    Assert-Equal $installedHash (Get-FileHash -LiteralPath $short).Hash 'Bad update preserved the link'
+
+    [IO.File]::WriteAllText($sums, "$((Get-FileHash -LiteralPath $archive).Hash)  $stem.zip")
+    $lock = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+    try {
+        & $exe update
+        Assert-Equal 1 $LASTEXITCODE 'Locked file fails the update'
+    } finally { $lock.Dispose() }
+    Assert-Equal $installedHash (Get-FileHash -LiteralPath $exe).Hash 'Locked update preserved the binary'
+    Assert-Equal $installedHash (Get-FileHash -LiteralPath $short).Hash 'Locked update preserved the link'
+
+    Copy-Item -LiteralPath $exe -Destination $otherExe -Force
+    # The shell may exit immediately after the command, taking any cleanup
+    # helper with it. Leave only the two commands in the install directory.
+    $env:TEMP = $scratch
+    $env:TMP = $scratch
+    & $short update
+    Assert-Equal 0 $LASTEXITCODE 'az update'
+    Assert-Equal 2 @(Get-ChildItem -LiteralPath $dir -Force).Count 'Update left only the two commands'
+    Assert-Equal 'alter-zero 999.0.0' (& $exe --version) 'Updated long name'
+    Assert-Equal 'alter-zero 999.0.0' (& $short --version) 'Updated short name'
+
+    Assert-Equal 'HardLink' (Get-Item -LiteralPath $short).LinkType 'Updated short name remains a hard link'
+    # The old image stays mapped until the command exits. Only its
+    # removal can finish after the shell sees the new version.
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while (@(Get-ChildItem -LiteralPath $scratch -Filter '.alter-zero-*.bak' -Force).Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    Assert-Equal 0 @(Get-ChildItem -LiteralPath $scratch -Filter '.alter-zero-*.bak' -Force).Count 'Update removed the old executable'
+
+    $env:TEMP = $oldTemp
+    $env:TMP = $oldTmp
+    [IO.File]::WriteAllText($otherAz, 'Unrelated program')
+    & $otherExe update
+    Assert-Equal 0 $LASTEXITCODE 'Manual ZIP update'
+    Assert-Equal 'alter-zero 999.0.0' (& $otherExe --version) 'Updated manual copy in place'
+    Assert-Equal 'Unrelated program' ([IO.File]::ReadAllText($otherAz)) 'Unrelated az.exe preserved'
     Write-Host "Windows installer selftest passed for $archiveArch on PowerShell $($PSVersionTable.PSVersion)"
 } finally {
     Pop-Location
     $env:Path = $oldPath
     $env:LOCALAPPDATA = $oldAppData
+    $env:TEMP = $oldTemp
+    $env:TMP = $oldTmp
     $env:ALTER_ZERO_VERSION = $oldVersion
     $env:ALTER_ZERO_INSTALL_BASE_URL = $oldBase
     $env:ALTER_ZERO_INSTALL_AZ = $oldShort
+    $env:ALTER_ZERO_UPDATE_URL = $oldUpdate
+    $env:ALTER_ZERO_UPDATE_CHECK = $oldCheck
     $env:PROCESSOR_ARCHITECTURE = $oldProcessArch
     $env:PROCESSOR_ARCHITEW6432 = $oldWow64Arch
     if ($key) { $key.Dispose() }
@@ -186,10 +280,6 @@ try {
         $testKey.Dispose()
         [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($registry)
     }
-    if ($server) {
-        if (-not $server.HasExited) { $server.Kill() }
-        $server.WaitForExit()
-        $server.Dispose()
-    }
+    Stop-ReleaseServer
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }

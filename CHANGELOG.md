@@ -14,6 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
+- **Update on Windows with `az update` or `alter-zero update`.** The daily
+  notice now gives the command. It verifies the Windows ZIP, updates the
+  copy you started and refreshes its `az.exe` link. Older builds need a
+  [one-time manual upgrade](docs/guides/updating.md#update-on-windows).
+
 - **Sign out with [`/logout`](docs/guides/connecting-models.md#change-or-remove-a-sign-in).**
   Pick a provider and confirm to remove its saved API key or OAuth sign-in.
   The picker marks the credential your session is using, warns before
@@ -60,6 +65,9 @@ release heading when a version is cut.
   off, so `esc close` or `esc back` stays visible.
 
 ### Fixed
+
+- **Update notices** now appear when the daily check finds a new release
+  but cannot save the result to `update.json`.
 
 - **Long shell commands** no longer flash an extra row in narrow terminals
   when the line count grows just before the command finishes.

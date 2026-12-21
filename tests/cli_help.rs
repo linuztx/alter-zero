@@ -167,14 +167,31 @@ fn run_as_az_the_pages_and_the_usage_errors_name_az() {
 
 #[cfg(windows)]
 #[test]
-fn update_on_windows_points_to_the_zip_without_installing() {
-    let out = run(&["update"]);
-    let text = stderr(&out);
-    assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(stdout(&out).is_empty());
-    assert!(text.contains("Download the Windows ZIP from"), "{text}");
-    assert!(text.contains("/releases/latest"), "{text}");
-    assert!(text.contains("cargo install --locked --path ."), "{text}");
+fn windows_update_protects_builds_and_managed_installs_before_checking() {
+    let root = tempfile::tempdir().unwrap();
+    for (folder, name, advice) in [
+        (
+            "target/x86_64-pc-windows-msvc/dist",
+            "alter-zero",
+            "git pull",
+        ),
+        ("node_modules/alter-zero/bin", "az", "npm install -g"),
+    ] {
+        let dir = root.path().join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join(format!("{name}.exe"));
+        std::fs::copy(bin(), &program).unwrap();
+        let out = Command::new(program)
+            .arg("update")
+            .env("ALTER_ZERO_UPDATE_URL", "invalid://no-network")
+            .output()
+            .unwrap();
+        let text = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{text}");
+        assert!(stdout(&out).is_empty());
+        assert!(text.starts_with(&format!("{name} update:")), "{text}");
+        assert!(text.contains(advice), "{text}");
+    }
 }
 
 #[test]
