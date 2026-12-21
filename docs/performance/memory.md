@@ -47,15 +47,16 @@ snapshot per stage through `vgdb`.
 
 ## Idle RAM across configured coding harnesses
 
-Measured in this repository on 2026-12-13 (Linux 7.3.6-17-omarchy x86_64,
-tmux 3.8), before sending a message:
+We measured RAM in the same twelve launches as the
+[idle CPU benchmark](idle-cpu.md#idle-cpu-across-configured-coding-harnesses)
+on 2026-12-21, before sending a message.
 
 | Harness | Command | Version | PSS (MiB) | RSS (MiB) |
 | --- | --- | --- | ---: | ---: |
-| Alter Zero | `az` | 0.23.0 | 6.03 | 12.45 |
-| Claude Code | `claude` | 2.1.345 | 184.27 | 187.62 |
-| Codex CLI | `codex` | 0.177.1 | 260.80 | 271.06 |
-| OpenCode | `opencode` | 2.5.1 | 150.04 | 171.79 |
+| Alter Zero | `az` | 0.24.0 | 6.61 | 12.88 |
+| Claude Code | `claude` | 2.1.345 | 192.84 | 196.41 |
+| Codex CLI | `codex` | 0.177.1 | 383.86 | 400.25 |
+| OpenCode | `opencode` | 2.5.1 | 384.11 | 444.80 |
 
 Use a trusted checkout on Linux with Python 3, tmux, procps and all four
 commands on `PATH`. First finish login, trust and onboarding for each CLI in

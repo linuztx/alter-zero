@@ -52,6 +52,24 @@ nothing shows up in its wakeups, not its bytes.
 
 ## Idle CPU across configured coding harnesses
 
+On 2026-12-21 we ran the four installed CLIs in this repository at
+`4ef23204` on an Intel Core i5-13420H (Linux 7.3.6-17-omarchy x86_64,
+tmux 3.8). Each round shows CPU milliseconds consumed while waiting for
+the first message. The last column gives the median percentage of one
+logical CPU across the three rounds.
+
+| Harness | Version | Round 1 (ms) | Round 2 (ms) | Round 3 (ms) | Median CPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Alter Zero | 0.24.0 | 24.589 | 28.688 | 35.251 | 0.096% |
+| Claude Code | 2.1.345 | 274.042 | 278.302 | 242.137 | 0.913% |
+| Codex CLI | 0.177.1 | 73.677 | 53.125 | 57.603 | 0.192% |
+| OpenCode | 2.5.1 | 1170.345 | 1095.685 | 1132.817 | 3.775% |
+
+The windows lasted 30.007 to 30.009 seconds. Each pane inherited
+`NO_COLOR=1` and used `TERM=tmux-256color` and `COLORTERM=truecolor`.
+These results describe the installed profiles on this machine. Settings,
+extensions and background services can change the numbers.
+
 Run `python3 scripts/idle_mem.py --cpu` in a trusted Linux checkout with the
 [idle RAM prerequisites](memory.md#idle-ram-across-configured-coding-harnesses),
 cgroup v2 and a running systemd user manager. This launches the installed

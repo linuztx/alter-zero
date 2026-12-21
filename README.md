@@ -60,16 +60,16 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 | **Room to extend** | Add specialist subagents, reusable skills, lifecycle hooks, and MCP servers to fit your workflow. |
 | **A native terminal experience** | A single Rust binary designed with a small memory footprint, persistent sessions, inline images, and keyboard-driven controls. |
 
-**Idle RAM.** On the same Linux machine, with each agent configured and waiting for its first message in this repository, we measured:
+**Idle CPU and RAM.** We launched each configured agent three times in this repository on the same Linux machine. These medians cover the wait for the first message. CPU usage is averaged over 30 seconds, with 100% equal to one fully occupied logical CPU.
 
-| Coding agent | Version | Median idle RAM (RSS) |
-| --- | --- | ---: |
-| **Alter Zero** | **0.23.0** | **12.45 MiB** |
-| OpenCode | 2.5.1 | 171.79 MiB |
-| Claude Code | 2.1.345 | 187.62 MiB |
-| Codex CLI | 0.177.1 | 271.06 MiB |
+| Coding agent | Version | Idle CPU | Idle RAM (RSS) |
+| --- | --- | ---: | ---: |
+| **Alter Zero** | **0.24.0** | **0.096%** | **12.88 MiB** |
+| Codex CLI | 0.177.1 | 0.192% | 400.25 MiB |
+| Claude Code | 2.1.345 | 0.913% | 196.41 MiB |
+| OpenCode | 2.5.1 | 3.775% | 444.80 MiB |
 
-See the [idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses) for shared memory accounting, test conditions, and how to reproduce the results.
+See [CPU time for each run](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses) and [shared memory accounting](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses) for test conditions and reproduction steps.
 
 ## Quick start
 
