@@ -669,4 +669,21 @@ mod tests {
         auth::forget(AuthScheme::MetaMuse, identity);
         assert!(!cache().0.contains_key(identity));
     }
+
+    #[test]
+    fn logout_keeps_the_key_the_shell_still_exports() {
+        // A token that never rotates is one sign-in only with itself
+        // (docs/providers/logout.md).
+        use crate::llm::{AuthScheme, auth};
+
+        let identity = "identity-shell-test";
+        cache().0.insert(
+            identity.into(),
+            ("minted".into(), Instant::now() + Duration::from_secs(60)),
+        );
+        auth::forget_removed(AuthScheme::MetaMuse, identity, Some(identity));
+        assert!(cache().0.contains_key(identity));
+        auth::forget_removed(AuthScheme::MetaMuse, identity, Some("identity-other"));
+        assert!(!cache().0.contains_key(identity));
+    }
 }

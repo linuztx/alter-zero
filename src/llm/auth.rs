@@ -41,6 +41,33 @@ pub fn forget(scheme: AuthScheme, token: &str) {
     }
 }
 
+/// [`forget`] a saved token `/logout` removed, unless the shell still
+/// exports the same sign-in. The session goes on with the shell's token,
+/// which presents whatever the saved one rotated into: forgetting that
+/// chain would leave it presenting a retired token
+/// (docs/providers/logout.md).
+pub fn forget_removed(scheme: AuthScheme, removed: &str, exported: Option<&str>) {
+    if !exported.is_some_and(|kept| same_sign_in(scheme, kept, removed)) {
+        forget(scheme, removed);
+    }
+}
+
+/// Whether two tokens are one sign-in in this process. A token that never
+/// rotates is one only with itself.
+fn same_sign_in(scheme: AuthScheme, a: &str, b: &str) -> bool {
+    match scheme {
+        AuthScheme::ChatGptCodex => chatgpt::same_chain(a, b),
+        AuthScheme::AnthropicConsole => claude::same_chain(a, b),
+        AuthScheme::ClineAccount => cline::same_chain(a, b),
+        AuthScheme::GoogleAntigravity => antigravity::same_chain(a, b),
+        AuthScheme::XaiGrok => xai::same_chain(a, b),
+        AuthScheme::GithubCopilot
+        | AuthScheme::MetaMuse
+        | AuthScheme::ApiKey
+        | AuthScheme::OptionalKey => a == b,
+    }
+}
+
 /// How one request authenticates itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RequestAuth {

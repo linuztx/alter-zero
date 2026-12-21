@@ -1940,6 +1940,13 @@ impl ModelSession {
         // A generic key is shared only by providers without a key of
         // their own. Never send a turn to an unrelated fallback account.
         let stale = self.signed_in_by(choice);
+        // The shell's copy keeps the session signed in, and may present
+        // what the saved one rotated into: that chain stays.
+        let exported = choice
+            .exported
+            .as_deref()
+            .and_then(|var| std::env::var(var).ok())
+            .filter(|value| !value.is_empty());
         for auth in stale.iter().filter_map(|id| self.subscription_auth(id)) {
             for key in &choice.saved {
                 let Some(token) = self.env_file.get(key) else {
@@ -1947,10 +1954,12 @@ impl ModelSession {
                 };
                 if auth == AuthScheme::MetaMuse {
                     // Meta holds its cache lock across the mint request.
-                    let identity = token.to_owned();
-                    std::thread::spawn(move || llm::auth::forget(auth, &identity));
+                    let (identity, kept) = (token.to_owned(), exported.clone());
+                    std::thread::spawn(move || {
+                        llm::auth::forget_removed(auth, &identity, kept.as_deref());
+                    });
                 } else {
-                    llm::auth::forget(auth, token);
+                    llm::auth::forget_removed(auth, token, exported.as_deref());
                 }
             }
         }

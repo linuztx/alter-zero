@@ -46,6 +46,12 @@ the switch therefore never disagree.
   follows, so a conversation started there is saved as the demo's. A provider named
   in `ALTER_ZERO_PROVIDER` still needs a credential unless it accepts
   keyless requests. A new sign-in and `/model` can switch back.
+- Keep what a shell copy still in effect needs. A refresh token rotates,
+  so the saved copy may be what the exported token turned into, and the
+  session goes on presenting it. That chain is not forgotten
+  (`llm::auth::forget_removed`): the shell's token would then present
+  the retired original. Another account's saved copy is forgotten as
+  usual.
 - Refuse `/logout` while a turn runs, and again at the confirmation if a
   follow-up started one, worded like `/resume` and `/fork`:
   `/logout is disabled while a task is in progress`. Unlike `/login`, it
@@ -62,8 +68,10 @@ for list invalidation and `docs/architecture/view-flow.md` for compact pages.
   stay byte for byte, refusing a busy store rather than writing without
   the lock, refusing a replaced sign-in or an unreadable store, and writing
   a first rotation only while its source still resolves. Each rotating
-  provider also checks that a late rotation cannot undo a sign-out.
-- `src/llm/meta.rs`: forgetting only the chosen provider's minted key.
+  provider also checks that a late rotation cannot undo a sign-out, and
+  that a sign-out keeps the chain an exported token still presents.
+- `src/llm/meta.rs`: forgetting only the chosen provider's minted key,
+  and keeping the one the shell still exports.
 - `src/app/tests/login.rs`: the refusal mid-turn and at a confirmation a
   follow-up turn overtook, filtering and the Cancel default, Esc and Ctrl+C
   never removing anything, shell-only rows, shared variables and the

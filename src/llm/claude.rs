@@ -435,6 +435,17 @@ fn live_refresh_token(stored: &str) -> String {
         .unwrap_or_else(|| stored.to_string())
 }
 
+/// Whether `a` and `b` are one sign-in in this process: the same token, or
+/// two that rotated into the same one. One lock covers both reads, so a
+/// rotation landing between them cannot split the chain
+/// (`docs/providers/logout.md`).
+pub(super) fn same_chain(a: &str, b: &str) -> bool {
+    a == b
+        || rotations().lock().is_ok_and(|map| {
+            map.get(a).map_or(a, String::as_str) == map.get(b).map_or(b, String::as_str)
+        })
+}
+
 /// Note that `stored` (and the token actually presented, when they differ)
 /// has been superseded by `rotated`.
 fn note_rotation(stored: &str, presented: &str, rotated: &str) {
@@ -1196,6 +1207,20 @@ mod tests {
             assert_eq!(live_refresh_token(key), key);
             assert!(!cache().lock().unwrap().contains_key(key));
         }
+    }
+
+    #[test]
+    fn logout_keeps_the_chain_an_exported_token_still_presents() {
+        // The shell's sign-in stays in effect (docs/providers/logout.md).
+        use crate::llm::{AuthScheme, auth};
+        let exported = "claude-shell-exported";
+        let saved = "claude-shell-saved";
+        authorize_with(exported, |_| Ok(cache_test_tokens(saved))).unwrap();
+        auth::forget_removed(AuthScheme::AnthropicConsole, saved, Some(exported));
+        assert_eq!(live_refresh_token(exported), saved);
+        assert!(cache().lock().unwrap().contains_key(saved));
+        auth::forget_removed(AuthScheme::AnthropicConsole, saved, None);
+        assert_eq!(live_refresh_token(exported), exported);
     }
 
     #[test]
