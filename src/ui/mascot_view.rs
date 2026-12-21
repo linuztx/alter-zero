@@ -167,7 +167,7 @@ fn banner_slot(app: &App, width: u16) -> usize {
 /// A search that matched **nothing** has no list, no caption and no banner
 /// to preview, so its page collapses to the placeholder between single
 /// gaps — the `/model` picker's placeholder rule
-/// ([`model_has_detail`](super::layout::model_has_detail)) — and sheds the
+/// ([`model_view_lines`](super::model_view::model_view_lines)) — and sheds the
 /// same way, keeping what was typed.
 pub(super) fn mascot_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
     let Some(picker) = app.mascot_picker.as_ref() else {

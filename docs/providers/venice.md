@@ -92,7 +92,7 @@ therefore holds for both:
   `docs/tools/tools.md` "Vision detection", `docs/context/compact.md`.
 
 Because the proxy lists from Venice's own base, `/model` shows the **same
-ids twice** once both keys are configured — `[a0_venice]` and `[venice]`
+ids twice** once both keys are configured — `[a0-venice]` and `[venice]`
 tagged — and the ✓ marks the active `(provider, id)` pair, so the row in use
 is never ambiguous.
 

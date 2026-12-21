@@ -233,9 +233,9 @@ expect_eq "$xa_polls" "3" "the poll did not present the device-code grant once p
 # /model: the merged listing — the rows `/language-models` names, each with
 # the window `/models` lends it, and no row for the image model.
 submit "$S174" "/model"
-picker="$(wait_pane 10 "$S174" -F "grok-4.7 [xai_grok]")"
+picker="$(wait_pane 10 "$S174" -E "grok-4\.7 +\[xai-grok\]")"
 dump "the /model picker" "$picker"
-expect_has "$picker" -F "grok-4.3 [xai_grok]" "the listing did not offer grok-4.3"
+expect_has "$picker" -E "grok-4\.3 +\[xai-grok\]" "the listing did not offer grok-4.3"
 expect_lacks "$picker" -F "grok-imagine-image" "an image model /models carries was listed as a chat model"
 xa_log="$(cat "$XA_LOG" 2>/dev/null)"
 expect_has "$xa_log" -F '"path": "/v1/language-models", "auth": "Bearer xai-access-174-1"' "the listing was not fetched with the bearer the refresh grant minted"

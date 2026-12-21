@@ -126,7 +126,7 @@ of four lists (`recommended`, `free`, `clinePass`, `clineCloud`) of which the
 Cline's clients do, `parse_clinepass_models` keeps the list in Cline's own
 order (a record with no usable id skipped, a repeated id kept once, a
 `data`-wrapped page read through), and `llm::models::fetch_models` hands the
-rows to the `/model` picker and the startup probe, tagged `[cline_pass]`.
+rows to the `/model` picker and the startup probe. The picker shows `[cline-pass]`.
 
 The slugs are Cline's to change: it has already retired some, a copy of the
 list shipped with this provider went two models stale before it merged

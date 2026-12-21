@@ -444,7 +444,7 @@ fn model_picker_app(listed_at: Option<i64>) -> App {
 #[test]
 fn an_open_model_picker_books_the_second_its_lists_read_older() {
     // The page's one clock is the wall clock its age note reads
-    // (`updated 2h ago`, and the `ctrl+r to refresh` that comes with it): a
+    // (`updated 2h ago`, and the `Ctrl+R to refresh` that comes with it): a
     // list too young to date books the second it turns a minute old, then
     // each turn of the age — by the minute under an hour, by the hour under
     // a day, by the day after. It booked a frame every ten seconds.

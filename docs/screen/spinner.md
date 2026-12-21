@@ -226,7 +226,7 @@ navigation — plus the thing a spinner picker exists for: the page is
 A search that matches **nothing** collapses to its essentials — the
 placeholder (`No matching spinners`), one blank gap, the hint — because
 there is no list, no caption and no preview to show; the `/mascot` picker's
-rule, from the `/model` picker's `model_has_detail`.
+rule, from the `/model` picker's `model_view_lines`.
 
 Keys: ↑/↓ move, **wrapping at the ends** (the shared `wrap_step` grammar);
 PageUp/PageDown/Home/End jump (clamping); printable keys filter (Backspace

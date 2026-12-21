@@ -66,7 +66,7 @@ fn twelve_stub_models() -> Vec<ModelEntry> {
 
 #[test]
 fn the_whole_page_is_titled_and_lists_seven_models_under_the_search_prompt() {
-    // The user's mock: a title over a dim line saying what a pick changes,
+    // A title over a dim line saying what a pick changes,
     // a gap, the search line, a gap, seven rows whose `→` sits under the
     // `❯`, then the counter (and the load status beside it) and the
     // highlighted model's name hanging under the ids.
@@ -85,18 +85,20 @@ fn the_whole_page_is_titled_and_lists_seven_models_under_the_search_prompt() {
             "  Select model",
             "  Applies to this session and new ones in this directory",
             "",
-            "  ❯",
+            "  ❯ Search by model or provider",
             "",
-            "  → stub/model-00 [stub] ✓",
-            "    stub/model-01 [stub]",
-            "    stub/model-02 [stub]",
-            "    stub/model-03 [stub]",
-            "    stub/model-04 [stub]",
-            "    stub/model-05 [stub]",
-            "    stub/model-06 [stub]",
-            "    (1/12)   ·   loading more…",
+            "  → stub/model-00    [stub] ✓",
+            "    stub/model-01    [stub]",
+            "    stub/model-02    [stub]",
+            "    stub/model-03    [stub]",
+            "    stub/model-04    [stub]",
+            "    stub/model-05    [stub]",
+            "    stub/model-06    [stub]",
+            "    (1/12) · loading more…",
             "",
-            "    Model Name: Stub: Model 0",
+            "    Stub: Model 0",
+            "",
+            "  ↑/↓ to navigate · Enter to select · Esc to close",
             rule.as_str(),
         ]
     );
@@ -122,9 +124,11 @@ fn a_placeholder_page_keeps_the_header_over_its_search_line() {
             "  Select model",
             "  Applies to this session and new ones in this directory",
             "",
-            "  ❯",
+            "  ❯ Search by model or provider",
             "",
             "  Loading models…",
+            "",
+            "  Esc to close",
             rule.as_str(),
         ]
     );
@@ -147,9 +151,7 @@ fn model_picker_frames_with_rules_under_its_title() {
 
 #[test]
 fn the_picker_frame_hugs_its_content_in_every_state() {
-    // The search line sits straight under the opening rule and the last
-    // row of content straight over the closing one — a real list's
-    // `Model Name:` line, else the placeholder — never a padding row.
+    // The title and key guide hug the frame in every state.
     use crate::ui::model_view::model_view_lines;
     let ready = model_picker(three_models(), 0, "x");
     let mut no_match = model_picker(three_models(), 0, "x");
@@ -199,10 +201,10 @@ fn model_picker_shows_the_search_prompt_and_query() {
 #[test]
 fn model_picker_counter_and_name_reflect_the_selection() {
     let picker = model_picker(three_models(), 2, "x");
-    // Size the buffer to the picker's natural height (10 chrome + 3 list),
+    // Size the buffer to the picker's natural height (12 chrome + 3 list),
     // like the boundary does — otherwise the Min(0) list would expand and
     // push the counter/name rows down.
-    let mut buf = buffer(60, 13);
+    let mut buf = buffer(60, 15);
     render_model_picker(buf.area, &mut buf, &picker);
     // Counter row = the list start (6) + the three rows → 9, hanging under
     // the ids.
@@ -210,12 +212,9 @@ fn model_picker_counter_and_name_reflect_the_selection() {
     assert!(counter.starts_with("    (3/3)"), "{counter:?}");
     // Model-name row = counter(9) + gap(10) + 1 = 11, under the ids too.
     let name = row(&buf, MODEL_FIRST_ROW + 5, 60);
-    assert!(
-        name.starts_with("    Model Name: MoonshotAI: Kimi K2.6"),
-        "{name:?}"
-    );
-    // The bottom rule straight under it — the user's mock, no trailing gap.
-    assert!(row(&buf, 12, 60).starts_with('─'), "bottom rule");
+    assert!(name.starts_with("    MoonshotAI: Kimi K2.6"), "{name:?}");
+    assert!(row(&buf, 13, 60).contains("Enter to select"));
+    assert!(row(&buf, 14, 60).starts_with('─'), "bottom rule");
 }
 
 #[test]
@@ -270,23 +269,13 @@ fn model_picker_shows_a_loading_placeholder() {
 }
 
 #[test]
-fn model_picker_placeholder_closes_the_page() {
-    // A placeholder state (loading / error / no match) has no counter or
-    // model-name to show, so those detail rows collapse away: the
-    // placeholder sits straight over the bottom rule — not over the band of
-    // blanks the counter/gap/name layout leaves for a real model. Size the
-    // buffer to the picker's natural height so the Min(0) list can't expand
-    // into the gap.
-    let picker = ModelPicker {
-        active_id: "x".into(),
-        ..ModelPicker::default()
-    };
-    assert_eq!(picker.status, ModelLoad::Loading);
-    // 4 collapsed chrome rows + 1 placeholder list row = 5.
+fn a_short_loading_page_keeps_the_placeholder_and_close_key() {
+    let picker = ModelPicker::default();
     let mut buf = buffer(60, 5);
     render_model_picker(buf.area, &mut buf, &picker);
     assert!(row(&buf, 0, 60).starts_with('─'), "top rule");
-    assert!(row(&buf, 3, 60).contains("Loading models…"), "list row");
+    assert!(row(&buf, 2, 60).contains("Loading models…"), "list row");
+    assert!(row(&buf, 3, 60).contains("Esc to close"), "key guide");
     assert!(row(&buf, 4, 60).starts_with('─'), "bottom rule");
 }
 
@@ -415,7 +404,7 @@ fn the_needs_login_hint_does_not_presume_an_api_key() {
 }
 
 #[test]
-fn a_cut_model_id_ends_with_an_ellipsis() {
+fn a_cut_model_id_keeps_its_suffix_and_provider() {
     // One row per entry is the window's shape, so a long id can't wrap — but
     // the cut must be visible before the user picks between two clipped twins.
     let models = vec![model_entry(
@@ -431,15 +420,13 @@ fn a_cut_model_id_ends_with_an_ellipsis() {
         .find(|r| r.contains('→'))
         .expect("the model row");
     assert!(
-        first.contains('…') && first.contains("[openrouter]"),
+        first.contains('…') && first.contains("-long") && first.contains("[openrouter]"),
         "the id marks its cut and the tag keeps its seat: {first:?}"
     );
 }
 
 #[test]
-fn the_counter_suffix_clamps_to_the_width() {
-    // The red "{provider} unavailable" note used to paint-clip past the
-    // buffer edge; the assembled counter line now clamps with a dim `…`.
+fn a_long_provider_failure_wraps_without_displacing_the_counter() {
     use crate::ui::model_view::model_view_lines;
     let mut picker = model_picker(three_models(), 0, "x");
     picker
@@ -458,7 +445,8 @@ fn the_counter_suffix_clamps_to_the_width() {
         .map(plain)
         .find(|l| l.contains("(1/3)"))
         .expect("the counter row");
-    assert!(counter.trim_end().ends_with('…'), "{counter:?}");
+    assert_eq!(counter, "    (1/3)");
+    assert!(joined(&lines).contains("unavailable"));
 }
 
 #[test]
@@ -474,7 +462,7 @@ fn a_cut_model_name_detail_ends_with_an_ellipsis() {
     let name = lines
         .iter()
         .map(plain)
-        .find(|l| l.contains("Model Name:"))
+        .find(|l| l.contains("A Very Long"))
         .expect("the name row");
     assert!(name.trim_end().ends_with('…'), "{name:?}");
 }
@@ -493,11 +481,7 @@ fn a_failed_provider_shows_its_reason_beneath_the_list() {
         "GitHub Copilot",
         "HTTP 403: no Copilot subscription on this account",
     ));
-    let text = model_view_lines(&picker, 70, TALL)
-        .iter()
-        .map(plain)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let text = joined(&model_view_lines(&picker, 70, TALL));
     assert!(text.contains("GitHub Copilot unavailable"), "{text}");
     assert!(
         text.contains("no Copilot subscription on this account"),
@@ -517,7 +501,9 @@ fn every_failed_providers_reason_is_shown() {
         .map(plain)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("2 providers unavailable"), "{text}");
+    for name in ["GitHub Copilot", "OpenRouter"] {
+        assert!(text.contains(&format!("{name} unavailable")), "{text}");
+    }
     assert!(text.contains("boom") && text.contains("kaboom"), "{text}");
 }
 
@@ -868,28 +854,26 @@ fn is_rule(text: &str) -> bool {
 
 #[test]
 fn a_short_terminal_keeps_the_model_choices_on_screen() {
-    // The whole page — ten rows of the list, the counter and the name line —
-    // is 17 rows; on 12, bottom-anchoring it flowed the search line and the
-    // highlighted model into scrollback. The counter and the error rows
-    // yield and three models sit between the reserved slots; with no hint
-    // row of its own, the page keeps the highlighted model's name line in
-    // the hint's place, so it has its siblings' shape.
+    // The counter and detail yield before the header and key guide.
     let picker = twelve_models();
-    assert_eq!(page_at(&picker, 70, TALL).len(), 17, "the whole page");
+    assert_eq!(page_at(&picker, 70, TALL).len(), 19, "the whole page");
     let texts = page_at(&picker, 70, 12);
     assert_eq!(texts.len(), 12, "{texts:#?}");
     assert!(is_rule(&texts[0]), "{texts:#?}");
     assert_eq!(texts[1], "  Select model", "the header stays: {texts:#?}");
     assert_eq!(texts[3], "", "{texts:#?}");
-    assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
+    assert_eq!(
+        texts[4], "  ❯ Search by model or provider",
+        "the search line: {texts:#?}"
+    );
     assert_eq!(texts[5], "", "nothing above the first row: {texts:#?}");
     assert!(texts[6].starts_with("  → vendor/model-00"), "{texts:#?}");
     assert!(texts[7].starts_with("    vendor/model-01"), "{texts:#?}");
     assert!(texts[8].starts_with("    vendor/model-02"), "{texts:#?}");
     assert_eq!(texts[9], "  ↓ 9 more below", "{texts:#?}");
     assert!(
-        texts[10].contains("Vendor: Model 0"),
-        "the name line: {texts:#?}"
+        texts[10].contains("Enter to select"),
+        "the key guide: {texts:#?}"
     );
     assert!(is_rule(&texts[11]), "{texts:#?}");
     assert!(
@@ -899,11 +883,14 @@ fn a_short_terminal_keeps_the_model_choices_on_screen() {
     // A row shorter, the header yields: the search line hugs the rule.
     let texts = page_at(&picker, 70, 11);
     assert_eq!(texts.len(), 9, "{texts:#?}");
-    assert_eq!(texts[1], "  ❯", "the search line: {texts:#?}");
+    assert_eq!(
+        texts[1], "  ❯ Search by model or provider",
+        "the search line: {texts:#?}"
+    );
     assert_eq!(texts[2], "", "nothing above the first row: {texts:#?}");
     assert!(texts[3].starts_with("  → vendor/model-00"), "{texts:#?}");
     assert_eq!(texts[6], "  ↓ 9 more below", "{texts:#?}");
-    assert!(texts[7].contains("Vendor: Model 0"), "{texts:#?}");
+    assert!(texts[7].contains("Enter to select"), "{texts:#?}");
     assert!(is_rule(&texts[8]), "{texts:#?}");
 }
 
@@ -934,19 +921,25 @@ fn the_whole_model_page_returns_once_it_fits() {
         has_counter(&page_at(&picker, 70, whole)),
         "whole at its own height"
     );
+    for rows in 3..=7 {
+        let page = page_at(&picker, 70, 12 + rows);
+        assert!(has_counter(&page), "{page:?}");
+        assert_eq!(
+            page.iter()
+                .filter(|line| line.contains("[openrouter]"))
+                .count(),
+            usize::from(rows)
+        );
+        assert!(page.iter().any(|line| line.contains("Vendor: Model 0")));
+    }
     assert!(
-        !has_counter(&page_at(&picker, 70, whole - 1)),
-        "compact a row short"
+        !has_counter(&page_at(&picker, 70, 14)),
+        "compact below three rows"
     );
 }
 
 #[test]
 fn a_placeholder_page_sheds_like_the_list_page() {
-    // Loading, no key, every provider failed, nothing matched: the
-    // placeholder stands in the list's place and the page sheds the same
-    // rungs, keeping the search line — what was typed — over it. Tall, it
-    // is the page it always was: the placeholder one gap under the search
-    // line, closing the page against its bottom rule.
     let mut picker = twelve_models();
     picker.query = "zzz".into();
     let rule = "─".repeat(70);
@@ -960,9 +953,10 @@ fn a_placeholder_page_sheds_like_the_list_page() {
             "  ❯ zzz",
             "",
             "  No matching models",
+            "",
+            "  Esc to clear",
             rule.as_str()
         ]
-        .map(str::to_string)
     );
     assert_eq!(
         page_at(&picker, 70, 7),
@@ -971,24 +965,14 @@ fn a_placeholder_page_sheds_like_the_list_page() {
             "  ❯ zzz",
             "",
             "  No matching models",
+            "",
+            "  Esc to clear",
             rule.as_str()
         ]
-        .map(str::to_string),
-        "the header yields first"
-    );
-    assert_eq!(
-        page_at(&picker, 70, 4),
-        [
-            rule.as_str(),
-            "  ❯ zzz",
-            "  No matching models",
-            rule.as_str()
-        ]
-        .map(str::to_string)
     );
     assert_eq!(
         page_at(&picker, 70, 3),
-        ["  ❯ zzz", "  No matching models", rule.as_str()].map(str::to_string)
+        ["  ❯ zzz", "  No matching models", "  Esc to clear"]
     );
 }
 
@@ -1013,40 +997,33 @@ fn the_cursor_sits_on_the_compact_model_search_line() {
 
 // --- a terminal shorter than the compact page keeps the search line ---
 
-fn model_page_at(picker: &ModelPicker, width: u16, height: u16) -> Vec<String> {
-    crate::ui::model_view::model_view_lines(picker, width, height)
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect()
-}
-
 #[test]
 fn a_tiny_terminal_keeps_the_model_search_line() {
-    // `/model` has no hint row: its tail is the highlighted model's name.
-    let picker = twelve_models();
+    let mut picker = twelve_models();
+    picker.query = "vendor".into();
     assert_sheds_to_its_search_line(
-        |height| model_page_at(&picker, 70, height),
-        "",
+        |height| page_at(&picker, 70, height),
+        "vendor",
         "→ vendor/model-00",
-        "Vendor: Model 0",
+        "Esc to clear",
     );
     let mut app = App::new();
     app.open_model_picker("vendor/model-00");
-    app.set_models(twelve_models().models);
+    app.set_models(picker.models);
+    app.paste_into_model_filter("vendor");
     for height in 1..=10 {
-        let page = model_page_at(app.model_picker.as_ref().expect("open"), 70, height);
-        assert_caret_on_search_line(&app, &page, 70, "");
+        let page = page_at(app.model_picker.as_ref().expect("open"), 70, height);
+        assert_caret_on_search_line(&app, &page, 70, "vendor");
     }
 }
 
 #[test]
 fn a_tiny_terminal_keeps_the_model_search_line_over_a_placeholder() {
-    // Loading, an error, no match: no tail, the placeholder in the list's
-    // place.
+    // The query and the placeholder outlast the key guide.
     let mut picker = model_picker(three_models(), 0, "x");
     picker.query = "zzzz".into();
     for height in 1..=10_u16 {
-        let texts = model_page_at(&picker, 70, height);
+        let texts = page_at(&picker, 70, height);
         assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
         assert!(
             texts.iter().any(|t| t == "  ❯ zzzz"),
@@ -1078,12 +1055,9 @@ fn kept_picker(age: i64, fetching: bool, error: Option<&str>) -> ModelPicker {
 }
 
 #[test]
-fn a_kept_list_says_how_old_it_is_and_how_to_refresh_it() {
+fn a_kept_list_says_how_old_it_is() {
     let picker = kept_picker(2 * 3_600, false, None);
-    assert_eq!(
-        counter_row(&picker, 90),
-        "    (1/3)   ·   updated 2h ago   ·   ctrl+r to refresh"
-    );
+    assert_eq!(counter_row(&picker, 90), "    (1/3) · updated 2h ago");
 }
 
 #[test]
@@ -1099,11 +1073,11 @@ fn a_kept_list_being_refreshed_keeps_its_age_and_says_so() {
     let picker = kept_picker(2 * 3_600, true, None);
     assert_eq!(
         counter_row(&picker, 90),
-        "    (1/3)   ·   updated 2h ago   ·   refreshing…"
+        "    (1/3) · updated 2h ago · refreshing…"
     );
     // A local server's list is asked for again however young it is.
     let young = kept_picker(10, true, None);
-    assert_eq!(counter_row(&young, 90), "    (1/3)   ·   refreshing…");
+    assert_eq!(counter_row(&young, 90), "    (1/3) · refreshing…");
 }
 
 #[test]
@@ -1127,47 +1101,43 @@ fn a_failed_refresh_is_noted_in_amber_beside_the_rows_it_kept() {
     // Its rows are still on screen and still usable: not the red
     // `unavailable` of a provider with nothing to show, but the amber the
     // `/usage` page keeps a failed refresh's last report under.
-    use crate::ui::model_view::model_view_lines;
-    use crate::ui::theme::usage_warn_color;
+    use crate::ui::theme::{model_meta_color, usage_warn_color};
+    use crate::ui::wrap::cols;
+
     let picker = kept_picker(2 * 3_600, false, Some("HTTP 503: overloaded"));
-    assert_eq!(
-        counter_row(&picker, 120),
-        "    (1/3)   ·   updated 2h ago   ·   OpenRouter not refreshed   ·   ctrl+r to refresh"
-    );
-    let lines = model_view_lines(&picker, 120, TALL);
-    let note = lines
+    assert_eq!(counter_row(&picker, 120), "    (1/3) · updated 2h ago");
+    let mut buf = buffer(120, 20);
+    render_model_picker(buf.area, &mut buf, &picker);
+    let rows: Vec<_> = (0..buf.area.height).map(|y| row(&buf, y, 120)).collect();
+    let y = rows
         .iter()
-        .flat_map(|l| &l.spans)
-        .find(|s| s.content.contains("OpenRouter not refreshed"))
-        .expect("the note");
-    assert_eq!(note.style.fg, Some(usage_warn_color()));
-    let reason = lines
-        .iter()
-        .flat_map(|l| &l.spans)
-        .find(|s| s.content.contains("HTTP 503: overloaded"))
-        .expect("the reason is on the page");
-    assert_eq!(reason.style.fg, Some(usage_warn_color()));
-    assert!(
-        !joined(&lines).contains("unavailable"),
-        "{}",
-        joined(&lines)
-    );
+        .position(|line| line.trim() == "OpenRouter not refreshed — HTTP 503: overloaded")
+        .expect("the stale status and reason");
+    let reason = cols("    OpenRouter not refreshed — ");
+    assert_eq!(buf[(4, y as u16)].fg, usage_warn_color());
+    assert_eq!(buf[(reason as u16, y as u16)].fg, model_meta_color());
+    assert!(rows.iter().all(|line| !line.contains("unavailable")));
 }
 
 #[test]
-fn failures_are_counted_by_what_they_cost() {
-    let mut picker = kept_picker(30, false, Some("boom"));
+fn mixed_failures_keep_each_reason_with_its_status() {
+    let mut picker = kept_picker(30, false, Some("busy"));
     picker.lists.push(provider_list(
         "Agent Zero API",
         Some(NOW - 30),
         false,
-        Some("bang"),
+        Some("offline"),
     ));
     picker.lists.push(unavailable("GitHub Copilot", "HTTP 403"));
-    assert_eq!(
-        counter_row(&picker, 140),
-        "    (1/3)   ·   GitHub Copilot unavailable   ·   2 providers not refreshed   ·   ctrl+r to refresh"
-    );
+    let page = page_at(&picker, 80, TALL);
+    assert_eq!(counter_row(&picker, 80), "    (1/3)");
+    for message in [
+        "OpenRouter not refreshed — busy",
+        "Agent Zero API not refreshed — offline",
+        "GitHub Copilot unavailable — HTTP 403",
+    ] {
+        assert!(page.iter().any(|line| line.trim() == message), "{page:?}");
+    }
 }
 
 #[test]
@@ -1175,8 +1145,9 @@ fn the_refresh_hint_is_left_out_rather_than_cut() {
     // The hint is the first thing a narrow terminal gives up — whole, so a
     // half key name never reads as advice.
     let picker = kept_picker(2 * 3_600, false, None);
-    let row = counter_row(&picker, 45);
-    assert_eq!(row, "    (1/3)   ·   updated 2h ago");
+    let page = page_at(&picker, 45, TALL);
+    assert!(!page.join("").contains("Ctrl"));
+    assert!(page[page.len() - 2].ends_with("Esc to close"));
 }
 
 #[test]
@@ -1192,15 +1163,19 @@ fn a_search_with_no_match_in_a_kept_list_says_how_old_the_list_is() {
         .collect();
     assert!(
         rows.iter()
-            .any(|r| r == "  No matching models   ·   updated 2h ago   ·   ctrl+r to refresh"),
+            .any(|r| r == "  No matching models · updated 2h ago"),
         "{rows:#?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r == "  Ctrl+R to refresh · Esc to clear")
     );
     // …but not over a list listed a moment ago: nothing new would come.
     let mut fresh = kept_picker(30, false, None);
     fresh.query = "zzzz".into();
     let text = joined(&model_view_lines(&fresh, 90, TALL));
     assert!(text.contains("No matching models"), "{text}");
-    assert!(!text.contains("ctrl+r"), "{text}");
+    assert!(!text.contains("Ctrl+R"), "{text}");
 }
 
 #[test]
@@ -1229,7 +1204,11 @@ fn a_page_where_every_provider_failed_offers_to_try_again() {
         .iter()
         .position(|t| t == "  OpenRouter: HTTP 500")
         .expect("the reason row");
-    assert_eq!(texts[at + 1], "  ctrl+r to try again", "{texts:#?}");
+    assert_eq!(
+        texts[at + 2],
+        "  Ctrl+R to try again · Esc to close",
+        "{texts:#?}"
+    );
 }
 
 #[test]
@@ -1240,4 +1219,227 @@ fn a_list_dated_at_the_edge_of_time_names_no_age() {
     let mut picker = kept_picker(0, false, None);
     picker.lists[0].listed_at = Some(i64::MIN);
     assert_eq!(counter_row(&picker, 90), "    (1/3)");
+}
+
+#[test]
+fn model_tags_align_to_the_visible_ids_and_keep_the_active_provider() {
+    use crate::ui::wrap::cols;
+
+    let mut models = twelve_stub_models();
+    models[0] = model_entry("界_id", "local", "Local");
+    models[1] = model_entry("gpt-6.3-astra", "chatgpt_codex", "Astra");
+    models[2] = model_entry("gpt-6.3-astra", "other_api_v2", "Astra");
+    models[11] = model_entry("outside-the-first-window", "other", "Other");
+    let mut picker = model_picker(models, 1, "gpt-6.3-astra");
+    picker.active_provider = "other_api_v2".into();
+    for height in [TALL, 12] {
+        for (selected, longest) in [(1, "gpt-6.3-astra"), (10, "outside-the-first-window")] {
+            picker.selected = selected;
+            let page = page_at(&picker, 80, height);
+            let rows: Vec<_> = page.iter().filter(|s| s.contains('[')).collect();
+            assert_eq!(rows.len(), if height == TALL { 7 } else { 3 });
+            for row in &rows {
+                let (id, tag) = row.split_once('[').unwrap();
+                assert_eq!(cols(id), cols("    ") + cols(longest) + 4, "{row}");
+                assert_eq!(tag.contains('✓'), tag.starts_with("other-api-v2]"), "{row}");
+            }
+            if selected == 1 {
+                assert!(rows[0].starts_with("    界_id"));
+                assert_eq!(rows[1], "  → gpt-6.3-astra    [chatgpt-codex]");
+                assert_eq!(rows[2], "    gpt-6.3-astra    [other-api-v2] ✓");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_provider_gap_shrinks_before_either_label_is_cut() {
+    let id = "gpt-6.3-astra";
+    let picker = model_picker(vec![model_entry(id, "chatgpt_codex", "Astra")], 0, id);
+    for (width, gap) in [(38, "    "), (37, "   "), (36, "  "), (35, " ")] {
+        let page = page_at(&picker, width, TALL);
+        let row = page.iter().find(|line| line.contains('→')).unwrap();
+        assert_eq!(row, &format!("  → {id}{gap}[chatgpt-codex] ✓"));
+    }
+}
+
+#[test]
+fn a_narrow_model_row_preserves_variant_suffixes_and_the_active_check() {
+    use crate::ui::wrap::cols;
+
+    let id = "vendor/very-long-model-id-32b";
+    let picker = model_picker(vec![model_entry(id, "provider-with-a-long-id", id)], 0, id);
+    for width in 10..=80 {
+        let page = page_at(&picker, width, TALL);
+        let row = page.iter().find(|s| s.contains('→')).unwrap();
+        assert!(cols(row) <= usize::from(width), "{width}: {row}");
+        assert!(row.ends_with('✓'), "{width}: {row}");
+        if width >= 28 {
+            assert!(
+                row.contains("32b") && row.contains('[') && row.contains(']'),
+                "{row}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_highlight_drives_one_line_of_known_capabilities() {
+    use crate::llm::{ReasoningSupport, ServiceTier};
+
+    let mut picker = twelve_models();
+    let first = &mut picker.models[0];
+    first.context = Some(400_000);
+    first.reasoning = Some(ReasoningSupport::default());
+    first.vision = Some(true);
+    first.service_tiers.push(ServiceTier::fast());
+    picker.models[1].vision = Some(false);
+    picker.models[1]
+        .service_tiers
+        .push(ServiceTier::new("other", "Other", ""));
+    let detail = |picker: &ModelPicker, width| {
+        let page = page_at(picker, width, TALL);
+        let detail = page
+            .iter()
+            .find(|s| s.starts_with("    Vendor:"))
+            .expect("model detail");
+        (page.len(), detail.clone())
+    };
+    let (height, text) = detail(&picker, 90);
+    assert_eq!(
+        text,
+        "    Vendor: Model 0 · 400k context · Reasoning · Image input · Fast mode"
+    );
+    assert_eq!(detail(&picker, 36).1, "    Vendor: Model 0 · 400k context");
+    picker.selected = 1;
+    assert_eq!(
+        detail(&picker, 90),
+        (height, "    Vendor: Model 1 · No image input".into())
+    );
+    picker.selected = 2;
+    assert_eq!(detail(&picker, 90), (height, "    Vendor: Model 2".into()));
+}
+
+#[test]
+fn model_search_explains_the_filter_and_keeps_the_end_of_a_paste_at_the_caret() {
+    use crate::ui::theme::model_meta_color;
+
+    let mut app = App::new();
+    app.open_model_picker("x");
+    app.set_models(three_models());
+    let mut buf = buffer(80, model_picker_height(&app, 80, 40).unwrap());
+    render_live(buf.area, &mut buf, &app);
+    let (x, y) = cursor_position(buf.area, &app);
+    assert_eq!(
+        row(&buf, y, 80).trim_end(),
+        "  ❯ Search by model or provider"
+    );
+    assert_eq!(x, 4);
+    assert_eq!(buf[(x, y)].fg, model_meta_color());
+
+    app.paste_into_model_filter("too-long界界界");
+    let picker = app.model_picker.as_ref().unwrap();
+    let page = page_at(picker, 10, 12);
+    assert_caret_on_search_line(&app, &page, 10, "界界");
+    assert_eq!(picker.query, "too-long界界界");
+}
+
+#[test]
+fn model_key_guide_tracks_the_actions_available_for_this_search() {
+    let mut picker = kept_picker(3_600, false, None);
+    let hint = |picker: &ModelPicker, width| {
+        let page = page_at(picker, width, TALL);
+        page[page.len() - 2].clone()
+    };
+    assert_eq!(
+        hint(&picker, 90),
+        "  ↑/↓ to navigate · Enter to select · Ctrl+R to refresh · Esc to close"
+    );
+    assert_eq!(hint(&picker, 36), "  Enter to select · Esc to close");
+    assert_eq!(hint(&picker, 16), "  Esc to close");
+    assert_eq!(hint(&picker, 10), "  Esc");
+    picker.lists[0].fetching = true;
+    picker.query = "haiku".into();
+    assert_eq!(hint(&picker, 90), "  Enter to select · Esc to clear");
+    picker.query = "zzz".into();
+    assert_eq!(hint(&picker, 90), "  Esc to clear");
+    picker.lists[0].fetching = false;
+    assert_eq!(hint(&picker, 90), "  Ctrl+R to refresh · Esc to clear");
+}
+
+#[test]
+fn a_failed_provider_has_one_diagnostic_separate_from_refresh_progress() {
+    let mut picker = kept_picker(36_000, true, None);
+    picker.lists.push(unavailable(
+        "Anthropic Console",
+        "HTTP 400: your Anthropic sign-in is no longer valid — run /login and sign in again.",
+    ));
+    let page = page_at(&picker, 87, TALL);
+    let text = page.join("\n");
+    assert_eq!(text.matches("Anthropic Console").count(), 1, "{text}");
+    assert!(text.contains("Anthropic Console unavailable"), "{text}");
+    assert!(text.contains("/login"), "{text}");
+    assert_eq!(
+        counter_row(&picker, 87),
+        "    (1/3) · updated 10h ago · refreshing…"
+    );
+    assert_eq!(counter_row(&picker, 26), "    (1/3) · refreshing…");
+    assert!(!text.contains("Ctrl+R"), "{text}");
+}
+
+#[test]
+fn model_roles_distinguish_the_cursor_from_the_active_choice_in_every_theme() {
+    use crate::app::Theme;
+    use crate::ui::theme::{model_active_color, model_id_color, model_meta_color};
+
+    let mut picker = twelve_models();
+    picker.selected = 1;
+    picker.models[1].context = Some(128_000);
+    for theme in Theme::ALL {
+        crate::ui::with_theme(theme, || {
+            let mut buf = buffer(80, 19);
+            render_model_picker(buf.area, &mut buf, &picker);
+            let active = MODEL_FIRST_ROW;
+            let selected = active + 1;
+            assert_eq!(buf[(4, active)].fg, model_id_color());
+            let check = u16::try_from(row(&buf, active, 80).find('✓').unwrap()).unwrap();
+            assert_eq!(buf[(check, active)].fg, model_active_color());
+            assert_eq!(buf[(2, selected)].fg, model_selected_color());
+            assert_eq!(buf[(4, selected)].fg, model_selected_color());
+            assert!(buf[(4, selected)].modifier.contains(Modifier::BOLD));
+            let detail = MODEL_FIRST_ROW + MODEL_MENU_MAX_ROWS + 2;
+            assert_eq!(buf[(4, detail)].fg, model_id_color());
+            assert_eq!(buf[(22, detail)].fg, model_meta_color());
+        });
+    }
+}
+
+#[test]
+fn the_model_page_fits_its_own_reservation_with_a_wrapping_error_and_subtitle() {
+    let mut picker = twelve_models();
+    picker.lists.push(unavailable(
+        "Another provider",
+        "Could not sign in — run /login and try again",
+    ));
+    picker.query = "vendor".into();
+    for width in [28, 87] {
+        for height in 1..=26 {
+            let page = page_at(&picker, width, height);
+            assert!(page.len() <= usize::from(height));
+            assert_eq!(
+                page,
+                page_at(&picker, width, u16::try_from(page.len()).unwrap())
+            );
+            assert!(page.iter().any(|line| line == "  ❯ vendor"));
+            if height >= 2 {
+                // Narrow ids keep the suffix that distinguishes the selection.
+                assert!(
+                    page.iter().any(|line| line.starts_with("  → ")
+                        && line.contains("00")
+                        && line.ends_with('✓')),
+                    "{page:?}"
+                );
+            }
+        }
+    }
 }
