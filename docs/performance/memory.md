@@ -57,12 +57,15 @@ tmux 3.8), before sending a message:
 | Codex CLI | `codex` | 0.177.1 | 260.80 | 271.06 |
 | OpenCode | `opencode` | 2.5.1 | 150.04 | 171.79 |
 
-Run `python3 scripts/idle_mem.py` from a trusted checkout on Linux with
-Python 3, tmux, procps and all four commands on `PATH`. First finish login,
-trust and onboarding for each CLI in that directory. This uses your normal
-profiles: startup can contact services and run configured hooks. The probe
-sends no input. It checks for an English prompt before and during sampling;
-if a prompt changes or a dialog blocks it, inspect startup manually.
+Use a trusted checkout on Linux with Python 3, tmux, procps and all four
+commands on `PATH`. First finish login, trust and onboarding for each CLI in
+that directory. Startup uses your normal profiles and may contact services
+or run configured hooks. The probe sends no input. It checks for an English
+prompt before and during sampling. If a dialog blocks the prompt, inspect
+startup manually.
+
+Run `python3 scripts/idle_mem.py --cpu` to reproduce the combined benchmark
+with cgroup v2 and a systemd user manager. Omit `--cpu` for RAM alone.
 
 Each of three rounds launches the tools one at a time in fresh 120×36 tmux
 panes. After the prompt appears, wait eight seconds, then take five samples

@@ -50,6 +50,35 @@ changes something, since one that changes nothing is not written (*A frame
 that changes nothing is not written*, below): a state that books frames for
 nothing shows up in its wakeups, not its bytes.
 
+## Idle CPU across configured coding harnesses
+
+Run `python3 scripts/idle_mem.py --cpu` in a trusted Linux checkout with the
+[idle RAM prerequisites](memory.md#idle-ram-across-configured-coding-harnesses),
+cgroup v2 and a running systemd user manager. This launches the installed
+`az`, `claude`, `codex` and `opencode` with your profiles. Startup may contact
+services and run configured hooks. The probe sends no input.
+
+Each of three rounds runs one CLI at a time in a fresh 120×36 tmux pane.
+After the first prompt appears, allow eight seconds for startup to settle.
+Measure 30 seconds of idle CPU, checking the prompt once a second and
+taking the five RAM samples in the same window. A lost prompt invalidates
+the run. Report the median of the three launch averages for CPU and the
+median of the three launch medians for each RAM metric.
+
+The probe starts each CLI in a fresh `systemd-run --user --scope` unit and
+checks the pane PID's membership in `/proc/<pid>/cgroup`. It reads
+`usage_usec` from the scope's `cpu.stat` at both ends of the window. The
+difference includes user and kernel time for all threads and helpers in
+the scope, even helpers that exit between reads. The Python probe, tmux
+and services already running elsewhere are outside the scope. The probe
+stops the scope after closing the pane so helpers cannot carry over.
+
+Divide CPU time by actual elapsed time on a monotonic clock and multiply
+by 100. One fully occupied logical CPU is 100%. The script writes each
+launch's CPU and elapsed times to stderr and the median table to stdout.
+Startup and active turns are outside the measurement. Background work
+and animations that continue at the prompt count toward the result.
+
 ## What it cost, and what it costs now
 
 The release binary on Linux, the offline demo, a 10-second window — wakeups

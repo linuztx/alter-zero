@@ -63,7 +63,7 @@ it, and the smoke suite drives it exclusively ([`docs/testing/dummy-backend.md`]
 | `tmux` | `scripts/smoke.sh` — the only automated coverage of the terminal I/O boundary |
 | `node` | the telemetry collector's tests (`telemetry/`), the npm launcher's (`npm/`), and — with `npm` — the release selftest's npm cases |
 | `shellcheck` | `install.sh` and `scripts/release/*.sh`, which CI lints |
-| `python3` | the container tests, `scripts/build_timings.py` |
+| `python3` | the container tests, `scripts/build_timings.py`, `scripts/idle_mem.py` |
 | Docker or Podman | `docker/` — the headless Kali image |
 | `Xvfb` | the Linux clipboard's X11 paste read (`cargo test --test clipboard_linux -- --ignored`) |
 
@@ -200,6 +200,7 @@ red run is read for what it is.
 | Smoke suite's own tests | `bash scripts/smoke/selftest.sh` | you changed `scripts/smoke/lib.sh` or `scripts/smoke.sh` — the phase readers and the selector, in under a second |
 | Live provider tests | `OPENROUTER_API_KEY=… cargo test --test live_openrouter -- --ignored --nocapture` | you changed a provider, a wire format, or the context assembly |
 | Memory gates | `cargo test --test <name>` for the matching `tests/*_memory.rs` (`ls tests/*_memory.rs`: per turn, per request, per picture, per command's output, per read, per resume, …) | you changed anything that allocates per turn, per request, per picture, per command or per file it reads |
+| Idle CPU and RAM | `python3 scripts/test_idle_mem.py` | you changed the [configured CLI benchmark](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses). These tests run offline without launching any CLI. |
 | Whole-session stress | `cargo build --release && python3 scripts/stress_mem.py target/release/alter-zero --turns 12` (`--massif DIR` for heap snapshots per stage), and `python3 scripts/mixed_mem.py target/release/alter-zero` for a session that ends on `/resume` | you want the end-to-end figure: a real binary, a loopback stand-in for the model, large outputs, reads, edits, writes, Ctrl+O, Ctrl+D, a resize, `/clear` and `/resume` (`docs/performance/memory.md`) |
 | Telemetry collector | `(cd telemetry && node --test)` | you changed `telemetry/` |
 | Release tooling | `scripts/release.sh selftest` and `scripts/release.sh check` | you changed `scripts/release/`, `install.sh` or `npm/` |

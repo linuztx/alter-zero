@@ -8,8 +8,8 @@ before "optimising" the same thing again.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
-| [memory.md](memory.md) | Resident memory: what the app holds, what each fix bought, and the rules that keep it small | `tests/*_memory.rs`, `examples/mem_probe.rs`, `src/images/fitted.rs`, `src/llm/body.rs` |
-| [idle-cpu.md](idle-cpu.md) | Idle CPU: a still screen draws no frame and wakes no thread — frames booked for the next change, gates woken by the cancel, a quiet shell's monitor backing off | `src/ui/animation.rs`, `src/tui/view.rs`, `src/stream/cancel.rs`, `src/permission.rs`, `src/ask.rs`, `src/background.rs`, `scripts/smoke/phases/179-idlecpu.sh` |
+| [memory.md](memory.md) | Resident memory across four coding agents, what the app holds, what each fix bought, and the rules that keep it small | `scripts/idle_mem.py`, `tests/*_memory.rs`, `examples/mem_probe.rs`, `src/images/fitted.rs`, `src/llm/body.rs` |
+| [idle-cpu.md](idle-cpu.md) | Idle CPU across four coding agents and how Alter Zero avoids unnecessary frames and wakeups at rest | `scripts/idle_mem.py --cpu`, `src/ui/animation.rs`, `src/tui/view.rs`, `src/stream/cancel.rs`, `src/permission.rs`, `src/ask.rs`, `src/background.rs`, `scripts/smoke/phases/179-idlecpu.sh` |
 | [text-layout.md](text-layout.md) | The idle text layout: a linker script gathers the functions an idle session runs | `.cargo/config.toml`, `build.rs`, `layout/`, `scripts/text_layout.sh`, `tests/text_layout.rs` |
 | [input-latency.md](input-latency.md) | A key is shown when it is typed: the frame scheduler's floors, the loop's order, the transcript worker | `src/frame.rs`, `src/tui/event_loop.rs`, `src/ui/frame_memo.rs`, `src/term/output.rs`, `examples/latency_probe.rs` |
 | [startup.md](startup.md) | The time to the first frame: what a launch costs, where it goes, what each fix bought | `examples/startup_probe.rs`, `src/tui/bootstrap.rs`, `src/main.rs`, `src/checkpoint.rs`, `src/llm/backend.rs`, `src/tui/history_store.rs`, `src/builtins.rs`, `build.rs` |
