@@ -278,7 +278,10 @@ conversations by their first message.
 - `/export` copies the whole conversation as plain text, or saves it as
   `conversation-YYYY-MM-DD-HHMMSS.txt` in the working directory.
 - Links in replies are clickable in terminals that support it, and so is the
-  file path in a `Read`, `Write` or `Edit` header.
+  file path in a `Read`, `Write` or `Edit` header. While a reply is still
+  arriving, a link shows only its label until its whole address is in, so a
+  table of links doesn't stretch and then snap back; a link with no label
+  shows its address as it arrives.
 
 ## Start over or stop
 
