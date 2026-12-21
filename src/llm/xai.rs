@@ -883,22 +883,16 @@ fn exchange_refresh(presented: &str) -> Result<TokenSet> {
     TokenSet::parse(&text)
 }
 
-/// Write `rotated` under `key` in the store at `path`, but only while the
-/// store still holds this session's own `chain` — the token it started with,
-/// the newest it knew, and the one it actually presented — a token this
-/// process knows is retired (an earlier write-back that never landed, which
-/// this one mends), or no token at all (a credential from the process
-/// environment, or a store not created yet). A sign-in that landed while the
-/// refresh was in flight wrote its own token there, and a rotation of the
-/// chain it replaced must not overwrite it. Best-effort: a store we cannot
-/// write still leaves a working session, and the failure surfaces as a
-/// re-login at the next launch rather than a mid-turn error the user can do
-/// nothing about. Returns whether it wrote.
+/// Keep a rotation only while its source still resolves. A later sign-in
+/// or logout wins (`docs/providers/logout.md`).
 fn persist_refresh_to(path: &std::path::Path, key: &str, rotated: &str, chain: &[&str]) -> bool {
-    super::EnvFile::update_if(path, key, rotated, |current| {
-        current.is_none_or(|held| held.is_empty() || chain.contains(&held) || is_retired(held))
-    })
-    .is_ok_and(|written| written.is_some())
+    super::EnvFile::rotate(
+        path,
+        key,
+        rotated,
+        |held| chain.contains(&held) || is_retired(held),
+        |name| std::env::var(name).ok(),
+    )
 }
 
 /// The sentence inside an xAI refusal: an OAuth `error_description`, its
@@ -1748,24 +1742,14 @@ mod tests {
             &["original", "rotated-2"]
         ));
         assert_eq!(stored(&path).as_deref(), Some("newer-sign-in"));
-        // No token stored (a credential from the environment), or no store
-        // at all: the write lands, so the next launch finds one.
+        // A logout also wins. EnvFile tests cover first writes from an exported token.
         std::fs::write(&path, "OTHER=keep\n").unwrap();
-        assert!(persist_refresh_to(
+        assert!(!persist_refresh_to(
             &path,
             REFRESH_ENV_VAR,
-            "first-write",
-            &["original", "original"]
+            "late",
+            &["original"]
         ));
-        assert_eq!(stored(&path).as_deref(), Some("first-write"));
-        let fresh = dir.path().join("not-made-yet").join(".env");
-        assert!(persist_refresh_to(
-            &fresh,
-            REFRESH_ENV_VAR,
-            "fresh",
-            &["original", "original"]
-        ));
-        assert_eq!(stored(&fresh).as_deref(), Some("fresh"));
     }
 
     /// A key store at `dir` holding `token` under `key`, as `/login` leaves

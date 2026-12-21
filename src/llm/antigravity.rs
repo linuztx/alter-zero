@@ -1341,17 +1341,18 @@ fn bearer_for(refresh_token: &str) -> Result<String> {
 }
 
 /// Write a rotated refresh token back into the `.env` store — only while the
-/// store still holds this session's own chain (or nothing), so a sign-in
+/// source still holds this session's own chain, so a sign-in or logout
 /// that landed meanwhile is never overwritten. Best-effort.
 fn persist_refresh(rotated: &str, chain: &[&str]) {
     let Some(path) = setting(&STORE_PATH) else {
         return;
     };
-    let _ = super::EnvFile::update_if(
+    super::EnvFile::rotate(
         std::path::Path::new(&path),
         REFRESH_ENV_VAR,
         rotated,
-        |held| held.is_none_or(|held| held.is_empty() || chain.contains(&held)),
+        |held| chain.contains(&held),
+        |name| std::env::var(name).ok(),
     );
 }
 

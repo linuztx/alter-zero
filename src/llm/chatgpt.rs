@@ -1192,19 +1192,16 @@ fn persist_refresh(rotated: &str, chain: &[&str]) {
     persist_refresh_to(&path, rotated, chain);
 }
 
-/// Write `rotated` under [`REFRESH_ENV_VAR`] in the store at `path`, but
-/// only while the store still holds this session's own `chain` — the token
-/// it started with and the one it actually presented — or no token at all
-/// (a credential from the process environment, or a store not created
-/// yet). A sign-in that landed while the refresh was in flight wrote its
-/// own token there, and a rotation of the chain that sign-in replaced must
-/// not overwrite it: the next launch would present a retired token and
-/// force the re-login the sign-in had just done. Returns whether it wrote.
+/// Keep a rotation only while its source still resolves. A later sign-in
+/// or logout wins (`docs/providers/logout.md`).
 fn persist_refresh_to(path: &std::path::Path, rotated: &str, chain: &[&str]) -> bool {
-    super::EnvFile::update_if(path, REFRESH_ENV_VAR, rotated, |current| {
-        current.is_none_or(|held| held.is_empty() || chain.contains(&held))
-    })
-    .is_ok_and(|written| written.is_some())
+    super::EnvFile::rotate(
+        path,
+        REFRESH_ENV_VAR,
+        rotated,
+        |held| chain.contains(&held),
+        |name| std::env::var(name).ok(),
+    )
 }
 
 /// The provider id `providers.toml` gives the ChatGPT Codex seat — and, since
@@ -1710,6 +1707,15 @@ mod tests {
     }
 
     #[test]
+    fn a_late_rotation_cannot_undo_logout() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, "OTHER=keep\n").unwrap();
+        assert!(!persist_refresh_to(&path, "late", &["removed"]));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "OTHER=keep\n");
+    }
+
+    #[test]
     fn auth_cache_regression_a_rotation_never_overwrites_a_newer_sign_in() {
         // The rotated token is written back only while the store still holds
         // this session's own chain — the token it started with, or what that
@@ -1746,22 +1752,6 @@ mod tests {
             &["original", "rotated-2"]
         ));
         assert_eq!(stored(&path).as_deref(), Some("newer-sign-in"));
-        // No token in the store (a credential from the process environment) or
-        // no store at all: written, as it always was.
-        std::fs::write(&path, "OTHER=keep\n").unwrap();
-        assert!(persist_refresh_to(
-            &path,
-            "rotated-4",
-            &["original", "original"]
-        ));
-        assert_eq!(stored(&path).as_deref(), Some("rotated-4"));
-        let fresh = dir.path().join("fresh").join(".env");
-        assert!(persist_refresh_to(
-            &fresh,
-            "rotated-5",
-            &["original", "original"]
-        ));
-        assert_eq!(stored(&fresh).as_deref(), Some("rotated-5"));
     }
 
     #[test]

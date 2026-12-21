@@ -25,6 +25,22 @@
 use super::config::{AuthScheme, ModelConfig, WireApi};
 use super::{Result, antigravity, chatgpt, claude, cline, copilot, xai};
 
+/// Drop just this provider's minted credentials and in-memory rotations
+/// (docs/providers/logout.md). Meta serializes mints under its cache lock,
+/// so callers on the UI thread must dispatch that case to a worker.
+pub fn forget(scheme: AuthScheme, token: &str) {
+    match scheme {
+        AuthScheme::GithubCopilot => copilot::forget(token),
+        AuthScheme::ChatGptCodex => chatgpt::forget(token),
+        AuthScheme::AnthropicConsole => claude::forget(token),
+        AuthScheme::ClineAccount => cline::forget(token),
+        AuthScheme::GoogleAntigravity => antigravity::forget(token),
+        AuthScheme::XaiGrok => xai::forget(token),
+        AuthScheme::MetaMuse => super::meta::forget(token),
+        AuthScheme::ApiKey | AuthScheme::OptionalKey => {}
+    }
+}
+
 /// How one request authenticates itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RequestAuth {

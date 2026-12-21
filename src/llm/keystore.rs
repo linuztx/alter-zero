@@ -1,12 +1,11 @@
 //! A minimal `.env` reader/writer for persisting provider API keys
-//! (docs/llm/llm.md).
+//! (docs/llm/llm.md and docs/providers/logout.md).
 //!
 //! The `/login` onboarding flow collects an API key and saves it here so it
 //! survives across runs; the boundary (`main.rs`) loads the file at startup and
 //! consults it during key resolution (a real process env var still wins). This
-//! parser is pure; [`EnvFile::update`] is the shared atomic file boundary
-//! used by both sign-in and background refreshes — the latter through
-//! [`EnvFile::update_if`], which writes only over a value it recognises.
+//! parser is pure. Sign-in, sign-out and background refreshes share one
+//! atomic file writer.
 //! Every write holds a lock file beside the store across its read, its merge
 //! and its rename, so two sessions sharing a config home never bring back a
 //! value the other one replaced.
@@ -52,11 +51,6 @@ impl EnvFile {
     /// another — cannot be lost. Returns the new file text, or `None` when
     /// the current value was kept.
     ///
-    /// This is what a rotated OAuth refresh token is written back with: a
-    /// sign-in that lands while a refresh is in flight stores its own token,
-    /// and the refresh's rotation of the chain that sign-in replaced must not
-    /// overwrite it (`docs/providers/chatgpt.md`).
-    ///
     /// # Errors
     /// As [`update`](Self::update).
     pub fn update_if(
@@ -65,8 +59,85 @@ impl EnvFile {
         value: &str,
         replaces: impl FnOnce(Option<&str>) -> bool,
     ) -> std::io::Result<Option<String>> {
-        use std::io::ErrorKind;
+        Self::edit(path, |text, store| {
+            replaces(store.get(key)).then(|| Self::upsert(text, key, value))
+        })
+    }
 
+    /// Remove all definitions of `keys` together. A confirmation covers the
+    /// snapshot the user saw. A newer sign-in or rotation cancels it, while
+    /// edits to unrelated lines survive byte for byte. Returns `None` if
+    /// nothing was saved or the selected entries changed.
+    ///
+    /// # Errors
+    /// As [`update`](Self::update), or `WouldBlock` if another writer
+    /// holds the store. A user can retry a removal, unlike a rotation.
+    pub fn remove(&self, path: &std::path::Path, keys: &[&str]) -> std::io::Result<Option<Self>> {
+        // The interactive path never waits behind a refresh or proceeds
+        // without the file lock. The lock covers other threads here too.
+        let _store = lock_store(path, std::time::Duration::ZERO).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "couldn't lock the credential file — retry /logout",
+            )
+        })?;
+        Self::edit_locked(path, |text, store| {
+            let selected = |(name, _): &&(String, String)| keys.contains(&name.as_str());
+            if !keys.iter().any(|key| self.has(key))
+                || !self
+                    .entries
+                    .iter()
+                    .filter(selected)
+                    .eq(store.entries.iter().filter(selected))
+            {
+                return None;
+            }
+            Some(
+                text.split_inclusive('\n')
+                    .filter(|line| {
+                        !split_key_value(line).is_some_and(|(name, _)| keys.contains(&name))
+                    })
+                    .collect(),
+            )
+        })
+        .map(|updated| updated.map(|text| Self::parse(&text)))
+    }
+
+    /// A missing token can mean either an exported credential or a logout.
+    /// Only write the first rotation if the chain can still be resolved.
+    /// Check the legacy ChatGPT name under the same lock as the write.
+    pub(super) fn rotate(
+        path: &std::path::Path,
+        key: &str,
+        value: &str,
+        accepts: impl Fn(&str) -> bool,
+        exported: impl Fn(&str) -> Option<String>,
+    ) -> bool {
+        Self::edit(path, |text, store| {
+            let source = |name: &str| {
+                exported(name)
+                    .filter(|v| !v.is_empty())
+                    .or_else(|| store.get(name).filter(|v| !v.is_empty()).map(str::to_owned))
+            };
+            // A newer saved sign-in always wins over an exported old chain.
+            let held = store
+                .get(key)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+                .or_else(|| exported(key).filter(|v| !v.is_empty()))
+                .or_else(|| super::chatgpt::legacy_key_env(key).and_then(source))
+                .or_else(|| source("ALTER_ZERO_API_KEY"));
+            held.as_deref()
+                .is_some_and(accepts)
+                .then(|| Self::upsert(text, key, value))
+        })
+        .is_ok_and(|written| written.is_some())
+    }
+
+    fn edit(
+        path: &std::path::Path,
+        change: impl FnOnce(&str, &Self) -> Option<String>,
+    ) -> std::io::Result<Option<String>> {
         static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _update = UPDATES.lock().unwrap_or_else(|error| error.into_inner());
         // Another process's write replaces the whole file, so it has to land
@@ -75,15 +146,22 @@ impl EnvFile {
         // on, as before there was one: dropping it would lose a rotated
         // refresh token outright.
         let _store = lock_store(path, STORE_WRITE_WAIT);
+        Self::edit_locked(path, change)
+    }
+
+    fn edit_locked(
+        path: &std::path::Path,
+        change: impl FnOnce(&str, &Self) -> Option<String>,
+    ) -> std::io::Result<Option<String>> {
+        use std::io::ErrorKind;
         let current = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
             Err(error) => return Err(error),
         };
-        if !replaces(Self::parse(&current).get(key)) {
+        let Some(updated) = change(&current, &Self::parse(&current)) else {
             return Ok(None);
-        }
-        let updated = Self::upsert(&current, key, value);
+        };
         persist_private(path, &updated)?;
         Ok(Some(updated))
     }
@@ -822,5 +900,90 @@ mod tests {
         drop(inherited);
         // Nothing was written into the store itself.
         assert!(!store.exists());
+    }
+
+    #[test]
+    fn a_first_rotation_needs_an_exported_token_or_an_existing_chain() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fresh/.env");
+        let rotate = |exported: &str| {
+            EnvFile::rotate(
+                &path,
+                "TOKEN",
+                "rotated",
+                |held| held == "original",
+                |key| (key == "TOKEN").then(|| exported.to_string()),
+            )
+        };
+        assert!(!rotate("another-account"));
+        assert!(!path.exists());
+        assert!(rotate("original"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "TOKEN=rotated\n");
+        std::fs::write(&path, "OTHER=keep\n").unwrap();
+        assert!(rotate("original"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "OTHER=keep\nTOKEN=rotated\n"
+        );
+        std::fs::write(&path, "TOKEN=newer\n").unwrap();
+        assert!(!rotate("original"));
+
+        // A legacy ChatGPT sign-in still migrates on its first refresh.
+        use crate::llm::chatgpt::{LEGACY_REFRESH_ENV_VAR, REFRESH_ENV_VAR};
+        std::fs::write(&path, format!("{LEGACY_REFRESH_ENV_VAR}=old\n")).unwrap();
+        assert!(EnvFile::rotate(
+            &path,
+            REFRESH_ENV_VAR,
+            "migrated",
+            |held| held == "old",
+            |_| None
+        ));
+    }
+
+    #[test]
+    fn logout_refuses_a_busy_store_instead_of_writing_without_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        std::fs::write(&path, "TOKEN=keep\n").unwrap();
+        let _other = lock_store(&path, std::time::Duration::ZERO).unwrap();
+        let snapshot = EnvFile::parse("TOKEN=keep\n");
+        assert!(snapshot.remove(&path, &["TOKEN"]).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "TOKEN=keep\n");
+    }
+
+    #[test]
+    fn logout_removes_all_spellings_and_keeps_unrelated_edits_verbatim() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        let before =
+            "# TOKEN=comment\r\n export TOKEN = 'one'\r\n\r\nTOKEN=two\nOLD=prior\nTOKEN_2=keep";
+        let snapshot = EnvFile::parse(before);
+        std::fs::write(&path, format!("OTHER=new\n{before}")).unwrap();
+        let updated = snapshot.remove(&path, &["TOKEN", "OLD"]).unwrap().unwrap();
+        let expected = "OTHER=new\n# TOKEN=comment\r\n\r\nTOKEN_2=keep";
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(updated, EnvFile::parse(expected));
+        assert!(snapshot.remove(&path, &["TOKEN"]).unwrap().is_none());
+    }
+
+    #[test]
+    fn logout_refuses_a_replaced_sign_in_or_an_unreadable_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        let snapshot = EnvFile::parse("TOKEN=one\n");
+        assert!(snapshot.remove(&path, &["TOKEN"]).unwrap().is_none());
+        assert!(!path.exists());
+        for changed in [
+            "TOKEN=two\n",
+            "TOKEN=one\nOLD=added\n",
+            "TOKEN=one\nTOKEN=added\n",
+        ] {
+            std::fs::write(&path, changed).unwrap();
+            assert!(snapshot.remove(&path, &["TOKEN", "OLD"]).unwrap().is_none());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), changed);
+        }
+        std::fs::write(&path, [0xff]).unwrap();
+        assert!(snapshot.remove(&path, &["TOKEN"]).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), [0xff]);
     }
 }
