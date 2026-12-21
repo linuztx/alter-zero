@@ -1470,6 +1470,20 @@ fn the_cursor_sits_on_the_compact_provider_filter() {
     );
 }
 
+#[test]
+fn a_narrow_list_hint_keeps_the_key_that_goes_back() {
+    // Whole clauses give way, the move first; the way back never does
+    // (docs/architecture/tui-design.md *Hints*).
+    let app = seven_providers();
+    let hint = |width| {
+        let texts = login_page_at(&app, width, 200);
+        texts[texts.len() - 2].clone()
+    };
+    assert_eq!(hint(70), "  ↑↓ navigate  enter select  esc back");
+    assert_eq!(hint(30), "  enter select  esc back");
+    assert_eq!(hint(20), "  esc back");
+}
+
 // --- a terminal shorter than the compact page keeps the filter line ---
 
 #[test]

@@ -179,6 +179,16 @@ fn the_page_never_exceeds_the_width_and_never_cuts_a_word() {
 }
 
 #[test]
+fn a_narrow_hint_keeps_the_key_that_closes() {
+    // Whole clauses give way, the move first; the way out never does
+    // (docs/architecture/tui-design.md *Hints*).
+    let narrow = texts(&open_app(), 30);
+    assert_eq!(narrow[narrow.len() - 2], "  enter select  esc close");
+    let narrower = texts(&open_app(), 20);
+    assert_eq!(narrower[narrower.len() - 2], "  esc close");
+}
+
+#[test]
 fn no_page_ever_stacks_two_blank_rows() {
     for width in [30u16, 80] {
         for selected in 0..2 {

@@ -17,6 +17,24 @@ pub(super) fn model_placeholder_row(text: &str, color: Color, width: u16) -> Lin
     inset_placeholder_row(MODEL_INDENT, text, color, width)
 }
 
+/// A terse hint (`↑↓ navigate  enter select  esc close`) as its page's
+/// one dim row: whole while it fits `width`, else giving up its clauses
+/// from the front — the move, then the act — so it never ends on a cut word
+/// and always keeps the key that closes (`docs/architecture/tui-design.md`
+/// *Hints*). Only a terminal too narrow for that last clause cuts it, on a
+/// `…` ([`model_placeholder_row`]).
+pub(super) fn terse_hint_row(text: &str, width: u16) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+    let mut kept = text;
+    while cols(kept) > room {
+        let Some((_, rest)) = kept.split_once(TERSE_HINT_SEPARATOR) else {
+            break;
+        };
+        kept = rest;
+    }
+    model_placeholder_row(kept, model_meta_color(), width)
+}
+
 /// [`model_placeholder_row`] behind `indent` — [`MODEL_DETAIL_INDENT`] for a
 /// row of a list's detail.
 fn inset_placeholder_row(indent: &str, text: &str, color: Color, width: u16) -> Line<'static> {

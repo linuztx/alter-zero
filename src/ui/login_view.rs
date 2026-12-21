@@ -10,7 +10,7 @@ use crate::app::{LocalChoice, ProviderChoice, ServerPage};
 use super::model_view::{
     compact_page, first_page_that_fits, list_counter_line, list_window, marked_row_head,
     model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, placeholder_window,
-    row_head_cols,
+    row_head_cols, terse_hint_row,
 };
 use super::theme::*;
 use super::wrap::{cols, ellipsize, truncate_cols};
@@ -677,16 +677,15 @@ fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<L
     let hint = match onboarding.step {
         KeyStep::Subscription => LOGIN_SUBSCRIPTION_HINT,
         KeyStep::Local => LOGIN_LOCAL_HINT,
-        KeyStep::Logout => logout_hint(false, width),
+        KeyStep::Logout => LOGOUT_HINT,
         _ => LOGIN_PROVIDER_HINT,
     };
     let filter = login_prompt_line(Line::from(onboarding.query.clone()));
     // Placed, not wrapped: `wrap_text` is the *message* wrapper and collapses
     // runs of whitespace, which is exactly the double space separating one
-    // `{key} {thing}` pair from the next. A hint is short and fixed, so an
-    // `…`-cut at a narrow width costs nothing the path row above it doesn't
-    // already say.
-    let hint = model_placeholder_row(hint, model_meta_color(), width);
+    // `{key} {thing}` pair from the next. Too wide, it gives up whole clauses
+    // from the front and keeps the key that goes back ([`terse_hint_row`]).
+    let hint = terse_hint_row(hint, width);
     use super::model_view::{
         Description, compact_page_with_header, model_description_rows, picker_header, picker_page,
     };
@@ -768,24 +767,6 @@ fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<L
     )
 }
 
-fn logout_hint(confirm: bool, width: u16) -> &'static str {
-    let (full, short) = if confirm {
-        (LOGOUT_CONFIRM_HINT, LOGOUT_SHORT_CONFIRM_HINT)
-    } else {
-        (LOGOUT_HINT, LOGOUT_SHORT_HINT)
-    };
-    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
-    if cols(full) <= room {
-        full
-    } else if cols(short) <= room {
-        short
-    } else if confirm {
-        LOGOUT_BACK
-    } else {
-        USAGE_HINT_CLOSE
-    }
-}
-
 /// Keep the affected variable and any shell override visible when choosing
 /// the destructive answer, even if the title had to cut a long provider name.
 fn logout_confirm(page: &KeyOnboarding, selected: usize, width: u16) -> Vec<Line<'static>> {
@@ -809,7 +790,7 @@ fn logout_confirm(page: &KeyOnboarding, selected: usize, width: u16) -> Vec<Line
             (LOGOUT_SIGN_OUT, LOGOUT_DESC),
         ],
         selected,
-        logout_hint(true, width),
+        LOGOUT_CONFIRM_HINT,
         width,
     )
 }

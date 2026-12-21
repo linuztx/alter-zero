@@ -247,7 +247,7 @@ Reach for these before writing a builder.
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
 | search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
 | a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
-| a one-row hint or placeholder | `model_view::model_placeholder_row` |
+| a one-row placeholder; a terse hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |
 | shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |
 | a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
@@ -343,8 +343,8 @@ A page keeps one dialect on every screen. A hint names keys in the order a
 user reaches for them — move, act, leave — and says what each does *now*
 (`esc to edit prev` while Esc would backtrack), from the predicate the key
 arm uses. It never names a key the page doesn't take. A terse hint is placed
-with `model_view::model_placeholder_row`: `wrap::wrap_text` would collapse
-its double spaces.
+with `model_view::terse_hint_row`, which drops clauses from the front:
+`wrap::wrap_text` would collapse its double spaces.
 
 ### Keys
 
@@ -598,6 +598,9 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   reachable.
 - Eight copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a shared helper.
+- Terse hints outside the confirmations and the `/login` and `/logout`
+  lists cut on a `…` (`model_view::model_placeholder_row`) rather than drop
+  whole clauses.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),

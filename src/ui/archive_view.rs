@@ -8,7 +8,7 @@
 //! [`archive_view_lines`] builds the whole framed body line by line, so the
 //! height is content-driven and falls out as `lines.len()`.
 
-use super::model_view::{framed_page, model_placeholder_row, model_wrapped_rows};
+use super::model_view::{framed_page, model_wrapped_rows, terse_hint_row};
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize};
 use super::*;
@@ -124,7 +124,7 @@ pub(super) fn confirmation_with_hint(
             model_wrapped_rows(blurb, model_meta_color(), width),
             rows,
             model_wrapped_rows(detail, model_meta_color(), width),
-            vec![model_placeholder_row(hint, model_meta_color(), width)],
+            vec![terse_hint_row(hint, width)],
         ],
         width,
     )

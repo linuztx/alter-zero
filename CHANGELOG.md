@@ -39,6 +39,9 @@ release heading when a version is cut.
 
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
+- On a narrow terminal, the `/archive` and `/goal` confirmations and the
+  `/login` lists drop whole clauses from their key hint instead of cutting it
+  off, so `esc close` or `esc back` stays visible.
 
 ### Fixed
 

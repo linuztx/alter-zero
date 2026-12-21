@@ -1297,6 +1297,11 @@ pub(super) fn resume_choice_fg() -> Color {
 /// hint) so the content sits off the frame's left edge.
 pub(super) const MODEL_INDENT: &str = "  ";
 
+/// What joins a terse hint's clauses (`↑↓ navigate  enter select  esc
+/// close`): two spaces, which `model_view::terse_hint_row` gives up whole
+/// clauses at on a narrow terminal.
+pub(super) const TERSE_HINT_SEPARATOR: &str = "  ";
+
 /// The column a list's **detail** hangs at — past [`MODEL_INDENT`] and the
 /// [`MODEL_MARKER`]'s width, so the `(n/total)` counter, the highlighted
 /// row's description and `/model`'s `Model Name:` line line up under the
@@ -1632,10 +1637,7 @@ pub(super) const LOGOUT_API_KEY: &str = "API key";
 pub(super) const LOGOUT_OAUTH: &str = "OAuth";
 pub(super) const LOGOUT_SHELL: &str = "shell";
 pub(super) const LOGOUT_HINT: &str = EXPORT_HINT;
-pub(super) const LOGOUT_SHORT_HINT: &str = "enter select  esc close";
 pub(super) const LOGOUT_CONFIRM_HINT: &str = LOGIN_PROVIDER_HINT;
-pub(super) const LOGOUT_SHORT_CONFIRM_HINT: &str = "enter select  esc back";
-pub(super) const LOGOUT_BACK: &str = "esc back";
 pub(super) const LOGOUT_CANCEL: &str = ASK_CANCEL_LABEL;
 pub(super) const LOGOUT_CANCEL_DESC: &str = "Keep the saved credential and return to the list.";
 pub(super) const LOGOUT_SIGN_OUT: &str = "Sign out";

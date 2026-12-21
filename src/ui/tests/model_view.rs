@@ -1241,3 +1241,34 @@ fn a_list_dated_at_the_edge_of_time_names_no_age() {
     picker.lists[0].listed_at = Some(i64::MIN);
     assert_eq!(counter_row(&picker, 90), "    (1/3)");
 }
+
+// ===== the kit: a terse hint =====
+
+const TERSE: &str = "↑↓ navigate  enter select  esc close";
+
+#[test]
+fn a_terse_hint_that_fits_reads_whole_and_dim() {
+    use crate::ui::model_view::terse_hint_row;
+    let row = terse_hint_row(TERSE, 38);
+    assert_eq!(plain(&row), format!("  {TERSE}"));
+    for span in row.spans.iter().filter(|s| !s.content.trim().is_empty()) {
+        assert_eq!(span.style.fg, Some(crate::ui::theme::model_meta_color()));
+    }
+}
+
+#[test]
+fn a_narrow_terse_hint_gives_up_whole_clauses_and_keeps_the_closing_key() {
+    use crate::ui::model_view::terse_hint_row;
+    // The move gives way first, then the act; the way out stays.
+    assert_eq!(
+        plain(&terse_hint_row(TERSE, 37)),
+        "  enter select  esc close"
+    );
+    assert_eq!(
+        plain(&terse_hint_row(TERSE, 25)),
+        "  enter select  esc close"
+    );
+    assert_eq!(plain(&terse_hint_row(TERSE, 24)), "  esc close");
+    // Only a terminal too narrow for the closing key alone cuts it.
+    assert_eq!(plain(&terse_hint_row(TERSE, 8)), "  esc c…");
+}
