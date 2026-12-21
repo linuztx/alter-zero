@@ -49,14 +49,15 @@ snapshot per stage through `vgdb`.
 
 We measured RAM in the same twelve launches as the
 [idle CPU benchmark](idle-cpu.md#idle-cpu-across-configured-coding-harnesses)
-on 2026-12-21, before sending a message.
+on 2026-12-21, before sending a message. Alter Zero's mascot animation
+was off for these runs.
 
 | Harness | Command | Version | PSS (MiB) | RSS (MiB) |
 | --- | --- | --- | ---: | ---: |
-| Alter Zero | `az` | 0.24.0 | 6.61 | 12.88 |
-| Claude Code | `claude` | 2.1.345 | 192.84 | 196.41 |
-| Codex CLI | `codex` | 0.177.1 | 383.86 | 400.25 |
-| OpenCode | `opencode` | 2.5.1 | 384.11 | 444.80 |
+| Alter Zero | `az` | 0.24.0 | 9.80 | 12.30 |
+| Claude Code | `claude` | 2.1.345 | 192.61 | 195.90 |
+| Codex CLI | `codex` | 0.177.1 | 279.83 | 296.24 |
+| OpenCode | `opencode` | 2.5.1 | 385.66 | 445.78 |
 
 Use a trusted checkout on Linux with Python 3, tmux, procps and all four
 commands on `PATH`. First finish login, trust and onboarding for each CLI in
@@ -65,8 +66,9 @@ or run configured hooks. The probe sends no input. It checks for an English
 prompt before and during sampling. If a dialog blocks the prompt, inspect
 startup manually.
 
-Run `python3 scripts/idle_mem.py --cpu` to reproduce the combined benchmark
-with cgroup v2 and a systemd user manager. Omit `--cpu` for RAM alone.
+Run `ALTER_ZERO_MASCOT_ANIMATION=0 python3 scripts/idle_mem.py --cpu` to
+reproduce the combined benchmark with cgroup v2 and a systemd user manager.
+Omit `--cpu` for RAM alone.
 
 Each of three rounds launches the tools one at a time in fresh 120×36 tmux
 panes. After the prompt appears, wait eight seconds, then take five samples

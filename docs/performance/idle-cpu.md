@@ -52,36 +52,50 @@ nothing shows up in its wakeups, not its bytes.
 
 ## Idle CPU across configured coding harnesses
 
-On 2026-12-21 we ran the four installed CLIs in this repository at
-`4ef23204` on an Intel Core i5-13420H (Linux 7.3.6-17-omarchy x86_64,
-tmux 3.8). Each round shows CPU milliseconds consumed while waiting for
-the first message. The last column gives the median percentage of one
-logical CPU across the three rounds.
+On 2026-12-21 we ran the four installed CLIs in this repository using
+the probes from `8a4cb17c` on an Intel Core i5-13420H (Linux
+7.3.6-17-omarchy x86_64, tmux 3.8). Each round shows CPU milliseconds
+consumed while waiting for the first message. The last two columns show
+the lowest and median 30-second averages as percentages of one logical CPU.
 
-| Harness | Version | Round 1 (ms) | Round 2 (ms) | Round 3 (ms) | Median CPU |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Alter Zero | 0.24.0 | 24.589 | 28.688 | 35.251 | 0.096% |
-| Claude Code | 2.1.345 | 274.042 | 278.302 | 242.137 | 0.913% |
-| Codex CLI | 0.177.1 | 73.677 | 53.125 | 57.603 | 0.192% |
-| OpenCode | 2.5.1 | 1170.345 | 1095.685 | 1132.817 | 3.775% |
+| Harness | Version | Round 1 (ms) | Round 2 (ms) | Round 3 (ms) | Lowest CPU | Median CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Alter Zero | 0.24.0 | 0.000 | 0.000 | 0.000 | 0.000% | 0.000% |
+| Claude Code | 2.1.345 | 273.134 | 269.363 | 241.848 | 0.806% | 0.898% |
+| Codex CLI | 0.177.1 | 49.910 | 44.248 | 49.864 | 0.147% | 0.166% |
+| OpenCode | 2.5.1 | 1142.563 | 1165.557 | 890.624 | 2.968% | 3.807% |
 
-The windows lasted 30.007 to 30.009 seconds. Each pane inherited
-`NO_COLOR=1` and used `TERM=tmux-256color` and `COLORTERM=truecolor`.
+Alter Zero's [mascot animation](../screen/mascot-animation.md#turning-it-off)
+is on by default. We disabled it for these runs so the banner scheduled
+no frames while waiting for input. The CPU counter for Alter Zero and
+its helpers stayed unchanged in all three windows, totaling 90.025 seconds.
+
+Across all four agents, the windows lasted 30.005 to 30.011 seconds.
+Each pane inherited `NO_COLOR=1` and used `TERM=tmux-256color` and
+`COLORTERM=truecolor`.
 These results describe the installed profiles on this machine. Settings,
 extensions and background services can change the numbers.
 
-Run `python3 scripts/idle_mem.py --cpu` in a trusted Linux checkout with the
+Run the following in a trusted Linux checkout with the
 [idle RAM prerequisites](memory.md#idle-ram-across-configured-coding-harnesses),
-cgroup v2 and a running systemd user manager. This launches the installed
-`az`, `claude`, `codex` and `opencode` with your profiles. Startup may contact
-services and run configured hooks. The probe sends no input.
+cgroup v2 and a running systemd user manager.
+
+```bash
+ALTER_ZERO_MASCOT_ANIMATION=0 python3 scripts/idle_mem.py --cpu
+```
+
+The probe launches the installed `az`, `claude`, `codex` and `opencode` with
+your profiles. Startup may contact services and run configured hooks.
+The probe sends no input.
 
 Each of three rounds runs one CLI at a time in a fresh 120×36 tmux pane.
 After the first prompt appears, allow eight seconds for startup to settle.
 Measure 30 seconds of idle CPU, checking the prompt once a second and
 taking the five RAM samples in the same window. A lost prompt invalidates
-the run. Report the median of the three launch averages for CPU and the
-median of the three launch medians for each RAM metric.
+the run. For each agent, the README uses the lowest of its three CPU
+percentages printed to stderr. The script's summary table reports the
+median of those percentages and the median of the three launch medians
+for each RAM metric.
 
 The probe starts each CLI in a fresh `systemd-run --user --scope` unit and
 checks the pane PID's membership in `/proc/<pid>/cgroup`. It reads

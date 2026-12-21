@@ -60,16 +60,16 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 | **Room to extend** | Add specialist subagents, reusable skills, lifecycle hooks, and MCP servers to fit your workflow. |
 | **A native terminal experience** | A single Rust binary designed with a small memory footprint, persistent sessions, inline images, and keyboard-driven controls. |
 
-**Idle CPU and RAM.** We launched each configured agent three times in this repository on the same Linux machine. These medians cover the wait for the first message. CPU usage is averaged over 30 seconds, with 100% equal to one fully occupied logical CPU.
+**Startup, CPU and RAM.** We ran each agent three times per benchmark in this repository on the same Linux machine. Idle CPU is the lowest 30-second average. The other measurements are medians. Startup ends when the first typed text appears. Editing covers typing, pasting and deleting a draft without sending it.
 
-| Coding agent | Version | Idle CPU | Idle RAM (RSS) |
-| --- | --- | ---: | ---: |
-| **Alter Zero** | **0.24.0** | **0.096%** | **12.88 MiB** |
-| Codex CLI | 0.177.1 | 0.192% | 400.25 MiB |
-| Claude Code | 2.1.345 | 0.913% | 196.41 MiB |
-| OpenCode | 2.5.1 | 3.775% | 444.80 MiB |
+| Coding agent | Version | Startup | Lowest idle CPU | Editing CPU | Idle RAM (RSS) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **Alter Zero** | **0.24.0** | **19 ms** | **0.000%** | **0.417%** | **12.30 MiB** |
+| Codex CLI | 0.177.1 | 338 ms | 0.147% | 1.927% | 296.24 MiB |
+| Claude Code | 2.1.345 | 381 ms | 0.806% | 4.768% | 195.90 MiB |
+| OpenCode | 2.5.1 | 505 ms | 2.968% | 16.824% | 445.78 MiB |
 
-See [CPU time for each run](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses) and [shared memory accounting](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses) for test conditions and reproduction steps.
+One fully occupied logical CPU is 100%. See the measurements and reproduction steps for [startup](docs/performance/startup.md#startup-across-configured-coding-harnesses), [30 seconds at idle](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses), [prompt editing](docs/performance/input-latency.md#active-cpu-across-configured-coding-harnesses) and [memory](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses).
 
 ## Quick start
 

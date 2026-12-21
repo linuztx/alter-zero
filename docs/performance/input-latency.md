@@ -15,7 +15,21 @@ what guards the fix.
 
 ## Active CPU across configured coding harnesses
 
-Run `python3 scripts/active_cpu.py` as described in the
+We measured CPU time in the same twelve launches as the startup benchmark
+on 2026-12-21 with Alter Zero's mascot animation disabled. Each round
+shows CPU milliseconds consumed during 13.204 to 13.209 seconds of
+editing. The last column gives the median of the three CPU percentages,
+each calculated using that round's actual elapsed time.
+
+| Harness | Version | Round 1 (ms) | Round 2 (ms) | Round 3 (ms) | Median CPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Alter Zero | 0.24.0 | 46.316 | 57.579 | 55.088 | 0.417% |
+| Claude Code | 2.1.345 | 636.506 | 629.725 | 553.061 | 4.768% |
+| Codex CLI | 0.177.1 | 256.388 | 254.539 | 219.314 | 1.927% |
+| OpenCode | 2.5.1 | 1841.306 | 2372.621 | 2221.891 | 16.824% |
+
+Run `ALTER_ZERO_MASCOT_ANIMATION=0 python3 scripts/active_cpu.py` as
+described in the
 [startup comparison](startup.md#startup-across-configured-coding-harnesses).
 After the startup marker disappears, the probe waits eight seconds and
 checks that the composer is still empty. It then repeats this edit three

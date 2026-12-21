@@ -13,8 +13,26 @@ measured below, and some of them cost nothing.
 
 ## Startup across configured coding harnesses
 
-Run `python3 scripts/active_cpu.py` in a trusted Linux checkout with the
+On 2026-12-21 we measured the time from launch to visible input in
+milliseconds. We used the probes from `8a4cb17c` on an Intel Core i5-13420H
+with Linux 7.3.6-17-omarchy x86_64 and tmux 3.8. The panes used
+`TERM=tmux-256color`, `COLORTERM=truecolor` and `NO_COLOR=1`.
+We disabled Alter Zero's mascot animation for these runs.
+
+| Harness | Version | Round 1 (ms) | Round 2 (ms) | Round 3 (ms) | Median startup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Alter Zero | 0.24.0 | 19.188 | 13.576 | 22.752 | 19 ms |
+| Claude Code | 2.1.345 | 387.869 | 381.415 | 370.845 | 381 ms |
+| Codex CLI | 0.177.1 | 337.988 | 343.198 | 337.505 | 338 ms |
+| OpenCode | 2.5.1 | 559.742 | 505.062 | 479.671 | 505 ms |
+
+Run the following in a trusted Linux checkout with the
 [idle CPU prerequisites](idle-cpu.md#idle-cpu-across-configured-coding-harnesses).
+
+```bash
+ALTER_ZERO_MASCOT_ANIMATION=0 python3 scripts/active_cpu.py
+```
+
 This uses the installed commands and your usual profiles. Startup may run
 hooks or contact services. The probe types and clears a draft in a private
 tmux pane. It never presses Enter.
