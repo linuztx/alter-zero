@@ -91,10 +91,12 @@ impl Session<'_> {
             return;
         };
         let today = host::utc_day();
-        // Re-check against the file: the day may have rolled, or the card
-        // may have been shown by a launch since this result was queued.
+        // Another launch may have shown the card while we waited. The
+        // queued version already passed notice_due. Requiring the same
+        // version on disk would lose a live result if the write failed.
         let file = config::load_update_file(config::update_json_path().as_deref());
-        if update::notice_due(&file, env!("CARGO_PKG_VERSION"), &today).as_deref() != Some(&*latest)
+        if !self.app.settings().update_check_active()
+            || file.notice_day.as_deref() == Some(today.as_str())
         {
             return;
         }

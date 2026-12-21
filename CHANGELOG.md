@@ -52,6 +52,9 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Update notices** now appear when the daily check finds a new release
+  but cannot save the result to `update.json`.
+
 - **Long shell commands** no longer flash an extra row in narrow terminals
   when the line count grows just before the command finishes.
 

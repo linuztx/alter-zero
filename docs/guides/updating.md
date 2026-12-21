@@ -35,6 +35,11 @@ The **Update** line names the command the way you started Alter Zero, `az` or
 Windows it points to the ZIP on the linked release page. The check only
 offers full releases, never pre-releases, and never runs in `alter-zero -p`.
 
+The app records each attempt in `update.json`. If the network was down,
+run `alter-zero update` to check again now. If the file is read-only, a
+successful check still shows the notice, but it may appear again on the
+next launch.
+
 To stop it, set **Update check** to `false` in `/settings`, which is kept for
 every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
 

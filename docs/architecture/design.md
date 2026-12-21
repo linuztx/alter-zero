@@ -43,6 +43,11 @@ an installer.
 
 ## Behaviour
 
+- The daily update card uses the version the worker found. Recheck the
+  saved notice day before painting, so a concurrent launch can suppress a
+  duplicate and a failed write cannot hide a newer release
+  (`docs/distribution/update.md`).
+
 - The app runs in ratatui's **inline viewport** (no alternate screen). Normal
   terminal scrollback is preserved — finished messages scroll up into your
   real terminal history, exactly like Claude Code.

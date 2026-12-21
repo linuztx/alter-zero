@@ -113,6 +113,13 @@ if [ "$(up_field "$UP_TMP/home/update.json" enabled)" != "true" ]; then
 fi
 up_quit
 
+# Block writes even as root. A result from the worker must still reach
+# the screen when update.json cannot be saved.
+mkdir -p "$UP_TMP/blocked/update.json"
+tmux new-session -d -s "$S116" -x 100 -y 34 "$UP_BASE ALTER_ZERO_UPDATE_URL=http://127.0.0.1:$UP_PORT ALTER_ZERO_CONFIG_DIR=$UP_TMP/blocked $BIN"
+wait_pane 10 "$S116" -S -40 -- -F "v9.9.9" >/dev/null || fail "the card was lost when update.json was unwritable"
+up_quit
+
 # (b) The relaunch on the same config home the same day: no card a second
 # time, and the /settings row toggles the switch into update.json — never
 # settings.json.

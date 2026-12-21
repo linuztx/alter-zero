@@ -124,10 +124,11 @@ Three rules decide *when* it shows:
   waits in `Session::update_notice_pending` and
   `Session::flush_pending_update_notice` — run from `on_update_result` and
   from the loop bottom (`after_iteration`) — commits it at the first idle
-  moment: no turn in flight, nothing streaming, commits allowed (invariant 4,
-  the agent-view rule). Before committing it re-reads the file and re-asks
-  `notice_due`: the day may have rolled, or another launch may have shown the
-  card since the result was queued.
+  moment with no turn in flight, nothing streaming and commits allowed
+  (invariant 4, the agent-view rule). Before committing, re-read the notice
+  day in case another launch has shown the card. Use the version the worker
+  reported even if saving it failed. A read-only file can lose the record
+  of the day, so a later launch may check and show the card again.
 - **Chrome, never `history`.** The card rides `insert_before` like the banner
   and the telemetry notice; a purge rebuild (a resize, `/clear`) does not
   re-emit it. It is a notice, not a message.
@@ -298,7 +299,8 @@ records its day.
   `/install.sh`. The phase packages a fake `v9.9.9` release from the debug
   binary with `package_dist`, points `ALTER_ZERO_UPDATE_URL` at the server,
   and drives: a fresh home showing the card and recording all four fields;
-  a relaunch the same day showing no card; the `/settings` row cycling into
+  a blocked `update.json` still showing the live result;
+  a relaunch with a saved notice day showing no card; the `/settings` row cycling into
   `update.json` and never `settings.json`; `ALTER_ZERO_UPDATE_CHECK=0`
   withdrawing the row and writing no file; a server whose latest release *is*
   the running version recording `latest` with no `notice_day`; `alter-zero
