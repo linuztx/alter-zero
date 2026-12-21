@@ -524,6 +524,10 @@ pub enum Action {
     /// resolution to mark the already-configured ones) and hands them to
     /// [`App::open_key_onboarding`]. See `docs/llm/llm.md`.
     OpenKeyOnboarding,
+    /// Read the saved sign-ins for the `/logout` picker (docs/providers/logout.md).
+    OpenLogout,
+    /// Remove this confirmed credential from the local store.
+    Logout(LogoutChoice),
     /// The onboarding flow was dismissed (Esc/Ctrl+C): [`App::key_onboarding`]
     /// is already cleared; the loop just repaints the collapsed region.
     CloseKeyOnboarding,

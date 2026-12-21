@@ -14,6 +14,12 @@ release heading when a version is cut.
 
 ### Added
 
+- **Sign out with [`/logout`](docs/guides/connecting-models.md#change-or-remove-a-sign-in).**
+  Pick a provider and confirm to remove its saved API key or OAuth sign-in.
+  The picker marks the credential your session is using, warns before
+  signing out switches the session to the offline demo, and tells you when
+  your shell still supplies the credential.
+
 - **Compare startup, CPU and RAM** for Alter Zero, Claude Code, Codex CLI
   and OpenCode on Linux. The benchmarks measure
   [time to first input](docs/performance/startup.md#startup-across-configured-coding-harnesses),
@@ -49,6 +55,9 @@ release heading when a version is cut.
 
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
+- On a narrow terminal, the `/archive` and `/goal` confirmations and the
+  `/login` lists drop whole clauses from their key hint instead of cutting it
+  off, so `esc close` or `esc back` stays visible.
 
 ### Fixed
 

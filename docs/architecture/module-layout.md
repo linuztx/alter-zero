@@ -73,7 +73,7 @@ widened for the split.
 | `diff.rs` | The `/diff` Git review's state and keyboard navigation (`docs/slash-commands/diff.md`). |
 | `resume.rs` | The `/resume` picker. |
 | `model_picker.rs` | The inline `/model` picker. |
-| `login.rs` | The inline `/login` onboarding. |
+| `login.rs` | The inline `/login` onboarding and `/logout` picker and confirmation. |
 | `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the cycle Enter/Space performs (`docs/config/settings.md`). |
 | `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
@@ -205,7 +205,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `worktree.rs` | `/worktree`'s boundary: the git runs on workers (the read, a creation, a removal, a late checkout's discard) under time limits, each in a process group stopped on cancel; the switch, the hand-over to the next session and its landing (`docs/sessions/worktree.md`). |
 | `commit.rs` | Scrollback commits — the one place invariant 4 is enforced — and the toast. |
 | `models.rs` | `ModelSession`: the backend and every knob that selects it, plus the `/model`, Ctrl+T and probe arms (`docs/llm/llm.md`) — and the `/model` fetches still out (its `FetchLedger`), each answer kept as it settles, a `/login` save retiring the fetch its key replaced (`docs/llm/model-cache.md`). |
-| `login.rs` | The `/login` flow's boundary half: opening it, running a subscription's sign-in — a device code or a browser PKCE flow, per provider — and persisting what it mints (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`). |
+| `login.rs` | The `/logout` flow and the boundary half of `/login`: opening it, running a subscription's sign-in — a device code or a browser PKCE flow, per provider — and persisting what it mints (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`). |
 | `config.rs` | Reading the environment: providers, keys, the per-directory `/model` selections and `/settings` knobs (`docs/config/per-directory-state.md`), permission rules, the per-user `telemetry.json` (`docs/distribution/telemetry.md`), `update.json` (`docs/distribution/update.md`) and `tips.json` (`docs/screen/tips.md`), the `/model` picker's kept listings and which providers a saved variable configures (`docs/llm/model-cache.md`), paths. |
 | `settings.rs` | Opening `/settings` and applying each knob the pure core moved: the backend rebuild, the checkpoint store's flip, the project-doc reload, the file write, the toast (`docs/config/settings.md`). |
 | `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |

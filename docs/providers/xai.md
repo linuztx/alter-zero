@@ -163,7 +163,7 @@ already holds a working token. So a refresh does three things more:
 
 The write-back itself holds **the store's own lock** too, `{store}.lock` —
 every write of the store does, `/login`'s save and every provider's rotation
-alike (`EnvFile::update_if`, `docs/llm/llm.md`). The store is one file for every
+alike (`EnvFile::rotate`, `docs/llm/llm.md`). The store is one file for every
 variable, replaced whole, so without it a session writing another variable
 (a sign-in to another provider, another sign-in's rotation) could read the
 file before this rotation landed and rename its copy over it after, putting
@@ -338,7 +338,7 @@ try again"*.
 | --- | --- |
 | `src/llm/device.rs` | the shared device-code grant, link check, poll verdicts, slow-down rule and cancellation, also used by Meta Muse (`docs/providers/meta.md`) |
 | `src/llm/xai.rs` | the client id, scopes, endpoints, refresh shapes and verdicts, the cache-lifetime rule, the account's name, the schema sanitizer, the advice and which refresh token to present (pure); the code request, the cancel-aware poll, the token mint, the cache, the store's re-read, the rotation write-back and the issuer override (boundary) |
-| `src/llm/keystore.rs` | `lock_credential` — the per-credential lock beside the key store that sessions sharing it take around a refresh; the store's own lock every write takes (`EnvFile::update_if`) |
+| `src/llm/keystore.rs` | `lock_credential` — the per-credential lock beside the key store that sessions sharing it take around a refresh; the store's own lock every write takes (`EnvFile::rotate`) |
 | `src/llm/auth.rs` | `request_auth` — the one seam every outbound call resolves through, handing the mint the variable the provider's key is stored under |
 | `src/llm/config.rs` | `AuthScheme::XaiGrok` — the scheme that puts the row under *Sign in with an account* and runs the device page |
 | `src/llm/models.rs` | `fetch_models`' xAI arm — `/v1/language-models` merged with `/v1/models`, an empty sign-in listing an error — and the `capabilities.reasoning_effort` ladder sniff |

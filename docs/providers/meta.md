@@ -101,6 +101,8 @@ keeps the response body private.
    API key in memory for just under a day and use it for listing and
    inference. Mint a new one after expiry or rejection. If a later mint
    returns 401 or 403, repeat `/login`. Meta issues no refresh token.
+   `/logout` removes the saved identity and discards its minted key on a
+   worker so the page never waits for a mint in progress.
 
 `/usage` reports that Muse subscription limits are unavailable here. The
 token counts for individual turns still come from the Responses stream.

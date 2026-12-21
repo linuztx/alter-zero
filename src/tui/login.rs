@@ -2,9 +2,10 @@
 //! and the key store between them decide, running a subscription's device
 //! sign-in — or a local server's connection test — on a worker, and
 //! persisting what it mints or what passed. See `docs/providers/copilot.md`,
-//! `docs/llm/llm.md` and `docs/providers/local-models.md`.
+//! `docs/llm/llm.md`, `docs/providers/local-models.md` and the shared
+//! credential picker's sign-out path in `docs/providers/logout.md`.
 
-use alter_zero::app::{ServerTest, SigninKind, ToastKind};
+use alter_zero::app::{LogoutChoice, ServerTest, SigninKind, ToastKind};
 use alter_zero::llm;
 use alter_zero::stream::CancelToken;
 
@@ -30,6 +31,51 @@ impl Session<'_> {
         let env_path = self.models.env_path_display().to_string();
         self.app
             .open_key_onboarding(providers, subscriptions, locals, env_path);
+    }
+
+    /// Only credential names cross into the picker. Re-read both files so a
+    /// token rotated since startup is the one the confirmation covers.
+    pub(crate) fn open_logout(&mut self) {
+        self.reload_providers();
+        match self.models.logout_choices() {
+            Ok(rows) if rows.is_empty() => {
+                self.toast("No saved sign-ins — run /login to add one", ToastKind::Info)
+            }
+            Ok(rows) => self.app.open_logout(rows, self.models.env_path_display()),
+            Err(reason) => self.toast(reason, ToastKind::Error),
+        }
+    }
+
+    /// Only report success after the store accepted the confirmed change.
+    pub(crate) fn logout(&mut self, choice: &LogoutChoice) {
+        let offline = match self.models.logout(choice) {
+            Ok(offline) => offline,
+            Err(reason) => {
+                self.toast(reason, ToastKind::Error);
+                return;
+            }
+        };
+        if offline {
+            self.app.set_thinking(None);
+            self.app.set_speed(None);
+            self.sync_backend_info();
+            // The demo is a fallback, not a pick: a kept record stays, and
+            // a conversation started from here is saved as the demo's
+            // (docs/sessions/session-model.md).
+            self.record_session_model(false);
+        }
+        self.rescan_skills();
+        let notice = if let Some(var) = &choice.exported {
+            format!("Removed saved copy — unset {var} in your shell and restart")
+        } else if offline {
+            format!(
+                "Signed out of {} — offline demo · /model to switch",
+                choice.name
+            )
+        } else {
+            format!("Signed out of {}", choice.name)
+        };
+        self.toast(notice, ToastKind::Info);
     }
 
     /// Enter on a local server's page: test the connection on a worker — the
@@ -179,14 +225,13 @@ impl Session<'_> {
         // Signing in again with the same account is how a user recovers from a
         // credential the provider has stopped honouring, so drop the cached one
         // rather than handing the next request the exact token they just
-        // re-authenticated to replace. Neither cache knows the other's keys,
-        // so both are told — the miss is free.
-        llm::copilot::forget(token);
-        llm::chatgpt::forget(token);
-        llm::claude::forget(token);
-        llm::cline::forget(token);
-        llm::antigravity::forget(token);
-        llm::xai::forget(token);
+        // re-authenticated to replace. Meta's sign-in just minted and
+        // cached a fresh key, which the first request should keep.
+        if let Some(auth) = self.models.subscription_auth(&id)
+            && auth != llm::AuthScheme::MetaMuse
+        {
+            llm::auth::forget(auth, token);
+        }
         match self.models.save_api_key(&env_var, token) {
             Ok(()) => {
                 self.app.close_key_onboarding();

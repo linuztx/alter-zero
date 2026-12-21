@@ -86,7 +86,7 @@ guide that covers it, never from memory.
 | Installing, platforms, the `az` name, uninstalling | `docs/guides/installation.md` |
 | Updating, staying on a version, going back | `docs/guides/updating.md` |
 | A first session, the offline demo | `docs/guides/quickstart.md` |
-| Providers, `/login`, `/model`, local models, thinking effort, `/usage` | `docs/guides/connecting-models.md` |
+| Providers, `/login`, `/logout`, `/model`, local models, thinking effort, `/usage` | `docs/guides/connecting-models.md` |
 | Settings, appearance, `AGENTS.md`, every file and environment variable, telemetry | `docs/guides/configuration.md` |
 | Steering a turn, finish times, `/goal`, `@` files, `!` commands, images, background work, `/diff` | `docs/guides/everyday-use.md` |
 | Permission modes, approvals, checkpoints, `/secrets` | `docs/guides/permissions-and-safety.md` |

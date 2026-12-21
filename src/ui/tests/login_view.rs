@@ -1466,6 +1466,20 @@ fn the_cursor_sits_on_the_compact_provider_filter() {
     );
 }
 
+#[test]
+fn a_narrow_list_hint_keeps_the_key_that_goes_back() {
+    // Whole clauses give way, the move first; the way back never does
+    // (docs/architecture/tui-design.md *Hints*).
+    let app = seven_providers();
+    let hint = |width| {
+        let texts = login_page_at(&app, width, 200);
+        texts[texts.len() - 2].clone()
+    };
+    assert_eq!(hint(70), "  ↑↓ navigate  enter select  esc back");
+    assert_eq!(hint(30), "  enter select  esc back");
+    assert_eq!(hint(20), "  esc back");
+}
+
 // --- a terminal shorter than the compact page keeps the filter line ---
 
 #[test]
@@ -1829,4 +1843,143 @@ fn every_server_page_hugs_its_frame_and_never_stacks_blanks() {
             );
         }
     }
+}
+
+#[test]
+fn logout_picker_sheds_to_the_filter_and_confirms_without_showing_secrets() {
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    use crate::ui::login_view::key_onboarding_lines;
+    let mut app = App::new();
+    let store = EnvFile::parse(
+        "OPENROUTER_API_KEY=private-key\nCHATGPT_CODEX_REFRESH_TOKEN=private-token\n",
+    );
+    let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |name| {
+        name == "CHATGPT_CODEX_REFRESH_TOKEN"
+    });
+    app.open_logout(choices, "~/.alter-zero/.env");
+    for width in [36, 90] {
+        let lines = key_onboarding_lines(app.key_onboarding.as_ref().unwrap(), width, 40);
+        assert_frame_hugs_content("logout list", &lines);
+        assert!(wears_the_title_dress(&lines[1]));
+        let text = login_page_at(&app, width, 40).join("\n");
+        assert!(
+            text.contains("ChatGPT Codex · OAuth") && text.contains("OpenRouter · API key"),
+            "{text}"
+        );
+        assert!(!text.contains("private-"));
+        assert_sheds_to_its_search_line(
+            |height| login_page_at(&app, width, height),
+            "",
+            "→ ChatGPT",
+            "enter",
+        );
+        for height in 1..=25 {
+            assert_caret_on_search_line(&app, &login_page_at(&app, width, height), width, "");
+        }
+    }
+    app.key_onboarding.as_mut().unwrap().step = KeyStep::ConfirmLogout { selected: 0 };
+    let lines = key_onboarding_lines(app.key_onboarding.as_ref().unwrap(), 78, 40);
+    assert_frame_hugs_content("logout confirmation", &lines);
+    assert!(wears_the_title_dress(&lines[1]));
+    assert!(!cursor_visible(&app));
+    let text = login_page_at(&app, 78, 40).join("\n");
+    for part in [
+        "Sign out of ChatGPT Codex?",
+        "❯ 1. Cancel",
+        "2. Sign out",
+        "CHATGPT_CODEX_REFRESH_TOKEN",
+        "shell",
+        "~/.alter-zero/.env",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(!text.contains("private-"));
+}
+
+#[test]
+fn logout_keeps_escape_visible_on_a_narrow_terminal() {
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    let mut app = App::new();
+    let store = EnvFile::parse("OPENROUTER_API_KEY=example");
+    let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |_| false);
+    app.open_logout(choices, "~/.alter-zero/.env");
+    assert!(login_page_at(&app, 20, 40).join("\n").contains("esc close"));
+    app.paste_into_key_onboarding("no-match");
+    assert!(
+        login_page_at(&app, 40, 30)
+            .join("\n")
+            .contains("No matching providers")
+    );
+    let page = app.key_onboarding.as_mut().unwrap();
+    page.query.clear();
+    page.step = KeyStep::ConfirmLogout { selected: 0 };
+    assert!(login_page_at(&app, 20, 40).join("\n").contains("esc back"));
+}
+
+#[test]
+fn logout_marks_the_credential_in_use_and_warns_before_signing_out_of_it() {
+    // docs/providers/logout.md: the row the session's model runs on says
+    // so, and its question says what Sign out does to the session.
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    use crate::ui::login_view::key_onboarding_lines;
+    let open = |exported: bool| {
+        let mut app = App::new();
+        let store = EnvFile::parse(
+            "OPENROUTER_API_KEY=private-key\nCHATGPT_CODEX_REFRESH_TOKEN=private-token\n",
+        );
+        let mut choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |name| {
+            exported && name == "OPENROUTER_API_KEY"
+        });
+        for choice in &mut choices {
+            choice.in_use = choice.env_var == "OPENROUTER_API_KEY";
+        }
+        app.open_logout(choices, "~/.alter-zero/.env");
+        app
+    };
+    let mut app = open(false);
+    let list = login_page_at(&app, 90, 40).join("\n");
+    assert!(list.contains("OpenRouter · API key · in use"), "{list}");
+    assert!(
+        list.contains("ChatGPT Codex · OAuth") && !list.contains("OAuth · in use"),
+        "{list}"
+    );
+    // On a narrow row the name gives way; the facts keep their seat.
+    for width in [26u16, 36] {
+        let rows = login_page_at(&app, width, 40);
+        assert!(
+            rows.iter()
+                .all(|row| crate::ui::wrap::cols(row) <= usize::from(width)),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter().any(|row| row.ends_with("· API key · in use")),
+            "{rows:#?}"
+        );
+    }
+    let confirm = |app: &mut App, selected: usize| {
+        let page = app.key_onboarding.as_mut().expect("open");
+        page.selected = selected;
+        page.step = KeyStep::ConfirmLogout { selected: 0 };
+        let lines = key_onboarding_lines(app.key_onboarding.as_ref().expect("open"), 78, 40);
+        assert_frame_hugs_content("logout confirmation", &lines);
+        login_page_at(app, 78, 40).join("\n")
+    };
+    let text = confirm(&mut app, 1);
+    assert!(
+        text.contains("The session runs on it, so it switches to the offline demo."),
+        "{text}"
+    );
+    let text = confirm(&mut app, 0);
+    assert!(!text.contains("offline demo"), "not in use: {text}");
+    // A shell copy keeps the session signed in: there is no switch to warn of.
+    let mut app = open(true);
+    let text = confirm(&mut app, 1);
+    assert!(
+        text.contains("Your shell still supplies OPENROUTER_API_KEY."),
+        "{text}"
+    );
+    assert!(!text.contains("offline demo"), "{text}");
 }

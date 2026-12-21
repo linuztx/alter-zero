@@ -164,6 +164,8 @@ pub enum CommandEffect {
     /// `/model` — saving a key never touches the running turn. See `docs/llm/llm.md`
     /// / `docs/screen/toast.md`.
     Login,
+    /// Choose a saved credential to remove between turns (docs/providers/logout.md).
+    Logout,
     /// Open the inline `/settings` menu — the session's togglable knobs.
     /// Works **mid-turn** like `/model`: it only replaces the composer, and a
     /// change that rebuilds the backend rebinds the *next* turn. See
@@ -369,6 +371,11 @@ pub const COMMANDS: &[SlashCommand] = &[
         "login",
         "Sign in, add an API key, or connect a local model",
         CommandEffect::Login,
+    ),
+    SlashCommand::builtin(
+        "logout",
+        "Remove a saved API key or OAuth sign-in",
+        CommandEffect::Logout,
     ),
     SlashCommand::builtin("settings", "Open settings menu", CommandEffect::Settings),
     SlashCommand::builtin("theme", "Choose the colour theme", CommandEffect::Theme),
@@ -847,6 +854,8 @@ impl App {
                 // opens the onboarding inline. See docs/llm/llm.md / docs/screen/toast.md.
                 Action::OpenKeyOnboarding
             }
+            CommandEffect::Logout if self.turn_active() => Action::Toast(login::LOGOUT_BUSY.into()),
+            CommandEffect::Logout => Action::OpenLogout,
             CommandEffect::Settings => {
                 // /settings works mid-turn for the same reason: it replaces
                 // only the composer, and a change that rebuilds the backend

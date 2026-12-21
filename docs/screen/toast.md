@@ -34,6 +34,10 @@ there" and fades it after a few seconds.
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |
 | `/login` write fails | `Couldn't write {path}: {e}` | error |
+| `/logout` with no credentials | `No saved sign-ins — run /login to add one` | info |
+| `/logout` removal | `Signed out of {provider}`, with a model switch hint if now offline | info |
+| `/logout` with a shell override | `Removed saved copy — unset {variable} in your shell and restart` | info |
+| `/logout` run mid-turn | `/logout is disabled while a task is in progress` | info |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
 | Start or resume a goal with Tools off | `Goals need tools. Turn on Tools in /settings` | info |

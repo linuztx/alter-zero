@@ -129,18 +129,18 @@ have (it runs on a backend thread, several layers below the boundary), so
 `tui::models` calls `chatgpt::set_store_path` once at startup. Skipping that
 call is not a crash — it is a forced re-login at the next launch, which is
 exactly the kind of failure that reads as a different bug. And the write
-goes ahead **only while the store still holds this session's own chain** —
-the token it started with, or the one it actually presented — or no token
-at all, the credential having come from the process environment
-(`persist_refresh_to`, over `EnvFile::update_if`, one serialized
-read-modify-write): a sign-in that landed while the refresh was in flight
-stored its own token there, and a rotation of the chain that sign-in
-replaced overwriting it would turn the next launch into the forced re-login
-the sign-in had just done.
+goes ahead **only while this session's chain still resolves**. A newer
+saved token takes priority. For a first write the exported token, legacy
+name or fallback must still resolve to the token the session started with
+or presented. An absent variable alone used to count as an exported
+credential. That let a late refresh undo a local sign-out. Once `/logout`
+has removed the variable in this process, no first write goes ahead from
+any of them, and a shell variable whose saved copy it removed is no source
+either (`docs/providers/logout.md`).
 
-Login and both rotating providers share `EnvFile::update` (the rotations
-through its conditional twin `EnvFile::update_if`): its read, update
-and atomic replacement are serialized within the process and, by a lock file
+Sign-in, sign-out and rotation share the same read, update and atomic
+replacement in `EnvFile`. The store lock covers the source check too
+(`EnvFile::rotate`). Writes are serialized by a lock file
 beside the store (`docs/llm/llm.md`), across every process sharing it. A private
 temporary file prevents partially written credentials and concurrent writes
 losing other provider keys. Read errors are propagated rather than treating an

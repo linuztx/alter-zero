@@ -130,7 +130,7 @@ wrap. Each view's tests walk its states through one shared assertion
 ## A picker's page
 
 The search-line pickers — `/model`, `/settings`, `/skills`, `/theme`,
-`/mascot`, `/spinner` — and `/login`'s pages are one shape, so the eye finds
+`/mascot`, `/spinner`, `/logout` — and `/login`'s pages are one shape, so the eye finds
 the same thing in the same place on every one (`model_view`'s
 `picker_header`, `picker_page`, `marked_row_head`, `list_counter_line`):
 
@@ -237,7 +237,7 @@ row or two shorter than it the search line flowed into scrollback — and the
 hardware cursor, which cannot sit on a scrollback row, clamped onto a theme
 or a setting at the body's top — and two rows shorter the highlighted row
 went with it. So the search-line pickers (`/theme`, `/skills`, `/settings`,
-`/mascot`, `/spinner`, `/model` and `/login`'s lists) don't stop at the
+`/mascot`, `/spinner`, `/model`, `/logout` and `/login`'s lists) don't stop at the
 compact page. It is the first of eight rungs (`model_view::compact_page`),
 each a row shorter than the last but where the overflow pair goes, which is
 two rows at once — and a page with no search line shares them with its
@@ -268,7 +268,8 @@ blank `↓` slot that would hug its bottom rule.
 The compact pages so far: `/theme` (`docs/rendering/theme.md`), `/skills`
 (`docs/extensions/skills.md`), `/settings` (`docs/config/settings.md`), `/mascot`
 (`docs/screen/mascot.md`), `/spinner` (`docs/screen/spinner.md`), `/model` and `/login`'s
-lists (`docs/llm/llm.md`), the `/secrets` list (`docs/slash-commands/secrets.md`), and
+lists (`docs/llm/llm.md`), `/logout` (`docs/providers/logout.md`),
+the `/secrets` list (`docs/slash-commands/secrets.md`), and
 `/donate`, whose list is of boxes rather than rows, so it collapses before
 it windows — an accordion first, the addresses the highlight is not on
 folded to their label rows while the highlighted one keeps its box, then
@@ -301,7 +302,7 @@ their facts.
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
   menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, the `/goal` replacement confirmation, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
-  `/login`, `/settings`, `/skills`), all of them line builders now
+  `/login`, `/logout`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user
   keystroke, so the frozen rows in scrollback can never go stale between

@@ -72,6 +72,7 @@ use alter_zero::app::{
     KeyStep,
     LocalChoice,
     LoginMethod,
+    LogoutChoice,
     Look,
     LookFile,
     Mascot,

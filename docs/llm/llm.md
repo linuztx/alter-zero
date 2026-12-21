@@ -29,7 +29,7 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/config.rs` | `providers.toml` → `Provider`/`ProvidersConfig`, the user's own file laid over the built-ins with every problem in it worded for a toast (`docs/providers/user-providers.md`), `ModelConfig`, key/model resolution, the `AuthScheme` that splits a pasted key from a subscription sign-in (`docs/providers/copilot.md`) | **pure** |
 | `llm/copilot.rs` | GitHub Copilot: the device flow's wire shapes and poll verdict, the OAuth→bearer exchange every request resolves through, and the request identity its API insists on (`docs/providers/copilot.md`) | split |
 | `llm/cline.rs` | Cline's account sign-in: the WorkOS device flow's shapes and verdicts, the register/refresh envelope, the `workos:` bearer spelling, the freshness rule (pure); the flow's HTTP calls, the access-token cache and the rotation write-back (`docs/providers/cline.md`) | split |
-| `llm/keystore.rs` | `EnvFile` — the `.env` reader/writer the `/login` flow persists keys through | **pure** |
+| `llm/keystore.rs` | `EnvFile` — the `.env` reader/writer `/login` and `/logout` share | **pure** |
 | `llm/settings.rs` | `Settings` — the `config.json` reader/writer persisting the `/model` selection across runs, **per working directory** (`docs/config/per-directory-state.md`) | **pure** |
 | `llm/thinking.rs` | `ThinkingSplitter` — peels `<think>`/`<reasoning>` tags (and native `reasoning` deltas) out of the stream | **pure** |
 | `llm/reasoning.rs` | `ThinkingMode`/`ReasoningSupport` — the Ctrl+T thinking-mode cycle + its request body (`docs/llm/reasoning.md`) | **pure** |
@@ -236,7 +236,7 @@ kill the TUI.
 
 Beside them sits one file the app reads and never writes: **`providers.toml`**,
 the user's own providers, laid over the shipped ones and re-read whenever
-`/login` or `/model` opens (`docs/providers/user-providers.md`).
+`/login`, `/logout` or `/model` opens (`docs/providers/user-providers.md`).
 
 ### Where a key comes from: `.env` persistence
 
@@ -251,18 +251,23 @@ precedence — an exported `OPENROUTER_API_KEY` still wins) and falls back to th
 `KEY=VALUE` pairs (comments, blanks, `export ` prefix, and quotes handled), and
 `upsert` rewrites one key **in place** — every other line, comments and all,
 preserved — which is what the `/login` flow writes back. Every write of the
-store (`EnvFile::update`, and its conditional twin `update_if` that rotated
-refresh tokens go through) holds an advisory `flock` on `{store}.lock` beside
+store (`EnvFile::update`, `update_if`, `rotate` or `remove`) takes an advisory
+`flock` on `{store}.lock` beside
 it across its read, its merge and its rename: the store is one file for every
 variable, replaced whole, so without it a session writing one variable could
 read the file before another session's write landed and rename its copy over
 it after, bringing back the value that write replaced — a retired refresh
-token, which costs a sign-in at the next launch. A write waits at most two
-seconds for another's, which takes milliseconds, then goes on without it.
+token, which costs a sign-in at the next launch. Sign-in and rotation
+wait up to two seconds for a writer, then proceed without the lock.
+Sign-out fails immediately if the file is busy, so the user can retry.
 Both the store lock and the per-credential lock explicitly unlock when their
 scope ends. A concurrent fork can keep a copy of the file descriptor until
 `exec`, even if the descriptor is marked close-on-exec, so closing the original
 descriptor alone can leave the lock held past the write or refresh.
+
+The `/logout` picker (`docs/providers/logout.md`) removes a credential under
+the same store lock. It compares the selected entries with the ones shown
+when the picker opened and preserves concurrent changes to other entries.
 
 ### Persisting the model: `config.json`
 
