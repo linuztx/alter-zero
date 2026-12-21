@@ -29,7 +29,7 @@ smoke_begin
 #       and a fetch still out with the key the save replaced is kept
 #       nowhere when it lands — it must not pass for fresh after the save;
 #   (i) an open picker re-dates its list as it ages with no key pressed:
-#       `updated 1m ago · ctrl+r to refresh` arrives on the idle redraw.
+#       `updated 1m ago` and `Ctrl+R to refresh` arrive on the idle redraw.
 S155="${S}_modelcache"
 STATE="$SMOKE_TMP/stub155"
 mkdir -p "$STATE"
@@ -222,8 +222,9 @@ submit "$S155" "/model"
 failed="$(wait_pane 8 "$S155" -F "not refreshed")" || fail "a failed refresh was not noted"
 dump "/model after a failed refresh" "$failed"
 expect_has "$failed" -F "stub/delta" "a failed refresh took the kept rows away"
-expect_has "$failed" -E '\(1/4\) +· +updated 2h ago +· +Stub not refreshed +· +ctrl\+r to refresh' \
-	"the counter does not say the kept list could not be refreshed, and how to try again"
+expect_has "$failed" -F "(1/4) · updated 2h ago" "the failed refresh lost the age of the kept list"
+expect_has "$failed" -F "Stub not refreshed — HTTP 503" "the provider status and reason are missing"
+expect_has "$failed" -F "Ctrl+R to refresh" "the key guide does not say how to try again"
 expect_lacks "$failed" -F "unavailable" "a provider whose kept rows stay was called unavailable"
 rm -f "$STATE/status"
 close_model
@@ -302,14 +303,14 @@ submit "$S155" "/model"
 young="$(wait_pane 3 "$S155" -F "stub/eta")" || fail "the list kept 50 seconds ago was not shown"
 dump "/model over a list 50 seconds old" "$young"
 expect_lacks "$young" -F "updated" "a list under a minute old was dated"
-expect_lacks "$young" -F "ctrl+r to refresh" "a list under a minute old offered a refresh"
+expect_lacks "$young" -F "Ctrl+R to refresh" "a list under a minute old offered a refresh"
 before="$(requests)"
 # No key is pressed from here on: only the open picker's idle redraw can
 # show the list passing a minute.
 dated="$(wait_pane 25 "$S155" -F "updated 1m ago")" || fail "the open picker never re-dated its list as it aged"
 dump "/model left open as its list passed a minute" "$dated"
-expect_has "$dated" -E '\(1/3\) +· +updated 1m ago +· +ctrl\+r to refresh' \
-	"a list past a minute old did not offer a refresh beside its age"
+expect_has "$dated" -F "(1/3) · updated 1m ago" "the counter did not date the list"
+expect_has "$dated" -F "Ctrl+R to refresh" "a list past a minute old did not offer a refresh"
 expect_eq "$(requests)" "$before" "the idle picker asked for the list"
 close_model
 

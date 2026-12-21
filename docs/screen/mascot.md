@@ -158,7 +158,7 @@ A search that matches **nothing** collapses to its essentials — the
 placeholder, one blank gap, the hint — because there is no list, no caption
 and no banner to preview, and painting those slots as empty rows left a band
 of blank lines mid-frame. It is the `/model` picker's placeholder rule
-(`model_has_detail`), and the page is then exactly:
+(`model_view_lines`), and the page is then exactly:
 
 ```
 ────────────────────────────────────────────────────────────────────────────────

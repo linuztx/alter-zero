@@ -57,10 +57,9 @@ pub struct ModelPicker {
     /// them — where its rows on screen came from, whether this round is
     /// fetching it, and why its fetch failed — the `/model` picker fetches
     /// **every** configured provider in parallel and merges their lists as
-    /// they arrive (`docs/llm/llm.md`, `docs/llm/model-cache.md`). What the counter's
-    /// notes are read off (`loading more…`, `refreshing…`, `updated 2h ago`,
-    /// `… unavailable`, `… not refreshed`), and with no rows and nothing
-    /// out, whether the page settles on the all-failed error.
+    /// they arrive (`docs/llm/llm.md`, `docs/llm/model-cache.md`). Supplies the
+    /// counter's age and progress, each provider's failure and the verdict
+    /// on whether the whole round failed.
     pub lists: Vec<ProviderList>,
     /// The wall clock, in Unix seconds — injected by the boundary every draw
     /// ([`App::set_model_picker_now`]), so the page says how old its lists

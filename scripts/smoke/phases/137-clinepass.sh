@@ -224,7 +224,7 @@ wait_for 3 "$S137" -E '^❯' || fail "/model did not close"
 submit "$S137" "/model"
 picker="$(wait_pane 10 "$S137" -F "cline-pass/smoke-137")"
 dump "the /model picker" "$picker"
-expect_has "$picker" -F "cline-pass/smoke-137 [cline_pass]" "ClinePass did not list the plan's published models"
+expect_has "$picker" -E "cline-pass/smoke-137 +\[cline_pass\]" "ClinePass did not list the plan's published models"
 cc_log="$(cat "$CC_LOG" 2>/dev/null)"
 expect_has "$cc_log" -E '^GET /api/v1/ai/cline/recommended-models auth=no$' "the ClinePass list was not fetched, or was sent a credential"
 expect_has "$cc_log" -E '^GET /api/v1/ai/cline/models auth=no$' "Cline's catalog was not read for the plan's facts, or was sent a credential"
@@ -233,10 +233,9 @@ expect_has "$cc_log" -E '^GET /api/v1/ai/cline/models auth=no$' "Cline's catalog
 # record's — the footer shows the level beside the model and gauges the
 # context against the window.
 type_text "$S137" "smoke-137"
-sleep 0.3
-named="$(wait_pane 5 "$S137" -F "Model Name:")"
+named="$(wait_pane 5 "$S137" -F "Acme: Smoke 137")"
 dump "the picked row" "$named"
-expect_has "$named" -F "Model Name: Acme: Smoke 137" "the plan's model did not borrow the catalog's name"
+expect_has "$named" -F "Acme: Smoke 137 · 200k context · Reasoning · Image input" "the plan's model did not borrow the catalog's name and capabilities"
 keys "$S137" Enter
 wait_for 5 "$S137" -F "Switched model to cline-pass/smoke-137" || fail "the ClinePass model was not selected"
 footer="$(wait_pane 5 "$S137" -F "0/200k")"

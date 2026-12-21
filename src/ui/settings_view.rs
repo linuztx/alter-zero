@@ -1,9 +1,8 @@
 //! The inline `/settings` menu. See `docs/config/settings.md`.
 //!
 //! The `/model` picker's framed shape (`model_view`) with a value column in
-//! place of the `[provider]` tag and one extra chrome row — the key hint under
-//! the description. It renders from [`App`] rather than from a picker struct,
-//! because the rows *are* the live session state ([`App::setting_rows`]).
+//! place of the `[provider]` tag and a key hint under the description.
+//! The rows come from the live session state ([`App::setting_rows`]).
 
 use super::model_view::{
     Description, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,

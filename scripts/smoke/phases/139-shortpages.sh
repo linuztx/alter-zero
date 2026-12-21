@@ -261,7 +261,7 @@ close_picker /login
 tmux kill-session -t "$S139T" 2>/dev/null
 
 # /model: a stub provider lists twelve models, and the compact page keeps
-# three of them, the search line, and the highlighted model's name line.
+# three of them, the search line and the keys for selecting a model.
 M_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 python3 - "$M_PORT" <<'PY' &
 import json, sys
@@ -310,25 +310,24 @@ submit "$S139" "/model"
 short_model="$(wait_pane 10 "$S139" -F "stub/model-01")"
 echo "==== Phase 139: /model on 12 rows ===="
 printf '%s\n' "$short_model"
-expect_has "$short_model" -E '^  ❯ *$' "/model lost its search line on 12 rows"
+expect_has "$short_model" -F "❯ Search by model or provider" "/model lost its search line on 12 rows"
 expect_has "$short_model" -E '^  Select model *$' "/model lost its title on 12 rows"
-expect_has "$short_model" -E '^  → stub/model-00 \[stub\]' "/model lost its highlighted model on 12 rows"
+expect_has "$short_model" -E '^  → stub/model-00 +\[stub\]' "/model lost its highlighted model on 12 rows"
 expect_has "$short_model" -E '^  ↓ 9 more below$' "/model does not name the models under its window"
-expect_has "$short_model" -F "Stub: Model 0" "/model's compact page lost the highlighted model's name"
+expect_has "$short_model" -F "Enter to select · Esc to close" "/model's compact page lost its key guide"
 expect_lacks "$short_model" -E '\([0-9]+/[0-9]+\)' "/model still shows its counter on 12 rows"
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 tmux kill-session -t "$S139" 2>/dev/null
-# …and on 7 rows the search line sits under the top rule, the name line in
-# the hint's place.
+# …and on 7 rows the search line sits under the top rule, with the same keys.
 launch "$S139" 90 7 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$M_PROVIDERS STUB_API_KEY=smoke-138 $APP"
 submit "$S139" "/model"
 tiny_model="$(wait_pane 10 "$S139" -F "stub/model-01")"
 echo "==== Phase 139: /model on 7 rows ===="
 printf '%s\n' "$tiny_model"
-expect_eq "$(printf '%s\n' "$tiny_model" | sed -n 2p)" "  ❯" "/model on 7 rows does not put its search line under the rule"
-expect_has "$tiny_model" -E '^  → stub/model-00 \[stub\]' "/model on 7 rows lost its highlighted model"
-expect_has "$tiny_model" -F "Stub: Model 0" "/model on 7 rows lost the highlighted model's name"
+expect_eq "$(printf '%s\n' "$tiny_model" | sed -n 2p)" "  ❯ Search by model or provider" "/model on 7 rows does not put its search line under the rule"
+expect_has "$tiny_model" -E '^  → stub/model-00 +\[stub\]' "/model on 7 rows lost its highlighted model"
+expect_has "$tiny_model" -F "Enter to select · Esc to close" "/model on 7 rows lost its key guide"
 expect_eq "$(tmux display-message -p -t "$S139" '#{cursor_x},#{cursor_y}')" "4,1" "/model on 7 rows: the caret is not on the search line"
 tmux send-keys -t "$S139" Escape
 sleep 0.4

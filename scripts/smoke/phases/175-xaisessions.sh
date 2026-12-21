@@ -168,7 +168,7 @@ expect_has "$xs_env" -F "MY_GROK_TOKEN=xai-refresh-175" "the sign-in was not sto
 # /model lists with a bearer the refresh grant minted, which rotates the
 # token: the rotation lands under the provider's variable.
 submit "$S175" "/model"
-wait_for 10 "$S175" -F "grok-4.7 [xai_grok]" || fail "the listing did not offer grok-4.7"
+wait_for 10 "$S175" -E "grok-4\.7 +\[xai_grok\]" || fail "the listing did not offer grok-4.7"
 type_text "$S175" "grok-4.7"
 sleep 0.3
 keys "$S175" Enter

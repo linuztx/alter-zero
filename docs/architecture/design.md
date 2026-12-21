@@ -497,12 +497,12 @@ an installer.
   under `refreshing…` while it is fetched again, each fetch outliving the
   picker that started it (kept when it lands, waited on by a reopen,
   retired by a `/login` save) — merging them into one
-  provider-tagged list as they land (a provider that fails is noted beside
-  the counter, the rest staying put; one whose kept rows stay is `not
-  refreshed`, never `unavailable`), lists
-  them with type-to-search under a `Select model` title and a dim subtitle
-  (`→` marks the selection, `❯` the search prompt, seven rows at a time over
-  the `(n/total)` counter — `docs/architecture/view-flow.md` *A picker's page*), and
+  searchable list as they land. The id and provider columns stay aligned
+  across the seven-row window. The arrow tracks the highlight and the
+  check marks the model in use. The highlighted entry supplies the name
+  and capability summary below the counter. Failed providers appear with
+  their reasons there, followed by the keys available for this search
+  (`docs/architecture/view-flow.md` *A picker's page*).
   `Enter` rebuilds the backend for the chosen model, updates the footer, and
   **persists the choice** to `~/.alter-zero/config.json` (`llm::settings::Settings`)
   so it's the default next run **in this working directory** — a directory

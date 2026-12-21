@@ -20,7 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
-| `/model` | Switch the model |
+| `/model` | Search by model or provider, preview capabilities and switch models |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |

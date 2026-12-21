@@ -21,7 +21,7 @@ pub struct ModelEntry {
     /// The provider it came from (e.g. `openrouter`) — shown as a `[tag]`.
     pub provider: String,
     /// The friendly name (the response's `name` field, else the id) — shown in
-    /// the picker's `Model Name:` line.
+    /// the picker's capability summary.
     pub display_name: String,
     /// The model's reasoning ("thinking") capability, when the record
     /// advertises one — drives the Ctrl+T mode cycle. `None` for a model

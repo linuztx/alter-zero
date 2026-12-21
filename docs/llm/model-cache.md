@@ -166,7 +166,7 @@ removed since leaves with its rows, and every configured provider is asked
 again. It is ignored while a fetch is still out (the `/usage` page's `r`
 rule): the fetch in flight already answers the question, and the ledger
 would wait on it anyway. It is also the retry after a failure, and the
-all-failed page says so under its red rows (`ctrl+r to try again`).
+all-failed page says so under its red rows (`Ctrl+R to try again`).
 
 ## What the picker takes
 
@@ -199,37 +199,41 @@ landing refresh move them back.
 
 ## What the page says
 
-All of it sits beside the `(n/total)` counter, the one place the page
-already reported on its lists. The page gained no row and its height is
-unchanged. In order:
-
-- `updated 2h ago`: how old the **oldest** list on screen is, once that is a
-  minute or more (`MODEL_AGE_SHOWN_SECS`). A page fresh off the network
-  stays the page it always was. An age that cannot be told (a date at the
-  edge of an `i64`) is not shown.
-- `loading more…` while a provider with nothing on screen is still being
-  fetched, else `refreshing…` while kept rows are.
-- `{provider} unavailable` (red) for a provider whose fetch failed with
-  nothing of it to show, and `{provider} not refreshed` (amber, the `/usage`
-  page's failed-refresh colour) for one whose kept rows stay on screen and
-  stay usable. Its reason sits under the list in the same colour.
-- `ctrl+r to refresh`, only when nothing is out and pressing it would
-  change something: the lists are a minute old or more, or a provider
-  failed. It goes **whole** when the row cannot hold it, never cut to half
-  a key name.
+The counter shows position, age and work in progress. The oldest list
+on screen dates the page once it is a minute old (`MODEL_AGE_SHOWN_SECS`).
+An age that cannot be computed is omitted. A pending first listing reads
+`loading more…`. Otherwise a pending refresh reads `refreshing…`. Both
+notes fit whole or yield, with work in progress taking priority over age.
 
 ```
-  → anthropic/claude-sonnet-5 [openrouter] ✓
-    deepseek/deepseek-r1 [openrouter]
-    (1/412)   ·   updated 2h ago   ·   refreshing…
+  → anthropic/claude-sonnet-5   [openrouter] ✓
+    deepseek/deepseek-r1        [openrouter]
+    (1/2) · updated 2h ago · refreshing…
+
+    Anthropic: Claude Sonnet 5 · 200k context · Reasoning · Image input
+    Local unavailable — Connection refused
+
+  ↑/↓ to navigate · Enter to select · Esc to close
 ```
+
+A provider failure appears once, together with its reason. The status is
+red for `unavailable` when the provider has no listing, amber for
+`not refreshed` when its kept listing is still usable. The reason uses
+secondary text. Up to three rows of diagnostics fit below a usable list.
+A cut ends in `…`. When the entire list fails, the reasons take its place.
+
+The last row names the actions available now. **Ctrl+R** appears for a
+dated list or a failed provider once all requests have settled. With no
+matches the guide drops navigation and selection, and while filtering it
+says that **Esc** clears the search. Narrow terminals shed whole clauses
+and keep Esc.
 
 **An open picker keeps that true as it sits.** The page is drawn on the
 injected clock (`App::set_model_picker_now`), and nothing else redraws a
 picker no key is pressed in, so an open picker books a frame for the second
 its note next reads differently (`ui::model_view::model_age_change_in`, which
 `ui::animation_frame_in` asks): a list that passes a minute while the user
-reads it gains its `updated 1m ago` and the `ctrl+r to refresh` that goes
+reads it gains its `updated 1m ago` and the `Ctrl+R to refresh` that goes
 with it in that second, and an `updated 2h ago` is redrawn when it turns
 `3h`, not before. It was a frame every ten seconds, most of them for nothing
 (`docs/performance/idle-cpu.md`). The frame is booked only while the picker
@@ -276,7 +280,7 @@ still arriving cannot prove a query has no match.
   fetch is out asks nothing and takes its answer; a key saved through
   `/login` drops the file, and the fetch still out with the old key keeps
   nothing when it lands; and a picker left open with no key pressed shows
-  its list passing a minute (`updated 1m ago · ctrl+r to refresh`). Each of
+  its list passing a minute (`updated 1m ago` and the refresh hint). Each of
   the last four steps was checked against the code with the behaviour it
   guards taken out (no retire, no idle redraw, no waiting, a close that
   cancels) and fails there.

@@ -104,11 +104,13 @@ because there they say where one thing ends and the next begins.
                                              (blocks keep their gaps…)
   ❯ cla
 
-  → anthropic/claude-3-haiku [openrouter]
-    claude-opus-4-8-fast [a0_venice] ✓
-    (1/12)
+  → anthropic/claude-3-haiku   [openrouter]
+    claude-opus-4-8-fast       [a0_venice] ✓
+    (1/2)
 
-    Model Name: Anthropic: Claude 3 Haiku
+    Anthropic: Claude 3 Haiku · 200k context
+
+  ↑/↓ to navigate · Enter to select · Esc to clear
 ────────────────────────────────────────────  (…but nothing hugs a rule)
 ```
 
@@ -159,7 +161,7 @@ the same thing in the same place on every one (`model_view`'s
   no search line for it to be confused with.
 - **The detail hangs under the names** (`MODEL_DETAIL_INDENT`): the
   `(n/total)` counter, the highlighted row's description, `/model`'s
-  `Model Name:` line and its failed providers' reasons. The title, the search
+  capabilities and its failed providers' reasons. The title, the search
   line, a placeholder standing in the list's place and the hint keep the
   frame's inset. Where the terminal has room for a preview beside the list,
   `/skills` shows the selected skill's `$name` and wrapped description in
@@ -177,7 +179,8 @@ the same thing in the same place on every one (`model_view`'s
   height. The previewed pickers count too, where they used to name what the
   window hid with `↑ N more above` / `↓ N more below` rows: over a short
   window those come and go as the selection moves, and the page would jump a
-  row with them.
+  row with them. On a short terminal `/model` can shrink from seven rows
+  to three before giving up the capability summary and counter.
 - `/login`'s root asks its question in words — `Select login method` over
   its three ways in — and so has no search line at all: typing does nothing
   and the cursor hides there, as on the sign-in method choice, and its
@@ -254,13 +257,12 @@ choice, `/usage`, `/context`):
 So on any terminal at least a row tall the page fits, nothing of it flows,
 and the caret sits on the search line after the query — found in the built
 page (`view_prompt_row`), never pinned to row 1, since the rungs move it
-up. `/model`, which has no hint row, keeps its `Model Name:` line in the
-hint's place, so the same rungs apply. A page with nothing to choose from —
+up. A page with nothing to choose from —
 a search matching nothing, a list still loading, an empty catalog — puts
 its placeholder in the list's place (`placeholder_window`: whole while the
 page keeps three rows, its first rows after) and sheds the same way, so what
 was typed stays on screen above the placeholder; a page with nothing under
-its list (`/model`'s placeholder) closes on the placeholder, leaving off the
+its list closes on the placeholder, leaving off the
 blank `↓` slot that would hug its bottom rule.
 
 The compact pages so far: `/theme` (`docs/rendering/theme.md`), `/skills`

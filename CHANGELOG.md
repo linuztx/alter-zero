@@ -33,6 +33,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Compare models before switching.** `/model` aligns providers with model
+  ids and shows the highlighted model’s context window and capabilities.
+  The search field and keyboard guide explain how to filter and select.
+  Provider failures appear once with the reason.
+  [Choose a model](docs/guides/connecting-models.md#choose-a-model)
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 
