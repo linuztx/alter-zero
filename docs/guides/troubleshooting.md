@@ -90,7 +90,10 @@ xattr -d com.apple.quarantine ~/.local/bin/alter-zero
 
 | Message | What to do |
 | --- | --- |
-| `self-update is not available on native Windows` | [Update using the same method you installed with](updating.md#update-on-windows) |
+| `self-update is not available on native Windows` | This build predates Windows updates. [Upgrade once with the installer or ZIP](updating.md#update-on-windows) |
+| `Could not replace` on Windows | Close other copies of Alter Zero, check that you can write to the install folder, and try again |
+| `unexpected executable name` on Windows | Restore the ZIP's original filename, `alter-zero.exe`, before updating |
+| A `.alter-zero-*.bak` file remains after a Windows update | Cleanup can be interrupted when a shell exits. After closing old sessions and verifying the new version with `--version`, you can delete the leftover backup |
 | `… installed … — update it with npm instead` (or pnpm, Yarn, Bun) | Run the command it prints |
 | `… is a cargo build directory, not an install` | Update the clone with `git pull` and build again |
 | `/usr/bin is not writable` | This is the AUR package: update it with your AUR helper |

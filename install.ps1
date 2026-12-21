@@ -88,12 +88,20 @@ namespace AlterZeroInstaller {
         0xaa64 { $arch = 'ARM64'; $target = 'aarch64-pc-windows-msvc' }
         default { throw $unsupported }
     }
-    if (-not $env:LOCALAPPDATA -or $env:LOCALAPPDATA.Contains(';')) {
-        throw 'LOCALAPPDATA must name a Windows directory that can be added to PATH.'
+    # The CLI runs this embedded script in inbox PowerShell. Its private
+    # backup path is beside the running image, even for an unpacked ZIP.
+    $updateBackup = $env:ALTER_ZERO_UPDATE_BACKUP
+    if ($updateBackup) {
+        $dir = [IO.Path]::GetDirectoryName($updateBackup)
+    } else {
+        if (-not $env:LOCALAPPDATA -or $env:LOCALAPPDATA.Contains(';')) {
+            throw 'LOCALAPPDATA must name a Windows directory that can be added to PATH.'
+        }
+        $dir = Join-Path $env:LOCALAPPDATA 'AlterZero\bin'
     }
-    $dir = Join-Path $env:LOCALAPPDATA 'AlterZero\bin'
     $exe = Join-Path $dir 'alter-zero.exe'
     $short = Join-Path $dir 'az.exe'
+    $noShort = "$env:ALTER_ZERO_INSTALL_AZ".Trim().ToLowerInvariant() -in '0', 'false', 'no', 'off'
 
     $base = 'https://github.com/linuztx/alter-zero'
     if ($env:ALTER_ZERO_INSTALL_BASE_URL) { $base = $env:ALTER_ZERO_INSTALL_BASE_URL.TrimEnd('/') }
@@ -160,6 +168,41 @@ namespace AlterZeroInstaller {
 
         [IO.Directory]::CreateDirectory($dir) | Out-Null
         [IO.File]::Copy($candidate, $staged)
+        if ($updateBackup) {
+            # A hand-unpacked ZIP may share its directory with an unrelated
+            # az.exe. PowerShell 5.1 lists the other names of a hard link.
+            $linked = [IO.File]::Exists($short) -and (Get-Item -LiteralPath $short -Force).Target -contains $exe
+            if ($env:ALTER_ZERO_UPDATE_NAME -eq 'az.exe' -and -not $linked) { $exe = $short }
+            if ($linked -and -not $noShort) {
+                New-Item -ItemType HardLink -Path "$staged.az" -Value ([Management.Automation.WildcardPattern]::Escape($staged)) | Out-Null
+            }
+            try {
+                [IO.File]::Replace($staged, $exe, $updateBackup)
+                if ($linked) {
+                    # Keep a name for the running image until the CLI exits.
+                    # Even the name we launched through can now be replaced.
+                    if ($noShort) {
+                        [IO.File]::Delete($short)
+                    } else {
+                        [IO.File]::Replace("$staged.az", $short, "$staged.old")
+                        [IO.File]::Delete("$staged.old")
+                    }
+                }
+            } catch {
+                if ([IO.File]::Exists($updateBackup)) {
+                    if ([IO.File]::Exists($exe)) {
+                        [IO.File]::Replace($updateBackup, $exe, $staged)
+                    } else {
+                        [IO.File]::Move($updateBackup, $exe)
+                    }
+                }
+                throw "Could not replace $exe. Close Alter Zero and retry. $($_.Exception.Message)"
+            } finally {
+                Remove-Item -LiteralPath "$staged.az" -Force -ErrorAction SilentlyContinue
+            }
+            Write-Host "Installed $reported to $exe. Restart Alter Zero to use the new version."
+            return
+        }
         if ([IO.File]::Exists($exe)) {
             # ReplaceFile can fail after moving the old executable. Keep a backup
             # in that case rather than deleting the only remaining copy.
@@ -201,7 +244,7 @@ namespace AlterZeroInstaller {
         }
         return "the PowerShell $($command.CommandType.ToString().ToLowerInvariant()) $($command.Name)"
     }
-    if ("$env:ALTER_ZERO_INSTALL_AZ".Trim().ToLowerInvariant() -in '0', 'false', 'no', 'off') {
+    if ($noShort) {
         if ([IO.File]::Exists($short)) {
             try { [IO.File]::Delete($short) } catch {
                 Write-Warning "Could not remove $short, which runs the previous version. Close Alter Zero and rerun the installer. $($_.Exception.Message)"

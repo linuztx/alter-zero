@@ -385,23 +385,24 @@ pub fn enabled_by_env(value: Option<&str>) -> Option<bool> {
 
 /// The card's text (`ui::update_notice_lines` frames and wraps it): both
 /// versions, the release page, how to update, and the opt-out. Pass
-/// [`update_command`]'s result on Unix, or an empty command on Windows to
-/// direct the user to the ZIP instead. Inline markdown marks labels and
+/// [`update_command`]'s result on every platform. Inline markdown marks labels and
 /// commands; the blank line separates the news from the opt-out.
 #[must_use]
 pub fn notice(current: &str, latest: &str, repo: &str, command: &str) -> String {
     let current = current.strip_prefix('v').unwrap_or(current);
     let latest = latest.strip_prefix('v').unwrap_or(latest);
     let page = release_page_url(repo, latest);
-    let instructions = if command.is_empty() {
-        "download the Windows ZIP from the release page and replace `alter-zero.exe`".to_string()
+    let fallback;
+    let command = if command.is_empty() {
+        fallback = update_command(crate::cli::FULL_NAME, None);
+        &fallback
     } else {
-        format!("run `{command}`, then restart.")
+        command
     };
     format!(
         "{APP_NAME} **v{latest}** is out — you are running v{current}.\n\
          **What's new** {page}\n\
-         **Update** {instructions}\n\n\
+         **Update** run `{command}`, then restart.\n\n\
          **Turn off** `/settings → Update check` or `{UPDATE_ENV}=0`"
     )
 }
@@ -768,13 +769,12 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_points_to_the_windows_zip_when_there_is_no_update_command() {
+    fn the_notice_falls_back_to_the_full_command_when_the_launcher_name_is_missing() {
         let text = notice("0.1.0", "0.2.0", DEFAULT_REPO_URL, "");
         assert!(
-            text.contains("**Update** download the Windows ZIP from the release page"),
+            text.contains("**Update** run `alter-zero update`, then restart."),
             "{text}"
         );
-        assert!(!text.contains("run ``"), "{text}");
     }
 
     #[test]

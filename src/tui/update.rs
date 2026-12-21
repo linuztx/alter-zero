@@ -144,21 +144,18 @@ impl Session<'_> {
     /// same queue the banner rides. Chrome, never `history`; a purge rebuild
     /// does not re-emit it. Its advice matches the host and install method.
     fn commit_update_notice(&mut self, latest: &str) {
-        #[cfg(unix)]
-        let command = &update::update_command(
-            &super::startup::bin_name(),
+        let command = update::update_command(
+            self.app.program_name(),
             super::update_cli::running_binary()
                 .ok()
                 .and_then(|exe| update::package_manager(&exe)),
         );
-        #[cfg(windows)]
-        let command = "";
         self.term.insert_before(ui::update_notice_lines(
             self.term.screen().width,
             env!("CARGO_PKG_VERSION"),
             latest,
             &config::update_repo_url(),
-            command,
+            &command,
         ));
         self.term.insert_before(vec![Line::default()]);
     }

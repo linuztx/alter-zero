@@ -38,8 +38,10 @@ GitHub releases carry native x64 and ARM64 ZIPs. The PowerShell one-liner
 selects the machine's native architecture, verifies the matching ZIP, and
 adds the installed binary's directory to the user and current shell's `Path`
 without changing shell preferences (`docs/distribution/release.md`).
-The Windows update notice still points to the release page; it does not run
-an installer.
+The daily notice names `az update` or `alter-zero update`. Only that
+explicit command runs the embedded PowerShell installer, verifying the
+release before replacing the running copy and its short name in place
+(`docs/distribution/update.md`).
 
 ## Behaviour
 

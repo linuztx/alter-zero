@@ -110,8 +110,9 @@ alter-zero update                   install the newest release over this one
 | `-V`, `--version` | Print the version |
 
 `alter-zero mcp --help` and `alter-zero plugin --help` list their own
-commands. `alter-zero update` updates a Linux or macOS install made by the
-script or from an archive; every other install updates the way it was made
+commands. `alter-zero update` updates script and archive installations on
+Linux, macOS and Windows. Windows builds that say self-update is unavailable
+need one manual upgrade. Update other installs the way they were made
 (`docs/guides/updating.md`).
 
 Terminal title in `/settings` controls the tab or window title. Set

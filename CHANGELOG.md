@@ -14,6 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
+- **Update on Windows with `az update` or `alter-zero update`.** The daily
+  notice now gives the command. It verifies the Windows ZIP, updates the
+  copy you started and refreshes its `az.exe` link. Older builds need a
+  [one-time manual upgrade](docs/guides/updating.md#update-on-windows).
+
 - **Compare startup, CPU and RAM** for Alter Zero, Claude Code, Codex CLI
   and OpenCode on Linux. The benchmarks measure
   [time to first input](docs/performance/startup.md#startup-across-configured-coding-harnesses),

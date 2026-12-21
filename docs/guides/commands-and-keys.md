@@ -316,7 +316,7 @@ The subcommands have their own pages:
   [MCP servers](using-mcp-servers.md#manage-servers-from-the-command-line).
 - `az plugin` installs and manages plugins and marketplaces:
   [Plugins](using-plugins.md#manage-plugins-from-the-command-line).
-- `az update` installs the newest release on Linux and macOS. On Windows it gives manual update instructions: [Update Alter Zero](updating.md).
+- `az update` installs the newest release on Linux, macOS and Windows. See [Update Alter Zero](updating.md).
 - `alter-zero -p` answers one prompt with no screen, for a script or a CI job:
   [Scripting and CI](scripting-and-ci.md).
 

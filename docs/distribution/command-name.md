@@ -12,7 +12,8 @@ write commands with `az` (`docs/guides/README.md`).
 | How it was installed | `az` | What provides it |
 | --- | --- | --- |
 | `install.sh` (Linux, macOS) | yes, where the name is free | a relative symlink, `az -> alter-zero`, beside the binary (`link_short`) |
-| `alter-zero update` | yes, as `install.sh` | it runs `install.sh` over its own directory, so an install from before `az` gains it on its next update |
+| `alter-zero update` on Unix | yes, as `install.sh` | it runs `install.sh` over its own directory, so an install from before `az` gains it on its next update |
+| `alter-zero update` on Windows | keeps the installer’s link | refreshes the hard link alongside the executable |
 | `install.ps1` (Windows) | yes, where the name is free | `az.exe`, a hard link to `alter-zero.exe`, made again on every install |
 | npm | no | `npm/package.json`'s `bin` names `alter-zero` alone |
 | the AUR (`alter-zero`, `alter-zero-bin`) | no | `/usr/bin/alter-zero` alone |
@@ -113,10 +114,11 @@ each.
   hard links, an `az.exe` still running) is a warning that asks to close
   Alter Zero and run the installer again, and `alter-zero.exe` is in place
   either way.
-- **Only the installer remakes it.** There is no `update` on Windows, and
-  replacing `alter-zero.exe` by hand, as the update notice suggests for the
-  ZIP, can leave `az.exe` on the old version; rerunning the installer is the
-  update that keeps both names together (`docs/guides/updating.md`).
+- **Both update commands refresh the link.** The bundled installer keeps
+  the previous executable under a temporary name until the updater exits.
+  That lets it refresh even the hard link the command was launched through.
+  An unpacked ZIP can share a folder with unrelated programs, so the updater
+  leaves an unrelated `az.exe` alone (`docs/guides/updating.md`).
 
 ## The other installs
 

@@ -88,8 +88,8 @@ exercises this without creating a release.
 A `.tar.gz` would reuse more of the Unix path, but a ZIP opens directly in
 Explorer. The workflow requires both Windows ZIPs before publishing, so a
 build failure cannot leave a partial release. The PowerShell installer uses
-those same ZIPs; there is no separate installer asset, Windows npm package,
-or self-updater.
+those same ZIPs for installation and self-update. There is no separate
+installer asset or Windows npm package.
 
 | Asset | Platform | Built on |
 | --- | --- | --- |
@@ -294,7 +294,8 @@ one so it can be moved or replaced whole; if Windows has the old executable
 locked, close Alter Zero and rerun the installer. The script needs no
 administrator access, profile edits, or changes to execution policy.
 
-The only installed file is `%LOCALAPPDATA%\AlterZero\bin\alter-zero.exe`.
+The installer puts `alter-zero.exe` and its optional hard link `az.exe` in
+`%LOCALAPPDATA%\AlterZero\bin`.
 After installing it, append its directory to the current user's `Path` and
 to this PowerShell process's PATH if not already present. Preserve other
 entries, any unexpanded variables and the registry value type. Notify Windows
@@ -302,16 +303,20 @@ of the user environment change for future shells; other running shells keep
 their own PATH. Rerunning the one-liner upgrades the binary without adding a
 second PATH entry. If a different command takes precedence on PATH, the
 installer reports it and prints the full path to the new executable.
-`alter-zero update` still does not install on Windows.
+`alter-zero update` uses the copy of this script embedded at build time
+and leaves PATH unchanged (`docs/distribution/update.md`).
 
 Each Windows release job runs `scripts/release/test-install-windows.ps1
 -Archive <ZIP>` in both PowerShell versions against its packaged binary.
-With Python on PATH, the test serves the ZIP and the script on loopback,
+With Python and Rust on PATH, the test serves the ZIP and the script on loopback,
 runs the guide's one-liner with that URL, and uses a disposable user registry
 key and install folder. It overrides the process architecture variables to
 prove they cannot change the selected ZIP. It also checks a missing ZIP,
 command lookup from another directory, reinstallation, missing and mismatched
-checksums, a locked executable, and PATH precedence.
+checksums, a locked executable, and PATH precedence. A second local release
+contains a tiny executable that reports a higher version. The test drives
+both update commands against it, including a bad checksum, a hard-linked
+pair and a manual copy beside an unrelated `az.exe`.
 
 ## The scripts
 

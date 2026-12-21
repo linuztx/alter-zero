@@ -171,7 +171,8 @@ Windows PowerShell 5.1 and PowerShell 7 both work; no separate ZIP tool is
 needed. The installer picks ARM64 on an ARM64 PC even from an emulated shell.
 It stops if the chosen release doesn't include a ZIP for your architecture.
 
-Close Alter Zero and run the same line again to upgrade. To install a
+Run [`az update`](updating.md#update-on-windows) to upgrade. For an older build
+without this command, close Alter Zero and repeat the install line. To install a
 specific Windows release, set `$env:ALTER_ZERO_VERSION = 'vX.Y.Z'` before
 running the line, then clear it with `Remove-Item Env:ALTER_ZERO_VERSION`.
 You can also review [the script](../../install.ps1) first or
