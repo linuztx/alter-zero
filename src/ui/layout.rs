@@ -495,14 +495,6 @@ fn anchored_view_row(page_rows: u16, body: Rect, row: u16) -> u16 {
     row.saturating_sub(u16::try_from(skip).unwrap_or(u16::MAX))
 }
 
-/// Whether the picker shows its counter + model-name detail rows below the
-/// list — only when a real model is listed (Ready with at least one match).
-/// The placeholder states have a blank counter and name, so those rows
-/// collapse away and the placeholder closes the page.
-pub(super) fn model_has_detail(picker: &ModelPicker) -> bool {
-    picker.status == ModelLoad::Ready && !picker.matches().is_empty()
-}
-
 /// The rows the `/model` picker's own frame occupies — the built page's line
 /// count (`model_view_lines`), so the height and the paint agree by
 /// construction (`docs/architecture/view-flow.md`). What [`model_picker_height`] reserves
@@ -1167,7 +1159,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     let search_line = if let Some(picker) = &app.model_picker {
         Some((
             super::model_view::model_view_lines(picker, area.width, area.height),
-            picker.query.as_str(),
+            super::model_view::visible_query(&picker.query, area.width),
         ))
     } else if let Some(picker) = &app.settings_picker {
         Some((
@@ -1193,7 +1185,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         app.skills_menu.as_ref().map(|menu| {
             (
                 super::skills_view::skills_view_lines(app, area.width, area.height),
-                super::skills_view::visible_query(&menu.query, area.width),
+                super::model_view::visible_query(&menu.query, area.width),
             )
         })
     };

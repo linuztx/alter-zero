@@ -433,7 +433,7 @@ the search line, found in the built page rather than pinned to row 1.
 
 A search that matches **nothing** collapses to its essentials — the
 placeholder (`No matching themes`), one blank gap, the hint — the `/mascot`
-picker's rule, from the `/model` picker's `model_has_detail` — and sheds the
+picker's rule, from the `/model` picker's `model_view_lines` — and sheds the
 same way, keeping what was typed over the placeholder.
 
 Keys: ↑/↓ move, **wrapping at the ends** (the shared `wrap_step` grammar);

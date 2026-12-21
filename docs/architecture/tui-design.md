@@ -171,8 +171,9 @@ tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
   (`THEME_MENU_MAX_ROWS`), three on a compact page (`COMPACT_LIST_ROWS`).
 - **Columns hold still**: a column is sized from every row it could show,
   never the visible window or one row's text (the `/settings` value column,
-  `/usage`'s one bar length). Every frame of a spinner, mascot or ripple is
-  one width.
+  `/usage`'s one bar length). The `/model` tag is the exception so a long
+  off-screen id cannot force a wide gap. Every frame of a spinner, mascot
+  or ripple is one width.
 - **Width is display columns** (`wrap::cols`), never `chars().count()`, and
   every painted cell goes through `term::visible_cells`
   (`docs/rendering/table-streaming.md`).
@@ -265,7 +266,12 @@ Reach for these before writing a builder.
   lists, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
-  filters. `/settings` and `/skills` match a row's description too.
+  filters. `/model` aligns dim hyphenated provider tags four spaces past
+  the longest visible id. It reserves the active check and narrows the gap
+  to one space before cutting long ids in the middle. It keeps the name and
+  whole capability facts as the window shrinks to three. Like `/skills`, its search
+  field suggests what to type and scrolls with the caret.
+  `/settings` and `/skills` match a row's description too.
   **Terminal title** follows **Thread title** in `/settings`. It cycles
   through `thread + project`, `thread only` and `off` without changing
   the label on the composer. Hosts without a title writer show
@@ -332,7 +338,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 
 | dialect | shape | where |
 | --- | --- | --- |
-| spoken | dim `{Key} to {verb}` joined by ` · `; `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
+| spoken | dim `{Key} to {verb}` joined by ` · ` with `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/model`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
@@ -545,7 +551,7 @@ says why. A new page adds its row in the same commit.
 | `login_view` | `/login` | pickers, questions, forms, waits | terse; forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
-| `model_view` | `/model` | picker (the first) | none: `Model Name:` | `docs/llm/model-cache.md` |
+| `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |
 | `open_elsewhere_view` | open elsewhere | notice; sheds | keyed | `docs/sessions/session-lock.md` |
 | `permission_view` | permission prompt | modal (the first) | keyed | `docs/tools/permissions.md` |
 | `plugins_view` | `/plugins` | picker, ask chips; pages `mcp_view` | mixed; pages spoken | `docs/extensions/plugins.md` |

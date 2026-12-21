@@ -14,6 +14,12 @@ release heading when a version is cut.
 
 ### Added
 
+- **Compare startup, CPU and RAM** for Alter Zero, Claude Code, Codex CLI
+  and OpenCode on Linux. The benchmarks measure
+  [time to first input](docs/performance/startup.md#startup-across-configured-coding-harnesses),
+  [CPU while editing](docs/performance/input-latency.md#active-cpu-across-configured-coding-harnesses)
+  and [idle CPU and RAM](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses).
+
 - **Add an MCP server without restarting.** Ask the agent to run
   `az mcp add`, then send your next message or open `/mcp`. Review the
   command or URL, press Space to select the server, then press Enter
@@ -32,6 +38,14 @@ release heading when a version is cut.
   [Status indicator](docs/screen/status-indicator.md#the-finish-time)
 
 ### Changed
+
+- **Compare models before switching.** `/model` aligns provider tags beside
+  the visible model ids. Search accepts both `chatgpt-codex` and
+  `chatgpt_codex`. The highlighted model’s context window and capabilities
+  appear below the list.
+  The search field and keyboard guide explain how to filter and select.
+  Provider failures appear once with the reason.
+  [Choose a model](docs/guides/connecting-models.md#choose-a-model)
 
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.

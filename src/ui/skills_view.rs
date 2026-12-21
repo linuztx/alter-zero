@@ -8,7 +8,7 @@
 use super::model_view::{
     PreviewLayout, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,
     list_window, marked_row_head, model_placeholder_row, model_wrapped_rows, picker_page,
-    placeholder_window, row_head_cols, search_line,
+    placeholder_window, row_head_cols, search_field,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, wrap_text};
@@ -67,26 +67,6 @@ fn skills_row(row: &SkillMenuRow, selected: bool, widest_name: usize, width: u16
         spans.push(Span::styled(word, Style::new().fg(word_color)));
     }
     clamp_spans(spans, usize::from(width))
-}
-
-/// The visible end of the search, leaving a cell after it for the caret.
-/// The paint and the cursor seat use the same slice on a narrow terminal.
-pub(super) fn visible_query(query: &str, width: u16) -> &str {
-    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT) + cols(MODEL_PROMPT) + 1);
-    let (range, _) = super::mcp_view::field_window(query, query.len(), room);
-    &query[range]
-}
-
-fn skill_search_line(query: &str, width: u16) -> Line<'static> {
-    let mut line = search_line(visible_query(query, width));
-    if query.is_empty() {
-        let room = usize::from(width).saturating_sub(line.width());
-        line.push_span(Span::styled(
-            ellipsize(SKILLS_SEARCH_PLACEHOLDER, room),
-            Style::new().fg(model_meta_color()),
-        ));
-    }
-    line
 }
 
 /// Keep Esc's current action visible. Offer toggling when there is a match,
@@ -278,7 +258,7 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
     let rows = app.skill_menu_rows();
     let selected = menu.selected.min(rows.len().saturating_sub(1));
     let header = skills_header_lines(menu, width);
-    let search = skill_search_line(&menu.query, width);
+    let search = search_field(&menu.query, SKILLS_SEARCH_PLACEHOLDER, width);
     let hint = skills_hint(rows.len(), &menu.query, width);
     let page = |mut body: Vec<Line<'static>>| {
         body.push(hint.clone());

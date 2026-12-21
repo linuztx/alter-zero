@@ -2,10 +2,11 @@
 //! from (`docs/architecture/view-flow.md` *A picker's page*). See `docs/llm/llm.md`.
 //! These pieces are the page kit every composer-replacing page is built
 //! from, whatever its family (`docs/architecture/tui-design.md` *Pages*).
+//! The model list aligns its columns like `/settings`. It shares the search
+//! field with `/skills` and the width-aware key guide with `/plugins`.
 
-use super::layout::model_has_detail;
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle};
 use super::*;
 
 /// A two-space-inset single-row line (placeholder / hint / description) in
@@ -100,6 +101,55 @@ pub(super) fn search_line(query: &str) -> Line<'static> {
         Span::styled(MODEL_PROMPT, Style::new().fg(model_selected_color())),
         Span::raw(query.to_string()),
     ])
+}
+
+/// The visible end of the search, leaving a cell after it for the caret.
+/// The paint and the cursor seat use the same slice on a narrow terminal.
+pub(super) fn visible_query(query: &str, width: u16) -> &str {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT) + cols(MODEL_PROMPT) + 1);
+    let (range, _) = super::mcp_view::field_window(query, query.len(), room);
+    &query[range]
+}
+
+/// The `/skills` and `/model` search field. A dim suggestion occupies
+/// the empty field without counting towards the cursor position.
+pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'static> {
+    let mut line = search_line(visible_query(query, width));
+    if query.is_empty() {
+        let room = usize::from(width).saturating_sub(line.width());
+        line.push_span(Span::styled(
+            ellipsize(placeholder, room),
+            Style::new().fg(model_meta_color()),
+        ));
+    }
+    line
+}
+
+/// `clauses` as one hint row that fits `width`: every clause while they
+/// fit, else the ones that give way first (the highest rank; `0` never)
+/// left out whole — a hint never ends on a cut word, and always keeps the
+/// key that closes the page.
+pub(super) fn fitted_hint(clauses: &[(&str, u8)], width: u16) -> Line<'static> {
+    let mut kept: Vec<(&str, u8)> = clauses.to_vec();
+    let text = |kept: &[(&str, u8)]| {
+        kept.iter()
+            .map(|(clause, _)| *clause)
+            .collect::<Vec<_>>()
+            .join(FOOTER_SEPARATOR)
+    };
+    while cols(MODEL_INDENT) + cols(&text(&kept)) > usize::from(width) {
+        let Some(drop) = kept
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, rank))| *rank > 0)
+            .max_by_key(|(_, (_, rank))| *rank)
+            .map(|(i, _)| i)
+        else {
+            break;
+        };
+        kept.remove(drop);
+    }
+    model_placeholder_row(&text(&kept), model_meta_color(), width)
 }
 
 /// The `(selected+1/total)` counter under a picker's list, hanging under the
@@ -490,7 +540,7 @@ const COMPACT_RUNGS: [Rung; 8] = [
 
 /// One rung of a compact page as lines: what `rung` keeps of the frame
 /// around the `search` line, the list's `window` — called with the rows the
-/// rung shows — and the `tail` under it (the key hint, `/model`'s name line,
+/// rung shows — and the `tail` under it (the key hint,
 /// or nothing, when the page closes on its list: a blank `↓` slot is then
 /// left off rather than hug the bottom rule). Only a placeholder's page has
 /// no tail, and a placeholder hides nothing, so its height still holds.
@@ -702,161 +752,216 @@ pub(super) fn linked_segments(line: &str, base: Style) -> Vec<(String, Style)> {
     out
 }
 
-/// One model row: `{indent}{marker}{id} [{provider}]{✓}` ([`marked_row_head`])
-/// — the selected row's marker and id light up cyan (the palette accent), the
-/// `[provider]` tag is dim, and the active model carries a green ✓. The id is
-/// `…`-cut so the tag stays visible *and* the cut shows — two long ids
-/// clipped silently read as twins.
-fn model_row(entry: &ModelEntry, selected: bool, active: bool, width: u16) -> Line<'static> {
-    let tag = format!(" [{}]", entry.provider);
-    let active_mark = if active { MODEL_ACTIVE_MARK } else { "" };
-    let reserved = row_head_cols() + cols(&tag) + cols(active_mark);
-    let id_room = (width as usize).saturating_sub(reserved).max(1);
-    let mut spans = marked_row_head(&ellipsize(&entry.id, id_room), selected);
-    spans.push(Span::styled(tag, Style::new().fg(model_meta_color())));
-    spans.push(Span::styled(
-        active_mark.to_string(),
-        Style::new().fg(model_active_color()),
-    ));
-    Line::from(spans)
+/// Size both columns from just the visible rows so a long id elsewhere in
+/// the catalog cannot push the tags away. The id gets at least half the
+/// space when both are long. Reserve the check even when it is off screen.
+struct ModelColumns {
+    id: usize,
+    gap: usize,
+    provider: usize,
 }
 
-/// The picker's list lines: a single placeholder while loading / errored /
-/// empty, else the model rows windowed ([`centered_window`]) to keep the
-/// selection **centered** and capped at [`MODEL_MENU_MAX_ROWS`].
-fn model_list_lines(picker: &ModelPicker, width: u16) -> Vec<Line<'static>> {
-    match &picker.status {
-        ModelLoad::Loading => vec![model_placeholder_row(
-            MODEL_LOADING,
-            model_meta_color(),
+impl ModelColumns {
+    fn new(visible: &[&ModelEntry], width: u16) -> Self {
+        let mut id = 0;
+        let mut provider = 0;
+        for entry in visible {
+            id = id.max(cols(&entry.id));
+            provider = provider.max(cols(&entry.provider));
+        }
+        let room = usize::from(width).saturating_sub(row_head_cols() + cols(MODEL_ACTIVE_MARK));
+        let inner = room.saturating_sub(cols(MODEL_PROVIDER_OPEN) + cols(MODEL_PROVIDER_CLOSE));
+        // Give up padding before cutting a variant suffix or provider.
+        let gap = inner
+            .saturating_sub(id + provider)
+            .clamp(1, MODEL_PROVIDER_GAP);
+        let available = inner.saturating_sub(gap);
+        let cap = (available / 2).max(available.saturating_sub(id));
+        // A tag containing only an ellipsis cannot identify a provider.
+        if provider == 0 || (cap < provider && cap <= cols(STATUS_ELLIPSIS)) {
+            return Self {
+                id: room,
+                gap: 0,
+                provider: 0,
+            };
+        }
+        let provider = provider.min(cap);
+        Self {
+            id: id.min(available - provider),
+            gap,
+            provider,
+        }
+    }
+
+    fn row(&self, entry: &ModelEntry, selected: bool, active: bool) -> Line<'static> {
+        let id = ellipsize_middle(&entry.id, self.id);
+        let mut spans = marked_row_head(&id, selected);
+        if self.provider > 0 {
+            let pad = self.id.saturating_sub(cols(&id)) + self.gap;
+            let provider =
+                ModelPicker::provider_label(&ellipsize_middle(&entry.provider, self.provider));
+            spans.push(Span::raw(" ".repeat(pad)));
+            spans.push(Span::styled(
+                format!("{MODEL_PROVIDER_OPEN}{provider}{MODEL_PROVIDER_CLOSE}"),
+                Style::new().fg(model_meta_color()),
+            ));
+        }
+        if active {
+            spans.push(Span::styled(
+                MODEL_ACTIVE_MARK,
+                Style::new().fg(model_active_color()),
+            ));
+        }
+        Line::from(spans)
+    }
+}
+
+/// A fact and its separator either fit together or disappear together.
+fn append_fact(line: &mut Line<'static>, fact: &str, width: u16) {
+    if line.width() + cols(FOOTER_SEPARATOR) + cols(fact) <= usize::from(width) {
+        line.push_span(Span::styled(
+            format!("{FOOTER_SEPARATOR}{fact}"),
+            Style::new().fg(model_meta_color()),
+        ));
+    }
+}
+
+/// Keep one detail row at every selection. An unreported capability says
+/// nothing about support, especially on an id-only OpenAI-style listing.
+fn model_detail(entry: &ModelEntry, width: u16) -> Line<'static> {
+    let mut line = inset_placeholder_row(
+        MODEL_DETAIL_INDENT,
+        &entry.display_name,
+        model_id_color(),
+        width,
+    );
+    if let Some(context) = entry.context.filter(|&n| n > 0) {
+        let size = format_token_count(usize::try_from(context).unwrap_or(usize::MAX));
+        append_fact(&mut line, &format!("{size}{MODEL_CONTEXT_SUFFIX}"), width);
+    }
+    if entry.reasoning.is_some() {
+        append_fact(&mut line, MODEL_REASONING, width);
+    }
+    if let Some(images) = entry.vision {
+        append_fact(
+            &mut line,
+            if images {
+                MODEL_IMAGES
+            } else {
+                MODEL_NO_IMAGES
+            },
             width,
-        )],
-        // Every provider failed: red rows (`{provider}: {reason}`), or a
-        // single legacy message when there are no per-provider errors —
-        // **wrapped**, because the error text is the only diagnostic the
-        // user gets and a silent clip hid the cause at narrow widths.
+        );
+    }
+    if entry
+        .service_tiers
+        .iter()
+        .any(crate::llm::ServiceTier::is_fast)
+    {
+        append_fact(&mut line, MODEL_FAST, width);
+    }
+    line
+}
+
+/// Status beside the count (or the no-match message). Keep work in progress
+/// visible in preference to the age on a narrow terminal.
+fn with_progress(mut line: Line<'static>, picker: &ModelPicker, width: u16) -> Line<'static> {
+    let progress = if picker.loading() {
+        Some(MODEL_LOADING_MORE)
+    } else if picker.refreshing() {
+        Some(MODEL_REFRESHING)
+    } else {
+        None
+    };
+    if let Some(age) = shown_age(picker) {
+        let reserved = progress.map_or(0, |text| cols(FOOTER_SEPARATOR) + cols(text));
+        let room = usize::from(width).saturating_sub(reserved);
+        append_fact(
+            &mut line,
+            &format!("{MODEL_UPDATED}{}", age_text(age)),
+            room as u16,
+        );
+    }
+    if let Some(text) = progress {
+        append_fact(&mut line, text, width);
+    }
+    clamp_spans(line.spans, usize::from(width))
+}
+
+fn shown_age(picker: &ModelPicker) -> Option<i64> {
+    list_age(picker).filter(|age| *age >= MODEL_AGE_SHOWN_SECS)
+}
+
+/// Mirror the picker's key handler. No Enter on an empty list, no Ctrl+R
+/// during a fetch, and Esc clears the query before it closes the page.
+fn model_hint(picker: &ModelPicker, count: usize, width: u16) -> Line<'static> {
+    let mut clauses = Vec::with_capacity(4);
+    if count > 1 {
+        clauses.push(MODEL_MOVE_HINT);
+    }
+    if count > 0 {
+        clauses.push(MODEL_SELECT_HINT);
+    }
+    if !picker.fetching() {
+        match picker.status {
+            ModelLoad::Error(_) => clauses.push(MODEL_RETRY_HINT),
+            ModelLoad::Ready
+                if shown_age(picker).is_some() || failures(picker).next().is_some() =>
+            {
+                clauses.push(MODEL_REFRESH_HINT);
+            }
+            _ => {}
+        }
+    }
+    let escape = if picker.query.is_empty() {
+        MODEL_CLOSE_HINT
+    } else {
+        MODEL_CLEAR_HINT
+    };
+    if cols(MODEL_INDENT) + cols(escape.0) > usize::from(width) {
+        return model_placeholder_row(SKILLS_HINT_ESC, model_meta_color(), width);
+    }
+    clauses.push(escape);
+    fitted_hint(&clauses, width)
+}
+
+/// With no matching entry the placeholder takes the list's place. A partial
+/// response cannot prove that a search has no matches.
+fn model_placeholder(picker: &ModelPicker, width: u16) -> Vec<Line<'static>> {
+    match &picker.status {
         ModelLoad::Error(msg) => {
-            let mut rows: Vec<Line<'static>> = if failures(picker).next().is_none() {
-                model_wrapped_rows(&format!("Error: {msg}"), error_color(), width)
+            if failures(picker).next().is_none() {
+                model_wrapped_rows(&format!("{MODEL_ERROR_PREFIX}{msg}"), error_color(), width)
             } else {
                 failures(picker)
                     .flat_map(|(list, error)| {
                         model_wrapped_rows(&format!("{}: {error}", list.name), error_color(), width)
                     })
                     .collect()
-            };
-            // Ctrl+R asks every provider again — what the user wants after
-            // reading why they all failed (`docs/llm/model-cache.md`).
-            rows.push(model_placeholder_row(
-                MODEL_RETRY_HINT,
-                model_meta_color(),
-                width,
-            ));
-            rows
+            }
         }
-        // No key configured yet — an inviting cyan hint, not a red error.
-        // Wrapped: the actionable "run /login" tail must survive any width.
         ModelLoad::NeedsLogin => {
             model_wrapped_rows(MODEL_LOGIN_HINT, model_selected_color(), width)
         }
-        ModelLoad::Ready => {
-            let matches = picker.matches();
-            if matches.is_empty() {
-                // A partial multi-provider list cannot prove the query has no
-                // match — a provider still fetching may hold the very model
-                // being searched for. Keep the loading placeholder until every
-                // list has landed rather than flashing `No matching models`
-                // and then filling in the match seconds later.
-                // The same goes for a refresh over kept rows: the list it
-                // brings may hold the model too (`docs/llm/model-cache.md`).
-                if picker.fetching() {
-                    return vec![model_placeholder_row(
-                        MODEL_LOADING,
-                        model_meta_color(),
-                        width,
-                    )];
-                }
-                let text = if picker.models.is_empty() {
-                    MODEL_NONE
-                } else {
-                    MODEL_NO_MATCH
-                };
-                // The model searched for may have been listed since the
-                // lists on screen were: say how old they are, and how to
-                // ask again, where the counter would have.
-                let lead = vec![
-                    Span::raw(MODEL_INDENT),
-                    Span::styled(text, Style::new().fg(model_meta_color())),
-                ];
-                return vec![with_notes(lead, list_notes(picker, false), width)];
-            }
-            let max = MODEL_MENU_MAX_ROWS as usize;
-            let selected = picker.selected.min(matches.len() - 1);
-            let offset = centered_window(matches.len(), selected, max);
-            matches
-                .iter()
-                .enumerate()
-                .skip(offset)
-                .take(max)
-                .map(|(i, m)| model_row(m, i == selected, picker.is_active(m), width))
-                .collect()
+        ModelLoad::Ready if !picker.fetching() => {
+            let text = if picker.models.is_empty() {
+                MODEL_NONE
+            } else {
+                MODEL_NO_MATCH
+            };
+            let line = model_placeholder_row(text, model_meta_color(), width);
+            let mut rows = vec![with_progress(line, picker, width)];
+            rows.extend(model_error_lines(picker, width));
+            rows
+        }
+        ModelLoad::Loading | ModelLoad::Ready => {
+            vec![model_placeholder_row(
+                MODEL_LOADING,
+                model_meta_color(),
+                width,
+            )]
         }
     }
-}
-
-/// The `(selected+1/total)` counter line under the list ([`list_counter_line`],
-/// hanging under the ids), or a blank line when there's nothing selectable
-/// (loading / error / empty). Clamped to the width with a dim `…`
-/// ([`clamp_spans`]) — the red `{provider} unavailable` suffix used to
-/// paint-clip past the buffer edge, an error the user never saw.
-fn model_counter_line(picker: &ModelPicker, width: u16) -> Line<'static> {
-    if picker.status != ModelLoad::Ready {
-        return Line::default();
-    }
-    let matches = picker.matches();
-    if matches.is_empty() {
-        return Line::default();
-    }
-    let selected = picker.selected.min(matches.len() - 1);
-    let lead = list_counter_line(selected, matches.len()).spans;
-    with_notes(lead, list_notes(picker, true), width)
-}
-
-/// What the page says about its lists, in order, each in its colour
-/// (`docs/llm/model-cache.md`): how old the oldest one on screen is, once that
-/// is worth reading ([`MODEL_AGE_SHOWN_SECS`]); with `progress`, what is
-/// still on its way — `loading more…` while a provider with nothing on
-/// screen is being fetched, else `refreshing…` while kept rows are; then
-/// what failed, by what it cost: red `unavailable` for a provider with
-/// nothing to show, amber `not refreshed` for one whose kept rows stay.
-/// And last, whether the page offers Ctrl+R — nothing is out, and the lists
-/// are old enough to be worth asking for again or a provider failed.
-fn list_notes(picker: &ModelPicker, progress: bool) -> (Vec<(String, Color)>, bool) {
-    let age = list_age(picker).filter(|age| *age >= MODEL_AGE_SHOWN_SECS);
-    let mut notes = Vec::new();
-    if let Some(age) = age {
-        notes.push((
-            format!("{MODEL_UPDATED}{}", age_text(age)),
-            model_meta_color(),
-        ));
-    }
-    if progress && picker.loading() {
-        notes.push((MODEL_LOADING_MORE.to_string(), model_meta_color()));
-    } else if progress && picker.refreshing() {
-        notes.push((MODEL_REFRESHING.to_string(), model_meta_color()));
-    }
-    let (kept, lost): (Vec<&ProviderList>, Vec<&ProviderList>) = failures(picker)
-        .map(|(list, _)| list)
-        .partition(|list| list.listed_at.is_some());
-    if let Some(note) = failure_note(&lost, MODEL_UNAVAILABLE) {
-        notes.push((note, error_color()));
-    }
-    if let Some(note) = failure_note(&kept, MODEL_NOT_REFRESHED) {
-        notes.push((note, model_stale_color()));
-    }
-    let offers_refresh =
-        !picker.fetching() && (age.is_some() || !lost.is_empty() || !kept.is_empty());
-    (notes, offers_refresh)
 }
 
 /// How old the oldest list on screen is, in seconds of the injected clock —
@@ -896,16 +1001,6 @@ fn age_text_change_in(seconds: i64) -> i64 {
     }
 }
 
-/// `{provider} {what}` for one failed provider, `{n} providers {what}` for
-/// several, nothing for none.
-fn failure_note(failed: &[&ProviderList], what: &str) -> Option<String> {
-    match failed {
-        [] => None,
-        [one] => Some(format!("{} {what}", one.name)),
-        many => Some(format!("{} providers {what}", many.len())),
-    }
-}
-
 /// Every provider whose fetch failed, with why.
 fn failures(picker: &ModelPicker) -> impl Iterator<Item = (&ProviderList, &str)> {
     picker
@@ -914,100 +1009,43 @@ fn failures(picker: &ModelPicker) -> impl Iterator<Item = (&ProviderList, &str)>
         .filter_map(|list| list.error.as_deref().map(|error| (list, error)))
 }
 
-/// `lead` followed by `notes` (each after [`MODEL_STATUS_SEP`]), then the
-/// [`MODEL_REFRESH_HINT`] when the page offers it **and** it fits whole —
-/// a narrow row gives the hint up first, never half of it — the whole
-/// clamped to `width` with a dim `…` ([`clamp_spans`]).
-fn with_notes(
-    lead: Vec<Span<'static>>,
-    (notes, offers_refresh): (Vec<(String, Color)>, bool),
-    width: u16,
-) -> Line<'static> {
-    let mut spans = lead;
-    for (text, color) in notes {
-        spans.push(Span::styled(
-            format!("{MODEL_STATUS_SEP}{text}"),
-            Style::new().fg(color),
-        ));
-    }
-    if offers_refresh {
-        let hint = format!("{MODEL_STATUS_SEP}{MODEL_REFRESH_HINT}");
-        let used: usize = spans.iter().map(|span| cols(&span.content)).sum();
-        if used + cols(&hint) <= width as usize {
-            spans.push(Span::styled(hint, Style::new().fg(model_meta_color())));
-        }
-    }
-    clamp_spans(spans, width as usize)
-}
-
-/// Why each failed provider failed, wrapped under the list's detail at
-/// [`MODEL_DETAIL_INDENT`] — the counter's `{provider} unavailable` suffix
-/// names *which* provider and nothing else, and the reason is the only thing
-/// that tells the user whether to re-run `/login`, wait out a 5xx, or check
-/// their subscription. Empty when every provider loaded, so a clean page is
-/// exactly what it was.
-///
-/// Bounded to [`MODEL_ERROR_MAX_ROWS`]: a provider that answers a blocked
-/// request with an HTML page would otherwise push the list off the frame.
+/// Show each failure once, with the reason right beside its status. Only
+/// the status takes the failure colour. A failed refresh leaves usable
+/// models on screen and takes the same amber as the usage page.
 fn model_error_lines(picker: &ModelPicker, width: u16) -> Vec<Line<'static>> {
-    let mut rows: Vec<Line<'static>> = failures(picker)
+    let room = width
+        .saturating_sub(cols(MODEL_DETAIL_INDENT) as u16)
+        .max(1);
+    let limit = usize::from(MODEL_ERROR_MAX_ROWS);
+    let dim = Style::new().fg(model_meta_color());
+    let mut rows: Vec<_> = failures(picker)
         .flat_map(|(list, error)| {
-            // A provider whose kept rows stay on screen failed a refresh —
-            // amber, like its note beside the counter.
-            let color = if list.listed_at.is_some() {
-                model_stale_color()
+            let (status, color) = if list.listed_at.is_some() {
+                (MODEL_NOT_REFRESHED, model_stale_color())
             } else {
-                error_color()
+                (MODEL_UNAVAILABLE, error_color())
             };
-            inset_wrapped_rows(
-                MODEL_DETAIL_INDENT,
-                &format!("{}: {error}", list.name),
-                color,
-                width,
-            )
+            let parts = [
+                (format!("{} {status}", list.name), Style::new().fg(color)),
+                (format!("{MODEL_FAILURE_SEP}{error}"), dim),
+            ];
+            super::inline::wrap_inline(&parts, room)
+        })
+        .take(limit + 1)
+        .map(|spans| {
+            let mut line = Line::from(MODEL_DETAIL_INDENT);
+            line.extend(spans);
+            line
         })
         .collect();
-    if rows.len() > MODEL_ERROR_MAX_ROWS as usize {
-        rows.truncate(MODEL_ERROR_MAX_ROWS as usize);
-        // The cut has to show, or a reason clipped mid-sentence reads as a
-        // reason that simply ended there. The last kept row is a *wrapped* row,
-        // so it already fits the width — trimming to `width - 1` is what makes
-        // room for the marker instead of leaving it off.
-        if let Some(last) = rows.pop() {
-            let text: String = last.spans.iter().map(|s| s.content.as_ref()).collect();
-            let color = last
-                .spans
-                .iter()
-                .rev()
-                .find_map(|span| span.style.fg)
-                .unwrap_or_else(error_color);
-            let room = (width as usize).saturating_sub(1).max(1);
-            let mut cut = super::wrap::truncate_cols(text.trim_end(), room);
-            cut.push('…');
-            rows.push(Line::from(Span::styled(cut, Style::new().fg(color))));
+    if rows.len() > limit {
+        rows.truncate(limit);
+        if let Some(mut last) = rows.pop() {
+            last.push_span(Span::styled(STATUS_ELLIPSIS, dim));
+            rows.push(clamp_spans(last.spans, usize::from(width)));
         }
     }
     rows
-}
-
-/// The `Model Name: {friendly}` line under the counter, naming the highlighted
-/// model — hanging under the ids at [`MODEL_DETAIL_INDENT`] — or a blank line
-/// when nothing is highlighted.
-fn model_name_line(picker: &ModelPicker, width: u16) -> Line<'static> {
-    let Some(entry) = picker.highlighted() else {
-        return Line::default();
-    };
-    let room = (width as usize)
-        .saturating_sub(cols(MODEL_DETAIL_INDENT) + cols(MODEL_NAME_LABEL))
-        .max(1);
-    Line::from(vec![
-        Span::raw(MODEL_DETAIL_INDENT),
-        Span::styled(MODEL_NAME_LABEL, Style::new().fg(model_meta_color())),
-        Span::styled(
-            ellipsize(&entry.display_name, room),
-            Style::new().fg(model_meta_color()),
-        ),
-    ])
 }
 
 /// The row of a framed page's `lines` carrying the `❯` prompt — `/login`'s
@@ -1044,82 +1082,85 @@ pub(super) fn model_rule(width: u16) -> Line<'static> {
     ))
 }
 
-/// The framed page as lines — the shape of the user's mock and of every
-/// picker's page (`docs/architecture/view-flow.md` *A picker's page*): a top rule, the
-/// `Select model` title over its dim subtitle, a gap, the `❯` search line, a
-/// gap, the scrolling model list (each row `→ id [provider] ✓`, the `→`
-/// under the `❯`), and — when a real model is highlighted — the `(n/total)`
-/// counter and the `Model Name:` line hanging under the ids, straight over
-/// the bottom rule (a placeholder page has neither, so the placeholder
-/// closes it). No blank row hugs either rule (`docs/architecture/view-flow.md` *The frame
-/// hugs its content*).
-///
-/// The first of three pages that fits `height` rows
-/// ([`first_page_that_fits`]): the **whole** page; on a terminal too short
-/// for it, the **compact** page with the header kept
-/// ([`compact_page_with_header`]) — three models between the reserved
-/// overflow slots, the counter and the failed providers' rows yielding; and
-/// on a terminal shorter still the header-less compact page and its rungs
-/// ([`compact_page`]), the slots, the rules and the rows going one by one —
-/// so the search line and the highlighted model stay on screen
-/// (`docs/architecture/view-flow.md` *A page that sheds rows before it flows*). The
-/// picker has no hint row, so the compact pages keep the highlighted
-/// model's `Model Name:` line where its siblings keep theirs, which gives it
-/// their shape. A placeholder page (loading, an error, no match) has
-/// nothing under its list, so the placeholder closes it, and it sheds the
-/// same way, keeping what was typed. What [`render_model_picker`] paints and
-/// `layout::model_picker_rows` counts, so the reserved height and the
-/// painted rows can never disagree.
+/// Build the same page for measurement, paint and caret placement. Filter
+/// once, even when the terminal needs several attempts at the compact page.
+/// The full page gives up one result at a time down to three before the
+/// counter and details yield to the family's compact picker.
 pub(super) fn model_view_lines(
     picker: &ModelPicker,
     width: u16,
     height: u16,
 ) -> Vec<Line<'static>> {
     let header = picker_header(MODEL_TITLE, MODEL_SUBTITLE, width);
-    let search = search_line(&picker.query);
-    if !model_has_detail(picker) {
-        // A placeholder (loading / error / needs-login / no match) has no
-        // counter and no name to show, so the placeholder closes the page.
-        let block = model_list_lines(picker, width);
+    let search = search_field(&picker.query, MODEL_SEARCH_PLACEHOLDER, width);
+    let matches = if picker.status == ModelLoad::Ready {
+        picker.matches()
+    } else {
+        Vec::new()
+    };
+    let hint = model_hint(picker, matches.len(), width);
+    let tail = std::slice::from_ref(&hint);
+    let page = |mut body: Vec<Line<'static>>| {
+        body.push(Line::default());
+        body.push(hint.clone());
+        picker_page(&header, &search, body, width)
+    };
+    if matches.is_empty() {
+        let block = model_placeholder(picker, width);
         let whole = || {
             let mut body = vec![Line::default()];
             body.extend(block.iter().cloned());
-            picker_page(&header, &search, body, width)
+            page(body)
         };
         let compact = || {
             compact_page(
                 height,
                 &search,
                 &|max| placeholder_window(&block, max),
-                &[],
+                tail,
                 width,
             )
         };
         return first_page_that_fits(height, &[&whole, &compact]);
     }
-    let whole = || {
-        let mut body = vec![Line::default()];
-        body.extend(model_list_lines(picker, width));
-        body.push(model_counter_line(picker, width));
-        body.push(Line::default());
-        body.push(model_name_line(picker, width));
-        body.extend(model_error_lines(picker, width));
-        picker_page(&header, &search, body, width)
-    };
-    let matches = picker.matches();
+
     let selected = picker.selected.min(matches.len() - 1);
     let window = |max| {
         let (above, range, below) = list_window(matches.len(), selected, max);
-        let rows = matches[range.clone()]
+        let visible = &matches[range.clone()];
+        let columns = ModelColumns::new(visible, width);
+        let rows = visible
             .iter()
             .zip(range)
-            .map(|(m, i)| model_row(m, i == selected, picker.is_active(m), width))
+            .map(|(m, i)| columns.row(m, i == selected, picker.is_active(m)))
             .collect();
         (above, rows, below)
     };
-    let name = [model_name_line(picker, width)];
-    let with_header = || compact_page_with_header(&header, &search, &window, &name, width);
-    let compact = || compact_page(height, &search, &window, &name, width);
+    let whole = || {
+        // Measure the actual header and wrapped diagnostics before choosing
+        // a window. Leave a gap after the search, just above the list.
+        let counter = list_counter_line(selected, matches.len());
+        let mut body = vec![
+            Line::default(),
+            with_progress(counter, picker, width),
+            Line::default(),
+            model_detail(matches[selected], width),
+        ];
+        body.extend(model_error_lines(picker, width));
+        let mut lines = page(body);
+        let room = usize::from(height).saturating_sub(lines.len());
+        let max = room.clamp(
+            usize::from(COMPACT_LIST_ROWS),
+            usize::from(MODEL_MENU_MAX_ROWS),
+        );
+        let (_, rows, _) = window(max);
+        // The window starts after the search field and its gap.
+        let at = usize::from(view_prompt_row(&lines).expect("picker has a search field")) + 2;
+        lines.splice(at..at, rows);
+        lines
+    };
+    let with_header = || compact_page_with_header(&header, &search, &window, tail, width);
+    let compact = || compact_page(height, &search, &window, tail, width);
     first_page_that_fits(height, &[&whole, &with_header, &compact])
 }
 

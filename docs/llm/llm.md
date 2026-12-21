@@ -292,32 +292,46 @@ prompt — the shape the user asked for. It is `App::model_picker: Option<ModelP
 (not a `View`), owned in `on_key` like the Ctrl+R search, and special-cased in
 `ui::render_live` / `ui::live_height` / `ui::cursor_position`.
 
-Layout (the picker family's page, `docs/architecture/view-flow.md` *A picker's page* —
-the top rule, a title over a dim subtitle, the airy codex-style body, then
-the bottom rule, with no blank row hugging either rule: the shape of the
-user's mock, `docs/architecture/view-flow.md` *The frame hugs its content*):
+The page follows the picker layout in `docs/architecture/view-flow.md`.
+The subtitle explains the scope of a choice. Search accepts a model id,
+provider id or friendly name. The empty field suggests what to type. Long
+queries scroll at the caret, just as in `/skills`.
 
 ```
-────────────────────────────────────────────────
-  Select model                                           (title, the pages' dress)
-  Applies to this session and new ones in this directory (what a pick changes, dim)
+──────────────────────────────────────────────────────────────────────
+  Select model
+  Applies to this session and new ones in this directory
 
-  ❯ cla                                                  (search prompt, cyan '❯')
+  ❯ cla
 
-  → anthropic/claude-3-haiku [openrouter]                (selected: '→' under the '❯')
-    anthropic/claude-3.5-haiku [openrouter]
-    claude-opus-4-8-fast [a0_venice] ✓                   (active: ✓)
-    (3/12)   ·   loading more…                           (position/total + load status, dim)
+  → anthropic/claude-3-haiku    [openrouter]
+    claude-opus-4-8-fast        [a0-venice] ✓
+    (1/2) · loading more…
 
-    Model Name: Anthropic: Claude 3.5 Haiku              (friendly name, dim)
-────────────────────────────────────────────────
+    Anthropic: Claude 3 Haiku · 200k context · Image input
+
+  ↑/↓ to navigate · Enter to select · Esc to clear
+──────────────────────────────────────────────────────────────────────
 ```
 
-The window holds seven models (`MODEL_MENU_MAX_ROWS`), the selection riding
-its middle; the counter, the `Model Name:` line and a failed provider's
-reasons hang under the ids (`MODEL_DETAIL_INDENT`). The subtitle says what
-Enter does to the session and to the directory (`docs/sessions/session-model.md`,
-`docs/config/per-directory-state.md`).
+The seven-row window (`MODEL_MENU_MAX_ROWS`) centres on the arrow. The
+provider column starts four spaces after the longest visible id. The
+gap shrinks to one space before either label is cut. Only the current
+window sets the widths, so a long id elsewhere in a large catalog
+cannot push the tags away. Long ids keep both ends around an
+ellipsis so version suffixes remain visible. The active check has a
+reserved seat even when the tag shrinks.
+
+Provider tags show hyphens in place of underscores. Search accepts both
+the tag spelling and the configured id. Selection and storage use the
+configured id.
+
+The detail row identifies the highlighted model and shows the context
+window, reasoning support, image input and fast mode when listed. An
+explicit negative reads `No image input`. An absent field makes
+no claim. The facts use the same `ModelEntry` that Enter selects. They
+drop whole as the row narrows, keeping the page height steady while moving
+between models with different capabilities.
 
 - Opened by `/model` (`Action::OpenModelPicker`). **Works mid-turn** (updated
   2026-07-08; it used to be rejected like `/resume`): the picker only replaces
@@ -390,13 +404,11 @@ Enter does to the session and to the directory (`docs/sessions/session-model.md`
   the counter carries a dim `· loading more…` (`· refreshing…` over kept rows,
   after an `· updated 2h ago` once the oldest list on screen is a minute old);
   a provider whose fetch fails is recorded on its `ModelPicker::lists` entry
-  and noted beside the counter as a red `· {provider} unavailable` /
-  `· N providers unavailable` — or, when its kept rows are still on screen,
-  an amber `· {provider} not refreshed` — the other lists staying put, and a
-  dim `· ctrl+r to refresh` closing the row whenever pressing it would change
-  something. Only when **every** provider fails (no models at all) does the
-  picker go to `ModelLoad::Error`, showing one red `{provider}: {reason}` row
-  each over a dim `ctrl+r to try again`.
+  and shown once below the highlighted model with its reason. A red
+  `unavailable` means there is no list to show. Amber `not refreshed`
+  means the kept list is still usable. The last row offers **Ctrl+R** on
+  older lists and after a failure once fetching stops. If every provider
+  fails, the page shows the reasons and offers **Ctrl+R** to try again.
 - **The fetch is memory-bounded** (`docs/performance/memory.md` has the full story and
   the measured numbers; `examples/mem_probe.rs` measures it,
   `tests/model_parse_memory.rs` gates it): `parse_models` holds each record
@@ -444,58 +456,23 @@ Enter does to the session and to the directory (`docs/sessions/session-model.md`
   had been headerless since the old "Showing models…" banner was dropped) —
   `Select model` over what a pick changes — then a gap and the `❯` search
   line; the selection marker is `→`, at the frame's inset under the `❯`.
-- The counter + `Model Name:` rows show **only when a real model is highlighted**.
-  A **placeholder** state (`Loading models…`, a red error, the `/login` hint, or
-  `No matching models`) has no counter or name, so those rows collapse away and
-  the placeholder closes the page against the bottom rule — the box hugs the
-  placeholder instead of leaving a band of blank rows (`model_has_detail`,
-  branched inside the `model_view_lines` builder — the picker is a
-  content-driven framed body now, its height the built line count, painted
-  bottom-anchored with the skipped top flowing into scrollback like every
-  framed view; `docs/architecture/view-flow.md`). The `/login` provider step
-  follows the same rule: with no provider matched its counter takes no row, so
-  one gap carries `No matching providers` to the hint.
-- On a terminal too short for the page (seventeen rows with seven models
-  listed), `model_view_lines(picker, width, height)` builds the family's
-  **compact** page instead (`docs/architecture/view-flow.md` *A page that sheds rows
-  before it flows*): three models between the reserved `↑ N more above` /
-  `↓ N more below` slots, the counter and the failed providers' rows
-  yielding, under the header while it fits (twelve rows) and without it a row
-  shorter. The picker has no hint row, so the compact page keeps the
-  highlighted model's `Model Name:` line where its siblings keep their hint —
-  the same nine-row shape once the header has gone:
-
-  ```
-  ────────────────────────────────────────────────
-    ❯
-
-    → stub/model-00 [stub]
-      stub/model-01 [stub]
-      stub/model-02 [stub]
-    ↓ 9 more below
-      Model Name: Stub: Model 0
-  ────────────────────────────────────────────────
-  ```
-
-  Bottom-anchoring the whole page there flowed the search line and the
-  highlighted model into scrollback. On a terminal shorter still the compact
-  page sheds what is left one row at a time and never its search line
-  (`docs/architecture/view-flow.md` *Below the compact page*) — the `↑`/`↓` pair, the
-  rules, the rows down to the highlighted model, the name line —
-  and a placeholder page (loading, an error, no match) puts its placeholder
-  in the list's place and sheds the same way, keeping what was typed; the
-  cursor's seat finds the search line in the built page (`view_prompt_row`).
-  `smoke.sh` Phase 139 opens the picker over a stub provider's twelve models
-  on a 12-row terminal and on 7.
+- Only a real match gets a counter and model detail. A placeholder page
+  keeps the search field above the loading, login, error or empty state.
+  The last row explains what Esc does and offers a retry when useful.
+- A full page with seven models takes nineteen rows at standard width.
+  A shorter page shows fewer choices, down to three, before the
+  compact picker gives up the counter and detail. The compact page keeps
+  the header while it fits (twelve rows), then drops it. Below nine rows
+  the overflow counts, rules, model rows and hint yield in stages, down
+  to the search field alone. The cursor follows the prompt in the built
+  page. See `docs/architecture/view-flow.md` and smoke phase 139.
 
 ### Styling
 
-All picker styling is centralized in `ui/theme.rs`'s `MODEL_*` consts: the
-`MODEL_TITLE` / `MODEL_SUBTITLE` header, the cyan `❯` prompt and selection
-accent (reusing `menu_selected_color()`), the dim provider tag / counter /
-model-name, the `→` marker and the `MODEL_DETAIL_INDENT` the detail hangs at,
-the `✓` active mark, the cyan `MODEL_LOGIN_HINT`, and `MODEL_MENU_MAX_ROWS`.
-Retheme there.
+`ui/theme.rs` supplies the picker tokens. The arrow and bold id share the
+accent, the active check uses green, and the provider, count, capability
+facts and key guide use the dim role. The friendly name uses the same ink
+as an unselected id. No capability changes the selection colour.
 
 ## The inline `/login` onboarding flow
 

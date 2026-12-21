@@ -60,16 +60,16 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 | **Room to extend** | Add specialist subagents, reusable skills, lifecycle hooks, and MCP servers to fit your workflow. |
 | **A native terminal experience** | A single Rust binary designed with a small memory footprint, persistent sessions, inline images, and keyboard-driven controls. |
 
-**Idle RAM.** On the same Linux machine, with each agent configured and waiting for its first message in this repository, we measured:
+**Startup, CPU and RAM.** We ran each agent three times per benchmark in this repository on the same Linux machine. Idle CPU is the lowest 30-second average. The other measurements are medians. Startup ends when the first typed text appears. Editing covers typing, pasting and deleting a draft without sending it.
 
-| Coding agent | Version | Median idle RAM (RSS) |
-| --- | --- | ---: |
-| **Alter Zero** | **0.23.0** | **12.45 MiB** |
-| OpenCode | 2.5.1 | 171.79 MiB |
-| Claude Code | 2.1.345 | 187.62 MiB |
-| Codex CLI | 0.177.1 | 271.06 MiB |
+| Coding agent | Version | Startup | Lowest idle CPU | Editing CPU | Idle RAM (RSS) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **Alter Zero** | **0.24.0** | **19 ms** | **0.000%** | **0.417%** | **12.30 MiB** |
+| Codex CLI | 0.177.1 | 338 ms | 0.147% | 1.927% | 296.24 MiB |
+| Claude Code | 2.1.345 | 381 ms | 0.806% | 4.768% | 195.90 MiB |
+| OpenCode | 2.5.1 | 505 ms | 2.968% | 16.824% | 445.78 MiB |
 
-See the [idle RAM benchmark](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses) for shared memory accounting, test conditions, and how to reproduce the results.
+One fully occupied logical CPU is 100%. See the measurements and reproduction steps for [startup](docs/performance/startup.md#startup-across-configured-coding-harnesses), [30 seconds at idle](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses), [prompt editing](docs/performance/input-latency.md#active-cpu-across-configured-coding-harnesses) and [memory](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses).
 
 ## Quick start
 
