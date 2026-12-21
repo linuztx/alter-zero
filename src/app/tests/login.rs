@@ -760,8 +760,10 @@ fn slash_logout_never_submits_a_prompt_or_changes_a_running_turn() {
     assert!(app.input.is_empty());
     app.begin_stream();
     type_chars(&mut app, "/logout");
-    assert!(
-        matches!(app.on_key(key(KeyCode::Enter)), Action::Toast(text) if text.contains("/logout"))
+    // Worded like the other commands a turn holds back (docs/screen/toast.md).
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast("/logout is disabled while a task is in progress".into())
     );
     assert!(app.turn_active());
 }

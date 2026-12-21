@@ -44,8 +44,13 @@ the switch therefore never disagree.
   When the active model loses its credential, return to the offline demo
   and keep the conversation and saved model preference. A provider named
   in `ALTER_ZERO_PROVIDER` still needs a credential unless it accepts
-  keyless requests. A new sign-in and `/model` can switch back. Leave running
-  turns alone by asking the user to finish or interrupt before signing out.
+  keyless requests. A new sign-in and `/model` can switch back.
+- Refuse `/logout` while a turn runs, and again at the confirmation if a
+  follow-up started one, worded like `/resume` and `/fork`:
+  `/logout is disabled while a task is in progress`. Unlike `/login`, it
+  cannot leave the turn alone: signing out forgets the cached tokens minted
+  from the credential, which the running turn may still need for its next
+  request.
 
 See `docs/llm/llm.md` for credential precedence, `docs/llm/model-cache.md`
 for list invalidation and `docs/architecture/view-flow.md` for compact pages.

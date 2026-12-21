@@ -37,7 +37,7 @@ there" and fades it after a few seconds.
 | `/logout` with no credentials | `No saved sign-ins — run /login to add one` | info |
 | `/logout` removal | `Signed out of {provider}`, with a model switch hint if now offline | info |
 | `/logout` with a shell override | `Removed saved copy — unset {variable} in your shell and restart` | info |
-| `/logout` run mid-turn | `Finish or interrupt the current turn before using /logout` | info |
+| `/logout` run mid-turn | `/logout is disabled while a task is in progress` | info |
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
 | Start or resume a goal with Tools off | `Goals need tools. Turn on Tools in /settings` | info |

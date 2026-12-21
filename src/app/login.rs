@@ -51,7 +51,11 @@ pub enum KeyStep {
     ConfirmLogout { selected: usize },
 }
 
-pub(super) const LOGOUT_BUSY: &str = "Finish or interrupt the current turn before using /logout";
+/// The toast when `/logout` is run, or confirmed, while a turn is active,
+/// worded like the other commands a turn holds back (`/resume`, `/fork`).
+/// Signing out forgets the cached tokens minted from the credential, which
+/// the running turn may still need (docs/providers/logout.md).
+pub(super) const LOGOUT_BUSY: &str = "/logout is disabled while a task is in progress";
 
 /// One credential shared by every provider that reads this variable.
 /// Only names reach the page or the action (docs/providers/logout.md).
