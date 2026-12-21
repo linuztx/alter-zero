@@ -320,6 +320,10 @@ Made 2 scratchpad edits +26 -1 (ctrl+o to expand)
   counts the content it carries (the adopted draft, else the call's verbatim
   arguments); an `edit` names its lines only once it has run, since only
   running it reports the diff.
+- **While the path is pending**, the main strip keeps the group alone,
+  even if the entire file arrives first. The token count and Ctrl+O
+  transcript keep updating. This avoids opening a second cell and pulling
+  it back as soon as the path identifies a scratchpad write.
 
 **What counts as the scratchpad** (`PathDisplay::in_scratchpad`): this
 session's own directory, wherever `ALTER_ZERO_SCRATCHPAD_DIR` put it — the
@@ -642,13 +646,8 @@ no-op with none open):
   line; and a member that does not end as one — a command refused at its
   prompt, cut by Esc, or moved to the background with Ctrl+B — closes the
   group at its resolution, its own cell landing after the line;
-- a **subagent launch**, a **`write` starting to stream** into a cell of
-  its own — one whose path is out and lies outside every scratchpad; until
-  its path is out nothing says where it writes, so its cell,
-  `● Write(waiting for path…)` (`docs/tools/write-streaming.md` *Waiting for the
-  path*), streams **under** the open group, which stays up over it, and a
-  scratchpad write joins it
-  instead —, a **steered message** landing, a **notice** (an error notice, a
+- a **subagent launch**, a **`write` with a path outside the scratchpad**,
+  a **steered message** landing, or a **notice** (an error notice, a
   background shell's or an agent's completion);
 - a **permission prompt** about a call that is no member, so the line
   commits above the question; a prompt about a *member* — manual mode asking

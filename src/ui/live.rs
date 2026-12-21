@@ -210,7 +210,7 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     if app.agent_group().is_some() || !app.tool_queue().is_empty() {
         return Some(preview_tool_lines(app, width));
     }
-    if app.tool_drafts().previews().next().is_some() {
+    if strip_drafts(app).next().is_some() {
         return Some(drafting_lines(app, width));
     }
     let group = open_group_lines(app, width);
@@ -221,19 +221,23 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
         .map(|thought| live_reasoning_lines(thought, app.pulse(), width))
 }
 
-/// The strip while the model generates a `write`: the open group — which a
-/// write into the scratchpad joins, counting its lines as they arrive — over
-/// the cells of the writes that are no part of it, among them one whose path
-/// is not out yet (`docs/tools/tool-groups.md` *Scratchpad edits*). The one walk
-/// [`preview_lines`] and `preview_rows` share for the branch, so the rows
-/// reserved and the rows drawn agree.
+/// In the compact strip a write can still join the scratchpad group until
+/// its path closes. Keep that draft out of both the paint and the scrollback
+/// signature. Verbose cells and the agent view show every draft immediately.
+fn strip_drafts(app: &App) -> impl Iterator<Item = &crate::app::ToolDraft> {
+    let agent = app.viewed_agent();
+    let drafts = agent.map_or_else(|| app.tool_drafts(), |run| run.drafts());
+    let immediate = agent.is_some() || app.settings().verbose;
+    drafts
+        .previews()
+        .filter(move |draft| immediate || !draft.path_pending())
+}
+
+/// Scratchpad writes stream into the group. Only the other visible drafts
+/// need their own cells and separators (docs/tools/tool-groups.md).
 pub(super) fn drafting_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let mut lines = open_group_lines(app, width);
-    for draft in app
-        .tool_drafts()
-        .previews()
-        .filter(|draft| !app.is_group_draft(draft))
-    {
+    for draft in strip_drafts(app).filter(|draft| !app.is_group_draft(draft)) {
         if !lines.is_empty() {
             lines.push(Line::default());
         }
@@ -610,7 +614,7 @@ fn strip_preview_is_live_cells(app: &App) -> bool {
     }
     app.agent_group().is_some()
         || !app.tool_queue().is_empty()
-        || app.tool_drafts().previews().next().is_some()
+        || strip_drafts(app).next().is_some()
         || app.reasoning().is_some()
         || app.tool_group_range().is_some()
 }
@@ -683,10 +687,7 @@ pub(super) fn strip_flow_key(app: &App) -> u64 {
     // streaming or the head it settles on — never on its rows: a streamed
     // line re-signs nothing, while the flip, which replaces every row, does
     // (docs/tools/write-streaming.md).
-    let drafts = app
-        .viewed_agent()
-        .map_or_else(|| app.tool_drafts(), |run| run.drafts());
-    for draft in drafts.previews() {
+    for draft in strip_drafts(app) {
         draft.path().hash(&mut hasher);
         draft.path_pending().hash(&mut hasher);
         draft.finished().hash(&mut hasher);

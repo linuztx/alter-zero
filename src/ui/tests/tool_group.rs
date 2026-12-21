@@ -843,20 +843,80 @@ fn a_scratchpad_write_joins_the_reads_while_it_streams() {
 }
 
 #[test]
-fn a_write_whose_path_is_not_out_yet_keeps_the_group_over_its_cell() {
+fn a_pending_write_keeps_the_read_group_still_until_the_scratchpad_path_closes() {
     let mut app = holding_a_read("mathutil.py");
-    app.push_tool_call_fragment(&write_piece("write", r#"{"pa"#));
-    let rows = preview_rows(&app, 80);
-    let lines = preview_lines(&app, 80, None, rows);
-    assert_eq!(usize::from(rows), lines.len());
+    let preview = |app: &App| {
+        let rows = preview_rows(app, 44);
+        let lines = preview_lines(app, 44, None, rows);
+        assert_eq!(usize::from(rows), lines.len());
+        texts(&lines)
+    };
+    let before = preview(&app);
+    assert_eq!(before.len(), 2);
+    let flow = |app: &App| crate::ui::view_flow_signature(app, 44, 6, usize::MAX);
+    let frozen = flow(&app).expect("the read overflows the short pane");
+    app.push_tool_call_fragment(&write_piece("write", r#"{"file_path":""#));
+    assert_eq!(preview(&app), before);
+    assert_eq!(flow(&app), Some(frozen), "the read stays in scrollback");
+    app.push_tool_call_fragment(&write_piece("", &pad("g.py")));
+    assert_eq!(preview(&app), before);
+    app.push_tool_call_fragment(&write_piece("", r#"","content":"a\nb"#));
+    let after = preview(&app);
+    assert_eq!(after.len(), before.len());
+    assert!(
+        after[0].contains("Making 1 scratchpad edit +2"),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn a_content_first_write_waits_for_its_path_only_in_the_compact_strip() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_tool_call_fragment(&write_piece("write", r#"{"content":""#));
+    for _ in 0..14 {
+        app.push_tool_call_fragment(&write_piece("", r"sample\n"));
+        assert_eq!(preview_rows(&app, 44), 0);
+        assert!(crate::ui::view_flow_signature(&app, 44, 14, usize::MAX).is_none());
+    }
+    app.push_tool_call_fragment(&write_piece("", r#"","file_path":""#));
+    assert!(preview_lines(&app, 44, None, 0).is_empty());
+    assert!(
+        texts(&transcript_lines(&app, 44))
+            .iter()
+            .any(|row| row.contains("14 sample"))
+    );
+    app.settings_mut().verbose = true;
+    let verbose = texts(&preview_lines(&app, 44, None, preview_rows(&app, 44)));
+    assert_eq!(verbose[0], "● Write(waiting for path…)");
+    assert!(verbose.iter().any(|row| row.contains("1 sample")));
+    app.settings_mut().verbose = false;
+    app.push_tool_call_fragment(&write_piece("", &format!("{}\"}}", pad("g.py"))));
+    let rows = preview_rows(&app, 44);
+    assert_eq!(rows, 2);
+    let compact = texts(&preview_lines(&app, 44, None, rows));
+    assert!(compact[0].contains("Making 1 scratchpad edit +14"));
+    assert!(compact[1].ends_with("g.py"));
+}
+
+#[test]
+fn a_pending_write_reveals_its_preview_when_the_project_path_arrives() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_tool_call_fragment(&write_piece(
+        "write",
+        r#"{"content":"one\ntwo","file_path":"a."#,
+    ));
+    assert_eq!(preview_rows(&app, 40), 0);
+    app.push_tool_call_fragment(&write_piece("", r#"py"}"#));
+    let preview = texts(&preview_lines(&app, 40, None, preview_rows(&app, 40)));
     assert_eq!(
-        texts(&lines),
+        preview,
         [
-            "● Reading 1 file… (ctrl+o to expand)",
-            "  ⎿  mathutil.py",
-            "",
-            "● Write(waiting for path…)",
-            "  ⎿  Writing…",
+            "● Write(a.py)",
+            "  ⎿  Writing 2 lines…",
+            "      1 one",
+            "      2 two"
         ]
     );
 }

@@ -66,6 +66,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Scratchpad writes** no longer flash a file preview or push the prompt
+  down while the file path is arriving with **Verbose output** off. Ctrl+O
+  still shows the file as it streams.
+
 - **Update notices** now appear when the daily check finds a new release
   but cannot save the result to `update.json`.
 

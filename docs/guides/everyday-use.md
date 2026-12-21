@@ -187,6 +187,10 @@ folds into one line such as
 `Read 1 file, listed 1 directory (ctrl+o to expand)`, and long output is cut
 after a few lines.
 
+With **Verbose output** off, a file preview waits for the file path.
+Scratchpad writes then join the tool group directly. If the model sends
+the contents first, press **Ctrl+O** to see them while the path arrives.
+
 When a long command ends in `…`, the preview can shorten a little more
 to keep the elapsed time and line count on the same row as output arrives.
 

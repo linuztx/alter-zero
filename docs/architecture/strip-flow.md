@@ -80,6 +80,8 @@ manager's `FlowSign::Frozen` (`docs/architecture/view-flow.md`) over
 line is up, each queued call's name/arguments/status, the live agent group's
 members, whether a thinking phase is open, and each `write` still being
 generated, by its path and whether it has finished (`docs/tools/write-streaming.md`).
+A draft waiting for its path in the compact main strip contributes no rows
+and leaves the signature alone.
 A new call, a resolution, a new round, the turn ending or a streaming `write`
 flipping from its tail to its head re-signs it; a streamed line does not. The width and
 the flowed row count are hashed by the caller, so a resize re-signs too.

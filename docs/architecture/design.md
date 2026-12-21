@@ -1577,13 +1577,13 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   ticking while the model thinks.
 - On `ToolCallDelta(piece)`: the model is generating a call. The piece is
   counted into the tally and folded into the round's drafts
-  (`App::push_tool_call_fragment`); a `write`'s file streams into a live cell
-  — the newest ten rows while it arrives, the first ten once it has, under a
-  `● Write(waiting for path…)` header until the path has arrived, since some
-  models write the content first — and the
-  piece that opens it flushes the text segment first, like a `ToolStart`.
-  Nothing is committed: the cell commits when the call resolves
-  (`docs/tools/write-streaming.md`).
+  (`App::push_tool_call_fragment`). The piece that opens a `write` flushes
+  the text segment first. With **Verbose output** off the main strip waits
+  for the path before choosing a scratchpad group or a file preview. Ctrl+O
+  and verbose cells show the draft immediately, with `waiting for path…`
+  until the path arrives. A file preview follows the newest ten rows, then
+  shows the first ten once the content closes. The call commits when it
+  resolves (`docs/tools/write-streaming.md`).
 - On `StreamDone`: clear streaming state and end the turn (record the `Done for Ns`
   summary), then commit the final text segment + spacer + the summary. Because the
   streaming strip (preview + gap + status + gap) is drawn *above* the box, the loop first
