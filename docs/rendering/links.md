@@ -509,7 +509,8 @@ paint as a colour — it just writes no OSC.
   decided by the **finished** link — its target and its label — and an
   unfinished one (`[label](https://…` with no `)` yet) is already withheld
   whole by `markdown::has_open_inline`, so no committed row is restyled when
-  the `)` lands.
+  the `)` lands; the strip previews it as its label meanwhile (*A link still
+  forming*).
 - **The three `mod.rs` facades are untouched**: `links` is a new top-level
   pure module (like `markdown`), reachable by `ui` and `term` without
   widening the `ui` surface `tests/api_surface.rs` locks.
@@ -546,6 +547,52 @@ terminal's own URL detection still sees the text. Streamed a character at a
 time, a 44-character URL now leaves one interner entry where it left 34
 (`ui/tests/stream_render.rs`).
 
+## A link still forming
+
+A labelled link reaches the strip a character at a time like everything
+else: `[See FAQs]`, then `(`, then its target, then `)`. Until the `)`
+lands the line holds no link at all — `[See FAQs](https://exa` is literal
+text to CommonMark — and the strip drew it that way: the label in brackets
+and the target streaming after it. Where the terminal opens hyperlinks the
+finished link is its label alone (*Labelled links*), so the target was text
+the finished line never shows; and in a table it was text the forming grid
+re-fit its columns around. The link column widened to the raw address, the
+other columns wrapped taller or the grid fell back to key/value records, and
+when the `)` landed the grid snapped back to its compact width. The strip
+never shrinks between commits (`docs/architecture/slow-stream.md`) and a
+table commits nothing until it closes, so the rows the grid gave back stayed
+as blank rows between the table and the status line until the block closed:
+eleven of them under a six-row table of `[View](https://…)` cells at 135
+columns.
+
+So on the line still growing, and only there, a destination that has opened
+and that no `)` closes yet is read as empty
+(`markdown::close_forming_link`: `see [the docs](https://exa` reads
+`see [the docs]()`), and the link previews as a link with no target
+renders: its label, as prose, with nothing behind it and nothing interned.
+A table row gets the same in its last cell, the one no `|` has closed yet
+(`markdown::close_forming_link_in_row`); a cell a `|` closed is complete and
+stays as written. The renderer applies it while it feeds the strip its tail
+(`AssistantRenderer::feed_growing_line`, from `StreamRender::preview`), in a
+paragraph, a list item, a quote, a heading or a table cell; an image's
+`![alt](src` previews as its alt text the same way.
+
+The finished link is never narrower than its label — the label alone where
+the target hides, `label (url)` where it shows — so when the `)` lands the
+strip only grows, and the label takes its dress and its hyperlink in that
+frame. Scrollback is untouched: a line with an open link is withheld whole
+(`markdown::has_open_inline`) and commits as it ends, and a line that ends
+with no `)` is the literal text CommonMark makes it, in the strip as in
+scrollback.
+
+Two things still move the strip, and neither is a target. Until its `(`
+arrives a `[See FAQs]` may be any bracketed text (`arr[i]`, a citation
+`[1]`), so it shows its brackets; dropping them when the `(` lands is two
+columns, which can cost a row where they straddle a wrap, and the next words
+fill it. And any cell that grows can re-fit a forming grid shorter under
+width pressure — a long description arriving does it too — which the floor
+pads like any other re-layout (`docs/rendering/table-streaming.md`).
+
 ## Testing
 
 The pure core (detection, interner, carrier round-trip, framing/encoding,
@@ -561,7 +608,13 @@ still growing — so no partial target commits, and a URL streamed a
 character at a time is interned once, not once per prefix. The streaming
 comparisons share a fresh test-local interner between both renders so a
 parallel test cannot settle their growing URL between the two renders.
-Production still shares one interner across threads.
+Production still shares one interner across threads. A link still forming
+has its own: `markdown.rs` pins `close_forming_link` and its row twin over
+titles, `<…>` targets, images, badges, escaped pipes and code spans, and
+`ui/tests/stream_render.rs` previews one in every block as its label alone,
+linked once the `)` lands, and streams the reported table of
+`[View](https://…)` cells and a labelled link in prose a character at a
+time, requiring the strip never to end on a padding row.
 Quote-delimited code URLs, punctuation-ending
 literals, carrier-only diff repaints, and combining marks in painted
 headings have explicit regressions. The decoration parens have both halves
@@ -726,7 +779,12 @@ now instead of one per word.
 - Only the strip's preview keeps a URL still forming out of the interner
   (*A URL still forming*). The Ctrl+O pager open on a reply still
   streaming, and an agent's transcript page, render the growing line their
-  own way and still intern each prefix they draw while open.
+  own way and still intern each prefix they draw while open; they also show
+  a link still forming as its source, `[label](https://…`, where the strip
+  shows the label (*A link still forming*).
+- A link still forming reads as its label only once its `(` arrives: a
+  `[label]` before it shows its brackets, and dropping them can cost the
+  strip a row the next words fill (*A link still forming*).
 - A real newline inside a source URL is not a visual wrap: separate source
   lines stay separate rather than guessing whether to concatenate them.
 - Scheme-less `www.…` text is not linked (OSC 8 needs a real URI; fabricating

@@ -563,12 +563,14 @@ impl StreamRender {
         // the frontier).
         let tail_src = &text[self.consumed..];
         // The line is still growing, on every chunk: a URL running to its end
-        // is looked up, never interned (`docs/rendering/links.md` *A URL still forming*).
+        // is looked up, never interned (`docs/rendering/links.md` *A URL still forming*),
+        // and a link whose target is still arriving reads as its label
+        // (*A link still forming*).
         let tail = crate::links::rendering_growing_line(tail_src, || {
             let mut tail = if tail_src.is_empty() && clone.in_table() {
                 Vec::new()
             } else {
-                clone.feed_line(tail_src)
+                clone.feed_growing_line(tail_src)
             };
             // A table is open — entering the trailing line (`self.renderer`),
             // or opened/kept open by it (`clone`): flush the buffered block off

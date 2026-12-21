@@ -209,7 +209,9 @@ an installer.
   written once, and a link with no target is its label. A label of several
   words is one
   underlined, clickable run, spaces included; `/export` spells the address
-  out whatever the screen shows. The URL
+  out whatever the screen shows. While a link's target is still streaming,
+  the strip shows its label, so a forming table never widens to an address
+  it will hide. The URL
   rides from the renderer (where it is still whole) to the paint boundary in
   `Style::underline_color` as an
   interned 24-bit id, stripped at emission — `docs/rendering/links.md`. A

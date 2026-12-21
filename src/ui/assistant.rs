@@ -202,6 +202,35 @@ pub(super) fn assistant_rows(
     width: u16,
     bullet: &str,
     color: Color,
+    emit: impl FnMut(Line<'static>),
+) {
+    reply_rows(text, width, bullet, color, false, emit);
+}
+
+/// [`assistant_lines`] for a reply whose **last line is still streaming**:
+/// that line fed the way the strip feeds it
+/// ([`AssistantRenderer::feed_growing_line`]) — the batch render the
+/// streaming tests hold scrollback plus the strip to.
+#[cfg(test)]
+pub(super) fn growing_assistant_lines(
+    text: &str,
+    width: u16,
+    bullet: &str,
+    color: Color,
+) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    reply_rows(text, width, bullet, color, true, |row| rows.push(row));
+    rows
+}
+
+/// The one body behind [`assistant_rows`]: `growing_tail` feeds the last
+/// line as one still streaming.
+fn reply_rows(
+    text: &str,
+    width: u16,
+    bullet: &str,
+    color: Color,
+    growing_tail: bool,
     mut emit: impl FnMut(Line<'static>),
 ) {
     let mut renderer = AssistantRenderer::new(width, bullet, color);
@@ -220,8 +249,14 @@ pub(super) fn assistant_rows(
             }
         }
     };
-    for line in text.split('\n') {
-        put(renderer.feed_line(line), &mut blanks);
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let rows = if growing_tail && lines.peek().is_none() {
+            renderer.feed_growing_line(line)
+        } else {
+            renderer.feed_line(line)
+        };
+        put(rows, &mut blanks);
     }
     // Flush a trailing table (one the reply ended on, with no closing line) — its
     // rows were buffered pending a close that never came. The streaming
@@ -398,6 +433,12 @@ pub(super) struct AssistantRenderer {
     /// buffered here and rendered **whole** only when the block closes (a line
     /// that does not continue it, or end-of-message via [`Self::flush`]).
     pub(super) table: TableState,
+    /// Whether the line being fed is a reply's trailing line, **still
+    /// streaming** ([`Self::feed_growing_line`]): a link whose destination is
+    /// still arriving then reads as its label alone ([`Self::previewed`]).
+    /// Only that line's own text — never a table it flushes, which was
+    /// buffered from lines that had ended.
+    growing: bool,
 }
 
 /// The [`AssistantRenderer`]'s GFM-table state machine (docs/rendering/table-streaming.md).
@@ -558,6 +599,7 @@ impl AssistantRenderer {
             fence_indent: 0,
             fence_lenient: Vec::new(),
             table: TableState::None,
+            growing: false,
         }
     }
 
@@ -569,6 +611,50 @@ impl AssistantRenderer {
         FED_LINES.with(|fed| fed.set(fed.get().saturating_add(1)));
         let rows = self.content_rows(line);
         self.stamp(rows)
+    }
+
+    /// [`Self::feed_line`] for a reply's **trailing line, still streaming** —
+    /// what the strip previews ([`StreamRender::preview`]). A link or image
+    /// whose destination is still arriving (`[label](https://exa`) reads as
+    /// its label alone, the link with no target it is so far, instead of the
+    /// raw source: the target streaming there is text the finished link
+    /// never shows where the terminal opens hyperlinks, and a forming table
+    /// re-fit its columns around it, then shrank when the `)` landed — the
+    /// blank rows the strip's floor kept (`docs/rendering/links.md` *A link
+    /// still forming*). The finished link is never narrower than its label,
+    /// so the strip only grows when it lands. None of this reaches
+    /// scrollback: a line with an open link is withheld whole
+    /// (`markdown::has_open_inline`) and committed as it ends.
+    pub(super) fn feed_growing_line(&mut self, line: &str) -> Vec<Line<'static>> {
+        self.growing = true;
+        let rows = self.feed_line(line);
+        self.growing = false;
+        rows
+    }
+
+    /// The inline `text` of the line being fed, as it renders: on the line
+    /// still streaming ([`Self::feed_growing_line`]), with a destination
+    /// still arriving closed on an empty one
+    /// ([`markdown::close_forming_link`]); untouched on any other.
+    fn previewed<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.growing {
+            markdown::close_forming_link(text)
+        } else {
+            Cow::Borrowed(text)
+        }
+    }
+
+    /// [`Self::previewed`] for a table row about to be buffered: on the line
+    /// still streaming, its last cell's destination still arriving closed
+    /// ([`markdown::close_forming_link_in_row`]).
+    fn previewed_row(&self, row: String) -> String {
+        if !self.growing {
+            return row;
+        }
+        match markdown::close_forming_link_in_row(&row) {
+            Cow::Owned(closed) => closed,
+            Cow::Borrowed(_) => row,
+        }
     }
 
     /// The row *content* spans for `line` (no bullet/indent prefix yet).
@@ -731,16 +817,17 @@ impl AssistantRenderer {
                     // A pipe-carrying line that doesn't start with `|`, inside a
                     // leading-pipe table, is the previous row's hard-wrapped tail
                     // — re-join it instead of minting a phantom one-cell row.
-                    match rows
+                    let line = match rows
                         .last()
                         .and_then(|prev| join_wrapped_table_row(prev, rest, aligns.len()))
                     {
                         Some(joined) => {
                             rows.pop();
-                            rows.push(joined);
+                            joined
                         }
-                        None => rows.push(rest.to_string()),
-                    }
+                        None => rest.to_string(),
+                    };
+                    rows.push(self.previewed_row(line));
                 }
                 self.table = TableState::Buffering {
                     header,
@@ -912,7 +999,7 @@ impl AssistantRenderer {
         // Tables live at the top level and in list items, never in a quote or
         // on a marker line.
         if !opened && !self.in_quote() && markdown::is_table_header_candidate(rest) {
-            self.table = TableState::PendingHeader(rest.to_string());
+            self.table = TableState::PendingHeader(self.previewed_row(rest.to_string()));
             return Vec::new();
         }
         self.paragraph_line(rest, !opened)
@@ -932,7 +1019,8 @@ impl AssistantRenderer {
         } else {
             self.separator()
         };
-        let segments = inline_spans(&markdown::parse_inline(text), self.base_style());
+        let text = self.previewed(text);
+        let segments = inline_spans(&markdown::parse_inline(&text), self.base_style());
         let rows = self.wrap(&segments);
         out.extend(self.emit(rows));
         self.close_block(Last::Paragraph);
@@ -949,7 +1037,8 @@ impl AssistantRenderer {
         } else {
             vec![(format!("{hashes} "), style)]
         };
-        segments.extend(inline_spans(&markdown::parse_inline(text), style));
+        let text = self.previewed(text);
+        segments.extend(inline_spans(&markdown::parse_inline(&text), style));
         let rows = self
             .wrap(&segments)
             .into_iter()
@@ -1263,7 +1352,12 @@ impl AssistantRenderer {
     /// the opening + bottom border), set apart like any block and drawn under
     /// the containers' prefixes.
     fn flush_table(&mut self) -> Vec<Vec<Span<'static>>> {
-        match std::mem::replace(&mut self.table, TableState::None) {
+        // What the table buffered is text as it was buffered: the line still
+        // streaming was closed then (`previewed_row`), and a line that had
+        // ended — a header the growing line failed to confirm — stays as
+        // written.
+        let growing = std::mem::replace(&mut self.growing, false);
+        let out = match std::mem::replace(&mut self.table, TableState::None) {
             TableState::None => Vec::new(),
             TableState::PendingHeader(header) => self.paragraph_line(&header, true),
             TableState::Buffering {
@@ -1277,7 +1371,9 @@ impl AssistantRenderer {
                 self.close_block(Last::Block);
                 out
             }
-        }
+        };
+        self.growing = growing;
+        out
     }
 
     /// Flush any buffered table at end-of-message, stamping bullet/indent. Both

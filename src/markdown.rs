@@ -573,6 +573,40 @@ fn split_cells(body: &str) -> Vec<String> {
     cells
 }
 
+/// [`close_forming_link`] for a table row still streaming: only its **last
+/// cell**, the one no `|` has closed yet, can hold a destination still
+/// arriving. Every cell before it is complete and stays as written — a
+/// `[label](https://x` there is the literal text its `|` made it.
+#[must_use]
+pub fn close_forming_link_in_row(row: &str) -> Cow<'_, str> {
+    let cell = last_cell_start(row);
+    match close_forming_link(&row[cell..]) {
+        Cow::Borrowed(_) => Cow::Borrowed(row),
+        Cow::Owned(closed) => Cow::Owned(format!("{}{closed}", &row[..cell])),
+    }
+}
+
+/// Where `row`'s last cell starts: just past its last unescaped `|` — the
+/// boundary [`split_cells`] splits at — or `0` for a row with none.
+fn last_cell_start(row: &str) -> usize {
+    let bytes = row.as_bytes();
+    let mut start = 0;
+    let mut j = 0;
+    while j < bytes.len() {
+        match bytes[j] {
+            // The escaped byte is skipped; `|` and `\` are ASCII, so a
+            // multibyte character's own bytes are never taken for either.
+            b'\\' => j += 2,
+            b'|' => {
+                j += 1;
+                start = j;
+            }
+            _ => j += 1,
+        }
+    }
+    start
+}
+
 /// If `line` is a table **delimiter row** — after ≤3 leading spaces, an unescaped
 /// pipe plus cells each matching `:?-+:?` (dashes with optional alignment colons)
 /// — return the per-column [`Alignment`]s, else `None`. Requiring a pipe keeps a
@@ -702,6 +736,34 @@ pub fn has_open_inline(text: &str) -> bool {
     InlineScan::scan(text).open
 }
 
+/// `text` — the inline content of a line still streaming — with a link or
+/// image whose **destination is still arriving** closed on an empty one:
+/// `see [the docs](https://exa` becomes `see [the docs]()`, `![alt](src`
+/// becomes `![alt]()`. A destination is still arriving when its `(` follows
+/// a closed label and no `)` matches it, so it runs to the end of the text;
+/// where several are open, the last is the one the next `)` closes.
+///
+/// Parsed after this, the link is its label alone — what a link with no
+/// target renders as — where the raw source would show the target that is
+/// still streaming, which the finished link never puts on screen beside its
+/// label where the terminal opens hyperlinks. The strip previews the line
+/// still growing this way (`docs/rendering/links.md` *A link still
+/// forming*); a line that has ended is never passed here, so an unclosed
+/// link stays the literal text CommonMark makes it. Anything else comes back
+/// untouched: a complete link, a label still open (`[the do`), a `[label]`
+/// no `(` has followed yet, brackets inside a code span.
+#[must_use]
+pub fn close_forming_link(text: &str) -> Cow<'_, str> {
+    // Nearly every line has no `](` at all, and is told apart without a parse.
+    if !text.contains("](") {
+        return Cow::Borrowed(text);
+    }
+    match InlineScan::scan(text).forming {
+        Some(paren) => Cow::Owned(format!("{})", &text[..=paren])),
+        None => Cow::Borrowed(text),
+    }
+}
+
 /// One delimiter run (`*`, `_`, or a `~~` pair) and what CommonMark's flanking
 /// rules let it do.
 #[derive(Debug, Clone, Copy)]
@@ -807,6 +869,9 @@ struct InlineScan {
     stack: Vec<Option<usize>>,
     /// An unsettled construct was seen (see [`has_open_inline`]).
     open: bool,
+    /// The byte offset of the `(` opening the last link or image destination
+    /// no `)` closes — one still arriving ([`close_forming_link`]).
+    forming: Option<usize>,
 }
 
 impl InlineScan {
@@ -820,6 +885,7 @@ impl InlineScan {
             tail: None,
             stack: Vec::new(),
             open: false,
+            forming: None,
         };
         let brackets = Brackets::new(text);
         let mut plain = String::new();
@@ -873,6 +939,10 @@ impl InlineScan {
                         scan.push(Piece::Node(node));
                         i = next;
                     } else {
+                        // An image's `[` lands here too, past its `!`.
+                        if let Some(paren) = open_destination(text, i, &brackets) {
+                            scan.forming = Some(paren);
+                        }
                         scan.open |= link_openable(text, i, &brackets);
                         plain.push('[');
                         i += 1;
@@ -1271,6 +1341,15 @@ fn link_openable(text: &str, i: usize, brackets: &Brackets) -> bool {
         Some('(') => brackets.round(text, after_label).is_none(), // `(url` unclosed
         Some(_) => false, // `[label]x` — settled, not a link
     }
+}
+
+/// The byte offset of the `(` after the label opening at byte `i`
+/// (`text[i] == '['`) when no `)` matches it — a destination still arriving,
+/// which then runs to the end of `text` ([`close_forming_link`]).
+fn open_destination(text: &str, i: usize, brackets: &Brackets) -> Option<usize> {
+    let (_, after_label) = brackets.square(text, i)?;
+    (text[after_label..].starts_with('(') && brackets.round(text, after_label).is_none())
+        .then_some(after_label)
 }
 
 /// Parse an autolink at byte `i` (`text[i] == '<'`): a URL — a 2–32 character
@@ -2096,7 +2175,8 @@ mod tests {
         // line, twice (once to try the link, once to ask whether it could
         // still form) — a 25 KB line of `![` took over a second per render,
         // which the strip pays on every chunk of a streaming reply. The
-        // brackets and parens are matched once per line now.
+        // brackets and parens are matched once per line now — and the
+        // strip's search for a destination still arriving is one more scan.
         let lines = [
             ("![a ".repeat(6_000), true),
             ("[a ".repeat(8_000), true),
@@ -2107,12 +2187,112 @@ mod tests {
         for (line, open) in &lines {
             assert_eq!(parse_inline(line), vec![Inline::Text(line.clone())]);
             assert_eq!(has_open_inline(line), *open, "{}", &line[..12]);
+            let closed = close_forming_link(line);
+            assert_eq!(
+                closed.len() < line.len(),
+                line.starts_with("[a](b"),
+                "{}",
+                &line[..12]
+            );
         }
         assert!(
             started.elapsed() < std::time::Duration::from_millis(500),
             "took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn close_forming_link_empties_a_destination_still_arriving() {
+        // A link or image whose `(` no `)` matches yet is closed on an empty
+        // destination, so the line still streaming parses as its label — the
+        // link with no target it is so far (`docs/rendering/links.md` *A link
+        // still forming*).
+        for (growing, closed) in [
+            ("see [the docs](https://exa", "see [the docs]()"),
+            ("[the docs](", "[the docs]()"),
+            ("![chart](https://img.example/c", "![chart]()"),
+            ("[a](https://x.com \"A ti", "[a]()"),
+            ("[a](<https://x.com/a b", "[a]()"),
+            ("[a(b](https://x", "[a(b]()"),
+            ("[`code`](https://x", "[`code`]()"),
+            // The destination the next `)` would close is the last one open.
+            ("[a](b [c](d", "[a](b [c]()"),
+            // A badge: an image inside a link whose own target is arriving.
+            (
+                "[![build](https://img.example/b.svg)](https://ci.exa",
+                "[![build](https://img.example/b.svg)]()",
+            ),
+        ] {
+            assert_eq!(close_forming_link(growing), closed, "{growing:?}");
+        }
+        assert_eq!(
+            parse_inline(&close_forming_link("see [the docs](https://exa")),
+            vec![
+                Inline::Text("see ".into()),
+                Inline::Link {
+                    text: vec![Inline::Text("the docs".into())],
+                    url: String::new(),
+                },
+            ],
+        );
+        assert_eq!(
+            parse_inline(&close_forming_link("![chart](https://img")),
+            vec![Inline::Image {
+                alt: "chart".into()
+            }],
+        );
+    }
+
+    #[test]
+    fn close_forming_link_leaves_a_settled_or_undecided_line_alone() {
+        for text in [
+            "plain words",
+            "[the docs](https://example.com) and more",
+            "[the docs](https://example.com)",
+            "[the do",
+            "[the docs]",
+            "[the docs] (https://x",
+            "`[a](b` is code",
+            r"\[a](https://x",
+            "(see https://x",
+        ] {
+            assert!(
+                matches!(close_forming_link(text), Cow::Borrowed(same) if same == text),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn close_forming_link_in_row_closes_only_the_last_cell() {
+        // Only the last cell of a row still streaming — the one no `|` has
+        // closed yet — can hold a destination still arriving.
+        assert_eq!(
+            close_forming_link_in_row("| Docs | [Read](https://exa"),
+            "| Docs | [Read]()"
+        );
+        assert_eq!(
+            close_forming_link_in_row("a | [b](https://x"),
+            "a | [b]()",
+            "a row with no leading pipe"
+        );
+        assert_eq!(
+            close_forming_link_in_row(r"| a | [b](https://x.com/a\|b"),
+            "| a | [b]()",
+            "an escaped pipe is cell text, not a boundary"
+        );
+        for row in [
+            "| [a](https://x | b",
+            "| a | [b](https://x |",
+            "| a | [b](https://x.com) |",
+            "| a | b",
+        ] {
+            assert!(
+                matches!(close_forming_link_in_row(row), Cow::Borrowed(same) if same == row),
+                "a cell a `|` closed is complete, however its link reads: {row:?}"
+            );
+        }
     }
 
     #[test]

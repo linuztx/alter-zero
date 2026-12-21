@@ -231,6 +231,16 @@ reply that has committed nothing yet still previews its bullet), and
 `finish` never consults the preview, so the settled reply is
 byte-identical.
 
+The floor's cost is that a partial state drawn taller than what it becomes
+leaves blank rows until later content fills them, and under a forming table
+nothing fills them before the block closes, since a table commits nothing
+until then. A link's target streaming in a table cell was the worst such
+state: the raw `[See FAQs](https://…` widened its column until the `)`
+landed and the grid shrank back to its labels, leaving eleven blank rows
+under a six-row grid at 135 columns. So the strip previews a link still
+forming as its label, whose finished form is never narrower
+(`docs/rendering/links.md` *A link still forming*).
+
 The rule lives in the renderer rather than the strip because only the
 renderer knows what it answered a token ago and what committed since:
 from a bare `Vec<Line>` the strip cannot tell "one withheld row and a
@@ -287,7 +297,10 @@ microseconds.
   fenced blocks between paragraphs and a two-row table, every prefix,
   three widths) and `a_fence_line_previews_one_blank_placeholder_row` (the
   closer's one blank row, the opener's break-plus-placeholder, the next
-  line replacing it, the bullet home untouched).
+  line replacing it, the bullet home untouched);
+  `a_forming_table_of_labelled_links_never_pads_the_strip` and
+  `a_labelled_link_still_forming_never_pads_the_strip` (no padding row while
+  a link's target streams, in a table or in prose).
 - `ui::tests::stream_stress`: the two tour tests above, and the no-shrink
   invariant inside `assert_stream_matches_batch` over the fuzz corpus.
 - `scripts/smoke.sh` Phase 121: the three watches, the settled transcript,
