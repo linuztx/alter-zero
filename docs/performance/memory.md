@@ -1101,6 +1101,12 @@ change is held to the old code's output by a test.
   sized off its frame header (`images::jpeg::frame_size`), seeking past the
   metadata segments ahead of it.
 
+Written to the same rule since: the request for a recap
+(`docs/slash-commands/recap.md`), which the app makes while it sits idle in a
+conversation that may have been open all day. It cuts each message before it
+escapes it and stops at the end of its window. `recap_memory` holds it to
+half a megabyte over 32 MiB of pasted logs.
+
 ## An idle animation, on the emptiest screen
 
 The banner mascot moves while the conversation is empty

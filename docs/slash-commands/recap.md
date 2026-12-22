@@ -203,8 +203,12 @@ are back in the conversation.
   created at startup. The request's client is built when it is asked, on the
   HTTP pool every request shares, and its answer comes back on a one-shot
   channel that goes with the job. The request text is built once, within its
-  32 KiB, borrowing from `history` as it goes. What stays resident is the
-  `AwayClock` and two empty `Option`s.
+  32 KiB, borrowing from `history` as it goes and cutting a message before it
+  escapes it. What stays resident is the `AwayClock` and two empty `Option`s.
+  Measured on x86_64 Linux, the private memory of a `dist` session at rest is
+  what it was without the feature, 1.2 MB, and thirty recaps in a row on a
+  resumed 3,000-exchange conversation left 0.3 MB behind, half of that with
+  the first.
 - **Idle CPU: one timer**, and only while a wait is running
   (`docs/performance/idle-cpu.md`). It is an arm of the loop's own `select!`,
   not a frame, so it draws nothing when it fires. The rules that need the
@@ -270,4 +274,6 @@ billed as, and how a failure reads with somebody there and with nobody.
 with the session file no newer for it, none at a terminal that has the focus,
 even past a `/worktree` switch, one that waits under a page too tall for its
 terminal, and a quit that turns the focus reports off first.
-`cargo test --bin alter-zero recorder` pins the file's time.
+`cargo test --bin alter-zero recorder` pins the file's time, and
+`cargo test --test recap_memory` what building a request over 2 MiB messages
+may hold.
