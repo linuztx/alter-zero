@@ -147,8 +147,8 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
 **The conversation's newest exchanges, and no more than 32 KiB** with the
 system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
 to. An exchange is what the user said and what the agent answered. The request
-carries the newest eight that were answered, and a newer message still waiting
-for its answer rides along (`RecapRequest::new`):
+carries the newest eight, and a newer message with no answer to it rides along
+(`RecapRequest::new`):
 
 ```
 <conversation>
@@ -179,9 +179,10 @@ Answer with the JSON object alone.
   objective each time one is set or edited. Tool calls and their output,
   thoughts, notices, errors and `!` commands stay out. They are long, and the
   reply already says what came of them; the prompt tells the model they exist.
-- **A turn that did not finish** says so (`CutShort`), whether the user
-  stopped it or an error ended it. Its last words read as though the work went
-  on, or were done, and a recap would tell it that way. What the error was
+- **How a turn ended** is said where its last words don't say it (`Ending`).
+  One the user stopped, or an error ended, reads as though the work went on,
+  or were done, and a recap would tell it that way. One that finished without
+  a word reads as though it were still to be answered. What an error was
   stays out: it is on the user's screen.
 - Where the beginning is left out, the conversation's **title** stands in for
   it (`docs/screen/thread-title.md`), so a recap of the last small steps can
@@ -190,7 +191,9 @@ Answer with the JSON object alone.
 - A reply recorded in pieces around its tool calls is one answer, and messages
   sent in a row are one request. A message sent while the agent worked opens
   an exchange of its own once the agent had said something, so each is told in
-  the order it was said.
+  the order it was said. So does one sent after a turn that ended without a
+  word: run together, "add tests", stopped at once, would read as answered by
+  the reply to "first fix the lint".
 - The budget is **shared fairly** (`fair_cap`): short texts stay whole and the
   long ones are cut to one length, in their middle, around `[… cut …]`. A
   pasted log cannot push the rest of the conversation out, and how a message

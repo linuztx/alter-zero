@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::app::{HistoryItem, INTERRUPT_NOTICE, Role};
+use crate::clipboard::PASTE_FAILED;
 use crate::goal::objective_in;
 use crate::thread_title::{TITLE_MAX_CHARS, cut_chars, escape, json_objects, plain_line};
 
@@ -34,8 +35,8 @@ pub const RECAP_SYSTEM_PROMPT: &str = include_str!("../prompts/recap.md");
 /// an hour's work and for a week's.
 pub const RECAP_PROMPT_MAX_BYTES: usize = 32 * 1024;
 
-/// How many of the newest answered exchanges one request carries. A newer
-/// message still waiting for its answer rides along with them.
+/// How many of the newest exchanges one request carries. A newer message with
+/// no answer to it rides along with them.
 pub const RECAP_WINDOW: usize = 8;
 
 /// The character cap on a recap's summary. The prompt asks for a third of
@@ -105,19 +106,23 @@ pub enum RecapTrigger {
 }
 
 /// One exchange as a request carries it: what the user said, what the agent
-/// answered — empty while it has not — and what kept it from finishing.
+/// answered — empty where it said nothing — and how its work ended, `None`
+/// where nothing says it did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Exchange {
     pub asked: String,
     pub answered: String,
-    pub cut_short: Option<CutShort>,
+    pub ended: Option<Ending>,
 }
 
-/// What ended an exchange's work before it was done. Its last words read as
-/// though it went on, or as though it were finished, so the model is told.
+/// How an exchange's work ended. Its last words may read as though it went
+/// on, or as though it were finished, so the model is told where they don't
+/// say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CutShort {
-    /// The user stopped it.
+pub enum Ending {
+    /// The turn ran to its end.
+    Finished,
+    /// The user stopped it before it was done.
     Stopped,
     /// An error did. Which one is on the user's screen.
     Failed,
@@ -150,7 +155,7 @@ impl RecapRequest {
     /// user has said nothing in it yet.
     ///
     /// The history is read from its end on borrowed text, and only until the
-    /// newest [`RECAP_WINDOW`] answered exchanges are found: nothing older is
+    /// newest [`RECAP_WINDOW`] exchanges are found: nothing older is
     /// looked at, and nothing is copied but what the request sends. Too much
     /// for one request is shared out fairly — the short texts stay whole and
     /// the long ones are cut to one length — so a pasted log cannot push the
@@ -172,7 +177,7 @@ impl RecapRequest {
                 Exchange {
                     asked: side_text(items, Side::Asked, cap),
                     answered: side_text(items, Side::Answered, cap),
-                    cut_short: cut_short(behind),
+                    ended: ending(behind),
                 }
             })
             .collect();
@@ -236,11 +241,13 @@ impl RecapRequest {
             if !exchange.answered.is_empty() {
                 push_tagged(&mut prompt, "agent", &exchange.answered);
             }
-            prompt.push_str(match exchange.cut_short {
-                Some(CutShort::Stopped) => "[Stopped by the user before it was done]\n",
-                Some(CutShort::Failed) => "[Failed before it was done]\n",
-                None if exchange.answered.is_empty() => "[Not answered yet]\n",
-                None => "",
+            let silent = exchange.answered.is_empty();
+            prompt.push_str(match exchange.ended {
+                Some(Ending::Stopped) => "[Stopped by the user before it was done]\n",
+                Some(Ending::Failed) => "[Failed before it was done]\n",
+                Some(Ending::Finished) if silent => "[Finished without a reply]\n",
+                None if silent => "[Not answered yet]\n",
+                Some(Ending::Finished) | None => "",
             });
         }
         prompt.push_str("</conversation>\n\n");
@@ -314,31 +321,35 @@ impl Span {
     }
 }
 
-/// The newest exchanges in `history`, newest first: up to [`RECAP_WINDOW`]
-/// answered ones, and a newer message still waiting for its answer — with
-/// whether the conversation goes further back than they do.
+/// The newest exchanges in `history`, newest first: up to [`RECAP_WINDOW`] of
+/// them, and a newer message with no answer to it — with whether the
+/// conversation goes further back than they do.
 ///
 /// Read from the end, an exchange opens where its answer ends and closes at
-/// the next answer behind its request. So a reply recorded in pieces around
-/// its tool calls is one answer, and messages sent in a row are one request;
-/// a message sent once the agent had spoken opens an exchange of its own,
+/// what was said before its request. So a reply recorded in pieces around its
+/// tool calls is one answer, and messages sent in a row are one request — in
+/// a row meaning that no turn ended between them: one that said nothing has a
+/// request of its own, or the next one's answer would read as the answer to
+/// both. A message sent once the agent had spoken opens an exchange too,
 /// which keeps what was said in its order.
 fn newest_exchanges(history: &[HistoryItem]) -> (Vec<Span>, bool) {
     let mut spans: Vec<Span> = Vec::with_capacity(RECAP_WINDOW + 1);
-    let mut answered = 0;
     let mut open = Span::default();
+    // Whether a turn ended between the item at hand and what `open` holds.
+    let mut ended = false;
     for (at, item) in history.iter().enumerate().rev() {
         let Some((side, text)) = said(item) else {
+            ended |= ends_a_turn(item);
             continue;
         };
-        if side == Side::Answered && open.asked > 0 {
-            answered += usize::from(open.answered > 0);
+        if open.asked > 0 && (side == Side::Answered || ended) {
             spans.push(std::mem::take(&mut open));
-            if answered == RECAP_WINDOW {
+            if spans.len() == RECAP_WINDOW + usize::from(spans[0].answered == 0) {
                 return (spans, true);
             }
         }
         open.take_in(at, side, text);
+        ended = false;
     }
     // Words with no request behind them are no exchange.
     if open.asked > 0 {
@@ -453,26 +464,52 @@ pub fn worth_recapping(history: &[HistoryItem]) -> bool {
     false
 }
 
-/// What kept the work behind an exchange's last words from finishing, read
-/// off what its turn left after them — `None` for one that ran to its end, or
-/// still runs.
+/// The red line `item` is, if a turn can have ended on it: a picture that
+/// would not paste leaves one too, whatever the turn is doing.
+fn red_line(item: &HistoryItem) -> Option<&str> {
+    match item {
+        HistoryItem::Message(message)
+            if message.role == Role::Error && !message.text.starts_with(PASTE_FAILED) =>
+        {
+            Some(&message.text)
+        }
+        _ => None,
+    }
+}
+
+/// Whether a turn leaves `item` where it ends: its receipt, or the red line
+/// it was cut short by.
+fn ends_a_turn(item: &HistoryItem) -> bool {
+    matches!(item, HistoryItem::Summary(_)) || red_line(item).is_some()
+}
+
+/// How the work behind an exchange's last words ended, read off what its turn
+/// left after them — `None` where it left nothing: it still runs, or never
+/// did.
 ///
 /// A red line ends a turn only from inside it. One past the receipt the turn
 /// closed on is about something else, as a stopped `/compact` is — unless
 /// something only a turn reads or writes stands between the two: then a turn
 /// that started by itself, as when an agent finishes, broke off there.
-fn cut_short(behind: &[HistoryItem]) -> Option<CutShort> {
+fn ending(behind: &[HistoryItem]) -> Option<Ending> {
     let mut red = None;
     for (at, item) in behind.iter().enumerate().rev() {
+        if let Some(line) = red_line(item) {
+            red = Some(if line == INTERRUPT_NOTICE {
+                Ending::Stopped
+            } else {
+                Ending::Failed
+            });
+            continue;
+        }
         match item {
-            HistoryItem::Message(m) if m.role == Role::Error => {
-                red = Some(if m.text == INTERRUPT_NOTICE {
-                    CutShort::Stopped
+            HistoryItem::Summary(_) => {
+                return Some(if stopped(&behind[..at]) {
+                    Ending::Stopped
                 } else {
-                    CutShort::Failed
+                    Ending::Finished
                 });
             }
-            HistoryItem::Summary(_) => return stopped(&behind[..at]).then_some(CutShort::Stopped),
             HistoryItem::Message(_) | HistoryItem::Recap(_) | HistoryItem::Compaction(_) => {}
             HistoryItem::Tool(tool) if tool.shell => {}
             _ if red.is_some() => return red,
@@ -826,6 +863,7 @@ mod tests {
 
     const STOPPED: &str = "[Stopped by the user before it was done]";
     const FAILED: &str = "[Failed before it was done]";
+    const SILENT: &str = "[Finished without a reply]";
 
     #[test]
     fn a_turn_that_was_stopped_or_failed_is_not_told_as_finished() {
@@ -870,6 +908,91 @@ mod tests {
         ];
         assert_eq!(notes(&stopped), [STOPPED]);
         assert_eq!(notes(&[user("ship it")]), ["[Not answered yet]"]);
+    }
+
+    #[test]
+    fn a_turn_that_finished_without_a_word_is_not_still_waiting() {
+        // It made its calls and had nothing to add.
+        let history = [user("format it"), read_call("port = 8080"), receipt()];
+        assert_eq!(notes(&history), [SILENT]);
+    }
+
+    #[test]
+    fn a_turn_that_ended_before_a_word_is_an_exchange_of_its_own() {
+        // Run together with the message after it, "add tests" would read as
+        // answered by "Lint fixed.".
+        for (end, note) in [
+            (
+                vec![message(Role::Error, INTERRUPT_NOTICE), receipt()],
+                STOPPED,
+            ),
+            (vec![message(Role::Error, "no route to host")], FAILED),
+            (vec![receipt()], SILENT),
+        ] {
+            let mut history = vec![user("add tests"), read_call("port = 8080")];
+            history.extend(end);
+            history.extend([user("first fix the lint"), agent("Lint fixed."), receipt()]);
+            assert_eq!(
+                carried(&history),
+                [
+                    pair("add tests", ""),
+                    pair("first fix the lint", "Lint fixed.")
+                ],
+                "{history:?}"
+            );
+            assert_eq!(notes(&history), [note]);
+        }
+        // A message the running turn took in between two calls ended nothing.
+        let steered = [
+            user("add tests"),
+            read_call("port = 8080"),
+            user("and fix the lint"),
+            agent("Both are done."),
+            receipt(),
+        ];
+        assert_eq!(
+            carried(&steered),
+            [pair("add tests\n\nand fix the lint", "Both are done.")]
+        );
+    }
+
+    #[test]
+    fn a_picture_that_would_not_paste_ends_no_turn() {
+        // Ctrl+V can fail while a turn runs, and leaves a red line of its own.
+        let paste = message(
+            Role::Error,
+            format!("{PASTE_FAILED} no image on the clipboard"),
+        );
+        let steered = [
+            user("add tests"),
+            paste.clone(),
+            user("and fix the lint"),
+            agent("Both are done."),
+            receipt(),
+        ];
+        assert_eq!(
+            carried(&steered),
+            [pair("add tests\n\nand fix the lint", "Both are done.")]
+        );
+        assert_eq!(notes(&[user("add tests"), agent("Added."), paste]), [""; 0]);
+    }
+
+    #[test]
+    fn turns_that_said_nothing_take_their_place_in_the_window() {
+        // Only the newest rides along with it, or a request would grow with
+        // the number of turns that were stopped.
+        let history: Vec<HistoryItem> = (1..=40)
+            .flat_map(|n| {
+                [
+                    user(format!("ask {n}")),
+                    message(Role::Error, INTERRUPT_NOTICE),
+                    receipt(),
+                ]
+            })
+            .collect();
+        let carried = carried(&history);
+        assert_eq!(carried.len(), RECAP_WINDOW + 1);
+        assert_eq!(carried[0], pair("ask 32", ""));
     }
 
     #[test]

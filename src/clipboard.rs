@@ -233,6 +233,11 @@ impl<W: Write> Write for CappedWriter<W> {
     }
 }
 
+/// How the red notice of a picture that would not paste opens; the reason
+/// follows. Ctrl+V works while a turn runs, so a red line that opens on this
+/// is no turn's end (`crate::recap`).
+pub const PASTE_FAILED: &str = "Failed to paste image:";
+
 /// Read an image from the system clipboard and save it into the paste folder
 /// `dir` — `{config_home}/image-cache/{session}`, [`paste_store_dir`],
 /// created here on first use — as the folder's next number, `{N}.{ext}`,
@@ -243,7 +248,8 @@ impl<W: Write> Write for CappedWriter<W> {
 /// On any failure — no clipboard server (headless / unsupported), nothing
 /// image-shaped on the clipboard, or an encode/write error — returns a short
 /// human-readable message for the red `Failed to paste image: {msg}` notice the
-/// loop commits (codex's `new_error_event`), and leaves nothing in the folder.
+/// loop commits ([`PASTE_FAILED`], codex's `new_error_event`), and leaves
+/// nothing in the folder.
 /// On Linux a session naming **no display at all** is refused first, before
 /// anything is probed (`require_display`): that is every container and SSH
 /// login, where the old answer was whatever arboard's X11 probe ran into.

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use crate::APP_NAME;
-use crate::recap::{CutShort, Recap, RecapRequest, parse_recap};
+use crate::recap::{Ending, Recap, RecapRequest, parse_recap};
 use crate::thread_title::{cut_chars, plain_line};
 
 /// How long the demo takes to write one: long enough to see that it is being
@@ -21,11 +21,11 @@ const QUOTE_MAX_CHARS: usize = 60;
 pub fn demo_recap(request: &RecapRequest) -> Option<Recap> {
     let last = request.exchanges().last()?;
     let quote = cut_chars(&plain_line(&last.asked), QUOTE_MAX_CHARS);
-    let stands = match last.cut_short {
-        Some(CutShort::Stopped) => "was stopped before its reply was done",
-        Some(CutShort::Failed) => "failed before its reply was done",
+    let stands = match last.ended {
+        Some(Ending::Stopped) => "was stopped before its reply was done",
+        Some(Ending::Failed) => "failed before its reply was done",
         None if last.answered.is_empty() => "is still waiting for its reply",
-        None => "has its reply",
+        Some(Ending::Finished) | None => "has its reply",
     };
     let answer = serde_json::json!({
         "summary": format!(
