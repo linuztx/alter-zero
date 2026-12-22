@@ -174,12 +174,21 @@ pub fn parse_title(reply: &str) -> Option<String> {
 /// model printed around them: a code fence, a preamble, a thought. What every
 /// small answer the app asks a model for is read with — a title here, a
 /// recap in [`crate::recap`].
+///
+/// A control character is read as a space. A string that holds one is no
+/// JSON, and small models break their lines inside a string all the same;
+/// between tokens a space says as much, and each text read here ends as one
+/// plain line anyway.
 pub(crate) fn json_objects<T: DeserializeOwned>(reply: &str) -> impl DoubleEndedIterator<Item = T> {
-    reply.match_indices('{').filter_map(|(at, _)| {
+    let reply = reply.replace(|c: char| c.is_ascii_control(), " ");
+    (0..reply.len()).filter_map(move |at| {
+        if reply.as_bytes()[at] != b'{' {
+            return None;
+        }
         serde_json::Deserializer::from_str(&reply[at..])
             .into_iter::<T>()
-            .next()
-            .and_then(Result::ok)
+            .next()?
+            .ok()
     })
 }
 
@@ -446,6 +455,15 @@ mod tests {
         ] {
             assert_eq!(parse_title(reply).as_deref(), Some("Fix CI"), "{reply:?}");
         }
+    }
+
+    #[test]
+    fn a_line_break_written_raw_costs_no_title() {
+        // A string that holds one is no JSON, and small models write them.
+        assert_eq!(
+            parse_title("{\"title\": \"Fix the\n\tbuild\"}").as_deref(),
+            Some("Fix the build")
+        );
     }
 
     #[test]

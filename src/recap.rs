@@ -1242,6 +1242,19 @@ mod tests {
     }
 
     #[test]
+    fn a_line_break_written_raw_costs_no_recap() {
+        // A string that holds one is no JSON, and small models write them.
+        let reply = "{\n\t\"summary\": \"The parser is done.\nIts tests\r\n\tpass.\",\n\t\"next_action\": \"Run\nthe linter.\"\n}";
+        assert_eq!(
+            parse_recap(reply),
+            recap(
+                "The parser is done. Its tests pass.",
+                Some("Run the linter.")
+            )
+        );
+    }
+
+    #[test]
     fn the_last_answer_is_the_one_meant() {
         // A model that thinks aloud repeats the form it was shown, or drafts
         // one first, and ends on its answer.

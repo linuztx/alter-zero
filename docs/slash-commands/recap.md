@@ -214,6 +214,8 @@ content:
 - a code fence or a preamble around the object is passed over, and of several
   the last that says something counts, since a model that drafts its answer
   gives the one it means at the end;
+- a line break or a tab written raw inside a text is a space. It makes the
+  object no JSON, and small models write them all the same;
 - a next action that is no text, or that only spells out there is none
   (`"null"`, `"None."`, `"N/A"`), is none;
 - a reply with no such object is no recap, even a line that reads like one,
