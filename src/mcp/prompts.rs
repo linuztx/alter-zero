@@ -185,8 +185,9 @@ pub fn parse_prompt_result(result: &Value) -> Result<String, String> {
 }
 
 /// One message's content as text, and whether any of it is words: a picture
-/// is only named. The protocol has one block per message; a server written
-/// against a tool result's shape sends a list, and some send the bare text.
+/// or a binary file is only named. The protocol has one block per message; a
+/// server written against a tool result's shape sends a list, and some send
+/// the bare text.
 fn message_text(content: Option<&Value>) -> (String, bool) {
     let mut worded = false;
     let mut read = |item: &Value| {
@@ -194,10 +195,15 @@ fn message_text(content: Option<&Value>) -> (String, bool) {
             Value::String(text) => Some(text.clone()),
             item => content_text(item, None),
         }?;
-        worded |= !matches!(
-            item.get("type").and_then(Value::as_str),
-            Some("image" | "audio")
-        ) && !text.trim().is_empty();
+        let words = match item.get("type").and_then(Value::as_str) {
+            Some("image" | "audio") => "",
+            Some("resource") => item
+                .pointer("/resource/text")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            _ => &text,
+        };
+        worded |= !words.trim().is_empty();
         Some(text)
     };
     let text = match content {
@@ -839,16 +845,20 @@ mod tests {
         ]});
         let text = parse_prompt_result(&result).expect("a prompt with text");
         assert_eq!(text, "Look:\n\n[image: image/png, 3.0 KB — not sent]");
-        // Nothing but a picture is a prompt that says nothing.
-        let picture = json!({"messages": [
-            {"role": "user", "content": {
-                "type": "image", "mimeType": "image/png", "data": "AAAA"
-            }}
-        ]});
-        assert_eq!(
-            parse_prompt_result(&picture),
-            Err("the prompt has no text".to_string())
-        );
+        // Nothing but what the model isn't given is a prompt that says nothing.
+        for content in [
+            json!({"type": "image", "mimeType": "image/png", "data": "AAAA"}),
+            json!({"type": "audio", "mimeType": "audio/wav", "data": "AAAA"}),
+            json!({"type": "resource", "resource": {"uri": "file:///a.bin", "blob": "AAAA"}}),
+            json!({"type": "resource", "resource": {"uri": "file:///a.txt", "text": "\n"}}),
+        ] {
+            let result = json!({"messages": [{"role": "user", "content": content}]});
+            assert_eq!(
+                parse_prompt_result(&result),
+                Err("the prompt has no text".to_string()),
+                "{result}"
+            );
+        }
     }
 
     #[test]
