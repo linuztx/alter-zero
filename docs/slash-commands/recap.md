@@ -1,0 +1,339 @@
+# `/recap` — where the work stands
+
+Date: 2026-12-22
+
+A few sentences the model writes about the conversation, for a user coming
+back to it: what they were trying to do, what is finished, what still stands
+in the way, and the next step when the conversation names one.
+
+```
+● Recap
+  ⎿  You are moving the login flow to OAuth. The callback route and the token refresh are written and their
+     unit tests pass, but nothing has run against the real provider yet.
+     Next: Decide whether existing sessions are signed out when this ships.
+```
+
+The title on the input box's rule says what a conversation is *about*
+(`docs/screen/thread-title.md`). This says how far it got, which otherwise
+takes scrolling back through the last hour's replies to work out.
+
+A recap is written for the user, never for the model. It joins the transcript
+and the session file, and nothing the model is sent changes by it. That is the
+difference from `/compact`, whose summary is written for the model and takes
+the conversation's place in its context (`docs/context/compact.md`).
+
+## When one is written
+
+### On `/recap`
+
+`/recap` asks for one at once, however short the conversation is. The strip
+shows that it is being written, and the composer stays free meanwhile:
+
+```
+● Recapping the conversation… (esc to interrupt)
+
+──────────────────────────────────────────────────
+❯ a draft typed while it is written
+```
+
+| `/recap` says no | because |
+| --- | --- |
+| `/recap is disabled while a task is in progress` | what it would tell is still being written |
+| `A recap is already being written` | one at a time |
+| `Nothing to recap` | the user has said nothing to the agent yet |
+
+An agent's session view does not list it: a recap tells the main conversation
+and lands there.
+
+What the user does next always wins over a recap being written. **Esc** lets
+go of it, in the place in Esc's order where it would interrupt a turn
+(`docs/input/interrupt.md`): after it has closed an open band or an empty
+shell mode, and before it primes the Esc-Esc rewind or quits, so the Esc that
+stops a recap does neither as well. A message, a `!` command or `/compact`
+lets go of it too, since it would tell a conversation that has moved on, and
+so do `/clear`, `/resume` and a rewind, whose conversation is another one.
+Nothing is recorded and nothing is said about one let go of.
+
+A turn that starts by itself, as when a background agent finishes, stops one
+as well. The user did nothing then and is still waiting for it, so a toast
+says what happened: `Recap stopped: the agent is back at work`
+(`App::overtake_recap`).
+
+A `/recap` that fails says why in a red toast, `Recap failed: {reason}`.
+
+### On its own
+
+Half an hour after the user leaves the terminal, the conversation is recapped
+unasked, so the recap is there when they come back. All of this has to hold,
+for the whole half hour (`App::wants_recap`):
+
+- the terminal is **out of focus**, and nothing was typed in it since;
+- **nothing is left to happen**: no turn runs and no subagent is still
+  working, whose end would start one; the conversation is not another
+  terminal's, shown read-only (`docs/sessions/session-lock.md`), and no
+  startup review waits for an answer. A background shell does not count: a
+  dev server runs for as long as the session does, and would hold every
+  recap off;
+- the conversation has **moved on** (`recap::worth_recapping`): it has at
+  least three finished turns, or two since its last recap, whoever asked for
+  that one. A turn that failed or that the user stopped is not a finished one.
+  A shorter conversation is read in a glance, and stepping away twice over the
+  same work would say the same thing twice;
+- **Auto recap** is on in `/settings`.
+
+The wait starts when the last of these becomes true, so a turn that finishes
+an hour after the user left is recapped half an hour after it finished. It is
+measured on the monotonic clock, which stands still while Linux or macOS
+sleeps, so a closed laptop has the rest of its half hour left when it wakes.
+
+This one shows nothing until it lands: no row in the strip, no toast. It is
+dropped the moment the user is back, since they are reading the conversation
+themselves by then. A failure is silent as well, and is tried once more 30
+seconds later, when a dropped connection may be back. After that nothing is
+asked until the user has been back or another turn has run.
+
+### Knowing that the user left
+
+The terminal says so. `term::init` turns on **focus reports**
+(`EnableFocusChange`, DEC mode 1004) beside bracketed paste, and the terminal
+then sends `ESC [ O` as its window or tab loses the focus and `ESC [ I` as it
+gets it back. They arrive through the one stdin reader as crossterm's
+`FocusLost` and `FocusGained` (AGENTS.md invariant 1), and `restore`, the
+panic hook and a failed start turn the mode off again, so a shell never
+inherits a terminal that reports its focus. `-p` never turns it on.
+
+- **Any key counts as being back** (`Session::note_user_activity`), as does a
+  paste, for a terminal that says it lost the focus and never that it got it
+  back.
+- **A terminal that never reports** leaves the user present for good, so
+  nothing is recapped unasked, and `/recap` is still there. tmux is the usual
+  one: it passes the reports on only with `set -g focus-events on`, which is
+  off by default and which an attached client takes up when it attaches again.
+- **Native Windows** reports the focus through the console API without being
+  asked, so it needs no mode (`docs/architecture/windows.md`).
+- **An Esc on the way out** can be read in one piece with the report behind
+  it, `ESC ESC [ O`. crossterm made that an Esc and a typed `[O`; the vendored
+  copy reads both events (`vendor/README.md`).
+- **`/worktree` hands the absence on** (`App::is_away`). The terminal says that
+  it lost the focus once, and the session that takes over in the other
+  checkout would never hear of it (`docs/sessions/worktree.md`).
+
+## What is asked
+
+One tools-free `[system, user]` request, streamed and drained silently. It is
+the thread title's and auto mode's verdicts' shape, over the same five wire
+formats (`OpenAiClient::stream_chat`).
+
+**The session's own model, at its default thinking level.** The config is the
+classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
+
+- the provider and the model the conversation runs on. A title needs only a
+  cheap model, and `ALTER_ZERO_THREAD_TITLE_MODEL` names one; a recap weighs
+  the work itself, and the model that did it is the one to say where it
+  stands, so no variable names another;
+- **no thinking mode**, which is the model's own default and never an explicit
+  off. Whatever `/effort` is set to buys hard work, and sixty words are not
+  hard work; an explicit off is a parameter some models refuse. On the wire
+  that spells the level in the model id, the id is still the one the
+  session's requests name;
+- the **standard speed tier**, since a priority tier bills more for an answer
+  nobody is timing.
+
+**The conversation's newest exchanges, and no more than 32 KiB** with the
+system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
+to. An exchange is what the user said and what the agent answered. The request
+carries the newest eight that were answered, and a newer message still waiting
+for its answer rides along (`RecapRequest::new`):
+
+```
+<conversation>
+[Earlier exchanges left out. The conversation's title: Port the parser to the new lexer]
+<user>
+now its tests
+</user>
+<agent>
+Ported. All 41 of them pass.
+</agent>
+<user>
+and the error messages
+</user>
+<agent>
+Rewriting them against the new spans.
+</agent>
+[Stopped by the user before it was done]
+<user>
+keep the old wording
+</user>
+[Not answered yet]
+</conversation>
+
+Answer with the JSON object alone.
+```
+
+- Only what was **said** is read: messages and replies, and a goal's
+  objective each time one is set or edited. Tool calls and their output,
+  thoughts, notices, errors and `!` commands stay out. They are long, and the
+  reply already says what came of them; the prompt tells the model they exist.
+- **A turn that did not finish** says so (`CutShort`), whether the user
+  stopped it or an error ended it. Its last words read as though the work went
+  on, or were done, and a recap would tell it that way. What the error was
+  stays out: it is on the user's screen.
+- Where the beginning is left out, the conversation's **title** stands in for
+  it (`docs/screen/thread-title.md`), so a recap of the last small steps can
+  still say what they were steps of. It is the title the session file records,
+  whether or not **Thread title** shows it.
+- A reply recorded in pieces around its tool calls is one answer, and messages
+  sent in a row are one request. A message sent while the agent worked opens
+  an exchange of its own once the agent had said something, so each is told in
+  the order it was said.
+- The budget is **shared fairly** (`fair_cap`): short texts stay whole and the
+  long ones are cut to one length, in their middle, around `[… cut …]`. A
+  pasted log cannot push the rest of the conversation out, and how a message
+  opens and how it ends both survive.
+- `&`, `<` and `>` are escaped, so nothing said can close its own tag and
+  write the prompt's structure.
+- After a `/compact` the request still reads the messages themselves, which
+  the history keeps. A secret the user typed is in it as its placeholder, as
+  it is in every request (`docs/slash-commands/secrets.md`).
+
+The system prompt is `prompts/recap.md` (`RECAP_SYSTEM_PROMPT`). It asks for
+40 to 60 words in the user's own language, for the whole task rather than its
+last step, for what is proposed, written, tested and released to be kept
+apart, for every open caveat to be kept, and for a next step only when the
+conversation names one.
+
+**The answer** is `{"summary": "…", "next_action": "…"}`, `next_action` null
+when there is none. `parse_recap` reads its form leniently, and not its
+content:
+
+- a code fence or a preamble around the object is passed over, and of several
+  the last that says something counts, since a model that drafts its answer
+  gives the one it means at the end;
+- a next action that is no text, or that only spells out there is none
+  (`"null"`, `"None."`, `"N/A"`), is none;
+- a reply with no such object is no recap, even a line that reads like one,
+  because a refusal must never be shown as where the work stands.
+
+Each text is cleaned to one plain line as a title is, with control characters
+and bidi overrides dropped, and cut at 700 and 200 characters.
+
+**Failures.** A failed request is asked again on the session's **Error retry**
+budget, by the classifier's rule (`classifier::request_with_retries`): only a
+failure asking again can fix, only within its 30 seconds, and never a host
+that cannot be reached. An answer with no recap in it fails with
+`the model gave no recap`, and there is no repair turn: whoever wants a recap
+asks for another. An answer past 128 KiB, thinking included, is hung up on
+(`RECAP_ANSWER_MAX_BYTES`), so a model caught in a loop is neither paid for
+nor held in memory.
+
+**The bill.** A recap is a small request of its own. GitHub Copilot counts a
+`/recap` as the user's, as it does a `/compact`, since they typed it. One
+nobody asked for is the app's own idea: it goes as a side request
+(`OpenAiClient::as_side_request`) and costs no premium request
+(`docs/providers/copilot.md`). Either is left out of the conversation's token
+counts, as a title's is, since those are the turns'.
+
+## Where it goes
+
+The answer lands as a `HistoryItem::Recap` at the end of the history, stamped
+like every item, if it still stands (`App::apply_recap`): it answers the
+newest request, in the conversation it was asked about, and for one nobody
+asked for, the user is still away. `App` holds the round and the history epoch
+that decide it, as it does for a title.
+
+- **The cell** is the goal cell's (`ui::recap_lines`): the accent `●` and a
+  bold heading over a body in the `⎿` gutter, the next step on a row of its
+  own behind a bold `Next:`. A recap that lands under Ctrl+O, Ctrl+D or an
+  agent's session view waits with the other commits and is there on the way
+  back (AGENTS.md invariant 4).
+- **The session file** holds it as a `recap` record
+  (`docs/sessions/resume.md`), so `--continue`, `--resume`, `/resume` and
+  `/fork` bring it back in its place, and a build from before it skips the
+  line. A rewind past it drops it with the turns after it.
+- **The file's time** stays as it was for a recap nobody asked for
+  (`SessionRecorder::sync_unasked`). It says when the conversation was last
+  used, and `--continue` takes the newest: a conversation left open would
+  otherwise come back ahead of the one its user had gone to work in.
+- **The model never reads one** (`context::context_messages` skips it): the
+  requests with a recap in the history are the requests without it, byte for
+  byte, so the cached prefix holds (`docs/llm/prompt-caching.md`). The next
+  recap does not read it either.
+- `/export` and Ctrl+O show it, `/copy` still copies the agent's last reply,
+  and `-p` neither writes one nor reports a resumed conversation's.
+
+## What it costs an idle session
+
+Nearly every session holds no recap nearly all the time, so nothing is kept
+for one. Its channel, its thread and its client are made for the request and
+go with the answer (`tui::recap::RecapJob`, `llm::recap::RecapWriter`), and
+the request is cut to its budget on borrowed text before anything is copied.
+Twenty recaps of an 8 MB conversation raise the peak by about a quarter of a
+megabyte in all and leave nothing that grows (`docs/performance/memory.md` *A
+recap is a request and no more*, held by `tests/recap_memory.rs`).
+
+The wait costs one timer in the loop's `select!`, armed only while a recap is
+wanted. It draws nothing and polls nothing, and the whole half hour is a
+handful of wakeups, none of them in phase 179's window
+(`docs/performance/idle-cpu.md`). While the user is here, the loop bottom's
+check is one flag read.
+
+## The offline demo
+
+The dummy is a real backend here too (`docs/testing/dummy-backend.md`):
+`DummyAi::spawn_recap` answers 1.2 seconds after it is asked, long enough to
+see the row and to press Esc on it. It says that the demo is offline, quotes
+the last message, says whether that has its reply or was stopped before it, and
+names `/login` and `/model` as the next step, all in the answer's real form and
+read back through `parse_recap`.
+
+## Turning it off
+
+`/settings` → **Auto recap**, per directory (`docs/config/settings.md`), or
+`ALTER_ZERO_AUTO_RECAP=0` for one run. Off, nothing is recapped unasked, and
+`/recap` still works. Turning it off while one nobody asked for is being
+written drops that one.
+
+The half hour is not a setting. `ALTER_ZERO_RECAP_DELAY_SECS` shortens it for
+the smoke suite (`0` waits forever), as `ALTER_ZERO_STARTUP_DELAY_MS` does the
+demo's pause.
+
+## Code
+
+| What | Where |
+| --- | --- |
+| The request and its budget, the answer's parse, when a recap is worth writing, and the wait (pure) | `src/recap.rs`, `prompts/recap.md` |
+| The model call: the config, the retries, the answer's cap | `src/llm/recap.rs`, `src/llm/classifier.rs` (`request_with_retries`) |
+| The seam: `ReplySource::spawn_recap`, one answer whatever came of it, defaulting to none | `src/stream/source.rs`, `src/llm/backend.rs` |
+| The demo's recap | `src/stream/dummy/recap.rs`, `src/stream/dummy/mod.rs` |
+| Who is away, the request being written, its round and epoch, and what lands | `src/app/recap.rs`, with `src/app/turn.rs`, `src/app/compact.rs` and `src/app/keys.rs` letting go of it |
+| The command and the setting | `src/app/commands.rs`, `src/settings.rs`, `src/tui/config.rs` |
+| The cell and the strip's row | `src/ui/recap_cell.rs`, `src/ui/live.rs`, `src/ui/theme.rs` |
+| The record | `src/session.rs` (`RecapRecord`) |
+| Focus reports | `src/term.rs`, `src/tui/actions.rs`, `src/tui/ask.rs` |
+| Asking, stopping, committing, and the timer | `src/tui/recap.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
+| The file's time | `src/tui/recorder.rs` (`sync_unasked`) |
+
+## Tests
+
+- `recap::tests` — the window, the budget and its fair share, a long message
+  keeping its head and tail, the escaping; which turns are told as stopped or
+  failed, and the title; the lenient parse and the caps; when a conversation
+  is worth a recap; the wait, its one retry, and that it never fires twice.
+- `llm::recap::tests`, `llm::backend::tests` — the session's model at its
+  default and standard speed, whose request each one is, the retries, a
+  runaway answer hung up on.
+- `app::tests::recap` — each refusal, what lets go of a recap, whose answer
+  lands, and every condition of the one nobody asked for.
+- `context::tests`, `session::tests`, `headless::tests` — the model's context
+  unchanged by one, the record's round trip, and `-p` leaving it out.
+- `tui::recorder::tests` — the file's time left alone by one nobody asked for.
+- `ui::tests::recap_cell`, `ui::tests::animation` — the cell at every width,
+  the strip's row and its hint, and the row in no agent's session.
+- `stream::tests::recap` — the demo's.
+- `tests/recap_memory.rs` — the budget above.
+- `scripts/smoke.sh 205` — the running app: `/recap` and the row it shows, one
+  that lands under Ctrl+O, one Esc and one a message stops, `--continue`, a
+  terminal left alone, whose session file is no newer for its recap, one left
+  during `/worktree` and one left alone with the row off. Phase 179 holds the
+  wait to no frames and no wakeups, and phase 153 holds `-p` to no focus
+  reports.

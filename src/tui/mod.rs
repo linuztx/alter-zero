@@ -63,7 +63,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::EventStream;
 
@@ -112,6 +112,7 @@ pub(crate) mod models;
 pub(crate) mod permission;
 pub(crate) mod plugin_cli;
 pub(crate) mod plugins;
+pub(crate) mod recap;
 pub(crate) mod recorder;
 pub(crate) mod resume;
 pub(crate) mod secrets;
@@ -523,6 +524,13 @@ pub(crate) struct Session<'t> {
     /// The thread title's request in flight — its cancel token and thread —
     /// replaced by the next message's (`docs/screen/thread-title.md`).
     title_job: Option<(CancelToken, JoinHandle<()>)>,
+    /// The conversation recap being written, if any
+    /// (`docs/slash-commands/recap.md`).
+    recap_job: Option<recap::RecapJob>,
+    /// The wait for a recap nobody asked for, which the event loop sleeps on
+    /// while the user is away — and how long it is, `None` for never.
+    recap_timer: alter_zero::recap::AwayTimer,
+    recap_delay: Option<Duration>,
 
     // ----- odds and ends the boundary has to remember -----
     /// Keeps the last native clipboard selection a copy made alive

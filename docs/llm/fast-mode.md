@@ -198,7 +198,7 @@ request and `;tier={tier}` when a tier is selected, attached by
 cache-affinity headers and gated the same way — a pasted-key provider never
 sees a codex header.
 
-Three requests deliberately run at **standard** whatever the session's tier:
+These requests deliberately run at **standard** whatever the session's tier:
 
 - a subagent whose definition **pins another model** (`OpenAiClient::with_model`
   drops the tier with the thinking mode and the vision verdict — all three
@@ -210,6 +210,9 @@ Three requests deliberately run at **standard** whatever the session's tier:
   the thinking mode): a verdict is a few tokens, priority processing bills
   plan usage, and `ALTER_ZERO_CLASSIFIER_MODEL` may name a model that lists
   no tier at all. Codex's Guardian request sends none for the same reason.
+- the **thread title** (`docs/screen/thread-title.md`) and a **recap**
+  (`docs/slash-commands/recap.md`), asked with the classifier's config:
+  nobody is timing either answer.
 - nothing else: the `/compact` summary rides the tier like any other turn
   of the same model.
 

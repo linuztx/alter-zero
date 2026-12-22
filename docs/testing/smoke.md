@@ -132,7 +132,10 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   phases assert on the per-call cells — Phases 146, 147, 177 and 178 unset it
   to cover the default,
   `docs/tools/tool-groups.md`), run before the phase's first launch, so a phase run
-  on its own is as hermetic as one run by the suite.
+  on its own is as hermetic as one run by the suite. **Auto recap** needs no
+  pin: a tmux server that reads no configuration passes no focus reports on,
+  so the app is never told that its user left. Phases 179 and 205 send the
+  reports themselves (`docs/slash-commands/recap.md`).
 
 That isolation is what makes the parallel runner *correct* rather than
 merely fast: the phases were already independent scenarios on separate

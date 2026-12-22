@@ -200,7 +200,8 @@ fn trails_an_answer(item: &HistoryItem) -> bool {
         | HistoryItem::Compaction(_)
         | HistoryItem::Background(_)
         | HistoryItem::AgentNotice(_)
-        | HistoryItem::Reasoning(_) => true,
+        | HistoryItem::Reasoning(_)
+        | HistoryItem::Recap(_) => true,
         // A hook's cell with nothing for the model; one whose text the
         // model read is a turn of its own (a Stop hook's continuation).
         HistoryItem::HookNote(note) => note.text.is_empty(),
@@ -817,7 +818,8 @@ impl Reporter {
             | HistoryItem::Background(_)
             | HistoryItem::AgentNotice(_)
             | HistoryItem::Reasoning(_)
-            | HistoryItem::Compaction(_) => trailing_line(item).into_iter().collect(),
+            | HistoryItem::Compaction(_)
+            | HistoryItem::Recap(_) => trailing_line(item).into_iter().collect(),
         }
     }
 
@@ -883,7 +885,8 @@ fn wire_name(label: &str) -> std::borrow::Cow<'static, str> {
 }
 
 /// The stream item for everything but a tool call, a turn's end and a `!`
-/// command (`None`) — those take [`Reporter::stream_item`]'s own arms.
+/// command (`None`) — those take [`Reporter::stream_item`]'s own arms — and a
+/// recap, which no run writes.
 fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
     Some(match item {
         HistoryItem::Message(message) => match message.role {
@@ -948,7 +951,7 @@ fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
             label: &note.label,
             text: &note.text,
         },
-        HistoryItem::Tool(_) | HistoryItem::Summary(_) => return None,
+        HistoryItem::Tool(_) | HistoryItem::Summary(_) | HistoryItem::Recap(_) => return None,
     })
 }
 
@@ -996,7 +999,8 @@ fn agent_status_text(agent: &crate::app::AgentGroupEntry) -> String {
 }
 
 /// The log line of something that can trail an answer — `None` for the
-/// ones the log leaves out (a turn's summary, a thought, a hook's cell).
+/// ones the log leaves out (a turn's summary, a thought, a hook's cell, a
+/// recap).
 fn trailing_line(item: &HistoryItem) -> Option<String> {
     match item {
         HistoryItem::Background(notice) => {
@@ -1684,6 +1688,14 @@ mod tests {
         })
     }
 
+    fn recap() -> HistoryItem {
+        HistoryItem::Recap(crate::recap::Recap {
+            summary: "The parser is finished.".to_string(),
+            next_action: None,
+            timestamp: String::new(),
+        })
+    }
+
     #[test]
     fn the_answer_is_the_last_reply() {
         let run = [user("fix it"), reply("Fixed."), summary(3)];
@@ -1726,6 +1738,7 @@ mod tests {
             hook(""),
             summary(2),
             compaction(),
+            recap(),
         ];
         assert_eq!(final_answer(&run).as_deref(), Some("Answer."));
     }
@@ -1940,6 +1953,12 @@ mod tests {
             warning("2 hooks wait for review"),
             Emit::Stderr("alter-zero: 2 hooks wait for review".to_string())
         );
+    }
+
+    #[test]
+    fn a_recap_is_no_part_of_a_runs_log() {
+        let mut reporter = Reporter::new(OutputFormat::Text, true);
+        assert!(reporter.settled(&[recap()]).is_empty());
     }
 
     #[test]
@@ -2533,6 +2552,9 @@ mod tests {
             compaction(),
             hook("Stop hook feedback: run the tests"),
             message(Role::System, "Checkpoint restored"),
+            // A resumed conversation's, for whoever comes back to it: no
+            // event of this run.
+            recap(),
         ];
         let events: Vec<serde_json::Value> = stdout(&reporter.settled(&items))
             .iter()

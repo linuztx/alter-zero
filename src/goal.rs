@@ -14,6 +14,9 @@ pub(crate) const GOAL_SET_LABEL: &str = "Goal set";
 /// Its instructions have a separate heading in the transcript.
 pub(crate) const GOAL_UPDATE_LABEL: &str = "Goal updated";
 
+/// The heading of the cell an edit leaves, over the new objective.
+pub(crate) const GOAL_EDITED_LABEL: &str = GOAL_UPDATE_LABEL;
+
 /// A snapshot at a compaction or recovery boundary. Keep it distinct from
 /// a round's acknowledgement of a change the user made during a request.
 pub(crate) const GOAL_STATE_LABEL: &str = "Goal state";
@@ -93,6 +96,16 @@ impl Goal {
         self.token_budget
             .is_some_and(|limit| self.tokens_used >= limit)
     }
+}
+
+/// The objective a goal's cell states, or `None` for any other notice. One
+/// set while a turn ran, or edited, is submitted nowhere: the cell is the
+/// only place in the history the user's words stand.
+pub(crate) fn objective_in(cell: &str) -> Option<&str> {
+    let (heading, objective) = cell.split_once('\n')?;
+    [GOAL_SET_LABEL, GOAL_EDITED_LABEL]
+        .contains(&heading)
+        .then_some(objective)
 }
 
 fn quoted_objective(objective: &str) -> String {

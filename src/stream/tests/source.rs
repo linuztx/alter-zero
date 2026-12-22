@@ -39,6 +39,15 @@ fn a_backend_that_cannot_name_a_conversation_shows_no_title() {
             .is_none()
     );
     assert!(answers.try_recv().is_err());
+
+    // Nor does it recap one (docs/slash-commands/recap.md).
+    let (tx, mut answers) = unbounded_channel();
+    assert!(
+        Untitled
+            .spawn_recap(super::recap::request(1, "hi there"), tx, CancelToken::new())
+            .is_none()
+    );
+    assert!(answers.try_recv().is_err());
 }
 
 #[test]

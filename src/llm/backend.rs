@@ -25,6 +25,7 @@ use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
+use super::recap::RecapWriter;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::skill::{SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
@@ -37,6 +38,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
 use crate::stream::{
     AgentCallDone, AgentChatDelivery, AgentSpec, CancelToken, ReplySource, StreamEvent,
@@ -1636,6 +1638,25 @@ impl ReplySource for LlmBackend {
             let _ = tx.send(TitleAnswer {
                 round: request.round(),
                 title,
+            });
+        }))
+    }
+
+    /// Ask the session's own model where the conversation stands on a thread
+    /// of its own (`docs/slash-commands/recap.md`). Its client is built here
+    /// and goes with the thread, so a session that is never recapped holds
+    /// nothing for it.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let writer = RecapWriter::new(self.client.config(), request.trigger(), self.max_retries);
+        Some(thread::spawn(move || {
+            let _ = tx.send(RecapAnswer {
+                round: request.round(),
+                recap: writer.recap(&request, &cancel),
             });
         }))
     }
@@ -3391,6 +3412,7 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
+    use crate::recap::RecapTrigger;
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -7066,6 +7088,107 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .join()
             .expect("the title thread");
         assert!(answers.try_recv().is_err(), "nothing sent once cancelled");
+    }
+
+    // --- the recap (docs/slash-commands/recap.md) ------------------------------
+
+    /// A conversation of one answered message, asked about in `round`.
+    fn recap_request(round: u64) -> RecapRequest {
+        let message = |role, text: &str| {
+            crate::app::HistoryItem::Message(crate::app::Message {
+                role,
+                text: text.to_string(),
+                timestamp: String::new(),
+                images: Vec::new(),
+            })
+        };
+        let history = [
+            message(crate::app::Role::User, "fix CI"),
+            message(
+                crate::app::Role::Assistant,
+                "Fixed: the cache key was stale.",
+            ),
+        ];
+        RecapRequest::new(round, RecapTrigger::Command, &history).expect("a request")
+    }
+
+    /// The answer `backend` gives a recap asked in round 7.
+    fn recapped(backend: &LlmBackend) -> RecapAnswer {
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_recap(recap_request(7), tx, CancelToken::new())
+            .expect("a real backend recaps its conversations")
+            .join()
+            .expect("the recap thread");
+        let answer = answers.try_recv().expect("an answer");
+        assert!(answers.try_recv().is_err(), "one answer per request");
+        assert_eq!(answer.round, 7);
+        answer
+    }
+
+    #[test]
+    fn a_conversation_is_recapped_on_a_thread_and_a_channel_of_its_own() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"summary": "CI is green again.", "next_action": null}"#,
+            )],
+            cut: false,
+        }]);
+        let recap = recapped(&titling_backend(port)).recap.expect("a recap");
+        assert_eq!(recap.summary, "CI is green again.");
+        assert_eq!(recap.next_action, None);
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::recap::RECAP_SYSTEM_PROMPT.trim(),
+            "the recap's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1]).contains("Fixed: the cache key was stale."),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_recap_retries_on_the_sessions_own_budget() {
+        // The `/settings` **Error retry** row at none: the first failure is
+        // the answer, and the server, which has a recap for a second
+        // request, is never asked for it.
+        let cut = SseAnswer {
+            frames: Vec::new(),
+            cut: true,
+        };
+        let recap = SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Asked twice."}"#)],
+            cut: false,
+        };
+        let port = sse_server(vec![cut, recap]);
+        let backend = titling_backend(port).with_max_retries(0);
+        let reason = recapped(&backend).recap.expect_err("one request, no recap");
+        assert!(!reason.is_empty(), "it says why");
+    }
+
+    #[test]
+    fn an_answer_that_runs_on_is_stopped_and_is_no_recap() {
+        // A model caught in a loop would write to its ceiling, for a request
+        // nobody may have asked for. What it thinks counts with what it
+        // writes: here neither alone is too much. The recap after it all is
+        // never read.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() * 2 / 3;
+        let mut frames = vec![delta_frame("reasoning_content", &page); pages];
+        frames.extend(vec![delta_frame("content", &page); pages]);
+        frames.push(delta_frame("content", r#"{"summary": "Too late."}"#));
+        let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+        assert_eq!(
+            recapped(&titling_backend(port)).recap,
+            Err(crate::llm::recap::NO_RECAP.to_string())
+        );
     }
 
     /// A chat-completions frame whose delta carries `text` under `field`.

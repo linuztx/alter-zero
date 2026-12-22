@@ -10,6 +10,7 @@
 //! round and its epoch live on `App`; the boundary asks and applies.
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 /// The system prompt every title is asked under — authored in
 /// [`prompts/thread_title.md`](../../prompts/thread_title.md), the
@@ -164,15 +165,22 @@ struct WireTitle {
 /// full-width forms).
 #[must_use]
 pub fn parse_title(reply: &str) -> Option<String> {
-    reply
-        .match_indices('{')
-        .find_map(|(at, _)| {
-            serde_json::Deserializer::from_str(&reply[at..])
-                .into_iter::<WireTitle>()
-                .next()
-                .and_then(Result::ok)
-        })
+    json_objects::<WireTitle>(reply)
+        .next()
         .and_then(|wire| clean_title(&wire.title))
+}
+
+/// The JSON objects in `reply` that read as a `T`, in order, past whatever a
+/// model printed around them: a code fence, a preamble, a thought. What every
+/// small answer the app asks a model for is read with — a title here, a
+/// recap in [`crate::recap`].
+pub(crate) fn json_objects<T: DeserializeOwned>(reply: &str) -> impl DoubleEndedIterator<Item = T> {
+    reply.match_indices('{').filter_map(|(at, _)| {
+        serde_json::Deserializer::from_str(&reply[at..])
+            .into_iter::<T>()
+            .next()
+            .and_then(Result::ok)
+    })
 }
 
 /// Whether `a` and `b` are the same title: equal but for case and spacing.
@@ -204,12 +212,7 @@ const SENTENCE_ENDS: [char; 6] = ['.', '!', '?', '\u{3002}', '\u{FF01}', '\u{FF1
 /// title goes through, and a title read back from a rollout too.
 #[must_use]
 pub fn clean_title(raw: &str) -> Option<String> {
-    let line: String = raw
-        .chars()
-        .filter(|c| !is_bidi_control(*c))
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let mut title = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut title = plain_line(raw);
     loop {
         let peeled = peel(&title);
         let peeled = peeled.trim_end_matches(SENTENCE_ENDS).trim_end();
@@ -219,6 +222,17 @@ pub fn clean_title(raw: &str) -> Option<String> {
         title = peeled.to_string();
     }
     (!title.is_empty()).then(|| cut_chars(&title, TITLE_MAX_CHARS))
+}
+
+/// Model-written text as one plain line, safe to paint: every control
+/// character a space, every bidi control gone and the whitespace collapsed.
+pub(crate) fn plain_line(raw: &str) -> String {
+    let line: String = raw
+        .chars()
+        .filter(|c| !is_bidi_control(*c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The bidirectional formatting characters: the embeddings, overrides and
@@ -262,7 +276,7 @@ fn peel(title: &str) -> String {
 /// `text` cut to at most `max` characters, a real cut closed with `…` (the
 /// mark counted in). Character-based: this is model-facing text and a
 /// stored name, not a terminal row.
-fn cut_chars(text: &str, max: usize) -> String {
+pub(crate) fn cut_chars(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -272,7 +286,7 @@ fn cut_chars(text: &str, max: usize) -> String {
 }
 
 /// `text` with the three characters that could write markup escaped.
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

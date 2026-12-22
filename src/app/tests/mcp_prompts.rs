@@ -491,7 +491,11 @@ fn a_running_turn_takes_no_prompt_by_any_key() {
 fn an_agents_session_has_no_prompts_and_says_where_they_run() {
     let mut app = prompts_app();
     app.agent_view = Some("a1".to_string());
-    assert_eq!(app.commands().len(), COMMANDS.len() - 1, "/goal's rule");
+    assert_eq!(
+        app.commands().len(),
+        COMMANDS.len() - 2,
+        "/goal's rule, and /recap's"
+    );
     let elsewhere = Action::Toast(PROMPT_AGENT_VIEW_NOTICE.to_string());
     for typed in ["/vercel:vercel_help", "/everything:args-prompt Paris"] {
         assert_eq!(enter(&mut app, typed), elsewhere, "{typed}");

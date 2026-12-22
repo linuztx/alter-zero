@@ -979,7 +979,11 @@ pub(super) fn shortcuts_for_app(app: &App, width: u16, height: u16) -> Vec<Line<
     let state = if app.running_goal() {
         ShortcutState::Goal
     } else {
-        ShortcutState::for_turn(app.turn_active(), app.has_backtrack_target())
+        // A recap takes Esc as a turn does (docs/slash-commands/recap.md).
+        ShortcutState::for_turn(
+            app.turn_active() || app.recapping(),
+            app.has_backtrack_target(),
+        )
     };
     shortcut_grid_lines(state, width, height)
 }

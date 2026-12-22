@@ -395,6 +395,7 @@ impl Session<'_> {
             // The loop reads Terminal title between frames (docs/screen/terminal-title.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
+            | SettingKey::AutoRecap
             | SettingKey::AskTimeout
             | SettingKey::AnimateMascot
             | SettingKey::ThreadTitle

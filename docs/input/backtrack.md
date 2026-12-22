@@ -44,7 +44,9 @@ between "interrupt" and "quit":
 
 1. an open `?` shortcuts band / slash palette / `@` file picker → dismiss it
 2. empty `!` shell-mode composer → exit shell mode
-3. a turn in flight → interrupt it (`docs/input/interrupt.md`)
+3. a turn in flight → interrupt it (`docs/input/interrupt.md`); between
+   turns, a `/recap` being written → stop it, whatever is in the composer
+   (`docs/slash-commands/recap.md`)
 4. **primed → open the backtrack preview; unprimed, empty composer with a
    previous user message → prime**
 5. a typed draft → nothing (codex's composer only acts on Esc when empty;

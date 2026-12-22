@@ -179,12 +179,19 @@ impl OpenAiClient {
         }
     }
 
+    /// The config every request goes out with — what a side request of the
+    /// session's own model is built from (`llm::recap`).
+    pub(super) const fn config(&self) -> &ModelConfig {
+        &self.cfg
+    }
+
     /// Mark every request of this client as the app's own: on GitHub Copilot
     /// it carries `X-Initiator: agent` whatever message closes it, where a
     /// round the user's text closes is otherwise billed to the user. For a
     /// request asked *beside* a user message that already paid its premium
-    /// request — the thread title (`docs/screen/thread-title.md`) and auto
-    /// mode's verdicts (`docs/tools/permissions.md`).
+    /// request — the thread title (`docs/screen/thread-title.md`), a recap
+    /// nobody asked for (`docs/slash-commands/recap.md`) and auto mode's
+    /// verdicts (`docs/tools/permissions.md`).
     #[must_use]
     pub const fn as_side_request(mut self) -> Self {
         self.side_request = true;

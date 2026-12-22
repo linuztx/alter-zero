@@ -279,6 +279,41 @@ not bill as a premium request. Turn titles off with
 with `ALTER_ZERO_THREAD_TITLE_MODEL`. While titles are off, `/resume` lists
 conversations by their first message.
 
+## Catch up after a break
+
+`/recap` asks the model where the work stands and puts the answer in the
+conversation:
+
+```
+● Recap
+  ⎿  You are moving the login flow to OAuth. The callback route and the token refresh are written and their
+     unit tests pass, but nothing has run against the real provider yet.
+     Next: Decide whether existing sessions are signed out when this ships.
+```
+
+It covers what you set out to do, what is finished, what is still open, and
+the next step when the conversation names one. You can keep typing while it is
+written. **Esc** stops it, and so does sending a message.
+
+You also get one without asking. When the terminal has been out of focus for
+half an hour and the agent has nothing left to do, a recap is written for you
+to find when you come back. A shell in the background, such as a dev server,
+does not hold it off; an agent still working there does. It needs at least
+three finished turns, and two more before the next one. Come back sooner and
+none is written.
+
+- Your terminal has to report when it loses the focus. Most do. Inside tmux,
+  add `set -g focus-events on` to `~/.tmux.conf`, reload it with
+  `tmux source-file ~/.tmux.conf`, then detach and attach again.
+- The recap is for you. The model never reads it, so it changes nothing about
+  what the agent does next. It is saved with the conversation, and `/resume`
+  brings it back.
+- Each one is a small extra request to the model you are using, at that
+  model's default thinking effort. GitHub Copilot counts a `/recap` like a
+  message you send, and doesn't count the ones you didn't ask for.
+- To stop the ones you didn't ask for, turn off **Auto recap** in `/settings`.
+  `/recap` still works.
+
 ## Review and share the work
 
 - `/diff` opens your Git changes, staged, unstaged and untracked, in a

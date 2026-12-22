@@ -842,6 +842,9 @@ impl<'t> Session<'t> {
             goal_clearance: None,
             reaping: Vec::new(),
             title_job: None,
+            recap_job: None,
+            recap_timer: alter_zero::recap::AwayTimer::default(),
+            recap_delay: config::recap_delay(),
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1403,8 +1406,10 @@ impl<'t> Session<'t> {
         // …and the background summary, which nothing will read
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
-        // …and the thread title's request, likewise (docs/screen/thread-title.md).
+        // …and the thread title's request, likewise (docs/screen/thread-title.md),
+        // and a recap's (docs/slash-commands/recap.md).
         self.stop_title_job();
+        self.stop_recap_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
@@ -1461,6 +1466,10 @@ impl<'t> Session<'t> {
         // starts compacted — or one starts once the conversation is past the
         // start line. A running turn compacts at its own round tops.
         self.tick_background_compaction(/*idle_start=*/ true);
+        // The recap (docs/slash-commands/recap.md): one whose conversation
+        // moved on is let go, and the wait for the next follows whether the
+        // user is away with work behind them.
+        self.sync_recap();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();

@@ -264,7 +264,8 @@ commands. Point your build at it with that variable, or change
 
 ## The update check
 
-One other request leaves your machine on its own: **once a day**, after the
+Two other requests leave your machine on their own: this one, and
+[the automatic recap](#the-automatic-recap) below. **Once a day**, after the
 first frame, the app asks whether a newer release is out, so it can say so
 under the banner and point you at `alter-zero update` (or, for an npm
 install, at `npm install -g @linuztx/alter-zero@latest`). It is a separate
@@ -306,6 +307,22 @@ the newest version the last check found, and the last day the notice was
 shown. `ALTER_ZERO_UPDATE_URL` points the check at another repository — a
 fork of your own — and `scripts/smoke.sh` Phase 116 drives the whole thing
 against a local stand-in server, so you can watch the one request it makes.
+
+## The automatic recap
+
+This one goes to the model provider you are using, never to this project.
+When the terminal has been out of focus for half an hour and the agent has
+nothing left to do, the app asks the model you have selected where the work
+stands, so the answer is there when you come back. A shell still running in
+the background does not hold it off. It sends the conversation's newest
+messages and replies, and its title when the older ones are left out: 32 KiB
+at most, and no tool output. If that fails it tries again, and then not until
+you have been back or another turn has run.
+
+Turn it off with **Auto recap** in `/settings`, for that directory, or with
+`ALTER_ZERO_AUTO_RECAP=0` for one run. The offline demo sends nothing.
+[`docs/slash-commands/recap.md`](docs/slash-commands/recap.md) says exactly
+what the request carries.
 
 ## Why this is opt-out
 

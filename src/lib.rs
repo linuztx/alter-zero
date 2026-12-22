@@ -94,6 +94,9 @@
 //!   search, a file read, a listing — the collapsed tool cell's clauses) and
 //!   whether it provably only reads, so auto mode runs it without its
 //!   classifier (pure; see `docs/tools/tool-groups.md`).
+//! - [`recap`]       — the conversation recap: what one request carries and
+//!   asks, how an answer is read, and when one nobody asked for is due (pure;
+//!   see `docs/slash-commands/recap.md`).
 //! - [`reminder`]    — the `<system-reminder>` the derived context leads
 //!   with: the wrapper and its preamble over the sections the project doc,
 //!   the skills and the subagent types each render (pure; see
@@ -205,6 +208,7 @@ pub mod plugins;
 pub mod project_doc;
 pub mod pty;
 pub mod read_only;
+pub mod recap;
 pub mod reminder;
 pub mod scratchpad;
 pub mod secrets;

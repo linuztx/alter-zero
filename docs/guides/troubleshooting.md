@@ -333,8 +333,24 @@ covers the common causes.
 
 ### `/resume is disabled while a task is in progress`
 
-`/resume`, `/compact` and `/init` work between turns. Wait for the turn to
-finish, or press **Esc** to stop it.
+`/resume`, `/compact`, `/recap` and `/init` work between turns. Wait for the
+turn to finish, or press **Esc** to stop it.
+
+### No recap is waiting when I come back
+
+One is written only when all of these hold:
+
+1. Your terminal reports when it loses the focus. Inside tmux that needs
+   `set -g focus-events on` in `~/.tmux.conf`; detach and attach again after
+   adding it.
+2. It was out of focus for half an hour after the agent had finished,
+   background agents included. On Linux and macOS the time the computer sleeps
+   does not count.
+3. The conversation has at least three finished turns, or two since its last
+   recap. A turn you stopped is not a finished one.
+4. **Auto recap** is on in `/settings`.
+
+`/recap` writes one at any time, whatever the terminal reports.
 
 ## Still stuck?
 

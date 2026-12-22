@@ -131,6 +131,10 @@ overlay machinery.
     on load — a `STATUS_VERBS` past tense, or a verb older builds recorded
     (`Finished`, `Wrapped up`, `Generated`, …) — falling back to `"Done"`:
     `TurnSummary.verb` is `&'static str`),
+  - `"recap"` → `{summary, next_action, timestamp}` — where the work stood when
+    the user asked, or had been away a while (`docs/slash-commands/recap.md`).
+    `next_action` is left out when there was none. It names no conversation in
+    the picker, and the model never reads it,
   - `"reasoning"` → `{text, timestamp, secs, tokens}` — one settled thinking
     phase, so a resumed session keeps its `Thought for …` cells *and* the
     chain-of-thought their Ctrl+O expansion shows (`docs/rendering/thinking-stream.md`);
@@ -247,6 +251,11 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   is renamed over it once whole, so a kill or a crash part way through leaves
   the conversation as it was rather than cut off, and a `/resume` in another
   window never reads it half written.
+- `sync_unasked` is the same write with the file's mtime put back after it,
+  for the one record no use of the conversation brings about: a recap written
+  while its user is away (`docs/slash-commands/recap.md`). The listing and
+  `--continue` go by the mtime, and a conversation left open must not pass for
+  the one worked in since.
 - Recording failures are ignored (`let _ =`) — the TUI must not die because
   a disk filled; codex logs and carries on similarly.
 - On resume, the recorder **adopts** the loaded file (path, its parsed meta,

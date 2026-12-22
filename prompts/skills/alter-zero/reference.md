@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/recap` | Tell where the work stands and what to do next, in a few sentences. Out of focus for half an hour, the app does it by itself (**Auto recap** in `/settings`) |
 | `/model` | Search by model or provider (hyphens or underscores), preview capabilities and switch models |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -126,6 +127,10 @@ for the thread alone or `0` to leave the terminal title alone.
 The terminal shows up to 48 characters of the thread and 24 of the project.
 `ALTER_ZERO_THREAD_TITLE=0` stops naming conversations. The default terminal
 title then shows only the project.
+
+`ALTER_ZERO_AUTO_RECAP=0` stops the recaps nobody asked for. `/recap` still
+works. The app learns that its terminal lost the focus from the terminal, and
+inside tmux only with `set -g focus-events on`.
 
 Herdr Desktop uses the terminal title alongside the agent's status. A local
 Desktop session adds the launcher, name and Crest SVG to its existing

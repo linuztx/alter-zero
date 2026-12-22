@@ -5,7 +5,8 @@
 use super::commands::{GoalControl, goal_args};
 use super::*;
 use crate::goal::{
-    GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus, goal_update_context,
+    GOAL_EDITED_LABEL, GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus,
+    goal_update_context,
 };
 use crate::llm::GoalOp;
 
@@ -381,7 +382,7 @@ impl App {
                 } else if goal.status == GoalStatus::Complete {
                     goal.status = GoalStatus::Active;
                 }
-                let cell = format!("Goal updated\n{}", goal.objective);
+                let cell = format!("{GOAL_EDITED_LABEL}\n{}", goal.objective);
                 return self.goal_changed(cell);
             }
             GoalPage::Replace { selected, .. } | GoalPage::Resume { selected } => selected,

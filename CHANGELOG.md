@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **Catch up with `/recap`.** It says where the work stands and what comes
+  next, in a few sentences written by the model you are using. When the
+  terminal has been out of focus for half an hour and the agent has nothing
+  left to do, one is written without asking, so it is there when you come
+  back. The agent never reads it. Turn that off with **Auto recap** in
+  `/settings` or `ALTER_ZERO_AUTO_RECAP=0`; `/recap` stays. Inside tmux it
+  needs `set -g focus-events on`.
+  [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
+
 - **Run a skill with `/name`.** Open a message with a skill's name and say
   what you want: `/web-search what changed in the newest Postgres release?`.
   The skill is loaded before the agent reads the message, and loaded again

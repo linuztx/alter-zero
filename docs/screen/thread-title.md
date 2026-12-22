@@ -304,7 +304,7 @@ phase's composer row; phase 184 turns it on.
 | --- | --- |
 | The request, the prompt, the answer's parse and the stability rule (pure) | `src/thread_title.rs`, `prompts/thread_title.md` |
 | The model call: the config; the prompt's clearance | `src/llm/thread_title.rs` |
-| …and its retries, shared with a verdict's | `src/llm/classifier.rs` (`request_with_retries`) |
+| …and its retries, shared with a verdict's and a recap's | `src/llm/classifier.rs` (`request_with_retries`) |
 | Copilot's billing of the app's own requests | `src/llm/openai.rs` (`as_side_request`, `copilot_request_headers`) |
 | The seam: `ReplySource::spawn_thread_title`, defaulting to none; the clearance a turn hands out | `src/stream/source.rs`, `src/llm/backend.rs` |
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |

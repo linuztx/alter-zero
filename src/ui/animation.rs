@@ -106,6 +106,7 @@ fn strip_blinks(app: &App) -> bool {
         || app.tool_drafts().previews().next().is_some()
         || app.tool_group_range().is_some()
         || app.live_thought().is_some()
+        || app.recapping()
 }
 
 /// The next turn of a running command's own `(Ns)` — the `!` command's row,

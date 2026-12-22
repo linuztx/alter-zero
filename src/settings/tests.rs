@@ -301,6 +301,7 @@ fn booleans_cycle_between_true_and_false() {
         SettingKey::Tools,
         SettingKey::Checkpoints,
         SettingKey::AutoCompact,
+        SettingKey::AutoRecap,
         SettingKey::ProjectDocs,
         SettingKey::Mcp,
     ] {
@@ -1156,6 +1157,74 @@ fn a_cycled_thread_title_row_is_what_the_directory_records() {
     );
     assert!(
         file.settings_for("/b").thread_title,
+        "another directory keeps the default"
+    );
+}
+
+// ===== the Auto recap row (docs/slash-commands/recap.md) =====
+
+#[test]
+fn a_conversation_is_recapped_until_a_directory_turns_it_off() {
+    // One request once its user has been gone a while, so it is a row: on
+    // until turned off, needing nothing from the host, and off the wire
+    // until it changes. It sits by the other thing done to a conversation
+    // unasked.
+    let s = SessionSettings::default();
+    assert!(s.auto_recap, "on by default");
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::AutoRecap), at(SettingKey::AutoCompact) + 1);
+    assert_eq!(SettingKey::AutoRecap.label(), "Auto recap");
+    assert_eq!(s.value_text(SettingKey::AutoRecap, MANUAL), "true");
+    assert!(s.is_available(SettingKey::AutoRecap, None));
+    assert_eq!(s.to_json().trim(), "{}");
+    let mut off = s;
+    assert!(off.cycle(SettingKey::AutoRecap));
+    assert_eq!(off.value_text(SettingKey::AutoRecap, MANUAL), "false");
+    let json = off.to_json();
+    assert!(json.contains("\"auto_recap\": false"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), off);
+}
+
+#[test]
+fn the_auto_recap_description_says_when_it_comes() {
+    let description = SettingKey::AutoRecap.description().to_lowercase();
+    for word in ["recap", "conversation", "focus", "half an hour"] {
+        assert!(description.contains(word), "{word:?} in {description:?}");
+    }
+    // The search matches descriptions, so it keeps clear of the words other
+    // rows are found by.
+    for taken in [
+        "image",
+        "retry",
+        "hook",
+        "telem",
+        "update",
+        "tip",
+        "mcp",
+        "tool",
+        "skill",
+        "title",
+        "verbose",
+        "checkpoint",
+    ] {
+        assert!(!description.contains(taken), "{taken:?} in {description:?}");
+    }
+}
+
+#[test]
+fn a_cycled_auto_recap_row_is_what_the_directory_records() {
+    let mut file = SettingsFile::default();
+    let live = SessionSettings {
+        auto_recap: false,
+        ..SessionSettings::default()
+    };
+    file.record_value("/a", SettingKey::AutoRecap, &live);
+    assert!(
+        !file.settings_for("/a").auto_recap,
+        "the cycled key is saved"
+    );
+    assert!(
+        file.settings_for("/b").auto_recap,
         "another directory keeps the default"
     );
 }

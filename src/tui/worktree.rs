@@ -176,6 +176,9 @@ pub(crate) struct Landing {
     /// Whether the conversation is one the checkout recorded, brought back
     /// by the startup directive.
     resumed: bool,
+    /// Whether the user left while git was working. The terminal has said so
+    /// already and won't again (`docs/slash-commands/recap.md`).
+    away: bool,
     /// The notice naming the new directory.
     notice: String,
     /// Why the process could not move into the directory, when it could not:
@@ -456,6 +459,7 @@ impl Session<'_> {
             landing: Landing {
                 conversation,
                 resumed,
+                away: self.app.is_away(),
                 notice,
                 failure,
             },
@@ -472,9 +476,11 @@ impl Session<'_> {
         let Landing {
             conversation,
             resumed,
+            away,
             notice,
             failure,
         } = landing;
+        self.app.set_away(away);
         let moved = failure.is_none();
         let carried = conversation.is_some();
         if let Some(conversation) = conversation {

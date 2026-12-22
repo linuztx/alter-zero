@@ -216,7 +216,8 @@ estimated (`docs/llm/prompt-caching.md` *Real or estimated*):
   (Ollama) reads `0%`.
 - **Since launch** — every request this process has made, the subagents'
   included: their count, input and output totals, and the share of all input
-  that was a cache read.
+  that was a cache read. The small ones asked beside the conversation are not
+  counted (`docs/sessions/rollout-records.md` *What is not recorded*).
 
 Before the first frame (the offline dummy never sends one) the section is one
 dim row saying so. The last request describes the conversation it was sent

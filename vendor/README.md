@@ -133,17 +133,19 @@ pseudo-terminal after a shell turn and waits for the app to exit.
 
 ### An Esc and the sequence behind it
 
-Esc is one byte, `ESC`, and so is the start of an arrow key. When both were
-read in one piece, `ESC ESC [ A`, the parser gave one Esc for the first two
-bytes and dropped them together, and what was left of the arrow, `[A`, was
-typed into the composer. That takes an Esc and the next key arriving within
-one read: over a slow connection, or while the loop is painting.
+Esc is one byte, `ESC`, and so is the start of an arrow key or of a focus
+report. When both were read in one piece, `ESC ESC [ A`, the parser gave one
+Esc for the first two bytes and dropped them together, and what was left of
+the arrow, `[A`, was typed into the composer. That takes an Esc and the next
+key arriving within one read: over a slow connection, or while the loop is
+painting. Focus reports made it likelier, since the terminal sends one the
+moment the user leaves, right behind the Esc they left with.
 
 The patched parser keeps the second escape when a `[` or an `O` follows it in
 the same read. Only those two open a sequence. Any other byte behind two Escs
 is a key of its own, and reading it with the second Esc would make it an Alt
 chord nobody pressed. `scripts/smoke.sh` Phase 161 sends an Esc, a ← and a
-letter in one write.
+letter in one write; Phase 205 does the same with a focus report.
 
 ### Why vendored
 

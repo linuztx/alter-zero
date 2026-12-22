@@ -532,21 +532,20 @@ pub const RETRY_WINDOW: Duration = Duration::from_secs(30);
 /// requests retry ([`retry::is_retryable`]) — but never a host that cannot
 /// be reached at all. A turn waits for the network, since it has nothing
 /// else to do; a verdict has the user, and asking them is the answer that
-/// still works offline. The thread title asks by the same rule
-/// ([`request_with_retries`]): a name is not worth waiting for the network
-/// either.
+/// still works offline. The thread title and the recap ask by the same rule
+/// ([`request_with_retries`]): neither is worth waiting for the network.
 fn worth_retrying(error: &LlmError) -> bool {
     retry::is_retryable(error) && !matches!(error, LlmError::Unreachable { .. })
 }
 
-/// The answer to one side request — a verdict's or the thread title's
-/// (`llm::thread_title`): `send` makes the request and returns the reply's
-/// text, `sleep` waits out a backoff, `elapsed` reads how long the asking has
-/// taken. A failure asking again can fix ([`worth_retrying`]) is retried on
-/// the turn's own backoff ([`retry::retry_backoff`]), up to `max_retries`
-/// times counting those already `retried`, and only inside the
-/// [`RETRY_WINDOW`]. Silently: no event reaches the UI — a `Retrying` there
-/// would void the turn's own reply.
+/// The answer to one side request — a verdict's, the thread title's
+/// (`llm::thread_title`), a recap's (`llm::recap`): `send` makes the request
+/// and returns the reply's text, `sleep` waits out a backoff, `elapsed` reads
+/// how long the asking has taken. A failure asking again can fix
+/// ([`worth_retrying`]) is retried on the turn's own backoff
+/// ([`retry::retry_backoff`]), up to `max_retries` times counting those
+/// already `retried`, and only inside the [`RETRY_WINDOW`]. Silently: no
+/// event reaches the UI — a `Retrying` there would void the turn's own reply.
 ///
 /// # Errors
 /// The request failed for good, or was cancelled.

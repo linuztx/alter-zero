@@ -258,6 +258,13 @@ pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 pub(super) const MCP_PROMPT_LOADING_PREFIX: &str = "Loading prompt from ";
 pub(super) const MCP_PROMPT_LOADED: &str = "Loaded prompt";
 
+/// The recap's cell (`docs/slash-commands/recap.md`): `● Recap` over the
+/// summary in the `⎿` gutter, and what leads the next action's own row — and
+/// the strip's row while one the user asked for is being written.
+pub(super) const RECAP_LIVE: &str = "Recapping the conversation…";
+pub(super) const RECAP_HEADING: &str = "Recap";
+pub(super) const RECAP_NEXT_LABEL: &str = "Next:";
+
 /// The collapsed group's glyphs (`docs/tools/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).
