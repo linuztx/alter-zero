@@ -37,6 +37,8 @@ fn command_query_is_none_for_non_command_input() {
     assert_eq!(command_query("ask /clear"), None); // not at the start
     assert_eq!(command_query("/clear me"), None); // past a space → args, not a token
     assert_eq!(command_query("/a\nb"), None); // a newline ends the token too
+    assert_eq!(command_query("/etc/hosts"), None); // a path, not a name
+    assert_eq!(command_query("/etc/"), None); // from its second slash on
 }
 
 #[test]
@@ -741,5 +743,22 @@ fn slash_f_still_reaches_the_first_tier_ahead_of_fork() {
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
         Action::SetSpeed(Some(fast_tier()))
+    );
+}
+
+#[test]
+fn a_path_is_a_message() {
+    // It used to sit in the box under "No matching commands", unsendable.
+    let mut app = App::new();
+    type_chars(&mut app, "/etc");
+    assert!(
+        app.command_menu.is_some(),
+        "still a name, as far as it goes"
+    );
+    type_chars(&mut app, "/hosts");
+    assert!(app.command_menu.is_none());
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Submit("/etc/hosts".to_string())
     );
 }

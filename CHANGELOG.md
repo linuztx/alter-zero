@@ -72,6 +72,8 @@ release heading when a version is cut.
   working. **A hook of your own that reads `tool_input.skill` needs to read
   `tool_input.name` too.**
   [Skills](docs/extensions/skills.md#the-tool)
+- **A path on its own can be sent.** `/etc/hosts` and Enter goes out as a
+  message, where it used to stay in the box under `No matching commands`.
 
 - **Brief thinking phases** go straight to their summary with **Verbose
   output** off. The live thinking block and status label wait 150 ms, so

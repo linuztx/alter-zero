@@ -437,13 +437,14 @@ pub struct CommandMenu {
 
 /// The slash-command query in `input`, if it is a **bare command token**: a
 /// leading `/` followed by no whitespace (so `/`, `/cl`, `/clear` qualify, but
-/// `ask /clear`, `/clear me`, and `/a\nb` do not — a space or newline ends it).
+/// `ask /clear`, `/clear me`, and `/a\nb` do not — a space or newline ends it)
+/// and by no second `/`, which makes it a path: `/etc/hosts` is a message.
 /// `Some("")` for a lone `/` (lists everything). Codex's repeated-o
 /// spelling of `/goal` highlights the same row as the short spelling.
 #[must_use]
 pub fn command_query(input: &str) -> Option<&str> {
     let rest = input.strip_prefix('/')?;
-    if rest.chars().any(char::is_whitespace) {
+    if rest.contains(|c: char| c == '/' || c.is_whitespace()) {
         None
     } else if rest.len() > "goal".len() && goal_suffix(input) == Some("") {
         Some("goal")

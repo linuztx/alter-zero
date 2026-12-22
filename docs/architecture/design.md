@@ -313,8 +313,9 @@ release before replacing the running copy and its short name in place
   objective in the composer. `/goal resume` continues it. Bare `/goal` gives
   a local summary. See `docs/slash-commands/goal.md`.
 - **Slash-command palette (Claude-Code style).** When the input is a **bare
-  command token** — `/`, `/cl`, `/clear`, but *not* `ask /clear` or anything past
-  a space/newline — a scrollable command **palette opens below the input box** (a
+  command token** — `/`, `/cl`, `/clear`, but *not* `ask /clear`, anything past
+  a space/newline, or a path such as `/etc/hosts` — a scrollable command
+  **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
   `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
@@ -1801,7 +1802,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `fail_stream` clears it with no summary; `count_tokens` (→ `tokens::estimate`,
   the vocabulary-free estimate, `docs/context/token-estimate.md`) grows with length.
 - `app` (slash palette): `command_query` recognises a bare `/token` (rejecting
-  past-a-space/newline and mid-line slashes); `matching_commands` prefix-filters
+  past-a-space/newline, mid-line slashes and paths); `matching_commands` prefix-filters
   case-insensitively; the registry has unique lowercase names. Typing `/` opens
   the palette and filters/clamps the selection; ↑/↓ move, wrapping at the ends
   (`wrap_step` — the shared step of every selection list); Backspace
@@ -2301,8 +2302,9 @@ stream for their own reasons).
   searches and shell commands go further by default and fold into one line per
   run (`docs/tools/tool-groups.md`); an agent's session view keeps a cell per call.
 - The slash-command palette matches a **bare** `/token` (a leading slash, no
-  whitespace). Only `/goal` has an argument band. Adding a command is a one-line
-  `COMMANDS` entry plus an effect arm in `run_selected_command`. Esc's
+  whitespace, no second slash). Only `/goal` has an argument band. Adding a
+  command is a one-line `COMMANDS` entry plus an effect arm in
+  `run_selected_command`. Esc's
   dismissal reopens on the next keystroke only if you leave and re-enter
   command mode. There is no `/help`: the palette itself lists every command
   and what it does. A notice committed mid-stream (the empty `!` shell's hint)

@@ -11,7 +11,8 @@ filter it. **Enter** runs the highlighted command, so `/co` and **Enter**
 runs `/copy`. **Tab** also runs the command, except on `/goal`, where it
 adds a space for the objective or a control. For other commands a space
 turns the line into an ordinary message. If you see `No matching commands`,
-**Enter** does nothing until you change the input.
+**Enter** does nothing until you change the input. A path such as `/etc/hosts`
+is a message, not a command.
 
 | Command | What it does | More |
 | --- | --- | --- |
