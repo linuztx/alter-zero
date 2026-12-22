@@ -93,6 +93,7 @@ under `"projects"` in the files above.
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
 | Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
+| Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long you are away before a recap of the conversation is written for your return ([Everyday use](everyday-use.md#pick-up-where-you-left-off)) |
 | Show tips | `true` | `false` | A tip under the status line during long turns |
 | Update check | `true` | `false` | The daily check for a new release ([Updating](updating.md#the-update-notice)) |
 | Telemetry | `true` | `false` | The anonymous daily ping ([below](#telemetry)) |
@@ -246,6 +247,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_TOOL_SEARCH` | Tool search: `auto`, `on` or `off` |
 | `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` | The `AGENTS.md` budget; `0` turns Project docs off |
 | `ALTER_ZERO_ASK_TIMEOUT_SECS` | Ask timeout, in seconds; `0` waits forever |
+| `ALTER_ZERO_AUTO_RECAP_SECS` | Auto recap, in seconds; `0` writes none |
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
 | `ALTER_ZERO_TERMINAL_TITLE` | Terminal title for this run. Use `1` for thread and project, `thread` for the thread alone or `0` for off |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |

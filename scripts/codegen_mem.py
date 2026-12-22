@@ -149,6 +149,7 @@ def main():
         # The stand-in treats each user request as a new revision. A title
         # request also ends on a user message and would advance it twice.
         'ALTER_ZERO_MASCOT_ANIMATION': '0', 'ALTER_ZERO_THREAD_TITLE': '0',
+        'ALTER_ZERO_AUTO_RECAP_SECS': '0',
         'ALTER_ZERO_PERMISSIONS': '0', 'ALTER_ZERO_CONTEXT_WINDOW': '1000000',
     }
     # Isolate all app-specific overrides and model keys. Keep the runtime's

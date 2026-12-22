@@ -579,6 +579,20 @@ fn a_never_ask_timeout_is_dimmed_like_any_off_value() {
     );
 }
 
+#[test]
+fn a_never_auto_recap_is_dimmed_like_any_off_value() {
+    let mut app = settings_app();
+    app.settings_mut().auto_recap_secs = 0;
+    for c in "recap".chars() {
+        app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    let buf = render(&app, 78);
+    let line = row(&buf, FIRST_ROW, 78);
+    assert!(line.contains("Auto recap"), "{line:?}");
+    let at = u16::try_from(line.find("never").expect("the value")).unwrap();
+    assert_eq!(buf[(at, FIRST_ROW)].fg, settings_value_off_color());
+}
+
 // --- the compact page: a short terminal keeps the choices on screen ---
 
 /// A terminal tall enough for the whole page.

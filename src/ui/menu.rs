@@ -732,11 +732,13 @@ pub fn band_rows(app: &App, width: u16) -> u16 {
 }
 
 /// Both Esc and Ctrl+C interrupt a running goal. On other turns only
-/// Esc interrupts. While idle Esc can also offer to edit a prior message.
+/// Esc interrupts. While idle Esc cancels a recap being written, else it can
+/// offer to edit a prior message.
 #[derive(Clone, Copy)]
 enum ShortcutState {
     Idle,
     Backtrack,
+    Recap,
     Running,
     Goal,
 }
@@ -780,6 +782,7 @@ fn shortcut_text(
     let (key, label) = match (entry.0, state) {
         ("esc", ShortcutState::Running | ShortcutState::Goal) => SHORTCUTS_INTERRUPT,
         ("esc", ShortcutState::Backtrack) => SHORTCUTS_BACKTRACK,
+        ("esc", ShortcutState::Recap) => SHORTCUTS_RECAP,
         ("ctrl+c", ShortcutState::Goal) => (entry.0, SHORTCUTS_INTERRUPT.1),
         _ => entry,
     };
@@ -794,6 +797,7 @@ fn shortcut_widest(entry: (&'static str, &'static str), terse: bool) -> usize {
         ShortcutState::Idle,
         ShortcutState::Running,
         ShortcutState::Goal,
+        ShortcutState::Recap,
         ShortcutState::Backtrack,
     ]
     .into_iter()
@@ -978,6 +982,8 @@ pub fn shortcuts_lines(
 pub(super) fn shortcuts_for_app(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
     let state = if app.running_goal() {
         ShortcutState::Goal
+    } else if app.recap_on_screen() {
+        ShortcutState::Recap
     } else {
         ShortcutState::for_turn(app.turn_active(), app.has_backtrack_target())
     };

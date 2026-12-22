@@ -162,6 +162,10 @@ pub(crate) struct Carried {
     /// saves the session's own title as the terminal's nor writes it again
     /// (`docs/screen/terminal-title.md`).
     pub(crate) titles: Option<alter_zero::terminal_title::Titles>,
+    /// Whether the user is at the terminal, which reports only that they
+    /// come and go: a session starting over would not know they never left
+    /// (`docs/slash-commands/recap.md`).
+    pub(crate) away: alter_zero::recap::AwayClock,
     /// The directory the run started in, which per-directory state stays
     /// keyed on (`Session::started_in`).
     pub(crate) started_in: PathBuf,
@@ -452,6 +456,7 @@ impl Session<'_> {
             events: self.events.take(),
             herdr: self.herdr.take(),
             titles: self.titles.take(),
+            away: self.away,
             started_in: self.started_in.clone(),
             landing: Landing {
                 conversation,

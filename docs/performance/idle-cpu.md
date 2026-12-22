@@ -330,6 +330,11 @@ running and checks that the command also exits (`vendor/README.md`).
   second level and wakes at the slot's start to move it down a level, then at
   the deadline. Every deadline past 64 ms takes those two steps, which is
   why a toast's one frame costs three wakeups.
+- **The wait for a recap** (`docs/slash-commands/recap.md`): one deadline
+  half an hour out, booked as the loop goes to sleep and only while a wait is
+  running. Tokio's wheel takes it down a level at a time, so the whole half
+  hour costs a handful of wakeups, and none of them draws. With **Auto
+  recap** at `never`, and at a terminal that has the focus, there is none.
 - **The pages that keep a clock of their own**, each only while it is open:
   the `/login` device page's frame a second for its `mm:ss` countdown
   (`docs/providers/copilot.md`), the `/plugins` page's second-by-second

@@ -535,7 +535,7 @@ fn a_background_summarys_usage_counts_since_launch_and_nowhere_else() {
         ..crate::stream::TokenUsage::default()
     };
     let used = app.context_used();
-    app.record_compaction_usage(&frame);
+    app.record_side_usage(&frame);
     let ledger = app.usage_since_launch();
     assert_eq!(
         (ledger.requests, ledger.input, ledger.output),

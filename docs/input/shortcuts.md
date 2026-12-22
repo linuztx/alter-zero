@@ -234,7 +234,8 @@ The Esc entry is three-way context-sensitive (codex's quit entry): `esc to
 interrupt` (`SHORTCUTS_INTERRUPT`) while a turn is in flight, `esc esc to
 edit previous` (`SHORTCUTS_BACKTRACK`) when idle with a previous user message
 to edit (`docs/input/backtrack.md`), and `esc to quit` only with nothing to
-backtrack to.
+backtrack to. While a `/recap` is being written it reads `esc to cancel recap`
+(`SHORTCUTS_RECAP`, `docs/slash-commands/recap.md`).
 
 ### Known divergences
 

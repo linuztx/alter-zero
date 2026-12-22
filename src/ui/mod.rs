@@ -81,6 +81,7 @@ mod permission_view;
 mod plugins_view;
 mod prompt_cell;
 mod reasoning;
+mod recap_row;
 mod resume_view;
 mod secrets_view;
 mod settings_view;

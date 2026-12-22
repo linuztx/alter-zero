@@ -188,6 +188,9 @@ A few things carry across instead of being rebuilt:
 - **The herdr pane** (`docs/cli/herdr.md`), which would otherwise be released
   and claimed again. Its resume command starts in the new directory from the
   next session's first report on, as the exit hint does.
+- **Whether the user is at the terminal** (`AwayClock`,
+  `docs/slash-commands/recap.md`). A terminal reports its focus only when it
+  changes, so a session starting over would not know that they never left.
 - **The permission mode** the user had cycled to, as the next session's seed
   the way `--permission-mode` seeds a launch, and the system prompt flags the
   run was started with.

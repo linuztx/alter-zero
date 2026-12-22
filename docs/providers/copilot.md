@@ -269,10 +269,12 @@ The static half rides `extra_headers` in `providers.toml`. Three headers are
   to the message that asked for it (`docs/input/slash-skills.md` *The id says
   who called*): the agent has done nothing yet. A
   **side request** — one the app asks on its own, beside a user message that
-  already paid its premium request: the thread title
-  (`docs/screen/thread-title.md`) and auto mode's verdicts
-  (`docs/tools/permissions.md`) — is the agent's whatever closes it
-  (`OpenAiClient::as_side_request`): its user message is the app's prompt.
+  already paid its premium request, or with no user there at all: the thread
+  title (`docs/screen/thread-title.md`), auto mode's verdicts
+  (`docs/tools/permissions.md`) and the recap written while the user is away
+  (`docs/slash-commands/recap.md`) — is the agent's whatever closes it
+  (`OpenAiClient::as_side_request`): its user message is the app's prompt. A
+  `/recap` the user typed is theirs, as `/compact` is.
 - **`Copilot-Vision-Request: true`** whenever a round carries an image part,
   without which the API answers `400 missing required Copilot-Vision-Request
   header for vision requests`.

@@ -105,6 +105,13 @@ pub enum Action {
     /// [`App::finish_compact`] appends the marker at `StreamDone`. See
     /// `docs/context/compact.md`.
     Compact,
+    /// `/recap` from an idle composer with something to recap: the loop asks
+    /// the backend for one ([`App::recap_request`]) and says so in the strip
+    /// until the answer lands as a cell. See `docs/slash-commands/recap.md`.
+    Recap,
+    /// Esc while a recap the user asked for is being written: the loop
+    /// cancels the request, and nothing of it is kept.
+    CancelRecap,
     /// `/resume` from an idle composer: open the session picker. The *loop*
     /// scans the sessions dir (the fs I/O stays at the boundary) and hands the
     /// result to [`App::open_resume_picker`]. See `docs/sessions/resume.md`.

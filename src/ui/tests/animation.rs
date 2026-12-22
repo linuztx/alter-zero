@@ -166,6 +166,22 @@ fn an_idle_composer_books_no_frame() {
 }
 
 #[test]
+fn a_recap_being_written_books_its_bullets_blink_and_nothing_else() {
+    // `/recap` runs with no turn, so no status line animates over it
+    // (docs/slash-commands/recap.md).
+    let mut app = App::new();
+    app.record_user_message("fix the wrap bug");
+    app.begin_recap(crate::recap::RecapCause::Asked);
+    let wait = booked(&mut app, &Clocks::pulse(ms(100))).expect("the next blink");
+    assert!(wait > STATUS_FRAME_INTERVAL, "{wait:?}");
+    app.end_recap();
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(100))), None);
+    // One written while the user is away draws nothing at all.
+    app.begin_recap(crate::recap::RecapCause::Away);
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(100))), None);
+}
+
+#[test]
 fn a_turns_status_line_animates_at_the_status_cadence() {
     // The spinner, the verb's shimmer and the timer move continuously — the
     // one state the ~30 fps chain is for.

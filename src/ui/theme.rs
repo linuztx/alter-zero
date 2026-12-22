@@ -258,6 +258,16 @@ pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 pub(super) const MCP_PROMPT_LOADING_PREFIX: &str = "Loading prompt from ";
 pub(super) const MCP_PROMPT_LOADED: &str = "Loaded prompt";
 
+// --- The recap being written (docs/slash-commands/recap.md). The strip's row
+// for it, beside the prompt's: a label on a blinking bullet, then what Esc
+// does, in the status line's `esc to interrupt` dress. ---
+
+/// The row's label while the model writes one.
+pub(super) const RECAP_WRITING: &str = "Recapping the conversation…";
+
+/// …and the hint after it, left out whole where it would not fit.
+pub(super) const RECAP_CANCEL_HINT: &str = " (esc to cancel)";
+
 /// The collapsed group's glyphs (`docs/tools/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).
@@ -1715,7 +1725,8 @@ pub(super) fn settings_value_off_color() -> Color {
 }
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
-/// timeout** row's (no clock runs, `docs/tools/ask.md`).
+/// timeout** and **Auto recap** rows' (no clock runs, `docs/tools/ask.md`,
+/// `docs/slash-commands/recap.md`).
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
     "false",
     "default",
@@ -3569,6 +3580,10 @@ pub(super) const SHORTCUTS: &[(&str, &str)] = &[
 /// The `esc` entry while a turn is in flight, where Esc interrupts it (see
 /// [`shortcuts_lines`]; the idle edit hint is [`SHORTCUTS_BACKTRACK`]).
 pub(super) const SHORTCUTS_INTERRUPT: (&str, &str) = ("esc", " to interrupt");
+
+/// The `esc` entry while the recap the user asked for is being written,
+/// where Esc cancels it (`docs/slash-commands/recap.md`).
+pub(super) const SHORTCUTS_RECAP: (&str, &str) = ("esc", " to cancel recap");
 
 /// The fewest rows the band packs its entries into, however wide the
 /// terminal: past three rows of six columns a wider terminal adds no more

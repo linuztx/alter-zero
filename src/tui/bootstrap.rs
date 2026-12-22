@@ -93,17 +93,18 @@ impl<'t> Session<'t> {
             print,
             system_prompt,
         } = startup;
-        let (carried_events, carried_herdr, carried_titles, landing, carried_start) = match carried
-        {
-            Some(carried) => (
-                Some(carried.events),
-                carried.herdr,
-                carried.titles,
-                Some(carried.landing),
-                Some(carried.started_in),
-            ),
-            None => (None, None, None, None, None),
-        };
+        let (carried_events, carried_herdr, carried_titles, carried_away, landing, carried_start) =
+            match carried {
+                Some(carried) => (
+                    Some(carried.events),
+                    carried.herdr,
+                    carried.titles,
+                    Some(carried.away),
+                    Some(carried.landing),
+                    Some(carried.started_in),
+                ),
+                None => (None, None, None, None, None, None),
+            };
         let switched = landing.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
         // shown and nobody to ask. Its prompt is the headless loop's to
@@ -842,6 +843,8 @@ impl<'t> Session<'t> {
             goal_clearance: None,
             reaping: Vec::new(),
             title_job: None,
+            recap_job: None,
+            away: carried_away.unwrap_or_else(super::recap::away_clock),
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1323,6 +1326,10 @@ impl<'t> Session<'t> {
     /// when the run recorded a conversation — the exit hint `main` prints after
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
+        // Nothing reads the terminal any more, and the hooks and teardown
+        // below can take seconds: a report of the window the user has moved
+        // on to would be the shell's to read (docs/slash-commands/recap.md).
+        self.term.stop_focus_reports();
         // Claude Code's reason for an interactive quit is
         // `prompt_input_exit`; a headless run's end is `other`.
         self.wind_down(if self.headless {
@@ -1403,8 +1410,10 @@ impl<'t> Session<'t> {
         // …and the background summary, which nothing will read
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
-        // …and the thread title's request, likewise (docs/screen/thread-title.md).
+        // …and the thread title's request, likewise (docs/screen/thread-title.md),
+        // and a recap's (docs/slash-commands/recap.md).
         self.stop_title_job();
+        self.stop_recap();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
@@ -1461,6 +1470,9 @@ impl<'t> Session<'t> {
         // starts compacted — or one starts once the conversation is past the
         // start line. A running turn compacts at its own round tops.
         self.tick_background_compaction(/*idle_start=*/ true);
+        // A recap the conversation has moved on from is stopped, and the wait
+        // for one hears of a turn that began or ended (docs/slash-commands/recap.md).
+        self.sync_recap();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();

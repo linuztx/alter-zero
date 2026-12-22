@@ -6,7 +6,7 @@ use crate::ui::theme::{
     FILE_MENU_MAX_ROWS, FILE_MENU_PARTIAL_MARK, FOOTER_INDENT, MENU_DESC_COL, MENU_INDENT,
     MENU_MARKER, MENU_MAX_COMMANDS, MENU_MAX_ROWS, SHORTCUTS, SHORTCUTS_BACKTRACK,
     SHORTCUTS_INTERRUPT, SHORTCUTS_MAX_GUTTER, SHORTCUTS_MIN_GUTTER, SHORTCUTS_MIN_ROWS,
-    SKILL_MENU_MAX_ROWS, menu_dim_color, menu_selected_color, shortcuts_key_color,
+    SHORTCUTS_RECAP, SKILL_MENU_MAX_ROWS, menu_dim_color, menu_selected_color, shortcuts_key_color,
     shortcuts_text_color,
 };
 use crate::ui::wrap::cols;
@@ -1186,9 +1186,10 @@ fn every_label_leads_with_a_connective_the_terse_wording_drops() {
     // The terse wording is each label minus its leading ` for` / ` to`, so
     // every label — the esc entry's swaps included — has to start with one
     // and keep a word after it.
-    for &(key, label) in SHORTCUTS
-        .iter()
-        .chain([&SHORTCUTS_INTERRUPT, &SHORTCUTS_BACKTRACK])
+    for &(key, label) in
+        SHORTCUTS
+            .iter()
+            .chain([&SHORTCUTS_INTERRUPT, &SHORTCUTS_BACKTRACK, &SHORTCUTS_RECAP])
     {
         assert!(
             label.starts_with(" for ") || label.starts_with(" to "),

@@ -39,16 +39,23 @@ pub(crate) enum Flow {
 
 impl Session<'_> {
     /// Handle one terminal event: a key press (through `App::on_key` and the
-    /// action it returns), a resize, or a bracketed paste. Anything else — key
-    /// releases, focus, mouse — is ignored.
+    /// action it returns), a resize, a bracketed paste, or the focus coming
+    /// and going. Anything else — key releases, mouse — is ignored.
     pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
+        // Whether the user is looking changes nothing on screen: only the
+        // wait for a recap runs on it (docs/slash-commands/recap.md).
+        if matches!(event, Event::FocusGained | Event::FocusLost) {
+            self.on_focus(event == Event::FocusGained);
+            return Ok(Flow::Continue);
+        }
         // ↑, Ctrl+R and a send read or add to the input history: no event
         // meets it before it is seeded.
         self.settle_input_history();
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 // A key says the user is here: a waiting question's idle
-                // clock starts over (docs/tools/ask.md).
+                // clock starts over (docs/tools/ask.md), and so does the wait
+                // for a recap (docs/slash-commands/recap.md).
                 self.note_user_activity();
                 let goal_page_open = self.app.goal_page.is_some();
                 let action = self.app.on_key(key);
@@ -171,6 +178,8 @@ impl Session<'_> {
                 // it like any other turn.
                 self.start_compact_turn();
             }
+            Action::Recap => self.request_recap(),
+            Action::CancelRecap => self.stop_recap(),
             Action::Clear => self.clear_conversation()?,
             Action::KillBackground(id) => self.kill_background(&id),
             Action::MoveToBackground => self.move_to_background(),

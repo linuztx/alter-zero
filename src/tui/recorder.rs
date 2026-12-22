@@ -427,6 +427,25 @@ impl SessionRecorder {
         self.append(fresh);
     }
 
+    /// [`sync`](Self::sync) for what the app wrote of its own accord while
+    /// the user was away — a recap (`docs/slash-commands/recap.md`): the
+    /// file stays as old as the user left it. `--continue`, `/resume` and
+    /// `/worktree` tell the newest conversation by that time, and one that
+    /// was only left open is not newer than the one they went to work in.
+    pub(crate) fn sync_unasked(&mut self, history: &[HistoryItem], generation: u64) {
+        let left = self
+            .active_path()
+            .and_then(|path| std::fs::metadata(path).ok()?.modified().ok());
+        self.sync(history, generation);
+        // On a handle of its own, once the write has closed the one it used
+        // and nothing is left to stamp the file again.
+        if let (Some(left), Some(path)) = (left, self.active_path())
+            && let Ok(file) = std::fs::OpenOptions::new().append(true).open(path)
+        {
+            let _ = file.set_modified(left);
+        }
+    }
+
     /// `/clear` starts a fresh session (codex's `/new`): the next recorded
     /// item creates a new file; the old file keeps what it had, and its lock
     /// is let go. A fork of a conversation shown read-only starts the same
@@ -1034,6 +1053,38 @@ mod tests {
                 repo: Some(repo_dir.display().to_string()),
             })
         );
+    }
+
+    /// `--continue`, `/resume` and `/worktree` tell the newest conversation
+    /// by its file's time, so a recap written while the user was away
+    /// (`docs/slash-commands/recap.md`) must not make an idle conversation
+    /// newer than the one they went to work in.
+    #[test]
+    fn a_conversation_recapped_unasked_is_no_newer_for_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let modified = |path: &Path| {
+            std::fs::metadata(path)
+                .and_then(|meta| meta.modified())
+                .expect("a file's time")
+        };
+        let mut recorder = recorder(dir.path());
+        recorder.sync(&[message("hi")], 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(hour_ago))
+            .expect("an hour old");
+        let left = modified(&path);
+        recorder.sync_unasked(&[message("hi"), message("where it stands")], 0);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("where it stands"), "recorded: {text}");
+        assert_eq!(modified(&path), left);
+        // What the user does next makes it the newest again.
+        let next = [message("hi"), message("where it stands"), message("go on")];
+        recorder.sync(&next, 0);
+        assert!(modified(&path) > left);
     }
 
     /// A conversation is held from its first record, before anything could

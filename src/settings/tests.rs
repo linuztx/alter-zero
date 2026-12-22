@@ -1018,6 +1018,77 @@ fn the_ask_timeout_row_follows_max_tool_calls() {
         .position(|k| *k == SettingKey::AskTimeout)
         .expect("listed");
     assert_eq!(all[at - 1], SettingKey::MaxToolCalls);
+    assert_eq!(all[at + 1], SettingKey::AutoRecap);
+}
+
+// ===== the Auto recap row (docs/slash-commands/recap.md) =====
+
+#[test]
+fn auto_recap_defaults_to_half_an_hour_and_cycles_the_offered_waits() {
+    // How long the user has to be away before the conversation is recapped
+    // for them. Its waits run as the Ask timeout's do, `never` at the end.
+    let s = SessionSettings::default();
+    assert_eq!(s.auto_recap(), Some(crate::recap::DEFAULT_AUTO_RECAP));
+    assert_eq!(SettingKey::AutoRecap.label(), "Auto recap");
+    assert!(s.is_available(SettingKey::AutoRecap, MANUAL));
+    let seen = cycle_values(s, SettingKey::AutoRecap, AUTO_RECAP_CHOICES.len());
+    assert_eq!(seen, ["30m", "1h", "never", "5m", "10m", "30m"]);
+}
+
+#[test]
+fn an_auto_recap_of_never_writes_none() {
+    let s = SessionSettings {
+        auto_recap_secs: 0,
+        ..SessionSettings::default()
+    };
+    assert_eq!(s.auto_recap(), None);
+    assert_eq!(s.value_text(SettingKey::AutoRecap, MANUAL), "never");
+}
+
+#[test]
+fn an_auto_recap_wait_the_menu_does_not_offer_reads_whole_and_cycles_back_in() {
+    // `ALTER_ZERO_AUTO_RECAP_SECS=90`, as the Ask timeout's own override.
+    let mut s = SessionSettings {
+        auto_recap_secs: 90,
+        ..SessionSettings::default()
+    };
+    assert_eq!(s.auto_recap(), Some(std::time::Duration::from_secs(90)));
+    assert_eq!(s.value_text(SettingKey::AutoRecap, MANUAL), "1m 30s");
+    assert!(s.cycle(SettingKey::AutoRecap));
+    assert_eq!(s.auto_recap_secs, AUTO_RECAP_CHOICES[0]);
+}
+
+#[test]
+fn auto_recap_persists_per_directory_and_its_override_never_sticks() {
+    let live = SessionSettings {
+        auto_recap_secs: 2,
+        error_retry: 10,
+        ..SessionSettings::default()
+    };
+    let mut file = SessionSettings::default();
+    assert_eq!(file.to_json().trim(), "{}", "a default stays off the wire");
+    file.copy_value(SettingKey::ErrorRetry, &live);
+    assert_eq!(
+        file.auto_recap(),
+        Some(crate::recap::DEFAULT_AUTO_RECAP),
+        "the override did not stick"
+    );
+    file.copy_value(SettingKey::AutoRecap, &live);
+    let json = file.to_json();
+    assert!(json.contains("\"auto_recap_secs\": 2"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), file);
+}
+
+#[test]
+fn the_auto_recap_row_follows_the_ask_timeout() {
+    // The two rows about a user who has walked away sit together, and the
+    // per-user rows keep the foot of the menu.
+    let all = SettingKey::ALL;
+    let at = all
+        .iter()
+        .position(|k| *k == SettingKey::AutoRecap)
+        .expect("listed");
+    assert_eq!(all[at - 1], SettingKey::AskTimeout);
     assert_eq!(all[at + 1], SettingKey::Tips);
 }
 

@@ -392,10 +392,13 @@ impl Session<'_> {
             // back to rest on the very next draw (docs/screen/mascot-animation.md);
             // Thread title is read by the frame that draws the composer's
             // rule and by the next message's request (docs/screen/thread-title.md).
-            // The loop reads Terminal title between frames (docs/screen/terminal-title.md).
+            // The loop reads Terminal title between frames (docs/screen/terminal-title.md),
+            // and Auto recap whenever it arms the wait for one, so `never` stops a
+            // running wait at once (docs/slash-commands/recap.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
             | SettingKey::AskTimeout
+            | SettingKey::AutoRecap
             | SettingKey::AnimateMascot
             | SettingKey::ThreadTitle
             | SettingKey::TerminalTitle => {}

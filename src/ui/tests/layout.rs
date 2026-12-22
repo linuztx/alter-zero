@@ -911,6 +911,11 @@ fn size_sweep_apps() -> Vec<(&'static str, App)> {
         app.set_status_times(Duration::from_secs(7), Some(Duration::from_secs(2)));
         app
     };
+    let recapping = {
+        let mut app = base();
+        app.begin_recap(crate::recap::RecapCause::Asked);
+        app
+    };
     let queued = {
         let mut app = streaming();
         app.queued.push_back(batch(&["queued one with CJK 世界"]));
@@ -965,6 +970,7 @@ fn size_sweep_apps() -> Vec<(&'static str, App)> {
         ("idle", base()),
         ("streaming", streaming()),
         ("tool", tool),
+        ("recapping", recapping),
         ("queued", queued),
         ("menu", menu),
         ("shortcuts", shortcuts),

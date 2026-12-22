@@ -14,6 +14,8 @@
 //!   a real backend's tool thread does (`docs/tools/permissions.md`).
 //! - `title` — the conversation's title, picked from the latest message
 //!   (`docs/screen/thread-title.md`).
+//! - `recap` — the conversation's recap, written from the request it is
+//!   given (`docs/slash-commands/recap.md`).
 //!
 //! This module holds only the driver: select the scenario for the prompt, then
 //! either play its script back with the delays that make streaming visible, or
@@ -24,10 +26,12 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
 use crate::context::ContextMessage;
 use crate::llm::secret_exec::run_with_secrets;
 use crate::llm::skill::{LoadedSkills, SkillStarter, run_skill_tool};
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use self::scenario::{Cue, Play, Stage, StartedSkill};
@@ -35,6 +39,7 @@ use super::{CancelToken, ReplySource, StreamEvent};
 
 pub(super) mod agent;
 mod gated;
+pub(super) mod recap;
 pub(super) mod scenario;
 pub(super) mod script;
 pub(super) mod title;
@@ -394,6 +399,23 @@ impl ReplySource for DummyAi {
                 round: request.round(),
                 title: title::demo_title(&request),
             });
+        }))
+    }
+
+    /// Writes the demo's recap `recap::RECAP_DELAY` after it is asked for, from
+    /// the request itself (`recap::demo_recap`).
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: oneshot::Sender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let pace = self.pace;
+        Some(thread::spawn(move || {
+            pace.nap(recap::RECAP_DELAY, &cancel);
+            if !cancel.is_cancelled() {
+                let _ = tx.send(recap::demo_recap(&request));
+            }
         }))
     }
 

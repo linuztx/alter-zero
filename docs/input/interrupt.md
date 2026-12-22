@@ -68,7 +68,10 @@ Priority order, mirroring codex's "popup wins" rule:
    (unchanged).
 2. `Esc` while a turn is active (`App::turn_active()`) → **`Action::Interrupt`**
    (new variant).
-3. `Esc` otherwise → `Action::Quit` (unchanged).
+3. `Esc` while a recap is being written → `Action::CancelRecap`
+   (`docs/slash-commands/recap.md`). No turn runs beside one, so the two
+   never compete.
+4. `Esc` otherwise → `Action::Quit` (unchanged).
 
 Esc inside the Ctrl+O overlay still just returns to the chat (the overlay is
 a read-only viewer). Ctrl+C clears a draft first. On an empty main composer

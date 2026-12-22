@@ -26,7 +26,7 @@ per change.
   Permission mode         auto
   ...
   Max tool calls          0
-  (1/25)
+  (1/26)
 
   Hide the model's chain-of-thought…
 
@@ -36,7 +36,7 @@ per change.
 
 ## The settings
 
-Twenty-five rows, each one a knob the running session actually reads. Every value
+Twenty-six rows, each one a knob the running session actually reads. Every value
 **cycles** — there is no free-text field anywhere, so Enter and Space mean the
 same thing on every row and the menu never needs an edit mode.
 
@@ -64,6 +64,7 @@ same thing on every row and the menu never needs an edit mode.
 | **Temperature** | `default` / `0.0` / `0.3` / `0.5` / `0.7` / `1.0` | The sampling temperature every request carries; `default` sends none and leaves it to the provider. Seeded from `ALTER_ZERO_TEMPERATURE`. |
 | **Max tool calls** | **`0`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it gives up (`llm::agent::run_agent`'s cap). **`0` is no limit, and the default** — see below. |
 | **Ask timeout** | `5m` / **`10m`** / `20m` / `30m` / `1h` / `never` | How long an `AskUserQuestion` question waits on an **idle** user before it resolves unanswered and the agent keeps working on its own judgment (`docs/tools/ask.md`) — any key press or paste starts the wait over, and the modal's closing rule counts it down. `never` stops the clock. Seeded from `ALTER_ZERO_ASK_TIMEOUT_SECS` (seconds, `0` = never), whose odd values still read whole (`1m 30s`). Read where it is used: the draw tick reads it on every reading of the idle clock, so a new value applies to a wait already running and `never` stops it at once. |
+| **Auto recap** | `5m` / `10m` / **`30m`** / `1h` / `never` | How long the user is away, with no turn running, before the conversation is recapped for their return (`docs/slash-commands/recap.md`): a few sentences on where the work stands, written by the session's model and never read by it. A terminal that reports its focus counts as away once it has lost it, any other from its last key. Each costs one side request, for a conversation of three turns or more with two since the last recap. `/recap` writes one whatever the row says. Seeded from `ALTER_ZERO_AUTO_RECAP_SECS` (seconds, `0` = never), whose odd values still read whole (`1m 30s`). Read by the loop as it goes to sleep, so a new value applies to a wait already running and `never` arms no timer at all. Needs nothing from the host, since the offline demo recaps too, so it is never unavailable. |
 | **Show tips** | `true` / `false` | Whether a dim `⎿  Tip: …` row hangs off the status line once a turn has run three seconds — a key or command worth knowing, the next in the catalog each turn (`docs/screen/tips.md`; Claude Code's `spinnerTipsEnabled`). **Per user, not per directory**: persisted in `tips.json` beside the walk's position, never in `settings.json`. Seeded from `ALTER_ZERO_TIPS`, which — not being a privacy switch — never withdraws the row. Needs nothing from the host, so it is never unavailable. |
 | **Update check** | `true` / `false` | Whether the app asks the repository once a day whether a newer release is out and says so under the banner (`docs/distribution/update.md`: one `HEAD` of `/releases/latest`, answered by a redirect whose tag is the version — no body, no install id, nothing about you; the card names the release, `alter-zero update` and the off switch, once a day, never mid-reply). **Per user, not per directory**: persisted in `update.json`, never in `settings.json`. Seeded from `ALTER_ZERO_UPDATE_CHECK`; **unavailable** without a config home (nowhere to remember the day) **and whenever the variable forbids it** — the Telemetry rule, an environment that says no withdraws the row. `alter-zero update` on the command line is the user's own request and runs regardless. |
 | **Telemetry** | `true` / `false` | Whether the anonymous daily usage ping is sent (`docs/distribution/telemetry.md`: five fields — a payload version, a random install id, the app version, the OS and the architecture — never a prompt, path, model or key; the collector notes the country, never the address). **Per user, not per directory**: persisted in `telemetry.json`, never in `settings.json`. Seeded from `ALTER_ZERO_TELEMETRY`, outranked by `DO_NOT_TRACK=1`; **unavailable** without a config home (nowhere to keep the install id) **and whenever either variable forbids it** — alone among the rows, an environment that says no withdraws the row rather than merely seeding it, since an opt-out a keystroke could undo is not one (`docs/distribution/telemetry.md`). |
@@ -182,7 +183,7 @@ page (`docs/architecture/view-flow.md` *A picker's page*):
     Show images          true
     Image width          120
     Auto-resize images   true
-    (1/25)
+    (1/26)
 
     Hide the model's chain-of-thought instead of streaming it above the composer
 
@@ -341,6 +342,10 @@ docs`.
     reads the row (`App::banner_pose`), so off repaints it at rest on the
     next draw and no further frame is scheduled, and on picks the animation
     up where its clock is (`docs/screen/mascot-animation.md`).
+  - **Auto recap** needs nothing either: the loop reads the row each time it
+    goes to sleep (`Session::recap_wait`), so the new wait counts from when
+    the user was last here, not from the change
+    (`docs/slash-commands/recap.md`).
   - **Show tips** writes its own file — `tips.json`, beside the walk's
     position (`docs/screen/tips.md`) — and needs nothing else: `App::tip` reads the
     row every frame, so the row under the status line goes (or comes) at the

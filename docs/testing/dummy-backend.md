@@ -351,6 +351,18 @@ scenario refuses is never titled (`scenario::blocks_prompt`, the same test
 the registry selects it by), as a real backend never sends a refused prompt
 for a title. `stream::tests::title` pins all of it.
 
+## Between turns: the recap
+
+`DummyAi::spawn_recap` answers a `/recap`, or the recap written while the
+user is away, after 1.5 seconds (`dummy::recap::RECAP_DELAY`): long enough to
+read the row that says so and to press Esc. It names the newest message it was
+asked with, says that it has no model to say what came of it, and offers
+`/login` as the next step (`docs/slash-commands/recap.md`). It vouches for
+nothing the conversation did: signed out of its provider, a conversation a
+real model worked in is the demo's to answer too. The text goes through the
+real parse. `stream::tests::recap` pins it, and `smoke.sh` Phases 205 and 206
+drive it.
+
 ## What did not change
 
 The event *shape*. Every scenario still emits the same sequence it did: the

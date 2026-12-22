@@ -215,7 +215,7 @@ estimated (`docs/llm/prompt-caching.md` *Real or estimated*):
   (each omitted when zero). A provider that reports no cache accounting
   (Ollama) reads `0%`.
 - **Since launch** — every request this process has made, the subagents'
-  included: their count, input and output totals, and the share of all input
+  and a recap's (`docs/slash-commands/recap.md`) included: their count, input and output totals, and the share of all input
   that was a cache read.
 
 Before the first frame (the offline dummy never sends one) the section is one

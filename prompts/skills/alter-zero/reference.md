@@ -20,6 +20,7 @@ context.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/recap` | Recap where the conversation stands: what is done, what is in the way, what comes next. The app also writes one after the user has been away for the **Auto recap** time in `/settings` |
 | `/model` | Search by model or provider (hyphens or underscores), preview capabilities and switch models |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |

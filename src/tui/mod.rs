@@ -43,6 +43,7 @@
 //! | [`bootstrap`] | Assembling a [`Session`] before the first frame. |
 //! | [`startup`] | The `--continue`/`--resume` argument resolution (`docs/cli/cli.md`). |
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
+//! | [`recap`] | Writing a recap: the request's thread, the wait for a user who is away, the cell (`docs/slash-commands/recap.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
 //! | [`resume`] | Finding recorded sessions on disk. |
 //! | [`session_lock`] | One alter-zero per conversation: the lock beside a rollout file, and who holds it (`docs/sessions/session-lock.md`). |
@@ -112,6 +113,7 @@ pub(crate) mod models;
 pub(crate) mod permission;
 pub(crate) mod plugin_cli;
 pub(crate) mod plugins;
+pub(crate) mod recap;
 pub(crate) mod recorder;
 pub(crate) mod resume;
 pub(crate) mod secrets;
@@ -523,6 +525,12 @@ pub(crate) struct Session<'t> {
     /// The thread title's request in flight — its cancel token and thread —
     /// replaced by the next message's (`docs/screen/thread-title.md`).
     title_job: Option<(CancelToken, JoinHandle<()>)>,
+    /// The recap being written, with the channel its answer comes on
+    /// (`docs/slash-commands/recap.md`).
+    recap_job: Option<recap::RecapJob>,
+    /// How long the user has been away, which a recap nobody asked for waits
+    /// on.
+    away: alter_zero::recap::AwayClock,
 
     // ----- odds and ends the boundary has to remember -----
     /// Keeps the last native clipboard selection a copy made alive

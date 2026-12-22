@@ -415,10 +415,11 @@ impl App {
         }
     }
 
-    /// A background summary's usage frame: billed, so it joins the
-    /// since-launch ledger (`docs/context/context-usage.md`) — and only that, its
-    /// request being the summarizer's rather than the conversation's.
-    pub fn record_compaction_usage(&mut self, usage: &crate::stream::TokenUsage) {
+    /// The usage of a request made beside the conversation, a background
+    /// summary's or a recap's: billed, so it joins the since-launch ledger
+    /// (`docs/context/context-usage.md`) — and only that, since the
+    /// conversation never carried it.
+    pub fn record_side_usage(&mut self, usage: &crate::stream::TokenUsage) {
         self.usage_since_launch.record(usage);
     }
 

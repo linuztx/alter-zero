@@ -6,8 +6,8 @@ Read it before changing `src/ui/`, a page's keys in `src/app/`, or what
 
 ## Build from the sibling
 
-Nothing on screen is designed twice; that is why the app looks like one
-thing. Before you build a page, a cell or a band:
+Nothing on screen is designed twice. Before you build a page, a cell or a
+band:
 
 1. **Find its family and closest sibling** in *Every page* (cells and bands:
    *The transcript*, *The live region*).
@@ -202,7 +202,7 @@ page — is drawn in the composer's place.
 
   → Hide thinking        false                 the window: `→` under the `❯`
     Verbose output       false
-    (1/25)                                     the counter, under the names
+    (1/26)                                     the counter, under the names
 
     Hide the model's chain-of-thought …        the highlighted row's detail
 
@@ -287,8 +287,7 @@ Reach for these before writing a builder.
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
   undone; copying keeps the page open, with a toast.
-- **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
-  freshness reads `updated 3m ago` or `refreshing…`.
+- **Info pages** — `/context`, `/usage`: read-only, usable mid-turn.
 - **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume pages and
   `/worktree`'s removal ask the question in the title. A dim line below
   states the change or objective. The safe answer comes first, highlighted,
@@ -341,7 +340,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
-| in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
+| in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, a recap's `(esc to cancel)`, the status line's `esc to interrupt` |
 
 A page keeps one dialect on every screen. A hint names keys in the order a
 user reaches for them — move, act, leave — and says what each does *now*
@@ -392,10 +391,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
   accent `●`; a failure behind the red `●`; a `!` command behind the red
   `!`.
-- **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
+- **Goal cells and recaps** (`ui::message_lines`,
+  `docs/slash-commands/goal.md`, `docs/slash-commands/recap.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
-  `Goal updated` hang the literal objective below it in the tool result's
-  `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
+  `Goal updated` hang the literal objective below it in the `⎿` gutter,
+  `Recap` its text and a `Next: …`. `Goal paused`, `Goal resumed` and `Goal cleared` each take
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and shows the `goal_update` block verbatim
   under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's.

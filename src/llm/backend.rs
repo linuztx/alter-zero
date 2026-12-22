@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
 use super::agent::{self, PendingInput, RoundOutcome};
 use super::approval;
@@ -25,6 +26,7 @@ use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
+use super::recap::write_recap;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::skill::{SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
@@ -37,6 +39,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
 use crate::stream::{
     AgentCallDone, AgentChatDelivery, AgentSpec, CancelToken, ReplySource, StreamEvent,
@@ -1637,6 +1640,25 @@ impl ReplySource for LlmBackend {
                 round: request.round(),
                 title,
             });
+        }))
+    }
+
+    /// Write a recap on the session's own model, on a thread of its own
+    /// (`docs/slash-commands/recap.md`). It is asked for between turns, so
+    /// there is no prompt whose hooks it would have to wait for.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: oneshot::Sender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let session = self.client.config().clone();
+        let max_retries = self.max_retries;
+        Some(thread::spawn(move || {
+            let answer = write_recap(&session, &request, max_retries, &cancel);
+            if !cancel.is_cancelled() {
+                let _ = tx.send(answer);
+            }
         }))
     }
 
@@ -3391,6 +3413,7 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
+    use crate::recap::RecapCause;
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -7066,6 +7089,80 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .join()
             .expect("the title thread");
         assert!(answers.try_recv().is_err(), "nothing sent once cancelled");
+    }
+
+    // --- the recap (docs/slash-commands/recap.md) ------------------------------
+
+    fn recap_request(cause: RecapCause) -> RecapRequest {
+        let said = crate::app::HistoryItem::Message(crate::app::Message {
+            role: crate::app::Role::User,
+            text: "fix the wrap bug".into(),
+            timestamp: String::new(),
+            images: Vec::new(),
+        });
+        RecapRequest::new(cause, &[said], None, None).expect("a request")
+    }
+
+    #[test]
+    fn a_recap_is_written_on_a_thread_and_a_channel_of_its_own() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![
+                delta_frame("content", r#"{"summary": "The wrap bug is fixed.", "#),
+                delta_frame("content", r#""next_step": null}"#),
+                r#"{"choices": [], "usage": {"prompt_tokens": 900, "completion_tokens": 60}}"#
+                    .to_string(),
+            ],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let (tx, mut answer) = tokio::sync::oneshot::channel();
+        backend
+            .spawn_recap(recap_request(RecapCause::Asked), tx, CancelToken::new())
+            .expect("a real backend writes recaps")
+            .join()
+            .expect("the recap's thread");
+        let answer = answer.try_recv().expect("an answer");
+        assert_eq!(
+            answer.recap,
+            Ok(crate::recap::Recap {
+                summary: "The wrap bug is fixed.".into(),
+                next: None,
+            })
+        );
+        let usage = answer.usage.expect("what it was billed");
+        assert_eq!((usage.input, usage.output), (900, 60));
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::recap::RECAP_SYSTEM_PROMPT.trim(),
+            "the recap's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1]).contains("<user>fix the wrap bug</user>"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_recap_answers_nothing() {
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Stale"}"#)],
+            cut: false,
+        }]);
+        let backend = titling_backend(port);
+        let (tx, mut answer) = tokio::sync::oneshot::channel();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        backend
+            .spawn_recap(recap_request(RecapCause::Away), tx, cancel)
+            .expect("a thread")
+            .join()
+            .expect("the recap's thread");
+        assert!(answer.try_recv().is_err(), "nothing sent once cancelled");
     }
 
     /// A chat-completions frame whose delta carries `text` under `field`.

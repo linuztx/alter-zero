@@ -58,6 +58,7 @@ mod permission;
 mod plugins_menu;
 mod queue;
 mod reasoning;
+mod recap;
 mod resume;
 mod secrets;
 mod settings;
@@ -141,6 +142,10 @@ pub use self::plugins_menu::{
     PluginsMenu, PluginsPage, PluginsTab, plugin_actions,
 };
 pub(crate) use self::reasoning::snap_reasoning_tokens;
+pub use self::recap::{
+    RECAP_AGENT_VIEW_NOTICE, RECAP_BUSY_NOTICE, RECAP_EMPTY_NOTICE, RECAP_RUNNING_NOTICE,
+    recap_failed_notice,
+};
 pub use self::resume::{
     ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter, ResumeNotice, ResumePicker,
     ResumePreview, ResumePreviewState, ResumeRepo, ResumeSort, ResumeStatus,
@@ -449,6 +454,8 @@ pub struct App {
     /// request's round (`docs/screen/thread-title.md`); read through
     /// [`thread_title`](Self::thread_title).
     thread_title: thread_title::ThreadTitleState,
+    /// The recap being written, if one is (`docs/slash-commands/recap.md`).
+    recap: Option<recap::WritingRecap>,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,
     /// The Git review snapshot and navigation state, released on close.

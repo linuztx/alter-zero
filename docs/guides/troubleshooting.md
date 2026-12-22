@@ -333,8 +333,8 @@ covers the common causes.
 
 ### `/resume is disabled while a task is in progress`
 
-`/resume`, `/compact` and `/init` work between turns. Wait for the turn to
-finish, or press **Esc** to stop it.
+`/resume`, `/compact`, `/recap` and `/init` work between turns. Wait for the
+turn to finish, or press **Esc** to stop it.
 
 ## Still stuck?
 

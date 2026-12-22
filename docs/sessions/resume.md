@@ -267,6 +267,10 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   model context before a new prompt can run. An interactive resume can
   offer to continue the goal once this process owns the session. A
   startup prompt, a worktree switch and a headless run skip that offer.
+  A recap written while the user was away (`docs/slash-commands/recap.md`)
+  leaves the file's mtime as it was (`SessionRecorder::sync_unasked`). The
+  sort below and `--continue` go by it, and a conversation that was only
+  left open is not the newest one.
 - The scan for the picker also lives here: walk `{root}` year/month/day dirs
   descending collecting candidates (bounded by `RESUME_WALK_CAP`), sort by
   mtime descending (codex's Updated sort) **before** capping the expensive

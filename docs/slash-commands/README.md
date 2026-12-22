@@ -22,6 +22,7 @@ is no command ([input/slash-skills.md](../input/slash-skills.md)).
 | [goal.md](goal.md) | `/goal` and its argument suggestions, controls and automatic continuation | `src/app/goal.rs`, `src/goal.rs`, `src/tui/turn.rs` |
 | [usage.md](usage.md) | `/usage`: what is left of each signed-in subscription | `src/llm/usage.rs`, `src/app/usage.rs`, `src/ui/usage_view.rs`, `src/tui/usage.rs` |
 | [effort.md](effort.md) | `/effort`: the thinking-effort slider over the active model's levels | `src/app/effort.rs`, `src/ui/effort_view.rs` |
+| [recap.md](recap.md) | `/recap`: a few sentences on where the conversation stands, asked for or written while the user is away | `src/recap.rs`, `src/llm/recap.rs`, `src/app/recap.rs`, `src/ui/recap_row.rs`, `src/tui/recap.rs` |
 | [secrets.md](secrets.md) | `/secrets`: credentials the agent uses by placeholder but never sees | `src/secrets.rs`, `src/app/secrets.rs`, `src/ui/secrets_view.rs`, `src/llm/secret_exec.rs`, `src/tui/secrets.rs` |
 | [donate.md](donate.md) | `/donate`: the crypto donation page | `src/app/donate.rs`, `src/ui/donate_view.rs` |
 | [sponsor.md](sponsor.md) | `/sponsor`: GitHub Sponsors and a contact address | `src/app/sponsor.rs`, `src/ui/sponsor_view.rs` |

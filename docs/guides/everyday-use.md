@@ -279,6 +279,36 @@ not bill as a premium request. Turn titles off with
 with `ALTER_ZERO_THREAD_TITLE_MODEL`. While titles are off, `/resume` lists
 conversations by their first message.
 
+## Pick up where you left off
+
+Type `/recap` when you have lost the thread. The model says in a few sentences
+what the work is for, what is done, what still stands in the way, and the next
+step when there is one:
+
+```
+● Recap
+  ⎿  You are moving the settings page to the new API. Reading is done and its
+     tests pass; saving still goes through the old endpoint, and nothing is
+     committed yet.
+     Next: Decide whether unsaved drafts should survive the move
+```
+
+You can keep typing while it is written; **Esc** cancels it, and so does
+sending a message. The recap is for you: the agent doesn't read it, and it
+frees up no context the way `/compact` does. It is saved with the
+conversation, so it is there after `--continue`.
+
+Leave a conversation of three turns or more for half an hour and a recap is
+written while you are gone, ready when you come back. You count as gone from
+the moment you switch to another window, or from your last key press in a
+terminal that doesn't report which window you are in. Nothing is written while
+the agent works, or a second time before two more turns have passed.
+
+Each recap is one extra request to the model you are using, at that model's
+own thinking level. **Auto recap** in `/settings` changes the wait or turns
+the automatic ones off, and GitHub Copilot does not bill those as premium
+requests.
+
 ## Review and share the work
 
 - `/diff` opens your Git changes, staged, unstaged and untracked, in a

@@ -130,6 +130,13 @@ pub enum CommandEffect {
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
     Resume,
+    /// Recap where the conversation stands (`/recap`) as a cell the model
+    /// never reads. Rejected with a [`RECAP_BUSY_NOTICE`] toast while a turn
+    /// is active, a [`RECAP_RUNNING_NOTICE`] one while a recap is being
+    /// written, a [`RECAP_EMPTY_NOTICE`] one with nothing to recap, and a
+    /// [`RECAP_AGENT_VIEW_NOTICE`] one in an agent's session. See
+    /// `docs/slash-commands/recap.md`.
+    Recap,
     /// Continue in a copy of the conversation (`/fork`, codex's): the loop
     /// records it on to a file of its own under a new id, and the original
     /// stays as it was at the fork, to `/resume`. Rejected with a
@@ -403,6 +410,11 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    SlashCommand::builtin(
+        "recap",
+        "Recap where the conversation stands",
+        CommandEffect::Recap,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -961,6 +973,9 @@ impl App {
                     Action::Compact
                 }
             }
+            // Written on a thread of its own, between turns
+            // (docs/slash-commands/recap.md).
+            CommandEffect::Recap => self.ask_recap(),
             CommandEffect::Archive => {
                 // Asked first, since it takes the conversation off the
                 // screen. Mid-turn it opens too: like /clear it stops the

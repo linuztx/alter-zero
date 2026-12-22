@@ -242,7 +242,8 @@ impl Session<'_> {
         self.commit_notice(Role::System, App::record_system_message, text);
     }
 
-    /// Keep a `/goal` cell in the transcript without adding model input.
+    /// Keep a `/goal` cell or a recap in the transcript without adding model
+    /// input.
     pub(crate) fn commit_local_notice(&mut self, text: &str) {
         self.commit_notice(Role::Local, App::record_local_message, text);
     }

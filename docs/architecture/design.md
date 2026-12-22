@@ -318,7 +318,7 @@ release before replacing the running copy and its short name in place
   **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -396,7 +396,12 @@ release before replacing the running copy and its short name in place
   `OpenContextUsage` idle or mid-turn (the read-only page that breaks the
   window down by what fills it and reports the provider's tokens in/out and
   cache hit, kept live by the boundary — see `docs/context/context-usage.md`,
-  `smoke.sh` Phase 144). A `Notice` is recorded as
+  `smoke.sh` Phase 144), and `/recap` → `Recap` idle (a few sentences from the
+  model on where the conversation stands, asked beside it and shown as a cell
+  the context leaves out; the same request is made by itself once the user has
+  been away a while; mid-turn a `Toast(RECAP_BUSY_NOTICE)`, with nothing said
+  yet a `Toast(RECAP_EMPTY_NOTICE)` — see `docs/slash-commands/recap.md`,
+  Phases 205 and 206). A `Notice` is recorded as
   a `Role::System` message and committed to scrollback like any other. Adding a
   command later is a one-line registry edit + an effect arm in
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
@@ -2176,14 +2181,15 @@ a phase run on its own is as hermetic as one run by the suite):
   developer's real multiplexer — `docs/cli/herdr.md`) before its first
   launch, then spells out per launch the ones
   it wants —
-  exporting six switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
+  exporting seven switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
   `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's
   status line would otherwise land in every strip a phase holds past three
   seconds, `ALTER_ZERO_MASCOT_ANIMATION`, whose blinks would put whatever
   pose the lot fell on in a capture of a fresh screen,
   `ALTER_ZERO_THREAD_TITLE`, whose title on the box's top rule would change
-  the composer row of every phase that sends a message, and
-  `ALTER_ZERO_TERMINAL_TITLE`, which would add OSC 0 to raw captures).
+  the composer row of every phase that sends a message,
+  `ALTER_ZERO_TERMINAL_TITLE`, which would add OSC 0 to raw captures, and
+  `ALTER_ZERO_AUTO_RECAP_SECS`, whose recap would land in a phase left idle).
   The phases that test each feature turn it back on for themselves. Each
   is load-bearing: a resolvable key reaches a live provider instead of the
   dummy; `NO_COLOR` makes crossterm emit no SGR at all, so every colour

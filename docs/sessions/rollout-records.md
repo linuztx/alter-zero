@@ -231,6 +231,10 @@ each, so the line lands right after the items recorded before it.
 - **Auto mode's classifier checks.** They are requests on the session's
   provider, but the classifier reports nothing back to the loop, so they are
   in no tally today: not the turn's, not `/context`'s, and not the rollout's.
+- **A recap's request** (`docs/slash-commands/recap.md`). It is asked beside
+  the conversation, not in it, so it has no place among the conversation's
+  requests. `/context`'s **Since launch** row counts it. The recap itself is
+  a `local` message like any other.
 - **A subagent's own tool calls.** The rollout keeps a subagent as its
   `agent_group` entry, never its transcript (`docs/agents/agent-tool.md`), so its
   calls' exit codes and durations are not in the file. Its requests' usage

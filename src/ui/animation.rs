@@ -89,8 +89,8 @@ fn live_agent_group_shown(app: &App) -> bool {
 
 /// Whether a bullet blinks in a strip with no status line — a running
 /// call's, the live agent group's, the open group's, a thought's, a `write`
-/// still being generated's — read off what the strip's live cells are built
-/// from (`live::build_live_cells`). A `!` command's one `⎿ Running… (Ns)` row
+/// still being generated's, the recap's — read off what the strip's live
+/// cells are built from (`live::build_live_cells`). A `!` command's one `⎿ Running… (Ns)` row
 /// has no bullet.
 fn strip_blinks(app: &App) -> bool {
     let running = |mut queue: std::collections::vec_deque::Iter<'_, ToolCall>| {
@@ -106,6 +106,7 @@ fn strip_blinks(app: &App) -> bool {
         || app.tool_drafts().previews().next().is_some()
         || app.tool_group_range().is_some()
         || app.live_thought().is_some()
+        || app.recap_on_screen()
 }
 
 /// The next turn of a running command's own `(Ns)` — the `!` command's row,

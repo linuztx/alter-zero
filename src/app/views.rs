@@ -353,7 +353,8 @@ impl App {
     /// never for a still screen (`docs/performance/idle-cpu.md`).
     ///
     /// Everything it animates lives in the **inline** live region: the
-    /// spinner, the elapsed counter, the pulsing tool bullet, a background
+    /// spinner, the elapsed counter, the pulsing tool bullet, the row of a
+    /// recap being written (`docs/slash-commands/recap.md`), a background
     /// shell's ticking runtime, the agent roster's counters and linger sweep,
     /// the `/model` picker's `updated 2h ago` (`docs/llm/model-cache.md`) —
     /// and the `/spinner` picker's live page, whose every row and preview
@@ -370,6 +371,7 @@ impl App {
     pub fn wants_animation_frames(&self) -> bool {
         !self.view.is_overlay()
             && (self.turn_active()
+                || self.recap_on_screen()
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()

@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **Pick up where you left off with `/recap`.** The model says in a few
+  sentences what the work is for, what is done, what still stands in the way
+  and what comes next. Leave a conversation of three turns or more for half an
+  hour and a recap is written while you are away, ready when you come back.
+  It is asked of the model you are using, at that model's own thinking level,
+  and the agent never reads it. **Auto recap** in `/settings` changes the wait
+  or turns the automatic ones off.
+  [Pick up where you left off](docs/guides/everyday-use.md#pick-up-where-you-left-off)
+
 - **Run a skill with `/name`.** Open a message with a skill's name and say
   what you want: `/web-search what changed in the newest Postgres release?`.
   The skill is loaded before the agent reads the message, and loaded again

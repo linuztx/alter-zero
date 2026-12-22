@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
 use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use super::{CancelToken, StreamEvent};
@@ -195,6 +197,22 @@ pub trait ReplySource {
         &self,
         request: TitleRequest,
         tx: UnboundedSender<TitleAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let _ = (request, tx, cancel);
+        None
+    }
+
+    /// Write a recap of the main conversation (`docs/slash-commands/recap.md`)
+    /// on a thread of its own, and send the one answer on `tx`: a channel
+    /// made for this request, so one the boundary let go of has nowhere to
+    /// arrive. A cancelled request answers nothing. Returns the thread's
+    /// handle, or `None` — `tx` dropped with it, which the boundary reads as
+    /// a failure — from a backend that writes no recaps, the default.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: oneshot::Sender<RecapAnswer>,
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let _ = (request, tx, cancel);

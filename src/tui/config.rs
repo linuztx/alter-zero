@@ -1533,6 +1533,15 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     {
         settings.ask_timeout_secs = secs;
     }
+    // …and the Auto recap row beside it, `ALTER_ZERO_AUTO_RECAP_SECS`: how
+    // long the user is away before a recap is written for them, `0` meaning
+    // never (docs/slash-commands/recap.md).
+    if let Some(secs) = std::env::var("ALTER_ZERO_AUTO_RECAP_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+    {
+        settings.auto_recap_secs = secs;
+    }
     // The Telemetry row: `ALTER_ZERO_TELEMETRY` (and the cross-tool
     // `DO_NOT_TRACK`, which outranks it) seed it for the run over the value
     // `telemetry.json` supplied — an override, never saved

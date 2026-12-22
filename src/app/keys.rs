@@ -335,6 +335,10 @@ impl App {
                 Action::LeaveAgentView
             }
             KeyCode::Esc if self.turn_active() && self.agent_view.is_none() => Action::Interrupt,
+            // …or cancels the recap being written (docs/slash-commands/recap.md),
+            // which is as much under way as a turn: a draft typed meanwhile
+            // stays, and no edit of an earlier message is primed.
+            KeyCode::Esc if self.recap_on_screen() => Action::CancelRecap,
             // Esc-Esc backtrack (docs/input/backtrack.md): a primed second Esc opens
             // the transcript overlay previewing the newest user message; the
             // first Esc primes when the composer is empty and a previous user

@@ -5,17 +5,16 @@
 //!
 //! The request and the reading of its answer are `crate::thread_title`'s;
 //! this is the network half: the config a title is asked with, the client
-//! bound to it, and the retries ([`reach_title`], pure but for the closures
+//! bound to it, and the asking ([`reach_title`], pure but for the closures
 //! it is handed, and unit-tested with scripts).
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::ChatMessage;
-use super::classifier::{RETRY_WINDOW, verdict_config, worth_retrying};
+use super::classifier::verdict_config;
 use super::config::ModelConfig;
 use super::openai::OpenAiClient;
-use super::{LlmError, retry};
+use super::{ChatMessage, retry, side_call};
 use crate::stream::CancelToken;
 use crate::thread_title::{THREAD_TITLE_SYSTEM_PROMPT, TitleRequest, parse_title};
 use crate::wake::{Bell, Wakes};
@@ -42,12 +41,10 @@ pub fn title_config(session: &ModelConfig, model_override: Option<&str>) -> Mode
 /// reply's text, `sleep` waits out a backoff, `elapsed` reads how long the
 /// title has taken. Pure but for what those do.
 ///
-/// One `[system, user]` request under [`THREAD_TITLE_SYSTEM_PROMPT`]. A
-/// failure asking again can fix is retried on the turn's own backoff, up to
-/// `max_retries` times and only inside the classifier's [`RETRY_WINDOW`] —
-/// never a host that cannot be reached: a title is not worth waiting for the
-/// network. The reply is read by [`parse_title`]; one with no title in it is
-/// `Ok(None)`, with no repair turn — the next message asks again anyway.
+/// One `[system, user]` request under [`THREAD_TITLE_SYSTEM_PROMPT`],
+/// retried as every side call is (`side_call::ask`). The reply is read by
+/// [`parse_title`]; one with no title in it is `Ok(None)`, with no repair
+/// turn — the next message asks again anyway.
 ///
 /// # Errors
 /// The request failed for good, or was cancelled.
@@ -55,29 +52,16 @@ pub fn reach_title(
     prompt: String,
     max_retries: u32,
     cancel: &CancelToken,
-    mut send: impl FnMut(Vec<ChatMessage>) -> super::Result<String>,
+    send: impl FnMut(Vec<ChatMessage>) -> super::Result<String>,
     sleep: impl Fn(Duration, &CancelToken),
     elapsed: impl Fn() -> Duration,
 ) -> Result<Option<String>, String> {
-    let ask = vec![
+    let question = [
         ChatMessage::system(THREAD_TITLE_SYSTEM_PROMPT.trim()),
         ChatMessage::user(prompt),
     ];
-    let mut retried = 0;
-    loop {
-        let error = match send(ask.clone()) {
-            Ok(reply) => return Ok(parse_title(&reply)),
-            Err(error) => error,
-        };
-        if retried >= max_retries || !worth_retrying(&error) || elapsed() >= RETRY_WINDOW {
-            return Err(error.to_string());
-        }
-        retried += 1;
-        sleep(retry::retry_backoff(retried), cancel);
-        if cancel.is_cancelled() {
-            return Err(LlmError::Cancelled.to_string());
-        }
-    }
+    side_call::ask(&question, max_retries, cancel, send, sleep, elapsed)
+        .map(|reply| parse_title(&reply))
 }
 
 /// Whether the newest turn's prompt cleared its opening hooks — the

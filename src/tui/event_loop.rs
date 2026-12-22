@@ -1,11 +1,12 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Twenty sources fan onto one thread — terminal input, coalesced draw
+//! Twenty-two sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, an MCP prompt's text, the background summary's worker, the
+//! thread title's answers, a recap's answer and the wait for one, the
 //! telemetry ping's report, the update check's, the rows the transcript
 //! worker has rendered, and the `/worktree` page's git runs.
 //!
@@ -48,6 +49,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_stream::StreamExt;
@@ -55,6 +57,7 @@ use tokio_stream::StreamExt;
 use alter_zero::agents::AgentEvent;
 use alter_zero::background::BgEvent;
 use alter_zero::llm::mcp::McpEvent;
+use alter_zero::recap::RecapAnswer;
 use alter_zero::stream::StreamEvent;
 use alter_zero::telemetry::Delivery;
 use alter_zero::term::InlineViewport;
@@ -65,6 +68,7 @@ use super::Session;
 use super::actions::Flow;
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
+use super::recap::RecapJob;
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
 use super::usage::UsageResult;
@@ -127,6 +131,8 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
         session.after_iteration();
     }
     loop {
+        // Read off the whole session, so before its fields are lent out below.
+        let recap_wait = session.recap_wait();
         tokio::select! {
             biased;
 
@@ -170,6 +176,8 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 prompt: &mut session.prompt_rx,
                 compaction: &mut session.compaction_rx,
                 title: &mut session.title_rx,
+                recap: session.recap_job.as_mut(),
+                recap_wait,
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
@@ -233,6 +241,10 @@ enum Wake {
     Compaction(CompactionDone),
     /// A thread title request answered (`docs/screen/thread-title.md`).
     Title(TitleAnswer),
+    /// The recap being written answered (`docs/slash-commands/recap.md`).
+    Recap(RecapAnswer),
+    /// The user has been away long enough for a recap.
+    RecapDue,
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
@@ -270,6 +282,11 @@ struct Sources<'a> {
     prompt: &'a mut UnboundedReceiver<PromptLoad>,
     compaction: &'a mut UnboundedReceiver<CompactionDone>,
     title: &'a mut UnboundedReceiver<TitleAnswer>,
+    /// The recap being written, whose answer has a channel of its own.
+    recap: Option<&'a mut RecapJob>,
+    /// How long until one is due for a user who is away, while that is
+    /// being waited for.
+    recap_wait: Option<Duration>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
     transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
@@ -302,15 +319,34 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(load) = sources.prompt.recv() => Wake::Prompt(load),
         Some(done) = sources.compaction.recv() => Wake::Compaction(done),
         Some(answer) = sources.title.recv() => Wake::Title(answer),
+        // These two are always armed, with nothing to wait for as well, so
+        // every channel can close (the session holds a sender of each, so
+        // that is the teardown's own business) and the loop still serves
+        // keys and frames.
+        answer = answered(sources.recap) => Wake::Recap(answer),
+        () = elapsed(sources.recap_wait) => Wake::RecapDue,
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
         done = sources.transcript.recv(), if sources.transcript_open => Wake::Transcript(done),
         Some(result) = sources.worktree.recv() => Wake::Worktree(result),
-        // Every channel closed (the session holds a sender of each, so this
-        // is the teardown's own business): nothing more will arrive, and the
-        // loop goes on serving keys and frames.
-        else => std::future::pending().await,
+    }
+}
+
+/// The answer of the recap being written — or never, with none.
+async fn answered(recap: Option<&mut RecapJob>) -> RecapAnswer {
+    match recap {
+        Some(job) => job.answered().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The end of `wait` — or never, with nothing to wait for, which arms no
+/// timer: an idle app wakes for nothing (`docs/performance/idle-cpu.md`).
+async fn elapsed(wait: Option<Duration>) {
+    match wait {
+        Some(wait) => tokio::time::sleep(wait).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -337,6 +373,8 @@ impl Session<'_> {
             Wake::Prompt(load) => self.on_prompt_load(load),
             Wake::Compaction(done) => self.on_compaction_done(done),
             Wake::Title(answer) => self.on_thread_title(answer),
+            Wake::Recap(answer) => self.on_recap(answer),
+            Wake::RecapDue => self.on_recap_due(),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),

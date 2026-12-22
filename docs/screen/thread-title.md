@@ -73,7 +73,9 @@ The request is shaped like auto mode's classifier's
   out as the agent's (`X-Initiator: agent`, `docs/providers/copilot.md`);
 - **retried** on the session's **Error retry** budget, for a failure asking
   again can fix, inside the classifier's 30-second window — and never for a
-  host that cannot be reached: a title is not worth waiting for the network;
+  host that cannot be reached: a title is not worth waiting for the network
+  (`llm::side_call`, the loop a recap is asked with too,
+  `docs/slash-commands/recap.md`);
 - the **system prompt** is `prompts/thread_title.md` (`THREAD_TITLE_SYSTEM_PROMPT`);
 - the **user message** is the conversation's current title, when it has one,
   and its newest eight user messages, oldest first, each cut to 500
@@ -303,7 +305,7 @@ phase's composer row; phase 184 turns it on.
 | What | Where |
 | --- | --- |
 | The request, the prompt, the answer's parse and the stability rule (pure) | `src/thread_title.rs`, `prompts/thread_title.md` |
-| The model call: the config, the retries; the prompt's clearance | `src/llm/thread_title.rs` |
+| The model call: the config, the retries; the prompt's clearance | `src/llm/thread_title.rs`, `src/llm/side_call.rs` |
 | Copilot's billing of the app's own requests | `src/llm/openai.rs` (`as_side_request`, `copilot_request_headers`) |
 | The seam: `ReplySource::spawn_thread_title`, defaulting to none; the clearance a turn hands out | `src/stream/source.rs`, `src/llm/backend.rs` |
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |

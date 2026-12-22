@@ -85,7 +85,7 @@ session back restores its history, and therefore its context, in one move.
 | `Message(Shell)` | Replay the bare command only if the shell never recorded a result. A display-only `/goal` notice between the header and result leaves the pair intact. |
 | `Message(Error)` | `user`, `[error] {text}` (interrupts and backend failures) |
 | `Message(System)` | `user`, `[system] {text}` (slash-command notices) |
-| `Message(Local)` | Display only. Goal summaries and control confirmations stay out of the request, including tool call batches |
+| `Message(Local)` | Display only. Goal summaries, control confirmations and recaps (`docs/slash-commands/recap.md`) stay out of the request, including tool call batches |
 | `Summary` | skipped — `Done for Ns` is TUI chrome, not conversation |
 | `Reasoning` | skipped — Chat Completions has nowhere to put a previous round's raw chain-of-thought, and re-sending it would burn context for nothing (`docs/rendering/thinking-stream.md`) |
 

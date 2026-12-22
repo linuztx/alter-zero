@@ -35,8 +35,15 @@ pub const TOOL_CALL_CHOICES: &[usize] = &[0, 5, 10, 20, 50, 100];
 /// the default is [`crate::ask::DEFAULT_ASK_TIMEOUT`].
 pub const ASK_TIMEOUT_CHOICES: &[u64] = &[5 * 60, 10 * 60, 20 * 60, 30 * 60, 60 * 60, 0];
 
-/// What the **Ask timeout** row reads when no clock runs.
+/// What the **Ask timeout** and **Auto recap** rows read when no clock runs.
 pub const ASK_TIMEOUT_NEVER_LABEL: &str = "never";
+
+/// The waits **Auto recap** cycles through, in seconds: how long the user is
+/// away before the conversation is recapped for them
+/// (`docs/slash-commands/recap.md`). Laid out as [`ASK_TIMEOUT_CHOICES`],
+/// `0` — never — at the far end; the default is
+/// [`crate::recap::DEFAULT_AUTO_RECAP`].
+pub const AUTO_RECAP_CHOICES: &[u64] = &[5 * 60, 10 * 60, 30 * 60, 60 * 60, 0];
 
 /// The sampling temperatures **Temperature** cycles through. `None` is
 /// `default` — send no `temperature` at all and leave it to the provider.
@@ -113,6 +120,9 @@ pub enum SettingKey {
     /// How long a question waits on an idle user before the agent goes on
     /// without an answer (`docs/tools/ask.md`); `never` stops the clock.
     AskTimeout,
+    /// How long the user is away before the conversation is recapped for
+    /// them (`docs/slash-commands/recap.md`); `never` leaves it to `/recap`.
+    AutoRecap,
     /// Hang a tip off the status line while a turn runs (`docs/screen/tips.md`).
     /// Persists **per user** (`tips.json`), beside the walk's position.
     Tips,
@@ -150,6 +160,7 @@ impl SettingKey {
         Self::Temperature,
         Self::MaxToolCalls,
         Self::AskTimeout,
+        Self::AutoRecap,
         Self::Tips,
         Self::UpdateCheck,
         Self::Telemetry,
@@ -181,6 +192,7 @@ impl SettingKey {
             Self::Temperature => "Temperature",
             Self::MaxToolCalls => "Max tool calls",
             Self::AskTimeout => "Ask timeout",
+            Self::AutoRecap => "Auto recap",
             Self::Tips => "Show tips",
             Self::UpdateCheck => "Update check",
             Self::Telemetry => "Telemetry",
@@ -248,6 +260,9 @@ impl SettingKey {
             }
             Self::AskTimeout => {
                 "How long a question waits for your answer before the agent goes on without it — any key restarts the wait"
+            }
+            Self::AutoRecap => {
+                "How long you are away before the conversation is recapped for your return — written by the session's model"
             }
             Self::Tips => {
                 "Show a tip under the spinner once a turn has run a few seconds — a key or command worth knowing"
@@ -452,6 +467,11 @@ pub struct SessionSettings {
     /// [`crate::ask::DEFAULT_ASK_TIMEOUT`]); `0` never times out.
     #[serde(skip_serializing_if = "is_default_ask_timeout")]
     pub ask_timeout_secs: u64,
+    /// How long, in seconds, the user is away before the conversation is
+    /// recapped for them (default [`crate::recap::DEFAULT_AUTO_RECAP`]);
+    /// `0` never recaps it unasked.
+    #[serde(skip_serializing_if = "is_default_auto_recap")]
+    pub auto_recap_secs: u64,
     /// Send the anonymous daily ping (default `true` — opt-out,
     /// `docs/distribution/telemetry.md`). **Never in `settings.json`**: an opt-out that
     /// applied only to the directory you happened to be in would be a
@@ -502,6 +522,7 @@ impl Default for SessionSettings {
             temperature: None,
             max_tool_calls: 0,
             ask_timeout_secs: crate::ask::DEFAULT_ASK_TIMEOUT.as_secs(),
+            auto_recap_secs: crate::recap::DEFAULT_AUTO_RECAP.as_secs(),
             telemetry: true,
             update_check: true,
             tips: true,
@@ -608,11 +629,14 @@ impl SessionSettings {
     /// unanswered (`docs/tools/ask.md`) — `None` when the row says `never`.
     #[must_use]
     pub const fn ask_timeout(&self) -> Option<std::time::Duration> {
-        if self.ask_timeout_secs == 0 {
-            None
-        } else {
-            Some(std::time::Duration::from_secs(self.ask_timeout_secs))
-        }
+        wait(self.ask_timeout_secs)
+    }
+
+    /// How long the user is away before the conversation is recapped for them
+    /// (`docs/slash-commands/recap.md`) — `None` when the row says `never`.
+    #[must_use]
+    pub const fn auto_recap(&self) -> Option<std::time::Duration> {
+        wait(self.auto_recap_secs)
     }
 
     /// Whether `key` can be cycled at all in this session: the host's verdict
@@ -677,7 +701,8 @@ impl SessionSettings {
             SettingKey::ImageGen => bool_text(self.imagegen_active()),
             SettingKey::Temperature => temperature_text(self.temperature),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
-            SettingKey::AskTimeout => ask_timeout_text(self.ask_timeout_secs),
+            SettingKey::AskTimeout => wait_text(self.ask_timeout_secs),
+            SettingKey::AutoRecap => wait_text(self.auto_recap_secs),
             SettingKey::Tips => bool_text(self.tips),
             SettingKey::UpdateCheck => bool_text(self.update_check_active()),
             SettingKey::Telemetry => bool_text(self.telemetry_active()),
@@ -730,6 +755,9 @@ impl SessionSettings {
             SettingKey::AskTimeout => {
                 self.ask_timeout_secs = next_in(ASK_TIMEOUT_CHOICES, &self.ask_timeout_secs);
             }
+            SettingKey::AutoRecap => {
+                self.auto_recap_secs = next_in(AUTO_RECAP_CHOICES, &self.auto_recap_secs);
+            }
             SettingKey::Tips => self.tips = !self.tips,
             SettingKey::UpdateCheck => self.update_check = !self.update_check,
             SettingKey::Telemetry => self.telemetry = !self.telemetry,
@@ -769,6 +797,7 @@ impl SessionSettings {
             SettingKey::Temperature => self.temperature = live.temperature,
             SettingKey::MaxToolCalls => self.max_tool_calls = live.max_tool_calls,
             SettingKey::AskTimeout => self.ask_timeout_secs = live.ask_timeout_secs,
+            SettingKey::AutoRecap => self.auto_recap_secs = live.auto_recap_secs,
             // Not ours — the posture persists per project in permissions.json.
             SettingKey::PermissionMode => {}
             // Not ours either — the switch persists per user in telemetry.json
@@ -897,6 +926,11 @@ fn is_default_ask_timeout(v: &u64) -> bool {
     *v == crate::ask::DEFAULT_ASK_TIMEOUT.as_secs()
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_auto_recap(v: &u64) -> bool {
+    *v == crate::recap::DEFAULT_AUTO_RECAP.as_secs()
+}
+
 /// The deserialized value of a field the file never carries — `telemetry`
 /// is `#[serde(skip)]`, so a plain `Default` would read it as `false` and a
 /// parsed blob would silently turn the ping off.
@@ -909,9 +943,19 @@ fn bool_text(on: bool) -> String {
     if on { "true" } else { "false" }.to_string()
 }
 
-/// An ask timeout's value text: the wait as a limit reads (`10m`, `1h`,
-/// `1m 30s` — [`crate::app::format_timeout`]), or `never` for `0`.
-fn ask_timeout_text(secs: u64) -> String {
+/// A wait of `secs` seconds, or none for `0` — the **Ask timeout** and
+/// **Auto recap** rows' never.
+const fn wait(secs: u64) -> Option<std::time::Duration> {
+    if secs == 0 {
+        None
+    } else {
+        Some(std::time::Duration::from_secs(secs))
+    }
+}
+
+/// A wait's value text: as a limit reads (`10m`, `1h`, `1m 30s` —
+/// [`crate::app::format_timeout`]), or `never` for `0`.
+fn wait_text(secs: u64) -> String {
     if secs == 0 {
         ASK_TIMEOUT_NEVER_LABEL.to_string()
     } else {

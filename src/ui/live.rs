@@ -15,6 +15,7 @@ use super::layout::{
 };
 use super::prompt_cell::loading_prompt_line;
 use super::reasoning::live_reasoning_lines;
+use super::recap_row::recap_line;
 use super::theme::*;
 use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, running_command_lines, shell_running_line,
@@ -193,6 +194,9 @@ pub(super) fn preview_lines(
 ///   resolved, the model writing its next call — it stays up, its bullet
 ///   still blinking, and it holds the slot through a thought too, which
 ///   opens no block while the group is up (docs/tools/tool-groups.md *Thoughts*);
+/// - an MCP prompt on its way (docs/extensions/mcp-prompts.md), or the recap
+///   the user asked for, which is written with no turn at all
+///   (docs/slash-commands/recap.md);
 /// - an open thinking phase's live block (docs/rendering/thinking-stream.md).
 ///
 /// The one walk `preview_rows` sizes by and [`preview_lines`] draws, **built
@@ -220,6 +224,9 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     }
     if let Some(server) = app.loading_prompt() {
         return Some(vec![loading_prompt_line(server, app.pulse(), width)]);
+    }
+    if app.recap_on_screen() {
+        return Some(vec![recap_line(app.pulse(), width)]);
     }
     strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
 }
@@ -633,8 +640,8 @@ pub(super) fn strip_content_preview_rows(app: &App, width: u16, term_height: u16
 /// call, a live agent group, or an open thinking phase — rather than a
 /// streaming reply's frontier. What [`strip_content_preview_rows`] branches
 /// on; mirrors [`preview_rows`]' own branch order. An MCP prompt's one loading
-/// row is not among them: gone in a moment, it is squeezed out of a short
-/// terminal rather than flowed into its scrollback.
+/// row and the recap's are not among them: gone in a moment, each is squeezed
+/// out of a short terminal rather than flowed into its scrollback.
 fn strip_preview_is_live_cells(app: &App) -> bool {
     if let Some(run) = app.viewed_agent() {
         return !run.tool_queue.is_empty()
