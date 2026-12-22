@@ -16,7 +16,6 @@
 //! [`App::history`]: crate::app::App::history
 //! [`ReplySource::spawn`]: crate::stream::ReplySource::spawn
 
-use std::borrow::Cow;
 use std::path::PathBuf;
 
 use crate::app::{HistoryItem, Role, ToolCall};
@@ -50,6 +49,49 @@ const APPROX_BYTES_PER_TOKEN: usize = 4;
 /// Codex's `approx_token_count`: bytes divided by four, rounded up.
 const fn approx_token_count(text: &str) -> usize {
     text.len().div_ceil(APPROX_BYTES_PER_TOKEN)
+}
+
+/// One text a compaction may keep: a message, with what an MCP prompt's
+/// command loaded (`docs/extensions/mcp-prompts.md`) beside the command.
+#[derive(Clone, Copy)]
+struct Kept<'a> {
+    text: &'a str,
+    loaded: Option<&'a str>,
+}
+
+impl<'a> Kept<'a> {
+    const fn message(text: &'a str) -> Self {
+        Self { text, loaded: None }
+    }
+
+    /// [`approx_token_count`] of [`whole`](Self::whole).
+    fn tokens(self) -> usize {
+        let loaded = self
+            .loaded
+            .map_or(0, |loaded| MERGE_SEPARATOR.len() + loaded.len());
+        (self.text.len() + loaded).div_ceil(APPROX_BYTES_PER_TOKEN)
+    }
+
+    /// The one message the model read.
+    fn whole(self) -> String {
+        match self.loaded {
+            Some(loaded) => [self.text, loaded].join(MERGE_SEPARATOR),
+            None => self.text.to_string(),
+        }
+    }
+
+    /// As much of it as `max_tokens` holds. What was loaded gives way first:
+    /// the user's own words are cut only where they wouldn't fit alone.
+    fn cut_to(self, max_tokens: usize) -> String {
+        let own = approx_token_count(self.text);
+        match self.loaded {
+            Some(loaded) if own < max_tokens => {
+                let loaded = truncate_middle_to_tokens(loaded, max_tokens - own);
+                [self.text, &loaded].join(MERGE_SEPARATOR)
+            }
+            _ => truncate_middle_to_tokens(self.text, max_tokens),
+        }
+    }
 }
 
 /// Codex's `truncate_middle_with_token_budget`: fit `text` into `max_tokens`
@@ -100,9 +142,7 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 /// - the typed user prompts, including goals (tool records, shell transcripts, the
 ///   app's notices, a hook's feedback and earlier compaction markers all drop
 ///   — codex's `collect_user_messages`; the summary covers them). What an MCP
-///   prompt's command loaded is part of the message that ran it, the command
-///   first, so a cut never takes the user's own words
-///   (`docs/extensions/mcp-prompts.md`);
+///   prompt's command loaded is part of the message that ran it ([`Kept`]);
 /// - when `reminders` is set — the request's derivation, never the
 ///   summarizer's ([`conversation_messages`]) — every hook note wrapped in a
 ///   `<system-reminder>`: the context a SessionStart or UserPromptSubmit
@@ -113,33 +153,27 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 /// One walk over both, so a note stays after the prompt it came with and the
 /// compacted part is no larger than the user's texts alone could make it.
 fn kept_texts(items: &[HistoryItem], budget: usize, reminders: bool) -> Vec<(String, TextOrigin)> {
-    let mut texts: Vec<(Cow<'_, str>, TextOrigin)> = Vec::new();
+    let mut texts: Vec<(Kept<'_>, TextOrigin)> = Vec::new();
     for item in items {
         match item {
             HistoryItem::Message(message) if message.role.is_user() => {
-                texts.push((Cow::Borrowed(&message.text), TextOrigin::Typed));
+                texts.push((Kept::message(&message.text), TextOrigin::Typed));
             }
-            HistoryItem::HookNote(note) if note.is_prompt() => {
-                if let Some((command, TextOrigin::Typed)) = texts.last_mut() {
-                    let command = command.to_mut();
-                    command.push_str(MERGE_SEPARATOR);
-                    command.push_str(&note.text);
-                } else {
-                    texts.push((Cow::Borrowed(&note.text), TextOrigin::Typed));
+            HistoryItem::HookNote(note) if note.is_prompt() => match texts.last_mut() {
+                Some((command, TextOrigin::Typed)) if command.loaded.is_none() => {
+                    command.loaded = Some(&note.text);
                 }
-            }
+                _ => texts.push((Kept::message(&note.text), TextOrigin::Typed)),
+            },
             HistoryItem::HookNote(note)
                 if reminders && crate::reminder::is_reminder(&note.text) =>
             {
-                texts.push((Cow::Borrowed(&note.text), TextOrigin::Notice));
+                texts.push((Kept::message(&note.text), TextOrigin::Notice));
             }
             _ => {}
         }
     }
-    budget_walk(
-        texts.iter().map(|(text, origin)| (text.as_ref(), *origin)),
-        budget,
-    )
+    budget_walk(texts, budget)
 }
 
 /// The texts a compaction keeps of `texts`, given oldest first — the budget
@@ -151,7 +185,7 @@ pub(crate) fn kept_user_texts<'a>(
     texts: impl IntoIterator<Item = &'a str, IntoIter: DoubleEndedIterator>,
 ) -> Vec<String> {
     budget_walk(
-        texts.into_iter().map(|text| (text, ())),
+        texts.into_iter().map(|text| (Kept::message(text), ())),
         COMPACT_USER_MESSAGE_MAX_TOKENS,
     )
     .into_iter()
@@ -161,10 +195,10 @@ pub(crate) fn kept_user_texts<'a>(
 
 /// The walk itself, over texts each carrying a `tag` it keeps:
 /// newest→oldest keeping whole texts while they fit `budget` approx tokens,
-/// middle-truncating the first that overflows to what is left, then back to
-/// chronological order.
+/// cutting the first that overflows to what is left ([`Kept::cut_to`]), then
+/// back to chronological order.
 fn budget_walk<'a, T>(
-    texts: impl IntoIterator<Item = (&'a str, T), IntoIter: DoubleEndedIterator>,
+    texts: impl IntoIterator<Item = (Kept<'a>, T), IntoIter: DoubleEndedIterator>,
     budget: usize,
 ) -> Vec<(String, T)> {
     let mut selected = Vec::new();
@@ -173,12 +207,12 @@ fn budget_walk<'a, T>(
         if remaining == 0 {
             break;
         }
-        let tokens = approx_token_count(text);
+        let tokens = text.tokens();
         if tokens <= remaining {
-            selected.push((text.to_string(), tag));
+            selected.push((text.whole(), tag));
             remaining -= tokens;
         } else {
-            selected.push((truncate_middle_to_tokens(text, remaining), tag));
+            selected.push((text.cut_to(remaining), tag));
             break;
         }
     }
@@ -3058,6 +3092,27 @@ mod tests {
             texts[0]
         );
         assert!(texts[0].contains("tokens truncated…"), "{:?}", texts[0]);
+    }
+
+    #[test]
+    fn a_cut_leaves_a_long_command_whole_while_it_fits_alone() {
+        // A pasted argument, and a prompt that repeats it.
+        let paste = "w".repeat(240);
+        let command = format!("/notes:review {paste}");
+        let items = vec![
+            message(Role::User, &command),
+            loaded_prompt(&format!("<mcp_prompt>\n{paste}{paste}\n</mcp_prompt>")),
+        ];
+        let texts = kept(&items, 100, true);
+        assert_eq!(texts.len(), 1, "{texts:?}");
+        let loaded = texts[0].strip_prefix(&command).expect("the whole command");
+        assert!(loaded.starts_with("\n\n<mcp_prompt>"), "{loaded:?}");
+        assert!(loaded.contains("tokens truncated…"), "{loaded:?}");
+        assert!(loaded.ends_with("</mcp_prompt>"), "{loaded:?}");
+        // One that would not is cut as any message is, and what it loaded
+        // has no room left.
+        let texts = kept(&items, 40, true);
+        assert_eq!(texts, [truncate_middle_to_tokens(&command, 40)]);
     }
 
     #[test]

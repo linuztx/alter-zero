@@ -153,10 +153,11 @@ nothing new.
 keeps the recent user messages word for word
 (`docs/context/background-compaction.md` *The marker*). The command alone says
 nothing, so the two are kept as the one message the model read, and a job that
-outlasts a compaction still has its instructions (`context::kept_texts`). One
-over the budget loses its middle, never the command or the words typed after
-it. `/context` counts the text under *Your messages*, as it does `/init`'s, and
-the auto mode reviewer reads both as the request, tag included.
+outlasts a compaction still has its instructions (`context::kept_texts`). Over
+the budget, the loaded text gives way first and loses its middle; the command
+and the words typed after it are cut only where they wouldn't fit alone.
+`/context` counts the text under *Your messages*, as it does `/init`'s, and the
+auto mode reviewer reads both as the request, tag included.
 
 **How a prompt's messages become text** (`mcp::parse_prompt_result`). The
 messages' texts are joined by a blank line. A prompt may script an assistant's
