@@ -19,10 +19,10 @@ already paid for.
 | | |
 | --- | --- |
 | **Report a bug** | Open an issue with your terminal, OS, `alter-zero --version`, and the steps that reproduce it. A screenshot or a `tmux capture-pane` dump is worth a paragraph for anything visual. |
-| **Fix a bug** | Start with the failing test that reproduces it, then the fix. Small, obvious fixes need no discussion first. |
-| **Add a feature** | Open an issue and agree a design before you write it — see [Design before implementing](#design-before-implementing). |
+| **Fix a bug** | Start with the failing test that reproduces it, then the fix. You can submit the fix directly as a pull request. |
+| **Add a feature** | Work through the [design](#design-before-implementing), then open a pull request. No issue is required. |
 | **Improve the docs** | A `docs/` page that no longer matches the code is a bug. So is a user guide in [`docs/guides/`](docs/guides/README.md) that tells people to do something the app no longer does, and a `CHANGELOG.md` entry that does not say what a user will notice. |
-| **Add a model provider** | Usually a `[providers.<id>]` block in [`providers.toml`](providers.toml) — the file's own header documents every key. For your own use alone, the same block in `~/.alter-zero/providers.toml` needs no change here ([`docs/providers/user-providers.md`](docs/providers/user-providers.md)). A provider with a new authentication shape or wire format is a feature: agree it first ([`docs/llm/llm.md`](docs/llm/llm.md)). |
+| **Add a model provider** | Usually a `[providers.<id>]` block in [`providers.toml`](providers.toml) — the file's own header documents every key. For your own use alone, the same block in `~/.alter-zero/providers.toml` needs no change here ([`docs/providers/user-providers.md`](docs/providers/user-providers.md)). Treat a new authentication shape or wire format as a feature ([`docs/llm/llm.md`](docs/llm/llm.md)). |
 
 ## AI-assisted contributions
 
@@ -117,13 +117,13 @@ suite instead.
 
 ### Design before implementing
 
-"Add X" states *what*, not "skip the design". For a feature or any non-trivial
-change: explore the existing code, ask your clarifying questions one at a time,
-propose two or three approaches with a recommendation, and get agreement on a
-design first. Then capture it — a new `docs/` page for a new feature, in the
-folder whose code it covers and listed in that folder's `README.md` and in
-`docs/README.md`, and `docs/architecture/design.md` updated whenever behaviour
-changes.
+For a feature or any non-trivial change, explore the existing code, clarify what
+should change, and compare approaches before choosing a design. Early feedback
+is welcome, but you don't need to open an issue or get maintainer approval
+before implementing your proposal. Document the design in a new `docs/` page
+for a new feature, in the folder whose code it covers and listed in that
+folder's `README.md` and in `docs/README.md`. Update
+`docs/architecture/design.md` whenever behaviour changes.
 
 Anything a user sees is designed from its closest sibling, in the design
 language [`docs/architecture/tui-design.md`](docs/architecture/tui-design.md)
@@ -304,6 +304,15 @@ changelog agree.
 
 ## Pull requests
 
+Pull requests are welcome for bug fixes, features, documentation, refactors and
+other improvements. If you have a concrete change to share, we prefer a pull
+request to an issue that only proposes it. Use an issue to report a bug you
+aren't submitting a fix for or to ask for feedback before starting.
+
+A pull request is a proposal, not a promise that it will be merged. A useful,
+well-tested change that fits the project may be merged. Even if it isn't, the
+implementation and discussion can serve as a reference for future work.
+
 Branch off `main` (topic branches are named `<type>/<short-description>`:
 `feat/`, `fix/`, `perf/`, `docs/`). Before you
 open the pull request:
@@ -330,9 +339,8 @@ the credentials needed only when publishing.
 A smoke failure uploads every phase's log as an artifact — start there rather
 than guessing.
 
-In the description, say what changed, why, and how you tested it. If a review
-comment turns out to be a design question, it is cheaper to settle it in an issue
-than in a diff.
+In the description, say what changed, why, and how you tested it. You can discuss
+open design questions in the pull request itself.
 
 ## Releases
 
