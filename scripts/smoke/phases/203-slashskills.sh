@@ -32,8 +32,8 @@ keys "$S203" Up
 palette="$(wait_pane 3 "$S203" -E '^→ /?deploy ')"
 dump "the palette's last rows" "$palette"
 expect_has "$palette" -E '^  /?quit +Exit' "the commands do not lead the skills"
-expect_has "$palette" -E "^  /?commit +Skill · Commit the staged changes in this repo's style$" "the palette does not list a skill with its description"
-expect_has "$palette" -E '^  /?dataviz +Skill · Use when creating any chart.*…$' "a long description is not one row cut at the edge"
+expect_has "$palette" -E "^  /?commit +\[Skill\] Commit the staged changes in this repo's style$" "the palette does not list a skill with its description"
+expect_has "$palette" -E '^  /?dataviz +\[Skill\] Use when creating any chart.*…$' "a long description is not one row cut at the edge"
 expect_lacks "$palette" -E '^. /?quit .*Skill' "a command says it is a skill"
 expect_has "$palette" -E '^  \(([0-9]+)/\1\)$' "the counter does not count the skills"
 # The model's own skill has no row, and a command keeps its name.
@@ -88,7 +88,7 @@ keys "$S203" C-d
 wait_for 3 "$S203" -F "dummy_model_name" || fail "ctrl+d did not close"
 # One that is gone by the time its message is sent stops the turn there.
 type_text "$S203" "/reti"
-wait_for 3 "$S203" -E '^→ /?retired +Skill · A skill deleted' || fail "the palette does not list the new skill"
+wait_for 3 "$S203" -E '^→ /?retired +\[Skill\] A skill deleted' || fail "the palette does not list the new skill"
 keys "$S203" Enter
 wait_for 3 "$S203" -E '^❯ /retired *$' || fail "Enter did not fill in the new skill's name"
 rm -r "$SMOKE_SKILLS/retired"
@@ -263,7 +263,7 @@ PY
 submit "$S203B" "write me a release skill"
 wait_summaries 10 "$S203B" 4 -S -80 >/dev/null || fail "the turn that wrote a skill never settled"
 type_text "$S203B" "/rel"
-wait_for 3 "$S203B" -E '^→ /?release +Skill · Release the shop$' || fail "the palette does not list the skill the turn wrote"
+wait_for 3 "$S203B" -E '^→ /?release +\[Skill\] Release the shop$' || fail "the palette does not list the skill the turn wrote"
 keys "$S203B" C-u
 submit "$S203B" "/release"
 wait_summaries 10 "$S203B" 5 -S -80 >/dev/null || fail "the new skill's own turn never ran"

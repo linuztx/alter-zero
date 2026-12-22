@@ -203,16 +203,18 @@ fn menu_skill_line(cmd: &SlashCommand, selected: bool, width: u16) -> Line<'stat
         named + FILE_MENU_GAP
     };
     let desc_room = usize::from(width).saturating_sub(desc_col);
-    let desc = format!("{MENU_SKILL_LABEL}{FOOTER_SEPARATOR}{}", cmd.description);
+    let desc = format!("{MENU_SKILL_LABEL}{}", cmd.description);
     let desc = if cols(&desc) <= desc_room {
         desc
     } else {
-        // The `…` sits against the last word kept, and stands for a
-        // description only beside some of it.
+        // The `…` sits against the last word kept, never beside part of the
+        // label.
         let head = truncate_cols(&desc, desc_room.saturating_sub(1));
-        match head.trim_end_matches(|c| FOOTER_SEPARATOR.contains(c)) {
-            "" => String::new(),
-            head => format!("{head}{TOOL_HEADER_ELLIPSIS}"),
+        let head = head.trim_end();
+        if head.starts_with(MENU_SKILL_LABEL.trim_end()) {
+            format!("{head}{TOOL_HEADER_ELLIPSIS}")
+        } else {
+            String::new()
         }
     };
     if desc.is_empty() {

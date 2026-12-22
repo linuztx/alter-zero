@@ -136,11 +136,20 @@ apart.
 - **In an agent's session view** the message goes to that agent, which loads
   the skill into its own context.
 
-A skill's row is one line. Its description opens with `Skill · `, since Enter
-runs a command and only fills in a skill's name, and nothing else on the row
-says which it is. It ends on `…` at the edge, because skill descriptions are
-written for the model and run to several sentences. A name wider than the
-column keeps its characters and the description starts after it.
+A skill's row is one line:
+
+```text
+  /quit                    Exit the app
+→ /commit                  [Skill] Commit the staged changes in this repo's s…
+```
+
+The `[Skill]` tag (`MENU_SKILL_LABEL`) is there because Enter runs a command
+and only fills in a skill's name, and nothing else on the row says which it
+is. The brackets keep it from reading as the description's first word. The
+description ends on `…` at the edge, because skill descriptions are written
+for the model and run to several sentences. A terminal with no room for the
+whole tag shows the name alone. A name wider than the column keeps its
+characters and the description starts after it.
 
 **↑ and ↓ keep browsing the history.** `/commit` is an ordinary message, so it
 is in the history, and recalling it opens the palette as typing it would. The
@@ -323,8 +332,8 @@ and the model can load any skill but the user's own.
 - `app` (unit): the rows and their order, matching, Enter and Tab on a part of
   a name and on all of it, paths, agent views, the arrows on a recalled name;
   which names are missing and which are only words.
-- `ui` (unit): one line per skill row, its label, the cut, a name wider than
-  the column.
+- `ui` (unit): one line per skill row, its tag whole or gone, the cut, a name
+  wider than the column.
 - `llm::agent` (unit): the app's round comes before the first request, counts
   against no limit, skips the pre-check, passes the hooks, and is made once
   per skill; a skill that does not load ends the turn it opened and no other.

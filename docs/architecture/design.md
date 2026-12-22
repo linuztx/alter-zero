@@ -402,7 +402,7 @@ release before replacing the running copy and its short name in place
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
   change.
   **Skills list under the commands** (`docs/input/slash-skills.md`): one row
-  for each the user may start, `Skill · ` and its description `…`-cut to one
+  for each the user may start, `[Skill]` and its description `…`-cut to one
   line. Enter on one fills in `/name ` and waits; on a name typed in full it
   sends. The row runs nothing, because the *message* is what starts the skill:
   one that opens with `/name` has the app make the `skill` call before the

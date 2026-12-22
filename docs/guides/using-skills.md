@@ -69,8 +69,8 @@ In a long task the conversation may be
 room, which drops the skill's instructions. Alter Zero loads them again before
 the agent goes on, so you may see the skill's line a second time.
 
-Typing `/` lists your skills under the built-in commands, each marked
-`Skill · `. **Enter** or **Tab** on one fills in its name and waits for the
+Typing `/` lists your skills under the built-in commands, each tagged
+`[Skill]`. **Enter** or **Tab** on one fills in its name and waits for the
 rest of your message; when you've typed the whole name, **Enter** sends it.
 
 It works while a turn runs, in a subagent's view and
