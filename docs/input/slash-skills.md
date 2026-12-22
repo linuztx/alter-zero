@@ -278,6 +278,29 @@ A skill started by a **steered** message ends nothing. The turn has work under
 way that the user did not ask to stop, so the red cell stays, the model reads
 why, and the turn goes on.
 
+### After a compaction
+
+A compaction (`docs/context/background-compaction.md`) keeps what the user
+wrote and drops the tool results, a skill's instructions among them. The model
+can load a skill it chose again. One the user started needs more, twice over:
+
+- a long message can be compacted **before the first request**, and the model
+  would never read the instructions its cell says were loaded;
+- a skill only the user may start is one the model can't call.
+
+So when a summary is swapped into a running turn, the app calls again for each
+skill the turn's messages started whose instructions went with it
+(`SkillStarts::compacted`). The calls are a round of their own ahead of the
+next request, and their cells follow the `Context compacted` one.
+
+That can't go round for ever. The first round top after a swap measures the
+context with the instructions back in it, and a second landing past the
+ceiling ends compacting for the turn (`MAX_PAST_LANDINGS`), so the request
+goes out with them.
+
+Between turns nothing is loaded again: the next message starts what it needs,
+and the model can load any skill but the user's own.
+
 ## Limits
 
 - **A skill added by hand while the app is idle** is in neither the `/` nor
@@ -302,11 +325,14 @@ why, and the turn goes on.
 - `llm::agent` (unit): the app's round comes before the first request, counts
   against no limit, skips the pre-check, passes the hooks, and is made once
   per skill; a skill that does not load ends the turn it opened and no other.
+- `llm::skill` (unit): which skills a compaction calls for again.
 - `llm::backend` (unit, scripted provider): the first request holds the
   message, the call and the body; the name alone where thinking needs it; a
   steered message; a queued batch; an agent's messages and its launcher's; a
-  file that went, for the lead and for an agent.
-- `tests/headless.rs`: a broken `SKILL.md`.
+  file that went, for the lead and for an agent; an agent compacted mid-run.
+- `tests/headless.rs`: a turn compacted as it runs, a message long enough to
+  be compacted before its first request, in a window where every landing is
+  past the ceiling too, and a broken `SKILL.md`.
 - `tests/wire_history.rs`: a backend rebuilt for the next turn sends the same
   bytes for the app's call and its result, and on the Anthropic wire the
   result carries the cache marker.

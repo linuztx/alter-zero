@@ -1136,7 +1136,7 @@ impl ReplySource for LlmBackend {
         // messages steered in while it runs.
         let starter = skill_starter(self.skills.as_ref(), &client);
         let opening = self.steer.take_opening(&prompt);
-        let mut skill_starts = SkillStarts::opening_on(starter, &opening);
+        let skill_starts = std::cell::RefCell::new(SkillStarts::opening_on(starter, &opening));
         // This turn's prompt is the one a title asked from now on waits on.
         let (clearance, verdict) = PromptClearance::pending();
         *self
@@ -1307,12 +1307,13 @@ impl ReplySource for LlmBackend {
                                 crate::images::attachment_data_url,
                             );
                             if let Some(registry) = &skills {
-                                *loaded_skills.borrow_mut() =
-                                    super::skill::LoadedSkills::from_messages(
-                                        registry,
-                                        &rebuilt,
-                                        secrets.as_ref(),
-                                    );
+                                let loaded = super::skill::LoadedSkills::from_messages(
+                                    registry,
+                                    &rebuilt,
+                                    secrets.as_ref(),
+                                );
+                                skill_starts.borrow_mut().compacted(&loaded);
+                                *loaded_skills.borrow_mut() = loaded;
                             }
                             meter.reset();
                             return agent::RoundOutcome::Compacted(rebuilt);
@@ -1460,9 +1461,10 @@ impl ReplySource for LlmBackend {
                     if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
                         pending.push(PendingInput::Goal(note));
                     }
-                    pending.extend(skill_starts.take());
+                    let mut starts = skill_starts.borrow_mut();
+                    pending.extend(starts.take());
                     for text in steer.take() {
-                        pending.extend(skill_starts.steered(text));
+                        pending.extend(starts.steered(text));
                     }
                     pending
                 },
@@ -2613,7 +2615,8 @@ fn spawn_subagent_run(
     // such tool for the app's call to be a call of.
     let starter = skill_starter(skills.as_ref(), &client)
         .filter(|_| allowed.allows(crate::skills::SKILL_TOOL_NAME));
-    let mut skill_starts = SkillStarts::opening_on(starter, opening.as_slice());
+    let skill_starts =
+        std::cell::RefCell::new(SkillStarts::opening_on(starter, opening.as_slice()));
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -2771,11 +2774,13 @@ fn spawn_subagent_run(
                         &mut pause,
                     ) {
                         if let Some(registry) = &skills {
-                            *loaded_skills.borrow_mut() = super::skill::LoadedSkills::from_messages(
+                            let loaded = super::skill::LoadedSkills::from_messages(
                                 registry,
                                 &rebuilt,
                                 secrets.as_ref(),
                             );
+                            skill_starts.borrow_mut().compacted(&loaded);
+                            *loaded_skills.borrow_mut() = loaded;
                         }
                         meter.reset();
                         return agent::RoundOutcome::Compacted(rebuilt);
@@ -2873,10 +2878,11 @@ fn spawn_subagent_run(
             // queue, one level down (`docs/input/queue.md`, `docs/agents/agent-tool.md`).
             // The lead's own arrive the same way, and start no skill.
             || {
-                let mut pending = skill_starts.take();
+                let mut starts = skill_starts.borrow_mut();
+                let mut pending = starts.take();
                 for input in inputs_registry.take_pending_inputs(&inputs_id) {
                     if input.from_user {
-                        pending.extend(skill_starts.steered(input.text));
+                        pending.extend(starts.steered(input.text));
                     } else {
                         pending.push(PendingInput::User(input.text));
                     }
@@ -5965,6 +5971,54 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "{error}"
         );
         assert!(bodies.try_recv().is_err(), "nothing was asked");
+    }
+
+    #[test]
+    fn an_agent_whose_context_was_compacted_gets_its_skills_again() {
+        // docs/input/slash-skills.md *After a compaction*: `deploy` is the
+        // user's to start, so no call of the agent's own could bring it back.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut grown = calling("c1", "bash", r#"{"command":"true"}"#);
+        grown.frames.push(
+            serde_json::json!({"choices": [], "usage":
+                {"prompt_tokens": 50_000, "completion_tokens": 5}})
+            .to_string(),
+        );
+        let (port, bodies) = sse_server_recording(vec![
+            grown,
+            saying("The shop is ready to go out."),
+            saying("Deployed."),
+        ]);
+        let slot = CompactionSlot::new();
+        slot.configure(Some(60_000));
+        let (backend, registry) = skilled_agents_backend(port, dir.path());
+        let backend = backend.with_compaction(slot);
+        let (id, cancel) = registry.register("explore");
+        spawn_subagent_run(
+            &backend.subagent_config(),
+            registry,
+            id,
+            "explore".to_string(),
+            vec![ChatMessage::user("/deploy the shop")],
+            Some("/deploy the shop".to_string()),
+            cancel,
+        );
+        let before = conversation(&bodies.recv().expect("the first request"));
+        assert_eq!(last_roles(&before, 3), ["user", "assistant", "tool"]);
+        let summary = bodies.recv().expect("the summary's request");
+        assert!(!summary.contains("\"tools\""), "{summary}");
+        let after = conversation(&bodies.recv().expect("the request after the swap"));
+        assert_eq!(after[0].1, "/deploy the shop", "what was asked for stays");
+        assert!(
+            after[1].1.contains("The shop is ready to go out."),
+            "{after:?}"
+        );
+        assert_eq!(last_roles(&after, 2), ["assistant", "tool"]);
+        assert_eq!(after[after.len() - 2].1, CALLS_DEPLOY);
+        let loaded = after
+            .iter()
+            .filter(|(_, said)| said.contains("deploy steps"));
+        assert_eq!(loaded.count(), 1, "{after:?}");
     }
 
     #[test]

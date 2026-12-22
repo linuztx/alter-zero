@@ -64,6 +64,11 @@ that it can go on thinking.) If it can't be loaded, because its file is broken
 or a hook refuses it, the turn stops there and says why, and the agent isn't
 asked. Press **↑** to get your message back.
 
+In a long task the conversation may be
+[compacted](saving-and-resuming.md#keep-a-long-conversation-going) to make
+room, which drops the skill's instructions. Alter Zero loads them again before
+the agent goes on, so you may see the skill's line a second time.
+
 Typing `/` lists your skills under the built-in commands. **Enter** or **Tab**
 on one fills in its name and waits for the rest of your message; when you've
 typed the whole name, **Enter** sends it.

@@ -1567,6 +1567,69 @@ fn plant_skill(world: &World) {
     .expect("the skill");
 }
 
+/// Every request of the turn holds the instructions it was started with,
+/// once: from the first, before the compaction, and after it.
+#[test]
+fn a_started_skill_outlives_a_compaction() {
+    let world = World::new("skill-compaction");
+    plant_skill(&world);
+    let stand_in = StandIn::start();
+    let prompt = format!("/release {GROW} read the logs");
+    let mut command = world.command(&["-p", "--permission-mode", "master", &prompt]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .env("ALTER_ZERO_CONTEXT_WINDOW", "60000")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let chats = stand_in.chat_requests();
+    let rounds: Vec<&String> = chats.iter().filter(|chat| offers_tools(chat)).collect();
+    let last = rounds.last().expect("a round");
+    assert!(last.contains(STAND_IN_SUMMARY), "the turn was compacted");
+    let copies: Vec<usize> = rounds
+        .iter()
+        .map(|chat| chat.matches(RELEASE_STEPS).count())
+        .collect();
+    assert!(copies.iter().all(|count| *count == 1), "{copies:?}");
+}
+
+/// A message that fills the window is compacted before its first request, and
+/// that request holds the skill it opened on. In a window the rest of the
+/// request alone fills, the summaries stop and the request goes out.
+#[test]
+fn a_long_message_that_starts_a_skill_reaches_the_model_with_it() {
+    for (window, words) in [("60000", 50_000), ("32000", 30_000)] {
+        let world = World::new("skill-long-message");
+        plant_skill(&world);
+        let stand_in = StandIn::start();
+        let mut command = world.command(&["-p", "--permission-mode", "master"]);
+        stand_in.configure(&world, &mut command);
+        // Longer than an argument may be, so it is piped in.
+        let message = world.dir("message.txt");
+        std::fs::write(&message, format!("/release {}", "log ".repeat(words)))
+            .expect("the message");
+        let out = command
+            .env("ALTER_ZERO_CONTEXT_WINDOW", window)
+            .stdin(std::fs::File::open(&message).expect("the message"))
+            .output()
+            .expect("the binary runs");
+        assert!(out.status.success(), "{window}: {}", stderr(&out));
+        assert!(stdout(&out).contains("Done."), "{window}: {}", stdout(&out));
+        let chats = stand_in.chat_requests();
+        let first = chats
+            .iter()
+            .position(|chat| offers_tools(chat))
+            .unwrap_or_else(|| panic!("{window}: the model was never asked"));
+        assert!(
+            (1..=2).contains(&first),
+            "{window}: {first} summaries before the first request"
+        );
+        assert!(chats[first].contains(STAND_IN_SUMMARY), "{window}");
+        assert_eq!(chats[first].matches(RELEASE_STEPS).count(), 1, "{window}");
+    }
+}
+
 /// A skill that can't be loaded ends the run with the reason: the model would
 /// do something other than what was asked for.
 #[test]

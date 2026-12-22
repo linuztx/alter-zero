@@ -8,7 +8,9 @@
 //! are not already in this agent's context ([`LoadedSkills`]).
 //!
 //! It also makes the call for the user: a message that opens with a skill's
-//! `/name` becomes one here ([`SkillStarter`], `docs/input/slash-skills.md`).
+//! `/name` becomes one here ([`SkillStarter`], `docs/input/slash-skills.md`),
+//! and is made again when a compaction takes the instructions away
+//! ([`SkillStarts`]).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -513,6 +515,14 @@ impl LoadedSkills {
         }
         loaded
     }
+
+    /// Are the instructions `call` asks for in this context?
+    fn holds(&self, registry: &SkillRegistry, call: &ToolCallRequest) -> bool {
+        super::tools::parse_args::<SkillArgs>(&call.arguments)
+            .ok()
+            .and_then(|args| registry.find(&args.name))
+            .is_some_and(|skill| self.files.contains(&skill.path))
+    }
 }
 
 // ===== `/name`: the call the app makes (docs/input/slash-skills.md) =====
@@ -558,12 +568,14 @@ impl SkillStarter {
 }
 
 /// The skills one run's messages start: the calls the loop has yet to take
-/// ([`PendingInput::Start`]). Empty for good in a run nothing can start a
-/// skill in.
+/// ([`PendingInput::Start`]) and the ones it took, which a compaction can undo
+/// (`docs/input/slash-skills.md` *After a compaction*). Empty for good in a
+/// run nothing can start a skill in.
 #[derive(Debug, Default)]
 pub struct SkillStarts {
     starter: Option<SkillStarter>,
     waiting: Vec<AppCall>,
+    taken: Vec<AppCall>,
 }
 
 impl SkillStarts {
@@ -589,10 +601,9 @@ impl SkillStarts {
 
     /// The calls to answer before the next request.
     pub fn take(&mut self) -> Vec<PendingInput> {
-        std::mem::take(&mut self.waiting)
-            .into_iter()
-            .map(PendingInput::Start)
-            .collect()
+        let waiting = std::mem::take(&mut self.waiting);
+        self.taken.extend(waiting.iter().cloned());
+        waiting.into_iter().map(PendingInput::Start).collect()
     }
 
     /// A message the user sent into the run, and behind it the skill it
@@ -602,6 +613,22 @@ impl SkillStarts {
         let mut inputs = vec![PendingInput::User(text)];
         inputs.append(&mut self.take());
         inputs
+    }
+
+    /// A summary took the place of part of the conversation, which now holds
+    /// `loaded`: call again for every skill that is not among them.
+    pub fn compacted(&mut self, loaded: &LoadedSkills) {
+        let Some(starter) = &self.starter else {
+            return;
+        };
+        let (held, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.taken)
+            .into_iter()
+            .partition(|start| loaded.holds(&starter.registry, &start.call));
+        self.taken = held;
+        self.waiting.extend(gone.into_iter().map(|mut start| {
+            start.call.id = app_call_id();
+            start
+        }));
     }
 }
 
@@ -1633,6 +1660,47 @@ mod tests {
         // Where nothing can start a skill, a name is a word.
         let words = SkillStarts::opening_on(None, &opening).steered("/commit".to_string());
         assert_eq!(words, [PendingInput::User("/commit".to_string())]);
+    }
+
+    #[test]
+    fn a_skill_whose_instructions_a_compaction_took_is_called_for_again() {
+        // docs/input/slash-skills.md *After a compaction*.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let mut starts = SkillStarts::opening_on(
+            Some(SkillStarter::new(registry.clone(), true)),
+            &["/commit the parser".to_string()],
+        );
+        let first = starts.take();
+        starts.steered("/deploy it".to_string());
+        let loaded = |names: &[&str]| {
+            let mut loaded = LoadedSkills::default();
+            for name in names {
+                let call = call(&format!(r#"{{"name":"{name}"}}"#));
+                assert!(run_skill_tool(&registry, &mut loaded, &call).ok);
+            }
+            loaded
+        };
+        // Both are still there.
+        starts.compacted(&loaded(&["commit", "deploy"]));
+        assert!(starts.take().is_empty());
+        // One went. The call is a new one, and still the opening message's.
+        starts.compacted(&loaded(&["deploy"]));
+        let again = starts.take();
+        assert_eq!(starting(&again), [("commit".to_string(), true)]);
+        let id = |inputs: &[PendingInput]| match inputs {
+            [PendingInput::Start(start)] => start.call.id.clone(),
+            other => panic!("one start: {other:?}"),
+        };
+        assert!(is_app_call_id(&id(&again)));
+        assert_ne!(id(&again), id(&first), "two calls, two ids");
+        assert!(starts.take().is_empty(), "taken once");
+        // Then all of them.
+        starts.compacted(&LoadedSkills::default());
+        assert_eq!(
+            starting(&starts.take()),
+            [("deploy".to_string(), false), ("commit".to_string(), true)]
+        );
     }
 
     #[test]

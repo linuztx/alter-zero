@@ -5471,6 +5471,54 @@ mod tests {
     }
 
     #[test]
+    fn a_skill_loaded_again_can_only_end_a_turn_the_model_has_not_seen() {
+        // A compaction takes the instructions out, and the call is made again
+        // (docs/input/slash-skills.md *After a compaction*). Before the first
+        // request the turn still has nothing without them…
+        let compacted = || RoundOutcome::Compacted(vec![ChatMessage::user("what is left")]);
+        let (events, requests, _) = turn_taking(
+            vec![
+                vec![starting("app1", "alpha")],
+                Vec::new(),
+                vec![starting("app2", "gone")],
+            ],
+            vec![compacted()],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(requests.len(), 1, "the round that compacted instead");
+        assert!(
+            matches!(events.last(), Some(StreamEvent::Error(_))),
+            "{events:?}"
+        );
+        // …and after it, work is under way.
+        let work = vec![call("c1", "bash", r#"{"command":"ls"}"#)];
+        let (events, requests, _) = turn_taking(
+            vec![
+                vec![starting("app1", "alpha")],
+                Vec::new(),
+                Vec::new(),
+                vec![starting("app2", "gone")],
+            ],
+            vec![
+                RoundOutcome::ToolCalls {
+                    assistant: assistant_with(&work),
+                    calls: work,
+                    cut_off: false,
+                },
+                compacted(),
+                answered(),
+            ],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(events.last(), Some(&StreamEvent::StreamDone), "{events:?}");
+        assert_eq!(requests.len(), 3);
+    }
+
+    #[test]
     fn a_start_is_no_progress_of_the_models() {
         // A model that keeps saying nothing is given up on after so many
         // replies in a row (docs/llm/unfinished-replies.md). What the user

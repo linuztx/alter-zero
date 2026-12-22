@@ -16,12 +16,13 @@ release heading when a version is cut.
 
 - **Run a skill with `/name`.** Open a message with a skill's name and say
   what you want: `/web-search what changed in the newest Postgres release?`.
-  The skill is loaded before the agent reads the message. If it can't be
-  loaded, the turn stops with the reason and the agent isn't asked. `/` lists
-  your skills under the commands, and Enter on one fills in its name. A skill
-  the agent has just written for you is there as soon as it finishes. It works
-  while a turn runs, in a subagent's view and with `-p`. `$name` still
-  mentions a skill anywhere in a message and leaves the choice to the agent.
+  The skill is loaded before the agent reads the message, and loaded again
+  when a long task is compacted. If it can't be loaded, the turn stops with
+  the reason and the agent isn't asked. `/` lists your skills under the
+  commands, and Enter on one fills in its name. A skill the agent has just
+  written for you is there as soon as it finishes. It works while a turn
+  runs, in a subagent's view and with `-p`. `$name` still mentions a skill
+  anywhere in a message and leaves the choice to the agent.
   [Run a skill by name](docs/guides/using-skills.md#run-a-skill-by-name)
 
 - **Choose who may start a skill** in its `SKILL.md`.
