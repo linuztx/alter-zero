@@ -26,7 +26,7 @@ use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
 use super::retry::{self, AttemptResult, MAX_RETRIES};
-use super::skill::SkillStarter;
+use super::skill::{SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
 use super::tools::{self, AgentArgs, ToolCallRequest};
 use super::{ChatMessage, ContentPart, LlmError, ToolCallSpec};
@@ -1135,7 +1135,8 @@ impl ReplySource for LlmBackend {
         // (docs/input/slash-skills.md), and what starts those of the
         // messages steered in while it runs.
         let starter = skill_starter(self.skills.as_ref(), &client);
-        let mut skill_starts = opening_starts(starter.as_ref(), &self.steer.take_opening(&prompt));
+        let opening = self.steer.take_opening(&prompt);
+        let mut skill_starts = SkillStarts::opening_on(starter, &opening);
         // This turn's prompt is the one a title asked from now on waits on.
         let (clearance, verdict) = PromptClearance::pending();
         *self
@@ -1459,9 +1460,9 @@ impl ReplySource for LlmBackend {
                     if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
                         pending.push(PendingInput::Goal(note));
                     }
-                    pending.append(&mut skill_starts);
+                    pending.extend(skill_starts.take());
                     for text in steer.take() {
-                        pending.extend(steered_input(starter.as_ref(), text));
+                        pending.extend(skill_starts.steered(text));
                     }
                     pending
                 },
@@ -2612,7 +2613,7 @@ fn spawn_subagent_run(
     // such tool for the app's call to be a call of.
     let starter = skill_starter(skills.as_ref(), &client)
         .filter(|_| allowed.allows(crate::skills::SKILL_TOOL_NAME));
-    let mut skill_starts = opening_starts(starter.as_ref(), opening.as_slice());
+    let mut skill_starts = SkillStarts::opening_on(starter, opening.as_slice());
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -2872,10 +2873,13 @@ fn spawn_subagent_run(
             // queue, one level down (`docs/input/queue.md`, `docs/agents/agent-tool.md`).
             // The lead's own arrive the same way, and start no skill.
             || {
-                let mut pending = std::mem::take(&mut skill_starts);
+                let mut pending = skill_starts.take();
                 for input in inputs_registry.take_pending_inputs(&inputs_id) {
-                    let starter = starter.as_ref().filter(|_| input.from_user);
-                    pending.extend(steered_input(starter, input.text));
+                    if input.from_user {
+                        pending.extend(skill_starts.steered(input.text));
+                    } else {
+                        pending.push(PendingInput::User(input.text));
+                    }
                 }
                 pending
             },
@@ -3009,27 +3013,6 @@ fn skill_starter(
     client: &OpenAiClient,
 ) -> Option<SkillStarter> {
     skills.map(|registry| SkillStarter::new(registry.clone(), client.takes_app_calls()))
-}
-
-/// The calls for the skills that `messages`, already in the conversation,
-/// open on.
-fn opening_starts(starter: Option<&SkillStarter>, messages: &[String]) -> Vec<PendingInput> {
-    messages
-        .iter()
-        .filter_map(|text| starter?.start(text))
-        .map(PendingInput::Start)
-        .collect()
-}
-
-/// A message sent into a running conversation, and behind it the call for the
-/// skill it opens on.
-fn steered_input(starter: Option<&SkillStarter>, text: String) -> Vec<PendingInput> {
-    let start = starter
-        .and_then(|starter| starter.start(&text))
-        .map(PendingInput::Start);
-    std::iter::once(PendingInput::User(text))
-        .chain(start)
-        .collect()
 }
 
 /// [`withheld_skill_message`](super::skill::withheld_skill_message) for a
@@ -5794,6 +5777,35 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(reminded.contains("already loaded"), "{reminded}");
     }
 
+    #[test]
+    fn a_skill_that_does_not_load_ends_only_the_turn_it_opens() {
+        // docs/input/slash-skills.md *When a skill does not load*. The folder
+        // went after the turn looked for skills.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let skills = commit_and_deploy(dir.path());
+        std::fs::remove_dir_all(dir.path().join("commit")).expect("the skill goes");
+        let (port, bodies) = sse_server_recording(vec![saying("Done.")]);
+        let backend = windowed_backend(port, None).with_skills(skills);
+        let events = turn_opening_on(&backend, &["/commit the parser"]);
+        assert!(
+            matches!(
+                events.last(),
+                Some(StreamEvent::Error(message)) if message.starts_with(
+                    "Failed to load the skill commit, so the model wasn't asked: Could not read"
+                )
+            ),
+            "{events:?}"
+        );
+        assert!(bodies.try_recv().is_err(), "nothing was asked");
+        // Steered into a turn about something else, it is the model's to read.
+        backend.steer.push("/commit the parser");
+        let events = turn_opening_on(&backend, &["fix the bug"]);
+        assert_eq!(events.last(), Some(&StreamEvent::StreamDone), "{events:?}");
+        let told = conversation(&bodies.recv().expect("the request"));
+        assert_eq!(told[2].1, CALLS_COMMIT);
+        assert!(told[3].1.starts_with("Could not read"), "{}", told[3].1);
+    }
+
     /// [`windowed_backend`] with agents and [`commit_and_deploy`]'s skills.
     fn skilled_agents_backend(port: u16, root: &Path) -> (LlmBackend, AgentRegistry) {
         let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
@@ -5927,6 +5939,32 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             told.last(),
             Some(&("user".to_string(), "/commit the parser".to_string()))
         );
+    }
+
+    #[test]
+    fn an_agents_run_ends_on_a_skill_of_its_opening_message_that_does_not_load() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (port, bodies) = sse_server_recording(vec![saying("Looked.")]);
+        let (backend, registry) = skilled_agents_backend(port, dir.path());
+        let id = settled_agent(&backend, &registry, "explore", "Look around.");
+        let _launched = bodies.recv().expect("its first run");
+        std::fs::remove_dir_all(dir.path().join("commit")).expect("the skill goes");
+        assert!(matches!(
+            backend.spawn_agent_chat(&id, "/commit the parser"),
+            AgentChatDelivery::Started
+        ));
+        let outcome = (0..400)
+            .find_map(|_| {
+                thread::sleep(std::time::Duration::from_millis(25));
+                registry.outcome(&id)
+            })
+            .expect("the run settles");
+        let error = outcome.expect_err("without the skill there is no run");
+        assert!(
+            error.starts_with("Failed to load the skill commit, so the model wasn't asked"),
+            "{error}"
+        );
+        assert!(bodies.try_recv().is_err(), "nothing was asked");
     }
 
     #[test]

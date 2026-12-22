@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::agent::{AppCall, PendingInput};
 use super::tools::{ToolCallRequest, ToolOutcome};
 use super::{ChatMessage, MessageContent};
 use crate::skills::{
@@ -553,6 +554,54 @@ impl SkillStarter {
             name: SKILL_TOOL_NAME.to_string(),
             arguments: serde_json::json!({"name": skill.name}).to_string(),
         })
+    }
+}
+
+/// The skills one run's messages start: the calls the loop has yet to take
+/// ([`PendingInput::Start`]). Empty for good in a run nothing can start a
+/// skill in.
+#[derive(Debug, Default)]
+pub struct SkillStarts {
+    starter: Option<SkillStarter>,
+    waiting: Vec<AppCall>,
+}
+
+impl SkillStarts {
+    /// The starts of a run that opens on `messages`, which are in its
+    /// conversation already.
+    #[must_use]
+    pub fn opening_on(starter: Option<SkillStarter>, messages: &[String]) -> Self {
+        let mut starts = Self {
+            starter,
+            ..Self::default()
+        };
+        for message in messages {
+            starts.add(message, true);
+        }
+        starts
+    }
+
+    fn add(&mut self, message: &str, opens: bool) {
+        let call = self.starter.as_ref().and_then(|s| s.start(message));
+        self.waiting
+            .extend(call.map(|call| AppCall { call, opens }));
+    }
+
+    /// The calls to answer before the next request.
+    pub fn take(&mut self) -> Vec<PendingInput> {
+        std::mem::take(&mut self.waiting)
+            .into_iter()
+            .map(PendingInput::Start)
+            .collect()
+    }
+
+    /// A message the user sent into the run, and behind it the skill it
+    /// starts.
+    pub fn steered(&mut self, text: String) -> Vec<PendingInput> {
+        self.add(&text, false);
+        let mut inputs = vec![PendingInput::User(text)];
+        inputs.append(&mut self.take());
+        inputs
     }
 }
 
@@ -1546,6 +1595,44 @@ mod tests {
         ] {
             assert!(!is_app_call_id(others), "{others}");
         }
+    }
+
+    /// The skills `inputs` start: each one's name, and whether the message
+    /// that asks for it opened the run.
+    fn starting(inputs: &[PendingInput]) -> Vec<(String, bool)> {
+        inputs
+            .iter()
+            .filter_map(|input| match input {
+                PendingInput::Start(start) => {
+                    let args: SkillArgs =
+                        crate::llm::tools::parse_args(&start.call.arguments).expect("arguments");
+                    Some((args.name, start.opens))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_run_starts_the_skills_its_messages_open_on_once_each() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let opening = ["/commit the parser".to_string(), "and be quick".to_string()];
+        let mut starts = SkillStarts::opening_on(Some(SkillStarter::new(registry, true)), &opening);
+        let first = starts.take();
+        assert_eq!(first.len(), 1, "the messages are in the conversation");
+        assert_eq!(starting(&first), [("commit".to_string(), true)]);
+        assert!(starts.take().is_empty(), "taken once");
+        // A message sent into the run comes with what it starts behind it.
+        let steered = starts.steered("/deploy it".to_string());
+        assert_eq!(steered[0], PendingInput::User("/deploy it".to_string()));
+        assert_eq!(starting(&steered), [("deploy".to_string(), false)]);
+        let words = starts.steered("thanks".to_string());
+        assert_eq!(words, [PendingInput::User("thanks".to_string())]);
+        assert!(starts.take().is_empty());
+        // Where nothing can start a skill, a name is a word.
+        let words = SkillStarts::opening_on(None, &opening).steered("/commit".to_string());
+        assert_eq!(words, [PendingInput::User("/commit".to_string())]);
     }
 
     #[test]

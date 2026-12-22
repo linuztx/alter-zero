@@ -880,7 +880,8 @@ A user asks for a skill in one of two ways, and both end in a call of this
 tool, so there is one implementation of a load rather than three.
 
 **`/name` at the start of a message runs the skill.** The app makes the call
-before the model reads anything, so it always loads
+before the model reads anything, and a skill that can't be loaded ends the
+turn there, so the model never answers such a message without the instructions
 (`docs/input/slash-skills.md`). The `/` palette lists every skill the user may
 start, under the built-in commands.
 
@@ -1072,7 +1073,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
 | `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + six `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
-| `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the call the app makes for a `/name` (`SkillStarter`) |
+| `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the calls the app makes for a `/name` (`SkillStarter`, `SkillStarts`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |
 | `src/context.rs` | the leading listing fragment |

@@ -998,6 +998,107 @@ fn a_whole_name_in_an_agents_view_goes_to_that_agent() {
     assert!(app.command_menu.is_none());
 }
 
+/// A `SKILL.md` in the folder `name` that could not be loaded.
+fn broken_skill(name: &str) -> crate::skills::SkillError {
+    crate::skills::SkillError {
+        path: skill(name, "").path,
+        message: "missing field `description`".to_string(),
+    }
+}
+
+fn texts(messages: &[&str]) -> Vec<String> {
+    messages.iter().map(|text| (*text).to_string()).collect()
+}
+
+#[test]
+fn a_message_starts_the_skill_it_opens_on() {
+    let app = app_with_skills(vec![
+        skill("commit", "Write a commit"),
+        users_skill("deploy"),
+        models_skill("house-style"),
+        skill("init", "A command has the name"),
+    ]);
+    let started = |messages: &[&str]| app.skills_started_by(&texts(messages));
+    // A queued batch goes out as one turn, and each message starts its own.
+    assert_eq!(
+        started(&["/commit the parser", "then /commit", "/DEPLOY it"]),
+        ["commit", "deploy"]
+    );
+    assert!(
+        started(&[
+            "/house-style",
+            "/init again",
+            "/etc/hosts",
+            "commit",
+            "/comit"
+        ])
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_skill_that_went_as_the_turn_began_keeps_the_message_from_the_model() {
+    // docs/input/slash-skills.md *When a skill does not load*: the turn looks
+    // for skills as it starts, and the one the palette listed is gone.
+    let mut app = app_with_skills(vec![
+        skill("commit", "Write a commit"),
+        users_skill("deploy"),
+    ]);
+    let sent = texts(&["/commit the parser"]);
+    let had = app.skills_started_by(&sent);
+    assert_eq!(app.missing_skill(&sent, &had, &[]), None, "it is there");
+    app.set_skills(vec![users_skill("deploy")]);
+    assert_eq!(
+        app.missing_skill(&sent, &had, &[]).as_deref(),
+        Some(
+            "Failed to load the skill commit, so the model wasn't asked: \
+             no skill you can start has that name any more"
+        )
+    );
+    // The file itself says more than that it is gone…
+    assert_eq!(
+        app.missing_skill(&sent, &had, &[broken_skill("commit")])
+            .as_deref(),
+        Some(
+            "Failed to load the skill commit, so the model wasn't asked: \
+             missing field `description`"
+        )
+    );
+    // …and says it again the next time, when nothing was listed before.
+    assert!(
+        app.missing_skill(&sent, &[], &[broken_skill("commit")])
+            .is_some()
+    );
+    // One of a batch is enough.
+    let batch = texts(&["/deploy it", "/commit"]);
+    assert!(app.missing_skill(&batch, &had, &[]).is_some());
+    // It may have been the only skill there was.
+    app.set_skills(Vec::new());
+    app.set_setting_availability(crate::settings::SettingAvailability {
+        skills: false,
+        ..Default::default()
+    });
+    assert!(app.missing_skill(&sent, &had, &[]).is_some());
+}
+
+#[test]
+fn a_message_that_names_no_skill_of_the_users_is_only_words() {
+    let mut app = app_with_skills(vec![skill("commit", "Write a commit")]);
+    let missing = |app: &App, message: &str, broken: &str| {
+        app.missing_skill(&texts(&[message]), &[], &[broken_skill(broken)])
+    };
+    // A typo, another skill's broken file, a command's name, a path.
+    assert_eq!(missing(&app, "/comit now", "deploy"), None);
+    assert_eq!(missing(&app, "/init the repo", "init"), None);
+    assert_eq!(missing(&app, "/deploy/it", "deploy"), None);
+    // A project's broken copy leaves the user's own to run.
+    assert_eq!(missing(&app, "/commit now", "commit"), None);
+    // With skills off, `/deploy` never meant one.
+    assert!(missing(&app, "/deploy now", "deploy").is_some());
+    app.settings.skills = false;
+    assert_eq!(missing(&app, "/deploy now", "deploy"), None);
+}
+
 #[test]
 fn skills_leaving_under_an_open_palette_leave_the_highlight_on_a_row() {
     // A queued turn starts while the user looks at the list, and its start

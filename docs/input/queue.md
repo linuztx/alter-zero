@@ -141,9 +141,9 @@ typed `PendingInput`s:
 - `PendingInput::Goal(String)` carries the latest change to the objective
   at the next round boundary. Its transcript entry is a cell-less note
   (`docs/slash-commands/goal.md`).
-- `PendingInput::Start(ToolCallRequest)` — the skill a message opens on, by
-  its `/name`. It follows that message, and is the one that adds no user
-  message: the app makes the call, and the round after it is the model's
+- `PendingInput::Start(AppCall)` — the skill a message opens on, by its
+  `/name`. It follows that message, and is the one that adds no user message:
+  the app makes the call, and the round after it is the model's
   (`docs/input/slash-skills.md`).
 
 **Notices lead, the user's own messages close.** A completion is a *result* and

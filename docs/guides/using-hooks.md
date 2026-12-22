@@ -163,6 +163,9 @@ A JSON answer can say more:
 When several hooks answer the same event, any block wins, and among
 permission answers `deny` beats `ask`, which beats `allow`.
 
+When you [run a skill by name](using-skills.md#run-a-skill-by-name), blocking
+its `skill` call stops the turn: the agent isn't asked to go on without it.
+
 A hook that runs past its timeout is stopped and the call carries on, and
 **Esc** stops a running hook along with the turn. Hooks run one at a time, in
 the order they're listed.

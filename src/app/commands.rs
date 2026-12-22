@@ -23,7 +23,7 @@
 use std::borrow::Cow;
 
 use super::*;
-use crate::skills::SkillMetadata;
+use crate::skills::{SkillError, SkillMetadata, opening_skill_name, unloaded_skill_error};
 
 /// The toast shown when `/copy` writes the last response to the clipboard —
 /// codex's info event, verbatim. See `docs/slash-commands/copy.md`.
@@ -313,10 +313,21 @@ impl SlashCommand {
 /// it, whatever its letter case, as it does in the palette.
 #[must_use]
 pub(crate) fn starts_by_name(skill: &SkillMetadata) -> bool {
-    skill.invocation.user
-        && !COMMANDS
-            .iter()
-            .any(|command| command.name.eq_ignore_ascii_case(&skill.name))
+    skill.invocation.user && !is_builtin(&skill.name)
+}
+
+/// Is the file `error` is about in a folder called `name`? A file nothing
+/// could be read from names no skill but the one its folder is called.
+fn in_folder(error: &SkillError, name: &str) -> bool {
+    let folder = error.path.parent().and_then(std::path::Path::file_name);
+    folder.is_some_and(|folder| folder.eq_ignore_ascii_case(name))
+}
+
+/// Is `name` a built-in command's?
+fn is_builtin(name: &str) -> bool {
+    COMMANDS
+        .iter()
+        .any(|command| command.name.eq_ignore_ascii_case(name))
 }
 
 /// The built-in slash commands, in the order they list in the palette. Adding
@@ -617,6 +628,56 @@ impl App {
             }
         }
         commands
+    }
+
+    /// The names of the skills `texts` start, each message the one it opens on
+    /// (`docs/input/slash-skills.md`).
+    #[must_use]
+    pub fn skills_started_by(&self, texts: &[String]) -> Vec<String> {
+        texts
+            .iter()
+            .filter_map(|text| self.startable_skill(opening_skill_name(text)?))
+            .map(|skill| skill.name.clone())
+            .collect()
+    }
+
+    /// The listed skill that a message opening with `/` and `name` starts.
+    fn startable_skill(&self, name: &str) -> Option<&SkillMetadata> {
+        self.skills
+            .iter()
+            .find(|skill| skill.name.eq_ignore_ascii_case(name) && starts_by_name(skill))
+    }
+
+    /// Why a turn that opens on `texts` can't be sent: one of them runs a
+    /// skill that is not there to run (`docs/input/slash-skills.md` *When a
+    /// skill does not load*). It was among `had` before the turn looked for
+    /// skills again, or its file is one of the `broken` ones that look found.
+    /// A name that is neither is a word like any other.
+    #[must_use]
+    pub fn missing_skill(
+        &self,
+        texts: &[String],
+        had: &[String],
+        broken: &[SkillError],
+    ) -> Option<String> {
+        // The knobs alone: a user's only skill going makes skills unavailable.
+        if !(self.settings.tools && self.settings.skills) {
+            return None;
+        }
+        texts.iter().find_map(|text| {
+            let name = opening_skill_name(text)?;
+            if is_builtin(name) || self.startable_skill(name).is_some() {
+                return None;
+            }
+            let why = match broken.iter().find(|error| in_folder(error, name)) {
+                Some(error) => &error.message,
+                None if had.iter().any(|had| had.eq_ignore_ascii_case(name)) => {
+                    "no skill you can start has that name any more"
+                }
+                None => return None,
+            };
+            Some(unloaded_skill_error(name, why))
+        })
     }
 
     /// Re-derive the palette after an edit. Opens it when the input *becomes* a

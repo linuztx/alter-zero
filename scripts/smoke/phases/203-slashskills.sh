@@ -67,6 +67,8 @@ dump "after Enter on the skill's row" "$filled"
 expect_has "$filled" -E '^❯ /dataviz *$' "Enter did not fill in the skill's name"
 expect_lacks "$filled" -F "esc to interrupt" "Enter on a skill's row sent it"
 expect_has "$filled" -F "dummy_model_name" "the palette did not close once the name was in"
+# One more, for below: the turn finds it as it starts.
+plant retired "A skill deleted before it is sent"
 submit "$S203" "chart the visits"
 turn="$(wait_summaries 24 "$S203" 1 -S -80)" || fail "the skill's turn never settled"
 dump "the turn a /name opened" "$turn"
@@ -78,6 +80,17 @@ if ! [ "${said:-0}" -gt 0 ] || ! [ "${cell:-0}" -gt "$said" ] || ! [ "${reply:-0
 	fail "the message, the skill's cell and the reply are not in that order (rows '$said', '$cell', '$reply')"
 fi
 expect_has "$turn" -F "Successfully loaded skill" "the skill's cell has no loaded row"
+# One that is gone by the time its message is sent stops the turn there.
+type_text "$S203" "/reti"
+wait_for 3 "$S203" -E '^→ /?retired +A skill deleted' || fail "the palette does not list the new skill"
+keys "$S203" Enter
+wait_for 3 "$S203" -E '^❯ /retired *$' || fail "Enter did not fill in the new skill's name"
+rm -r "$SMOKE_SKILLS/retired"
+submit "$S203" "it"
+retired="$(wait_pane 5 "$S203" -F "Failed to load the skill retired")" || fail "a deleted skill's message was sent"
+dump "a skill that was gone" "$retired"
+expect_has "$retired" -F "so the model wasn't asked: no skill you" "the notice does not say why"
+expect_lacks "$retired" -F "esc to interrupt" "the turn went on without the skill"
 # A path is a message, though it opens with a slash.
 submit "$S203" "/etc/hosts"
 wait_for 5 "$S203" -F "esc to interrupt" || fail "a path was not sent"

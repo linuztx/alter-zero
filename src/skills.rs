@@ -650,6 +650,17 @@ pub fn opening_skill_name(text: &str) -> Option<&str> {
     (!name.is_empty() && mention_name_len(name) == name.len()).then_some(name)
 }
 
+/// What a turn ends on when a skill its message runs did not load
+/// (`docs/input/slash-skills.md` *When a skill does not load*): which skill,
+/// that the model was never asked, and the first line of `why`.
+#[must_use]
+pub fn unloaded_skill_error(name: &str, why: &str) -> String {
+    format!(
+        "Failed to load the skill {name}, so the model wasn't asked: {}",
+        why.lines().next().unwrap_or_default()
+    )
+}
+
 /// The discovered skills, shared between the boundary that found them, the
 /// executor that loads one, and the loop that renders the listing — the
 /// [`crate::tasks::TaskRegistry`] pattern: one lock, cloned by handle.

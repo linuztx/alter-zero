@@ -155,8 +155,10 @@ not run.
 
 `llm::skill::SkillStarter` turns a message into the call: the name after the
 `/`, unless it is a command's, looked up among the skills that are on and that
-the user may start. It hands `run_agent` a `PendingInput::Start` holding a
-`ToolCallRequest` for `skill` with an id of the app's own.
+the user may start. `SkillStarts` keeps a run's calls and hands each to
+`run_agent` as a `PendingInput::Start`: a `ToolCallRequest` for `skill` with
+an id of the app's own, and whether the message **opened** the turn or was
+steered into it.
 
 `run_agent` takes what is pending at the top of every round and pushes it onto
 the conversation. When a start is among it, that round **never goes to the
@@ -234,6 +236,48 @@ A gateway that serves Claude over chat completions cannot be told apart from
 any other. That wire never carried thinking back, so an app's call there looks
 like every tool round already does.
 
+### When a skill does not load
+
+The user asked for a skill's instructions, and a model without them would do
+something else: a `PreToolUse` hook that refuses `/deploy` on a Friday must
+not end in the model deploying its own way. So when the call of a message that
+**opens** a turn fails, the turn ends before the model is asked anything:
+
+```text
+❯ /commit only the parser changes
+
+● Skill(commit)
+  ⎿  Blocked by PreToolUse hook: no commits on this branch
+
+● Failed to load the skill commit, so the model wasn't asked: Blocked by
+  PreToolUse hook: no commits on this branch
+```
+
+It ends the way a turn does on a provider's error: a `StopFailure` hook hears
+of it, `-p` exits with it, and the message stays in the conversation, with ↑
+to bring it back. The notice repeats the reason because a hook and a script
+see no cell.
+
+A skill can also be gone, or broken, before any call is made: the turn looks
+for skills again as it starts, and what the `/` menu listed may no longer be
+there. The message would then go out as plain words. `Session::start_turn`
+asks which skills the messages start before it looks
+(`App::skills_started_by`) and what is missing afterwards
+(`App::missing_skill`):
+
+- a name that started a skill a moment ago and starts none now;
+- a name whose folder holds a `SKILL.md` that can't be read or parsed. The
+  notice gives the reason every time, a script's first run included, where a
+  toast says it once.
+
+The turn ends on the same notice (`Session::fail_reply`), before the backend
+or any hook hears of it. Every other name nothing answers to is a word, and
+the message is sent.
+
+A skill started by a **steered** message ends nothing. The turn has work under
+way that the user did not ask to stop, so the red cell stays, the model reads
+why, and the turn goes on.
+
 ## Limits
 
 - **A skill added by hand while the app is idle** is in neither the `/` nor
@@ -252,20 +296,24 @@ like every tool round already does.
 - `skills` (unit): what opens a message, and what does not; the frontmatter
   keys; the listing, the names and the `$` ranking without a user's skill.
 - `app` (unit): the rows and their order, matching, Enter and Tab on a part of
-  a name and on all of it, paths, agent views, the arrows on a recalled name.
+  a name and on all of it, paths, agent views, the arrows on a recalled name;
+  which names are missing and which are only words.
 - `ui` (unit): one line per skill row, the cut, a name wider than the column.
 - `llm::agent` (unit): the app's round comes before the first request, counts
   against no limit, skips the pre-check, passes the hooks, and is made once
-  per skill.
+  per skill; a skill that does not load ends the turn it opened and no other.
 - `llm::backend` (unit, scripted provider): the first request holds the
   message, the call and the body; the name alone where thinking needs it; a
-  steered message; a queued batch; an agent's messages and its launcher's.
+  steered message; a queued batch; an agent's messages and its launcher's; a
+  file that went, for the lead and for an agent.
+- `tests/headless.rs`: a broken `SKILL.md`.
 - `tests/wire_history.rs`: a backend rebuilt for the next turn sends the same
   bytes for the app's call and its result, and on the Anthropic wire the
   result carries the cache marker.
-- `scripts/smoke.sh` Phase 203: the menu, the fill, the demo's cell, and
-  against a fake provider the requests themselves, a steered message, a skill
-  the turn before had just written and a headless run among them.
+- `scripts/smoke.sh` Phase 203: the menu, the fill, the demo's cell, a skill
+  deleted between the menu and Enter, and against a fake provider the requests
+  themselves, a steered message, a skill the turn before had just written and
+  a headless run among them.
 - `live_a_message_that_opens_with_a_skill_starts_it_before_the_model_is_asked`
   in `tests/live_openrouter.rs` (`#[ignore]`d): a real provider takes a
   request that opens on a call its model never made, and the model follows

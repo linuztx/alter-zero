@@ -64,6 +64,9 @@ skill, as it does in the app:
 git diff --staged | alter-zero -p "/release-notes for the changes below"
 ```
 
+If the skill can't be loaded, the run stops with exit status 1 and the model
+isn't asked.
+
 Write a `$name` mention in single quotes, or the shell replaces it with a
 variable. The built-in commands, such as `/compact`, need the app; here they
 are ordinary text.

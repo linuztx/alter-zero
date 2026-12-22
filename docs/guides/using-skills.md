@@ -60,7 +60,9 @@ Open a message with `/` and the skill's name, then say what you want:
 
 The skill is loaded before the agent reads your message. (Claude with
 thinking on, through Google Antigravity, is asked to load it first instead, so
-that it can go on thinking.)
+that it can go on thinking.) If it can't be loaded, because its file is broken
+or a hook refuses it, the turn stops there and says why, and the agent isn't
+asked. Press **↑** to get your message back.
 
 Typing `/` lists your skills under the built-in commands. **Enter** or **Tab**
 on one fills in its name and waits for the rest of your message; when you've
@@ -172,9 +174,9 @@ description.
 
 A `SKILL.md` that can't be read shows a red message naming the file, such as
 ``missing field `description` `` or
-`missing YAML frontmatter delimited by ---`. The other skills still load. A
-skill that loads but never gets used usually needs a clearer description of
-when to use it.
+`missing YAML frontmatter delimited by ---`. Its `/name` stops with the same
+reason until you fix it. The other skills still load. A skill that loads but
+never gets used usually needs a clearer description of when to use it.
 
 ## Built-in skills stay current
 

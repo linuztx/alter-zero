@@ -1548,6 +1548,55 @@ fn a_subagent_that_outgrows_its_window_compacts_and_finishes() {
     assert_eq!(result["subtype"], "success", "{events:?}");
 }
 
+// ===== a skill started by its name (docs/input/slash-skills.md) =====
+
+/// What [`plant_skill`]'s skill tells the model.
+const RELEASE_STEPS: &str = "Sign every release by hand.";
+
+/// Give `world` the skill `release`, which only the user may start: nothing
+/// but the app's call can put its instructions in a request.
+fn plant_skill(world: &World) {
+    let folder = world.dir("skills").join("release");
+    std::fs::create_dir_all(&folder).expect("the skill's folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        format!(
+            "---\ndescription: Release the shop\ndisable-model-invocation: true\n---\n{RELEASE_STEPS}\n"
+        ),
+    )
+    .expect("the skill");
+}
+
+/// A skill that can't be loaded ends the run with the reason: the model would
+/// do something other than what was asked for.
+#[test]
+fn a_run_whose_skill_does_not_load_fails_without_asking_the_model() {
+    let world = World::new("skill-broken");
+    plant_skill(&world);
+    std::fs::write(
+        world.dir("skills").join("release/SKILL.md"),
+        "Sign every release by hand.\n",
+    )
+    .expect("a skill with no frontmatter");
+    let stand_in = StandIn::start();
+    let mut command = world.command(&["-p", "/release now"]);
+    stand_in.configure(&world, &mut command);
+    let out = command
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let said = stderr(&out);
+    assert!(
+        said.contains(
+            "Failed to load the skill release, so the model wasn't asked: \
+             missing YAML frontmatter delimited by ---"
+        ),
+        "{said}"
+    );
+    assert!(stand_in.chat_requests().is_empty(), "nothing was sent");
+}
+
 // ===== the system prompt flags (docs/context/system-prompt.md) =====
 
 /// The system message's text of a logged chat request — its `content` a

@@ -20,6 +20,7 @@ use alter_zero::checkpoint;
 use alter_zero::images::{self, DEFAULT_FONT_SIZE, ImagePolicy};
 use alter_zero::project_doc;
 use alter_zero::settings::{SettingAvailability, SettingKey};
+use alter_zero::skills::SkillError;
 
 use super::{Session, config, host};
 
@@ -118,7 +119,11 @@ impl Session<'_> {
     /// `skills_offered` reads it, so re-rendering first meant the very turn a
     /// skill appeared still carried no `<system-reminder>` — the listing
     /// arrived a turn late, which reads exactly like the rescan not working.
-    pub(crate) fn rescan_skills(&mut self) {
+    ///
+    /// Hands back every `SKILL.md` that did not parse, reported before or not:
+    /// a message that runs one can't go out
+    /// (`docs/input/slash-skills.md` *When a skill does not load*).
+    pub(crate) fn rescan_skills(&mut self) -> Vec<SkillError> {
         // The `imagegen` tool first (docs/tools/imagegen.md): a ChatGPT sign-in
         // since the last turn turns it on, and with it the seeded skill that
         // drives it, which the walk withholds while the tool is not offered.
@@ -144,6 +149,7 @@ impl Session<'_> {
         let fresh = alter_zero::skills::unreported_errors(&self.reported_skill_errors, &errors);
         self.reported_skill_errors = errors.iter().map(|error| error.path.clone()).collect();
         self.report_skill_errors(&fresh);
+        errors
     }
 
     /// Re-walk the agent-definition roots (`docs/agents/subagents.md`), beside the

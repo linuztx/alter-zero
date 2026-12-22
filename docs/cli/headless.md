@@ -152,10 +152,11 @@ adds nothing.
 
 A prompt that opens with a skill's `/name` runs that skill, as a message in
 the TUI does (`docs/input/slash-skills.md`): `git diff | alter-zero -p
-"/review the staged changes"`. A shell passes `/review` on as it is, where
-`"$review …"` in double quotes loses the name to an empty variable. The
-built-in commands belong to the palette, so `-p "/compact"` is a prompt like
-any other.
+"/review the staged changes"`. A skill that does not load fails the run with
+exit 1 and no request sent, rather than answer without its instructions. A
+shell passes `/review` on as it is, where `"$review …"` in double quotes loses
+the name to an empty variable. The built-in commands belong to the palette, so
+`-p "/compact"` is a prompt like any other.
 
 A **pipe** is never cut off. A shell's `|` ends when its writer does, so
 waiting for it loses nothing — `./slow-tests.sh 2>&1 | alter-zero -p
