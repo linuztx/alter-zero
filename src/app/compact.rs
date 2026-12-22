@@ -64,6 +64,7 @@ impl App {
             retry: None,
             offline: None,
             tip: None,
+            loading: None,
         });
     }
 

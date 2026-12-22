@@ -462,7 +462,6 @@ impl App {
         // (docs/tools/write-streaming.md).
         self.drop_reasoning();
         self.tool_drafts.clear();
-        self.prompt_load = None;
         // The walk picks up one past the last verb a line wore, and
         // `set_status_times` moves it on from here (docs/screen/status-indicator.md).
         let start = self.verb_cursor;
@@ -480,6 +479,7 @@ impl App {
             retry: None,
             offline: None,
             tip: None,
+            loading: None,
         });
     }
 
@@ -530,6 +530,7 @@ impl App {
             retry: None,
             offline: None,
             tip: None,
+            loading: None,
         });
         self.start_tool(command, "", None);
         if let Some(tool) = self.tool_queue.front_mut() {
@@ -852,7 +853,8 @@ impl App {
     ///   notice is recorded — there is nothing to keep, so we roll back to the
     ///   pre-submit state (the user's "move it back to the textarea" case). A
     ///   non-empty queue opts out: the user wants their follow-ups sent, so the
-    ///   keep path runs instead.
+    ///   keep path runs instead. An MCP prompt that is still loading is undone
+    ///   whatever is queued, which then goes out on its own.
     /// - **Something streamed** — keep any non-empty partial reply as an
     ///   assistant message (codex never retracts streamed text), resolve every
     ///   live tool call as [`ToolStatus::Failed`] with
@@ -872,6 +874,15 @@ impl App {
         if !self.is_streaming() && !self.turn_active() {
             return None;
         }
+        let goal_submission = self.interrupt_goal(elapsed_secs);
+        // While an MCP prompt loads the model has been asked nothing, so its
+        // command goes back whatever came after it: kept, it would reach the
+        // model as chat, without the text it stands for
+        // (docs/extensions/mcp-prompts.md).
+        if self.loading_prompt().is_some() {
+            self.rollback_prompt(None);
+            return Some(InterruptedTurn::Undone);
+        }
         // A /compact turn: drop the half-streamed summary — the swap happens
         // only at StreamDone (codex replaces history at the very end), so an
         // interrupt leaves the old context standing. Taking the buffer also
@@ -879,7 +890,6 @@ impl App {
         // unrelated user message (the marker was never appended), and pulling
         // it into the composer would undo a submission this turn never made.
         // See docs/context/compact.md.
-        let goal_submission = self.interrupt_goal(elapsed_secs);
         let compacting = self.compact_buffer.take().is_some();
         // Take the partial first (empties the streaming buffer either way).
         let partial = self.streaming.take().filter(|text| !text.is_empty());
@@ -1258,9 +1268,9 @@ impl Withdrawn {
 #[allow(clippy::large_enum_variant)]
 pub enum InterruptedTurn {
     /// The turn had produced **no output** (no partial reply, no tool call —
-    /// running or waiting) and nothing was queued behind it, so the whole
-    /// submission is rolled back rather than interrupted:
-    /// [`App::interrupt_turn`] has already pulled the
+    /// running or waiting) and nothing was queued behind it, or it was still
+    /// loading an MCP prompt, so the whole submission is rolled back rather
+    /// than interrupted: [`App::interrupt_turn`] has already pulled the
     /// turn's user message(s) back into the composer and dropped them from
     /// [`App::history`], recording **no** `Conversation interrupted` notice
     /// (there was nothing to keep). The loop repaints scrollback without the

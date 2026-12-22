@@ -527,14 +527,16 @@ impl Session<'_> {
                 // The title asked after the undone message goes with it
                 // (docs/screen/thread-title.md).
                 self.stop_title_job();
-                // Nothing had streamed and nothing was queued: the submission is
-                // undone — interrupt_turn put the message back in the composer
-                // and dropped it from history. Repaint scrollback without it (a
+                // Nothing had streamed: the submission is undone —
+                // interrupt_turn put the message back in the composer and
+                // dropped it from history. Repaint scrollback without it (a
                 // purge rebuild from the truncated history, like /clear — it
-                // resets `render` itself). No notice, and no queue flush — the
-                // empty queue is the undo's precondition — but background
+                // resets `render` itself). No notice, but background
                 // completions held during the turn still settle
-                // (docs/tools/background.md).
+                // (docs/tools/background.md), and what was sent behind an MCP
+                // prompt that was still loading goes out now
+                // (docs/extensions/mcp-prompts.md): nothing else is undone
+                // with a message waiting.
                 self.repaint_conversation()?;
                 self.dispatch_after_turn();
             }

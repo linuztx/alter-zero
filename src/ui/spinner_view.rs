@@ -53,6 +53,7 @@ fn sample_status(first_verb: usize, elapsed: Duration) -> TurnStatus {
         retry: None,
         offline: None,
         tip: None,
+        loading: None,
     }
 }
 

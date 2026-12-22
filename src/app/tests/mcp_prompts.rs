@@ -722,11 +722,43 @@ fn a_prompt_that_fails_to_load_returns_the_command_and_says_why() {
 
 #[test]
 fn a_loading_prompt_never_outlives_its_turn() {
+    let ends: [fn(&mut App); 2] = [
+        |app| {
+            app.interrupt_turn(0);
+        },
+        App::clear_conversation,
+    ];
+    let next: [fn(&mut App); 3] = [
+        App::begin_stream,
+        |app| app.begin_compact(false),
+        |app| app.begin_shell("ls"),
+    ];
+    for end in ends {
+        for begin in next {
+            let (mut app, _) = loading(COMMAND);
+            end(&mut app);
+            begin(&mut app);
+            assert_eq!(app.loading_prompt(), None);
+        }
+    }
+}
+
+#[test]
+fn esc_while_loading_takes_the_command_back_whatever_came_after_it() {
+    // Kept, the command would reach the model as chat, without its text.
     let (mut app, _) = loading(COMMAND);
-    app.clear_conversation();
-    app.record_user_message("hello");
-    app.begin_stream();
-    assert_eq!(app.loading_prompt(), None);
+    assert!(matches!(enter(&mut app, "and Rome"), Action::Steer(_)));
+    type_str(&mut app, "then Oslo");
+    app.on_key(key(KeyCode::Tab));
+    app.record_message(Role::Error, "Failed to paste image: no image");
+    type_str(&mut app, "a draft");
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert_eq!(recorded(&app), ["Error: Failed to paste image: no image"]);
+    assert_eq!(app.input.text(), COMMAND);
+    assert_eq!(app.input_history.up().as_deref(), Some("a draft"));
+    // What was sent behind it goes out on its own, as after a failed load.
+    assert_eq!(app.steered, ["and Rome"]);
+    assert_eq!(app.queued.len(), 1);
 }
 
 #[test]

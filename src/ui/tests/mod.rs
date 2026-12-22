@@ -285,6 +285,7 @@ pub(super) fn status(
         retry: None,
         offline: None,
         tip: None,
+        loading: None,
     }
 }
 

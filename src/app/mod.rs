@@ -586,9 +586,6 @@ pub struct App {
     /// Esc put away the band naming a prompt's arguments; the next edit
     /// brings it back.
     prompt_band_hidden: bool,
-    /// The server whose prompt this turn is waiting for
-    /// ([`loading_prompt`](Self::loading_prompt)).
-    prompt_load: Option<String>,
     /// What the last toast that refused a prompt said, so that running one
     /// takes it down and no other.
     prompt_refused: Option<String>,

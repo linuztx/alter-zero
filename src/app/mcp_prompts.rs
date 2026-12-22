@@ -221,19 +221,23 @@ impl App {
     /// The turn's prompt has been asked of `server`: the strip says so until
     /// [`record_prompt`](App::record_prompt).
     pub fn begin_prompt_load(&mut self, server: &str) {
-        self.prompt_load = Some(server.to_string());
+        if let Some(status) = &mut self.status {
+            status.loading = Some(server.to_string());
+        }
     }
 
     /// The server the running turn is waiting on for its prompt.
     #[must_use]
     pub fn loading_prompt(&self) -> Option<&str> {
-        self.prompt_load.as_deref().filter(|_| self.turn_active())
+        self.status.as_ref()?.loading.as_deref()
     }
 
     /// `command`'s text has arrived: record it as the note the model reads
     /// after the command, and return what it reads.
     pub fn record_prompt(&mut self, command: &McpPromptCommand, text: &str) -> String {
-        self.prompt_load = None;
+        if let Some(status) = &mut self.status {
+            status.loading = None;
+        }
         let block = crate::mcp::prompt_block(&command.server, &command.prompt.name, text);
         self.record_hook_note(&command.display_name(), &block, None);
         self.count_user_input(&block);
@@ -244,7 +248,6 @@ impl App {
     /// the box, and a red notice says why. Returns whether a submission was
     /// taken back; an answer to a turn that is over takes nothing.
     pub fn fail_prompt(&mut self, command: &McpPromptCommand, reason: &str) -> bool {
-        self.prompt_load = None;
         self.rollback_prompt(Some(format!("Failed to load /{}: {reason}", command.name)))
     }
 }

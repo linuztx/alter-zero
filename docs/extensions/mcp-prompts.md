@@ -181,8 +181,11 @@ over is dropped.
   starts any other. `UserPromptSubmit` hooks run then, on the command and the
   text together, since that is what they are guarding; a refusal takes both
   back (`docs/extensions/hooks.md`).
-- **Esc** while it loads undoes the submission, as it does before any reply
-  has started: the command returns to the box and the request is cancelled.
+- **Esc** while it loads undoes the submission: the command returns to the box
+  and the request is cancelled. Before any other reply, a message queued behind
+  the turn makes Esc keep it instead (`docs/input/interrupt.md`). Here the
+  model has been asked nothing, and a command kept without its text would reach
+  it as chat.
 - **It fails** (the server refuses the arguments, the connection drops, it
   takes longer than a tool call may): the submission is taken back the same
   way, and a red notice says what the server said, whole. The model never
@@ -193,8 +196,8 @@ over is dropped.
     args-prompt: …
   ```
 
-Text typed while the prompt loads queues as in any turn. After a failure it is
-sent on its own.
+Text typed while the prompt loads queues as in any turn. After Esc or a failure
+it is sent on its own.
 
 **A command comes back to whatever the box has become**
 (`App::rollback_prompt`). The server can take seconds, and by then the app may

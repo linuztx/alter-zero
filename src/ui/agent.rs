@@ -811,6 +811,7 @@ pub fn agent_view_status(run: &crate::agents::AgentRun) -> crate::app::TurnStatu
         offline: run.offline.clone(),
         // A subagent's line hangs no tip (docs/screen/tips.md).
         tip: None,
+        loading: None,
     }
 }
 
