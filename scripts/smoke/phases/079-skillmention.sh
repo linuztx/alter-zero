@@ -6,13 +6,13 @@ smoke_begin
 
 # the `$` SKILL PICKER (docs/input/skill-mentions.md). Codex's skill
 # mentions as a fourth band: typing `$` in the composer lists the discovered
-# skills (name + description columns), five at a time over a `(n/total)`
-# counter with the highlight riding the middle row as ↑/↓ scroll (the `/`
-# palette's window), typing narrows on the name, Tab completes the mention IN PLACE —
-# `$alpha-skill ` stays in the draft, sigil kept — and submitting a message
-# that carries a mention plays the skill load (offline: the dummy's skills
-# demo; live: the Skill tool description makes the model call the `skill`
-# tool).
+# skills (`$name` and its description, in the `/` palette's columns), five at a
+# time over a `(n/total)` counter with the highlight riding the middle row as
+# ↑/↓ scroll (the palette's window), typing narrows on the name, Tab completes
+# the mention IN PLACE — `$alpha-skill ` stays in the draft, sigil kept — and
+# submitting a message that carries a mention plays the skill load (offline:
+# the dummy's skills demo; live: the Skill tool description makes the model
+# call the `skill` tool).
 S79="${S}_skillmention"
 SM_CFG="$(mktemp -d)"
 SM_DIR="$(mktemp -d)"
@@ -39,8 +39,8 @@ for filler in charlie delta echo foxtrot golf; do
 	printf -- '---\nname: %s-skill\ndescription: Fills the band past its window, for the smoke suite only\n---\nFiller body.\n' \
 		"$filler" >"$SM_DIR/$filler-skill/SKILL.md"
 done
-# A skill row: the marker or its inset, a name, then the description column.
-skill_rows() { printf '%s\n' "$1" | grep -cE '^(→ |  )[a-z]+-skill +[A-Z]' || true; }
+# A skill row: the marker or its inset, `$name`, then the description column.
+skill_rows() { printf '%s\n' "$1" | grep -cE '^(→ |  )\$[a-z]+-skill +[A-Z]' || true; }
 # The band's counter as `n/total`, empty when there is none.
 skill_counter() { printf '%s\n' "$1" | sed -nE 's/^  \(([0-9]+)\/([0-9]+)\)$/\1\/\2/p' | tail -1; }
 APP_SM="env ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CONFIG_DIR=$SM_CFG ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_SKILLS_DIR=$SM_DIR ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
@@ -54,6 +54,9 @@ printf '%s\n' "$mention_all"
 for expect in "alpha-skill" "The first demo skill" "beta-skill" "The second demo skill"; do
 	expect_has "$mention_all" -F "$expect" "the \$ band is missing '$expect'"
 done
+# Every description starts in the `/` palette's column, the 28th.
+expect_has "$mention_all" -E '^→ \$alpha-skill {13}The first demo skill, for the smoke suite only$' "the \$ band's selected row is not in the palette's columns"
+expect_has "$mention_all" -E '^  \$beta-skill {14}The second demo skill, for the smoke suite only$' "the \$ band's rows are not in the palette's columns"
 # Seven skills, five rows: the first five over the counter, the last below
 # the window.
 if [ "$(skill_rows "$mention_all")" -ne 5 ]; then
@@ -69,7 +72,7 @@ sleep 0.4
 mention_last="$(tmux capture-pane -t "$S79" -p)"
 echo "==== Phase 79: the band wrapped to its last skill ===="
 printf '%s\n' "$mention_last"
-expect_has "$mention_last" -E '^→ golf-skill ' "↑ from the first skill did not wrap the highlight to the last"
+expect_has "$mention_last" -E '^→ \$golf-skill ' "↑ from the first skill did not wrap the highlight to the last"
 expect_lacks "$mention_last" -F "alpha-skill" "the \$ band's window did not follow the highlight to the last skill"
 expect_eq "$(skill_counter "$mention_last")" "7/7" "the \$ band's counter after wrapping to the last skill"
 # ↓ wraps back to the first skill, and three more steps put the highlight on
@@ -83,11 +86,11 @@ tmux send-keys -t "$S79" Down Down Down
 mention_mid="$(wait_pane 3 "$S79" -E '^  \(4/7\)$')"
 echo "==== Phase 79: the band with its highlight centered ===="
 printf '%s\n' "$mention_mid"
-mid_rows="$(printf '%s\n' "$mention_mid" | grep -E '^(→ |  )[a-z]+-skill +[A-Z]' || true)"
-expect_has "$(printf '%s\n' "$mid_rows" | sed -n 3p)" -E '^→ delta-skill ' "the \$ band's highlight is not on its middle row"
-expect_has "$(printf '%s\n' "$mid_rows" | sed -n 1p)" -E '^  beta-skill ' "the \$ band's window did not scroll to keep its highlight centered"
+mid_rows="$(printf '%s\n' "$mention_mid" | grep -E '^(→ |  )\$[a-z]+-skill +[A-Z]' || true)"
+expect_has "$(printf '%s\n' "$mid_rows" | sed -n 3p)" -E '^→ \$delta-skill ' "the \$ band's highlight is not on its middle row"
+expect_has "$(printf '%s\n' "$mid_rows" | sed -n 1p)" -E '^  \$beta-skill ' "the \$ band's window did not scroll to keep its highlight centered"
 expect_lacks "$mention_mid" -F "alpha-skill" "the \$ band kept its first skill in view with the highlight past the middle"
-expect_has "$mention_mid" -E '^  foxtrot-skill ' "the \$ band did not scroll the next skill in under its centered highlight"
+expect_has "$mention_mid" -E '^  \$foxtrot-skill ' "the \$ band did not scroll the next skill in under its centered highlight"
 # Typing narrows on the name…
 tmux send-keys -t "$S79" -l "alp"
 sleep 0.4

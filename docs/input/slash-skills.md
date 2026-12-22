@@ -151,6 +151,10 @@ for the model and run to several sentences. A terminal with no room for the
 whole tag shows the name alone. A name wider than the column keeps its
 characters and the description starts after it.
 
+The `$` picker draws its rows with the same builder (`ui::menu`'s
+`skill_row`), so a skill stands in the same place in both lists. It leaves the
+tag out, since it lists nothing but skills.
+
 **↑ and ↓ keep browsing the history.** `/commit` is an ordinary message, so it
 is in the history, and recalling it opens the palette as typing it would. The
 arrows then have two jobs. While the draft is still exactly what was recalled,
@@ -333,7 +337,7 @@ and the model can load any skill but the user's own.
   a name and on all of it, paths, agent views, the arrows on a recalled name;
   which names are missing and which are only words.
 - `ui` (unit): one line per skill row, its tag whole or gone, the cut, a name
-  wider than the column.
+  wider than the column, the `$` picker's row beside it.
 - `llm::agent` (unit): the app's round comes before the first request, counts
   against no limit, skips the pre-check, passes the hooks, and is made once
   per skill; a skill that does not load ends the turn it opened and no other.

@@ -680,8 +680,8 @@ release before replacing the running copy and its short name in place
   the name — so `US$5` and `$dataviz,`'s comma never confuse it — with
   shell-flavored queries like `$1`/`$PATH` and `!` shell mode staying closed),
   the discovered skills show fuzzy-filtered on their names in the same band
-  slot: `→ name  description` rows, the description `…`-cut, matched
-  characters bolded, at most 5 rows over the palette's dim `(n/total)`
+  slot: `→ $name` and its `…`-cut description in the `/` palette's columns,
+  matched characters bolded, at most 5 rows over the palette's dim `(n/total)`
   counter, the highlight kept centered as the list scrolls (`centered_window`,
   the palette's window). Matches derive **synchronously** from the
   registry's enabled snapshot (`App::set_skills`, injected beside every

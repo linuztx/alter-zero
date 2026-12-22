@@ -591,7 +591,7 @@ pub fn shell_flavored_query(query: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillMatch {
     /// The skill's invocable name — the row's left column, and what an
-    /// accept writes into the composer (after the `$`).
+    /// accept writes into the composer, both after the `$`.
     pub name: String,
     /// The skill's one-line description — the row's right column.
     pub description: String,

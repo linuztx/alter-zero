@@ -108,10 +108,14 @@ poll 5 turn_over || fail "the turn did not stop"
 # (Esc before any reply put the path back in the box.)
 keys "$S203" C-u
 type_text "$S203" '$'
-mentions="$(wait_pane 3 "$S203" -E '^→ commit ')"
+mentions="$(wait_pane 3 "$S203" -E '^→ \$commit ')"
 dump "the \$ band" "$mentions"
-expect_has "$mentions" -E '^  house-rules ' "\$ does not list the model's own skill"
-expect_lacks "$mentions" -E '^  deploy ' "\$ offers a skill the model may not start"
+expect_has "$mentions" -E '^  \$house-rules ' "\$ does not list the model's own skill"
+expect_lacks "$mentions" -F 'deploy' "\$ offers a skill the model may not start"
+# The same skill, in the same place in both lists: only the `/` one, which
+# also lists commands, has to say it is a skill.
+expect_has "$palette" -E '^  /dataviz {17}\[Skill\] Use when' "the palette's descriptions left their column"
+expect_has "$mentions" -E '^  \$dataviz {17}Use when' "\$ does not put a description where the palette does"
 tmux kill-session -t "$S203" 2>/dev/null
 
 # --- The requests, against a provider on the loopback ---

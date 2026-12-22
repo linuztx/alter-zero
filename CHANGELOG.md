@@ -75,6 +75,11 @@ release heading when a version is cut.
   Provider failures appear once with the reason.
   [Choose a model](docs/guides/connecting-models.md#choose-a-model)
 
+- **The `$` skill picker lines up with the `/` menu.** A skill is listed the
+  way your message will name it, `$web-search`, and its description starts
+  where the `/` menu's do, so the column no longer shifts as you scroll.
+  [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the

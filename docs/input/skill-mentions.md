@@ -18,8 +18,9 @@ mention it, open the message with `/name` (`docs/input/slash-skills.md`):
 ────────────────────────────────────────────────────────────────────────
 ❯ $
 ────────────────────────────────────────────────────────────────────────
-  dataviz        Generate or edit charts for websites, games, a…
-→ skill-creator  Create or update a skill
+  $dataviz                 Generate or edit charts for websites, games,…
+→ $skill-creator           Create or update a skill
+  (2/2)
 ```
 
 ## What the references do (from `/tmp/codex`, `/tmp/claude-code-source-code`)
@@ -187,11 +188,16 @@ The band shares the palette's slot: `band_rows += skill_menu_rows`.
   the tail). The edge-pinned `menu_window` it used before scrolled only once
   the highlight reached the bottom row, then held it there, hiding
   everything past it. The palette's `→` marker sits on the selection (the
-  rest indent), the
-  name with the query's matched bytes **bolded** (`file_menu_highlight`
-  reused at offset 0), then — past a name column sized to the widest
-  visible name + `FILE_MENU_GAP` — the skill's own description, `…`-cut at
-  the width. The selected row lights up cyan whole, the rest dim (the
+  rest indent), then the skill as the message will say it, `$name`, with the
+  query's matched bytes **bolded** (`file_menu_highlight` reused at offset 0),
+  or the selected name bold whole while there is no query, as in the palette.
+  The skill's own description follows in the palette's column
+  (`MENU_DESC_COL`), `…`-cut at the width. One builder, `skill_row`, draws a
+  skill's row in both lists, so the two look alike but for the sigil and the
+  `[Skill]` tag, which only a list of commands and skills needs
+  (`docs/input/slash-skills.md` *The `/` menu*). The column was sized to the
+  widest *visible* name before, so the descriptions shifted sideways as the
+  list scrolled. The selected row lights up cyan whole, the rest dim (the
   palette's convention; `SKILL_MENU_*` in `ui/theme.rs`). Under the rows,
   the palette's dim `(n/total)` counter (`menu_counter_line`), hanging
   under the names: which match is highlighted, of how many the query
@@ -218,16 +224,18 @@ whole round trip with no network.
   space reused, cursor seat) vs fall-through on a miss; mutual exclusion
   with the palette and the file picker; every consuming path closes it.
 - `ui` (unit): row counts (closed/placeholder/capped at five), the row
-  count equal to the painted lines at every width, the aligned
-  name/description columns, the `…` cut, matched-char bolding, selection
-  colours, the `(n/total)` counter (following the highlight, counting the
+  count equal to the painted lines at every width, the palette's columns
+  (a skill's row the same in both lists), a name wider than its column, the
+  `…` cut, matched-char bolding and the selected name's on a bare `$`,
+  selection colours, the `(n/total)` counter (following the highlight, counting the
   query's matches, left out where the width cannot hold it), the centered
   window (the `→` on the middle row once there is room above it, anchored
   at the top and flush with the tail at the ends), `band_rows` inclusion,
   the cursor-left-the-mention hide.
 - `stream` (unit): the `$dataviz` cue selects the skills demo.
 - `scripts/smoke.sh` Phase 79: against a planted dir of seven skills —
-  type `$`, the band lists the first five with descriptions over `(1/7)`;
+  type `$`, the band lists the first five with descriptions in the palette's
+  column over `(1/7)`;
   ↑ wraps to the last, the window following it, over `(7/7)`; ↓ wraps back
   to the first and three more steps put `delta-skill` on the middle row,
   `alpha-skill` scrolled out, over `(4/7)`; filter

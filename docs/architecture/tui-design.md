@@ -444,15 +444,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
 - **The `/` palette** lists commands, then skills (`[Skill] …`). Enter runs
-  a command, fills in a skill's `/name `, and sends one typed in full
-  (`docs/input/slash-skills.md`).
+  a command, fills in a skill's name and sends one typed in full
+  (`docs/input/slash-skills.md`). `$` lists skills in its columns.
 - **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
-  `clear`, `edit`, `pause`, `resume` as bare words over the dim counter.
+  `clear`, `edit`, `pause`, `resume` as bare words over the counter.
   ↑/↓ and Ctrl+P/N wrap, Tab completes the first word under the caret and
-  keeps the tail, Esc hides suggestions until the next edit. Enter submits
-  the literal draft so a suggestion can never clear a goal by accident. `@`
-  and `$` mentions take priority. During an active goal turn the `?` grid
-  labels both Esc and Ctrl+C `to interrupt`.
+  keeps the tail, Esc hides them until the next edit. Enter submits the
+  literal draft so a suggestion can't clear a goal by accident. `@` and `$`
+  mentions take priority. In a goal turn the `?` grid labels both Esc and
+  Ctrl+C `to interrupt`.
 - **Edit goal** uses the multiline composer. Its label takes the title's
   place on the top rule and its hint takes the model row. Enter saves,
   Ctrl+J inserts a newline, Esc or Ctrl+C cancels.
