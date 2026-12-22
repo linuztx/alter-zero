@@ -462,6 +462,7 @@ impl App {
         // (docs/tools/write-streaming.md).
         self.drop_reasoning();
         self.tool_drafts.clear();
+        self.prompt_load = None;
         // The walk picks up one past the last verb a line wore, and
         // `set_status_times` moves it on from here (docs/screen/status-indicator.md).
         let start = self.verb_cursor;
@@ -909,8 +910,14 @@ impl App {
         // history tail, nothing has been committed since, so the undo is the
         // right call; otherwise this turn already produced output and the Kept
         // path below records the notice. See `docs/tools/tools.md` / `docs/input/interrupt.md`.
+        //
+        // An MCP prompt's text is part of what was submitted, not output: it
+        // goes with the command it was loaded for (docs/extensions/mcp-prompts.md).
+        let loaded = self.history.len() > self.undo_floor
+            && matches!(self.history.last(), Some(HistoryItem::HookNote(note)) if note.is_prompt());
+        let submitted = self.history.iter().rev().nth(usize::from(loaded));
         let submission_is_intact =
-            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
+            matches!(submitted, Some(HistoryItem::Message(m)) if m.role.is_user());
         if !compacting
             && !goal_submission
             && submission_is_intact
@@ -929,6 +936,9 @@ impl App {
             && !self.steered_this_turn
         {
             self.status = None;
+            if loaded {
+                self.history.pop();
+            }
             let (text, pairs) = self.take_trailing_user_messages();
             // An /init turn's recorded message is the canned prompt, but the
             // user typed "/init" — restoring 1.8KB of text the composer never
@@ -1075,10 +1085,13 @@ impl App {
     /// censored ever reaches a later turn's context), and a red notice
     /// carrying only the *reason* is the visible record. Trailing
     /// `HookNote`s survive the pop — a SessionStart hook's context persists
-    /// even when the prompt is refused, both references' rule. Returns
+    /// even when the prompt is refused, both references' rule — but the text
+    /// an MCP prompt loaded for the refused command goes with it. Returns
     /// whether a submission was rolled back (a stale event rolls nothing).
     pub fn block_prompt(&mut self, reason: &str) -> bool {
-        self.rollback_prompt(Some(reason))
+        self.rollback_prompt(Some(format!(
+            "Prompt blocked by UserPromptSubmit hook: {reason}"
+        )))
     }
 
     /// The user stopped a new goal before its opening hooks approved it.
@@ -1087,7 +1100,9 @@ impl App {
         self.submitting_goal() && self.rollback_prompt(None)
     }
 
-    fn rollback_prompt(&mut self, reason: Option<&str>) -> bool {
+    /// End the turn and return its submission to the composer, with `notice`
+    /// as the red line saying why.
+    pub(super) fn rollback_prompt(&mut self, notice: Option<String>) -> bool {
         self.tool_drafts.clear();
         if self.streaming.take().is_none() {
             return false;
@@ -1100,7 +1115,9 @@ impl App {
         let mut kept: Vec<HistoryItem> = Vec::new();
         loop {
             let remove = match self.history.last() {
-                Some(HistoryItem::HookNote(note)) => goal_submission && note.label == "Goal",
+                Some(HistoryItem::HookNote(note)) => {
+                    note.is_prompt() || (goal_submission && note.label == "Goal")
+                }
                 Some(HistoryItem::Message(message)) if message.role == Role::Local => {
                     goal_submission
                 }
@@ -1143,11 +1160,8 @@ impl App {
             self.recall_input(&text);
             self.images = pairs;
         }
-        if let Some(reason) = reason {
-            self.record_message(
-                Role::Error,
-                format!("Prompt blocked by UserPromptSubmit hook: {reason}"),
-            );
+        if let Some(notice) = notice {
+            self.record_message(Role::Error, notice);
         }
         self.flush_goal_update();
         // The pop was a non-append mutation even when the take bumped

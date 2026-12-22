@@ -887,30 +887,27 @@ impl Session<'_> {
     /// `dispatch_after_turn` still snapshots and drains the queue.
     fn prompt_blocked(&mut self, reason: &str) {
         self.app.block_prompt(reason);
+        self.submission_returned();
+    }
+
+    /// A submission `App` has just taken back out of history leaves the
+    /// screen: a prompt a hook refused, or an MCP prompt whose text never
+    /// came (`docs/extensions/mcp-prompts.md`).
+    pub(super) fn submission_returned(&mut self) {
         // The title thread asked beside this turn waits on its hooks, so it
         // was refused with the prompt and sent nothing; let go of it here
         // (docs/screen/thread-title.md).
         self.stop_title_job();
         self.render.reset();
         self.clocks.command_start = None;
-        // The hook answers on the backend thread, so the block can land while
-        // an alternate-screen overlay covers the inline view (the user hit
-        // Ctrl+O right after Enter): a reflow now would write onto the alt
-        // screen, so defer — the flag makes the overlay's return take the
-        // purge-rebuild this rollback needs (history shrank).
-        if self.app.view != alter_zero::app::View::Conversation {
-            self.overlay_resized = true;
-            return;
-        }
-        // Best-effort like every mid-event repaint: a failed write means the
-        // terminal is gone, and the next draw tick repaints anyway.
-        let _ = self.repaint_conversation();
+        self.retract_withdrawn_rows();
     }
 
     /// A withdrawn reply attempt had reached scrollback — its committed lines,
-    /// a run of its text finalised before a phase, a thought it settled — and
-    /// history no longer holds any of it: rebuild the conversation from
-    /// history, the purge every rewind takes, so the screen agrees with it
+    /// a run of its text finalised before a phase, a thought it settled — or
+    /// a submission was returned, and history no longer holds any of it:
+    /// rebuild the conversation from history, the purge every rewind takes, so
+    /// the screen agrees with it
     /// (`docs/llm/offline.md` *A connection lost mid-reply*). Under an
     /// alternate-screen overlay the rebuild waits for the return (the purge
     /// drops the queued commits the attempt left), and with an agent session
@@ -924,7 +921,8 @@ impl Session<'_> {
         if self.app.agent_view.is_some() {
             return;
         }
-        // Best-effort, `prompt_blocked`'s rule.
+        // Best-effort like every mid-event repaint: a failed write means the
+        // terminal is gone, and the next draw tick repaints anyway.
         let _ = self.repaint_conversation();
     }
 }

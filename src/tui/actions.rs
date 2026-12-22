@@ -118,6 +118,7 @@ impl Session<'_> {
                     images,
                 });
             }
+            Action::RunMcpPrompt(run) => self.run_mcp_prompt(run),
             Action::PasteImage => {
                 // Ctrl+V: the clipboard I/O happens at the boundary (on_key
                 // stayed pure) but on a worker thread, not here — the read +

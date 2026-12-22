@@ -33,8 +33,11 @@ use std::time::{Duration, Instant};
 
 use ratatui::text::Line;
 
-use alter_zero::app::{AgentGroup, App, Role, ToastKind, ToolCall, ToolPlacement, TurnSummary};
+use alter_zero::app::{
+    AgentGroup, App, HistoryItem, Role, ToastKind, ToolCall, ToolPlacement, TurnSummary,
+};
 use alter_zero::hooks::HookReport;
+use alter_zero::mcp::McpPromptCommand;
 use alter_zero::ui;
 
 use super::Session;
@@ -180,6 +183,24 @@ impl Session<'_> {
             self.term.insert_before(lines);
             self.term.insert_before(vec![Line::default()]);
         }
+    }
+
+    /// Record the text an MCP prompt loaded and commit the row it leaves
+    /// under its command (`docs/extensions/mcp-prompts.md`), returning the
+    /// text as the model reads it. The turn has streamed nothing yet, so there
+    /// is no segment or group to settle first; the strip gives up the loading
+    /// row, so the viewport is reseated (invariant 3).
+    pub(crate) fn commit_prompt(&mut self, command: &McpPromptCommand, text: &str) -> String {
+        let block = self.app.record_prompt(command, text);
+        if self.commits_allowed()
+            && let Some(HistoryItem::HookNote(note)) = self.app.history.last()
+        {
+            let row = ui::loaded_prompt_line(note);
+            let height = self.live_region_height();
+            self.term.set_view_height(height);
+            self.term.insert_before(vec![row, Line::default()]);
+        }
+        block
     }
 
     /// Commit a one-off notice to scrollback + history, finalising any in-flight

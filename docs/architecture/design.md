@@ -400,6 +400,13 @@ release before replacing the running copy and its short name in place
   command later is a one-line registry edit + an effect arm in
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
   change.
+  **MCP servers' prompts list after the built-ins** as `/server:prompt (MCP)`
+  (`docs/extensions/mcp-prompts.md`, `smoke.sh` Phase 203). Enter opens an
+  ordinary turn on the command as typed, a worker fetches the prompt's text
+  from its server, and the request goes out with both; one that needs an
+  argument is written into the box, over a band naming its arguments. The text
+  is a note beside the user's message, one `Loaded prompt · 12 lines` row
+  inline and whole in Ctrl+O.
   **`/clear` mid-turn is a kill.** `App::clear_conversation` wipes the whole
   conversation state — `history`, the streaming buffer, a running tool, the
   live status, *and the queued backlog* — recording nothing (no partial, no

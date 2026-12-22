@@ -16,6 +16,7 @@
 //! [`App::history`]: crate::app::App::history
 //! [`ReplySource::spawn`]: crate::stream::ReplySource::spawn
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use crate::app::{HistoryItem, Role, ToolCall};
@@ -98,7 +99,10 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 ///
 /// - the typed user prompts, including goals (tool records, shell transcripts, the
 ///   app's notices, a hook's feedback and earlier compaction markers all drop
-///   — codex's `collect_user_messages`; the summary covers them);
+///   — codex's `collect_user_messages`; the summary covers them). What an MCP
+///   prompt's command loaded is part of the message that ran it, the command
+///   first, so a cut never takes the user's own words
+///   (`docs/extensions/mcp-prompts.md`);
 /// - when `reminders` is set — the request's derivation, never the
 ///   summarizer's ([`conversation_messages`]) — every hook note wrapped in a
 ///   `<system-reminder>`: the context a SessionStart or UserPromptSubmit
@@ -109,18 +113,31 @@ fn truncate_middle_to_tokens(text: &str, max_tokens: usize) -> String {
 /// One walk over both, so a note stays after the prompt it came with and the
 /// compacted part is no larger than the user's texts alone could make it.
 fn kept_texts(items: &[HistoryItem], budget: usize, reminders: bool) -> Vec<(String, TextOrigin)> {
-    budget_walk(
-        items.iter().filter_map(|item| match item {
+    let mut texts: Vec<(Cow<'_, str>, TextOrigin)> = Vec::new();
+    for item in items {
+        match item {
             HistoryItem::Message(message) if message.role.is_user() => {
-                Some((message.text.as_str(), TextOrigin::Typed))
+                texts.push((Cow::Borrowed(&message.text), TextOrigin::Typed));
+            }
+            HistoryItem::HookNote(note) if note.is_prompt() => {
+                if let Some((command, TextOrigin::Typed)) = texts.last_mut() {
+                    let command = command.to_mut();
+                    command.push_str(MERGE_SEPARATOR);
+                    command.push_str(&note.text);
+                } else {
+                    texts.push((Cow::Borrowed(&note.text), TextOrigin::Typed));
+                }
             }
             HistoryItem::HookNote(note)
                 if reminders && crate::reminder::is_reminder(&note.text) =>
             {
-                Some((note.text.as_str(), TextOrigin::Notice))
+                texts.push((Cow::Borrowed(&note.text), TextOrigin::Notice));
             }
-            _ => None,
-        }),
+            _ => {}
+        }
+    }
+    budget_walk(
+        texts.iter().map(|(text, origin)| (text.as_ref(), *origin)),
         budget,
     )
 }
@@ -304,7 +321,8 @@ impl ContextMessage {
 /// into one message, so one message can hold several.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextOrigin {
-    /// What the user typed (after a `/compact`, a recent one the shape kept).
+    /// What the user typed (after a `/compact`, a recent one the shape kept),
+    /// and the text an MCP prompt's command loaded.
     Typed,
     /// A `!` command the user ran, with its output.
     Shell,
@@ -1026,7 +1044,12 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
                 || (note.label != crate::goal::GOAL_STATE_LABEL
                     && !crate::reminder::is_reminder(&note.text));
             if !note.text.is_empty() && replayed {
-                push_user_text(out, note.text.clone(), vec![], TextOrigin::Notice);
+                let origin = if note.is_prompt() {
+                    TextOrigin::Typed
+                } else {
+                    TextOrigin::Notice
+                };
+                push_user_text(out, note.text.clone(), vec![], origin);
             }
         }
         HistoryItem::Message(message) => match message.role {
@@ -2709,6 +2732,16 @@ mod tests {
         })
     }
 
+    /// What an MCP prompt's command loaded, as `App::record_prompt` keeps it.
+    fn loaded_prompt(block: &str) -> HistoryItem {
+        HistoryItem::HookNote(crate::app::HookNote {
+            label: "/notes:review (MCP)".into(),
+            text: block.into(),
+            report: None,
+            timestamp: String::new(),
+        })
+    }
+
     // ── What the summarizer reads (docs/context/background-compaction.md) ────────
 
     #[test]
@@ -2993,6 +3026,41 @@ mod tests {
     }
 
     #[test]
+    fn a_loaded_mcp_prompt_is_kept_with_the_command_that_ran_it() {
+        // The command alone says nothing: the text it loaded is what the user
+        // asked for, so a compaction keeps the two as the one message the
+        // model read (docs/extensions/mcp-prompts.md), for the next request
+        // and for the summarizer that updates this summary.
+        let block = "<mcp_prompt>\nReview todo.md.\n</mcp_prompt>";
+        let history = vec![
+            message(Role::User, "/notes:review todo.md"),
+            loaded_prompt(block),
+            message(Role::Assistant, "looks fine"),
+            compaction("reviewed the notes"),
+        ];
+        let expected =
+            format!("/notes:review todo.md\n\n{block}\n\n{SUMMARY_PREFIX}\nreviewed the notes");
+        assert_eq!(context_messages(&history)[0].text, expected);
+        assert_eq!(conversation_messages(&history)[0].text, expected);
+    }
+
+    #[test]
+    fn a_loaded_mcp_prompt_over_the_budget_is_cut_before_its_command_is() {
+        let items = vec![
+            message(Role::User, "/notes:review todo.md, the dates first"),
+            loaded_prompt(&"x".repeat(4_000)),
+        ];
+        let texts = kept(&items, 100, true);
+        assert_eq!(texts.len(), 1, "{texts:?}");
+        assert!(
+            texts[0].starts_with("/notes:review todo.md, the dates first\n\nxxx"),
+            "{:?}",
+            texts[0]
+        );
+        assert!(texts[0].contains("tokens truncated…"), "{:?}", texts[0]);
+    }
+
+    #[test]
     fn hook_context_shares_the_user_texts_budget_newest_first() {
         // One walk over what the user and their hooks brought in: the newest
         // keeps first, an older note giving way before a newer prompt does,
@@ -3172,6 +3240,23 @@ mod tests {
                     TextOrigin::Notice
                 ),
                 (2, "and now".to_string(), TextOrigin::Typed),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_loaded_mcp_prompt_counts_with_the_users_messages() {
+        // As /init's text does: the user sent it, whoever wrote it.
+        let block = "<mcp_prompt>\nReview todo.md.\n</mcp_prompt>";
+        let history = vec![
+            message(Role::User, "/notes:review todo.md"),
+            loaded_prompt(block),
+        ];
+        assert_eq!(
+            named(&history),
+            vec![
+                (0, "/notes:review todo.md".to_string(), TextOrigin::Typed),
+                (0, block.to_string(), TextOrigin::Typed),
             ]
         );
     }

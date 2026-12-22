@@ -6,7 +6,8 @@ connected server's tools join the model's tool set under fully-qualified
 `mcp__{server}__{tool}` names, and the `/mcp` command opens an inline manager
 (the sixth composer-replacing picker) that walks servers → server detail →
 tools → tool detail, with an OAuth authentication flow for remote servers
-that need one.
+that need one. A server's **prompts** are slash commands, on a page of their
+own: `docs/extensions/mcp-prompts.md`.
 
 ## Configuration
 
@@ -363,6 +364,8 @@ in **`src/llm/mcp/`**.
   rather than a malformed one), and `strip_header_annotations` takes them
   out of the model's copy of the schema, schema-aware (a *property named*
   `x-mcp-header` stays).
+- `mcp::prompts` — what a server offers as prompts, the command each becomes
+  and the text one loads (`docs/extensions/mcp-prompts.md`).
 - `mcp::sse` — the Server-Sent-Events frame parser (`data:`/`event:` lines,
   multi-line data, comment lines) shared by both HTTP transports; pure over
   `&str` pushes, tested without a socket. An event's data is bounded like a
@@ -370,7 +373,7 @@ in **`src/llm/mcp/`**.
   `data:` lines with no blank one to end them cannot grow the process
   without end.
 - `mcp::status` — what the UI consumes: `McpServerSnapshot { name, scope,
-  config_path, status, url_or_command, auth, server_info, tools }` with
+  config_path, status, url_or_command, auth, server_info, tools, prompts }` with
   `McpServerStatus` (`Connected`/`Pending`/`NeedsAuth`/`Failed(reason)`/
   `Disabled`/`AwaitingReview`/`Off`), the status glyph/label mapping — `glyph()` and `label()` kept
   **separate** on both `McpServerStatus` and `McpAuthState` so a renderer can
@@ -1477,6 +1480,8 @@ mid-turn (the strip stays above it). Pages:
    action is the harmless one. A remote server's `URL:` row is a link to
    its address, every wrapped row opening the whole URL, and a URL in a
    failed server's `Error:` reason is a link too (`docs/rendering/links.md`).
+   A server that offers prompts has a `Prompts:` row and a `View prompts`
+   action, over two pages like the tools' (`docs/extensions/mcp-prompts.md`).
 3. **Tools list** — `Tools for {server}` over numbered tool names.
 4. **Tool detail** — the tool name + server, `Tool name:` / `Full name:`
    (the wire `mcp__{server}__{tool}` the model actually calls),
@@ -1814,13 +1819,14 @@ variables, a project's rule.
 
 ## What stays out (v1)
 
-Resources, prompts, sampling, elicitation, and roots are not modeled — the
-tools surface is the feature — and neither is their modern replacement, the
-2026-07-28 multi-round-trip request's `inputRequests`: this client declares
-an empty `clientCapabilities` on every request, so a compliant server only
-ever sends it a `requestState`-only `input_required` (retried, above), and
-one asking for input anyway gets the recoverable red outcome naming what it
-asked for rather than a stalled turn. Response caching (`ttlMs`/`cacheScope`
+Resources, sampling, elicitation, and roots are not modeled — tools and
+prompts (`docs/extensions/mcp-prompts.md`) are the feature — and neither is
+their modern replacement, the 2026-07-28 multi-round-trip request's
+`inputRequests`: this client declares an empty `clientCapabilities` on every
+request, so a compliant server only ever sends it a `requestState`-only
+`input_required` (retried, above), and one asking for input anyway gets the
+recoverable red outcome naming what it asked for rather than a stalled turn.
+Response caching (`ttlMs`/`cacheScope`
 parse-through but nothing caches) and CIMD client registration (we are not a
 hosted client with an `https` client id — DCR, deprecated but retained, is
 our registration path) stay out with it.
@@ -1850,7 +1856,9 @@ burst of notifications into one listing plus one more for any that arrived
 while it ran, and keeping the old tools if the listing fails. The fresh
 tools replace what the model is offered, the boundary re-attaches the
 backend when the set moved, and the change reaches the next request. The
-sink holds the manager weakly: the transport lives inside the manager. Server
+sink holds the manager weakly: the transport lives inside the manager. A
+server's prompts take the same path under `prompts/list_changed`, each of the
+two lists fetched again on its own. Server
 `instructions` — the spec's hint for how a server's tools are meant to be
 used — ride the `<system-reminder>` at its **end**
 (`mcp::instructions_section`, the reference client's shape: `# MCP Server
@@ -1920,6 +1928,8 @@ batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`
 like every other live test:
 
 ```sh
+# two public servers' prompts, listed and loaded (no key needed)
+cargo test --test live_mcp prompts -- --ignored --nocapture
 # the public DeepWiki server only (no key needed)
 cargo test --test live_mcp -- --ignored --nocapture live_deepwiki_tool_descriptions
 # a real server behind such a gateway: it asks for a sign-in, and the

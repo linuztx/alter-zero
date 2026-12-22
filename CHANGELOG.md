@@ -37,6 +37,13 @@ release heading when a version is cut.
   to use its tools on that turn.
   [Using MCP servers](docs/guides/using-mcp-servers.md#use-a-new-server-in-the-same-session)
 
+- **Run your MCP servers' prompts as slash commands.** Every prompt a
+  connected server offers is listed under `/` as `/server:prompt (MCP)`.
+  Press Enter to send it, with its arguments after the name. The conversation
+  shows the command over one `Loaded prompt` line, Ctrl+O shows the text the
+  server gave, and `/mcp` lists each server's prompts.
+  [Run a server's prompts](docs/guides/using-mcp-servers.md#run-a-servers-prompts)
+
 - **Connect Meta with a Model API key or a Muse subscription** in `/login`.
   Choose **Meta** to paste a [Model API key](https://dev.meta.ai/api-keys)
   or **Meta Muse** to sign in with a device code.

@@ -135,6 +135,7 @@ fn push_step(
         // transcript its record (docs/extensions/hooks.md *The hook-run cell*).
         HistoryItem::HookNote(note) => match &note.report {
             Some(report) => lines.extend(hook_report_lines(report, width)),
+            None if note.is_prompt() => lines.push(loaded_prompt_line(note)),
             None => return,
         },
         HistoryItem::Message(m) => lines.extend(message_lines(m.role, &m.text, width)),

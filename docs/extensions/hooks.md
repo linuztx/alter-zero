@@ -291,7 +291,9 @@ never existed:
   can reach a later turn), returns the text to the composer, purge-repaints
   the echo away, and commits a red one-line notice, `Prompt blocked by
   UserPromptSubmit hook: {reason}`. `additionalContext`
-  injects even on a block — both references' rule. An initial `/goal`
+  injects even on a block — both references' rule. For an MCP prompt's
+  command, `prompt` is the command and the text it loaded, and a block takes
+  both back (`docs/extensions/mcp-prompts.md`). An initial `/goal`
   submission sends the objective through this hook. The file is created
   before the hook starts. The recorder waits for the opening-hook verdict
   before writing the objective and its user message. A refusal or an

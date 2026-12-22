@@ -9,9 +9,10 @@ on an empty composer shows the most-used keys.
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it. **Enter** runs the highlighted command, so `/co` and **Enter**
 runs `/copy`. **Tab** also runs the command, except on `/goal`, where it
-adds a space for the objective or a control. For other commands a space
-turns the line into an ordinary message. If you see `No matching commands`,
-**Enter** does nothing until you change the input.
+adds a space for the objective or a control, and on an MCP prompt that takes
+arguments. For other commands a space turns the line into an ordinary
+message. If you see `No matching commands`, **Enter** does nothing until you
+change the input.
 
 | Command | What it does | More |
 | --- | --- | --- |
@@ -46,6 +47,7 @@ turns the line into an ordinary message. If you see `No matching commands`,
 | `/discord` | Join the community on Discord | |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
+| `/server:prompt` | Run a prompt one of your MCP servers offers, shown as `/server:prompt (MCP)`. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
 
 ## Keys in the composer
 

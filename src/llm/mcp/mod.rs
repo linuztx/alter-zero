@@ -13,12 +13,13 @@ mod manager;
 mod oauth;
 mod transport;
 
-pub use self::client::{ConnectError, Connection, connect, connect_with_helper};
+pub use self::client::{ConnectError, Connection, connect, connect_with_helper, list_prompts};
 pub use self::files::write_config_file;
 #[cfg(test)]
 pub(crate) use self::manager::stdio_entry;
 pub use self::manager::{
     DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, McpEvent, McpHold, McpManager, McpSources,
+    PromptError,
 };
 pub use self::oauth::{
     AUTH_FLOW_TIMEOUT, AuthError, AuthProgress, AuthServerMeta, ClientChange, ClientIdentity,

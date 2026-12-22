@@ -1,7 +1,8 @@
 //! Manual check of what an MCP server actually speaks (`docs/extensions/mcp.md`) — the
-//! real connect sequence (era probe → handshake → `tools/list`), printing the
-//! revision the server itself settled on. NOT run by `cargo test` (it needs a
-//! server on the network or on disk).
+//! real connect sequence (era probe → handshake → `tools/list`), then its
+//! prompts (`docs/extensions/mcp-prompts.md`), printing the revision the server
+//! itself settled on. NOT run by `cargo test` (it needs a server on the network
+//! or on disk).
 //!
 //! Usage — a URL, or a command line, exactly like `alter-zero mcp add`:
 //! ```bash
@@ -18,9 +19,9 @@
 //! whether it registers clients itself, and the scopes that would be asked
 //! for.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use alter_zero::llm::mcp::{ConnectError, connect, discover};
+use alter_zero::llm::mcp::{ConnectError, Connection, connect, discover, list_prompts};
 use alter_zero::mcp::McpServerConfig;
 use alter_zero::stream::CancelToken;
 
@@ -55,7 +56,7 @@ fn main() {
         Duration::from_secs(30),
         &CancelToken::new(),
     ) {
-        Ok(connection) => {
+        Ok(mut connection) => {
             let identity = &connection.identity;
             println!("server       : {} {}", identity.name, identity.version);
             println!("protocol     : {}", identity.protocol_version);
@@ -63,6 +64,9 @@ fn main() {
             println!("tools        : {}", connection.tools.len());
             for tool in &connection.tools {
                 println!("  · {}", tool.name);
+            }
+            if identity.capabilities.iter().any(|name| name == "prompts") {
+                print_prompts(&mut connection);
             }
         }
         Err(ConnectError::NeedsAuth(challenge)) => {
@@ -75,6 +79,25 @@ fn main() {
         Err(ConnectError::Failed(detail)) => println!("failed: {detail}"),
     }
     println!("connected in : {:?}", started.elapsed());
+}
+
+/// The prompts the server offers, each with the arguments it takes.
+fn print_prompts(connection: &mut Connection) {
+    let until = Instant::now() + Duration::from_secs(30);
+    match list_prompts(&mut connection.transport, until, &CancelToken::new()) {
+        Ok(prompts) => {
+            println!("prompts      : {}", prompts.len());
+            for prompt in prompts {
+                let arguments: Vec<String> = prompt
+                    .arguments
+                    .into_iter()
+                    .map(|argument| argument.name)
+                    .collect();
+                println!("  · {}({})", prompt.name, arguments.join(", "));
+            }
+        }
+        Err(error) => println!("prompts      : couldn't list them: {error:?}"),
+    }
 }
 
 /// What a sign-in to `url` would find — the discovery `/mcp`'s Authenticate

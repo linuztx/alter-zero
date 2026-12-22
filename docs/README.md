@@ -89,7 +89,7 @@ For a whole area:
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
-| `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [cli/mcp-cli](cli/mcp-cli.md) |
+| `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [cli/mcp-cli](cli/mcp-cli.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md) |
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
@@ -145,6 +145,7 @@ For a whole area:
 | `/hooks` | [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `/skills` | [extensions/skills](extensions/skills.md) |
 | `/mcp` | [extensions/mcp](extensions/mcp.md) |
+| `/server:prompt`, a prompt an MCP server offers | [extensions/mcp-prompts](extensions/mcp-prompts.md) |
 | `/plugins` | [extensions/plugins](extensions/plugins.md) |
 | `/donate`, `/sponsor`, `/discord` | [slash-commands/donate](slash-commands/donate.md), [slash-commands/sponsor](slash-commands/sponsor.md), [slash-commands/discord](slash-commands/discord.md) |
 | `/secrets` | [slash-commands/secrets](slash-commands/secrets.md) |
@@ -259,6 +260,7 @@ message — is the page of that name below.
 | [mascot-animation](screen/mascot-animation.md) | screen |
 | [mcp](extensions/mcp.md) | extensions |
 | [mcp-cli](cli/mcp-cli.md) | cli |
+| [mcp-prompts](extensions/mcp-prompts.md) | extensions |
 | [memory](performance/memory.md) | performance |
 | [meta](providers/meta.md) | providers |
 | [model-cache](llm/model-cache.md) | llm |

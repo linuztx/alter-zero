@@ -634,6 +634,8 @@ impl<'t> Session<'t> {
         // (docs/slash-commands/usage.md).
         let (usage_tx, usage_rx) = tokio::sync::mpsc::unbounded_channel();
         let (plugin_tx, plugin_rx) = tokio::sync::mpsc::unbounded_channel();
+        // The text of an MCP prompt being run (docs/extensions/mcp-prompts.md).
+        let (prompt_tx, prompt_rx) = tokio::sync::mpsc::unbounded_channel();
         // The `/worktree` page's git runs (docs/sessions/worktree.md).
         let (worktree_tx, worktree_rx) = tokio::sync::mpsc::unbounded_channel();
         // The background summary's worker reports its summary here
@@ -782,6 +784,9 @@ impl<'t> Session<'t> {
             bg_rx,
             agent_rx,
             mcp_rx,
+            prompt_tx,
+            prompt_rx,
+            prompt_round: 0,
             telemetry_tx,
             telemetry_rx,
             telemetry_attempted: None,
@@ -1374,8 +1379,7 @@ impl<'t> Session<'t> {
         // interrupt-lag freeze, on the quit path). The process exits right after
         // `term.restore()`, reaping any detached thread — the backend's and its
         // transport thread alike.
-        if let Some(super::turn::InFlight::Running(cancel, handle)) = self.inflight.take() {
-            cancel.cancel();
+        if let Some(handle) = self.inflight.take().and_then(super::turn::InFlight::cancel) {
             // A `!` shell turn's child is a separate PROCESS: the runner thread
             // dies with this process before its 20ms cancel poll can run, so the
             // reparented `sh -c` child would outlive the TUI (Esc and /clear kill

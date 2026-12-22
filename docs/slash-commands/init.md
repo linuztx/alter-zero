@@ -91,8 +91,9 @@ codex.
 - **No new smoke phase.** The decision is pure (palette → `Submit`) and
   unit-tested; the `Submit` → `start_turn` path is already smoke-covered.
 - **No special-cased display.** The full prompt shows as the user message,
-  codex-style. If that ever feels noisy, a display-text/send-text split
-  would be a follow-up design, not part of this port.
+  codex-style: it is this app's own text, short and always the same. An MCP
+  server's prompt can be anything, so its command shows as typed and the text
+  goes beside it (`docs/extensions/mcp-prompts.md`).
 
 ## Tests
 

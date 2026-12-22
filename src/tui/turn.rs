@@ -6,6 +6,9 @@
 //!
 //! - [`Session::start_turn`] — the user's message(s). A `Submit` is a batch of
 //!   one; a queue flush sends one batch as a single turn (`docs/input/queue.md`).
+//! - [`Session::run_mcp_prompt`] — an MCP server's prompt, run by its slash
+//!   command: the command opens the turn, and the request goes out once the
+//!   server has given the text (`docs/extensions/mcp-prompts.md`).
 //! - [`Session::run_shell`] — a `!command`, run locally but on the same reply
 //!   channel, so the status strip, the Esc interrupt and the resize repaint work
 //!   with no special cases (`docs/input/shell-command.md`).
@@ -32,13 +35,15 @@
 //! (`docs/input/interrupt.md`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use alter_zero::app::{QueuedTurn, Role};
+use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
+use alter_zero::mcp::McpPromptCommand;
 use alter_zero::paste;
 use alter_zero::project_doc;
 use alter_zero::stream::{CancelToken, ReplySource};
@@ -46,6 +51,7 @@ use alter_zero::ui;
 
 use super::Session;
 use super::shell::spawn_shell_command;
+use super::workers::{PromptLoad, spawn_prompt_load};
 
 /// One turn's user input handed to [`Session::start_turn`]: the text message(s)
 /// — a Submit is a batch of one, a queue flush a batch — plus any Ctrl+V-attached
@@ -61,12 +67,36 @@ pub(crate) struct TurnInput {
 /// /clear and shutdown can discard it exactly as they stop a running turn.
 pub(super) enum InFlight {
     Running(CancelToken, JoinHandle<()>),
+    /// An MCP prompt's command is recorded and its text is on the way
+    /// (`docs/extensions/mcp-prompts.md`); `prompt` and `images` are what
+    /// was submitted with it.
+    LoadingPrompt {
+        cancel: CancelToken,
+        handle: JoinHandle<()>,
+        round: u64,
+        command: Arc<McpPromptCommand>,
+        prompt: String,
+        images: Vec<PathBuf>,
+    },
     WaitingForMcp {
         prompt: String,
         images: Vec<PathBuf>,
         synthetic: bool,
         deadline: Option<Instant>,
     },
+}
+
+impl InFlight {
+    /// Stop it, handing back the thread left to wind down, if it has one.
+    pub(super) fn cancel(self) -> Option<JoinHandle<()>> {
+        match self {
+            Self::Running(cancel, handle) | Self::LoadingPrompt { cancel, handle, .. } => {
+                cancel.cancel();
+                Some(handle)
+            }
+            Self::WaitingForMcp { .. } => None,
+        }
+    }
 }
 
 impl Session<'_> {
@@ -76,6 +106,76 @@ impl Session<'_> {
     /// queue flush, so the paths can never drift. Empty batches are the caller's
     /// job to skip. See `docs/input/queue.md`.
     pub(crate) fn start_turn(&mut self, input: TurnInput) {
+        let (prompt, images) = self.open_turn(input);
+        self.begin_reply(prompt, images, false);
+    }
+
+    /// Run an MCP prompt's command (`docs/extensions/mcp-prompts.md`): what
+    /// was typed opens the turn at once, and a worker asks the server for the
+    /// text the turn is about ([`Session::on_prompt_load`]).
+    pub(crate) fn run_mcp_prompt(&mut self, run: McpPromptRun) {
+        let images = self.app.take_submission_images();
+        let (prompt, images) = self.open_turn(TurnInput {
+            texts: vec![run.text],
+            images,
+        });
+        self.app.begin_prompt_load(&run.command.server);
+        self.prompt_round += 1;
+        let cancel = CancelToken::new();
+        let handle = spawn_prompt_load(
+            self.prompt_round,
+            self.mcp.clone(),
+            Arc::clone(&run.command),
+            run.arguments,
+            self.secrets.clone(),
+            cancel.clone(),
+            self.prompt_tx.clone(),
+        );
+        self.inflight = Some(InFlight::LoadingPrompt {
+            cancel,
+            handle,
+            round: self.prompt_round,
+            command: run.command,
+            prompt,
+            images,
+        });
+    }
+
+    /// The server answered: the text joins the conversation under its command
+    /// and the request goes out, or the command goes back to the box with
+    /// what went wrong. An answer to a turn that has since ended is dropped.
+    pub(crate) fn on_prompt_load(&mut self, load: PromptLoad) {
+        let (command, prompt, images) = match self.inflight.take() {
+            Some(InFlight::LoadingPrompt {
+                round,
+                command,
+                prompt,
+                images,
+                ..
+            }) if round == load.round => (command, prompt, images),
+            other => {
+                self.inflight = other;
+                return;
+            }
+        };
+        match load.result {
+            Ok(text) => {
+                let block = self.commit_prompt(&command, &text);
+                self.begin_reply(format!("{prompt}\n\n{block}"), images, false);
+            }
+            Err(reason) => {
+                self.app.fail_prompt(&command, &reason);
+                self.submission_returned();
+                self.dispatch_after_turn();
+            }
+        }
+        self.frame.schedule_frame();
+    }
+
+    /// The opening half of a user's turn, everything but its request: what
+    /// was sent is on screen and in history, and the turn is under way.
+    /// Returns what the request opens on: the joined text and its pictures.
+    fn open_turn(&mut self, input: TurnInput) -> (String, Vec<PathBuf>) {
         let TurnInput { texts, images } = input;
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
@@ -151,7 +251,7 @@ impl Session<'_> {
         } else {
             self.sync_rollout();
         }
-        self.begin_reply(prompt, paths, false);
+        (prompt, paths)
     }
 
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the
@@ -607,10 +707,8 @@ impl Session<'_> {
         // in the middle of it — so herdr-core is told idle when it ends, not
         // done (docs/cli/herdr.md).
         self.herdr_interrupted();
-        if let Some(InFlight::Running(cancel, handle)) = self.inflight.take() {
-            cancel.cancel();
-            self.reaping.push(handle);
-        }
+        let stopped = self.inflight.take().and_then(InFlight::cancel);
+        self.reaping.extend(stopped);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         self.tx = tx;
         self.reply_rx = rx;

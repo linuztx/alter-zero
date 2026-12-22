@@ -126,7 +126,7 @@ fn a_large_tool_result_costs_one_parse_of_itself() {
     let mut transport = Transport::Stdio(server);
     // The sink the manager registers on every connected server: from here the
     // reader thread checks each line it reads for a change notification.
-    transport.watch_changes(Arc::new(|_method: &str| {}), false);
+    transport.watch_changes(Arc::new(|_method: &str| {}), None);
 
     // The first call warms the path — its threads, their arenas, the parse —
     // so the measured one sees the answer's cost and not first-touch costs.

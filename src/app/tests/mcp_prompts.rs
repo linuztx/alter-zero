@@ -1,0 +1,730 @@
+//! The prompts MCP servers offer as slash commands
+//! (`docs/extensions/mcp-prompts.md`).
+
+use super::*;
+use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer, McpPrompts, McpServerStatus};
+
+fn prompt(name: &str, arguments: &[(&str, bool)]) -> McpPromptInfo {
+    McpPromptInfo {
+        name: name.to_string(),
+        title: None,
+        description: format!("What {name} does"),
+        arguments: arguments
+            .iter()
+            .map(|(name, required)| McpPromptArgument {
+                name: (*name).to_string(),
+                description: String::new(),
+                required: *required,
+            })
+            .collect(),
+    }
+}
+
+fn server(name: &str, prompts: Vec<McpPromptInfo>) -> McpPromptServer {
+    McpPromptServer {
+        name: name.to_string(),
+        status: McpServerStatus::Connected,
+        prompts,
+    }
+}
+
+/// A server with one prompt of each kind: none of its arguments, a required
+/// one, only an optional one.
+fn everything() -> McpPromptServer {
+    server(
+        "everything",
+        vec![
+            prompt("args-prompt", &[("city", true), ("state", false)]),
+            prompt("simple-prompt", &[]),
+            prompt("topic-prompt", &[("topic", false)]),
+        ],
+    )
+}
+
+fn app_with(servers: Vec<McpPromptServer>) -> App {
+    let mut app = App::new();
+    app.set_mcp_prompts(McpPrompts::new(servers));
+    app
+}
+
+/// `everything` beside `vercel` and its one prompt.
+fn prompts_app() -> App {
+    app_with(vec![
+        everything(),
+        server("vercel", vec![prompt("vercel_help", &[])]),
+    ])
+}
+
+/// The palette's rows for what is typed, by name.
+fn rows(app: &App) -> Vec<String> {
+    let query = command_query(app.input.text()).expect("a bare /token");
+    matching_commands(&app.commands(), query)
+        .iter()
+        .map(|command| command.name.to_string())
+        .collect()
+}
+
+/// Type `draft` into an empty box and press Enter.
+fn enter(app: &mut App, draft: &str) -> Action {
+    type_str(app, draft);
+    app.on_key(key(KeyCode::Enter))
+}
+
+fn ran(action: Action) -> McpPromptRun {
+    match action {
+        Action::RunMcpPrompt(run) => run,
+        other => panic!("no prompt ran: {other:?}"),
+    }
+}
+
+/// A run's arguments as `name=value`.
+fn given(run: &McpPromptRun) -> Vec<String> {
+    run.arguments
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect()
+}
+
+/// The band's argument names, the highlighted one marked.
+fn band(app: &App) -> Option<Vec<String>> {
+    let band = app.prompt_arguments()?;
+    Some(
+        band.arguments()
+            .iter()
+            .enumerate()
+            .map(|(index, argument)| {
+                let mark = if band.selected == index { "→" } else { "" };
+                format!("{mark}{}", argument.name)
+            })
+            .collect(),
+    )
+}
+
+// ===== the palette =====
+
+#[test]
+fn every_prompt_is_a_row_after_the_built_in_commands() {
+    let app = prompts_app();
+    let commands = app.commands();
+    let names: Vec<&str> = commands.iter().map(|c| c.name.as_ref()).collect();
+    let (built_in, prompts) = names.split_at(COMMANDS.len());
+    assert!(
+        COMMANDS
+            .iter()
+            .map(|c| c.name.as_ref())
+            .eq(built_in.iter().copied())
+    );
+    assert_eq!(
+        prompts,
+        [
+            "everything:args-prompt",
+            "everything:simple-prompt",
+            "everything:topic-prompt",
+            "vercel:vercel_help",
+        ]
+    );
+    let help = commands.last().unwrap();
+    assert_eq!(help.description, "What vercel_help does");
+    assert!(matches!(&help.effect, CommandEffect::McpPrompt(c) if c.server == "vercel"));
+}
+
+#[test]
+fn a_prompt_is_found_by_its_whole_name_or_its_own() {
+    for (typed, expected) in [
+        ("/vercel", vec!["vercel:vercel_help"]),
+        ("/VERCEL:V", vec!["vercel:vercel_help"]),
+        ("/simple", vec!["everything:simple-prompt"]),
+        ("/Topic-P", vec!["everything:topic-prompt"]),
+        // Not from its middle: a letter or two would list everything.
+        ("/prompt", vec![]),
+    ] {
+        let mut app = prompts_app();
+        type_str(&mut app, typed);
+        assert_eq!(rows(&app), expected, "{typed}");
+    }
+}
+
+#[test]
+fn a_built_in_stays_ahead_of_every_prompt() {
+    let mut app = app_with(vec![server(
+        "compass",
+        vec![prompt("compact", &[]), prompt("clear", &[])],
+    )]);
+    type_str(&mut app, "/c");
+    let listed = rows(&app);
+    let built_in = listed.iter().filter(|name| !name.contains(':')).count();
+    assert!(built_in > 1, "{listed:?}");
+    assert_eq!(listed[built_in..], ["compass:compact", "compass:clear"]);
+    app.input.clear();
+    // The name typed whole is still the app's own command.
+    type_str(&mut app, "/clear");
+    assert_eq!(rows(&app), ["clear", "compass:clear"]);
+}
+
+#[test]
+fn a_name_typed_whole_is_highlighted_first() {
+    let mut app = app_with(vec![server(
+        "s",
+        vec![prompt("plan-week", &[]), prompt("Plan", &[])],
+    )]);
+    for (typed, expected) in [
+        ("/s:pla", ["s:plan-week", "s:Plan"]),
+        ("/s:plan", ["s:Plan", "s:plan-week"]),
+        ("/plan", ["s:Plan", "s:plan-week"]),
+    ] {
+        type_str(&mut app, typed);
+        assert_eq!(rows(&app), expected, "{typed}");
+        app.on_key(ctrl('c'));
+    }
+    assert_eq!(ran(enter(&mut app, "/s:plan")).command.prompt.name, "Plan");
+}
+
+#[test]
+fn enter_on_a_row_runs_a_prompt_that_needs_nothing() {
+    for typed in ["/ver", "/simple", "/topic"] {
+        let mut app = prompts_app();
+        let run = ran(enter(&mut app, typed));
+        assert_eq!(run.text, format!("/{}", run.command.name));
+        assert!(run.arguments.is_empty());
+        assert!(app.input.is_empty() && app.command_menu.is_none());
+        // What ran is what ↑ brings back, not the letters that found it.
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.input.text(), run.text);
+    }
+}
+
+#[test]
+fn enter_on_a_prompt_that_needs_an_argument_writes_it_into_the_box() {
+    let mut app = prompts_app();
+    assert_eq!(enter(&mut app, "/args"), Action::None);
+    assert_eq!(app.input.text(), "/everything:args-prompt ");
+    assert_eq!(app.input.cursor(), app.input.text().len());
+    assert!(app.command_menu.is_none());
+    assert_eq!(band(&app).unwrap(), ["→city", "state"]);
+    let run = ran(enter(&mut app, "Paris"));
+    assert_eq!(run.text, "/everything:args-prompt Paris");
+    assert_eq!(given(&run), ["city=Paris"]);
+}
+
+#[test]
+fn tab_writes_in_any_prompt_that_takes_an_argument() {
+    for (typed, filled) in [
+        ("/args", "/everything:args-prompt "),
+        ("/topic", "/everything:topic-prompt "),
+    ] {
+        let mut app = prompts_app();
+        type_str(&mut app, typed);
+        assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+        assert_eq!(app.input.text(), filled);
+    }
+    // One that takes none has nothing to write, so it runs.
+    let mut app = prompts_app();
+    type_str(&mut app, "/simple");
+    ran(app.on_key(key(KeyCode::Tab)));
+}
+
+#[test]
+fn an_open_palette_follows_the_servers() {
+    let mut app = app_with(vec![everything()]);
+    type_str(&mut app, "/everything");
+    app.on_key(key(KeyCode::Down));
+    let highlighted = |app: &App| app.highlighted_command().map(|c| c.name.into_owned());
+    assert_eq!(highlighted(&app).unwrap(), "everything:simple-prompt");
+    // Another server's rows land above it: Enter still runs the row that
+    // was highlighted.
+    app.set_mcp_prompts(McpPrompts::new(vec![
+        server("everything-else", vec![prompt("one", &[])]),
+        everything(),
+    ]));
+    assert_eq!(highlighted(&app).unwrap(), "everything:simple-prompt");
+    // Its server goes, and the highlight stays on a row there is.
+    app.set_mcp_prompts(McpPrompts::new(vec![server(
+        "everything-else",
+        vec![prompt("one", &[])],
+    )]));
+    assert_eq!(highlighted(&app).unwrap(), "everything-else:one");
+    app.set_mcp_prompts(McpPrompts::default());
+    assert_eq!(highlighted(&app), None);
+}
+
+// ===== typing a command =====
+
+#[test]
+fn a_typed_command_runs_with_what_follows_it() {
+    for (typed, text, arguments) in [
+        (
+            "/everything:args-prompt Paris",
+            "/everything:args-prompt Paris",
+            vec!["city=Paris"],
+        ),
+        // The name as the server has it, however it was typed.
+        (
+            "/EveryThing:Args-Prompt  \"New York\" TX or so ",
+            "/everything:args-prompt  \"New York\" TX or so",
+            vec!["city=New York", "state=TX or so"],
+        ),
+        (
+            "/everything:topic-prompt how do I deploy this?",
+            "/everything:topic-prompt how do I deploy this?",
+            vec!["topic=how do I deploy this?"],
+        ),
+        (
+            "/everything:topic-prompt ",
+            "/everything:topic-prompt",
+            vec![],
+        ),
+        // A prompt with no arguments keeps the words: the model reads them.
+        (
+            "/vercel:vercel_help for a Rust app",
+            "/vercel:vercel_help for a Rust app",
+            vec![],
+        ),
+    ] {
+        let mut app = prompts_app();
+        let run = ran(enter(&mut app, typed));
+        assert_eq!(run.text, text);
+        assert_eq!(given(&run), arguments, "{typed}");
+        assert!(app.input.is_empty());
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.input.text(), text);
+    }
+}
+
+#[test]
+fn a_dismissed_palette_still_runs_the_name_in_the_box() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/vercel:vercel_help");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.command_menu.is_none());
+    ran(app.on_key(key(KeyCode::Enter)));
+}
+
+#[test]
+fn a_missing_argument_is_named_and_the_command_stays() {
+    let mut app = app_with(vec![server(
+        "s",
+        vec![prompt("p", &[("a", true), ("b", true), ("c", false)])],
+    )]);
+    for (typed, notice) in [
+        ("/s:p ", "Missing arguments: a, b"),
+        ("/s:p one", "Missing argument: b"),
+        ("/s:p c=x", "Missing arguments: a, b"),
+    ] {
+        assert_eq!(
+            enter(&mut app, typed),
+            Action::Toast(notice.to_string()),
+            "{typed}"
+        );
+        assert_eq!(app.input.text(), typed);
+        app.on_key(ctrl('c'));
+    }
+}
+
+#[test]
+fn a_prompt_that_runs_takes_down_the_toast_that_said_it_couldnt() {
+    let refused = |app: &mut App, typed: &str, by: KeyCode| {
+        type_str(app, typed);
+        match app.on_key(key(by)) {
+            Action::Toast(why) => app.show_toast(why, ToastKind::Info),
+            other => panic!("{typed} was not refused: {other:?}"),
+        }
+    };
+    // An argument it lacked.
+    let mut app = prompts_app();
+    refused(&mut app, "/everything:args-prompt ", KeyCode::Enter);
+    ran(enter(&mut app, "Paris"));
+    assert!(app.toast().is_none(), "it has its city now");
+
+    // A turn in its way, for a row of the palette and for a typed command.
+    for (typed, by) in [
+        ("/vercel:vercel_help", KeyCode::Enter),
+        ("/everything:args-prompt Paris", KeyCode::Enter),
+        ("/everything:args-prompt Paris", KeyCode::Tab),
+    ] {
+        let mut app = prompts_app();
+        app.begin_stream();
+        refused(&mut app, typed, by);
+        app.finish_stream();
+        app.end_turn(0);
+        ran(enter(&mut app, ""));
+        assert!(app.toast().is_none(), "{typed}: the turn is over");
+    }
+
+    // A server that was still connecting.
+    let mut app = app_with(vec![McpPromptServer {
+        status: McpServerStatus::Pending,
+        ..server("vercel", Vec::new())
+    }]);
+    refused(&mut app, "/vercel:vercel_help", KeyCode::Enter);
+    app.set_mcp_prompts(McpPrompts::new(vec![server(
+        "vercel",
+        vec![prompt("vercel_help", &[])],
+    )]));
+    ran(enter(&mut app, ""));
+    assert!(app.toast().is_none(), "it is connected");
+
+    // Another command's toast is not this one's to take down.
+    app.show_toast(COPY_OK_NOTICE, ToastKind::Info);
+    ran(enter(&mut app, "/vercel:vercel_help"));
+    assert_eq!(app.toast().unwrap().text, COPY_OK_NOTICE);
+}
+
+#[test]
+fn a_command_its_server_cant_run_says_why_and_stays() {
+    let down = |name: &str, status: McpServerStatus| McpPromptServer {
+        name: name.to_string(),
+        status,
+        prompts: Vec::new(),
+    };
+    let mut app = app_with(vec![
+        everything(),
+        down("vercel", McpServerStatus::NeedsAuth),
+        down("slow", McpServerStatus::Pending),
+    ]);
+    for (typed, notice) in [
+        // As a bare word, where the palette has no row to run…
+        ("/vercel:help", "vercel needs authentication — /mcp"),
+        ("/everything:nope", "everything has no prompt named nope"),
+        // …and with arguments, where there is no palette.
+        ("/slow:help me", "slow is still connecting"),
+        (
+            "/everything:nope please",
+            "everything has no prompt named nope",
+        ),
+    ] {
+        assert_eq!(
+            enter(&mut app, typed),
+            Action::Toast(notice.to_string()),
+            "{typed}"
+        );
+        assert_eq!(app.input.text(), typed);
+        app.on_key(ctrl('c'));
+    }
+}
+
+#[test]
+fn a_running_turn_takes_no_prompt_by_any_key() {
+    let busy = "/everything:args-prompt is disabled while a task is in progress";
+    for press in [KeyCode::Enter, KeyCode::Tab] {
+        let mut app = prompts_app();
+        app.begin_stream();
+        type_str(&mut app, "/everything:args-prompt Paris");
+        assert_eq!(app.on_key(key(press)), Action::Toast(busy.to_string()));
+        assert_eq!(app.input.text(), "/everything:args-prompt Paris");
+        assert!(app.queued.is_empty() && app.steered.is_empty());
+    }
+    // On a row too, and the palette stays as it was.
+    let mut app = prompts_app();
+    app.begin_stream();
+    assert_eq!(
+        enter(&mut app, "/ver"),
+        Action::Toast("/vercel:vercel_help is disabled while a task is in progress".to_string())
+    );
+    assert_eq!(app.input.text(), "/ver");
+    assert!(app.command_menu.is_some());
+    // Writing one in runs nothing, so that goes on.
+    app.on_key(ctrl('c'));
+    assert_eq!(enter(&mut app, "/args"), Action::None);
+    assert_eq!(app.input.text(), "/everything:args-prompt ");
+}
+
+#[test]
+fn an_agents_session_has_no_prompts_and_says_where_they_run() {
+    let mut app = prompts_app();
+    app.agent_view = Some("a1".to_string());
+    assert_eq!(app.commands().len(), COMMANDS.len() - 1, "/goal's rule");
+    let elsewhere = Action::Toast(PROMPT_AGENT_VIEW_NOTICE.to_string());
+    for typed in ["/vercel:vercel_help", "/everything:args-prompt Paris"] {
+        assert_eq!(enter(&mut app, typed), elsewhere, "{typed}");
+        assert_eq!(app.input.text(), typed);
+        assert!(band(&app).is_none());
+        app.input.clear();
+    }
+}
+
+#[test]
+fn only_a_servers_name_makes_it_a_command() {
+    let mut app = prompts_app();
+    for typed in [
+        "/home/me/notes is broken",
+        "/unknown:thing do it",
+        "/vercel help me",
+        "see /vercel:vercel_help for more",
+    ] {
+        assert_eq!(enter(&mut app, typed), Action::Submit(typed.to_string()));
+    }
+    // A `!` command is the shell's, whatever it looks like.
+    assert_eq!(
+        enter(&mut app, "!/vercel:vercel_help x"),
+        Action::RunShell("/vercel:vercel_help x".to_string())
+    );
+}
+
+#[test]
+fn shift_enter_starts_a_line_of_the_arguments() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:topic-prompt");
+    assert!(app.command_menu.is_some());
+    assert_eq!(app.on_key(alt(KeyCode::Enter)), Action::None);
+    let run = ran(enter(&mut app, "one\ntwo"));
+    assert_eq!(given(&run), ["topic=one\ntwo"]);
+    assert_eq!(run.text, "/everything:topic-prompt\none\ntwo");
+}
+
+#[test]
+fn a_paste_counts_as_its_text_and_a_picture_goes_along() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:topic-prompt ");
+    let body = "line of a log\n".repeat(200);
+    app.on_paste(&body);
+    assert_eq!(app.pasted.len(), 1, "a placeholder in the box");
+    app.attach_image(PathBuf::from("shot.png"));
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(run.arguments.len(), 1);
+    assert!(
+        run.arguments[0]
+            .1
+            .starts_with("line of a log\nline of a log")
+    );
+    assert!(run.text.contains(body.trim_end()));
+    let images = app.take_submission_images();
+    assert_eq!(
+        images,
+        [("[Image #1]".to_string(), PathBuf::from("shot.png"))]
+    );
+    assert!(app.take_discarded_images().is_empty());
+}
+
+#[test]
+fn a_typed_secret_is_masked_in_the_command_and_its_arguments() {
+    use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue};
+    let mut store = SecretStore::new();
+    store
+        .apply(&SecretDraft {
+            original: None,
+            name: "TOKEN".into(),
+            value: Some(SecretValue::new("typed private value")),
+            context: String::new(),
+        })
+        .unwrap();
+    let mut app = prompts_app();
+    app.set_secret_redactor(SecretRegistry::new(store).redactor());
+    // Two words of the value would be two arguments; its placeholder is one.
+    let run = ran(enter(
+        &mut app,
+        "/everything:args-prompt typed private value",
+    ));
+    assert_eq!(run.text, "/everything:args-prompt <secret:TOKEN>");
+    assert_eq!(given(&run), ["city=<secret:TOKEN>"]);
+    assert_eq!(app.take_masked_secrets(), ["TOKEN"]);
+}
+
+// ===== the band that names the arguments =====
+
+#[test]
+fn the_band_names_the_arguments_and_follows_the_caret() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:args-prompt");
+    assert!(band(&app).is_none(), "the palette is still up");
+    type_str(&mut app, " ");
+    assert_eq!(band(&app).unwrap(), ["→city", "state"]);
+    type_str(&mut app, "Paris");
+    assert_eq!(band(&app).unwrap(), ["→city", "state"]);
+    type_str(&mut app, " ");
+    assert_eq!(band(&app).unwrap(), ["city", "→state"]);
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Left));
+    }
+    assert_eq!(band(&app).unwrap(), ["→city", "state"]);
+    // Back in the name there is no argument to name.
+    app.on_key(key(KeyCode::Home));
+    assert!(band(&app).is_none());
+    // Nor for a prompt that takes none.
+    app.on_key(ctrl('c'));
+    type_str(&mut app, "/vercel:vercel_help now");
+    assert!(band(&app).is_none());
+}
+
+#[test]
+fn esc_puts_the_band_away_until_the_next_edit() {
+    let mut app = prompts_app();
+    app.begin_stream();
+    type_str(&mut app, "/everything:args-prompt P");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+    assert!(band(&app).is_none());
+    // The next one means what it always does.
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::Interrupt);
+    type_str(&mut app, "a");
+    assert_eq!(band(&app).unwrap(), ["→city", "state"]);
+}
+
+#[test]
+fn the_band_is_a_guide_the_arrow_keys_ignore() {
+    let mut app = prompts_app();
+    submit(&mut app, "earlier message");
+    type_str(&mut app, "/everything:args-prompt Paris");
+    app.on_key(alt(KeyCode::Enter));
+    type_str(&mut app, "TX");
+    let end = app.input.cursor();
+    app.on_key(key(KeyCode::Up));
+    assert!(app.input.cursor() < end, "↑ moves the caret");
+    assert_eq!(app.input.text(), "/everything:args-prompt Paris\nTX");
+    // Browsing past a command it was typed in once doesn't open it either.
+    app.on_key(ctrl('c'));
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "/everything:args-prompt Paris\nTX");
+    assert!(band(&app).is_none());
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "earlier message");
+}
+
+#[test]
+fn a_mention_takes_the_bands_place() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:args-prompt @sr");
+    assert!(app.file_search.is_some());
+    assert!(band(&app).is_none());
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(band(&app).unwrap(), ["→city", "state"]);
+}
+
+#[test]
+fn the_band_goes_with_its_server() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:args-prompt ");
+    assert!(band(&app).is_some());
+    app.set_mcp_prompts(McpPrompts::default());
+    assert!(band(&app).is_none());
+    app.set_mcp_prompts(McpPrompts::new(vec![everything()]));
+    assert!(band(&app).is_some(), "and comes back with it");
+}
+
+// ===== the turn =====
+
+/// `text`'s command run as the boundary runs it: the message recorded, the
+/// turn open, the prompt on its way.
+fn loading(text: &str) -> (App, std::sync::Arc<crate::mcp::McpPromptCommand>) {
+    let mut app = prompts_app();
+    let run = ran(enter(&mut app, text));
+    app.record_user_message(&run.text);
+    app.begin_stream();
+    app.begin_prompt_load(&run.command.server);
+    (app, run.command)
+}
+
+/// What history holds, one line an item.
+fn recorded(app: &App) -> Vec<String> {
+    app.history
+        .iter()
+        .map(|item| match item {
+            HistoryItem::Message(m) => format!("{:?}: {}", m.role, m.text),
+            HistoryItem::HookNote(note) => format!("note: {}", note.label),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+const COMMAND: &str = "/everything:args-prompt Paris";
+
+#[test]
+fn a_prompts_text_is_recorded_beside_its_command() {
+    let (mut app, command) = loading(COMMAND);
+    assert_eq!(app.loading_prompt(), Some("everything"));
+    let before = app.status.as_ref().unwrap().tokens;
+    let block = app.record_prompt(&command, "What's weather in Paris?");
+    assert_eq!(
+        block,
+        "<mcp_prompt server=\"everything\" name=\"args-prompt\">\n\
+         What's weather in Paris?\n</mcp_prompt>"
+    );
+    assert_eq!(app.loading_prompt(), None);
+    assert_eq!(
+        recorded(&app),
+        [
+            "User: /everything:args-prompt Paris",
+            "note: /everything:args-prompt (MCP)",
+        ]
+    );
+    let HistoryItem::HookNote(note) = &app.history[1] else {
+        panic!("no note");
+    };
+    assert_eq!(note.text, block);
+    assert!(note.has_cell(), "it has a row of its own");
+    let status = app.status.as_ref().unwrap();
+    assert!(status.tokens > before, "it counts as what went up");
+    assert_eq!(status.arrow, TokenArrow::Up);
+}
+
+#[test]
+fn esc_before_the_reply_takes_the_command_back_whole() {
+    for arrived in [false, true] {
+        let (mut app, command) = loading(COMMAND);
+        if arrived {
+            app.record_prompt(&command, "What's weather in Paris?");
+        }
+        let generation = app.history_generation();
+        assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+        assert!(app.history.is_empty(), "{:?}", recorded(&app));
+        assert!(app.history_generation() > generation);
+        assert_eq!(app.input.text(), COMMAND);
+        assert_eq!(app.loading_prompt(), None);
+        assert_eq!(given(&ran(app.on_key(key(KeyCode::Enter)))), ["city=Paris"]);
+    }
+}
+
+#[test]
+fn esc_after_the_reply_began_keeps_the_prompt() {
+    let (mut app, command) = loading(COMMAND);
+    app.record_prompt(&command, "What's weather in Paris?");
+    app.push_chunk("It is");
+    assert!(matches!(
+        app.interrupt_turn(1),
+        Some(InterruptedTurn::Kept { .. })
+    ));
+    assert_eq!(app.history.len(), 4, "{:?}", recorded(&app));
+}
+
+#[test]
+fn a_hook_that_refuses_the_command_takes_its_text_too() {
+    let (mut app, command) = loading(COMMAND);
+    app.record_prompt(&command, "What's weather in Paris?");
+    app.record_hook_note("SessionStart hook", "the build id is ZX-4417", None);
+    assert!(app.block_prompt("no weather"));
+    assert_eq!(
+        recorded(&app),
+        [
+            "note: SessionStart hook",
+            "Error: Prompt blocked by UserPromptSubmit hook: no weather",
+        ]
+    );
+    assert_eq!(app.input.text(), COMMAND);
+}
+
+#[test]
+fn a_prompt_that_fails_to_load_returns_the_command_and_says_why() {
+    let (mut app, command) = loading(COMMAND);
+    // Typed while it loaded: ↑ has it, like any draft something displaced.
+    type_str(&mut app, "and Rome");
+    assert!(app.fail_prompt(&command, "Invalid arguments for prompt args-prompt"));
+    assert_eq!(
+        recorded(&app),
+        ["Error: Failed to load /everything:args-prompt: \
+             Invalid arguments for prompt args-prompt"]
+    );
+    assert_eq!(app.input.text(), COMMAND);
+    assert_eq!(app.input_history.up().as_deref(), Some("and Rome"));
+    assert!(!app.turn_active() && !app.is_streaming());
+    assert_eq!(app.loading_prompt(), None);
+    // An answer that comes after the turn is over changes nothing.
+    assert!(!app.fail_prompt(&command, "late"));
+    assert_eq!(app.history.len(), 1);
+}
+
+#[test]
+fn a_loading_prompt_never_outlives_its_turn() {
+    let (mut app, _) = loading(COMMAND);
+    app.clear_conversation();
+    app.record_user_message("hello");
+    app.begin_stream();
+    assert_eq!(app.loading_prompt(), None);
+}

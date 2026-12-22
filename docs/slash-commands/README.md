@@ -5,9 +5,10 @@ larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
 `/login` and `/logout` in [providers/](../providers/), `/resume`, `/fork`, `/archive` and
 `/worktree` in [sessions/](../sessions/), `/compact` and `/context` in
 [context/](../context/), `/settings` in [config/](../config/), `/hooks`,
-`/mcp`, `/skills` and `/plugins` in [extensions/](../extensions/), `/theme` in
+`/mcp`, an MCP server's own `/server:prompt`s, `/skills` and `/plugins` in
+[extensions/](../extensions/), `/theme` in
 [rendering/](../rendering/), and `/mascot` and `/spinner` in
-[screen/](../screen/). The registry every command is listed in is
+[screen/](../screen/). The registry every built-in command is listed in is
 `app::COMMANDS` (`src/app/commands.rs`).
 
 | Page | What it covers | Code |

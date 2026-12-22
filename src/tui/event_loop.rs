@@ -1,13 +1,13 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Nineteen sources fan onto one thread — terminal input, coalesced draw
+//! Twenty sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
-//! server events, the background summary's worker, the telemetry ping's
-//! report, the update check's, the rows the transcript worker has
-//! rendered, and the `/worktree` page's git runs.
+//! server events, an MCP prompt's text, the background summary's worker, the
+//! telemetry ping's report, the update check's, the rows the transcript
+//! worker has rendered, and the `/worktree` page's git runs.
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -68,7 +68,9 @@ use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
 use super::usage::UsageResult;
-use super::workers::{CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch};
+use super::workers::{
+    CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, PromptLoad,
+};
 use super::worktree::{NextSession, WorktreeResult};
 
 /// Run the app to completion.
@@ -165,6 +167,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 background: &mut session.bg_rx,
                 agent: &mut session.agent_rx,
                 mcp: &mut session.mcp_rx,
+                prompt: &mut session.prompt_rx,
                 compaction: &mut session.compaction_rx,
                 title: &mut session.title_rx,
                 telemetry: &mut session.telemetry_rx,
@@ -222,6 +225,9 @@ enum Wake {
     /// An MCP server's state changed (a connect resolved, an auth flow
     /// progressed) — `docs/extensions/mcp.md`.
     Mcp(McpEvent),
+    /// The text of the MCP prompt a turn waits for
+    /// (`docs/extensions/mcp-prompts.md`).
+    Prompt(PromptLoad),
     /// The background summary was written, or failed
     /// (`docs/context/background-compaction.md`).
     Compaction(CompactionDone),
@@ -261,6 +267,7 @@ struct Sources<'a> {
     background: &'a mut UnboundedReceiver<BgEvent>,
     agent: &'a mut UnboundedReceiver<AgentEvent>,
     mcp: &'a mut UnboundedReceiver<McpEvent>,
+    prompt: &'a mut UnboundedReceiver<PromptLoad>,
     compaction: &'a mut UnboundedReceiver<CompactionDone>,
     title: &'a mut UnboundedReceiver<TitleAnswer>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
@@ -292,6 +299,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(event) = sources.background.recv() => Wake::Background(event),
         Some(event) = sources.agent.recv() => Wake::Agent(event),
         Some(event) = sources.mcp.recv() => Wake::Mcp(event),
+        Some(load) = sources.prompt.recv() => Wake::Prompt(load),
         Some(done) = sources.compaction.recv() => Wake::Compaction(done),
         Some(answer) = sources.title.recv() => Wake::Title(answer),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
@@ -326,6 +334,7 @@ impl Session<'_> {
             Wake::Background(event) => self.on_bg_event(event),
             Wake::Agent(event) => self.on_agent_message(event),
             Wake::Mcp(event) => self.on_mcp_event(event),
+            Wake::Prompt(load) => self.on_prompt_load(load),
             Wake::Compaction(done) => self.on_compaction_done(done),
             Wake::Title(answer) => self.on_thread_title(answer),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),

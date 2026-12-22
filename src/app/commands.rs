@@ -14,11 +14,14 @@
 //! [`App::commands`], codex's `SlashCommandItem::ServiceTier`
 //! (`docs/llm/fast-mode.md`). Nothing about a tier is hardcoded here: the rows
 //! are built from what the record said, so a tier the backend adds tomorrow
-//! is a command the day it is listed.
+//! is a command the day it is listed. After the built-ins come the prompts
+//! the session's MCP servers offer (`docs/extensions/mcp-prompts.md`).
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use super::*;
+use crate::mcp::McpPromptCommand;
 
 /// The toast shown when `/copy` writes the last response to the clipboard —
 /// codex's info event, verbatim. See `docs/slash-commands/copy.md`.
@@ -222,6 +225,10 @@ pub enum CommandEffect {
     Secrets,
     /// Exit the app (`/quit` — codex's `/quit`/`/exit`, "exit Codex").
     Quit,
+    /// Run a prompt an MCP server offers (`/server:prompt`), or write it
+    /// into the box when it still needs an argument. See
+    /// `docs/extensions/mcp-prompts.md`.
+    McpPrompt(Arc<McpPromptCommand>),
 }
 
 /// One entry in the slash-command palette: how it shows (`name`/`description`)
@@ -281,6 +288,17 @@ impl SlashCommand {
             description: Cow::Owned(description),
             effect: CommandEffect::ServiceTier(tier.clone()),
         })
+    }
+
+    /// The row for a prompt an MCP server offers, described by the first
+    /// line of what the server says it does.
+    #[must_use]
+    pub fn prompt(command: &Arc<McpPromptCommand>) -> Self {
+        Self {
+            name: Cow::Owned(command.name.clone()),
+            description: Cow::Owned(command.summary().to_string()),
+            effect: CommandEffect::McpPrompt(Arc::clone(command)),
+        }
     }
 }
 
@@ -512,11 +530,44 @@ pub(crate) struct GoalCompletions {
 /// The rows of `commands` whose name starts with `query` (case-insensitive),
 /// in their order — the palette's filter over [`App::commands`], the
 /// session's rows with the tier commands spliced in. An empty query matches
-/// everything.
+/// everything. An MCP prompt is found by its own name too, without its
+/// server's, and one typed whole goes ahead of the others.
 #[must_use]
 pub fn matching_commands<'a>(commands: &'a [SlashCommand], query: &str) -> Vec<&'a SlashCommand> {
-    let q = query.to_lowercase();
-    commands.iter().filter(|c| c.name.starts_with(&q)).collect()
+    let mut matches: Vec<(u8, &SlashCommand)> = commands
+        .iter()
+        .filter_map(|command| Some((match_rank(command, query)?, command)))
+        .collect();
+    // Stable, so the list's own order holds within a rank.
+    matches.sort_by_key(|(rank, _)| *rank);
+    matches.into_iter().map(|(_, command)| command).collect()
+}
+
+/// Where `command` lists among the rows matching `query`, lowest first, or
+/// `None` when it is not one. The app's own commands always lead: a server
+/// must not change what `/c` and Enter run.
+fn match_rank(command: &SlashCommand, query: &str) -> Option<u8> {
+    let name = opens_with(&command.name, query);
+    let CommandEffect::McpPrompt(prompt) = &command.effect else {
+        return name.map(|_| 0);
+    };
+    match (name, opens_with(prompt.own_name(), query)) {
+        (Some(true), _) => Some(1),
+        (_, Some(true)) => Some(2),
+        (None, None) => None,
+        _ => Some(3),
+    }
+}
+
+/// Whether `text` starts with `prefix`, ignoring case: `Some(true)` when that
+/// is all of it. Allocates nothing, since every keystroke asks it of every
+/// row.
+fn opens_with(text: &str, prefix: &str) -> Option<bool> {
+    let mut text = text.chars().flat_map(char::to_lowercase);
+    let mut prefix = prefix.chars().flat_map(char::to_lowercase);
+    prefix
+        .all(|c| text.next() == Some(c))
+        .then(|| text.next().is_none())
 }
 
 impl App {
@@ -530,6 +581,9 @@ impl App {
     /// costs nothing. A tier whose name leaves no palette token, or whose
     /// name is a listed command's already — a built-in must never be
     /// shadowed, `/model` being the door to everything else — gets no row.
+    /// The MCP servers' prompts follow them all, but in an agent's session,
+    /// which has neither them nor `/goal`: both start the main
+    /// conversation's turns.
     #[must_use]
     pub fn commands(&self) -> Vec<SlashCommand> {
         let tiers = self
@@ -552,6 +606,9 @@ impl App {
                 }
             }
         }
+        if self.agent_view.is_none() {
+            commands.extend(self.mcp_prompts.commands().iter().map(SlashCommand::prompt));
+        }
         commands
     }
 
@@ -563,6 +620,7 @@ impl App {
     /// (a None→Some transition) does.
     pub(super) fn refresh_command_menu(&mut self, had_query: bool) {
         self.goal_selection = None;
+        self.prompt_band_hidden = false;
         // In shell mode the whole draft is a literal command — a leading `/`
         // there (e.g. `!/usr/bin/env`) is a path, never the palette. In an
         // agent chat even bare `/goal` belongs to the agent as a message.
@@ -690,9 +748,13 @@ impl App {
     /// command is highlighted (an empty query).
     pub(super) fn run_selected_command(&mut self, key: KeyCode) -> Action {
         let Some(cmd) = self.highlighted_command() else {
-            return Action::None;
+            // No row, but a server the session knows: say why it can't run.
+            return self.explain_prompt_refusal();
         };
         let effect = cmd.effect;
+        if let CommandEffect::McpPrompt(command) = &effect {
+            return self.choose_prompt(command, key);
+        }
         if key == KeyCode::Tab && effect == CommandEffect::Goal {
             self.input.set_text("/goal ");
             self.refresh_command_menu(true);
@@ -950,6 +1012,8 @@ impl App {
                 Action::OpenSecretsPage
             }
             CommandEffect::Quit => Action::Quit,
+            // Chosen above: it may stay in the box.
+            CommandEffect::McpPrompt(_) => Action::None,
         }
     }
 }

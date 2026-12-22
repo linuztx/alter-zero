@@ -23,6 +23,7 @@ use super::hook_cell::hook_report_full_cell;
 use super::message::{
     assistant_message_rows, compaction_full_lines, hook_note_lines, message_cell, user_stamp_lines,
 };
+use super::prompt_cell::loaded_prompt_full_lines;
 use super::reasoning::{reasoning_full_lines, reasoning_live_full_lines};
 use super::stream_render::StreamRender;
 use super::theme::*;
@@ -389,6 +390,10 @@ fn transcript_item_into<R: RowSink>(
                 let (cell, header) = hook_report_full_cell(report, width);
                 page.push_rows(cell);
                 ItemCells::One { header }
+            }
+            None if n.is_prompt() => {
+                page.push_rows(loaded_prompt_full_lines(n, width));
+                ItemCells::One { header: 1 }
             }
             None => {
                 page.push_rows(hook_note_lines(n, width));

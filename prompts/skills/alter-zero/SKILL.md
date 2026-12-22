@@ -96,7 +96,7 @@ guide that covers it, never from memory.
 | Skills, built-in keyless web search | `docs/guides/using-skills.md` |
 | Subagents | `docs/guides/using-subagents.md` |
 | Hooks | `docs/guides/using-hooks.md` |
-| MCP servers, optional native Keenable setup | `docs/guides/using-mcp-servers.md` |
+| MCP servers, their prompts as `/` commands, optional native Keenable setup | `docs/guides/using-mcp-servers.md` |
 | Plugins | `docs/guides/using-plugins.md` |
 | An error message and its fix | `docs/guides/troubleshooting.md` |
 | Which guide covers what | `docs/guides/README.md` |

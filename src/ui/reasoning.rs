@@ -78,7 +78,7 @@ fn thought_label(reasoning: &Reasoning) -> String {
 /// The settled line's span: dim, the same on both surfaces. A finished
 /// thought is a footnote about work already done — the weight belongs to the
 /// live block, which is where something is still happening.
-fn settled_span(text: String) -> Span<'static> {
+pub(super) fn settled_span(text: String) -> Span<'static> {
     Span::styled(text, Style::new().fg(reasoning_label_color()))
 }
 

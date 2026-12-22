@@ -197,11 +197,12 @@ than by its role, because much of what rides as a user message is not
 something the user typed: the derivation notes each text's origin as it
 lands (`context::context_messages_with_origins` — the same messages, with a
 `TextSegment` per user-role text naming its `TextOrigin`), so **Your
-messages** is only what was typed, **Shell commands** the `!` transcripts,
-**App notices** the `[error]`/`[system]` notices, the background and agent
-notices and the hook notes, **Summary** the newest compaction's bridge, and
-an image read's attachment note counts with the **Tool results** it
-belongs to.
+messages** is what was typed and what a command sent for the user (`/init`'s
+text, an MCP prompt's: `docs/extensions/mcp-prompts.md`), **Shell commands**
+the `!` transcripts, **App notices** the `[error]`/`[system]` notices, the
+background and agent notices and the hook notes, **Summary** the newest
+compaction's bridge, and an image read's attachment note counts with the
+**Tool results** it belongs to.
 
 ### Usage and the cache
 

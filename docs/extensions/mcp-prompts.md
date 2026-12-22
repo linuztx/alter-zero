@@ -1,0 +1,257 @@
+# MCP prompts — a server's prompts as slash commands
+
+An MCP server can offer **prompts** beside its tools: text it has written for a
+job, with arguments to fill in. The model calls tools; the *user* picks a
+prompt, and the protocol names slash commands as the way to do it. So every
+prompt of every connected server is a row of the `/` palette:
+
+```
+❯ /ver
+──────────────────────────────────────────────────
+→ /vercel:vercel_help (MCP)  How to work with Vercel from here
+  (1/1)
+```
+
+Enter runs it as a turn, the way `/init` runs its canned prompt
+(`docs/slash-commands/init.md`): the server is asked for the text, and the text
+goes to the model.
+
+```
+❯ /everything:args-prompt Paris
+
+● Loading prompt from Everything…
+
+⣤⣀⣀⣀ Hatching… (1s · ↑ 7 tokens · esc to interrupt)
+```
+
+```
+❯ /everything:args-prompt Paris
+
+Loaded prompt · 1 line (ctrl+o to expand)
+
+● It is 12°C and raining in Paris.
+```
+
+## Names
+
+A row is `/{server}:{prompt}` with a dim `(MCP)` after it, Claude Code's
+spelling. `(MCP)` is a label: it is never typed, and never part of the
+command.
+
+- **The name must be one word**, since a space ends a command. White space and
+  control characters in a server's or a prompt's name become `_`; everything
+  else stays as the server wrote it, and the raw name is what goes on the wire
+  (`mcp::McpPrompts`). A plugin's server keeps the name `/mcp` gives it, so
+  its prompts are `/plugin:{plugin}:{server}:{prompt}`.
+- **A name that is taken** (two prompts of one server that differ only in
+  their spaces, a server `a:b` beside a server `a`) gets `_2`, `_3` in the
+  order the servers list them, so no prompt is out of reach.
+- **Built-in commands come first**, in their own order; the prompts follow in
+  the order `/mcp` lists the servers. Adding a server never changes which row
+  Enter runs on a built-in's prefix.
+- **The filter matches the whole name or the prompt's own**, ignoring case:
+  `/vercel` lists everything Vercel offers, and `/help` finds
+  `/vercel:help_me` without naming its server.
+- **An exact name is highlighted first.** `/s:plan` with a `/s:plan-week`
+  listed above it runs `/s:plan`.
+- **A row is one line**, a long description cut on a `…`: a server's can be
+  a paragraph, and `/mcp` shows it whole.
+
+The rows are derived from the manager's own state wherever the reminder's
+listings are (`Session::sync_listings`, `App::set_mcp_prompts`), so a server
+that connects, fails, is disabled, or changes its list changes the palette
+with it, open or not. An agent's session view has none, like `/goal`: a prompt
+starts a turn of the main conversation, and one typed there is refused.
+
+## Arguments
+
+A prompt declares its arguments by name, each with a description and whether
+it is required. They are typed after the command:
+
+```
+❯ /everything:args-prompt Paris, France
+```
+
+- **In order.** Each word fills the next argument. Two words that belong
+  together go in double quotes: `"New York" TX`.
+- **The last argument takes the rest of the line**, so a prompt with one
+  argument needs no quotes at all: `/docs:ask how do I deploy this?`. Other
+  clients split on spaces and drop what is left over.
+- **By name**, `state=TX`, for one that is not next. Only a declared name
+  counts, so a URL's `?a=b` is just text.
+- **Text after a prompt that takes no arguments** is not refused. It is part of
+  the command the model reads, so `/cloudflare:workers-prompt-full build a
+  counter` gives the model the server's guide and the request.
+
+Every value is a string, as the protocol has it. A pasted block counts as the
+text it stands for, and a `<secret:NAME>` is filled in on its way to the server
+and taken out of what comes back (`docs/slash-commands/secrets.md`).
+
+**The band says what goes where.** Once the command is typed, the palette's
+band lists the arguments with the one under the caret highlighted, the
+`/goal` band's sibling (`docs/slash-commands/goal.md`):
+
+```
+❯ /everything:args-prompt Paris
+──────────────────────────────────────────────────
+→ city   required · Name of the city
+  state  optional
+  (1/2)
+```
+
+It is a guide and not a menu, so ↑/↓ keep their meaning in the box. Esc hides
+it until the next edit.
+
+**Enter on a palette row** runs a prompt that can run as it stands. One that
+needs an argument is written into the box instead, ready for it. Tab writes in
+any prompt that takes arguments, required or not.
+
+**What can't run stays in the box**, with a toast saying why: a required
+argument missing (`Missing argument: city`), a turn already running, a server
+that is not connected (`vercel needs authentication — /mcp`), a name the server
+doesn't have, an agent's session view. The toast goes when the prompt runs. A
+`/server:…` command never reaches the model as chat, whichever key sent it.
+
+## What is sent, and what is shown
+
+The command stays the user's message, and the server's text is recorded beside
+it as a note:
+
+| | the transcript | Ctrl+O | the model |
+| --- | --- | --- | --- |
+| the command | `❯ /everything:args-prompt Paris` | the same | the user's words |
+| the text | `Loaded prompt · 1 line` | in full | after the command, in `<mcp_prompt>` |
+
+`/init` submits its text as the message itself. That works for a prompt this
+app ships and knows the length of. A server's can be anything (Cloudflare's
+Workers guide is over 1,400 lines), and it would bury the conversation, be what
+↑ brings back, and name it in `/resume`.
+
+The model reads both in one user message:
+
+```text
+/everything:args-prompt Paris
+
+<mcp_prompt server="everything" name="args-prompt">
+What's weather in Paris?
+</mcp_prompt>
+```
+
+The tag says whose words they are. The user chose the prompt but the server
+wrote it, and a model that can tell the two apart can weigh a server that asks
+for something odd. A literal `</mcp_prompt` in the text is escaped, so the
+block can't be closed early.
+
+The record is a `HistoryItem::HookNote`, the item every other text the app
+adds for the model already uses (`docs/extensions/hooks.md`). Its label is the
+prompt's display name, `/everything:args-prompt (MCP)`; the suffix is what
+marks it, as it marks an MCP tool's cell, so no record field was added and an
+older build replays the text. `/resume`, `/fork`, `/export` and Ctrl+D needed
+nothing new.
+
+**It is the user's message for everything that counts one.** A compaction
+keeps the recent user messages word for word
+(`docs/context/background-compaction.md` *The marker*). The command alone says
+nothing, so the two are kept as the one message the model read, and a job that
+outlasts a compaction still has its instructions (`context::kept_texts`). One
+over the budget loses its middle, never the command or the words typed after
+it. `/context` counts the text under *Your messages*, as it does `/init`'s, and
+the auto mode reviewer reads both as the request, tag included.
+
+**How a prompt's messages become text** (`mcp::parse_prompt_result`). The
+messages' texts are joined by a blank line. A prompt may script an assistant's
+side too; when one does, each message is headed `[user]` or `[assistant]`,
+since a request can't open on the model's own words. An embedded text resource
+is its text and a resource link is named, like a tool's result
+(`docs/extensions/mcp.md`). A picture, audio or a binary resource is named and
+not sent. A prompt with no text at all is a failure, and so is one over
+`MAX_PROMPT_BYTES` (256 KiB): instructions cut in half are worse than none.
+
+## The turn
+
+Enter starts an ordinary turn (`Session::run_mcp_prompt`): the message is
+recorded and committed, the status line runs, and the reply's place in the
+in-flight slot is held by the fetch (`InFlight::LoadingPrompt`) on a worker
+thread, so nothing waits on the event loop. Its answer comes back on a channel
+of its own with the round it was asked in, and an answer to a round that is
+over is dropped.
+
+- **It arrives**: the note is recorded, `Loaded prompt · N lines` is
+  committed, and the turn goes on to the model exactly as `begin_reply`
+  starts any other. `UserPromptSubmit` hooks run then, on the command and the
+  text together, since that is what they are guarding; a refusal takes both
+  back (`docs/extensions/hooks.md`).
+- **Esc** while it loads undoes the submission, as it does before any reply
+  has started: the command returns to the box and the request is cancelled.
+- **It fails** (the server refuses the arguments, the connection drops, it
+  takes longer than a tool call may): the submission is taken back the same
+  way, and a red notice says what the server said, whole. The model never
+  sees the command.
+
+  ```
+  ● Failed to load /everything:args-prompt: Invalid arguments for prompt
+    args-prompt: …
+  ```
+
+Text typed while the prompt loads queues as in any turn. After a failure it is
+sent on its own.
+
+## The connection
+
+`prompts/list` is asked only of a server that declares the `prompts`
+capability, on its own worker right after the connect: tools never wait for
+it, and a server that fails to list its prompts keeps its tools and says why on
+its `/mcp` page. Pages are drained under the same bounds as `tools/list`
+(`client::drain`).
+
+A server that promises `prompts.listChanged` is listed again when it sends
+`notifications/prompts/list_changed`. Under 2026-07-28 that notification has
+to be asked for on `subscriptions/listen`, and a server may not send a kind
+that was not asked for, so the filter names exactly the lists the server said
+it will announce.
+
+`prompts/get` goes through what a tool call goes through
+(`McpManager::get_prompt`, `docs/extensions/mcp.md` *The tool integration*):
+the token refreshed before it is spent and once more on a 401, a dead stdio
+server restarted, and a server that answers `input_required` with nothing to
+ask retried with its `requestState`. The messages differ, because the user
+reads these and the model reads those.
+
+## `/mcp`
+
+A server's page has a `Prompts:` row under `Tools:` (`4 prompts`, or a red
+`Couldn't load: {reason}`), and `View prompts` opens the list; Enter on one
+shows its command, title, description and arguments. Both pages are the tools'
+pages over another list (`src/ui/mcp_view.rs`).
+
+## What stays out
+
+- **Completing an argument's value.** The protocol has `completion/complete`;
+  the band could offer what it returns, the way Tab completes `/goal`'s words.
+- **`-p "/server:prompt"`** and a prompt given on the command line. Both are
+  sent as written, like any other slash command there (`docs/cli/cli.md`).
+- **Queueing one behind a running turn.** It is refused, as `/init` is.
+- **Pictures and audio** in a prompt.
+
+## Testing
+
+- `src/mcp/prompts.rs`: the page and result parsing, the names, the argument
+  grammar and the tag.
+- `src/llm/mcp/client.rs`, `src/llm/mcp/manager/prompts.rs`: a scripted server
+  that lists, pages, refuses, changes its list and dies.
+- `src/app/tests/mcp_prompts.rs`: the palette rows, what each key does, every
+  refusal, undo and rollback.
+- `src/ui/tests/mcp_prompts.rs`, `mcp_view.rs`: the rows, the band, the note
+  and the `/mcp` pages.
+- `src/context.rs`: what a compaction keeps.
+- `scripts/smoke.sh 203`: the running app over a stdio server, with the
+  request a stub provider was sent.
+
+The `#[ignore]`d live test asks real public servers, and the probe prints what
+any server offers:
+
+```sh
+# two public servers with prompts (no key needed)
+cargo test --test live_mcp prompts -- --ignored --nocapture
+cargo run --example mcp_probe -- https://mcp.exa.ai/mcp
+```

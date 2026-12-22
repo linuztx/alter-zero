@@ -13,6 +13,9 @@
 //!   (`{server} - {tool} (MCP)`), and the batch label the live strip shows.
 //! - `protocol` — JSON-RPC framing, `initialize`, `tools/list`,
 //!   `tools/call` shapes and result mapping.
+//! - `prompts`  — `prompts/list` and `prompts/get`, the slash command each
+//!   prompt becomes and the arguments typed after it
+//!   (`docs/extensions/mcp-prompts.md`).
 //! - `headers`  — the streamable-HTTP header value encoding and the
 //!   `x-mcp-header` parameter mirror.
 //! - `sse`      — the Server-Sent-Events parser.
@@ -23,6 +26,7 @@ mod config;
 mod headers;
 mod instructions;
 mod names;
+mod prompts;
 mod protocol;
 mod sse;
 mod status;
@@ -47,15 +51,20 @@ pub use self::names::{
     servers_label, tool_display_name, tool_label, tool_wire_name, validate_server_name,
     wire_from_display, wire_names,
 };
+pub use self::prompts::{
+    MAX_PROMPT_BYTES, McpPromptArgument, McpPromptCommand, McpPromptInfo, McpPromptMatch,
+    McpPromptServer, McpPrompts, is_prompt_label, parse_prompt_result, parse_prompts_page,
+    prompt_block, prompt_block_lines, prompt_params,
+};
 pub use self::protocol::{
     CallOutcome, ExcludedTool, FOLDED_SCHEMA_NOTE, Incoming, InputRequired,
-    LEGACY_PROTOCOL_VERSION, MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROTOCOL_VERSION, RpcError,
-    SUPPORTED_VERSIONS, ServerIdentity, TOOLS_LIST_CHANGED, body_line, call_params,
-    call_params_retrying, choose_version, discover_params, initialize_params,
-    initialize_params_for, input_required, input_schema_problem, is_modern_error, listen_params,
-    model_input_schema, notification, notification_method, parse_call_result, parse_discover,
-    parse_incoming, parse_initialize, parse_tools_page, request, request_meta, result_type_problem,
-    server_request, server_request_answer, tools_list_params, unsupported_versions, user_agent,
+    LEGACY_PROTOCOL_VERSION, MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROMPTS_LIST_CHANGED,
+    PROTOCOL_VERSION, RpcError, SUPPORTED_VERSIONS, ServerIdentity, TOOLS_LIST_CHANGED, body_line,
+    call_params, call_params_retrying, choose_version, discover_params, initialize_params,
+    initialize_params_for, input_required, input_schema_problem, is_modern_error, list_params,
+    listen_params, model_input_schema, notification, notification_method, parse_call_result,
+    parse_discover, parse_incoming, parse_initialize, parse_tools_page, request, request_meta,
+    result_type_problem, server_request, server_request_answer, unsupported_versions, user_agent,
     with_meta,
 };
 pub use self::sse::{EventTooLarge, SseEvent, SseParser};

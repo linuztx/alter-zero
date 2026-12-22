@@ -17,7 +17,7 @@ use super::*;
 /// One colour per state, on every frame: a running bullet's animation is the
 /// **blink** ([`bullet_span`]), never a second colour, so this is all the
 /// colour a cell ever wears. See `docs/rendering/tool-pulse.md`.
-fn tool_status_color(status: ToolStatus) -> Color {
+pub(super) fn tool_status_color(status: ToolStatus) -> Color {
     match status {
         ToolStatus::Waiting => tool_waiting_color(),
         ToolStatus::Running => tool_running_color(),

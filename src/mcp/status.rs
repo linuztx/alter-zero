@@ -6,6 +6,7 @@
 use serde_json::Value;
 
 use super::config::{McpScope, McpServerConfig};
+use super::prompts::McpPromptInfo;
 use super::protocol::{ExcludedTool, McpToolInfo, ServerIdentity};
 
 /// One server's live state, as the UI sees it.
@@ -187,6 +188,11 @@ pub struct McpServerSnapshot {
     /// clients*) — it outranks the entry's own `oauth.clientId`, which is in
     /// `config`. `None` when none was entered.
     pub kept_client: Option<String>,
+    /// The prompts the server offers as slash commands, in its own order
+    /// (`docs/extensions/mcp-prompts.md`).
+    pub prompts: Vec<McpPromptInfo>,
+    /// Why they couldn't be listed, when they couldn't.
+    pub prompts_error: Option<String>,
 }
 
 /// Where the OAuth client a server signs in as comes from
@@ -423,6 +429,8 @@ mod tests {
             identity: None,
             excluded: Vec::new(),
             kept_client: None,
+            prompts: Vec::new(),
+            prompts_error: None,
             tools: (0..tools)
                 .map(|i| McpToolInfo {
                     name: format!("t{i}"),

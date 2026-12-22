@@ -188,12 +188,13 @@ still needs the running agent's own acknowledgement
 (`docs/slash-commands/goal.md`).
 
 What a compaction keeps of what its summary covers is one walk, codex's: the
-user's own messages and **the hooks' added context** — every hook note wrapped
-in a `<system-reminder>`, the SessionStart and UserPromptSubmit
-`additionalContext` the summarizer is never sent — newest first within the 20k
-budget, the first that overflows cut in the middle, then back in the order
-they were recorded, so a note stays after the prompt it came with
-(`context::kept_texts`). Without it the note was in neither the summary nor
+user's own messages (an MCP prompt's command with the text it loaded, as one
+message, `docs/extensions/mcp-prompts.md`) and **the hooks' added context** —
+every hook note wrapped in a `<system-reminder>`, the SessionStart and
+UserPromptSubmit `additionalContext` the summarizer is never sent — newest
+first within the 20k budget, the first that overflows cut in the middle, then
+back in the order they were recorded, so a note stays after the prompt it came
+with (`context::kept_texts`). Without it the note was in neither the summary nor
 the request after it, and a summary started right after the turn's opening
 hooks dropped their context before the agent had read it. One budget for both
 keeps the compacted part no larger than the user's texts alone could make it:

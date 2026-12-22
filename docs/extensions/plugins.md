@@ -130,7 +130,7 @@ counterpart here.
 | Command | a skill — its markdown is the body | `{plugin}:{command}`, subdirectories adding segments (`{plugin}:db:migrate`) |
 | Agent | a subagent type | `{plugin}:{agent}`, subdirectories adding segments |
 | Hook | a hooks layer after the user's and the project's | by its event and matcher, as every hook is |
-| MCP server | a server in the `/mcp` manager's **Plugin** scope | `plugin:{plugin}:{server}` — its tools `mcp__plugin_{plugin}_{server}__{tool}` |
+| MCP server | a server in the `/mcp` manager's **Plugin** scope | `plugin:{plugin}:{server}` — its tools `mcp__plugin_{plugin}_{server}__{tool}`, its prompts `/plugin:{plugin}:{server}:{prompt}` |
 
 The prefix is the **manifest's** name — what Claude Code and codex both
 namespace under — while the install key is the marketplace entry's
@@ -834,5 +834,6 @@ parse), `2` a grammar error, over the plugin page's usage block.
   (`docs/config/project-config.md`), and a marketplace of its own that `/plugins`
   finds (*Found without being added*); a plugin installed from that is
   installed for the user, as from any marketplace.
-- **No custom slash commands.** A plugin command is a skill; the palette
-  stays the app's own.
+- **No custom slash commands.** A plugin command is a skill. The one thing a
+  plugin adds to the palette is what any MCP server does, the prompts of the
+  servers it brings (`docs/extensions/mcp-prompts.md`).

@@ -434,6 +434,9 @@ The `tab to queue next turn` binding is listed in the `?` shortcuts band
   we keep our standard `Conversation interrupted` notice, then send whatever the
   turn never read — the interrupt honestly happened.
 - **Slash commands aren't queued.** A bare `/token` runs inline via the palette.
+  An MCP prompt's command with arguments isn't either: the queue holds
+  messages, so its raw text would reach the model as one
+  (`docs/extensions/mcp-prompts.md`).
   Tab on `/goal` or one of its suggestions completes the command. Enter reads
   the literal argument. A goal that still needs work after the queue drains
   can then start its next turn (`docs/slash-commands/goal.md`).

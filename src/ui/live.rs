@@ -13,6 +13,7 @@ use super::layout::{
     fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
     strip_other_rows, view_split,
 };
+use super::prompt_cell::loading_prompt_line;
 use super::reasoning::live_reasoning_lines;
 use super::theme::*;
 use super::tool::{
@@ -216,6 +217,9 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     let group = open_group_lines(app, width);
     if !group.is_empty() {
         return Some(group);
+    }
+    if let Some(server) = app.loading_prompt() {
+        return Some(vec![loading_prompt_line(server, app.pulse(), width)]);
     }
     strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
 }
@@ -628,7 +632,9 @@ pub(super) fn strip_content_preview_rows(app: &App, width: u16, term_height: u16
 /// Whether the preview slot is showing **live cells** — a running/queued tool
 /// call, a live agent group, or an open thinking phase — rather than a
 /// streaming reply's frontier. What [`strip_content_preview_rows`] branches
-/// on; mirrors [`preview_rows`]' own branch order.
+/// on; mirrors [`preview_rows`]' own branch order. An MCP prompt's one loading
+/// row is not among them: gone in a moment, it is squeezed out of a short
+/// terminal rather than flowed into its scrollback.
 fn strip_preview_is_live_cells(app: &App) -> bool {
     if let Some(run) = app.viewed_agent() {
         return !run.tool_queue.is_empty()

@@ -134,12 +134,19 @@ pub struct HookNote {
 }
 
 impl HookNote {
-    /// Whether the note shows inline — it carries the hooks' cell. A note
-    /// without one is transcript-only, and lets an open collapsed group
-    /// run on through it (`docs/tools/tool-groups.md`).
+    /// Whether the note shows inline — it carries the hooks' cell, or is a
+    /// loaded prompt's. A note without one is transcript-only, and lets an
+    /// open collapsed group run on through it (`docs/tools/tool-groups.md`).
     #[must_use]
-    pub const fn has_cell(&self) -> bool {
-        self.report.is_some()
+    pub fn has_cell(&self) -> bool {
+        self.report.is_some() || self.is_prompt()
+    }
+
+    /// Whether it is a loaded MCP prompt's text, which its label says
+    /// (`docs/extensions/mcp-prompts.md`).
+    #[must_use]
+    pub fn is_prompt(&self) -> bool {
+        crate::mcp::is_prompt_label(&self.label)
     }
 }
 
