@@ -1133,7 +1133,7 @@ impl App {
         // submission. Session-start notes and unrelated local notices stay.
         after.retain(|item| match item {
             HistoryItem::HookNote(note) => {
-                !note.is_prompt() && !(goal_submission && note.label == "Goal")
+                !(note.is_prompt() || goal_submission && note.label == "Goal")
             }
             HistoryItem::Message(m) => !(goal_submission && m.role == Role::Local),
             _ => true,

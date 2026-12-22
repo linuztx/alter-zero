@@ -279,7 +279,10 @@ fn a_message_that_asked_for_no_title_leaves_the_last_ones_request_out() {
     app.record_user_message("/notes:plan");
     app.begin_stream();
     assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
-    assert!(app.thread_title_request_stands(), "the answer still applies");
+    assert!(
+        app.thread_title_request_stands(),
+        "the answer still applies"
+    );
     assert!(app.apply_thread_title(named(request.round(), "World chess champion")));
 
     // One that did takes its request with it.
