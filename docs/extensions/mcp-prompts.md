@@ -229,6 +229,11 @@ server restarted, and a server that answers `input_required` with nothing to
 ask retried with its `requestState`. The messages differ, because the user
 reads these and the model reads those.
 
+A server that never answers `prompts/list` is still stopped by a quit, a
+reconnect or **Disable**: whatever drops a connection cancels the listing that
+is waiting on it, which would otherwise hold the server open
+(`ServerState::take_transport`).
+
 ## `/mcp`
 
 A server's page has a `Prompts:` row under `Tools:` (`4 prompts`, or a red

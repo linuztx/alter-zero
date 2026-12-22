@@ -1857,8 +1857,11 @@ while it ran, and keeping the old tools if the listing fails. The fresh
 tools replace what the model is offered, the boundary re-attaches the
 backend when the set moved, and the change reaches the next request. The
 sink holds the manager weakly: the transport lives inside the manager. A
-server's prompts take the same path under `prompts/list_changed`, each of the
-two lists fetched again on its own. Server
+listing holds its connection while it waits for the answer, so whatever drops
+the connection (a quit, a disable, a reconnect) cancels it first
+(`ServerState::take_transport`): a server that never answers one is still
+stopped. A server's prompts take the same path under `prompts/list_changed`,
+each of the two lists fetched again on its own. Server
 `instructions` — the spec's hint for how a server's tools are meant to be
 used — ride the `<system-reminder>` at its **end**
 (`mcp::instructions_section`, the reference client's shape: `# MCP Server

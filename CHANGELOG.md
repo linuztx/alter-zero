@@ -98,6 +98,9 @@ release heading when a version is cut.
   Removing or replacing an open server closes its details and clears
   any sign-in form.
 
+- **Quitting or disabling an MCP server stops it** even while it is being
+  asked for its tools again. One that didn't answer could be left running.
+
 - **A message a hook refuses always comes back to the composer.** If the app
   had shown a notice while the `UserPromptSubmit` hook was deciding, the
   refused message stayed in the conversation and the model read it on the next

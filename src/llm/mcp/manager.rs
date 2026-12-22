@@ -313,6 +313,9 @@ struct ServerState {
     prompts_error: Option<String>,
     tools_relisting: Relisting,
     prompts_relisting: Relisting,
+    /// Tripped as the live connection is let go of, so a listing waiting on
+    /// it ([`McpManager::relist`]) lets go too.
+    let_go: CancelToken,
 }
 
 impl ServerState {
@@ -351,14 +354,23 @@ impl ServerState {
             .collect()
     }
 
+    /// Let go of the live connection, superseding any connect or listing
+    /// still in flight, and hand over its transport. A listing gives the
+    /// transport up at once: one a server never answers would otherwise keep
+    /// it, and the server's process, past a quit.
+    fn take_transport(&mut self) -> Option<Arc<Mutex<Transport>>> {
+        self.generation = 0;
+        std::mem::take(&mut self.let_go).cancel();
+        self.transport.take()
+    }
+
     /// Forget the live connection and everything it told us — the transport
     /// (dropping it ends a stdio child), the identity, the tools and the
-    /// prompts — and supersede any connect or listing still in flight. What a disable, a
-    /// needs-auth refusal and a fresh connect all start from: the `/mcp`
-    /// page shows the *live* connection's facts, so none may outlive it.
+    /// prompts. What a disable, a needs-auth refusal and a fresh connect all
+    /// start from: the `/mcp` page shows the *live* connection's facts, so
+    /// none may outlive it.
     fn drop_connection(&mut self) {
-        self.generation = 0;
-        self.transport = None;
+        drop(self.take_transport());
         self.identity = None;
         self.tools.clear();
         self.excluded.clear();
@@ -561,6 +573,7 @@ fn server_state(
         prompts_error: None,
         tools_relisting: Relisting::default(),
         prompts_relisting: Relisting::default(),
+        let_go: CancelToken::new(),
         entry,
     }
 }
@@ -1083,7 +1096,7 @@ impl McpManager {
     /// notifications costs one listing, plus one more for any that arrived
     /// while it ran.
     fn relist(&self, name: &str, generation: u64, catalog: Catalog) {
-        let (transport, budget) = {
+        let (transport, cancel, budget) = {
             let mut inner = self.lock();
             let budget = match catalog {
                 Catalog::Tools => inner.startup_timeout,
@@ -1108,7 +1121,7 @@ impl McpManager {
                 return;
             }
             relisting.running = true;
-            (transport, budget)
+            (transport, server.let_go.clone(), budget)
         };
         let manager = self.clone();
         let name = name.to_string();
@@ -1116,7 +1129,6 @@ impl McpManager {
             loop {
                 let listing = transport.lock().ok().map(|mut transport| {
                     let until = std::time::Instant::now() + budget;
-                    let cancel = CancelToken::new();
                     match catalog {
                         Catalog::Tools => {
                             Listing::Tools(list_tools(&mut transport, until, &cancel))
@@ -2063,10 +2075,7 @@ impl McpManager {
             inner
                 .servers
                 .iter_mut()
-                .filter_map(|server| {
-                    server.generation = 0;
-                    server.transport.take()
-                })
+                .filter_map(ServerState::take_transport)
                 .collect()
         };
         let (done, finished) = mpsc::channel();

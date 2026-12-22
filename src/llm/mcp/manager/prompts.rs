@@ -697,6 +697,68 @@ done
         manager.shutdown();
     }
 
+    /// A server that never says what prompts it has is stopped as promptly as
+    /// any other: the listing gives its connection up instead of keeping it,
+    /// and the server's process, past a quit.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_still_being_asked_for_its_prompts_is_stopped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for quits in [true, false] {
+            let asked = dir.path().join(format!("asked-{quits}"));
+            let script = format!(
+                r#"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"server/discover"'*)
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{{"prompts":{{}}}}}}}}\n' "$id" ;;
+    *'"prompts/list"'*) echo "pid $$" > '{asked}' ;;
+  esac
+done
+"#,
+                asked = asked.display()
+            );
+            let mut entry = http_entry("mute", "https://unused.test/mcp", None);
+            entry.config = crate::mcp::McpServerConfig::Stdio {
+                command: "sh".to_string(),
+                args: vec!["-c".to_string(), script],
+                env: Default::default(),
+                cwd: None,
+            };
+            let manager = started(entry);
+            let mut pid = None;
+            for _ in 0..500 {
+                pid = std::fs::read_to_string(&asked)
+                    .ok()
+                    .and_then(|text| text.strip_prefix("pid ")?.trim().parse().ok())
+                    .and_then(rustix::process::Pid::from_raw);
+                if pid.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let pid = pid.expect("the server was asked for its prompts");
+            if quits {
+                manager.shutdown();
+            } else {
+                manager.set_disabled("mute", true).expect("nothing to save");
+                // The listing holds the connection last, and drops it on its
+                // own thread.
+                for _ in 0..200 {
+                    if rustix::process::test_kill_process(pid).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            assert!(
+                rustix::process::test_kill_process(pid).is_err(),
+                "still running (quits: {quits})"
+            );
+        }
+    }
+
     #[test]
     fn nothing_is_fetched_while_mcp_is_off() {
         let (entry, requests) = spawn_server(
