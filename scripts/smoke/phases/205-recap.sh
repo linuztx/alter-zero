@@ -7,17 +7,20 @@ smoke_begin
 # the conversation recap (docs/slash-commands/recap.md): a few sentences on
 # where the work stands, written beside the composer — for /recap, or unasked
 # once the terminal has been out of focus long enough. The offline demo
-# writes one 1.2 s after it is asked. Three sessions side by side, since half
-# of this is that nothing happens, which one can wait for while another works:
+# writes one 1.2 s after it is asked. Sessions side by side, since half of
+# this is that nothing happens, which one can wait for while another works:
 #   RC   asks for its own: the refusal, the strip's row and the cell in its
 #        place, one that lands under Ctrl+O, one Esc stops and one the next
 #        message does, the session file and --continue;
 #   RCA  is left alone, for a second where a user's wait is half an hour, and
 #        goes on in a worktree with nobody there;
-#   RCO  is left alone too, with the Auto recap row off.
+#   RCO  is left alone too, with the Auto recap row off;
+#   RCQ  only quits, past a SessionEnd hook that holds it up. The demo runs no
+#        hooks, so this one has a provider, which it never asks anything.
 RC="${S}_recap"
 RCA="${S}_recapaway"
 RCO="${S}_recapoff"
+RCQ="${S}_recapquit"
 RC_GO="$SMOKE_TMP/recap.go"
 RC_LIVE="Recapping the conversation… (esc to interrupt)"
 RC_LOST=(1b 5b 4f)   # what a terminal sends as it loses the focus: ESC [ O
@@ -27,9 +30,10 @@ git -C "$RC_REPO" init -q
 git -C "$RC_REPO" -c user.name="Smoke Test" -c user.email="smoke@example.invalid" \
 	commit -q --allow-empty -m "Fixture"
 
-# rc_launch SESSION [ENV…] — the app under ENV, its bytes recorded from the
-# first in $SMOKE_TMP/SESSION.raw, its conversation in a directory of its own.
-rc_launch() {
+# rc_start SESSION [ENV…] — the app under ENV, its bytes recorded from the
+# first in $SMOKE_TMP/SESSION.raw, its conversation in a directory of its own;
+# rc_launch waits for its composer too.
+rc_start() {
 	local sess="$1" raw="$SMOKE_TMP/$1.raw"
 	shift
 	rm -f "$RC_GO"
@@ -37,7 +41,10 @@ rc_launch() {
 	launch -c "$RC_REPO" -n "$sess" 110 40 "until [ -e $RC_GO ]; do sleep 0.05; done; exec env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/$sess.sessions ALTER_ZERO_STARTUP_DELAY_MS=50 ALTER_ZERO_CHUNK_DELAY_MS=1 ALTER_ZERO_RECAP_DELAY_SECS=1 $*"
 	tmux pipe-pane -t "$sess" -o "cat >> $raw"
 	touch "$RC_GO"
-	wait_for 10 "$sess" -E '^❯' || fail "the app never came up in $sess"
+}
+rc_launch() {
+	rc_start "$@"
+	wait_for 10 "$1" -E '^❯' || fail "the app never came up in $1"
 }
 rc_focus() { tmux send-keys -t "$1" -H "${@:2}"; }
 # How many recaps SESSION's file holds, whatever its screen shows.
@@ -51,6 +58,13 @@ rc_cells() { pane "$1" -S -500 | grep -cE '^● Recap$'; }
 rc_launch "$RC" "$BIN_ABS"
 rc_launch "$RCA" "$BIN_ABS"
 rc_launch "$RCO" "ALTER_ZERO_AUTO_RECAP=0 $BIN_ABS"
+# The hook keeps what the terminal had been sent half a second into the quit.
+printf '{"hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": "sleep 0.5; cp %s %s"}]}]}}\n' \
+	"$SMOKE_TMP/$RCQ.raw" "$SMOKE_TMP/rc.quitting" >"$SMOKE_TMP/rc.hooks.json"
+printf '[providers.stub]\nname = "Stub"\n\n[providers.stub.kwargs]\napi_base = "http://127.0.0.1:9/v1"\n' \
+	>"$SMOKE_TMP/rc.providers.toml"
+rc_start "$RCQ" "ALTER_ZERO_HOOKS=1 ALTER_ZERO_HOOKS_FILE=$SMOKE_TMP/rc.hooks.json ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/rc.providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
+trust_hooks "$RCQ"
 
 # 1. Before anything is said there is nothing to tell.
 submit "$RC" "/recap"
@@ -187,6 +201,13 @@ expect_file_lacks "$SMOKE_TMP/$RC.raw" -aF $'\e[?1004l' "the focus reports were 
 submit "$RC" "/quit"
 wait_gone 5 "$RC" || fail "the app did not exit on /quit"
 expect_file_has "$SMOKE_TMP/$RC.raw" -aF $'\e[?1004l' "the quit left the terminal reporting its focus"
+# It turns them off before anything else it does. Nothing reads the terminal
+# from there on, and the report of a window switched to while a hook holds
+# the quit would be typed into the shell.
+submit "$RCQ" "/quit"
+wait_gone 5 "$RCQ" || fail "the app did not exit on /quit past its SessionEnd hook"
+expect_file_has "$SMOKE_TMP/rc.quitting" -aF $'\e[?1004h' "the SessionEnd hook kept nothing of what the terminal was sent"
+expect_file_has "$SMOKE_TMP/rc.quitting" -aF $'\e[?1004l' "a quit held up by a hook left the terminal reporting its focus meanwhile"
 rc_launch "$RC" "$BIN_ABS --continue"
 rc_back="$(wait_pane 10 "$RC" -S -500 -- -E '^● Recap$')" || fail "--continue brought no recap back"
 expect_eq "$(grep -cE '^● Recap$' <<<"$rc_back")" 2 "--continue did not bring both recaps back"

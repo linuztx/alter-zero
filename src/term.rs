@@ -1547,6 +1547,17 @@ impl InlineViewport {
         painted
     }
 
+    /// Stop the focus reports, ahead of everything else a quit does. Nothing
+    /// reads the terminal once it has begun, and a `SessionEnd` hook can hold
+    /// it for two seconds: the report of a window switched to meanwhile would
+    /// be typed into the shell (`docs/slash-commands/recap.md`).
+    /// [`restore`](Self::restore) stops them too, for an exit that never came
+    /// through here.
+    pub fn stop_focus_reports(&mut self) {
+        #[cfg(unix)]
+        let _ = execute!(self.backend, DisableFocusChange);
+    }
+
     /// Leave raw mode and drop the cursor just below the live region so the shell
     /// prompt returns directly under it (not at the screen bottom, which would
     /// leave a blank gap when the box is anchored near the top), with the
@@ -2239,6 +2250,14 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_reports_stop_when_told_to_and_not_only_at_the_restore() {
+        let (mut term, capture) = captured(80, 24);
+        term.stop_focus_reports();
+        assert_eq!(written(&capture), b"\x1b[?1004l");
     }
 
     #[test]

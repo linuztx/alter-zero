@@ -102,6 +102,11 @@ gets it back. They arrive through the one stdin reader as crossterm's
 panic hook and a failed start turn the mode off again, so a shell never
 inherits a terminal that reports its focus. `-p` never turns it on.
 
+A quit turns it off before anything else it does
+(`InlineViewport::stop_focus_reports`). Nothing reads the terminal from there
+on, and a `SessionEnd` hook can hold the quit for two seconds: the report of a
+window switched to meanwhile would be typed into the shell.
+
 - **Any key counts as being back** (`Session::note_user_activity`), as does a
   paste, for a terminal that says it lost the focus and never that it got it
   back.
@@ -309,7 +314,7 @@ demo's pause.
 | The command and the setting | `src/app/commands.rs`, `src/settings.rs`, `src/tui/config.rs` |
 | The cell and the strip's row | `src/ui/recap_cell.rs`, `src/ui/live.rs`, `src/ui/theme.rs` |
 | The record | `src/session.rs` (`RecapRecord`) |
-| Focus reports | `src/term.rs`, `src/tui/actions.rs`, `src/tui/ask.rs` |
+| Focus reports | `src/term.rs`, `src/tui/actions.rs`, `src/tui/ask.rs`, `src/tui/bootstrap.rs` (`shutdown`) |
 | Asking, stopping, committing, and the timer | `src/tui/recap.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The file's time | `src/tui/recorder.rs` (`sync_unasked`) |
 
@@ -334,6 +339,6 @@ demo's pause.
 - `scripts/smoke.sh 205` — the running app: `/recap` and the row it shows, one
   that lands under Ctrl+O, one Esc and one a message stops, `--continue`, a
   terminal left alone, whose session file is no newer for its recap, one left
-  during `/worktree` and one left alone with the row off. Phase 179 holds the
-  wait to no frames and no wakeups, and phase 153 holds `-p` to no focus
-  reports.
+  during `/worktree` and one left alone with the row off, and a quit that a
+  hook holds up. Phase 179 holds the wait to no frames and no wakeups, and
+  phase 153 holds `-p` to no focus reports.

@@ -1326,6 +1326,10 @@ impl<'t> Session<'t> {
     /// when the run recorded a conversation — the exit hint `main` prints after
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
+        // First, since nothing reads the terminal from here on
+        // (docs/slash-commands/recap.md). A `/worktree` switch leaves them on
+        // for the session it hands the terminal to.
+        self.term.stop_focus_reports();
         // Claude Code's reason for an interactive quit is
         // `prompt_input_exit`; a headless run's end is `other`.
         self.wind_down(if self.headless {
