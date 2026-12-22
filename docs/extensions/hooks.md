@@ -303,11 +303,18 @@ never existed:
 
   A slow hook can finish while the user is typing another draft. The
   refused prompt returns with its attachments. An open goal editor or
-  replacement confirmation closes first. The newer draft stays available
+  replacement confirmation closes first, and so does a Ctrl+R search. An open
+  permission prompt or ask modal keeps its field, and the refused prompt
+  becomes the draft it gives back. The newer draft stays available
   through ↑ and Ctrl+R for this session, with a goal draft recalled as
   `/goal <objective>`. As with Ctrl+C, recall keeps the text with large
   pastes expanded and stored secrets masked. See
   `docs/input/history-persistence.md`.
+
+  A notice the app committed meanwhile (a paste that failed, say) lies on top
+  of the submission by then. The submission is found under it and the notice
+  stays; it used to hide the refused prompt from the rollback, which left it in
+  the conversation for the model to read next turn.
 
   A background completion's follow-up and a goal continuation are synthetic
   turns, so they skip the event (`docs/slash-commands/goal.md`). Only a

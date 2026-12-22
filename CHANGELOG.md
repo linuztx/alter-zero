@@ -98,6 +98,12 @@ release heading when a version is cut.
   Removing or replacing an open server closes its details and clears
   any sign-in form.
 
+- **A message a hook refuses always comes back to the composer.** If the app
+  had shown a notice while the `UserPromptSubmit` hook was deciding, the
+  refused message stayed in the conversation and the model read it on the next
+  turn. If a permission prompt or a question is open, what you are typing there
+  stays, and the message is in the composer once you have answered.
+
 - **Meta Muse sign-in** now identifies Alter Zero to Meta so the device
   request can get a code. If a redirect or web page intervenes, the error
   names the host to check.

@@ -728,3 +728,138 @@ fn a_loading_prompt_never_outlives_its_turn() {
     app.begin_stream();
     assert_eq!(app.loading_prompt(), None);
 }
+
+#[test]
+fn a_command_is_taken_back_from_under_what_was_noted_meanwhile() {
+    for arrived in [false, true] {
+        let (mut app, command) = loading(COMMAND);
+        app.record_message(Role::Error, "Failed to paste image: no image");
+        app.record_message(Role::System, "! needs a command");
+        let why = if arrived {
+            app.record_prompt(&command, "What's weather in Paris?");
+            assert!(app.block_prompt("no weather"));
+            "Prompt blocked by UserPromptSubmit hook: no weather"
+        } else {
+            assert!(app.fail_prompt(&command, "no such city"));
+            "Failed to load /everything:args-prompt: no such city"
+        };
+        assert_eq!(
+            recorded(&app),
+            [
+                "Error: Failed to paste image: no image".to_string(),
+                "System: ! needs a command".to_string(),
+                format!("Error: {why}"),
+            ]
+        );
+        assert_eq!(app.input.text(), COMMAND);
+    }
+}
+
+/// A command sent with a picture, and typed while it loads: a draft with a
+/// picture of its own and a paste long enough to collapse. Returns the draft
+/// as ↑ brings it back.
+fn drafting_while_loading() -> (App, std::sync::Arc<crate::mcp::McpPromptCommand>, String) {
+    let mut app = prompts_app();
+    type_str(&mut app, COMMAND);
+    type_str(&mut app, " ");
+    app.attach_image("sent.png".into());
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    let images = app.take_submission_images();
+    app.record_user_message_with_images(
+        &run.text,
+        images.into_iter().map(|(_, path)| path).collect(),
+    );
+    app.begin_stream();
+    app.begin_prompt_load(&run.command.server);
+    let paste = "x".repeat(crate::paste::LARGE_PASTE_CHAR_THRESHOLD + 1);
+    app.on_paste(&paste);
+    app.attach_image("draft.png".into());
+    (app, run.command, format!("{paste}[Image #1]"))
+}
+
+/// The box holds the command and its picture again, and the draft it
+/// displaced is a recall away, its paste whole and its picture let go.
+fn assert_returned(app: &mut App, draft: &str) {
+    assert_eq!(app.input.text(), format!("{COMMAND} [Image #1]"));
+    assert_eq!(app.images, [("[Image #1]".into(), "sent.png".into())]);
+    assert_eq!(
+        app.take_discarded_images(),
+        [std::path::PathBuf::from("draft.png")],
+        "the draft's own picture"
+    );
+    assert_eq!(app.input_history.up().as_deref(), Some(draft));
+}
+
+#[test]
+fn a_command_returns_to_the_draft_an_open_question_keeps() {
+    use crate::permission::{PermissionDecision, PermissionKind, PermissionRequest};
+    let (mut app, command, draft) = drafting_while_loading();
+    app.open_permission(PermissionRequest {
+        id: "p1".into(),
+        kind: PermissionKind::Bash,
+        target: "make".into(),
+        body: String::new(),
+        detail: None,
+        agent: None,
+        agent_id: None,
+        check_failure: None,
+    });
+    app.on_key(key(KeyCode::Tab));
+    type_str(&mut app, "not this one");
+    assert!(app.fail_prompt(&command, "no such city"));
+    assert_eq!(app.input.text(), "not this one", "the answer under way");
+    let Action::ResolvePermission { decision, .. } = app.on_key(key(KeyCode::Enter)) else {
+        panic!("not answered");
+    };
+    assert_eq!(
+        decision,
+        PermissionDecision::Deny(Some("not this one".into()))
+    );
+    assert_returned(&mut app, &draft);
+}
+
+#[test]
+fn a_command_returns_to_the_draft_the_ask_modal_keeps() {
+    use crate::ask::{AskDecision, AskOption, AskQuestion, AskRequest};
+    let option = |label: &str| AskOption {
+        label: label.into(),
+        description: String::new(),
+        preview: None,
+    };
+    let (mut app, command, draft) = drafting_while_loading();
+    app.open_ask(AskRequest {
+        id: "a1".into(),
+        questions: vec![AskQuestion {
+            question: "Which city?".into(),
+            header: "City".into(),
+            options: vec![option("Rome"), option("Oslo")],
+            multi_select: false,
+        }],
+    });
+    // The Other field, with a paste that collapses in it too.
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Enter));
+    let answer = "y".repeat(crate::paste::LARGE_PASTE_CHAR_THRESHOLD + 2);
+    app.paste_into_ask(&answer);
+    assert!(app.fail_prompt(&command, "no such city"));
+    let Action::ResolveAsk {
+        decision: AskDecision::Submitted(answers),
+        ..
+    } = app.on_key(key(KeyCode::Enter))
+    else {
+        panic!("not answered");
+    };
+    assert_eq!(answers[0].labels, [answer]);
+    assert_returned(&mut app, &draft);
+}
+
+#[test]
+fn a_command_that_returns_ends_a_history_search() {
+    let (mut app, command, draft) = drafting_while_loading();
+    app.on_key(ctrl('r'));
+    type_str(&mut app, "every");
+    assert!(app.fail_prompt(&command, "no such city"));
+    assert!(app.history_search.is_none());
+    assert_returned(&mut app, &draft);
+}

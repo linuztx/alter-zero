@@ -94,6 +94,7 @@ pub use self::commands::{
 };
 pub use self::compact::{BackgroundCompaction, COMPACT_VERB, Compaction, CompactionRow};
 pub(crate) use self::compact::{estimate_messages_tokens, message_tokens};
+use self::composer::SavedDraft;
 pub use self::composer::{SHELL_EMPTY_NOTICE, shell_query};
 pub use self::context_usage::{ContextUsagePage, ContextUsageRow};
 pub use self::diff::{DiffFilter, DiffFocus, DiffReview};

@@ -9,6 +9,14 @@ use super::*;
 /// `Prefix a command with ! to run it locally`.
 pub const SHELL_EMPTY_NOTICE: &str = "Type a command after ! to run it locally (e.g. !ls)";
 
+/// The composer's draft while a modal has the box.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SavedDraft {
+    text: String,
+    cursor: usize,
+    shell_mode: bool,
+}
+
 /// The shell command in `input`, if it is a **`!`-prefixed** line: a leading
 /// `!` followed by the rest of the line (spaces and all — unlike
 /// [`command_query`], a shell command obviously contains whitespace). `Some("")`
@@ -196,14 +204,59 @@ impl App {
         // only the paths travel a separate channel. See `docs/input/image-paste.md`.
         self.discard_attachments();
         // Spliced first, so a value inside a large paste is redacted too.
-        let text = if self.pasted.is_empty() {
-            text
-        } else {
-            let expanded = crate::paste::expand_pastes(&text, &self.pasted);
+        let text = crate::paste::expand_pastes_consuming(&text, &mut self.pasted);
+        // A modal's own field still has its pastes
+        // ([`edit_own_draft`](App::edit_own_draft)).
+        if !self.modal_open() {
             self.pasted.clear();
-            expanded
-        };
+        }
         self.mask_typed(text)
+    }
+
+    /// Empty the box for a modal's own field, handing back the draft it held
+    /// for [`put_draft_back`](App::put_draft_back).
+    pub(super) fn set_draft_aside(&mut self) -> SavedDraft {
+        let draft = SavedDraft {
+            text: self.input.text().to_string(),
+            cursor: self.input.cursor(),
+            shell_mode: self.shell_mode,
+        };
+        self.input.clear();
+        self.shell_mode = false;
+        draft
+    }
+
+    pub(super) fn put_draft_back(&mut self, draft: &SavedDraft) {
+        self.input.set_text_with_cursor(&draft.text, draft.cursor);
+        self.shell_mode = draft.shell_mode;
+    }
+
+    /// Run `edit` on the user's own draft. An open modal has the box and
+    /// keeps the draft, so the two change places while `edit` runs.
+    pub(super) fn edit_own_draft(&mut self, edit: impl FnOnce(&mut Self)) {
+        let Some(draft) = self.draft_aside().cloned() else {
+            edit(self);
+            return;
+        };
+        let field = self.set_draft_aside();
+        self.put_draft_back(&draft);
+        edit(self);
+        // The palette hangs off the box, which is the modal's.
+        self.command_menu = None;
+        let draft = self.set_draft_aside();
+        if let Some(aside) = self.draft_aside() {
+            *aside = draft;
+        }
+        self.put_draft_back(&field);
+    }
+
+    /// The draft an open modal keeps, if one is open.
+    fn draft_aside(&mut self) -> Option<&mut SavedDraft> {
+        match (&mut self.permission, &mut self.ask) {
+            (Some(prompt), _) => Some(&mut prompt.saved),
+            (None, Some(prompt)) => Some(&mut prompt.saved),
+            (None, None) => None,
+        }
     }
 
     /// If the cursor is on an atomic placeholder — a large-paste

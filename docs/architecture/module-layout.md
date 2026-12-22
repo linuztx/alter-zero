@@ -57,7 +57,7 @@ widened for the split.
 | `status.rs` | `TurnStatus`, `TurnSummary`, `TokenArrow`, `RetryInfo` and the token tally the spinner line renders. |
 | `action.rs` | `Action`: what a key press asks the loop to do. |
 | `keys.rs` | `on_key` (dispatch by `View`) and the conversation view's key map. |
-| `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
+| `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode, the draft an open modal keeps. |
 | `commands.rs` | The `COMMANDS` registry, the `/token` filter, running the highlighted command and `/goal` argument completion. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
 | `goal.rs` | `/goal` commands, the editor, confirmations, accounting and turn decisions (`docs/slash-commands/goal.md`). |

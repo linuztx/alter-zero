@@ -1109,56 +1109,34 @@ impl App {
         }
         let goal_submission = self.reject_goal_submission();
         self.status = None;
+        // The model has read nothing yet, so all that can lie on top of the
+        // submission are notes and the app's own lines, such as a paste that
+        // failed while a hook was deciding or an MCP prompt was loading.
+        let submitted = self.history.iter().rposition(|item| match item {
+            HistoryItem::HookNote(_) => false,
+            HistoryItem::Message(m) => !matches!(m.role, Role::Local | Role::System | Role::Error),
+            _ => true,
+        });
+        let mut after = self.history.split_off(submitted.map_or(0, |last| last + 1));
         // A summary shown while the hook was deciding can contain the
         // refused objective. Remove that echo and its guidance with the
         // submission. Session-start notes and unrelated local notices stay.
-        let mut kept: Vec<HistoryItem> = Vec::new();
-        loop {
-            let remove = match self.history.last() {
-                Some(HistoryItem::HookNote(note)) => {
-                    note.is_prompt() || (goal_submission && note.label == "Goal")
-                }
-                Some(HistoryItem::Message(message)) if message.role == Role::Local => {
-                    goal_submission
-                }
-                _ => break,
-            };
-            let item = self.history.pop();
-            if !remove {
-                kept.extend(item);
+        after.retain(|item| match item {
+            HistoryItem::HookNote(note) => {
+                !note.is_prompt() && !(goal_submission && note.label == "Goal")
             }
-        }
+            HistoryItem::Message(m) => !(goal_submission && m.role == Role::Local),
+            _ => true,
+        });
         let rolled =
             matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         let restored = rolled.then(|| self.take_trailing_user_messages());
-        kept.reverse();
-        self.history.append(&mut kept);
+        self.history.append(&mut after);
         if let Some((text, pairs)) = restored {
-            // A slow hook may answer over a newer draft or a goal page.
-            // Retire the page before restoring a chat prompt into its field.
-            // Like Ctrl+C, preserve the displaced draft only for local recall,
-            // expanding pastes, masking secrets and dropping its attachments.
-            let (draft, _) = self.take_draft();
-            let draft = match self.goal_page.take() {
-                Some(GoalPage::Edit) if !draft.is_empty() => format!("/goal {draft}"),
-                Some(GoalPage::Replace { objective, .. }) => format!("/goal {objective}"),
-                _ if self.shell_mode => format!("!{draft}"),
-                _ => draft,
-            };
-            if !draft.is_empty() {
-                self.input_history.record_ephemeral(&draft);
-            }
-            // The /init special case, the interrupt-undo's rule: the user
-            // typed "/init", not the canned prompt (docs/slash-commands/init.md).
-            let text = if goal_submission {
-                format!("/goal {text}")
-            } else if text == INIT_PROMPT.trim_end() {
-                "/init".to_string()
-            } else {
-                text
-            };
-            self.recall_input(&text);
-            self.images = pairs;
+            // The answer can come at any time, so the box may be a search's
+            // or a modal's by now.
+            self.cancel_history_search();
+            self.edit_own_draft(|app| app.return_submission(text, pairs, goal_submission));
         }
         if let Some(notice) = notice {
             self.record_message(Role::Error, notice);
@@ -1169,6 +1147,40 @@ impl App {
         // prefix (docs/rendering/tool-view-performance.md).
         self.history_generation += 1;
         rolled
+    }
+
+    /// Put a submission taken back out of history into the composer.
+    fn return_submission(
+        &mut self,
+        text: String,
+        images: Vec<(String, PathBuf)>,
+        goal_submission: bool,
+    ) {
+        // A slow hook may answer over a newer draft or a goal page.
+        // Retire the page before restoring a chat prompt into its field.
+        // Like Ctrl+C, preserve the displaced draft only for local recall,
+        // expanding pastes, masking secrets and dropping its attachments.
+        let (draft, _) = self.take_draft();
+        let draft = match self.goal_page.take() {
+            Some(GoalPage::Edit) if !draft.is_empty() => format!("/goal {draft}"),
+            Some(GoalPage::Replace { objective, .. }) => format!("/goal {objective}"),
+            _ if self.shell_mode => format!("!{draft}"),
+            _ => draft,
+        };
+        if !draft.is_empty() {
+            self.input_history.record_ephemeral(&draft);
+        }
+        // The /init special case, the interrupt-undo's rule: the user
+        // typed "/init", not the canned prompt (docs/slash-commands/init.md).
+        let text = if goal_submission {
+            format!("/goal {text}")
+        } else if text == INIT_PROMPT.trim_end() {
+            "/init".to_string()
+        } else {
+            text
+        };
+        self.recall_input(&text);
+        self.images = images;
     }
 }
 

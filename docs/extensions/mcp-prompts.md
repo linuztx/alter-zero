@@ -196,6 +196,15 @@ over is dropped.
 Text typed while the prompt loads queues as in any turn. After a failure it is
 sent on its own.
 
+**A command comes back to whatever the box has become**
+(`App::rollback_prompt`). The server can take seconds, and by then the app may
+have noted something under the command, or the user may be answering a
+permission prompt, in the ask modal or searching with Ctrl+R. The command is
+found under the note and the note stays. A modal keeps the field the user is
+typing in, and the command becomes the draft it gives back when it closes. A
+search closes. The draft the command displaces is one ↑ away, as after any
+refused message (`docs/extensions/hooks.md`).
+
 ## The connection
 
 `prompts/list` is asked only of a server that declares the `prompts`

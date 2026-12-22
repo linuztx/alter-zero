@@ -23,9 +23,7 @@ pub struct PermissionPrompt {
     pub amend: bool,
     /// The composer draft this prompt displaced — restored verbatim when it
     /// closes, so a request landing mid-sentence costs nothing.
-    saved_input: String,
-    saved_cursor: usize,
-    saved_shell_mode: bool,
+    pub(super) saved: SavedDraft,
 }
 
 impl App {
@@ -97,18 +95,12 @@ impl App {
         self.backtrack = Backtrack::default();
         self.background_focus = false;
         self.agent_selection = None;
-        let saved_input = self.input.text().to_string();
-        let saved_cursor = self.input.cursor();
-        let saved_shell_mode = self.shell_mode;
-        self.input.clear();
-        self.shell_mode = false;
+        let saved = self.set_draft_aside();
         self.permission = Some(PermissionPrompt {
             request,
             selected: 0,
             amend: false,
-            saved_input,
-            saved_cursor,
-            saved_shell_mode,
+            saved,
         });
     }
 
@@ -121,9 +113,7 @@ impl App {
         let Some(prompt) = self.permission.take() else {
             return;
         };
-        self.input
-            .set_text_with_cursor(&prompt.saved_input, prompt.saved_cursor);
-        self.shell_mode = prompt.saved_shell_mode;
+        self.put_draft_back(&prompt.saved);
     }
 
     /// Drop the open prompt and every queued one (Esc, `/clear`, a quit),

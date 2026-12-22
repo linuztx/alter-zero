@@ -497,7 +497,7 @@ impl App {
 
     /// Cancel the search, restoring the draft — text *and* cursor — from
     /// before it opened (codex's `cancel_history_search` → `restore_draft`).
-    fn cancel_history_search(&mut self) {
+    pub(super) fn cancel_history_search(&mut self) {
         if let Some(search) = self.history_search.take() {
             self.input = search.snapshot;
             self.shell_mode = search.snapshot_shell;
