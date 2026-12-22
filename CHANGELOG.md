@@ -149,6 +149,10 @@ release heading when a version is cut.
   them without calling the Skill tool a second time.
   [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
 
+- **An Esc that arrives together with the next key** no longer types part of
+  that key into the composer. Over a slow connection, Esc and then ↑ could
+  leave `[A` in your draft.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

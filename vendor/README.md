@@ -74,7 +74,8 @@ event source and event stream. `Cargo.toml` points at it through `[patch.crates-
   the 1024-byte buffer is noted (`tty_unread`), and `try_read` reads what
   such a read left behind (`read_unread`) before it waits on the terminal
   again. A hangup ends the read loop. The poll takes one readiness
-  notification at a time so a resize cannot swallow a key or vice versa.
+  notification at a time so a resize cannot swallow a key or vice versa. An
+  Esc read together with the sequence after it leaves that sequence whole.
 - `src/event/stream.rs` — the blocking poll wakes the stream on a hangup.
   Both the worker and the immediate poll can be the first to see EOF.
 - `src/terminal/sys/file_descriptor.rs` — `FileDesc::has_input`, the
@@ -130,13 +131,27 @@ poll need never report the closed descriptor again. The end of the stream
 lets the session run its usual shutdown. Phase 197 closes the master of a
 pseudo-terminal after a shell turn and waits for the app to exit.
 
+### An Esc and the sequence behind it
+
+Esc is one byte, `ESC`, and so is the start of an arrow key. When both were
+read in one piece, `ESC ESC [ A`, the parser gave one Esc for the first two
+bytes and dropped them together, and what was left of the arrow, `[A`, was
+typed into the composer. That takes an Esc and the next key arriving within
+one read: over a slow connection, or while the loop is painting.
+
+The patched parser keeps the second escape when a `[` or an `O` follows it in
+the same read. Only those two open a sequence. Any other byte behind two Escs
+is a key of its own, and reading it with the second Esc would make it an Alt
+chord nobody pressed. `scripts/smoke.sh` Phase 161 sends an Esc, a ← and a
+letter in one write.
+
 ### Why vendored
 
 0.29.0 is the latest release, and crossterm's master reads the terminal the
 same way. Delete `vendor/crossterm`, its line in `[patch.crates-io]` and the
 `[profile.release.package.crossterm]` override in `Cargo.toml` once a
 crossterm release reads a burst whole, preserves simultaneous readiness
-notifications and ends its stream on hangup.
+notifications, ends its stream on hangup and keeps the sequence behind an Esc.
 Check that ratatui's own crossterm requirement moves with it, since the
 patch replaces the one crate both depend on.
 
