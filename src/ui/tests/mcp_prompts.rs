@@ -3,7 +3,7 @@
 //! show (`docs/extensions/mcp-prompts.md`).
 
 use super::*;
-use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer, McpPrompts, McpServerStatus};
+use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer, McpServerStatus};
 use crate::ui::live::preview_lines;
 use crate::ui::theme::{
     MENU_DESC_COL, MENU_MAX_COMMANDS, MENU_NO_MATCH, TOOL_PULSE_PERIOD, menu_dim_color,
@@ -40,7 +40,7 @@ fn server(name: &str, prompts: Vec<McpPromptInfo>) -> McpPromptServer {
 /// A session with the protocol's reference server and one like the user's.
 fn prompts_app() -> App {
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(vec![
+    app.set_mcp_prompts(vec![
         server(
             "everything",
             vec![
@@ -63,7 +63,7 @@ fn prompts_app() -> App {
                 vec![],
             )],
         ),
-    ]));
+    ]);
     app
 }
 
@@ -94,10 +94,7 @@ fn a_prompts_row_is_its_command_its_tag_and_what_it_does() {
     );
     // Without a description there is nothing after the tag.
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
-        "s",
-        vec![prompt("p", "", vec![])],
-    )]));
+    app.set_mcp_prompts(vec![server("s", vec![prompt("p", "", vec![])])]);
     app.on_paste("/s:");
     assert_eq!(band(&app, 80), ["→ /s:p (MCP)", "  (1/1)"]);
 }
@@ -184,14 +181,14 @@ fn the_built_in_rows_read_the_same_beside_prompts() {
     };
     let without = bare(&mut App::new());
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
+    app.set_mcp_prompts(vec![server(
         "context7",
         vec![prompt(
             "a-prompt-with-quite-a-long-name",
             "Look something up",
             vec![],
         )],
-    )]));
+    )]);
     let with = bare(&mut app);
     let commands = without.len() - 1;
     assert_eq!(with[..commands], without[..commands]);
@@ -230,7 +227,7 @@ fn a_long_list_of_prompts_scrolls_like_any_other() {
     let prompts = (1..=40)
         .map(|n| prompt(&format!("p{n:02}"), "Does it", vec![]))
         .collect();
-    app.set_mcp_prompts(McpPrompts::new(vec![server("s", prompts)]));
+    app.set_mcp_prompts(vec![server("s", prompts)]);
     app.on_paste("/s:");
     for _ in 0..20 {
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
@@ -317,7 +314,7 @@ fn the_band_fits_any_width_a_row_an_argument() {
 #[test]
 fn a_description_of_several_lines_is_one_row_of_the_band() {
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
+    app.set_mcp_prompts(vec![server(
         "s",
         vec![prompt(
             "p",
@@ -328,7 +325,7 @@ fn a_description_of_several_lines_is_one_row_of_the_band() {
                 false,
             )],
         )],
-    )]));
+    )]);
     app.on_paste("/s:p ");
     assert_eq!(
         band(&app, 80),
@@ -345,10 +342,7 @@ fn a_prompt_with_many_arguments_shows_the_ones_around_the_caret() {
     let arguments = (1..=9)
         .map(|n| argument(&format!("a{n}"), "", true))
         .collect();
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
-        "s",
-        vec![prompt("p", "", arguments)],
-    )]));
+    app.set_mcp_prompts(vec![server("s", vec![prompt("p", "", arguments)])]);
     app.on_paste("/s:p 1 2 3 4 5");
     assert_eq!(
         band(&app, 80),
@@ -366,7 +360,7 @@ fn a_prompt_with_many_arguments_shows_the_ones_around_the_caret() {
 #[test]
 fn a_long_argument_name_leaves_room_for_what_it_is() {
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
+    app.set_mcp_prompts(vec![server(
         "s",
         vec![prompt(
             "p",
@@ -376,7 +370,7 @@ fn a_long_argument_name_leaves_room_for_what_it_is() {
                 argument("b", "Short", false),
             ],
         )],
-    )]));
+    )]);
     app.on_paste("/s:p ");
     assert_eq!(
         band(&app, 40),

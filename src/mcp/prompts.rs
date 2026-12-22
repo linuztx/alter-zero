@@ -2,7 +2,7 @@
 //! `prompts/list` and `prompts/get` shapes, the slash command each prompt
 //! becomes, the arguments typed after it, and the block the model reads.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -562,18 +562,38 @@ impl McpPrompts {
     /// one can be typed.
     #[must_use]
     pub fn new(servers: Vec<McpPromptServer>) -> Self {
-        let mut prompts = Self::default();
+        Self::default().relisted(servers)
+    }
+
+    /// The commands now that the servers are as `servers` says. A prompt
+    /// still listed keeps its name, whatever has joined it: a command being
+    /// chosen or typed must not come to run another prompt.
+    #[must_use]
+    pub fn relisted(&self, servers: Vec<McpPromptServer>) -> Self {
+        let mut names: HashMap<&str, HashMap<&str, &str>> = HashMap::new();
+        for command in &self.commands {
+            let server = names.entry(&command.server).or_default();
+            server.insert(&command.prompt.name, &command.name);
+        }
+        let kept = |server: &str, prompt: &str| names.get(server)?.get(prompt).copied();
+        // Every name that stays, before one is given to a prompt that is new.
         let mut taken: HashSet<String> = HashSet::new();
+        for server in &servers {
+            let prompts = server.prompts.iter();
+            let staying = prompts.filter_map(|prompt| kept(&server.name, &prompt.name));
+            taken.extend(staying.map(str::to_string));
+        }
+        let mut prompts = Self::default();
         for server in servers {
             let prefix = format!("{}:", command_word(&server.name));
             for prompt in server.prompts {
-                let word = format!("{prefix}{}", command_word(&prompt.name));
-                let mut name = word.clone();
-                let mut copy = 2;
-                while !taken.insert(name.clone()) {
-                    name = format!("{word}_{copy}");
-                    copy += 1;
-                }
+                let name = match kept(&server.name, &prompt.name) {
+                    Some(name) => name.to_string(),
+                    None => {
+                        let word = format!("{prefix}{}", command_word(&prompt.name));
+                        free_name(&word, &mut taken)
+                    }
+                };
                 prompts.commands.push(Arc::new(McpPromptCommand {
                     name,
                     server: server.name.clone(),
@@ -638,6 +658,17 @@ impl McpPrompts {
             McpServerStatus::Off => "MCP is off — /settings".to_string(),
         }))
     }
+}
+
+/// `word`, or with `_2`, `_3` after it once `taken` has it. Takes it.
+fn free_name(word: &str, taken: &mut HashSet<String>) -> String {
+    let mut name = word.to_string();
+    let mut copy = 2;
+    while !taken.insert(name.clone()) {
+        name = format!("{word}_{copy}");
+        copy += 1;
+    }
+    name
 }
 
 fn lowercase(text: &str) -> impl Iterator<Item = char> {
@@ -1258,6 +1289,34 @@ mod tests {
         assert_eq!(
             command_names(&prompts),
             ["a:b:c", "a:x_y", "a:x_y_2", "a:x_y_3", "a:b:c_2"]
+        );
+    }
+
+    #[test]
+    fn a_prompt_keeps_its_name_while_it_is_listed() {
+        let names = |prompts: &McpPrompts| {
+            let commands = prompts.commands().iter();
+            commands
+                .map(|command| format!("{} is /{}", command.prompt.name, command.name))
+                .collect::<Vec<_>>()
+        };
+        let before = McpPrompts::new(vec![server("s", &["x_y", "z"])]);
+        // One that reads the same is listed ahead of it now.
+        let after = before.relisted(vec![server("s", &["x y", "x_y", "x\ty"])]);
+        assert_eq!(
+            names(&after),
+            ["x y is /s:x_y_2", "x_y is /s:x_y", "x\ty is /s:x_y_3"]
+        );
+        // The others going changes nothing, and what they leave is free.
+        let alone = after.relisted(vec![server("s", &["x\ty"])]);
+        assert_eq!(names(&alone), ["x\ty is /s:x_y_3"]);
+        let back = alone.relisted(vec![server("s", &["x_y", "x\ty"])]);
+        assert_eq!(names(&back), ["x_y is /s:x_y", "x\ty is /s:x_y_3"]);
+        // Another server's prompt of the same name is another prompt.
+        let both = before.relisted(vec![server("s:x_y", &["z"]), server("s", &["x_y:z", "z"])]);
+        assert_eq!(
+            names(&both),
+            ["z is /s:x_y:z", "x_y:z is /s:x_y:z_2", "z is /s:z"]
         );
     }
 

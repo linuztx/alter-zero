@@ -47,7 +47,11 @@ command.
   (`app::command_query`).
 - **A name that is taken** (two prompts of one server that differ only in
   their spaces, a server `a:b` beside a server `a`) gets `_2`, `_3` in the
-  order the servers list them, so no prompt is out of reach.
+  order the servers list them, so no prompt is out of reach. A prompt keeps the
+  name it has for as long as it stays listed (`McpPrompts::relisted`). Were the
+  names handed out again each time, a new `a b` listed ahead of `a_b` would take
+  `/s:a_b` from it, and the command highlighted or already in the box would run
+  the wrong prompt.
 - **The prompts come last**, after the built-in commands and the skills, in the
   order `/mcp` lists the servers. A server that connects or changes its list
   under an open palette moves no other row, and never changes which one Enter

@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::mcp::{McpPromptArgument, McpPromptCommand, McpPromptMatch, McpPrompts};
+use crate::mcp::{
+    McpPromptArgument, McpPromptCommand, McpPromptMatch, McpPromptServer, McpPrompts,
+};
 
 /// The toast for a prompt's command typed into an agent's session: it starts
 /// a turn, and those are the main conversation's.
@@ -43,7 +45,8 @@ impl App {
     /// Take the prompts the session's servers offer now. An open palette
     /// keeps its highlight on the command it was on: a server's rows can
     /// land above it between the look and the Enter.
-    pub fn set_mcp_prompts(&mut self, prompts: McpPrompts) {
+    pub fn set_mcp_prompts(&mut self, servers: Vec<McpPromptServer>) {
+        let prompts = self.mcp_prompts.relisted(servers);
         if self.mcp_prompts == prompts {
             return;
         }

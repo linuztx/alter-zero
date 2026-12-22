@@ -346,7 +346,7 @@ fn the_tools_and_tool_detail_pages_render() {
 /// `everything` connected with two prompts, its page open, and the session's
 /// commands made from the same list.
 fn prompts_page_app() -> App {
-    use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer, McpPrompts};
+    use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer};
     let mut server = snapshot("everything", McpScope::User, McpServerStatus::Connected);
     server.prompts = vec![
         McpPromptInfo {
@@ -374,11 +374,11 @@ fn prompts_page_app() -> App {
         },
     ];
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(vec![McpPromptServer {
+    app.set_mcp_prompts(vec![McpPromptServer {
         name: server.name.clone(),
         status: server.status.clone(),
         prompts: server.prompts.clone(),
-    }]));
+    }]);
     app.open_mcp_menu(vec![server]);
     app.on_key(key(KeyCode::Enter)); // its detail
     app

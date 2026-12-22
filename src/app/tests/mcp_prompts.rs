@@ -2,7 +2,7 @@
 //! (`docs/extensions/mcp-prompts.md`).
 
 use super::*;
-use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer, McpPrompts, McpServerStatus};
+use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer, McpServerStatus};
 
 fn prompt(name: &str, arguments: &[(&str, bool)]) -> McpPromptInfo {
     McpPromptInfo {
@@ -43,7 +43,7 @@ fn everything() -> McpPromptServer {
 
 fn app_with(servers: Vec<McpPromptServer>) -> App {
     let mut app = App::new();
-    app.set_mcp_prompts(McpPrompts::new(servers));
+    app.set_mcp_prompts(servers);
     app
 }
 
@@ -268,19 +268,45 @@ fn an_open_palette_follows_the_servers() {
     assert_eq!(highlighted(&app).unwrap(), "everything:simple-prompt");
     // Another server's rows land above it: Enter still runs the row that
     // was highlighted.
-    app.set_mcp_prompts(McpPrompts::new(vec![
+    app.set_mcp_prompts(vec![
         server("everything-else", vec![prompt("one", &[])]),
         everything(),
-    ]));
+    ]);
     assert_eq!(highlighted(&app).unwrap(), "everything:simple-prompt");
     // Its server goes, and the highlight stays on a row there is.
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
-        "everything-else",
-        vec![prompt("one", &[])],
-    )]));
+    app.set_mcp_prompts(vec![server("everything-else", vec![prompt("one", &[])])]);
     assert_eq!(highlighted(&app).unwrap(), "everything-else:one");
-    app.set_mcp_prompts(McpPrompts::default());
+    app.set_mcp_prompts(Vec::new());
     assert_eq!(highlighted(&app), None);
+}
+
+/// A server whose prompts are called `names`, each needing one argument.
+fn asking(names: &[&str]) -> Vec<McpPromptServer> {
+    let prompts = names.iter().map(|name| prompt(name, &[("topic", true)]));
+    vec![server("s", prompts.collect())]
+}
+
+#[test]
+fn a_changed_list_keeps_the_highlight_on_its_prompt() {
+    let mut app = app_with(asking(&["a_b"]));
+    type_str(&mut app, "/s:a");
+    // One that reads the same as a command, listed ahead of it.
+    app.set_mcp_prompts(asking(&["a b", "a_b"]));
+    app.on_key(key(KeyCode::Enter));
+    type_str(&mut app, "tides");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(run.command.prompt.name, "a_b");
+}
+
+#[test]
+fn a_changed_list_keeps_the_command_in_the_box_on_its_prompt() {
+    let mut app = app_with(asking(&["a_b"]));
+    type_str(&mut app, "/s:a");
+    app.on_key(key(KeyCode::Enter));
+    type_str(&mut app, "tides");
+    app.set_mcp_prompts(asking(&["a b", "a_b"]));
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(run.command.prompt.name, "a_b");
 }
 
 // ===== typing a command =====
@@ -392,10 +418,7 @@ fn a_prompt_that_runs_takes_down_the_toast_that_said_it_couldnt() {
         ..server("vercel", Vec::new())
     }]);
     refused(&mut app, "/vercel:vercel_help", KeyCode::Enter);
-    app.set_mcp_prompts(McpPrompts::new(vec![server(
-        "vercel",
-        vec![prompt("vercel_help", &[])],
-    )]));
+    app.set_mcp_prompts(vec![server("vercel", vec![prompt("vercel_help", &[])])]);
     ran(enter(&mut app, ""));
     assert!(app.toast().is_none(), "it is connected");
 
@@ -857,9 +880,9 @@ fn the_band_goes_with_its_server() {
     let mut app = prompts_app();
     type_str(&mut app, "/everything:args-prompt ");
     assert!(band(&app).is_some());
-    app.set_mcp_prompts(McpPrompts::default());
+    app.set_mcp_prompts(Vec::new());
     assert!(band(&app).is_none());
-    app.set_mcp_prompts(McpPrompts::new(vec![everything()]));
+    app.set_mcp_prompts(vec![everything()]);
     assert!(band(&app).is_some(), "and comes back with it");
 }
 

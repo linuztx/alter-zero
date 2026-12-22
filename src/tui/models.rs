@@ -2451,8 +2451,7 @@ impl Session<'_> {
         });
         // …and the prompts the servers offer, each a slash command
         // (docs/extensions/mcp-prompts.md).
-        self.app
-            .set_mcp_prompts(alter_zero::mcp::McpPrompts::new(self.mcp.prompt_servers()));
+        self.app.set_mcp_prompts(self.mcp.prompt_servers());
     }
 
     /// Say that the provider file had problems — the skills toast's rule
