@@ -337,6 +337,16 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
         selects: |cue| cue.mentions("todo") || cue.mentions("task"),
         play: Play::Script(turns::tasks_turn),
     },
+    // The same skill started by a message that opens with its `/name`: the
+    // app makes the call, so the cell comes before the reply
+    // (docs/input/slash-skills.md). Exactly at the start, since a `/dataviz`
+    // anywhere else is prose.
+    Scenario {
+        #[cfg(test)]
+        name: "skill-start",
+        selects: |cue| cue.starts_with("/dataviz"),
+        play: Play::Script(turns::skill_start_turn),
+    },
     // Loading an authored `SKILL.md` into the conversation — the one-line
     // cell over the whole body the model reads (docs/extensions/skills.md). The
     // `$dataviz` cue is the composer's `$` picker inserting a mention of the

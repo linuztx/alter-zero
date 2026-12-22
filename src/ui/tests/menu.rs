@@ -1292,7 +1292,7 @@ fn the_band_lists_every_binding_the_composer_answers() {
         "/ for commands",
         "! for shell command",
         "@ for file paths",
-        "$ for skills",
+        "$ to mention skills",
         "↑ for input history",
         "ctrl+r to search history",
         "shift+enter for newline",
@@ -1826,6 +1826,7 @@ fn smeta(name: &str, description: &str) -> crate::skills::SkillMetadata {
             .join(name)
             .join("SKILL.md"),
         plugin: None,
+        invocation: crate::skills::SkillInvocation::default(),
     }
 }
 
@@ -1846,6 +1847,116 @@ fn skill_app(text: &str, selected: usize) -> App {
         query: String::new(),
     });
     app
+}
+
+// ===== skills in the `/` palette (docs/input/slash-skills.md) =====
+
+/// The open palette over `skills`, its composer holding `input`.
+fn skill_palette(input: &str, selected: usize, skills: Vec<crate::skills::SkillMetadata>) -> App {
+    let mut app = palette(input, selected);
+    app.set_skills(skills);
+    app
+}
+
+/// Its rows as plain text, the counter left out.
+fn skill_palette_rows(app: &App, width: u16) -> Vec<String> {
+    let lines = command_menu_lines(app, width);
+    assert!(
+        lines
+            .iter()
+            .all(|line| cols(&plain(line)) <= usize::from(width)),
+        "width {width}: {lines:?}"
+    );
+    command_rows(&lines)
+}
+
+#[test]
+fn a_skill_takes_one_palette_row_cut_at_the_edge() {
+    // A command's description is written to fit and wraps where it cannot; a
+    // skill's is written for the model and runs to several sentences, which
+    // would push every other row out of the band.
+    let skills = vec![
+        smeta(
+            "dataviz",
+            "Generate or edit charts for websites, games, and apps. Read it first.",
+        ),
+        smeta("deploy", "Ship it"),
+    ];
+    let app = skill_palette("/d", 3, skills.clone());
+    let skill_rows = |width: u16| {
+        let rows = skill_palette_rows(&app, width);
+        rows[rows.len() - 2..].to_vec()
+    };
+    assert_eq!(
+        skill_rows(60),
+        [
+            "→ /dataviz                 Generate or edit charts for webs…",
+            "  /deploy                  Ship it",
+        ]
+    );
+    // The mark sits against the last word kept, never after a space…
+    assert_eq!(
+        skill_rows(56)[0],
+        "→ /dataviz                 Generate or edit charts for…"
+    );
+    // …and a terminal with the room says all of it.
+    assert!(skill_rows(120)[0].ends_with("Read it first."));
+    // One row each at every width, the band reserving what it paints.
+    for width in 1..=130 {
+        let app = skill_palette("/dataviz", 0, skills.clone());
+        let lines = command_menu_lines(&app, width);
+        let counter = cols(&counter_text(0, 1)) <= usize::from(width);
+        assert_eq!(lines.len(), 1 + usize::from(counter), "width {width}");
+        assert_eq!(usize::from(menu_rows(&app, width)), lines.len());
+        skill_palette_rows(&app, width);
+    }
+}
+
+#[test]
+fn a_skills_name_is_never_cut_to_make_room_for_its_description() {
+    // A plugin's skill carries its plugin's name, and two of them can share
+    // the column's whole width. The description starts after the name, or
+    // goes, and only a terminal narrower than the name cuts it.
+    let name = "commit-commands:commit-push-pr";
+    let app = skill_palette(
+        "/commit-c",
+        0,
+        vec![smeta(name, "Commit, push and open a PR")],
+    );
+    assert_eq!(
+        skill_palette_rows(&app, 80),
+        [format!("→ /{name}  Commit, push and open a PR")]
+    );
+    let shown = 2 + 1 + name.len();
+    for width in (shown as u16)..80 {
+        let rows = skill_palette_rows(&app, width);
+        assert!(
+            rows[0].starts_with(&format!("→ /{name}")),
+            "{width}: {rows:?}"
+        );
+        assert!(
+            rows[0].ends_with('…') || rows[0].ends_with(name) || rows[0].ends_with("a PR"),
+            "a cut says so: {rows:?}"
+        );
+    }
+    let rows = skill_palette_rows(&app, shown as u16 - 1);
+    assert_eq!(rows, [format!("→ /{}…", &name[..name.len() - 2])]);
+}
+
+#[test]
+fn a_skill_row_lights_up_like_a_command_row() {
+    let app = skill_palette("/dataviz", 0, vec![smeta("dataviz", "Charts")]);
+    let lines = command_menu_lines(&app, 80);
+    let spans = &lines[0].spans;
+    assert_eq!(spans[1].content, "/dataviz");
+    assert!(spans[1].style.add_modifier.contains(Modifier::BOLD));
+    assert!(
+        spans
+            .iter()
+            .filter(|s| !s.content.trim().is_empty())
+            .all(|s| s.style.fg == Some(menu_selected_color())),
+        "{spans:?}"
+    );
 }
 
 /// An app offering `n` skills, `skill-0` … `skill-{n-1}` in that order, its
@@ -2240,7 +2351,7 @@ fn the_skill_entry_is_an_ordinary_grid_slot() {
             "/ for commands",
             "! for shell command",
             "@ for file paths",
-            "$ for skills"
+            "$ to mention skills"
         ]
     );
     for width in BAND_WIDTHS {

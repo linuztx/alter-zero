@@ -648,17 +648,19 @@ pub fn ask_spec() -> Value {
 /// The `Skill` tool definition (`docs/extensions/skills.md`) — offered only when a
 /// **non-empty** [`crate::skills::SkillRegistry`] is attached
 /// (`LlmBackend::with_skills`): with no skills on disk the tool has nothing
-/// to load. Keep the matching-task, `$<name>` mention, and load-once guidance
-/// together and brief: this prose rides every request. The executor enforces
-/// deduplication even when the model calls again (`docs/extensions/skills.md`).
+/// to load. Keep the matching-task, `/<name>` and `$<name>`, and load-once
+/// guidance together and brief: this prose rides every request. The executor
+/// enforces deduplication even when the model calls again
+/// (`docs/extensions/skills.md`).
 #[must_use]
 pub fn skill_spec() -> Value {
     function_spec(
         crate::skills::SKILL_TOOL_NAME,
         "Load a skill's instructions before starting a matching task. Use only names \
-         listed in the system-reminder. A `$<name>` mention (e.g. `$commit`) requests \
-         that skill. Load each skill only once while its instructions remain in \
-         context. If already loaded, follow them without calling this tool again.",
+         listed in the system-reminder. A user message that opens with `/<name>`, or \
+         mentions `$<name>` (e.g. `$commit`), requests that skill. Load each skill \
+         only once while its instructions remain in context. If already loaded, \
+         follow them without calling this tool again.",
         json!({
             "type": "object",
             "properties": {
@@ -3620,18 +3622,21 @@ mod tests {
     }
 
     #[test]
-    fn the_skill_description_teaches_the_dollar_mention_syntax() {
+    fn the_skill_description_teaches_both_ways_a_message_names_one() {
         // The composer's `$` picker inserts mentions like `$commit`
         // (docs/input/skill-mentions.md) — the description is where the model
         // learns one is a load request, since the `<system-reminder>`
-        // listing carries the roster alone. There is no slash syntax: a
-        // leading `/` is the built-in command palette, never a skill.
+        // listing carries the roster alone. So is a message that opens with
+        // `/commit`: the app makes that call itself wherever it can, and
+        // leaves it to the model where the model's thinking hangs on making
+        // it (docs/input/slash-skills.md *When the name is sent alone*).
         let desc = skill_spec()["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
         assert!(desc.contains("`$<name>`"), "got {desc}");
         assert!(desc.contains("`$commit`"), "got {desc}");
+        assert!(desc.contains("opens with `/<name>`"), "got {desc}");
         assert!(!desc.contains("slash command"), "got {desc}");
         assert!(!desc.contains("/<something>"), "got {desc}");
         assert!(!desc.contains("/review-pr"), "got {desc}");

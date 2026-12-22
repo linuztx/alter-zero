@@ -11,7 +11,8 @@ type `$`, fuzzy-filter the discovered skills as you type, ↑/↓ to choose,
 separating space), Esc dismisses. The mention can sit **anywhere in the
 message** (`Hello world $dataviz …chart this`), and submitting a message that
 carries one makes the model **load that skill's manual** before answering,
-unless the instructions are already in its context:
+unless the instructions are already in its context. To run a skill rather than
+mention it, open the message with `/name` (`docs/input/slash-skills.md`):
 
 ```text
 ────────────────────────────────────────────────────────────────────────
@@ -106,15 +107,15 @@ case: the name dropped mid-sentence with no imperative, no "use", and no
 occurrence of the word *skill* anywhere. That is the case that separates a
 real mechanism from a prompt trick that only works on explicit phrasing.
 
-If a model ever *is* seen to ignore a mention, the answer is **not** to adopt
-eager injection (which would build a second path into the context, with its
-own cell, history item and resume handling to re-earn). It is to pre-seed the
-call: the loop resolves the mention at turn start and synthesizes the `skill`
-call itself, which the executor resolves through this same path — same cell,
-same records, no round trip, no compliance risk. The reason it is not the
-default is that it takes the decision away from the model, and a mention is
-not always a request: "don't bother with `$dataviz` for this one" is a
-sentence codex's eager injection cannot read and this design can.
+When a skill has to load, the answer is **not** eager injection (which would
+build a second path into the context, with its own cell, history item and
+resume handling to re-earn). It is to pre-seed the call: the app writes the
+`skill` call itself and the executor resolves it through this same path — same
+cell, same records, no round trip, no compliance risk. That is what a message
+that opens with `/name` does (`docs/input/slash-skills.md`). A mention leaves
+the decision to the model, because it is not always a request: "don't bother
+with `$dataviz` for this one" is a sentence codex's eager injection cannot
+read and this design can.
 
 ### Pure core (`skills.rs` — beside the rest of the skill model)
 
@@ -137,7 +138,10 @@ sentence codex's eager injection cannot read and this design can.
 - `App::skills` (private) + `App::set_skills` — the boundary injects the
   registry's **enabled** snapshot beside every listing render
   (`tui::models::Session::sync_skill_listing`), so the picker, the listing
-  and the tool set always agree; empty leaves `$` an ordinary dollar sign.
+  and the tool set always agree. A skill only the user may start is not among
+  the matches, since a mention asks the model to load it
+  (`docs/input/slash-skills.md` *Who may start one*); with none left to
+  mention, `$` is an ordinary dollar sign.
 - `refresh_skill_picker(had_mention)` — `refresh_file_search`'s logic over
   `mention_token`: open on the None→Some transition (Esc-dismiss is sticky
   within the mention), reset the highlight on query change, close when the

@@ -635,6 +635,39 @@ fn a_legacy_skill_is_read_leniently() {
 }
 
 #[test]
+fn a_plugins_skills_and_commands_say_who_may_start_them() {
+    // Claude Code plugins mark a command only a person should run with
+    // `disable-model-invocation: true` (docs/input/slash-skills.md *Who may
+    // start one*).
+    let fixture = claude();
+    fixture
+        .file(
+            "skills/house-style/SKILL.md",
+            "---\ndescription: How we write.\nuser-invocable: false\n---\nWrite.",
+        )
+        .file(
+            "commands/deploy.md",
+            "---\ndescription: Ship it.\ndisable-model-invocation: true\n---\nShip.",
+        )
+        .file("commands/status.md", "Say how things stand.");
+    let package = fixture.read();
+    let who: Vec<(&str, bool, bool)> = package
+        .components
+        .skills
+        .iter()
+        .map(|s| (s.name.as_str(), s.invocation.user, s.invocation.model))
+        .collect();
+    assert_eq!(
+        who,
+        [
+            ("reports:house-style", false, true),
+            ("reports:deploy", true, false),
+            ("reports:status", true, true),
+        ]
+    );
+}
+
+#[test]
 fn what_a_plugin_ships_that_is_not_used_here_is_listed() {
     let fixture = Fixture::new();
     fixture

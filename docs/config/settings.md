@@ -74,7 +74,9 @@ It has to. A round can request a whole **parallel batch**
 (`docs/tools/parallel-tools.md`) — ask a model to run six commands and it answers
 with six `tool_calls` in one round — so a per-round counter let a single round
 overspend the ceiling several times over: `Max tool calls 5` really ran 15, the
-reported bug. `run_agent` therefore spends the budget **per call**.
+reported bug. `run_agent` therefore spends the budget **per call**. What the
+user starts is outside it: the `skill` call the app makes for a message that
+opens with `/name` is not counted (`docs/input/slash-skills.md`).
 
 A round the budget can only partly afford is **clamped** rather than refused
 whole: as many of its calls as fit run, in the model's own order, and the rest

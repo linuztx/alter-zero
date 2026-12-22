@@ -95,14 +95,15 @@ impl Session<'_> {
     }
 
     /// Re-walk the skill roots and adopt what is there now — run at every turn
-    /// start (`docs/extensions/skills.md`).
+    /// start, and when a turn ends with nothing behind it
+    /// (`docs/extensions/skills.md`).
     ///
     /// The startup walk alone left a session frozen at the skills it booted
     /// with: adding one meant restarting, and a skill the *agent* had just
     /// written for you was invisible to the very next turn. The walk is three
     /// `read_dir`s per directory from the cwd up to the project root plus three
     /// personal ones (six at a repo root, nearly all `NotFound`) and one small
-    /// read per skill, against a turn that is about to make a network request.
+    /// read per skill, beside a turn's network requests.
     ///
     /// Four things follow from the new set, and they are spelled out here for
     /// the reason `apply_skill_toggle` spells out its four: the shared

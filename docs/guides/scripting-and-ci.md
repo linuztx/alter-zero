@@ -57,6 +57,17 @@ after it:
 alter-zero -p < task.md
 ```
 
+A prompt that starts with a [skill](using-skills.md)'s `/name` runs that
+skill, as it does in the app:
+
+```bash
+git diff --staged | alter-zero -p "/release-notes for the changes below"
+```
+
+Write a `$name` mention in single quotes, or the shell replaces it with a
+variable. The built-in commands, such as `/compact`, need the app; here they
+are ordinary text.
+
 Piped input is read to its end, up to 8 MiB; for anything larger, save it to a
 file and name the file in the prompt. On Unix, if stdin is a socket that
 stays silent for three seconds, the run goes on without it. On Windows,

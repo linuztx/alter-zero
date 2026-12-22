@@ -181,6 +181,43 @@ fn recalling_a_slash_token_reopens_the_palette() {
 }
 
 #[test]
+fn the_arrows_walk_the_history_past_a_recalled_skill() {
+    // `/dataviz` is a message, so it is in the history, and recalling it
+    // opens the palette. Were the palette to take the arrows then, ↑ could
+    // never get past it (docs/input/slash-skills.md *The `/` menu*).
+    let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+    submit(&mut app, "first");
+    submit(&mut app, "/dataviz");
+    submit(&mut app, "last");
+    let seen: Vec<String> = [KeyCode::Up, KeyCode::Up, KeyCode::Up, KeyCode::Down]
+        .into_iter()
+        .map(|code| {
+            app.on_key(key(code));
+            app.input.text().to_string()
+        })
+        .collect();
+    assert_eq!(seen, ["last", "/dataviz", "first", "/dataviz"]);
+    assert!(app.command_menu.is_some(), "Enter and Tab still act on it");
+    app.on_key(ctrl('n'));
+    assert_eq!(app.input.text(), "last", "Ctrl+N is ↓ here too");
+    app.on_key(ctrl('p'));
+    assert_eq!(app.input.text(), "/dataviz");
+}
+
+#[test]
+fn an_edited_recall_hands_the_arrows_back_to_the_palette() {
+    let mut app = app_with_skills(vec![skill("commit", "Write a commit")]);
+    type_str(&mut app, "/co");
+    app.on_key(ctrl('c')); // cleared, and recorded
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "/co");
+    app.on_key(key(KeyCode::Char('m')));
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.input.text(), "/com", "the draft is the user's again");
+    assert_eq!(app.command_menu.as_ref().map(|menu| menu.selected), Some(1));
+}
+
+#[test]
 fn clear_command_keeps_the_recall_history() {
     let mut app = App::new();
     submit(&mut app, "kept across clear");

@@ -4,8 +4,9 @@
 //! describing it, over a markdown body the model pulls into the conversation
 //! on demand. This module holds everything about them that isn't I/O:
 //!
-//! - the frontmatter **parse** ([`parse_skill`]) and name **validation**
-//!   ([`validate_skill_name`]);
+//! - the frontmatter **parse** ([`parse_skill`]), name **validation**
+//!   ([`validate_skill_name`]) and who may start a skill
+//!   ([`SkillInvocation`], `docs/input/slash-skills.md`);
 //! - the **listing** the model chooses from ([`skill_listing`]), its
 //!   character budget ([`listing_budget`]), the `<system-reminder>` section
 //!   it heads ([`skill_section`]) and the subagent briefing that section
@@ -96,6 +97,52 @@ pub struct SkillMetadata {
     /// The plugin this skill came from, when it did (`docs/extensions/plugins.md`).
     /// `None` for a skill found in a skills directory.
     pub plugin: Option<SkillPlugin>,
+    /// Who may start it, as its frontmatter says.
+    pub invocation: SkillInvocation,
+}
+
+/// Who may start a skill — Claude Code's two frontmatter keys for it, both
+/// allowing everyone unless they say otherwise (`docs/input/slash-skills.md`
+/// *Who may start one*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkillInvocation {
+    /// The user, by opening a message with `/name`: false under
+    /// `user-invocable: false`, background knowledge the model alone needs.
+    pub user: bool,
+    /// The model, by calling the `skill` tool: false under
+    /// `disable-model-invocation: true`, work whose moment the user picks
+    /// (a deploy). The listing, the `$` picker and the corrections an
+    /// unknown name gets all leave such a skill out.
+    pub model: bool,
+}
+
+impl Default for SkillInvocation {
+    fn default() -> Self {
+        Self {
+            user: true,
+            model: true,
+        }
+    }
+}
+
+impl SkillInvocation {
+    /// Read the two keys from a file's parsed frontmatter
+    /// ([`crate::frontmatter::scalars`]).
+    #[must_use]
+    pub fn from_fields(fields: &[(String, String)]) -> Self {
+        // The first word is the value: YAML ends a plain scalar at a ` #`
+        // comment, and a skill kept from the model must not be handed to it
+        // because its author said why beside the key.
+        let says = |key: &str, value: &str| {
+            frontmatter::field(fields, key)
+                .and_then(|text| text.split_whitespace().next())
+                .is_some_and(|word| word.eq_ignore_ascii_case(value))
+        };
+        Self {
+            user: !says("user-invocable", "false"),
+            model: !says("disable-model-invocation", "true"),
+        }
+    }
 }
 
 /// The plugin a skill was installed with — what its body's
@@ -135,6 +182,8 @@ pub fn unreported_errors(reported: &BTreeSet<PathBuf>, current: &[SkillError]) -
 pub struct ParsedSkill {
     pub name: String,
     pub description: String,
+    /// Who may start it ([`SkillInvocation::from_fields`]).
+    pub invocation: SkillInvocation,
     pub body: String,
 }
 
@@ -198,8 +247,9 @@ pub fn validate_skill_name(name: &str) -> Result<(), String> {
 /// Unknown frontmatter keys are **ignored, not rejected**: a skill authored
 /// for Claude Code carries keys we do not implement (`allowed-tools`,
 /// `model`, `version`, …), and refusing to parse over one would lock the
-/// ecosystem out. `when_to_use` is the exception — the reference appends it
-/// to the description, and so do we.
+/// ecosystem out. Three of its keys do count: `when_to_use`, which the
+/// reference appends to the description as we do, and the two that say who
+/// may start the skill ([`SkillInvocation`]).
 ///
 /// # Errors
 /// [`SkillParseError`] when the frontmatter is absent, the description is
@@ -227,6 +277,7 @@ pub fn parse_skill(contents: &str, default_name: &str) -> Result<ParsedSkill, Sk
     Ok(ParsedSkill {
         name,
         description: frontmatter::truncate_chars(&description, MAX_LISTING_DESC_CHARS),
+        invocation: SkillInvocation::from_fields(&fields),
         body: body.trim_matches(['\n', '\r']).trim_end().to_string(),
     })
 }
@@ -555,10 +606,14 @@ pub struct SkillMatch {
 /// score first, ties keeping discovery order (the sort is stable) — so an
 /// empty query lists everything in precedence order, the cwd's skills
 /// first. No cap: the caller windows the rows like the palette does.
+///
+/// A skill only the user may start is left out: a mention asks the *model*
+/// to load it, and the model would be refused (`docs/input/slash-skills.md`).
 #[must_use]
 pub fn rank_skills(query: &str, skills: &[SkillMetadata]) -> Vec<SkillMatch> {
     let mut scored: Vec<SkillMatch> = skills
         .iter()
+        .filter(|skill| skill.invocation.model)
         .filter_map(|skill| {
             crate::file_search::fuzzy_match(query, &skill.name).map(|(score, indices)| SkillMatch {
                 name: skill.name.clone(),
@@ -570,6 +625,29 @@ pub fn rank_skills(query: &str, skills: &[SkillMetadata]) -> Vec<SkillMatch> {
         .collect();
     scored.sort_by(|a, b| b.score.cmp(&a.score));
     scored
+}
+
+// ===== `/name`: a message that runs a skill (docs/input/slash-skills.md) =====
+
+/// What opens a message that runs a skill, before the skill's name.
+pub const SKILL_START_PREFIX: char = '/';
+
+/// The skill name `text` opens with, as it was typed — `commit` for
+/// `/commit only the parser`, and `None` for a message that opens on
+/// anything else. Whether a skill of that name exists, and whether the user
+/// may start it, is the caller's to ask.
+///
+/// The `/` is the message's first character and the name everything up to the
+/// first whitespace, which has to be a **whole** name (the `$` mention's own
+/// grammar, a plugin's `plugin:skill` included). So a path (`/etc/hosts`) and
+/// a sentence that happens to open with a slash (`/commit, please`) name
+/// nothing, where a mention would stop at the punctuation: a mention only
+/// asks, this runs.
+#[must_use]
+pub fn opening_skill_name(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix(SKILL_START_PREFIX)?;
+    let name = rest.split(char::is_whitespace).next()?;
+    (!name.is_empty() && mention_name_len(name) == name.len()).then_some(name)
 }
 
 /// The discovered skills, shared between the boundary that found them, the
@@ -611,8 +689,9 @@ impl SkillRegistry {
         self.lock().skills.clone()
     }
 
-    /// The skills the model is actually offered — [`snapshot`](Self::snapshot)
-    /// minus the disabled ones. What the listing and the lookup read.
+    /// The skills that are **on** — [`snapshot`](Self::snapshot) minus the
+    /// disabled ones, whoever may start them. What the lookup reads, and what
+    /// the composer's menus filter: `/` to the user's, `$` to the model's.
     #[must_use]
     pub fn enabled(&self) -> Vec<SkillMetadata> {
         let state = self.lock();
@@ -683,12 +762,19 @@ impl SkillRegistry {
             .cloned()
     }
 
-    /// Every **enabled** skill's name, in order — the "did you mean" list an
-    /// unknown-skill error carries, which must not advertise a skill the user
-    /// turned off.
+    /// The enabled skills the **model** may start — what it is told about.
+    fn offered(&self) -> Vec<SkillMetadata> {
+        let mut skills = self.enabled();
+        skills.retain(|skill| skill.invocation.model);
+        skills
+    }
+
+    /// The name of every skill the model may load, in order — the "did you
+    /// mean" list an unknown-skill error carries, which must not advertise a
+    /// skill the user turned off, nor one that is theirs alone to start.
     #[must_use]
     pub fn names(&self) -> Vec<String> {
-        self.enabled().into_iter().map(|skill| skill.name).collect()
+        self.offered().into_iter().map(|skill| skill.name).collect()
     }
 
     /// Was **nothing found**? The `/settings` **Skills** row's availability:
@@ -700,7 +786,10 @@ impl SkillRegistry {
         self.lock().skills.is_empty()
     }
 
-    /// Is **anything on**? Whether the `skill` tool is worth offering at all.
+    /// Is **anything on**? Whether the `skill` tool is worth offering at all
+    /// — also when every skill that is on is the user's alone to start: the
+    /// call the app then makes needs its tool in the request
+    /// (`docs/input/slash-skills.md`).
     #[must_use]
     pub fn has_enabled(&self) -> bool {
         let state = self.lock();
@@ -710,10 +799,11 @@ impl SkillRegistry {
             .any(|skill| !state.disabled.contains(&skill.name))
     }
 
-    /// The **enabled** skills' [`skill_listing`] within `budget`.
+    /// The [`skill_listing`] of the skills the model may load, within
+    /// `budget`.
     #[must_use]
     pub fn listing(&self, budget: usize) -> String {
-        skill_listing(&self.enabled(), budget)
+        skill_listing(&self.offered(), budget)
     }
 
     /// [`listing`](Self::listing), leaving out the skills whose folders are
@@ -722,7 +812,7 @@ impl SkillRegistry {
     #[must_use]
     pub fn listing_except(&self, budget: usize, hidden: &[&Path]) -> String {
         let shown: Vec<SkillMetadata> = self
-            .enabled()
+            .offered()
             .into_iter()
             .filter(|skill| !hidden.contains(&skill.dir.as_path()))
             .collect();
@@ -946,6 +1036,7 @@ mod tests {
             dir: PathBuf::from("/skills").join(name),
             path: PathBuf::from("/skills").join(name).join(SKILL_FILE_NAME),
             plugin: None,
+            invocation: SkillInvocation::default(),
         }
     }
 
@@ -1415,6 +1506,163 @@ mod tests {
         assert_eq!(fresh[0].path, PathBuf::from("/b/SKILL.md"));
     }
 
+    // ===== who may start a skill (docs/input/slash-skills.md) =====
+
+    /// `name`, started by the user alone — `disable-model-invocation: true`.
+    fn users_own(name: &str) -> SkillMetadata {
+        let mut skill = meta(name, "d");
+        skill.invocation.model = false;
+        skill
+    }
+
+    /// `name`, started by the model alone — `user-invocable: false`.
+    fn models_own(name: &str) -> SkillMetadata {
+        let mut skill = meta(name, "d");
+        skill.invocation.user = false;
+        skill
+    }
+
+    #[test]
+    fn the_frontmatter_says_who_may_start_a_skill() {
+        let invocation = |keys: &str| {
+            parse_skill(&format!("---\nname: x\ndescription: d\n{keys}---\nb"), "x")
+                .expect("parses")
+                .invocation
+        };
+        let anyone = SkillInvocation::default();
+        assert!(anyone.user && anyone.model, "either, unless it says so");
+        assert_eq!(invocation(""), anyone);
+
+        let user_only = SkillInvocation {
+            user: true,
+            model: false,
+        };
+        assert_eq!(invocation("disable-model-invocation: true\n"), user_only);
+        let model_only = SkillInvocation {
+            user: false,
+            model: true,
+        };
+        assert_eq!(invocation("user-invocable: false\n"), model_only);
+        // The defaults, written out, change nothing.
+        assert_eq!(
+            invocation("disable-model-invocation: false\nuser-invocable: true\n"),
+            anyone
+        );
+    }
+
+    #[test]
+    fn the_invocation_keys_read_as_yaml_booleans() {
+        // A guard its author wrote must not be lost to how it is spelled: a
+        // deploy skill kept from the model stays kept from it.
+        let fields =
+            |value: &str| vec![("disable-model-invocation".to_string(), value.to_string())];
+        for guarded in ["true", "True", "TRUE", "true # only when I ask"] {
+            assert!(
+                !SkillInvocation::from_fields(&fields(guarded)).model,
+                "{guarded:?} keeps the model out"
+            );
+        }
+        // Anything that is not a boolean leaves the default standing.
+        for unread in ["false", "maybe", "1", "", "truest"] {
+            assert!(
+                SkillInvocation::from_fields(&fields(unread)).model,
+                "{unread:?} is not a yes"
+            );
+        }
+    }
+
+    #[test]
+    fn a_users_own_skill_is_kept_from_the_model() {
+        let registry = SkillRegistry::new(vec![meta("dataviz", "Charts"), users_own("deploy")]);
+        assert_eq!(
+            registry.listing(DEFAULT_LISTING_BUDGET),
+            "- dataviz: Charts"
+        );
+        assert_eq!(
+            registry.listing_except(DEFAULT_LISTING_BUDGET, &[]),
+            "- dataviz: Charts"
+        );
+        assert_eq!(registry.names(), ["dataviz"], "nor offered as a correction");
+        // It is still a skill: the menu shows it and `/deploy` finds it.
+        assert_eq!(registry.enabled().len(), 2);
+        assert!(registry.find("deploy").is_some());
+    }
+
+    #[test]
+    fn a_skill_of_the_users_alone_still_wants_the_tool() {
+        // The app's own call needs `skill` among the request's tools
+        // (docs/input/slash-skills.md), whoever may start what is on.
+        let registry = SkillRegistry::new(vec![users_own("deploy")]);
+        assert_eq!(registry.listing(DEFAULT_LISTING_BUDGET), "");
+        assert!(registry.has_enabled());
+    }
+
+    #[test]
+    fn a_mention_ranks_only_what_the_model_may_load() {
+        // `$deploy` asks the model to load a skill it would be refused.
+        let skills = [users_own("deploy"), models_own("house-rules")];
+        let names = |query: &str| -> Vec<String> {
+            rank_skills(query, &skills)
+                .into_iter()
+                .map(|found| found.name)
+                .collect()
+        };
+        assert_eq!(names(""), ["house-rules"]);
+        assert!(names("deploy").is_empty());
+    }
+
+    // ===== a message that opens with `/name` (docs/input/slash-skills.md) =====
+
+    #[test]
+    fn a_message_opens_with_the_name_after_its_slash() {
+        assert_eq!(opening_skill_name("/commit"), Some("commit"));
+        assert_eq!(
+            opening_skill_name("/commit only the parser"),
+            Some("commit")
+        );
+        assert_eq!(opening_skill_name("/commit "), Some("commit"));
+        assert_eq!(
+            opening_skill_name("/review-pr\nthe one I opened"),
+            Some("review-pr"),
+            "a line break ends the name as a space does"
+        );
+        // A plugin's skill keeps its namespace, as a mention does.
+        assert_eq!(
+            opening_skill_name("/acme.tools:db:migrate up"),
+            Some("acme.tools:db:migrate")
+        );
+        // The spelling is the user's; the lookup folds the case.
+        assert_eq!(opening_skill_name("/Commit"), Some("Commit"));
+    }
+
+    #[test]
+    fn only_a_whole_name_at_the_very_start_opens_a_message() {
+        for text in [
+            "",
+            "/",
+            "/ commit",
+            "commit",
+            " /commit",
+            "ask /commit",
+            "fix this\n/commit",
+            "//commit",
+            "$commit",
+        ] {
+            assert_eq!(opening_skill_name(text), None, "{text:?}");
+        }
+        // The name has to be all there is before the space: a path, or a
+        // sentence that happens to open with a slash, is prose.
+        for text in [
+            "/etc/hosts",
+            "/commit/",
+            "/commit, please",
+            "/commit.",
+            "/a::b",
+        ] {
+            assert_eq!(opening_skill_name(text), None, "{text:?}");
+        }
+    }
+
     // ===== plugin skills (docs/extensions/plugins.md) =====
 
     #[test]
@@ -1478,6 +1726,7 @@ mod tests {
                 "/plugins/installed/official/hookify/skills/writing-rules/SKILL.md",
             ),
             plugin: Some(plugin(false)),
+            invocation: SkillInvocation::default(),
         };
         let rendered = render_skill(
             &skill,
@@ -1515,6 +1764,7 @@ mod tests {
                 "/plugins/installed/official/hookify/commands/{file}.md"
             )),
             plugin: Some(plugin(true)),
+            invocation: SkillInvocation::default(),
         };
         let list = render_skill(&command("list"), "List the rules.");
         assert_eq!(

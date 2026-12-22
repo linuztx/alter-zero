@@ -1367,9 +1367,45 @@ const SKILLS_REPLY: &str = concat!(
     handoff!()
 );
 
-/// The **skills** demo (`docs/extensions/skills.md`): the model loading a `dataviz`
-/// skill, resolving to the same one-line cell over the same rendered body the
-/// live tool produces.
+/// The **skills** demo (`docs/extensions/skills.md`): the model loading a
+/// `dataviz` skill.
+pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
+    let (first, second) = reply_parts(SKILLS_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.extend(loaded_skill());
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// What the demo answers a message that opens with `/dataviz`
+/// (`docs/input/slash-skills.md`): what the cell above it was, and how that
+/// differs from a mention.
+const SKILL_START_REPLY: &str = concat!(
+    "The green line above came first: your message opens with `/dataviz`, so \
+     the skill was loaded before I read a word of it. What you typed after \
+     the name is what I do with it.\n\n",
+    "Every skill of yours works this way, and `/` lists them under the \
+     commands. To leave the choice to me, mention one anywhere in a message \
+     with `$` instead. **ctrl+d** shows the instructions I was given.\n\n",
+    handoff!()
+);
+
+/// The **skill start** demo (`docs/input/slash-skills.md`): the
+/// [`skills_turn`]'s call, made by the app because the message opened with
+/// `/dataviz` — so it leads the turn, where the model's own follows what the
+/// model said.
+pub(in crate::stream) fn skill_start_turn(cue: &Cue) -> Vec<StreamEvent> {
+    let mut events = Vec::from(loaded_skill());
+    events.extend(opening(cue));
+    events.extend(say(SKILL_START_REPLY));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// The `dataviz` skill's call and its answer: the one-line cell over the
+/// rendered body the live tool produces.
 ///
 /// The two texts come from [`crate::skills`]'s own constants,
 /// [`crate::skills::render_skill_body`] and
@@ -1377,7 +1413,7 @@ const SKILLS_REPLY: &str = concat!(
 /// `llm::skill::run_skill_tool` calls — so the offline cell and the offline
 /// context entry are byte-for-byte the live ones, the rule every scripted
 /// demo follows.
-pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
+fn loaded_skill() -> [StreamEvent; 2] {
     const SKILL_NAME: &str = "dataviz";
     const SKILL_DIR: &str = "~/.claude/skills/dataviz";
     const SKILL_BODY: &str = "# Data visualization\n\n\
@@ -1387,19 +1423,16 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
          - Label the axes in the units a reader thinks in.\n\
          - Never encode a quantity by area alone.";
 
-    let (first, second) = reply_parts(SKILLS_REPLY);
-    let mut events = opening(cue);
-    events.extend(say(&first));
-    events.push(StreamEvent::ToolStart {
+    let started = StreamEvent::ToolStart {
         name: crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         args: SKILL_NAME.to_string(),
         detail: None,
         arguments: Some(serde_json::json!({ "name": SKILL_NAME }).to_string()),
-    });
+    };
     // The two-text split (docs/extensions/skills.md): the cell gets one line, the model
     // gets the body. `ToolAnswered` is what the live loop sends for it, so the
     // recorded call keeps both and Ctrl+D shows what was really sent.
-    events.push(StreamEvent::ToolAnswered {
+    let answered = StreamEvent::ToolAnswered {
         display: crate::skills::SKILL_LOADED_DISPLAY.to_string(),
         result: crate::skills::loaded_skill_result(
             SKILL_NAME,
@@ -1407,10 +1440,8 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
         ),
         truncated: false,
         run: crate::stream::ToolRun::default(),
-    });
-    events.extend(say(&second));
-    events.push(StreamEvent::StreamDone);
-    events
+    };
+    [started, answered]
 }
 
 /// The **tool search** demo's narration (`docs/tools/tool-search.md`).

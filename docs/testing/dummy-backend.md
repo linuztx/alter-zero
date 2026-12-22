@@ -90,9 +90,10 @@ Three types carry it:
   lowercased form, and how many Ctrl+V images rode along. Built once per turn,
   so a registry walk doesn't re-lowercase the prompt for every entry it tries.
   `cue.mentions("table")` is case-insensitive (the *user* types these cues);
-  `cue.starts_with(marker)` is exact, and is used only for generated requests
-  like `/compact`'s, where a fuzzy match would hijack a real question about
-  compaction.
+  `cue.starts_with(marker)` is exact, for a prompt only its start can pick: a
+  generated request like `/compact`'s, where a fuzzy match would hijack a real
+  question about compaction, and `/dataviz …`, since only the start of a
+  message runs a skill (`docs/input/slash-skills.md`).
 - **`Play`** — how a scenario produces events. `Script(fn(&Cue) ->
   Vec<StreamEvent>)` is a pure turn, played back by `DummyAi` with the delays
   that make streaming visible. `Gated(fn(&Stage))` streams on the channel

@@ -762,3 +762,264 @@ fn a_path_is_a_message() {
         Action::Submit("/etc/hosts".to_string())
     );
 }
+
+// ===== skills in the palette (docs/input/slash-skills.md) =====
+
+/// The palette rows that are skills, by name.
+fn skill_rows(app: &App) -> Vec<String> {
+    app.commands()
+        .iter()
+        .filter(|c| c.effect == CommandEffect::Skill)
+        .map(|c| c.name.to_string())
+        .collect()
+}
+
+/// The rows the draft's query matches, by name, in the order they list.
+fn listed(app: &App) -> Vec<String> {
+    let query = command_query(app.input.text()).expect("a command token");
+    matching_commands(&app.commands(), query)
+        .iter()
+        .map(|c| c.name.to_string())
+        .collect()
+}
+
+#[test]
+fn skills_follow_the_commands_in_the_palette() {
+    let app = app_with_skills(vec![
+        skill("pdf", "Read PDFs"),
+        skill("dataviz", "Charts and dashboards"),
+    ]);
+    let commands = app.commands();
+    let (builtin, skills) = commands.split_at(COMMANDS.len());
+    assert_eq!(builtin, COMMANDS, "every command, in its own order");
+    let rows: Vec<(&str, &str)> = skills
+        .iter()
+        .map(|c| (c.name.as_ref(), c.description.as_ref()))
+        .collect();
+    assert_eq!(
+        rows,
+        [("pdf", "Read PDFs"), ("dataviz", "Charts and dashboards")],
+        "in the order they were found"
+    );
+    assert_eq!(skill_rows(&app), ["pdf", "dataviz"]);
+}
+
+#[test]
+fn a_skills_row_reads_as_one_line() {
+    // A description may be a YAML block of several lines; the row is one.
+    let app = app_with_skills(vec![skill("pdf", "Read PDFs.\nFill in\n  forms.")]);
+    let row = app.commands().pop().expect("the skill's row");
+    assert_eq!(row.description, "Read PDFs. Fill in forms.");
+}
+
+#[test]
+fn the_palette_lists_only_the_skills_a_user_may_start() {
+    let app = app_with_skills(vec![
+        skill("commit", "Write a commit"),
+        users_skill("deploy"),
+        models_skill("house-style"),
+    ]);
+    assert_eq!(skill_rows(&app), ["commit", "deploy"]);
+}
+
+#[test]
+fn a_skill_never_takes_a_commands_name() {
+    // `/init` stays the command's and `$init` still mentions the skill. A
+    // speed tier's row keeps its name the same way, while it is there.
+    let mut app = app_with_skills(vec![
+        skill("init", "Mine"),
+        skill("Init", "A plugin author's capitals"),
+        skill("goal", "Mine"),
+        skill("fast", "Mine"),
+        skill("commit", "Write a commit"),
+    ]);
+    assert_eq!(skill_rows(&app), ["fast", "commit"]);
+    app.set_speed(two_tiers());
+    assert_eq!(skill_rows(&app), ["commit"]);
+    // `/goal` has no row in an agent's view, but the name is a command's.
+    app.agent_view = Some("a1".to_string());
+    assert!(!skill_rows(&app).contains(&"goal".to_string()));
+}
+
+#[test]
+fn a_prefix_reaches_the_command_before_the_skill() {
+    // `/com` and Enter have always run `/compact`, and still do.
+    let mut app = app_with_skills(vec![skill("commit", "Write a commit")]);
+    type_chars(&mut app, "/com");
+    assert_eq!(listed(&app), ["compact", "commit"]);
+    assert_eq!(
+        app.highlighted_command().map(|c| c.effect),
+        Some(CommandEffect::Compact)
+    );
+}
+
+#[test]
+fn a_plugins_skill_is_found_by_its_own_name_too() {
+    // `commit-commands:commit` is what it is called and `commit` is what
+    // people type.
+    let app = app_with_skills(vec![
+        skill("commit-commands:push", "Push"),
+        skill("tools:Commit", "Write a commit"),
+    ]);
+    let commands = app.commands();
+    let find = |query: &str| -> Vec<String> {
+        matching_commands(&commands, query)
+            .iter()
+            .filter(|c| c.effect == CommandEffect::Skill)
+            .map(|c| c.name.to_string())
+            .collect()
+    };
+    assert_eq!(find("commit"), ["commit-commands:push", "tools:Commit"]);
+    assert_eq!(find("tools:c"), ["tools:Commit"]);
+    assert_eq!(find("pus"), ["commit-commands:push"]);
+    assert!(find("commands").is_empty(), "only the start of either part");
+}
+
+#[test]
+fn a_name_typed_in_full_comes_first() {
+    // Enter is about to act on the first row, and one name is a prefix of
+    // the other.
+    let mut app = app_with_skills(vec![
+        skill("commit-push", "Commit and push"),
+        skill("commit", "Write a commit"),
+    ]);
+    type_chars(&mut app, "/commi");
+    assert_eq!(listed(&app), ["commit-push", "commit"]);
+    type_chars(&mut app, "t");
+    assert_eq!(listed(&app), ["commit", "commit-push"]);
+}
+
+#[test]
+fn enter_fills_in_a_skills_name_and_waits_for_the_rest() {
+    let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+    type_chars(&mut app, "/dat");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.input.text(), "/dataviz ");
+    assert_eq!(app.input.cursor(), "/dataviz ".len());
+    assert!(app.command_menu.is_none(), "the list is out of the way");
+    type_chars(&mut app, "the sales");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Submit("/dataviz the sales".to_string())
+    );
+}
+
+#[test]
+fn enter_on_a_name_typed_in_full_sends_it() {
+    // There is nothing left to fill in, and a second Enter would be a
+    // keypress that did nothing. Letter case is the lookup's to forgive.
+    for draft in ["/dataviz", "/DataViz"] {
+        let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+        type_chars(&mut app, draft);
+        assert!(app.command_menu.is_some());
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::Submit(draft.to_string())
+        );
+        assert!(app.input.is_empty());
+        assert!(
+            app.command_menu.is_none(),
+            "no palette is left holding the keys of an empty box"
+        );
+    }
+}
+
+#[test]
+fn enter_acts_on_the_highlighted_row_not_the_typed_one() {
+    // The whole name is typed, but ↓ moved on to its neighbour.
+    let mut app = app_with_skills(vec![
+        skill("commit", "Write a commit"),
+        skill("commit-push", "Commit and push"),
+    ]);
+    type_chars(&mut app, "/commit");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.input.text(), "/commit-push ");
+}
+
+#[test]
+fn tab_always_fills_in_the_name() {
+    for (draft, streaming) in [("/dat", false), ("/dataviz", false), ("/dataviz", true)] {
+        let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+        if streaming {
+            app.begin_stream();
+        }
+        type_chars(&mut app, draft);
+        assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+        assert_eq!(app.input.text(), "/dataviz ", "{draft}");
+        assert!(app.command_menu.is_none());
+        assert!(app.queued.is_empty(), "the list's Tab never queues");
+    }
+}
+
+#[test]
+fn a_modified_enter_adds_a_line_after_a_whole_name() {
+    // What it does in any other message. On part of a name there is a row to
+    // pick first, so it fills in the name as Enter does.
+    for modifier in [KeyModifiers::SHIFT, KeyModifiers::ALT] {
+        let enter = KeyEvent::new(KeyCode::Enter, modifier);
+        let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+        type_chars(&mut app, "/dataviz");
+        assert_eq!(app.on_key(enter), Action::None);
+        assert_eq!(app.input.text(), "/dataviz\n");
+        assert!(app.command_menu.is_none());
+
+        let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+        type_chars(&mut app, "/dat");
+        assert_eq!(app.on_key(enter), Action::None);
+        assert_eq!(app.input.text(), "/dataviz ");
+    }
+}
+
+#[test]
+fn a_whole_name_steers_a_running_turn() {
+    let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+    app.begin_stream();
+    type_chars(&mut app, "/dataviz");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Steer("/dataviz".to_string())
+    );
+    assert!(app.command_menu.is_none());
+}
+
+#[test]
+fn a_whole_name_in_an_agents_view_goes_to_that_agent() {
+    let mut app = app_with_skills(vec![skill("dataviz", "Charts")]);
+    app.agent_view = Some("a1".to_string());
+    type_chars(&mut app, "/dataviz");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::AgentChat {
+            id: "a1".to_string(),
+            text: "/dataviz".to_string()
+        }
+    );
+    assert!(app.command_menu.is_none());
+}
+
+#[test]
+fn skills_leaving_under_an_open_palette_leave_the_highlight_on_a_row() {
+    // A queued turn starts while the user looks at the list, and its start
+    // walks the skill folders again.
+    let mut app = app_with_skills(vec![skill("alpha-one", "d"), skill("alpha-two", "d")]);
+    type_chars(&mut app, "/alpha");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.highlighted_command().expect("a row").name, "alpha-two");
+    app.set_skills(vec![skill("alpha-one", "d")]);
+    assert_eq!(app.highlighted_command().expect("a row").name, "alpha-one");
+    // One the user dismissed stays dismissed.
+    app.on_key(key(KeyCode::Esc));
+    app.set_skills(vec![skill("alpha-one", "d"), skill("alpha-two", "d")]);
+    assert!(app.command_menu.is_none());
+}
+
+#[test]
+fn a_typo_of_a_skills_name_stays_in_the_box() {
+    // As a mistyped command does: it is not a message worth sending.
+    let mut app = app_with_skills(vec![skill("commit", "Write a commit")]);
+    type_chars(&mut app, "/comit");
+    assert!(listed(&app).is_empty());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.input.text(), "/comit");
+}

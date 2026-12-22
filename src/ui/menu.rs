@@ -1,7 +1,8 @@
 //! The bands below the input box: the slash-command palette and its goal
 //! controls, the `@` file and `$` skill pickers, and the `?` shortcuts overlay.
-//! See `docs/slash-commands/goal.md`, `docs/input/file-search.md`,
-//! `docs/input/skill-mentions.md` and `docs/input/shortcuts.md`.
+//! See `docs/slash-commands/goal.md`, `docs/input/slash-skills.md`,
+//! `docs/input/file-search.md`, `docs/input/skill-mentions.md` and
+//! `docs/input/shortcuts.md`.
 
 use super::theme::*;
 use super::wrap::{cols, truncate_cols, wrap_text};
@@ -184,6 +185,46 @@ fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'s
     lines
 }
 
+/// A skill's palette entry: a command's row ([`menu_row_lines`]) held to one
+/// line. Its description was written for the model and runs to several
+/// sentences, so it ends on `…` at the edge rather than wrapping the rows
+/// around it out of the band. The name is what the user came for: one wider
+/// than the column (a plugin's, `commit-commands:commit-push-pr`) moves its
+/// description along instead of losing characters to it, and only a terminal
+/// narrower than the name cuts it (`docs/input/slash-skills.md`).
+fn menu_skill_line(cmd: &SlashCommand, selected: bool, width: u16) -> Line<'static> {
+    let (marker, name_style) = menu_row_head(selected);
+    let desc_style = marker.style;
+    let name = Span::styled(format!("/{}", cmd.name), name_style);
+    let named = cols(&marker.content) + cols(&name.content);
+    let desc_col = if named < MENU_DESC_COL {
+        MENU_DESC_COL
+    } else {
+        named + FILE_MENU_GAP
+    };
+    let desc_room = usize::from(width).saturating_sub(desc_col);
+    let desc = if cols(&cmd.description) <= desc_room {
+        cmd.description.to_string()
+    } else {
+        // The `…` sits against the last word kept, and stands for a
+        // description only beside some of it.
+        let head = truncate_cols(&cmd.description, desc_room.saturating_sub(1));
+        match head.trim_end() {
+            "" => String::new(),
+            head => format!("{head}{TOOL_HEADER_ELLIPSIS}"),
+        }
+    };
+    if desc.is_empty() {
+        return super::wrap::clamp_spans(vec![marker, name], usize::from(width));
+    }
+    Line::from(vec![
+        marker,
+        name,
+        Span::raw(" ".repeat(desc_col - named)),
+        Span::styled(desc, desc_style),
+    ])
+}
+
 /// The palette's dim `(n/total)` counter: which match the highlight is on,
 /// of how many — the pickers' counter (`docs/architecture/view-flow.md` *A picker's
 /// page*), hanging under the command names at [`MENU_INDENT`] the way
@@ -206,8 +247,9 @@ fn counter_line(counter: String, width: u16) -> Option<Line<'static>> {
 }
 
 /// The styled lines for the open command palette: the session's commands
-/// ([`App::commands`] — the active model's speed-tier rows included) filtered
-/// by the query, their descriptions **wrapped** to the width, windowed by
+/// ([`App::commands`] — the active model's speed-tier rows and the user's
+/// skills included) filtered by the query, a command's description
+/// **wrapped** to the width and a skill's cut to its one row, windowed by
 /// `centered_window_rows` to keep the selection **centered** among at most
 /// `MENU_MAX_COMMANDS` of them — the `/model` and `/resume` lists' rule, so
 /// the commands above *and* below the highlight stay in view as it scrolls —
@@ -248,7 +290,13 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let blocks: Vec<Vec<Line<'static>>> = matches
         .iter()
         .enumerate()
-        .map(|(i, cmd)| menu_row_lines(cmd, i == menu.selected, width))
+        .map(|(i, cmd)| {
+            let selected = i == menu.selected;
+            match cmd.effect {
+                CommandEffect::Skill => vec![menu_skill_line(cmd, selected, width)],
+                _ => menu_row_lines(cmd, selected, width),
+            }
+        })
         .collect();
     let heights: Vec<usize> = blocks.iter().map(Vec::len).collect();
     let (start, end) = centered_window_rows(&heights, menu.selected, max_rows, MENU_MAX_COMMANDS);

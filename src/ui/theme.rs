@@ -3520,7 +3520,7 @@ pub(super) const SHORTCUTS: &[(&str, &str)] = &[
     ("/", " for commands"),
     ("!", " for shell command"),
     ("@", " for file paths"),
-    ("$", " for skills"),
+    ("$", " to mention skills"),
     ("↑", " for input history"),
     ("ctrl+r", " to search history"),
     ("shift+enter", " for newline"),

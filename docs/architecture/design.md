@@ -401,6 +401,14 @@ release before replacing the running copy and its short name in place
   command later is a one-line registry edit + an effect arm in
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
   change.
+  **Skills list under the commands** (`docs/input/slash-skills.md`): one row
+  for each the user may start, its description `…`-cut to one line. Enter on
+  one fills in `/name ` and waits; on a name typed in full it sends. The row
+  runs nothing, because the *message* is what starts the skill: one that opens
+  with `/name` has the app make the `skill` call before the model is asked
+  anything (`PendingInput::Start`, a round `run_agent` writes itself), so the
+  cell, the replay and the hooks are a model's own load's. A built-in command
+  keeps its name over a skill's.
   **`/clear` mid-turn is a kill.** `App::clear_conversation` wipes the whole
   conversation state — `history`, the streaming buffer, a running tool, the
   live status, *and the queued backlog* — recording nothing (no partial, no
@@ -591,7 +599,8 @@ release before replacing the running copy and its short name in place
   it clears the composer**. Recall replaces the draft with the cursor at the
   end; the gate (`InputHistory::should_navigate`) keeps the arrows' day job —
   a typed draft, an edited recall, or an interior cursor falls through to
-  normal cursor movement, and the open palette still intercepts ↑/↓ first.
+  normal cursor movement, and the open palette still intercepts ↑/↓ first,
+  unless the draft is still the entry just recalled.
   Adjacent duplicate submissions collapse; the history survives `/clear` and now
   **spans sessions** — `App::input_history` is seeded from a persistent
   `history.jsonl` at startup (read on a thread, so the first frame does not
@@ -682,9 +691,11 @@ release before replacing the running copy and its short name in place
   its description names the mention syntax and the load-once rule — so
   the green `● Skill(name)` cell, the context replay and the
   rollout round-trip all come for free (deliberately not codex's eager
-  `<skill>` injection, which exists because codex has no skill tool).
+  `<skill>` injection, which exists because codex has no skill tool). A
+  mention leaves the load to the model; `/name` at the start of a message
+  doesn't.
 - **The inline `/skills` browser** (`docs/extensions/skills.md`) puts the
-  highlighted skill's `$name` and description beside the list when both
+  highlighted skill's `/name` and description beside the list when both
   columns fit. In a narrow terminal the preview sits below the list. On
   short terminals it yields space to the search field and selected skill.
   The search field names what can be searched. The footer follows the
@@ -1649,7 +1660,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (Ctrl+O toggles the transcript; `/resume` opens the picker —
   `docs/sessions/resume.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Goal, Init, Compact, Resume, Model, Login, Logout, Quit, … }` + the `COMMANDS` registry
+  Goal, Init, Compact, Resume, Model, Login, Logout, Quit, Skill, … }` + the `COMMANDS` registry
   (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/model`, `/login`, `/logout`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
@@ -1802,9 +1813,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `fail_stream` clears it with no summary; `count_tokens` (→ `tokens::estimate`,
   the vocabulary-free estimate, `docs/context/token-estimate.md`) grows with length.
 - `app` (slash palette): `command_query` recognises a bare `/token` (rejecting
-  past-a-space/newline, mid-line slashes and paths); `matching_commands` prefix-filters
-  case-insensitively; the registry has unique lowercase names. Typing `/` opens
-  the palette and filters/clamps the selection; ↑/↓ move, wrapping at the ends
+  past-a-space/newline, mid-line slashes and paths); `matching_commands`
+  prefix-filters case-insensitively, a name typed in full first; the registry
+  has unique lowercase names. Typing `/` opens the palette and filters/clamps
+  the selection; ↑/↓ move, wrapping at the ends
   (`wrap_step` — the shared step of every selection list); Backspace
   past the slash closes it; Esc dismisses (not quits) and is **sticky** within the
   same token (re-entering command mode reopens it). On `/goal `, Tab fills

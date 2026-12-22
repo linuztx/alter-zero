@@ -141,6 +141,10 @@ typed `PendingInput`s:
 - `PendingInput::Goal(String)` carries the latest change to the objective
   at the next round boundary. Its transcript entry is a cell-less note
   (`docs/slash-commands/goal.md`).
+- `PendingInput::Start(ToolCallRequest)` — the skill a message opens on, by
+  its `/name`. It follows that message, and is the one that adds no user
+  message: the app makes the call, and the round after it is the model's
+  (`docs/input/slash-skills.md`).
 
 **Notices lead, the user's own messages close.** A completion is a *result* and
 belongs with the results it follows; the newest thing the user said must be the
@@ -434,9 +438,11 @@ The `tab to queue next turn` binding is listed in the `?` shortcuts band
   we keep our standard `Conversation interrupted` notice, then send whatever the
   turn never read — the interrupt honestly happened.
 - **Slash commands aren't queued.** A bare `/token` runs inline via the palette.
-  Tab on `/goal` or one of its suggestions completes the command. Enter reads
-  the literal argument. A goal that still needs work after the queue drains
-  can then start its next turn (`docs/slash-commands/goal.md`).
+  A skill's `/name` is a message, so Enter steers it and Tab queues it like any
+  other (`docs/input/slash-skills.md`). Tab on `/goal` or one of its
+  suggestions completes the command. Enter reads the literal argument. A goal
+  that still needs work after the queue drains can then start its next turn
+  (`docs/slash-commands/goal.md`).
 - **Idle Tab is a no-op.** Codex's idle Tab submits like Enter (and inserts a tab
   in a `!` bang draft); ours does nothing — Tab only queues against a running
   turn, which is all the user asked for. In an agent session view "running"

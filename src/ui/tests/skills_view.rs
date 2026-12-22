@@ -37,6 +37,7 @@ fn meta(name: &str, description: &str) -> SkillMetadata {
             .join(name)
             .join("SKILL.md"),
         plugin: None,
+        invocation: crate::skills::SkillInvocation::default(),
     }
 }
 
@@ -197,7 +198,7 @@ fn the_whole_page_lists_five_skills_under_the_search_prompt() {
             "",
             "  ❯ Search by name or description",
             "",
-            "  → flaredantic     ✔ enabled     $flaredantic",
+            "  → flaredantic     ✔ enabled     /flaredantic",
             "    jina-reader     ✔ enabled     Share a local port on a public URL",
             "    skill-creator   ✔ enabled",
             "    web-search      ✔ enabled",
@@ -753,23 +754,23 @@ fn is_rule(text: &str) -> bool {
 #[test]
 fn the_skill_preview_follows_the_selection_and_holds_its_column_while_filtering() {
     let mut app = skills_app();
-    let column = |app: &App, mention: &str| {
+    let column = |app: &App, typed: &str| {
         let lines = page(app, 88);
         let first = &lines[usize::from(FIRST_ROW)];
         let (list, _) = first
-            .split_once(mention)
+            .split_once(typed)
             .expect("preview beside the first row");
         assert!(list.contains(SKILLS_ON_MARK) || list.contains(SKILLS_OFF_MARK));
         crate::ui::wrap::cols(list)
     };
-    let original = column(&app, "$commit-helper");
+    let original = column(&app, "/commit-helper");
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    assert_eq!(column(&app, "$dataviz"), original);
+    assert_eq!(column(&app, "/dataviz"), original);
     assert!(page(&app, 88)[usize::from(FIRST_ROW + 1)].contains("Charts and dashboards"));
     for c in "charts".chars() {
         app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
-    assert_eq!(column(&app, "$dataviz"), original);
+    assert_eq!(column(&app, "/dataviz"), original);
     assert!(page(&app, 88)[usize::from(FIRST_ROW)].contains("→ dataviz"));
 }
 
@@ -794,7 +795,7 @@ fn the_stacked_preview_identifies_the_skill_even_when_its_list_name_is_cut() {
         .map(|line| line.trim())
         .collect();
     assert!(
-        preview.contains(&format!("${name}Charts for release reviews")),
+        preview.contains(&format!("/{name}Charts for release reviews")),
         "{lines:#?}"
     );
 }
@@ -824,7 +825,7 @@ fn a_wide_preview_uses_the_height_of_the_list_before_cutting_its_description() {
     let lines = page_at(&app, width, short_height);
     let beside_list = &lines[usize::from(FIRST_ROW)..usize::from(FIRST_ROW) + 6];
     assert!(
-        beside_list[0].contains("$commit-message-helper"),
+        beside_list[0].contains("/commit-message-helper"),
         "{lines:#?}"
     );
     assert!(

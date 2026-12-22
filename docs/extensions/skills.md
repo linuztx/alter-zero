@@ -53,8 +53,13 @@ authored for Claude Code carrying `allowed-tools:`, `model:`, `version:` or
 `when_to_use:` loads here unchanged, minus the behaviour we don't implement.
 That is deliberate: the ecosystem's skills are the reason to have skills at
 all, and refusing to parse a file over a key we don't use would lock them out.
-(`when_to_use` is the one such key we *do* read — the reference appends it to
-the description in the listing, and it is pure prose, so it costs nothing.)
+
+Three more keys are read. `when_to_use` is appended to the description in the
+listing, as the reference does: it is pure prose, so it costs nothing. The
+other two say who may start the skill, which is the table in
+`docs/input/slash-skills.md` *Who may start one*:
+`disable-model-invocation: true` leaves it to the user, and `user-invocable:
+false` leaves it to the model.
 
 ### Roots
 
@@ -584,11 +589,16 @@ that load are observed; after loading, it reuses the instructions already in
 context until that body is removed. Discovery does not reload bodies into
 the conversation.
 
+It runs once more when a turn **ends** with nothing queued behind it
+(`Session::dispatch_after_turn`). Whoever asked for a skill tries it next, by
+name, and a `/name` the menu has not heard of waits in the box as a mistyped
+command does (`docs/input/slash-skills.md`). A headless run has no composer
+and skips it.
+
 The cost is three `read_dir`s per directory from the cwd up to the project
 root, plus three personal ones (six at a repo root, nearly all `NotFound`),
-and one small read per skill, against a turn that is about to make a network
-request. Two things follow from the new
-set beyond the registry itself, and both matter:
+and one small read per skill, beside a turn's network requests. Two things
+follow from the new set beyond the registry itself, and both matter:
 
 - **The listing is re-rendered**, so this turn's context carries it. A
   listing that *changed* does invalidate the prompt cache behind it — but a
@@ -668,11 +678,16 @@ descriptions are trimmed to an even share, degrading to names-only rather than
 dropping skills. A skill you can't see is a skill you can't invoke; a skill
 with a short description is merely a worse match.
 
+A skill that only the user may start is not listed
+(`SkillRegistry::offered`): the model is not told of what it may not call.
+
 ## The tool
 
 Offered as `skill` (lowercase on the wire like every other tool here,
-displayed as `Skill`) **only when at least one skill loaded** — an empty
-listing means the tool has nothing to do, and both references omit it too.
+displayed as `Skill`) **only when at least one skill loaded** — with none the
+tool has nothing to do, and both references omit it too. It is offered even
+when every one of them is the user's to start, since the call the app makes
+for `/name` (`docs/input/slash-skills.md`) needs it in the request.
 
 ```json
 {"name": "dataviz"}
@@ -715,9 +730,10 @@ exactly as its author wrote it.
 
 ### Load once while the instructions remain in context
 
-The tool description briefly tells the model when to load a skill, recognizes
-`$<name>` mentions, points to the `<system-reminder>` for valid names, and says
-to load each skill only once while its instructions remain in context.
+The tool description briefly tells the model when to load a skill, says that a
+message opening with `/<name>` or mentioning `$<name>` asks for one, points to
+the `<system-reminder>` for valid names, and says to load each skill only once
+while its instructions remain in context.
 
 The result says it too, where the model reads the instructions. A first load
 closes on one line (`skills::loaded_skill_result`, which the offline demo
@@ -784,11 +800,12 @@ it is gone. Three things were wrong with it:
   built-in `skill-creator` had to be split into two files over it, because a
   live run read `` `create commit-style` `` where its `SKILL.md` said
   `$ARGUMENTS`. A body that means `$ARGUMENTS` literally now says so.
-- **Nothing supplied it.** A skill is loaded from the model's own tool call or
-  from a `$name` mention (`docs/input/skill-mentions.md`), and a mention is plain
-  text carrying no parameter. The field existed for the model to fill in
-  freehand — an invented value, substituted into instructions the user wrote,
-  with no user in the loop to see it happen.
+- **Nothing needed it.** What a user types after `/name`
+  (`docs/input/slash-skills.md`) or around a `$name`
+  (`docs/input/skill-mentions.md`) is already in their message, beside the
+  body. That left the field for the model to fill in freehand — an invented
+  value, substituted into instructions the user wrote, with no user in the
+  loop to see it happen.
 - **It cost a decision on every call.** A parameter in the schema is one the
   model weighs and fills; the tokens are spent whether or not the skill has
   any use for them.
@@ -857,19 +874,24 @@ runs. The body it loads is subject to every gate it then tries to pass
 through — a skill telling the model to run `rm -rf` still meets the permission
 modal at the `bash` call.
 
-## `$<skill-name>`
+## `/name` and `$name`
 
-The user-invocation shorthand is the `$` mention, and it needs no code of its
-own. A submitted message carrying `$haiku-writer about tmux` is an ordinary
-user turn; the **Skill tool's own description** tells the model a `$<name>`
-mention is a request to run that skill, and the listing tells it which names
-exist — so it answers with a `skill` call naming it. The rest of the line
-needs no parameter to carry it: it is already in the user's message, right
-there in the same context as the body the call loads. (The guidance lives on
-the tool because it rides every request the
-tool does — the retired `prompts/tools.md` note and the listing's old closing
-sentence each said it a second time, per turn.) Verified end to end against a
-live model:
+A user asks for a skill in one of two ways, and both end in a call of this
+tool, so there is one implementation of a load rather than three.
+
+**`/name` at the start of a message runs the skill.** The app makes the call
+before the model reads anything, so it always loads
+(`docs/input/slash-skills.md`). The `/` palette lists every skill the user may
+start, under the built-in commands.
+
+**`$name` anywhere in a message mentions it**, and the model makes the call.
+The **Skill tool's own description** tells the model a `$<name>` mention is a
+request to run that skill, and the listing tells it which names exist. The
+rest of the line needs no parameter to carry it: it is already in the user's
+message, right there in the same context as the body the call loads. (The
+guidance lives on the tool because it rides every request the tool does — the
+retired `prompts/tools.md` note and the listing's old closing sentence each
+said it a second time, per turn.) Verified end to end against a live model:
 
 ```
 ❯ $haiku-writer about tmux
@@ -878,19 +900,9 @@ live model:
 ● Grid of terminals, …
 ```
 
-The user-invoked and model-invoked paths therefore converge on one
-implementation rather than two. The composer's **`$` skill-mention picker**
-(`docs/input/skill-mentions.md`) feeds the same rails: typing `$` anywhere in a
-message fuzzy-completes the discovered skills' names and Tab/Enter insert
-the `$<name>` mention.
-
-What is **not** implemented is palette *autocomplete*: typing `/` lists only
-the built-in commands, not the discovered skills. `app::COMMANDS` is a `const`
-array and `matching_commands` hands out `&'static SlashCommand`, so mixing in
-runtime-discovered entries means making that surface owned — a refactor
-reaching `CommandMenu`, `ui::menu`, and their tests, for discovery alone.
-The `$` picker covers the discovery gap from the mention side — every skill
-name is completable there — and nothing here forecloses the palette half.
+The composer's **`$` skill-mention picker** (`docs/input/skill-mentions.md`)
+feeds the same rails: typing `$` anywhere in a message fuzzy-completes the
+discovered skills' names and Tab/Enter insert the `$<name>` mention.
 
 ## Turning one skill off: the `/skills` menu
 
@@ -910,11 +922,12 @@ paths where a `<name>/SKILL.md` can go.
 
 Each row shows the skill's name and state (`✔ enabled` or `◯ disabled`).
 When space is tight, the state mark alone leaves more columns for the name.
-The preview shows the highlighted skill's composer mention, such as
-`$web-search`, and wraps its description. With room for two columns, the
-preview sits beside the list. The column widths are based on the catalog so
-the preview stays in place as the user navigates or filters. In a narrow
-window the preview sits below the counter.
+The preview is titled with what a message says to use the highlighted skill,
+over its wrapped description: `/web-search`, or `$name` for a skill that
+`/name` does not run (`docs/input/slash-skills.md`). With room for two
+columns, the preview sits beside the list. The column widths are based on the
+catalog so the preview stays in place as the user navigates or filters. In a
+narrow window the preview sits below the counter.
 
 ```text
   Skills
@@ -922,7 +935,7 @@ window the preview sits below the counter.
 
   ❯ Search by name or description
 
-  → commit-helper   ✔ enabled     $commit-helper
+  → commit-helper   ✔ enabled     /commit-helper
     dataviz         ◯ disabled    Write a commit message in house style
     (1/2)
 
@@ -956,10 +969,12 @@ and cursor position. The shared rules are in
 
 ### What a toggle changes
 
-Disabling has to hold in **two** places, and does:
+Disabling has to hold in **three** places, and does:
 
 - the skill leaves the `<system-reminder>` listing, so the model never chooses
   it;
+- it leaves the `/` and `$` menus, and a message that opens with its `/name`
+  is only text;
 - `SkillRegistry::find` refuses it, so a model that remembers the name from an
   earlier turn gets the recoverable "unknown skill" error instead of loading
   something the user turned off.
@@ -1055,9 +1070,9 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 
 | Where | What |
 |---|---|
-| `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
+| `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
 | `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + six `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
-| `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, and the tool executor (`run_skill_tool`) |
+| `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the call the app makes for a `/name` (`SkillStarter`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |
 | `src/context.rs` | the leading listing fragment |

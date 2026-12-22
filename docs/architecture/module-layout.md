@@ -58,7 +58,7 @@ widened for the split.
 | `action.rs` | `Action`: what a key press asks the loop to do. |
 | `keys.rs` | `on_key` (dispatch by `View`) and the conversation view's key map. |
 | `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
-| `commands.rs` | The `COMMANDS` registry, the `/token` filter, running the highlighted command and `/goal` argument completion. |
+| `commands.rs` | The `COMMANDS` registry, the rows of the skills a user may start (`docs/input/slash-skills.md`), the `/token` filter, running the highlighted command and `/goal` argument completion. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
 | `goal.rs` | `/goal` commands, the editor, confirmations, accounting and turn decisions (`docs/slash-commands/goal.md`). |
 | `skill_picker.rs` | The `$` skill picker's query and the Tab/Enter accept that completes a mention in place (`docs/input/skill-mentions.md`). |

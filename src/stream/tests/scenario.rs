@@ -31,6 +31,7 @@ const EXAMPLES: &[&str] = &[
     "show me a diff",
     "demo the todo tool and finish every task",
     "demo the todo tool i want to see how it works",
+    "/dataviz chart the visits",
     "load a skill for me",
     "show me tool search",
     "refresh the package databases with pacman",
@@ -913,6 +914,40 @@ fn a_dollar_mention_of_the_demo_skill_selects_the_skills_demo() {
     // demo even when the word "skill" never appears, so the offline dummy
     // answers the mention the way a live model would — by loading the skill.
     assert_eq!(gated("use $dataviz to chart this"), "skills");
+}
+
+#[test]
+fn a_message_opening_on_the_demo_skill_plays_it_loaded_before_the_reply() {
+    // `/dataviz …` (docs/input/slash-skills.md): the app makes the call, so
+    // the cell is there before the model has said a word. It is the call the
+    // model makes in the `$` demo, answered with the same two texts.
+    let script = |name: &str| {
+        let scenario = SCENARIOS.iter().find(|s| s.name == name);
+        let Some(Play::Script(script)) = scenario.map(|s| s.play) else {
+            panic!("the {name} demo is a script");
+        };
+        script
+    };
+    let loads = |events: &[StreamEvent]| -> Vec<StreamEvent> {
+        events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    StreamEvent::ToolStart { .. } | StreamEvent::ToolAnswered { .. }
+                )
+            })
+            .cloned()
+            .collect()
+    };
+    let started = script("skill-start")(&Cue::new("/dataviz chart the visits", 0));
+    let mentioned = script("skills")(&Cue::new("use $dataviz to chart the visits", 0));
+    assert_eq!(started[..2], loads(&mentioned)[..], "the first two events");
+    assert_eq!(loads(&started).len(), 2, "loaded once");
+    // Only the start of a message runs a skill.
+    for words in ["chart it, /dataviz style", "what is /dataviz"] {
+        assert_ne!(gated(words), "skill-start", "{words}");
+    }
 }
 
 #[test]

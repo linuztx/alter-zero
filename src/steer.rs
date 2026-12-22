@@ -15,6 +15,10 @@
 //! ([`crate::app::App::steered`], [`crate::agents::AgentRun::queued`]), which
 //! the delivery event ([`crate::stream::StreamEvent::Steered`]) turns into a
 //! real user message once the model actually has it.
+//!
+//! The messages a turn *opens* on cross here too ([`SteerQueue::open_with`]):
+//! they reach the backend joined into one prompt, and only the start of a
+//! message runs a skill (`docs/input/slash-skills.md`).
 
 use std::sync::{Arc, Mutex, Weak};
 
@@ -23,6 +27,8 @@ use crate::stream::CancelToken;
 #[derive(Debug, Default)]
 struct Pending {
     messages: Vec<String>,
+    /// What the turn about to start opens on, a message each.
+    opening: Vec<String>,
     // Only the running main turn owns its goal slot. An interrupted turn
     // cannot drain a new turn's update, and a finished one retains nothing.
     goal: Weak<GoalSlot>,
@@ -91,6 +97,33 @@ impl SteerQueue {
             && let Ok(mut pending) = slot.note.lock()
         {
             *pending = note.filter(|_| !slot.cancel.is_cancelled());
+        }
+    }
+
+    /// Say which messages the turn about to start opens on, a message each.
+    /// Its prompt runs a queued batch together, and where each one began is
+    /// what decides whether it runs a skill (`docs/input/slash-skills.md`).
+    /// Replaces whatever an earlier turn left.
+    pub fn open_with(&self, messages: Vec<String>) {
+        if let Ok(mut pending) = self.inner.lock() {
+            pending.opening = messages;
+        }
+    }
+
+    /// The messages the turn sending `prompt` opens on, once. Empty unless
+    /// they join into that very prompt: a turn nobody typed, or one whose
+    /// opening never came, must not take another turn's for its own.
+    #[must_use]
+    pub fn take_opening(&self, prompt: &str) -> Vec<String> {
+        let opening = self
+            .inner
+            .lock()
+            .map(|mut pending| std::mem::take(&mut pending.opening))
+            .unwrap_or_default();
+        if opening.join("\n") == prompt {
+            opening
+        } else {
+            Vec::new()
         }
     }
 
@@ -169,6 +202,45 @@ mod tests {
             weak.upgrade().is_none(),
             "the queue never owns a finished turn"
         );
+    }
+
+    #[test]
+    fn a_turn_is_handed_the_messages_it_opens_on_once() {
+        // A queued batch goes out as one prompt (docs/input/queue.md), so
+        // where each message starts has to travel beside it.
+        let queue = SteerQueue::default();
+        let handed_to_the_backend = queue.clone();
+        queue.open_with(vec!["/commit".into(), "/deploy\nto staging".into()]);
+        let prompt = "/commit\n/deploy\nto staging";
+        assert_eq!(
+            handed_to_the_backend.take_opening(prompt),
+            ["/commit", "/deploy\nto staging"]
+        );
+        assert!(handed_to_the_backend.take_opening(prompt).is_empty());
+    }
+
+    #[test]
+    fn an_opening_another_turn_left_is_dropped_unread() {
+        // The offline demo never takes its opening, and a backend that fails
+        // to start leaves one behind: a later turn the app starts itself must
+        // not run what the user typed for that one.
+        let queue = SteerQueue::default();
+        queue.open_with(vec!["/deploy".into()]);
+        assert!(queue.take_opening("").is_empty(), "nobody typed this turn");
+        assert!(queue.take_opening("/deploy").is_empty(), "nor is it kept");
+        queue.open_with(vec!["/deploy".into()]);
+        queue.open_with(vec!["/commit".into()]);
+        assert_eq!(queue.take_opening("/commit"), ["/commit"]);
+    }
+
+    #[test]
+    fn an_opening_is_never_steered_nor_recalled() {
+        let queue = SteerQueue::default();
+        queue.open_with(vec!["/commit".into()]);
+        assert!(queue.is_empty());
+        assert_eq!(queue.take_last(), None);
+        assert!(queue.take().is_empty());
+        assert_eq!(queue.take_opening("/commit"), ["/commit"]);
     }
 
     #[test]

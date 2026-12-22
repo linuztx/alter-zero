@@ -148,11 +148,12 @@ the tier as its effect, `CommandEffect::ServiceTier(tier)` — the one effect
 no registry entry carries, since the rows come from the listing. A tier
 whose name leaves no token, or whose name is a listed command's already,
 gets no row: a built-in is never shadowed, `/model` being the door to
-everything else. The rows are built on demand rather than stored, so they
-can never disagree with the state the footer and the next request read; a
-built-in's clone is a borrowed pointer copy (`SlashCommand`'s strings are
-`Cow`s, which is what lets one type serve a `const` table and a per-session
-row), so a keystroke's rebuild costs nothing.
+everything else. The skills a user may start follow all of these rows
+(`docs/input/slash-skills.md`). The rows are built on demand rather than
+stored, so they can never disagree with the state the footer and the next
+request read; a built-in's clone is a borrowed pointer copy (`SlashCommand`'s
+strings are `Cow`s, which is what lets one type serve a `const` table and a
+per-session row), so a keystroke's rebuild costs next to nothing.
 
 Everything downstream reads that list: `matching_commands(&commands, query)`
 is the filter the palette, ↑/↓ and Enter share, and the palette band renders

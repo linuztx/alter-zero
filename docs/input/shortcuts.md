@@ -96,7 +96,7 @@ reference card. It now **spends a wider terminal on columns, not rows**.
   / for commands             shift+enter for newline   ctrl+o for transcript
   ! for shell command        ctrl+v for image paste    ctrl+d for llm context
   @ for file paths           ctrl+w/u/k to kill text   ctrl+t to cycle thinking
-  $ for skills               tab to queue next turn    shift+tab for permissions
+  $ to mention skills        tab to queue next turn    shift+tab for permissions
   ↑ for input history        alt+↑ to edit queue       esc to quit
   ctrl+r to search history   ctrl+b to background      ctrl+c to quit
 ```
@@ -107,7 +107,7 @@ reference card. It now **spends a wider terminal on columns, not rows**.
   / for commands           ctrl+r to search history      alt+↑ to edit queue         ctrl+t to cycle thinking
   ! for shell command      shift+enter for newline       ctrl+b to background        shift+tab for permissions
   @ for file paths         ctrl+v for image paste        ctrl+o for transcript       esc to quit
-  $ for skills             ctrl+w/u/k to kill text       ctrl+d for llm context      ctrl+c to quit
+  $ to mention skills      ctrl+w/u/k to kill text       ctrl+d for llm context      ctrl+c to quit
   ↑ for input history      tab to queue next turn
 ```
 
@@ -119,7 +119,7 @@ keeps two columns of nine rows — 50 columns:
   / commands                 tab queue next turn
   ! shell command            alt+↑ edit queue
   @ file paths               ctrl+b background
-  $ skills                   ctrl+o transcript
+  $ mention skills           ctrl+o transcript
   ↑ input history            ctrl+d llm context
   ctrl+r search history      ctrl+t cycle thinking
   shift+enter newline        shift+tab permissions
@@ -223,7 +223,10 @@ sigil the band did not name) and `ctrl+b to background`
 (`docs/tools/background.md` — the running command, or the foreground agents, moved
 to the background) joined it with the responsive layout. The `$`
 skill-mention sigil (`docs/input/skill-mentions.md`) closes the sigils at the head
-of the first column, an ordinary entry. The Ctrl+D view's classifier page has
+of the first column, an ordinary entry. It reads `$ to mention skills` rather
+than `for skills`, since `/` is what runs one (`docs/input/slash-skills.md`),
+and is no wider than `↑ for input history` below it, so no layout lost a
+column to the longer label. The Ctrl+D view's classifier page has
 no entry of its own: Tab is discovered on the view's own hint row,
 `docs/tools/permissions.md`.
 

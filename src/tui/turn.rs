@@ -151,6 +151,14 @@ impl Session<'_> {
         } else {
             self.sync_rollout();
         }
+        // The prompt runs a batch together, and only the start of a message
+        // runs a skill, so the messages go to the backend beside it
+        // (docs/input/slash-skills.md). A goal's objective is no message.
+        self.steer.open_with(if self.app.submitting_goal() {
+            Vec::new()
+        } else {
+            texts
+        });
         self.begin_reply(prompt, paths, false);
     }
 
@@ -537,6 +545,14 @@ impl Session<'_> {
             self.start_background_turn(&unheard);
         } else {
             self.start_goal_if_due();
+        }
+        // Nothing dispatched, so the composer is next, and the turn may have
+        // written a skill: whoever asked for one tries it by name, which a
+        // `/` that has not heard of it takes for a typo
+        // (docs/input/slash-skills.md). A turn started above has walked the
+        // roots itself, and a headless run has no composer.
+        if self.inflight.is_none() && !self.headless {
+            self.rescan_skills();
         }
     }
 

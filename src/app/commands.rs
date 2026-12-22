@@ -15,10 +15,15 @@
 //! (`docs/llm/fast-mode.md`). Nothing about a tier is hardcoded here: the rows
 //! are built from what the record said, so a tier the backend adds tomorrow
 //! is a command the day it is listed.
+//!
+//! The **skills** a user may start follow them all. A row of theirs runs
+//! nothing: it fills in `/name `, and the message that opens is what starts
+//! the skill (`docs/input/slash-skills.md`).
 
 use std::borrow::Cow;
 
 use super::*;
+use crate::skills::SkillMetadata;
 
 /// The toast shown when `/copy` writes the last response to the clipboard —
 /// codex's info event, verbatim. See `docs/slash-commands/copy.md`.
@@ -222,19 +227,25 @@ pub enum CommandEffect {
     Secrets,
     /// Exit the app (`/quit` — codex's `/quit`/`/exit`, "exit Codex").
     Quit,
+    /// Fill in a skill's `/name `. The message it opens is what starts the
+    /// skill, so the row itself runs nothing (`docs/input/slash-skills.md`).
+    Skill,
 }
 
 /// One entry in the slash-command palette: how it shows (`name`/`description`)
 /// and what it does (`effect`). The static registry ([`COMMANDS`]) holds the
 /// **built-in** rows, borrowed for the program's life; a **tier** row
 /// ([`SlashCommand::tier`]) is built per session from what the active
-/// model's listing says and owns its strings — hence the `Cow`s, which let
-/// one type serve both without the registry giving up being a `const`.
+/// model's listing says, and a **skill's** ([`SlashCommand::skill`]) from
+/// what was found on disk. Those own their strings — hence the `Cow`s, which
+/// let one type serve all three without the registry giving up being a
+/// `const`.
 /// Adding a built-in command is a one-line addition to [`COMMANDS`]; the
 /// palette, filtering, and scrolling don't change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashCommand {
-    /// The command name **without** the leading slash (e.g. `"clear"`), lowercase.
+    /// The command name **without** the leading slash (e.g. `"clear"`),
+    /// lowercase but for a plugin's skill, which keeps its author's capitals.
     pub name: Cow<'static, str>,
     /// A one-line description shown dimmed beside the name in the palette.
     pub description: Cow<'static, str>,
@@ -282,6 +293,30 @@ impl SlashCommand {
             effect: CommandEffect::ServiceTier(tier.clone()),
         })
     }
+
+    /// The row that names one skill. Its description was written for the
+    /// model and may be a YAML block of several lines; the row is one.
+    #[must_use]
+    pub fn skill(skill: &SkillMetadata) -> Self {
+        let words: Vec<&str> = skill.description.split_whitespace().collect();
+        Self {
+            name: Cow::Owned(skill.name.clone()),
+            description: Cow::Owned(words.join(" ")),
+            effect: CommandEffect::Skill,
+        }
+    }
+}
+
+/// Does a message that opens with `/` and `skill`'s name start it
+/// (`docs/input/slash-skills.md` *The rules*)? Not a skill the model alone may
+/// start, nor one a built-in command shares its name with: the command keeps
+/// it, whatever its letter case, as it does in the palette.
+#[must_use]
+pub(crate) fn starts_by_name(skill: &SkillMetadata) -> bool {
+    skill.invocation.user
+        && !COMMANDS
+            .iter()
+            .any(|command| command.name.eq_ignore_ascii_case(&skill.name))
 }
 
 /// The built-in slash commands, in the order they list in the palette. Adding
@@ -510,14 +545,30 @@ pub(crate) struct GoalCompletions {
     range: Range<usize>,
 }
 
-/// The rows of `commands` whose name starts with `query` (case-insensitive),
-/// in their order — the palette's filter over [`App::commands`], the
-/// session's rows with the tier commands spliced in. An empty query matches
-/// everything.
+/// The rows of `commands` that `query` finds, ignoring letter case — the
+/// palette's filter over [`App::commands`]. A row is found by the start of
+/// its name or, for a plugin's skill, of any part after a `:`: `/gre` finds
+/// `hello:greet`. They keep their order, but for a name typed in full, which
+/// comes first: Enter acts on that row, and one skill's name is often how
+/// another's begins. An empty query matches everything.
 #[must_use]
 pub fn matching_commands<'a>(commands: &'a [SlashCommand], query: &str) -> Vec<&'a SlashCommand> {
-    let q = query.to_lowercase();
-    commands.iter().filter(|c| c.name.starts_with(&q)).collect()
+    let opens = |text: &str| {
+        text.get(..query.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(query))
+    };
+    let mut found: Vec<&SlashCommand> = commands
+        .iter()
+        .filter(|c| {
+            opens(&c.name)
+                || c.name
+                    .match_indices(':')
+                    .any(|(at, _)| opens(&c.name[at + 1..]))
+        })
+        .collect();
+    // Stable, so only that one row moves.
+    found.sort_by_key(|c| !c.name.eq_ignore_ascii_case(query));
+    found
 }
 
 impl App {
@@ -531,6 +582,12 @@ impl App {
     /// costs nothing. A tier whose name leaves no palette token, or whose
     /// name is a listed command's already — a built-in must never be
     /// shadowed, `/model` being the door to everything else — gets no row.
+    ///
+    /// The skills a user may start come after all of them, in the order they
+    /// were found, so a prefix that reached a command before any skill was
+    /// installed still does: `/com` and Enter run `/compact`, not `/commit`.
+    /// One whose name is a command's gets no row either, not even where that
+    /// command has none itself, as `/goal` has none in an agent's view.
     #[must_use]
     pub fn commands(&self) -> Vec<SlashCommand> {
         let tiers = self
@@ -551,6 +608,12 @@ impl App {
                 if !COMMANDS.iter().any(taken) && !commands.iter().any(taken) {
                     commands.push(row);
                 }
+            }
+        }
+        for skill in self.skills.iter().filter(|skill| starts_by_name(skill)) {
+            let listed = |c: &SlashCommand| c.name.eq_ignore_ascii_case(&skill.name);
+            if !commands.iter().any(listed) {
+                commands.push(SlashCommand::skill(skill));
             }
         }
         commands
@@ -686,6 +749,16 @@ impl App {
             .map(|command| (*command).clone())
     }
 
+    /// Is the draft the highlighted skill's whole name? Then there is nothing
+    /// left to fill in, and Enter treats it as the message it is.
+    pub(super) fn skill_named_in_full(&self) -> bool {
+        self.highlighted_command().is_some_and(|row| {
+            row.effect == CommandEffect::Skill
+                && command_query(self.input.text())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&row.name))
+        })
+    }
+
     /// Run the highlighted command: consume the input, close the palette, and
     /// dispatch its effect as an [`Action`] for the loop. `Action::None` if no
     /// command is highlighted (an empty query).
@@ -703,6 +776,10 @@ impl App {
         self.command_menu = None;
         match effect {
             CommandEffect::Goal => self.goal_summary(),
+            CommandEffect::Skill => {
+                self.input.set_text(&format!("/{} ", cmd.name));
+                Action::None
+            }
             CommandEffect::Diff => Action::OpenDiffReview,
             CommandEffect::Clear => {
                 self.clear_conversation();

@@ -269,7 +269,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 ### Give the agent the right tools
 
 - **Subagents.** Delegate focused work to agents with their own context, model, and tool access. Built-in `general-purpose`, `explore` and `fork` agents are editable (a `fork` starts from a copy of the conversation, so a one-line prompt is enough), and you can open a running agent's session to chat, send follow-up work, or stop it — while the main agent does the same by each agent's id: checks its progress, sends a finished agent a follow-up with its context intact, or stops it.
-- **Skills.** Add reusable `SKILL.md` folders, mention one with `$`, or browse them with `/skills`. Built-in `skill-creator` helps you write your own; `web-search` searches the web and reads pages through Keenable with no key, with Exa, Parallel, Tavily and Jina Reader as fallbacks; `jina-reader` reads public webpages and PDFs through Jina Reader; `yt-dlp` guides media downloads with the separately installed CLI; `alter-zero` answers questions about Alter Zero itself from its docs and drafts bug reports for you to check and submit.
+- **Skills.** Add reusable `SKILL.md` folders, run one by opening a message with its `/name`, mention one with `$`, or browse them with `/skills`. Built-in `skill-creator` helps you write your own; `web-search` searches the web and reads pages through Keenable with no key, with Exa, Parallel, Tavily and Jina Reader as fallbacks; `jina-reader` reads public webpages and PDFs through Jina Reader; `yt-dlp` guides media downloads with the separately installed CLI; `alter-zero` answers questions about Alter Zero itself from its docs and drafts bug reports for you to check and submit.
 - **Public tunnels.** The built-in `flaredantic` skill guides you through exposing a local service via Cloudflare, Microsoft Dev Tunnels, or Serveo using the separately installed `flare` CLI. A tunnel makes the service publicly reachable; review what you expose.
 - **Image generation.** Signed in with ChatGPT, any model can make and edit images through the built-in `imagegen` tool and skill, ported from Codex, on your ChatGPT plan. See [image generation](docs/tools/imagegen.md).
 
@@ -337,6 +337,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/discord` | Join the community on Discord |
 | `/secrets` | Store credentials the agent uses by placeholder, `<secret:NAME>`, without ever seeing the value |
 | `/quit` | Exit the app |
+| `/` and a skill's name | Run that skill: `/web-search what changed in the newest Postgres release?` |
 
 </details>
 
@@ -363,7 +364,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `!` | Run a shell command |
 | `@` | Pick a file path |
 | `$` | Mention a skill |
-| `/` | Open the command palette |
+| `/` | Open the command palette, your skills listed under the commands |
 | `Ctrl+W` / `Ctrl+U` / `Ctrl+K` | Delete the previous word, to the start of the line, to the end of the line |
 | `Ctrl+C` | Clear the draft, then quit |
 

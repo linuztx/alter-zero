@@ -14,6 +14,21 @@ release heading when a version is cut.
 
 ### Added
 
+- **Run a skill with `/name`.** Open a message with a skill's name and say
+  what you want: `/web-search what changed in the newest Postgres release?`.
+  The skill is loaded before the agent reads the message. `/` lists your
+  skills under the commands, and Enter on one fills in its name. A skill the
+  agent has just written for you is there as soon as it finishes. It works
+  while a turn runs, in a subagent's view and with `-p`. `$name` still
+  mentions a skill anywhere in a message and leaves the choice to the agent.
+  [Run a skill by name](docs/guides/using-skills.md#run-a-skill-by-name)
+
+- **Choose who may start a skill** in its `SKILL.md`.
+  `disable-model-invocation: true` keeps it to you: only `/name` starts it,
+  and the agent is no longer told about it. `user-invocable: false` keeps it
+  to the agent. Both keys were ignored before.
+  [Write your own](docs/guides/using-skills.md#write-your-own)
+
 - **Update on Windows with `az update` or `alter-zero update`.** The daily
   notice now gives the command. It verifies the Windows ZIP, updates the
   copy you started and refreshes its `az.exe` link. Older builds need a

@@ -351,7 +351,7 @@ fn the_dummy_queues_a_chat_message_into_a_running_agent() {
         dummy.spawn_agent_chat(&id, "also add Elixir"),
         crate::stream::AgentChatDelivery::Queued
     );
-    assert_eq!(registry.take_pending_inputs(&id), vec!["also add Elixir"]);
+    assert_eq!(registry.take_pending_texts(&id), vec!["also add Elixir"]);
 }
 
 #[test]
