@@ -1890,15 +1890,16 @@ fn a_skill_takes_one_palette_row_cut_at_the_edge() {
     assert_eq!(
         skill_rows(60),
         [
-            "→ /dataviz                 Generate or edit charts for webs…",
-            "  /deploy                  Ship it",
+            "→ /dataviz                 Skill · Generate or edit charts…",
+            "  /deploy                  Skill · Ship it",
         ]
     );
-    // The mark sits against the last word kept, never after a space…
+    // The mark sits against the last word kept, never after a space or the dot…
     assert_eq!(
-        skill_rows(56)[0],
-        "→ /dataviz                 Generate or edit charts for…"
+        skill_rows(53)[0],
+        "→ /dataviz                 Skill · Generate or edit…"
     );
+    assert_eq!(skill_rows(35)[0], "→ /dataviz                 Skill…");
     // …and a terminal with the room says all of it.
     assert!(skill_rows(120)[0].ends_with("Read it first."));
     // One row each at every width, the band reserving what it paints.
@@ -1925,7 +1926,7 @@ fn a_skills_name_is_never_cut_to_make_room_for_its_description() {
     );
     assert_eq!(
         skill_palette_rows(&app, 80),
-        [format!("→ /{name}  Commit, push and open a PR")]
+        [format!("→ /{name}  Skill · Commit, push and open a PR")]
     );
     let shown = 2 + 1 + name.len();
     for width in (shown as u16)..80 {
@@ -1941,6 +1942,17 @@ fn a_skills_name_is_never_cut_to_make_room_for_its_description() {
     }
     let rows = skill_palette_rows(&app, shown as u16 - 1);
     assert_eq!(rows, [format!("→ /{}…", &name[..name.len() - 2])]);
+}
+
+#[test]
+fn a_skills_row_says_it_is_a_skill() {
+    // Enter runs the row above and only fills in the name of this one.
+    let mut app = palette("/com", 0);
+    app.set_skills(vec![smeta("commit", "Write a commit")]);
+    let rows = skill_palette_rows(&app, 80);
+    assert!(rows[0].starts_with("→ /compact"), "{rows:?}");
+    assert!(!rows[0].contains("Skill"), "{rows:?}");
+    assert_eq!(rows[1], "  /commit                  Skill · Write a commit");
 }
 
 #[test]

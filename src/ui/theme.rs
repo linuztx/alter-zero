@@ -3424,6 +3424,11 @@ pub(super) fn menu_dim_color() -> Color {
     tool_dim_color()
 }
 
+/// What a skill's row in the palette says ahead of its description. Enter runs
+/// a command and only fills in a skill's name, and nothing else on the row
+/// tells them apart (`docs/input/slash-skills.md` *The `/` menu*).
+pub(super) const MENU_SKILL_LABEL: &str = "Skill";
+
 /// The palette's single placeholder row when the `/token` matches no command.
 pub(super) const MENU_NO_MATCH: &str = "No matching commands";
 

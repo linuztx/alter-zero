@@ -443,8 +443,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
-- **The `/` palette** lists the commands, then the skills. Enter runs a
-  command; on a skill it fills in `/name ` and waits, and a full name sends
+- **The `/` palette** lists commands, then skills (`Skill · …`). Enter runs
+  a command, fills in a skill's `/name `, and sends one typed in full
   (`docs/input/slash-skills.md`).
 - **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
   `clear`, `edit`, `pause`, `resume` as bare words over the dim counter.

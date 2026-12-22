@@ -186,12 +186,12 @@ fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'s
 }
 
 /// A skill's palette entry: a command's row ([`menu_row_lines`]) held to one
-/// line. Its description was written for the model and runs to several
-/// sentences, so it ends on `…` at the edge rather than wrapping the rows
-/// around it out of the band. The name is what the user came for: one wider
-/// than the column (a plugin's, `commit-commands:commit-push-pr`) moves its
-/// description along instead of losing characters to it, and only a terminal
-/// narrower than the name cuts it (`docs/input/slash-skills.md`).
+/// line, saying it is a skill. Its description was written for the model and
+/// runs to several sentences, so it ends on `…` at the edge rather than
+/// wrapping the rows around it out of the band. The name is what the user came
+/// for: one wider than the column (a plugin's, `commit-commands:commit-push-pr`)
+/// moves its description along instead of losing characters to it, and only a
+/// terminal narrower than the name cuts it (`docs/input/slash-skills.md`).
 fn menu_skill_line(cmd: &SlashCommand, selected: bool, width: u16) -> Line<'static> {
     let (marker, name_style) = menu_row_head(selected);
     let desc_style = marker.style;
@@ -203,13 +203,14 @@ fn menu_skill_line(cmd: &SlashCommand, selected: bool, width: u16) -> Line<'stat
         named + FILE_MENU_GAP
     };
     let desc_room = usize::from(width).saturating_sub(desc_col);
-    let desc = if cols(&cmd.description) <= desc_room {
-        cmd.description.to_string()
+    let desc = format!("{MENU_SKILL_LABEL}{FOOTER_SEPARATOR}{}", cmd.description);
+    let desc = if cols(&desc) <= desc_room {
+        desc
     } else {
         // The `…` sits against the last word kept, and stands for a
         // description only beside some of it.
-        let head = truncate_cols(&cmd.description, desc_room.saturating_sub(1));
-        match head.trim_end() {
+        let head = truncate_cols(&desc, desc_room.saturating_sub(1));
+        match head.trim_end_matches(|c| FOOTER_SEPARATOR.contains(c)) {
             "" => String::new(),
             head => format!("{head}{TOOL_HEADER_ELLIPSIS}"),
         }

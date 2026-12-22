@@ -402,15 +402,15 @@ release before replacing the running copy and its short name in place
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
   change.
   **Skills list under the commands** (`docs/input/slash-skills.md`): one row
-  for each the user may start, its description `…`-cut to one line. Enter on
-  one fills in `/name ` and waits; on a name typed in full it sends. The row
-  runs nothing, because the *message* is what starts the skill: one that opens
-  with `/name` has the app make the `skill` call before the model is asked
-  anything (`PendingInput::Start`, a round `run_agent` writes itself), so the
-  cell, the replay and the hooks are a model's own load's. A skill that does
-  not load ends the turn there, on a notice saying why, and one whose
-  instructions a compaction takes out of a running turn is called for again
-  (`SkillStarts`). A built-in command keeps its name over a skill's.
+  for each the user may start, `Skill · ` and its description `…`-cut to one
+  line. Enter on one fills in `/name ` and waits; on a name typed in full it
+  sends. The row runs nothing, because the *message* is what starts the skill:
+  one that opens with `/name` has the app make the `skill` call before the
+  model is asked anything (`PendingInput::Start`, a round `run_agent` writes
+  itself), so the cell, the replay and the hooks are a model's own load's. A
+  skill that does not load ends the turn there, on a notice saying why, and
+  one whose instructions a compaction takes out of a running turn is called
+  for again (`SkillStarts`). A built-in command keeps its name over a skill's.
   **`/clear` mid-turn is a kill.** `App::clear_conversation` wipes the whole
   conversation state — `history`, the streaming buffer, a running tool, the
   live status, *and the queued backlog* — recording nothing (no partial, no
