@@ -32,7 +32,7 @@
 //! (`docs/input/interrupt.md`).
 
 use std::path::PathBuf;
-use std::thread::JoinHandle;
+use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use alter_zero::app::{QueuedTurn, Role};
@@ -41,7 +41,7 @@ use alter_zero::checkpoint;
 use alter_zero::context;
 use alter_zero::paste;
 use alter_zero::project_doc;
-use alter_zero::stream::{CancelToken, ReplySource};
+use alter_zero::stream::{CancelToken, ReplySource, StreamEvent};
 use alter_zero::ui;
 
 use super::Session;
@@ -76,7 +76,7 @@ impl Session<'_> {
     /// queue flush, so the paths can never drift. Empty batches are the caller's
     /// job to skip. See `docs/input/queue.md`.
     pub(crate) fn start_turn(&mut self, input: TurnInput) {
-        let TurnInput { texts, images } = input;
+        let TurnInput { mut texts, images } = input;
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
         // placeholder, in text-occurrence order — a merged batch's duplicate
@@ -129,7 +129,8 @@ impl Session<'_> {
         // the turn that just ended may have written a `SKILL.md`, and a skill
         // the user drops in mid-session must not need a restart to be seen.
         // Re-renders the listing this turn's context is about to carry.
-        self.rescan_skills();
+        let started = self.app.skills_started_by(&texts);
+        let broken = self.rescan_skills();
         self.rescan_agents();
         // The daily ping's day rollover (`docs/distribution/telemetry.md`): a session left
         // open across midnight counts on the new day too — this app idles in
@@ -151,7 +152,33 @@ impl Session<'_> {
         } else {
             self.sync_rollout();
         }
+        // The prompt runs a batch together, and only the start of a message
+        // runs a skill, so the messages go to the backend beside it
+        // (docs/input/slash-skills.md). A goal's objective is no message, and
+        // with skills off a name is a word.
+        if self.app.submitting_goal() {
+            texts.clear();
+        }
+        if let Some(reason) = self.app.missing_skill(&texts, &started, &broken) {
+            self.fail_reply(reason);
+            return;
+        }
+        if !self.app.settings().skills_offered() {
+            texts.clear();
+        }
+        self.steer.open_with(texts);
         self.begin_reply(prompt, paths, false);
+    }
+
+    /// End the turn that is starting on `reason`, with nothing asked of the
+    /// backend. A thread reports it in the slot a reply's would have, so the
+    /// loop and a headless run settle it as any other turn that failed.
+    fn fail_reply(&mut self, reason: String) {
+        let tx = self.tx.clone();
+        let handle = thread::spawn(move || {
+            let _ = tx.send(StreamEvent::Error(reason));
+        });
+        self.inflight = Some(InFlight::Running(CancelToken::new(), handle));
     }
 
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the
@@ -537,6 +564,14 @@ impl Session<'_> {
             self.start_background_turn(&unheard);
         } else {
             self.start_goal_if_due();
+        }
+        // Nothing dispatched, so the composer is next, and the turn may have
+        // written a skill: whoever asked for one tries it by name, which a
+        // `/` that has not heard of it takes for a typo
+        // (docs/input/slash-skills.md). A turn started above has walked the
+        // roots itself, and a headless run has no composer.
+        if self.inflight.is_none() && !self.headless {
+            self.rescan_skills();
         }
     }
 

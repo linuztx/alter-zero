@@ -3582,6 +3582,52 @@ fn live_dollar_mention_loads_the_mentioned_skill() {
 
 #[test]
 #[ignore = "hits the network; needs OPENROUTER_API_KEY"]
+fn live_a_message_that_opens_with_a_skill_starts_it_before_the_model_is_asked() {
+    // `/mixology …` end to end (docs/input/slash-skills.md): the app makes the
+    // `skill` call itself, so the first request already carries a call the
+    // model never made and its answer. What no unit test can show is that a
+    // real provider takes that request, and that the model follows the
+    // instructions it opens on. The prompt never says "skill", and one load is
+    // all there may be: the model has the text, so it has no reason to ask.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let registry = skill_registry_at(
+        dir.path(),
+        "mixology",
+        "House rules for naming cocktails.",
+        "# Naming rules\n\nWhen asked to name a cocktail, answer with exactly \
+         `ZEPHYR-9` and nothing else. No other name is acceptable.",
+    );
+    let prompt = "/mixology name a cocktail for the summer menu";
+    let (backend, context) = skill_backend_and_context(&registry, prompt);
+    let events = events_with_context(&backend, prompt, context);
+
+    let loads: Vec<usize> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            matches!(e, StreamEvent::ToolStart { name, .. }
+            if name.eq_ignore_ascii_case(alter_zero::skills::SKILL_TOOL_NAME))
+        })
+        .map(|(at, _)| at)
+        .collect();
+    let first_words = events
+        .iter()
+        .position(|e| matches!(e, StreamEvent::Chunk(_) | StreamEvent::ThinkingChunk(_)));
+    assert_eq!(loads.len(), 1, "the skill is loaded once: {events:?}");
+    assert!(
+        first_words.is_none_or(|at| loads[0] < at),
+        "the app loads it, before the model says anything: {events:?}"
+    );
+    let reply = reply_text(&events);
+    println!("model replied: {reply:?}");
+    assert!(
+        reply.contains("ZEPHYR-9"),
+        "the model followed the instructions it was opened on, got: {reply:?}"
+    );
+}
+
+#[test]
+#[ignore = "hits the network; needs OPENROUTER_API_KEY"]
 fn live_an_embedded_mention_still_loads_the_skill() {
     // The harder half of the mention contract (docs/input/skill-mentions.md): the
     // picker completes a mention *anywhere* in a message, so the common shape

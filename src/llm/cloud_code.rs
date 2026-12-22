@@ -414,6 +414,27 @@ struct Output<'a> {
     output: Cow<'a, str>,
 }
 
+/// Is `cfg`'s model asked to think?
+fn thinks(cfg: &ModelConfig) -> bool {
+    let on = matches!(
+        cfg.thinking,
+        Some(ThinkingMode::On | ThinkingMode::Effort(_))
+    );
+    // Claude thinks only on its `-thinking` routes — any other takes no
+    // budget at all, whatever mode a stale selection carries.
+    let can = Family::of(&cfg.model) != Family::Claude
+        || cfg.model.to_ascii_lowercase().contains("thinking");
+    on && can
+}
+
+/// Does `cfg`'s model think through a tool loop only when the loop opens on
+/// the thinking that started it ([`open_loop_on_its_thinking`])? A loop
+/// opened by a call the app wrote has none to open on
+/// (`docs/input/slash-skills.md` *When the name is sent alone*).
+pub(super) fn opens_loops_on_thinking(cfg: &ModelConfig) -> bool {
+    Family::of(&cfg.model) == Family::Claude && thinks(cfg)
+}
+
 fn request<'a>(
     cfg: &'a ModelConfig,
     tools: &[Value],
@@ -423,18 +444,11 @@ fn request<'a>(
 ) -> Envelope<'a> {
     let family = Family::of(&cfg.model);
     let (system, mut contents) = contents_of(messages, family);
-    let mut thinking = matches!(
-        cfg.thinking,
-        Some(ThinkingMode::On | ThinkingMode::Effort(_))
-    );
-    if family == Family::Claude {
-        // Claude thinks only on its `-thinking` routes — any other takes no
-        // budget at all, whatever mode a stale selection carries.
-        thinking &= cfg.model.to_ascii_lowercase().contains("thinking");
-        if thinking {
-            thinking = open_loop_on_its_thinking(&mut contents, memos);
-        }
-    }
+    let thinking = if opens_loops_on_thinking(cfg) {
+        open_loop_on_its_thinking(&mut contents, memos)
+    } else {
+        thinks(cfg)
+    };
     // After the thoughts are in: a turn a replayed thought vouches for is
     // never also given the sentinel.
     sign_first_calls(&mut contents, memos);
@@ -972,7 +986,7 @@ pub(crate) fn uuid_v4() -> String {
 
 /// `N` random bytes — from the system's source, else (no source) a clock
 /// reading, unique enough for an id that only has to differ from the last.
-fn random_bytes<const N: usize>() -> [u8; N] {
+pub(super) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     if getrandom::fill(&mut bytes).is_err() {
         let nanos = std::time::SystemTime::now()

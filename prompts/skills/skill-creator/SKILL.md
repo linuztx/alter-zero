@@ -78,6 +78,12 @@ description: Run this project's release steps in order. Use when cutting a
   Lowercase letters, digits and single hyphens (`^[a-z0-9]+(-[a-z0-9]+)*$`),
   64 characters at most.
 - **`description`** — required. A skill without one is refused at load.
+- **`disable-model-invocation: true`** — only the user can start the skill, by
+  sending `/<name>`. For work whose moment is theirs to pick: a deploy, a
+  release, a message to someone. You are not told such a skill exists, and a
+  call to it is refused.
+- **`user-invocable: false`** — only the model loads it, and `/` does not list
+  it. For background nobody would ask for by name.
 - Anything else (`allowed-tools:`, `model:`, `version:`, `license:`) is
   **ignored, not rejected**, so a skill written for another tool loads here
   unchanged. `when_to_use:` is appended to the description.
@@ -129,7 +135,8 @@ naming that folder, so a relative reference always resolves.
 
 A `skill` call carries one thing — the skill name. There are no arguments, and
 the loader substitutes nothing into your prose, so write the body as you mean
-it to be read.
+it to be read. What the user types after `/<name>` stays in their message,
+where you read it beside the body.
 
 The one exception is a placeholder for the skill's own folder, which the loader
 expands before the model reads the body. The exact tokens are in
@@ -154,8 +161,9 @@ is loadable on the very next message — no restart:
    reason — that toast is the fastest diagnosis when a skill does not appear.
 3. `/skills` lists everything discovered, with each description, and toggles
    one off per project.
-4. To use it: mention `$<name>` in a message, or just describe the task and let
-   the description do its job. The load shows as `● Skill(<name>)`.
+4. To use it: open a message with `/<name>`, which always loads it, mention
+   `$<name>` in one, or just describe the task and let the description do its
+   job. The load shows as `● Skill(<name>)`.
 
 ## Updating an existing skill
 

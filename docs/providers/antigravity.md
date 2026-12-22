@@ -236,7 +236,10 @@ builder looks every call up in it:
   mid-loop) is sent **without** thinking for that round rather than with a
   reconstructed block the server would refuse — the reference that papers over
   it with synthetic `[Tool execution completed.]` / `[Continue]` turns puts
-  words in both parties' mouths, and this does not.
+  words in both parties' mouths, and this does not. A `skill` call the app
+  made for a message that opens with `/name` would open such a loop, so with
+  thinking on these routes leave that call to the model
+  (`docs/input/slash-skills.md` *When the name is sent alone*).
 
 ### The stream
 

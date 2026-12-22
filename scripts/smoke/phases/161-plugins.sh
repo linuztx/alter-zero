@@ -166,7 +166,7 @@ type_text "$S161" '$hello:g'
 sleep 0.6
 pl_mention="$(pane "$S161")"
 dump "the plugin's skill in the \$ picker" "$pl_mention"
-expect_has "$pl_mention" -E "→ hello:greet +Greet the user" "the plugin's skill is not offered to a \$ mention"
+expect_has "$pl_mention" -E '→ \$hello:greet +Greet the user' "the plugin's skill is not offered to a \$ mention"
 tmux kill-session -t "$S161" 2>/dev/null
 
 note "plugins.json on disk"

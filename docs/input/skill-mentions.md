@@ -11,14 +11,16 @@ type `$`, fuzzy-filter the discovered skills as you type, ↑/↓ to choose,
 separating space), Esc dismisses. The mention can sit **anywhere in the
 message** (`Hello world $dataviz …chart this`), and submitting a message that
 carries one makes the model **load that skill's manual** before answering,
-unless the instructions are already in its context:
+unless the instructions are already in its context. To run a skill rather than
+mention it, open the message with `/name` (`docs/input/slash-skills.md`):
 
 ```text
 ────────────────────────────────────────────────────────────────────────
 ❯ $
 ────────────────────────────────────────────────────────────────────────
-  dataviz        Generate or edit charts for websites, games, a…
-→ skill-creator  Create or update a skill
+  $dataviz                 Generate or edit charts for websites, games,…
+→ $skill-creator           Create or update a skill
+  (2/2)
 ```
 
 ## What the references do (from `/tmp/codex`, `/tmp/claude-code-source-code`)
@@ -106,15 +108,15 @@ case: the name dropped mid-sentence with no imperative, no "use", and no
 occurrence of the word *skill* anywhere. That is the case that separates a
 real mechanism from a prompt trick that only works on explicit phrasing.
 
-If a model ever *is* seen to ignore a mention, the answer is **not** to adopt
-eager injection (which would build a second path into the context, with its
-own cell, history item and resume handling to re-earn). It is to pre-seed the
-call: the loop resolves the mention at turn start and synthesizes the `skill`
-call itself, which the executor resolves through this same path — same cell,
-same records, no round trip, no compliance risk. The reason it is not the
-default is that it takes the decision away from the model, and a mention is
-not always a request: "don't bother with `$dataviz` for this one" is a
-sentence codex's eager injection cannot read and this design can.
+When a skill has to load, the answer is **not** eager injection (which would
+build a second path into the context, with its own cell, history item and
+resume handling to re-earn). It is to pre-seed the call: the app writes the
+`skill` call itself and the executor resolves it through this same path — same
+cell, same records, no round trip, no compliance risk. That is what a message
+that opens with `/name` does (`docs/input/slash-skills.md`). A mention leaves
+the decision to the model, because it is not always a request: "don't bother
+with `$dataviz` for this one" is a sentence codex's eager injection cannot
+read and this design can.
 
 ### Pure core (`skills.rs` — beside the rest of the skill model)
 
@@ -137,7 +139,10 @@ sentence codex's eager injection cannot read and this design can.
 - `App::skills` (private) + `App::set_skills` — the boundary injects the
   registry's **enabled** snapshot beside every listing render
   (`tui::models::Session::sync_skill_listing`), so the picker, the listing
-  and the tool set always agree; empty leaves `$` an ordinary dollar sign.
+  and the tool set always agree. A skill only the user may start is not among
+  the matches, since a mention asks the model to load it
+  (`docs/input/slash-skills.md` *Who may start one*); with none left to
+  mention, `$` is an ordinary dollar sign.
 - `refresh_skill_picker(had_mention)` — `refresh_file_search`'s logic over
   `mention_token`: open on the None→Some transition (Esc-dismiss is sticky
   within the mention), reset the highlight on query change, close when the
@@ -183,11 +188,16 @@ The band shares the palette's slot: `band_rows += skill_menu_rows`.
   the tail). The edge-pinned `menu_window` it used before scrolled only once
   the highlight reached the bottom row, then held it there, hiding
   everything past it. The palette's `→` marker sits on the selection (the
-  rest indent), the
-  name with the query's matched bytes **bolded** (`file_menu_highlight`
-  reused at offset 0), then — past a name column sized to the widest
-  visible name + `FILE_MENU_GAP` — the skill's own description, `…`-cut at
-  the width. The selected row lights up cyan whole, the rest dim (the
+  rest indent), then the skill as the message will say it, `$name`, with the
+  query's matched bytes **bolded** (`file_menu_highlight` reused at offset 0),
+  or the selected name bold whole while there is no query, as in the palette.
+  The skill's own description follows in the palette's column
+  (`MENU_DESC_COL`), `…`-cut at the width. One builder, `skill_row`, draws a
+  skill's row in both lists, so the two look alike but for the sigil and the
+  `[Skill]` tag, which only a list of commands and skills needs
+  (`docs/input/slash-skills.md` *The `/` menu*). The column was sized to the
+  widest *visible* name before, so the descriptions shifted sideways as the
+  list scrolled. The selected row lights up cyan whole, the rest dim (the
   palette's convention; `SKILL_MENU_*` in `ui/theme.rs`). Under the rows,
   the palette's dim `(n/total)` counter (`menu_counter_line`), hanging
   under the names: which match is highlighted, of how many the query
@@ -214,16 +224,18 @@ whole round trip with no network.
   space reused, cursor seat) vs fall-through on a miss; mutual exclusion
   with the palette and the file picker; every consuming path closes it.
 - `ui` (unit): row counts (closed/placeholder/capped at five), the row
-  count equal to the painted lines at every width, the aligned
-  name/description columns, the `…` cut, matched-char bolding, selection
-  colours, the `(n/total)` counter (following the highlight, counting the
+  count equal to the painted lines at every width, the palette's columns
+  (a skill's row the same in both lists), a name wider than its column, the
+  `…` cut, matched-char bolding and the selected name's on a bare `$`,
+  selection colours, the `(n/total)` counter (following the highlight, counting the
   query's matches, left out where the width cannot hold it), the centered
   window (the `→` on the middle row once there is room above it, anchored
   at the top and flush with the tail at the ends), `band_rows` inclusion,
   the cursor-left-the-mention hide.
 - `stream` (unit): the `$dataviz` cue selects the skills demo.
 - `scripts/smoke.sh` Phase 79: against a planted dir of seven skills —
-  type `$`, the band lists the first five with descriptions over `(1/7)`;
+  type `$`, the band lists the first five with descriptions in the palette's
+  column over `(1/7)`;
   ↑ wraps to the last, the window following it, over `(7/7)`; ↓ wraps back
   to the first and three more steps put `delta-skill` on the middle row,
   `alpha-skill` scrolled out, over `(4/7)`; filter

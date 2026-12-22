@@ -291,6 +291,101 @@ fn the_dummy_takes_a_queued_message_once_its_tool_round_resolves() {
 }
 
 #[test]
+fn the_dummy_loads_the_skill_a_message_opens_on() {
+    // The skill is one of the user's own, read from its folder the way a real
+    // turn reads it (docs/input/slash-skills.md).
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dummy = DummyAi::default().with_skills(release_skill(dir.path(), "The release steps."));
+    // Each message of a queued batch starts its own, and a skill loads once.
+    let events = play_messages(
+        &dummy,
+        &["first things first", "/release the beta", "/release"],
+    );
+    let bodies = answers(&events);
+    assert_eq!(bodies.len(), 1, "{events:?}");
+    assert!(bodies[0].contains("The release steps."), "{bodies:?}");
+    assert_eq!(events.last(), Some(&StreamEvent::StreamDone));
+    // A mention is the scripted demo's to answer.
+    let events = play_messages(&dummy, &["what does /release do"]);
+    assert!(
+        answers(&events)
+            .iter()
+            .all(|body| !body.contains("The release steps."))
+    );
+}
+
+#[test]
+fn the_dummy_hides_a_secret_in_the_skill_it_loads() {
+    // What the loader answers is recorded in the session's file, so a stored
+    // value leaves it here as it does in a real turn
+    // (docs/slash-commands/secrets.md).
+    use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue};
+    let mut store = SecretStore::new();
+    store
+        .apply(&SecretDraft {
+            original: None,
+            name: "SHOP_KEY".into(),
+            value: Some(SecretValue::new("hunter22")),
+            context: String::new(),
+        })
+        .expect("the secret");
+    let (board, _rx) = unbounded_channel();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dummy = DummyAi::default()
+        .with_background(
+            crate::background::BackgroundRegistry::new(board, std::env::temp_dir())
+                .with_secrets(SecretRegistry::new(store)),
+        )
+        .with_skills(release_skill(dir.path(), "Sign in with hunter22."));
+    let events = play_messages(&dummy, &["/release the beta"]);
+    let bodies = answers(&events);
+    assert!(
+        bodies[0].contains("Sign in with <secret:SHOP_KEY>."),
+        "{bodies:?}"
+    );
+    assert!(!format!("{events:?}").contains("hunter22"), "{events:?}");
+}
+
+/// The skills found under `root`, once it holds `release` with `body`.
+fn release_skill(root: &std::path::Path, body: &str) -> crate::skills::SkillRegistry {
+    let folder = root.join("release");
+    std::fs::create_dir(&folder).expect("the skill's folder");
+    std::fs::write(
+        folder.join(crate::skills::SKILL_FILE_NAME),
+        format!("---\ndescription: Release the shop\n---\n{body}\n"),
+    )
+    .expect("the skill");
+    let (found, _) = crate::llm::skill::discover_skills(&[root.to_path_buf()]);
+    crate::skills::SkillRegistry::new(found)
+}
+
+/// The whole of a turn `messages` open, played on `dummy` without a pause.
+fn play_messages(dummy: &DummyAi, messages: &[&str]) -> Vec<StreamEvent> {
+    let queue = crate::steer::SteerQueue::new();
+    queue.open_with(messages.iter().map(|text| (*text).to_string()).collect());
+    let (tx, mut rx) = unbounded_channel();
+    dummy
+        .clone()
+        .unpaced()
+        .with_steer(queue)
+        .spawn(messages.join("\n"), vec![], vec![], tx, CancelToken::new())
+        .join()
+        .expect("dummy thread");
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+/// What each call of `events` answered the model with.
+fn answers(events: &[StreamEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            StreamEvent::ToolAnswered { result, .. } => Some(result.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
 fn the_dummy_reads_the_notice_board_once_its_tool_round_resolves() {
     // The offline mirror of `run_agent`'s board take (docs/tools/background.md): a
     // background note posted while the scripted turn runs is read once the
@@ -351,7 +446,7 @@ fn the_dummy_queues_a_chat_message_into_a_running_agent() {
         dummy.spawn_agent_chat(&id, "also add Elixir"),
         crate::stream::AgentChatDelivery::Queued
     );
-    assert_eq!(registry.take_pending_inputs(&id), vec!["also add Elixir"]);
+    assert_eq!(registry.take_pending_texts(&id), vec!["also add Elixir"]);
 }
 
 #[test]

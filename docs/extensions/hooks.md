@@ -170,16 +170,21 @@ and the other non-tool queries are never aliased.
 | `SessionEnd`         | `tui` — `/clear`, `/archive`, `/resume`, `/fork`, a `/worktree` switch and quit, under a 2 s event budget |
 | `UserPromptSubmit`   | `llm/backend.rs` — the spawn top, after the SessionStart wait    |
 | `Stop`               | `llm/agent.rs` — `run_agent`'s Complete arm                      |
-| `StopFailure`        | `llm/agent.rs` — a failed round, the tool-call ceiling, or a reply that never finished |
+| `StopFailure`        | `llm/agent.rs` — a failed round, the tool-call ceiling, a reply that never finished, or a `/name` whose `skill` call failed |
 | `PreCompact`         | the compact spawn's top, via the `CompactHooks` wrapper          |
 | `PostCompact`        | the compact spawn's completion, via the same wrapper             |
 
 No tool event sees a call answered before it could run: one past the turn's
 tool-call ceiling (`docs/config/settings.md`), one cut off at the output cap
-(`docs/llm/unfinished-replies.md`), and one tool search answers first — a
-`toolcall` that can't be unwrapped, a deferred tool called without an
-argument its schema requires, a name on offer nowhere
-(`docs/tools/tool-search.md` *Permissions, hooks and the record*).
+(`docs/llm/unfinished-replies.md`), one for a skill that only the user may
+start (`docs/input/slash-skills.md` *Who may start one*), and one tool search
+answers first — a `toolcall` that can't be unwrapped, a deferred tool called
+without an argument its schema requires, a name on offer nowhere
+(`docs/tools/tool-search.md` *Permissions, hooks and the record*). They do see
+the `skill` call the app makes when the user opens a message with `/name`, so
+a hook on `Skill` covers both ways a skill starts. Refusing that call ends the
+turn before the model is asked anything, where refusing the model's own only
+tells it no (`docs/input/slash-skills.md` *When a skill does not load*).
 
 Every one of the fourteen fires. None runs on the tokio loop: the tool,
 turn and compact events run on a **backend thread**, `Notification` on the
@@ -243,18 +248,19 @@ never existed:
   agent's own loop; a killed or errored agent fires nothing.
 - **`StopFailure`** fires where the turn ends on an error instead of an
   answer: a round that failed (after the bounded retry gave up), the
-  **Max tool calls** ceiling, or a reply that still never finished after
-  its continuations (`docs/llm/unfinished-replies.md`). Its `error` — also the
-  matcher — is Claude Code's error type read off the failure
+  **Max tool calls** ceiling, a reply that still never finished after its
+  continuations (`docs/llm/unfinished-replies.md`), or the failed `skill` call
+  of a message that runs one with `/name`. Its `error` — also the matcher — is
+  Claude Code's error type read off the failure
   (`llm::hooks::stop_failure_kind`): `rate_limit` (429), `overloaded`
   (529), `authentication_failed` (401/403), `billing_error` (402),
   `model_not_found` (404), `invalid_request` (any other 4xx),
   `server_error` (5xx, a transport failure, an unreachable host),
   `max_output_tokens` for a reply that kept being cut off at the output
-  cap, and `unknown` for the rest — the ceiling and a model that never
-  replied included. Output is ignored, as in the reference. An interrupt fires
-  none (Esc is not a failure), and neither does a subagent's failed round:
-  the event is the session's turn ending.
+  cap, and `unknown` for the rest — the ceiling, the skill and a model that
+  never replied included. Output is ignored, as in the reference. An
+  interrupt fires none (Esc is not a failure), and neither does a subagent's
+  failed round: the event is the session's turn ending.
 - **`SessionStart`** fires **in the background as a conversation
   opens** — Claude Code's timing: the user can type at once, and the first
   turn waits for the hooks so their context still lands. The boundary

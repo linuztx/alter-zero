@@ -13,6 +13,7 @@ fn meta(name: &str, description: &str) -> SkillMetadata {
         dir: PathBuf::from("/skills").join(name),
         path: PathBuf::from("/skills").join(name).join("SKILL.md"),
         plugin: None,
+        invocation: crate::skills::SkillInvocation::default(),
     }
 }
 
@@ -44,6 +45,39 @@ fn the_menu_lists_every_skill_with_its_state() {
     assert_eq!(rows[0].name, "commit");
     assert_eq!(rows[0].description, "Write a commit message");
     assert!(rows.iter().all(|row| row.enabled), "all on by default");
+}
+
+#[test]
+fn a_row_says_what_to_type_for_its_skill() {
+    // docs/input/slash-skills.md: `/name` where that runs the skill, and the
+    // mention where it doesn't — the model's own skill, and one whose name a
+    // command keeps.
+    let kept = |name: &str, user: bool, model: bool| SkillMetadata {
+        invocation: crate::skills::SkillInvocation { user, model },
+        ..meta(name, "d")
+    };
+    let mut app = App::new();
+    app.open_skills_menu(
+        vec![
+            meta("commit", "d"),
+            kept("deploy", true, false),
+            kept("house-rules", false, true),
+            meta("init", "d"),
+            kept("retired", false, false),
+        ],
+        BTreeSet::new(),
+        true,
+        Vec::new(),
+    );
+    let typed: Vec<String> = app
+        .skill_menu_rows()
+        .into_iter()
+        .map(|row| row.typed)
+        .collect();
+    assert_eq!(
+        typed,
+        ["/commit", "/deploy", "$house-rules", "$init", "retired"]
+    );
 }
 
 #[test]

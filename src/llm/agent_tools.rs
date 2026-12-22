@@ -405,7 +405,7 @@ mod tests {
             outcome.output
         );
         assert!(started.is_empty(), "a running agent needs no new run");
-        assert_eq!(registry.take_pending_inputs(&id), ["also check gists"]);
+        assert_eq!(registry.take_pending_texts(&id), ["also check gists"]);
     }
 
     #[test]
@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(continuation.id, id);
         assert_eq!(continuation.agent_type, "explore");
         assert_eq!(continuation.messages, [ChatMessage::user("p")]);
-        assert_eq!(registry.take_pending_inputs(&id), ["now list the repos"]);
+        assert_eq!(registry.take_pending_texts(&id), ["now list the repos"]);
     }
 
     #[test]
@@ -535,7 +535,7 @@ mod tests {
             ),
         );
         assert!(!outcome.ok);
-        assert!(registry.take_pending_inputs(&id).is_empty());
+        assert!(registry.take_pending_texts(&id).is_empty());
     }
 
     #[test]
@@ -692,7 +692,7 @@ mod tests {
                 // A message it reads while watched is part of what it did:
                 // its loop takes it, and the forwarder relays the announcement.
                 assert!(registry.queue_input(&id, "also the stars"));
-                let _ = registry.take_pending_inputs(&id);
+                let _ = registry.take_pending_texts(&id);
                 registry.announce_read(&id);
                 std::thread::sleep(Duration::from_millis(80));
                 registry.settle(

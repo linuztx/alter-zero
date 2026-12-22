@@ -19,7 +19,9 @@ use std::path::{Path, PathBuf};
 
 use crate::frontmatter;
 use crate::hooks::{HookEvent, HooksFile};
-use crate::skills::{MAX_LISTING_DESC_CHARS, SKILL_FILE_NAME, SkillMetadata, SkillPlugin};
+use crate::skills::{
+    MAX_LISTING_DESC_CHARS, SKILL_FILE_NAME, SkillInvocation, SkillMetadata, SkillPlugin,
+};
 use crate::subagents::{
     AgentContext, AgentDefinition, AgentModel, AgentTools, validate_agent_name,
 };
@@ -763,6 +765,7 @@ impl Reader<'_> {
             dir: dir.to_path_buf(),
             path: file.to_path_buf(),
             plugin: Some(self.origin(false)),
+            invocation: SkillInvocation::from_fields(&fields),
         });
     }
 
@@ -828,6 +831,7 @@ impl Reader<'_> {
             dir: self.root.clone(),
             path: file.to_path_buf(),
             plugin: Some(self.origin(true)),
+            invocation: SkillInvocation::from_fields(&fields),
         });
     }
 

@@ -6,15 +6,21 @@
 //! filesystem: the root walk ([`discover_skills`]) and the executor
 //! ([`run_skill_tool`]), which reads a `SKILL.md` only when its instructions
 //! are not already in this agent's context ([`LoadedSkills`]).
+//!
+//! It also makes the call for the user: a message that opens with a skill's
+//! `/name` becomes one here ([`SkillStarter`], `docs/input/slash-skills.md`),
+//! and is made again when a compaction takes the instructions away
+//! ([`SkillStarts`]).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::agent::{AppCall, PendingInput};
 use super::tools::{ToolCallRequest, ToolOutcome};
 use super::{ChatMessage, MessageContent};
 use crate::skills::{
-    SKILL_FILE_NAME, SKILL_LOADED_DISPLAY, SkillError, SkillMetadata, SkillRegistry,
-    loaded_skill_result, parse_skill, render_skill,
+    SKILL_FILE_NAME, SKILL_LOADED_DISPLAY, SKILL_TOOL_NAME, SkillError, SkillMetadata,
+    SkillRegistry, loaded_skill_result, opening_skill_name, parse_skill, render_skill,
 };
 
 /// The built-in skills the binary carries, as `<name>/SKILL.md` → its bytes.
@@ -361,6 +367,7 @@ pub fn discover_skills_except(
                         dir,
                         path,
                         plugin: None,
+                        invocation: parsed.invocation,
                     });
                 }
                 Err(err) => errors.push(SkillError {
@@ -508,6 +515,180 @@ impl LoadedSkills {
         }
         loaded
     }
+
+    /// Are the instructions `call` asks for in this context?
+    fn holds(&self, registry: &SkillRegistry, call: &ToolCallRequest) -> bool {
+        super::tools::parse_args::<SkillArgs>(&call.arguments)
+            .ok()
+            .and_then(|args| registry.find(&args.name))
+            .is_some_and(|skill| self.files.contains(&skill.path))
+    }
+}
+
+// ===== `/name`: the call the app makes (docs/input/slash-skills.md) =====
+
+/// Makes the `skill` call a message asks for by opening on a skill's `/name`:
+/// the call the model would have made, written by the app and answered by
+/// [`run_skill_tool`] like any other.
+#[derive(Debug, Clone)]
+pub struct SkillStarter {
+    registry: SkillRegistry,
+    /// Does the provider lose nothing by a call it did not write
+    /// (`OpenAiClient::takes_app_calls`)? Where it would, the call is left to
+    /// the model, as a `$` mention leaves it.
+    app_calls: bool,
+}
+
+impl SkillStarter {
+    #[must_use]
+    pub fn new(registry: SkillRegistry, app_calls: bool) -> Self {
+        Self {
+            registry,
+            app_calls,
+        }
+    }
+
+    /// The call `message` starts with, or `None` for one that is only words:
+    /// no name at its very start ([`opening_skill_name`]), a built-in
+    /// command's, one no skill that is on has, or one of a skill the model
+    /// alone may start.
+    #[must_use]
+    pub fn start(&self, message: &str) -> Option<ToolCallRequest> {
+        let skill = self.registry.find(opening_skill_name(message)?)?;
+        let left_to_the_model = skill.invocation.model && !self.app_calls;
+        if left_to_the_model || !crate::app::starts_by_name(&skill) {
+            return None;
+        }
+        Some(ToolCallRequest {
+            id: app_call_id(),
+            name: SKILL_TOOL_NAME.to_string(),
+            arguments: serde_json::json!({"name": skill.name}).to_string(),
+        })
+    }
+}
+
+/// The skills one run's messages start: the calls the loop has yet to take
+/// ([`PendingInput::Start`]) and the ones it took, which a compaction can undo
+/// (`docs/input/slash-skills.md` *After a compaction*). Empty for good in a
+/// run nothing can start a skill in.
+#[derive(Debug, Default)]
+pub struct SkillStarts {
+    starter: Option<SkillStarter>,
+    waiting: Vec<AppCall>,
+    taken: Vec<AppCall>,
+}
+
+impl SkillStarts {
+    /// The starts of a run that opens on `messages`, which are in its
+    /// conversation already.
+    #[must_use]
+    pub fn opening_on(starter: Option<SkillStarter>, messages: &[String]) -> Self {
+        let mut starts = Self {
+            starter,
+            ..Self::default()
+        };
+        for message in messages {
+            starts.add(message, true);
+        }
+        starts
+    }
+
+    fn add(&mut self, message: &str, opens: bool) {
+        let call = self.starter.as_ref().and_then(|s| s.start(message));
+        self.waiting
+            .extend(call.map(|call| AppCall { call, opens }));
+    }
+
+    /// The calls to answer before the next request.
+    pub fn take(&mut self) -> Vec<PendingInput> {
+        let waiting = std::mem::take(&mut self.waiting);
+        self.taken.extend(waiting.iter().cloned());
+        waiting.into_iter().map(PendingInput::Start).collect()
+    }
+
+    /// A message the user sent into the run, and behind it the skill it
+    /// starts.
+    pub fn steered(&mut self, text: String) -> Vec<PendingInput> {
+        self.add(&text, false);
+        let mut inputs = vec![PendingInput::User(text)];
+        inputs.append(&mut self.take());
+        inputs
+    }
+
+    /// A summary took the place of part of the conversation, which now holds
+    /// `loaded`: call again for every skill that is not among them.
+    pub fn compacted(&mut self, loaded: &LoadedSkills) {
+        let Some(starter) = &self.starter else {
+            return;
+        };
+        let (held, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.taken)
+            .into_iter()
+            .partition(|start| loaded.holds(&starter.registry, &start.call));
+        self.taken = held;
+        self.waiting.extend(gone.into_iter().map(|mut start| {
+            start.call.id = app_call_id();
+            start
+        }));
+    }
+}
+
+/// What an id of the app's own opens with: how a request says that the user,
+/// not the model, called for the result it ends on
+/// (`docs/input/slash-skills.md` *The id says who called*).
+const APP_CALL_PREFIX: &str = "app";
+
+/// How long such an id is. Mistral's API and the chat template of its open
+/// models refuse any id that is not nine letters and digits, and no provider
+/// minds one that is.
+const APP_CALL_ID_LEN: usize = 9;
+
+/// A fresh id for a call the app makes.
+#[must_use]
+pub fn app_call_id() -> String {
+    const LETTERS_AND_DIGITS: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let random = super::cloud_code::random_bytes::<{ APP_CALL_ID_LEN - APP_CALL_PREFIX.len() }>();
+    let rest = random
+        .iter()
+        .map(|byte| char::from(LETTERS_AND_DIGITS[usize::from(*byte) % LETTERS_AND_DIGITS.len()]));
+    APP_CALL_PREFIX.chars().chain(rest).collect()
+}
+
+/// Is `id` one [`app_call_id`] made?
+#[must_use]
+pub fn is_app_call_id(id: &str) -> bool {
+    id.len() == APP_CALL_ID_LEN
+        && id.starts_with(APP_CALL_PREFIX)
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+/// Why the model's own `skill` call can't run: the skill is one only the user
+/// may start, and they have not. One they can't start either is answered as a
+/// name nothing has. `None` for every other call, and once its instructions
+/// are in this context — they were started then, and [`run_skill_tool`] says
+/// they are loaded.
+#[must_use]
+pub fn withheld_skill_message(
+    registry: &SkillRegistry,
+    loaded: &LoadedSkills,
+    call: &ToolCallRequest,
+) -> Option<String> {
+    if !crate::skills::is_skill_tool(&call.name) {
+        return None;
+    }
+    let args: SkillArgs = super::tools::parse_args(&call.arguments).ok()?;
+    let skill = registry.find(&args.name)?;
+    if skill.invocation.model || loaded.files.contains(&skill.path) {
+        return None;
+    }
+    Some(if crate::app::starts_by_name(&skill) {
+        format!(
+            "Only the user can start the skill {name}, by sending /{name}.",
+            name = skill.name
+        )
+    } else {
+        unknown_skill_message(&args.name, &registry.names())
+    })
 }
 
 /// Run one `skill` call: load the named skill's body for the model, closed by
@@ -877,6 +1058,40 @@ mod tests {
         assert_eq!(names, ["commit", "pdf"], "sorted, so the listing is stable");
         assert_eq!(skills[0].description, "Make a commit.");
         assert_eq!(skills[0].dir, tmp.path().join("commit"));
+    }
+
+    #[test]
+    fn discovery_keeps_who_may_start_each_skill() {
+        // The two frontmatter keys that say so survive the walk, so the `/`
+        // menu and the model's listing can each offer what they may
+        // (docs/input/slash-skills.md *Who may start one*).
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_skill(tmp.path(), "commit", &skill_md("Make a commit.", "Do it."));
+        write_skill(
+            tmp.path(),
+            "deploy",
+            "---\ndescription: Ship it.\ndisable-model-invocation: true\n---\nShip.\n",
+        );
+        write_skill(
+            tmp.path(),
+            "house-style",
+            "---\ndescription: How we write.\nuser-invocable: false\n---\nWrite.\n",
+        );
+
+        let (skills, errors) = discover_skills(&[tmp.path().to_path_buf()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let who: Vec<(&str, bool, bool)> = skills
+            .iter()
+            .map(|s| (s.name.as_str(), s.invocation.user, s.invocation.model))
+            .collect();
+        assert_eq!(
+            who,
+            [
+                ("commit", true, true),
+                ("deploy", true, false),
+                ("house-style", false, true),
+            ]
+        );
     }
 
     #[test]
@@ -1286,6 +1501,265 @@ mod tests {
             reload(&app.history).context.is_some(),
             "clear or rewind before the load"
         );
+    }
+
+    // ===== `/name`: the call the app makes (docs/input/slash-skills.md) =====
+
+    /// A registry of skills found on disk, each a name and its extra
+    /// frontmatter lines.
+    fn found_skills(root: &Path, skills: &[(&str, &str)]) -> SkillRegistry {
+        for (name, keys) in skills {
+            write_skill(
+                root,
+                name,
+                &format!("---\ndescription: the {name} skill\n{keys}---\n\n{name} steps\n"),
+            );
+        }
+        let (found, errors) = discover_skills(&[root.to_path_buf()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(found.len(), skills.len());
+        SkillRegistry::new(found)
+    }
+
+    const USERS_OWN: &str = "disable-model-invocation: true\n";
+    const MODELS_OWN: &str = "user-invocable: false\n";
+
+    /// The skill a call names, for a message that starts one.
+    fn started(starter: &SkillStarter, message: &str) -> Option<String> {
+        let call = starter.start(message)?;
+        assert_eq!(call.name, crate::skills::SKILL_TOOL_NAME);
+        assert!(is_app_call_id(&call.id), "{}", call.id);
+        let arguments: serde_json::Value =
+            serde_json::from_str(&call.arguments).expect("json arguments");
+        assert_eq!(arguments.as_object().expect("an object").len(), 1);
+        Some(arguments["name"].as_str().expect("a name").to_string())
+    }
+
+    #[test]
+    fn a_message_opening_on_a_skills_name_starts_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let starter = SkillStarter::new(registry, true);
+        assert_eq!(started(&starter, "/commit").as_deref(), Some("commit"));
+        assert_eq!(
+            started(&starter, "/commit only the parser\nand push").as_deref(),
+            Some("commit")
+        );
+        // The call spells the name as the skill does, so two ways of typing
+        // one skill are one call.
+        assert_eq!(started(&starter, "/COMMIT").as_deref(), Some("commit"));
+        // The user's own skill is the user's to start.
+        assert_eq!(started(&starter, "/deploy").as_deref(), Some("deploy"));
+    }
+
+    #[test]
+    fn a_message_that_names_no_skill_of_the_users_starts_nothing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(
+            tmp.path(),
+            &[("commit", ""), ("house-rules", MODELS_OWN), ("off", "")],
+        );
+        registry.set_disabled(["off".to_string()].into_iter().collect());
+        let starter = SkillStarter::new(registry, true);
+        for message in [
+            "commit",
+            "ask /commit",
+            "$commit",
+            "/commit, please",
+            "/etc/hosts",
+            "/comit",
+            // The model's alone to start, and one turned off.
+            "/house-rules",
+            "/off",
+        ] {
+            assert_eq!(started(&starter, message), None, "{message:?}");
+        }
+    }
+
+    #[test]
+    fn a_built_in_commands_name_starts_no_skill() {
+        // The palette never lists it (`App::commands`), and typing words
+        // after the command must not run something the menu never showed.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("init", ""), ("goal", "")]);
+        let starter = SkillStarter::new(registry, true);
+        for message in ["/init", "/init again", "/Init", "/goal ship it"] {
+            assert_eq!(started(&starter, message), None, "{message:?}");
+        }
+    }
+
+    #[test]
+    fn where_the_models_own_call_matters_only_the_users_skill_is_started() {
+        // The model can make the call for any skill it may load, and keeps
+        // its thinking by making it. A skill it may not load has no other
+        // way in.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let starter = SkillStarter::new(registry, false);
+        assert_eq!(started(&starter, "/commit"), None);
+        assert_eq!(started(&starter, "/deploy").as_deref(), Some("deploy"));
+    }
+
+    #[test]
+    fn an_app_calls_id_is_one_every_provider_takes() {
+        // Mistral's API and the chat template of its open models refuse any
+        // tool call id that is not nine letters and digits.
+        let ids: BTreeSet<String> = (0..200).map(|_| app_call_id()).collect();
+        assert_eq!(ids.len(), 200, "each is its own");
+        for id in &ids {
+            assert_eq!(id.len(), 9, "{id}");
+            assert!(id.bytes().all(|b| b.is_ascii_alphanumeric()), "{id}");
+            assert!(is_app_call_id(id), "{id}");
+        }
+        for others in [
+            "",
+            "call_0",
+            "call_4f2a9c",
+            "toolu_01A09q90qw90lq917835lq9",
+            "application",
+            "app",
+            "AbC123xYz",
+        ] {
+            assert!(!is_app_call_id(others), "{others}");
+        }
+    }
+
+    /// The skills `inputs` start: each one's name, and whether the message
+    /// that asks for it opened the run.
+    fn starting(inputs: &[PendingInput]) -> Vec<(String, bool)> {
+        inputs
+            .iter()
+            .filter_map(|input| match input {
+                PendingInput::Start(start) => {
+                    let args: SkillArgs =
+                        crate::llm::tools::parse_args(&start.call.arguments).expect("arguments");
+                    Some((args.name, start.opens))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_run_starts_the_skills_its_messages_open_on_once_each() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let opening = ["/commit the parser".to_string(), "and be quick".to_string()];
+        let mut starts = SkillStarts::opening_on(Some(SkillStarter::new(registry, true)), &opening);
+        let first = starts.take();
+        assert_eq!(first.len(), 1, "the messages are in the conversation");
+        assert_eq!(starting(&first), [("commit".to_string(), true)]);
+        assert!(starts.take().is_empty(), "taken once");
+        // A message sent into the run comes with what it starts behind it.
+        let steered = starts.steered("/deploy it".to_string());
+        assert_eq!(steered[0], PendingInput::User("/deploy it".to_string()));
+        assert_eq!(starting(&steered), [("deploy".to_string(), false)]);
+        let words = starts.steered("thanks".to_string());
+        assert_eq!(words, [PendingInput::User("thanks".to_string())]);
+        assert!(starts.take().is_empty());
+        // Where nothing can start a skill, a name is a word.
+        let words = SkillStarts::opening_on(None, &opening).steered("/commit".to_string());
+        assert_eq!(words, [PendingInput::User("/commit".to_string())]);
+    }
+
+    #[test]
+    fn a_skill_whose_instructions_a_compaction_took_is_called_for_again() {
+        // docs/input/slash-skills.md *After a compaction*.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let mut starts = SkillStarts::opening_on(
+            Some(SkillStarter::new(registry.clone(), true)),
+            &["/commit the parser".to_string()],
+        );
+        let first = starts.take();
+        starts.steered("/deploy it".to_string());
+        let loaded = |names: &[&str]| {
+            let mut loaded = LoadedSkills::default();
+            for name in names {
+                let call = call(&format!(r#"{{"name":"{name}"}}"#));
+                assert!(run_skill_tool(&registry, &mut loaded, &call).ok);
+            }
+            loaded
+        };
+        // Both are still there.
+        starts.compacted(&loaded(&["commit", "deploy"]));
+        assert!(starts.take().is_empty());
+        // One went. The call is a new one, and still the opening message's.
+        starts.compacted(&loaded(&["deploy"]));
+        let again = starts.take();
+        assert_eq!(starting(&again), [("commit".to_string(), true)]);
+        let id = |inputs: &[PendingInput]| match inputs {
+            [PendingInput::Start(start)] => start.call.id.clone(),
+            other => panic!("one start: {other:?}"),
+        };
+        assert!(is_app_call_id(&id(&again)));
+        assert_ne!(id(&again), id(&first), "two calls, two ids");
+        assert!(starts.take().is_empty(), "taken once");
+        // Then all of them.
+        starts.compacted(&LoadedSkills::default());
+        assert_eq!(
+            starting(&starts.take()),
+            [("deploy".to_string(), false), ("commit".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn the_models_own_call_for_a_users_skill_is_refused_until_the_user_starts_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(
+            tmp.path(),
+            &[
+                ("commit", ""),
+                ("deploy", USERS_OWN),
+                (
+                    "retired",
+                    "disable-model-invocation: true\nuser-invocable: false\n",
+                ),
+                ("init", USERS_OWN),
+            ],
+        );
+        let mut loaded = LoadedSkills::default();
+        let deploy = call(r#"{"name":"deploy"}"#);
+        assert_eq!(
+            withheld_skill_message(&registry, &loaded, &deploy).as_deref(),
+            Some("Only the user can start the skill deploy, by sending /deploy.")
+        );
+        // Nobody can start these, so the model is told what is there: one its
+        // author closed to both, and one whose `/init` is the command.
+        for (arguments, message) in [
+            (
+                r#"{"name":"retired"}"#,
+                "Unknown skill: retired. Available skills: commit.",
+            ),
+            (
+                r#"{"name":"init"}"#,
+                "Unknown skill: init. Available skills: commit.",
+            ),
+        ] {
+            assert_eq!(
+                withheld_skill_message(&registry, &loaded, &call(arguments)).as_deref(),
+                Some(message)
+            );
+        }
+        // Everything else is the executor's to answer.
+        for arguments in [r#"{"name":"commit"}"#, r#"{"name":"nope"}"#, "not json"] {
+            assert_eq!(
+                withheld_skill_message(&registry, &loaded, &call(arguments)),
+                None,
+                "{arguments}"
+            );
+        }
+        let other = ToolCallRequest {
+            name: "bash".to_string(),
+            ..deploy.clone()
+        };
+        assert_eq!(withheld_skill_message(&registry, &loaded, &other), None);
+        // Once the user has started it the instructions are in context, and
+        // the call gets the reminder any loaded skill gets.
+        assert!(run_skill_tool(&registry, &mut loaded, &deploy).ok);
+        assert_eq!(withheld_skill_message(&registry, &loaded, &deploy), None);
+        let again = run_skill_tool(&registry, &mut loaded, &deploy);
+        assert!(again.output.contains("already loaded"), "{}", again.output);
     }
 
     #[test]

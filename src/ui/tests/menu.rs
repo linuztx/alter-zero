@@ -1292,7 +1292,7 @@ fn the_band_lists_every_binding_the_composer_answers() {
         "/ for commands",
         "! for shell command",
         "@ for file paths",
-        "$ for skills",
+        "$ to mention skills",
         "↑ for input history",
         "ctrl+r to search history",
         "shift+enter for newline",
@@ -1826,6 +1826,7 @@ fn smeta(name: &str, description: &str) -> crate::skills::SkillMetadata {
             .join(name)
             .join("SKILL.md"),
         plugin: None,
+        invocation: crate::skills::SkillInvocation::default(),
     }
 }
 
@@ -1846,6 +1847,130 @@ fn skill_app(text: &str, selected: usize) -> App {
         query: String::new(),
     });
     app
+}
+
+// ===== skills in the `/` palette (docs/input/slash-skills.md) =====
+
+/// The open palette over `skills`, its composer holding `input`.
+fn skill_palette(input: &str, selected: usize, skills: Vec<crate::skills::SkillMetadata>) -> App {
+    let mut app = palette(input, selected);
+    app.set_skills(skills);
+    app
+}
+
+/// Its rows as plain text, the counter left out.
+fn skill_palette_rows(app: &App, width: u16) -> Vec<String> {
+    let lines = command_menu_lines(app, width);
+    assert!(
+        lines
+            .iter()
+            .all(|line| cols(&plain(line)) <= usize::from(width)),
+        "width {width}: {lines:?}"
+    );
+    command_rows(&lines)
+}
+
+#[test]
+fn a_skill_takes_one_palette_row_cut_at_the_edge() {
+    // A command's description is written to fit and wraps where it cannot; a
+    // skill's is written for the model and runs to several sentences, which
+    // would push every other row out of the band.
+    let skills = vec![
+        smeta(
+            "dataviz",
+            "Generate or edit charts for websites, games, and apps. Read it first.",
+        ),
+        smeta("deploy", "Ship it"),
+    ];
+    let app = skill_palette("/d", 3, skills.clone());
+    let skill_rows = |width: u16| {
+        let rows = skill_palette_rows(&app, width);
+        rows[rows.len() - 2..].to_vec()
+    };
+    assert_eq!(
+        skill_rows(60),
+        [
+            "→ /dataviz                 [Skill] Generate or edit charts…",
+            "  /deploy                  [Skill] Ship it",
+        ]
+    );
+    // The mark sits against the last word kept, never after a space…
+    assert_eq!(
+        skill_rows(53)[0],
+        "→ /dataviz                 [Skill] Generate or edit…"
+    );
+    assert_eq!(skill_rows(35)[0], "→ /dataviz                 [Skill]…");
+    // …the tag is whole or gone…
+    assert_eq!(skill_rows(34)[0], "→ /dataviz");
+    // …and a terminal with the room says all of it.
+    assert!(skill_rows(120)[0].ends_with("Read it first."));
+    // One row each at every width, the band reserving what it paints.
+    for width in 1..=130 {
+        let app = skill_palette("/dataviz", 0, skills.clone());
+        let lines = command_menu_lines(&app, width);
+        let counter = cols(&counter_text(0, 1)) <= usize::from(width);
+        assert_eq!(lines.len(), 1 + usize::from(counter), "width {width}");
+        assert_eq!(usize::from(menu_rows(&app, width)), lines.len());
+        skill_palette_rows(&app, width);
+    }
+}
+
+#[test]
+fn a_skills_name_is_never_cut_to_make_room_for_its_description() {
+    // A plugin's skill carries its plugin's name, and two of them can share
+    // the column's whole width. The description starts after the name, or
+    // goes, and only a terminal narrower than the name cuts it.
+    let name = "commit-commands:commit-push-pr";
+    let app = skill_palette(
+        "/commit-c",
+        0,
+        vec![smeta(name, "Commit, push and open a PR")],
+    );
+    assert_eq!(
+        skill_palette_rows(&app, 80),
+        [format!("→ /{name}  [Skill] Commit, push and open a PR")]
+    );
+    let shown = 2 + 1 + name.len();
+    for width in (shown as u16)..80 {
+        let rows = skill_palette_rows(&app, width);
+        assert!(
+            rows[0].starts_with(&format!("→ /{name}")),
+            "{width}: {rows:?}"
+        );
+        assert!(
+            rows[0].ends_with('…') || rows[0].ends_with(name) || rows[0].ends_with("a PR"),
+            "a cut says so: {rows:?}"
+        );
+    }
+    let rows = skill_palette_rows(&app, shown as u16 - 1);
+    assert_eq!(rows, [format!("→ /{}…", &name[..name.len() - 2])]);
+}
+
+#[test]
+fn a_skills_row_says_it_is_a_skill() {
+    // Enter runs the row above and only fills in the name of this one.
+    let mut app = palette("/com", 0);
+    app.set_skills(vec![smeta("commit", "Write a commit")]);
+    let rows = skill_palette_rows(&app, 80);
+    assert!(rows[0].starts_with("→ /compact"), "{rows:?}");
+    assert!(!rows[0].contains("Skill"), "{rows:?}");
+    assert_eq!(rows[1], "  /commit                  [Skill] Write a commit");
+}
+
+#[test]
+fn a_skill_row_lights_up_like_a_command_row() {
+    let app = skill_palette("/dataviz", 0, vec![smeta("dataviz", "Charts")]);
+    let lines = command_menu_lines(&app, 80);
+    let spans = &lines[0].spans;
+    assert_eq!(spans[1].content, "/dataviz");
+    assert!(spans[1].style.add_modifier.contains(Modifier::BOLD));
+    assert!(
+        spans
+            .iter()
+            .filter(|s| !s.content.trim().is_empty())
+            .all(|s| s.style.fg == Some(menu_selected_color())),
+        "{spans:?}"
+    );
 }
 
 /// An app offering `n` skills, `skill-0` … `skill-{n-1}` in that order, its
@@ -1894,8 +2019,8 @@ fn the_skill_picker_shows_five_skills_over_a_counter() {
         .map(|l| plain(l).trim_end().to_string())
         .collect();
     assert_eq!(texts.len(), 6, "five skills and the counter: {texts:?}");
-    assert!(texts[0].starts_with("→ skill-0 "), "{texts:?}");
-    assert!(texts[4].starts_with("  skill-4 "), "{texts:?}");
+    assert!(texts[0].starts_with("→ $skill-0 "), "{texts:?}");
+    assert!(texts[4].starts_with("  $skill-4 "), "{texts:?}");
     assert_eq!(texts[5], band_counter_text(0, 12));
     // A fact about the list rather than a row to pick: dim, in the names'
     // column, never wearing the selection's colour.
@@ -1921,7 +2046,7 @@ fn the_skill_counter_follows_the_highlight_and_counts_the_matches() {
             band_counter_text(selected, 12),
             "selection {selected}"
         );
-        let marked = format!("{MENU_MARKER}skill-{selected} ");
+        let marked = format!("{MENU_MARKER}$skill-{selected} ");
         assert!(
             lines.iter().any(|l| plain(l).starts_with(&marked)),
             "selection {selected} is in the window: {lines:?}"
@@ -1989,7 +2114,7 @@ fn the_skill_picker_keeps_the_highlight_centered() {
         (11, 7, 4),
     ] {
         let (names, row) = band_window(&skill_menu_lines(&many_skills("$", 12, selected), 80));
-        let want: Vec<String> = (first..first + 5).map(|i| format!("skill-{i}")).collect();
+        let want: Vec<String> = (first..first + 5).map(|i| format!("$skill-{i}")).collect();
         assert_eq!(names, want, "the window at selection {selected}");
         assert_eq!(row, marked, "the marked row at selection {selected}");
     }
@@ -2040,35 +2165,60 @@ fn skill_menu_hides_when_the_cursor_leaves_the_mention() {
 }
 
 #[test]
-fn skill_menu_lines_column_name_and_description() {
-    // The requested look — names, then descriptions in one aligned column:
-    //     dataviz        Generate or edit charts for websites, games, a…
-    //   → skill-creator  Create or update a skill
+fn the_skill_picker_wears_the_palettes_columns() {
+    // The requested look: the name as the message will say it, and the
+    // description in the column the `/` palette's stand in, whatever the
+    // names on screen.
     let app = skill_app("$", 1);
     let lines = skill_menu_lines(&app, 80);
     let texts: Vec<String> = lines.iter().map(plain).collect();
-    assert_eq!(texts.len(), 3, "two skills and the counter: {texts:?}");
-    assert!(texts[0].starts_with("  dataviz"), "{texts:?}");
-    assert!(texts[1].starts_with("→ skill-creator"), "{texts:?}");
-    assert_eq!(texts[2], band_counter_text(1, 2));
-    // The description column starts right after the widest visible name
-    // (`skill-creator`, 13 wide) + the gap, marker included: 2 + 13 + 2.
-    let col_of = |t: &str, needle: &str| cols(&t[..t.find(needle).unwrap()]);
-    assert_eq!(col_of(&texts[0], "Generate"), 17, "{texts:?}");
-    assert_eq!(col_of(&texts[1], "Create"), 17, "{texts:?}");
+    assert_eq!(
+        texts,
+        [
+            "  $dataviz                 Generate or edit charts for websites, games, and apps",
+            "→ $skill-creator           Create or update a skill",
+            &band_counter_text(1, 2),
+        ]
+    );
+    // So a skill reads the same in both, but for the sigil and the tag that
+    // tells it from a command.
+    let skills = vec![smeta("commit", "Write a commit")];
+    let palette = skill_palette_rows(&skill_palette("/commit", 0, skills.clone()), 80);
+    let mut mention = skill_app("$commit", 0);
+    mention.set_skills(skills);
+    assert_eq!(
+        plain(&skill_menu_lines(&mention, 80)[0]),
+        palette[0].replacen('/', "$", 1).replacen("[Skill] ", "", 1)
+    );
     // Selection is shown by colour: the highlighted row cyan, the rest not.
-    assert!(
-        lines[1]
-            .spans
+    let wears = |line: &Line<'_>, color: Color| {
+        line.spans
             .iter()
-            .any(|s| s.style.fg == Some(menu_selected_color()))
-    );
-    assert!(
-        lines[0]
-            .spans
-            .iter()
-            .all(|s| s.style.fg != Some(menu_selected_color()))
-    );
+            .filter(|s| !s.content.trim().is_empty())
+            .all(|s| s.style.fg == Some(color))
+    };
+    assert!(wears(&lines[0], menu_dim_color()), "{lines:?}");
+    assert!(wears(&lines[1], menu_selected_color()), "{lines:?}");
+}
+
+#[test]
+fn a_mentions_long_name_moves_its_description_along() {
+    // The palette's rule too: a plugin's skill keeps every character of its
+    // name, and a terminal narrower than the name cuts it on a `…`.
+    let name = "commit-commands:commit-push-pr";
+    let mut app = skill_app("$", 0);
+    app.set_skills(vec![smeta(name, "Commit, push and open a PR")]);
+    let row = |width: usize| {
+        let width = u16::try_from(width).expect("narrow");
+        plain(&skill_menu_lines(&app, width)[0])
+    };
+    assert_eq!(row(80), format!("→ ${name}  Commit, push and open a PR"));
+    let shown = 2 + 1 + name.len();
+    assert_eq!(row(shown), format!("→ ${name}"));
+    assert_eq!(row(shown - 1), format!("→ ${}…", &name[..name.len() - 2]));
+    for width in 1..=80 {
+        assert!(cols(&row(width)) <= width, "{width}: {:?}", row(width));
+    }
 }
 
 #[test]
@@ -2085,18 +2235,22 @@ fn skill_menu_placeholder_names_the_miss() {
 
 #[test]
 fn skill_menu_truncates_the_description_with_an_ellipsis() {
-    // The mock's `…`-cut description: the row never overflows the width and
-    // a cut description says so. (Width 42 → marker 2 + name column 15 leave
-    // 25 for the description: the 54-wide first is cut, the 24-wide second
-    // fits whole.)
+    // The row never overflows the width and a cut description says so, its
+    // `…` against the last word kept. (Width 51 leaves 24 past the column:
+    // the 53-wide first is cut, the 24-wide second fits whole. One column
+    // more ends the cut on a space.)
     let app = skill_app("$", 0);
-    let texts: Vec<String> = skill_menu_lines(&app, 42).iter().map(plain).collect();
-    assert!(cols(&texts[0]) <= 42, "{texts:?}");
-    assert!(texts[0].trim_end().ends_with('…'), "{texts:?}");
-    assert!(
-        texts[1].trim_end().ends_with("Create or update a skill"),
-        "an uncut description keeps its tail: {texts:?}"
-    );
+    for width in [51, 52] {
+        let texts: Vec<String> = skill_menu_lines(&app, width).iter().map(plain).collect();
+        assert_eq!(
+            texts[..2],
+            [
+                "→ $dataviz                 Generate or edit charts…",
+                "  $skill-creator           Create or update a skill",
+            ],
+            "width {width}"
+        );
+    }
 }
 
 #[test]
@@ -2112,6 +2266,14 @@ fn skill_menu_bolds_the_matched_characters() {
         .map(|s| s.content.as_ref())
         .collect();
     assert_eq!(bolded, "dv", "{line:?}");
+}
+
+#[test]
+fn a_bare_dollar_bolds_the_selected_name_as_the_palette_does() {
+    // Nothing is typed yet that a character could match.
+    let lines = skill_menu_lines(&skill_app("$", 1), 80);
+    assert!(bold_runs(&lines[0]).is_empty(), "{lines:?}");
+    assert_eq!(bold_runs(&lines[1]), ["$skill-creator"]);
 }
 
 #[test]
@@ -2240,7 +2402,7 @@ fn the_skill_entry_is_an_ordinary_grid_slot() {
             "/ for commands",
             "! for shell command",
             "@ for file paths",
-            "$ for skills"
+            "$ to mention skills"
         ]
     );
     for width in BAND_WIDTHS {

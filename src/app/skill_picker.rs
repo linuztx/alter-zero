@@ -22,18 +22,31 @@ pub struct SkillPicker {
 }
 
 impl App {
-    /// Inject the skills the composer may mention (called at the boundary
+    /// Inject the skills the composer may name (called at the boundary
     /// beside the `<system-reminder>` listing render — `set_listings`'s
     /// sibling, so the picker and the listing can never disagree about what
     /// is offered). The **enabled** skills only: a disabled skill is one the
     /// registry's lookup refuses, so advertising it here would complete a
-    /// mention that can only fail. Empty (no skills, skills off, tools off)
-    /// leaves `$` an ordinary dollar sign.
+    /// mention that can only fail. Each band takes the ones its caller may
+    /// start ([`crate::skills::SkillInvocation`]): the user's are rows of
+    /// the `/` palette, the model's what a `$` mentions. Empty (no skills,
+    /// skills off, tools off) leaves `$` an ordinary dollar sign.
     pub fn set_skills(&mut self, skills: Vec<SkillMetadata>) {
         self.skills = skills;
-        if self.skills.is_empty() {
+        if !self.has_mentionable_skill() {
             self.skill_picker = None;
         }
+        // A turn starting under an open palette re-walks the skills, and the
+        // highlight has to stay on a row that is still there.
+        if self.command_menu.is_some() {
+            self.refresh_command_menu(true);
+        }
+    }
+
+    /// Is there a skill the model may load? A mention asks it to, so one the
+    /// user alone may start has nothing to do behind a `$`.
+    fn has_mentionable_skill(&self) -> bool {
+        self.skills.iter().any(|skill| skill.invocation.model)
     }
 
     /// The usable `$mention` under the cursor: the token itself
@@ -42,7 +55,7 @@ impl App {
     /// shell syntax), or the query is shell-flavored prose
     /// ([`crate::skills::shell_flavored_query`] — `$1`, `$PATH`).
     fn usable_mention(&self) -> Option<MentionToken> {
-        if self.shell_mode || self.skills.is_empty() {
+        if self.shell_mode || !self.has_mentionable_skill() {
             return None;
         }
         let token = mention_token(self.input.text(), self.input.cursor())?;

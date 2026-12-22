@@ -15,5 +15,6 @@ current on disk. Nothing here runs before the user trusts it — see
 | [builtin-updates.md](builtin-updates.md) | How seeded built-in skills and agent types stay current until the user edits them | `src/builtins.rs`, `prompts/shipped.sha256`, `scripts/shipped_history.sh` |
 
 Related: the `alter-zero mcp …` subcommand is [cli/mcp-cli.md](../cli/mcp-cli.md);
-the `$` mention picker is [input/skill-mentions.md](../input/skill-mentions.md);
+running a skill with `/name` is [input/slash-skills.md](../input/slash-skills.md)
+and the `$` mention picker [input/skill-mentions.md](../input/skill-mentions.md);
 subagent types are [agents/subagents.md](../agents/subagents.md).

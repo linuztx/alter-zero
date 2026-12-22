@@ -1,7 +1,8 @@
 //! The bands below the input box: the slash-command palette and its goal
 //! controls, the `@` file and `$` skill pickers, and the `?` shortcuts overlay.
-//! See `docs/slash-commands/goal.md`, `docs/input/file-search.md`,
-//! `docs/input/skill-mentions.md` and `docs/input/shortcuts.md`.
+//! See `docs/slash-commands/goal.md`, `docs/input/slash-skills.md`,
+//! `docs/input/file-search.md`, `docs/input/skill-mentions.md` and
+//! `docs/input/shortcuts.md`.
 
 use super::theme::*;
 use super::wrap::{cols, truncate_cols, wrap_text};
@@ -184,6 +185,68 @@ fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'s
     lines
 }
 
+/// A skill's palette entry: [`skill_row`], its description led by the
+/// [`MENU_SKILL_LABEL`] that tells it from a command
+/// (`docs/input/slash-skills.md`).
+fn menu_skill_line(cmd: &SlashCommand, selected: bool, width: u16) -> Line<'static> {
+    let (marker, name_style) = menu_row_head(selected);
+    let name = Span::styled(format!("/{}", cmd.name), name_style);
+    skill_row(
+        marker,
+        vec![name],
+        MENU_SKILL_LABEL,
+        &cmd.description,
+        width,
+    )
+}
+
+/// A skill's row, in the palette and in the `$` picker alike: a command's
+/// ([`menu_row_lines`]) held to one line, `label` ahead of the description.
+/// That was written for the model and runs to several sentences, so it ends on
+/// `…` at the edge rather than wrapping the rows around it out of the band,
+/// and goes whole where the label has no room. The name is what the user came
+/// for: one wider than the column (a plugin's, `commit-commands:commit-push-pr`)
+/// moves its description along instead of losing characters to it, and only a
+/// terminal narrower than the name cuts it.
+fn skill_row(
+    marker: Span<'static>,
+    name: Vec<Span<'static>>,
+    label: &str,
+    description: &str,
+    width: u16,
+) -> Line<'static> {
+    let desc_style = marker.style;
+    let mut row = vec![marker];
+    row.extend(name);
+    let named: usize = row.iter().map(|span| cols(&span.content)).sum();
+    let desc_col = if named < MENU_DESC_COL {
+        MENU_DESC_COL
+    } else {
+        named + FILE_MENU_GAP
+    };
+    let desc_room = usize::from(width).saturating_sub(desc_col);
+    let desc = format!("{label}{description}");
+    let desc = if cols(&desc) <= desc_room {
+        desc
+    } else {
+        // The `…` sits against the last word kept, never alone or beside
+        // part of the label.
+        let head = truncate_cols(&desc, desc_room.saturating_sub(1));
+        let head = head.trim_end();
+        if head.is_empty() || !head.starts_with(label.trim_end()) {
+            String::new()
+        } else {
+            format!("{head}{TOOL_HEADER_ELLIPSIS}")
+        }
+    };
+    if desc.is_empty() {
+        return super::wrap::clamp_spans(row, usize::from(width));
+    }
+    row.push(Span::raw(" ".repeat(desc_col - named)));
+    row.push(Span::styled(desc, desc_style));
+    Line::from(row)
+}
+
 /// The palette's dim `(n/total)` counter: which match the highlight is on,
 /// of how many — the pickers' counter (`docs/architecture/view-flow.md` *A picker's
 /// page*), hanging under the command names at [`MENU_INDENT`] the way
@@ -206,8 +269,9 @@ fn counter_line(counter: String, width: u16) -> Option<Line<'static>> {
 }
 
 /// The styled lines for the open command palette: the session's commands
-/// ([`App::commands`] — the active model's speed-tier rows included) filtered
-/// by the query, their descriptions **wrapped** to the width, windowed by
+/// ([`App::commands`] — the active model's speed-tier rows and the user's
+/// skills included) filtered by the query, a command's description
+/// **wrapped** to the width and a skill's cut to its one row, windowed by
 /// `centered_window_rows` to keep the selection **centered** among at most
 /// `MENU_MAX_COMMANDS` of them — the `/model` and `/resume` lists' rule, so
 /// the commands above *and* below the highlight stay in view as it scrolls —
@@ -248,7 +312,13 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let blocks: Vec<Vec<Line<'static>>> = matches
         .iter()
         .enumerate()
-        .map(|(i, cmd)| menu_row_lines(cmd, i == menu.selected, width))
+        .map(|(i, cmd)| {
+            let selected = i == menu.selected;
+            match cmd.effect {
+                CommandEffect::Skill => vec![menu_skill_line(cmd, selected, width)],
+                _ => menu_row_lines(cmd, selected, width),
+            }
+        })
         .collect();
     let heights: Vec<usize> = blocks.iter().map(Vec::len).collect();
     let (start, end) = centered_window_rows(&heights, menu.selected, max_rows, MENU_MAX_COMMANDS);
@@ -443,51 +513,30 @@ pub fn skill_menu_rows(app: &App, width: u16) -> u16 {
     u16::try_from(skill_menu_lines(app, width).len()).unwrap_or(u16::MAX)
 }
 
-/// One skill-picker row: the marker (or its indent), the skill's name with
-/// the query's matched characters bolded, and — past the shared name column —
-/// its description, `…`-cut to the width:
+/// One skill-picker row, the palette's own ([`skill_row`]): the skill as the
+/// message will say it, `$name`, then its description. It wears no label,
+/// since every row here is a skill:
 ///
 /// ```text
-///   dataviz        Generate or edit charts for websites, games, a…
-/// → skill-creator  Create or update a skill
+///   $dataviz                 Generate or edit charts for websites, games,…
+/// → $skill-creator           Create or update a skill
 /// ```
 ///
-/// `name_col` is the widest visible name plus [`FILE_MENU_GAP`], computed by
-/// [`skill_menu_lines`] so the description column aligns across rows. The
-/// selected row lights up cyan whole (the palette's convention), the rest
-/// dim.
-fn skill_menu_row(
-    m: &crate::skills::SkillMatch,
-    selected: bool,
-    name_col: usize,
-    width: u16,
-) -> Line<'static> {
-    let color = if selected {
-        menu_selected_color()
+/// The characters the query matched are bold in every row. With no query to
+/// match, the selected name is bold whole, as a command's is.
+fn skill_menu_row(m: &crate::skills::SkillMatch, selected: bool, width: u16) -> Line<'static> {
+    let (marker, name_style) = menu_row_head(selected);
+    let sigil = crate::skills::SKILL_MENTION_PREFIX;
+    let name = if m.indices.is_empty() {
+        vec![Span::styled(format!("{sigil}{}", m.name), name_style)]
     } else {
-        menu_dim_color()
+        let base = marker.style;
+        let matched = base.add_modifier(Modifier::BOLD);
+        let mut name = vec![Span::styled(sigil.to_string(), base)];
+        file_menu_highlight(&mut name, &m.name, 0, &m.indices, base, matched);
+        name
     };
-    let base = Style::new().fg(color);
-    let matched = base.add_modifier(Modifier::BOLD);
-    let marker = if selected { MENU_MARKER } else { MENU_INDENT };
-    let mut spans = vec![Span::styled(marker, base)];
-    let avail = (width as usize).saturating_sub(cols(marker));
-    let name = truncate_cols(&m.name, avail);
-    file_menu_highlight(&mut spans, &name, 0, &m.indices, base, matched);
-    let desc_room = avail.saturating_sub(name_col);
-    if desc_room == 0 {
-        // Too narrow for the description column: just the (truncated) name.
-        return Line::from(spans);
-    }
-    spans.push(Span::styled(" ".repeat(name_col - cols(&name)), base));
-    let desc = if cols(&m.description) > desc_room {
-        // The mock's `…`-cut: a shortened description says it was.
-        format!("{}…", truncate_cols(&m.description, desc_room - 1))
-    } else {
-        m.description.clone()
-    };
-    spans.push(Span::styled(desc, base));
-    Line::from(spans)
+    skill_row(marker, name, "", &m.description, width)
 }
 
 /// The styled lines for the open skill picker: a *No matching skills*
@@ -514,13 +563,10 @@ pub fn skill_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let max = SKILL_MENU_MAX_ROWS as usize;
     let offset = centered_window(matches.len(), selected, max);
     let visible = &matches[offset..(offset + max).min(matches.len())];
-    // The shared name column: the widest visible name + the gap, so the
-    // description column starts at the same place on every shown row.
-    let name_col = visible.iter().map(|m| cols(&m.name)).max().unwrap_or(0) + FILE_MENU_GAP;
     let mut lines: Vec<Line<'static>> = visible
         .iter()
         .enumerate()
-        .map(|(i, m)| skill_menu_row(m, offset + i == selected, name_col, width))
+        .map(|(i, m)| skill_menu_row(m, offset + i == selected, width))
         .collect();
     lines.extend(menu_counter_line(
         selected.min(matches.len() - 1),

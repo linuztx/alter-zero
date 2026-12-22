@@ -250,6 +250,8 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   streamed segment ahead of it is finalised. When the agent is idle instead, a
   continuation turn spawns over its stored message list carrying the draft as
   its newest user turn, and the transcript records it at once — an idle submit.
+  Either way a message that opens with a skill's `/name` runs that skill in the
+  agent (`docs/input/slash-skills.md`), which the lead's words to it never do.
   **The registry decides which**, not the roster: `spawn_agent_chat` returns an
   `AgentChatDelivery` (`Queued`/`Started`/`Declined`), because a roster status
   one event behind the registry would either strand the pending row forever or

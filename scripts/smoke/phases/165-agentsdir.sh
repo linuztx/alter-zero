@@ -94,9 +94,9 @@ wait_for 3 "$S165" -E "^❯ *$" || fail "/skills did not close"
 
 # The personal one, from ~/.agents/skills, in the `$` picker too.
 type_text "$S165" '$zz-no'
-ad_mention="$(wait_pane 5 "$S165" -E "→ zz-notes +Keep notes")"
+ad_mention="$(wait_pane 5 "$S165" -E '→ \$zz-notes +Keep notes')"
 dump "the \$ picker over ~/.agents/skills" "$ad_mention"
-expect_has "$ad_mention" -E "→ zz-notes +Keep notes, from the personal agents folder" "~/.agents/skills was not read"
+expect_has "$ad_mention" -E '→ \$zz-notes +Keep notes, from the personal agents folder' "~/.agents/skills was not read"
 keys "$S165" C-u
 sleep 0.3
 

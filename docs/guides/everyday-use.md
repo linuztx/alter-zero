@@ -97,12 +97,16 @@ The path is plain text in your message. Nothing is attached: the agent reads
 the file itself if it needs to. The picker skips hidden files and folders and
 anything inside `node_modules` or `target`, and it doesn't read `.gitignore`.
 
-## Ask for a skill with `$`
+## Run a skill with `/`, or mention one with `$`
 
-Type `$` to list your enabled skills and pick one, for example
-`$web-search what changed in the latest Rust release?`. The agent is pointed
-at that skill and loads its instructions before it starts. [Skills](using-skills.md) covers the
-built-in ones and writing your own.
+Open a message with `/` and a skill's name to run it:
+`/web-search what changed in the latest Rust release?`. Its instructions are
+loaded before the agent reads your message. `/` lists your skills under the
+commands, and **Enter** on one fills in its name.
+
+Anywhere in a message, `$` lists the same skills to mention one: the agent
+sees the name and decides whether to load it. [Skills](using-skills.md) covers
+the built-in ones and writing your own.
 
 ## Run a command yourself with `!`
 

@@ -52,7 +52,7 @@ pub const TIPS: &[&str] = &[
     "Press ctrl+v to paste an image from the clipboard",
     "Run /init to write an AGENTS.md guide for this project",
     "Press ctrl+b to move a running command to the background",
-    "Type $ to mention a skill and have the model load it",
+    "Type / and a skill's name to run it, or $ to mention it",
     "Double-tap esc on an empty prompt to rewind and edit a message",
     "Run /diff to review this repository's Git changes",
     "Press shift+enter or ctrl+j to start a new line",
@@ -222,7 +222,8 @@ mod tests {
         // A renamed or retired command must not leave a tip pointing at
         // nothing: every whitespace-delimited `/word` a tip names is a
         // `COMMANDS` row (a path like `.alter-zero/agents` never starts a
-        // token with `/`, so it is not mistaken for one).
+        // token with `/`, so it is not mistaken for one, and a `/` on its own
+        // is the key).
         for tip in TIPS {
             for token in tip.split_whitespace() {
                 let Some(name) = token.strip_prefix('/') else {
@@ -230,7 +231,7 @@ mod tests {
                 };
                 let name = name.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
                 assert!(
-                    crate::app::COMMANDS.iter().any(|c| c.name == name),
+                    token == "/" || crate::app::COMMANDS.iter().any(|c| c.name == name),
                     "`/{name}` in {tip:?} is not a command"
                 );
             }

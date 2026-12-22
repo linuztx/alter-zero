@@ -17,8 +17,11 @@ use alter_zero::app::{App, HistoryItem};
 use alter_zero::context::{ContextMessage, ContextRole, context_messages};
 use alter_zero::llm::agent::{CUT_OFF_LABEL, CUT_OFF_NOTE, EMPTY_REPLY_LABEL, EMPTY_REPLY_NOTE};
 use alter_zero::llm::hooks::{HookSink, PromptVerdict};
+use alter_zero::llm::skill::discover_skills;
 use alter_zero::llm::tools::SHELL_TOOL;
 use alter_zero::llm::{LlmBackend, ModelConfig, WireApi};
+use alter_zero::skills::SkillRegistry;
+use alter_zero::steer::SteerQueue;
 use alter_zero::stream::{CancelToken, ReplySource, StreamEvent};
 use serde_json::json;
 
@@ -77,6 +80,18 @@ const CHAT_TEXT_ROUND: &str = concat!(
     r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
     "\n\n",
     "data: [DONE]\n\n",
+);
+
+/// A plain-text Messages round (`docs/providers/claude.md`) that ends the turn.
+const ANTHROPIC_TEXT_ROUND: &str = concat!(
+    r#"data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}"#,
+    "\n\n",
+    r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}"#,
+    "\n\n",
+    r#"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#,
+    "\n\n",
+    r#"data: {"type":"message_stop"}"#,
+    "\n\n",
 );
 
 /// The same tool round on the Responses wire (`docs/providers/chatgpt.md`): the blank
@@ -522,6 +537,96 @@ fn a_rebuilt_backend_sends_the_batch_the_provider_saw() {
     assert_eq!(messages[3], sent["messages"][3], "the first result");
     assert_eq!(messages[4], sent["messages"][4], "the second result");
     assert_eq!(messages[5]["content"], "done");
+}
+
+#[test]
+fn a_rebuilt_backend_sends_the_skill_call_the_app_made() {
+    // A message opening on `/commit` (docs/input/slash-skills.md): the app
+    // writes the `skill` call and answers it before the model is asked
+    // anything. The record keeps the call's id and what it answered like any
+    // other's, so a fresh backend sends the exchange back as the provider
+    // saw it, instructions and all.
+    let (sent, next) = a_skill_then_a_reply(WireApi::Chat, CHAT_TEXT_ROUND);
+    let call = &sent["messages"][2]["tool_calls"][0];
+    assert_eq!(call["function"]["name"], "skill", "{sent}");
+    assert_eq!(call["function"]["arguments"], r#"{"name":"commit"}"#);
+    let answer = &sent["messages"][3];
+    assert_eq!(answer["tool_call_id"], call["id"]);
+    assert!(
+        answer["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("Stage only what belongs together.")),
+        "{sent}"
+    );
+    let messages = next["messages"].as_array().expect("a messages array");
+    let prefix = sent["messages"].as_array().expect("a messages array");
+    assert_eq!(messages[..4], prefix[..], "byte for byte: {next}");
+    assert_eq!(messages[4]["content"], "done");
+    assert_eq!(messages[5]["content"], "and now?");
+}
+
+#[test]
+fn the_instructions_a_name_loads_are_where_anthropic_is_told_to_cache() {
+    // This wire caches up to the blocks that ask for it and nothing else. A
+    // skill's instructions are most of what a short turn sends, so they have
+    // to end the first request, marked, and be there unchanged in the next.
+    let (sent, next) = a_skill_then_a_reply(WireApi::Anthropic, ANTHROPIC_TEXT_ROUND);
+    let messages = sent["messages"].as_array().expect("a messages array");
+    assert_eq!(
+        messages.len(),
+        3,
+        "the prompt, the call, the answer: {sent}"
+    );
+    let answer = &messages[2]["content"][0];
+    assert_eq!(answer["type"], "tool_result", "{sent}");
+    assert_eq!(answer["cache_control"], json!({"type": "ephemeral"}));
+    assert!(
+        answer
+            .to_string()
+            .contains("Stage only what belongs together."),
+        "{sent}"
+    );
+    assert_eq!(next["messages"][1], messages[1], "the call: {next}");
+    assert_eq!(next["messages"][2], messages[2], "the answer: {next}");
+    assert_eq!(next["system"], sent["system"]);
+    assert_eq!(next["tools"], sent["tools"]);
+}
+
+/// Two turns on `wire`, `text_round` answering each: a message that runs a
+/// skill, then an ordinary one on a backend built anew. The request of each.
+fn a_skill_then_a_reply(wire: WireApi, text_round: &str) -> (serde_json::Value, serde_json::Value) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let folder = dir.path().join("commit");
+    std::fs::create_dir(&folder).expect("the skill's folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\ndescription: Commit it\n---\n\nStage only what belongs together.\n",
+    )
+    .expect("the skill");
+    let (found, errors) = discover_skills(&[dir.path().to_path_buf()]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let skills = SkillRegistry::new(found);
+
+    let (base, requests) = stand_in(&[text_round, text_round]);
+    let steer = SteerQueue::new();
+    let first = backend_on(wire, &base)
+        .with_skills(skills.clone())
+        .with_steer(steer.clone());
+    let prompt = "/commit only the parser";
+    let mut app = App::new();
+    app.record_user_message(prompt);
+    app.begin_stream();
+    steer.open_with(vec![prompt.to_string()]);
+    let events = turn(&first, prompt, context_messages(&app.history));
+    fold(&mut app, events);
+
+    let rebuilt = backend_on(wire, &base).with_skills(skills);
+    app.record_user_message("and now?");
+    app.begin_stream();
+    let events = turn(&rebuilt, "and now?", context_messages(&app.history));
+    fold(&mut app, events);
+    let requests = requests.lock().expect("the request log");
+    (requests[0].clone(), requests[1].clone())
 }
 
 #[test]

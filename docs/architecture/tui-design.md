@@ -273,10 +273,8 @@ Reach for these before writing a builder.
   whole capability facts as the window shrinks to three. Like `/skills`, its search
   field suggests what to type and scrolls with the caret.
   `/settings` and `/skills` match a row's description too.
-  **Terminal title** follows **Thread title** in `/settings`. It cycles
-  through `thread + project`, `thread only` and `off` without changing
-  the label on the composer. Hosts without a title writer show
-  `off (unavailable)` (`docs/screen/terminal-title.md`).
+  **Terminal title** follows **Thread title** in `/settings`
+  (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
@@ -445,13 +443,16 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
-- **Goal controls** share the palette band. Tab on `/goal` fills `/goal `
-  and lists `clear`, `edit`, `pause`, `resume` as bare words over the dim
-  counter. ↑/↓ and Ctrl+P/N wrap, Tab completes the first word under the
-  caret and preserves the tail, Esc hides suggestions until the next edit.
-  Enter submits the literal draft so the first suggestion can never clear a
-  goal by accident. `@` and `$` mentions take priority. During an active goal
-  turn the `?` grid labels both Esc and Ctrl+C `to interrupt`.
+- **The `/` palette** lists commands, then skills (`[Skill] …`). Enter runs
+  a command, fills in a skill's name and sends one typed in full
+  (`docs/input/slash-skills.md`). `$` lists skills in its columns.
+- **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
+  `clear`, `edit`, `pause`, `resume` as bare words over the counter.
+  ↑/↓ and Ctrl+P/N wrap, Tab completes the first word under the caret and
+  keeps the tail, Esc hides them until the next edit. Enter submits the
+  literal draft so a suggestion can't clear a goal by accident. `@` and `$`
+  mentions take priority. In a goal turn the `?` grid labels both Esc and
+  Ctrl+C `to interrupt`.
 - **Edit goal** uses the multiline composer. Its label takes the title's
   place on the top rule and its hint takes the model row. Enter saves,
   Ctrl+J inserts a newline, Esc or Ctrl+C cancels.

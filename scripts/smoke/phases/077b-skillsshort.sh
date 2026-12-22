@@ -52,14 +52,14 @@ sks_toggled="$(wait_pane 4 "$S77B" -E '→ delta-skill +◯')"
 expect_has "$sks_toggled" -E '→ delta-skill +◯' "Enter did not toggle the highlighted skill"
 
 tmux resize-window -t "$S77B" -x 54 -y 30
-sks_stacked="$(wait_pane 4 "$S77B" -E '^ +\$delta-skill$')"
+sks_stacked="$(wait_pane 4 "$S77B" -E '^ +/delta-skill$')"
 dump "the preview under the list" "$sks_stacked"
-expect_has "$sks_stacked" -E '^ +\$delta-skill$' "the narrow preview title did not get its own line"
+expect_has "$sks_stacked" -E '^ +/delta-skill$' "the narrow preview title did not get its own line"
 expect_has "$sks_stacked" -F 'The delta demo skill' "the preview description was absent"
 tmux resize-window -t "$S77B" -x 100 -y 30
-sks_wide="$(wait_pane 4 "$S77B" -E 'bravo-skill .*\$delta-skill')"
+sks_wide="$(wait_pane 4 "$S77B" -E 'bravo-skill .* /delta-skill')"
 dump "the preview beside the list" "$sks_wide"
-expect_has "$sks_wide" -E 'bravo-skill .*\$delta-skill' "the wide preview did not move beside the list"
+expect_has "$sks_wide" -E 'bravo-skill .* /delta-skill' "the wide preview did not move beside the list"
 for expect in '(4/6)' 'The delta demo skill' '6 skills · 5 enabled' 'foxtrot-skill'; do
 	expect_has "$sks_wide" -F "$expect" "the full page is missing '$expect'"
 done

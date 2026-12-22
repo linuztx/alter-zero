@@ -12,7 +12,7 @@
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
 
-use crate::skills::SkillMetadata;
+use crate::skills::{SKILL_MENTION_PREFIX, SkillMetadata};
 
 /// How many rows PageUp/PageDown move the menu (the `/settings` menu's page).
 const SKILLS_PAGE: usize = TOOL_VIEW_PAGE;
@@ -22,6 +22,10 @@ const SKILLS_PAGE: usize = TOOL_VIEW_PAGE;
 pub struct SkillMenuRow {
     /// The skill's invocable name — the left column, and what a toggle names.
     pub name: String,
+    /// What a message says to use it, the preview's title: `/name` runs it
+    /// (`docs/input/slash-skills.md`), and `$name` mentions one that `/name`
+    /// doesn't run. Bare where neither works.
+    pub typed: String,
     /// The skill's description, previewed while this row is highlighted.
     pub description: String,
     /// Whether the model is currently offered this skill.
@@ -125,6 +129,13 @@ impl App {
             })
             .map(|skill| SkillMenuRow {
                 name: skill.name.clone(),
+                typed: if starts_by_name(skill) {
+                    format!("/{}", skill.name)
+                } else if skill.invocation.model {
+                    format!("{SKILL_MENTION_PREFIX}{}", skill.name)
+                } else {
+                    skill.name.clone()
+                },
                 description: skill.description.clone(),
                 enabled: !menu.disabled.contains(&skill.name),
             })

@@ -19,7 +19,7 @@ Codex.
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
 
-`$web-search` uses Keenable without a key. Its bundled client needs no MCP
+`web-search` uses Keenable without a key. Its bundled client needs no MCP
 setup and connects only when a search or page read runs. To use Keenable's
 [native MCP tools](using-mcp-servers.md#use-keenable-for-web-search) instead,
 add the server once; those tools don't need Python.
@@ -50,10 +50,45 @@ request matches its description. You see it happen as:
 Once loaded, a skill's instructions stay in the conversation, so a later
 request that needs the same skill uses them without loading it again.
 
-To ask for one by name, type `$` in the composer and pick it from the list, or
-type its name: `$web-search what changed in the newest Postgres release?`. The
-mention stays in your message, and the agent loads that skill before it
-starts.
+### Run a skill by name
+
+Open a message with `/` and the skill's name, then say what you want:
+
+```text
+❯ /web-search what changed in the newest Postgres release?
+```
+
+The skill is loaded before the agent reads your message. (Claude with
+thinking on, through Google Antigravity, is asked to load it first instead, so
+that it can go on thinking.) If it can't be loaded, because its file is broken
+or a hook refuses it, the turn stops there and says why, and the agent isn't
+asked. Press **↑** to get your message back.
+
+In a long task the conversation may be
+[compacted](saving-and-resuming.md#keep-a-long-conversation-going) to make
+room, which drops the skill's instructions. Alter Zero loads them again before
+the agent goes on, so you may see the skill's line a second time.
+
+Typing `/` lists your skills under the built-in commands, each tagged
+`[Skill]`. **Enter** or **Tab** on one fills in its name and waits for the
+rest of your message; when you've typed the whole name, **Enter** sends it.
+
+It works while a turn runs, in a subagent's view and
+[without a screen](scripting-and-ci.md#give-it-input). The `/` has to be the
+first character of the message. A built-in command keeps its name, so a skill
+of your own called `init` is not `/init`; mention that one with `$`.
+
+### Mention a skill in a sentence
+
+Type `$` anywhere in a message and pick a skill from the list:
+
+```text
+❯ Read https://example.com/changelog with $jina-reader, then update our docs
+```
+
+The mention stays in your message, and the agent decides whether to load the
+skill. Use `/` when it has to be used, and `$` when you only want to point at
+it.
 
 Loading a skill never asks for permission, since it is only instructions.
 Anything the instructions then have the agent do, such as running a script,
@@ -64,7 +99,7 @@ command.
 
 Open `/skills` and type part of a name or description. For example, search
 for `PDF` to find `jina-reader`. Use **↑** and **↓** to see each match's
-description and the `$name` you can use in a message. The preview sits
+description and what to type to use it, such as `/jina-reader`. The preview sits
 beside the list in a wide terminal and below it in a narrow one. In a short
 terminal, the preview gives way to the search field and highlighted skill.
 
@@ -99,6 +134,8 @@ description: Write release notes for this project from the merged pull requests.
 | `description` | **Required.** The only thing the agent sees before choosing, so say what the skill does and when to use it. The list shows its first 250 characters |
 | `name` | Optional; defaults to the folder name. Lowercase letters, digits, `_` and single hyphens, at most 64 characters |
 | `when_to_use` | Optional; added to the description |
+| `disable-model-invocation` | Optional. `true` keeps the skill to you: `/name` starts it, and the agent isn't told it exists. Use it for a deploy, a release or anything else you want to time yourself |
+| `user-invocable` | Optional. `false` keeps the skill to the agent: `/` doesn't list it |
 
 Other fields that Claude Code or Codex skills carry, such as `allowed-tools` or
 `model`, are ignored, so those skills load unchanged. A skill can't grant
@@ -116,7 +153,8 @@ When two skills share a name, the one nearest your working directory wins: a
 project's skill beats yours, which is how a project can override a built-in.
 Only folders directly inside these locations are read, and skills are picked
 up again on every message, so a new or edited skill works on your next
-message without a restart.
+message without a restart. If `/` doesn't list one you've just added by hand,
+open `/skills` once.
 
 ### Bundle files with a skill
 
@@ -130,18 +168,20 @@ Run `python3 ${ALTER_ZERO_SKILL_DIR}/scripts/collect.py` and read its output.
 ```
 
 That is the only substitution: `$ARGUMENTS` and `$1` reach the agent as
-written. Instructions longer than 100 KiB are cut short.
+written. What you type after `/name` stays in your message, where the agent
+reads it with the instructions. Instructions longer than 100 KiB are cut
+short.
 
-Or ask the agent: `$skill-creator` walks through writing a skill and its
+Or ask the agent: `/skill-creator` walks through writing a skill and its
 description.
 
 ### When a skill doesn't load
 
 A `SKILL.md` that can't be read shows a red message naming the file, such as
 ``missing field `description` `` or
-`missing YAML frontmatter delimited by ---`. The other skills still load. A
-skill that loads but never gets used usually needs a clearer description of
-when to use it.
+`missing YAML frontmatter delimited by ---`. Its `/name` stops with the same
+reason until you fix it. The other skills still load. A skill that loads but
+never gets used usually needs a clearer description of when to use it.
 
 ## Built-in skills stay current
 
@@ -155,7 +195,8 @@ using one, turn it off in `/skills` instead.
 ## Skills from plugins
 
 An installed [plugin](using-plugins.md)'s skills and commands appear as
-`plugin:name`, and you mention them as `$plugin:name`.
+`plugin:name`: `/plugin:name` runs one and `$plugin:name` mentions it. Typing
+`/` and the part after the colon finds it too.
 
 ## Related
 
@@ -165,3 +206,5 @@ An installed [plugin](using-plugins.md)'s skills and commands appear as
   everything else a project can carry.
 - [docs/extensions/skills.md](../extensions/skills.md): how skills are
   discovered and loaded.
+- [docs/input/slash-skills.md](../input/slash-skills.md): what happens when
+  a message starts one.

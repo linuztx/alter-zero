@@ -428,9 +428,9 @@ pub(crate) struct Session<'t> {
     /// The skills on disk (`docs/extensions/skills.md`) — the set every backend build
     /// offers the `skill` tool over, and the source of the
     /// `<system-reminder>` listing the derived context leads with. Re-walked
-    /// at every turn start ([`Session::rescan_skills`]), so a skill added
-    /// mid-session — or written by the agent itself — is live on the next
-    /// turn instead of waiting for a restart.
+    /// as every turn starts and ends ([`Session::rescan_skills`]), so a skill
+    /// added mid-session — or written by the agent itself — is live on the
+    /// next turn instead of waiting for a restart.
     skill_registry: alter_zero::skills::SkillRegistry,
     /// The subagent definitions on disk (`docs/agents/subagents.md`) — the
     /// `agents/*.md` types a launch resolves `subagent_type` against, and the

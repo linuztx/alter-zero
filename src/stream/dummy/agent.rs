@@ -216,8 +216,8 @@ fn spawn_agent_session(registry: AgentRegistry, id: String, cancel: CancelToken,
         // folds it into the next request (`docs/input/queue.md`). Announcing it here
         // is what makes the agent view's own mid-turn queue drivable offline —
         // the row above the box becomes a user bubble on this transcript.
-        for text in registry.take_pending_inputs(&id) {
-            if !send(StreamEvent::Steered { text }, CHUNK_DELAY) {
+        for input in registry.take_pending_inputs(&id) {
+            if !send(StreamEvent::Steered { text: input.text }, CHUNK_DELAY) {
                 return;
             }
         }
@@ -806,8 +806,8 @@ fn spawn_follow_up_run(
         } else {
             // A continuation's first round boundary: the message the lead
             // sent is read here, and announced as it is.
-            for text in registry.take_pending_inputs(&id) {
-                if !send(StreamEvent::Steered { text }, CHUNK_DELAY) {
+            for input in registry.take_pending_inputs(&id) {
+                if !send(StreamEvent::Steered { text: input.text }, CHUNK_DELAY) {
                     return;
                 }
             }

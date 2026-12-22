@@ -39,7 +39,7 @@ for expect in '❯ Search by name or description' '2 skills · 2 enabled' '(1/2)
 	expect_has "$skills_open" -F "$expect" "the skills menu is missing '$expect'"
 done
 expect_has "$skills_open" -E '^  Skills( |$)' "the skills menu does not open on its title"
-expect_has "$skills_open" -E '^  → alpha-skill +✔ enabled.*\$alpha-skill' "the wide menu did not put the selected preview beside the list"
+expect_has "$skills_open" -E '^  → alpha-skill +✔ enabled.* /alpha-skill$' "the wide menu did not put the selected preview beside the list"
 expect_has "$skills_open" -E '^    beta-skill +✔ enabled' "the second skill is missing its state"
 type_text "$S77" "invoices"
 skills_match="$(wait_pane 4 "$S77" -E '^  → beta-skill')"

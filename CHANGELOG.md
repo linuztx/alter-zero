@@ -14,6 +14,23 @@ release heading when a version is cut.
 
 ### Added
 
+- **Run a skill with `/name`.** Open a message with a skill's name and say
+  what you want: `/web-search what changed in the newest Postgres release?`.
+  The skill is loaded before the agent reads the message, and loaded again
+  when a long task is compacted. If it can't be loaded, the turn stops with
+  the reason and the agent isn't asked. `/` lists your skills under the
+  commands, tagged `[Skill]`, and Enter on one fills in its name. A skill the
+  agent has just written for you is there as soon as it finishes. It works
+  while a turn runs, in a subagent's view and with `-p`. `$name` still
+  mentions a skill anywhere in a message and leaves the choice to the agent.
+  [Run a skill by name](docs/guides/using-skills.md#run-a-skill-by-name)
+
+- **Choose who may start a skill** in its `SKILL.md`.
+  `disable-model-invocation: true` keeps it to you: only `/name` starts it,
+  and the agent is no longer told about it. `user-invocable: false` keeps it
+  to the agent. Both keys were ignored before.
+  [Write your own](docs/guides/using-skills.md#write-your-own)
+
 - **Update on Windows with `az update` or `alter-zero update`.** The daily
   notice now gives the command. It verifies the Windows ZIP, updates the
   copy you started and refreshes its `az.exe` link. Older builds need a
@@ -58,6 +75,11 @@ release heading when a version is cut.
   Provider failures appear once with the reason.
   [Choose a model](docs/guides/connecting-models.md#choose-a-model)
 
+- **The `$` skill picker lines up with the `/` menu.** A skill is listed the
+  way your message will name it, `$web-search`, and its description starts
+  where the `/` menu's do, so the column no longer shifts as you scroll.
+  [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the
@@ -72,6 +94,8 @@ release heading when a version is cut.
   working. **A hook of your own that reads `tool_input.skill` needs to read
   `tool_input.name` too.**
   [Skills](docs/extensions/skills.md#the-tool)
+- **A path on its own can be sent.** `/etc/hosts` and Enter goes out as a
+  message, where it used to stay in the box under `No matching commands`.
 
 - **Brief thinking phases** go straight to their summary with **Verbose
   output** off. The live thinking block and status label wait 150 ms, so
