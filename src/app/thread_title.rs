@@ -135,7 +135,7 @@ impl App {
     }
 
     /// Is the message the last title request was asked after still in the
-    /// conversation? One [taken back](App::withdraw_thread_title) took its
+    /// conversation? One taken back (`App::withdraw_thread_title`) took its
     /// request with it.
     #[must_use]
     pub const fn thread_title_request_stands(&self) -> bool {
