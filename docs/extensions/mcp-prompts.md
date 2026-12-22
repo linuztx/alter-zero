@@ -126,8 +126,9 @@ So the highlighted argument is always the one typing fills. A highlight of its
 own, which is what `/goal` keeps for Tab to complete, would have let the next
 word go to another argument than the one it pointed at. A name left with no value
 is taken out again on the way to the next, so a look through the list leaves no
-names behind. Where a value takes several rows, the arrows move by row until they
-are at its first or last.
+names behind. A quoted value's end is inside its quotes, since a quote with more
+typed after it is not closed and takes in the rest of the line. Where a value
+takes several rows, the arrows move by row until they are at its first or last.
 
 Esc hides the band until the next edit, and the arrows are the box's again.
 

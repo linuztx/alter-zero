@@ -716,6 +716,23 @@ fn the_arrows_reach_what_was_typed_and_keep_it() {
 }
 
 #[test]
+fn the_arrows_stop_inside_a_values_quotes() {
+    let mut app = prompts_app();
+    type_str(
+        &mut app,
+        "/everything:args-prompt \"New York\" \"Lone Star\"",
+    );
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "city", "\"New York|\" \"Lone Star\"");
+    type_str(&mut app, "!");
+    app.on_key(key(KeyCode::Down));
+    is_filling(&app, "state", "\"New York!\" \"Lone Star|\"");
+    type_str(&mut app, "s");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(given(&run), ["city=New York!", "state=Lone Stars"]);
+}
+
+#[test]
 fn a_value_of_several_rows_is_moved_through_first() {
     let mut app = prompts_app();
     type_str(&mut app, "/everything:args-prompt Paris a");
@@ -799,6 +816,13 @@ fn the_arrows_never_stop_inside_a_paste() {
         run.text
     );
     assert_eq!(given(&run)[0], "projectId=first");
+    // After its name, where it has one, or the name would be changed.
+    type_str(&mut app, "/vercel:get_project_status projectId=");
+    app.on_paste(&paste);
+    app.on_key(key(KeyCode::Up));
+    type_str(&mut app, "x");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(given(&run)[0], "projectId=xword");
 }
 
 #[test]

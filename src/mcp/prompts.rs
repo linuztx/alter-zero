@@ -270,8 +270,11 @@ struct TypedArgument {
     /// `None` for a bare `name=`, which names the argument and gives it
     /// nothing.
     value: Option<String>,
-    /// The bytes it takes up, its name included.
+    /// The bytes it takes up, its name and quotes included.
     range: Range<usize>,
+    /// The bytes of the value alone, where typing adds to it: after its name
+    /// and inside its quotes.
+    inside: Range<usize>,
 }
 
 impl McpPromptInfo {
@@ -332,8 +335,8 @@ impl McpPromptInfo {
         Some(&self.arguments[bare.argument].name)
     }
 
-    /// `text` ready for argument `index` to be typed, and the bytes its
-    /// value takes up. One without a value yet goes at the end, behind its
+    /// `text` ready for argument `index` to be typed, and the bytes of its
+    /// value alone. One without a value yet goes at the end, behind its
     /// `name=` unless a word there would fill it anyway. Another's `name=`
     /// left empty at the end goes, since nothing was typed for it.
     #[must_use]
@@ -344,7 +347,7 @@ impl McpPromptInfo {
             text = &text[..bare.range.start];
         }
         if let Some(typed) = typed.iter().find(|typed| typed.argument == index) {
-            return (text.to_string(), typed.range.clone());
+            return (text.to_string(), typed.inside.clone());
         }
         // Past the last value, and out of the quote it may have been left in.
         let is_past = |text: &String| {
@@ -384,16 +387,18 @@ impl McpPromptInfo {
             });
             let (slot, skip) = named.unwrap_or((0, 0));
             let argument = open.remove(slot);
-            let (value, taken) = if open.is_empty() {
-                (remainder(&rest[skip..]), rest.len() - skip)
+            let start = at + skip;
+            let (value, inside, taken) = if open.is_empty() {
+                remainder(&text[start..])
             } else {
-                word(&rest[skip..])
+                word(&text[start..])
             };
-            let end = at + skip + taken;
+            let end = start + taken;
             typed.push(TypedArgument {
                 argument,
                 value,
                 range: at..end,
+                inside: start + inside.start..start + inside.end,
             });
             at = end;
         }
@@ -401,22 +406,23 @@ impl McpPromptInfo {
     }
 }
 
-/// The value `text` opens on and the bytes it takes: a quoted one without
-/// its quotes, else everything before the next white space. `None` when
-/// there is nothing there.
-fn word(text: &str) -> (Option<String>, usize) {
+/// The value `text` opens on, the bytes of it alone and how many it takes
+/// up: a quoted one without its quotes, else everything before the next
+/// white space. `None` when there is nothing there.
+fn word(text: &str) -> (Option<String>, Range<usize>, usize) {
     if let Some(quoted) = text.strip_prefix('"') {
-        let (value, taken) = quoted_value(quoted);
-        return (Some(value), taken + 1);
+        let (value, end) = quoted_value(quoted);
+        // The closing quote is taken too, where there is one.
+        return (Some(value), 1..end + 1, text.len().min(end + 2));
     }
     let end = text.find(char::is_whitespace).unwrap_or(text.len());
-    ((end > 0).then(|| text[..end].to_string()), end)
+    ((end > 0).then(|| text[..end].to_string()), 0..end, end)
 }
 
-/// The value after an opening `"`, and the bytes it takes with its closing
-/// one: the first `"` that ends a word. A quote never closed runs to the end
-/// of the text. `\"` and `\\` are the characters themselves, and any other
-/// backslash is kept, so a Windows path needs no care.
+/// The value after an opening `"`, and where its closing one is: the first
+/// `"` that ends a word. A quote never closed runs to the end of the text.
+/// `\"` and `\\` are the characters themselves, and any other backslash is
+/// kept, so a Windows path needs no care.
 fn quoted_value(text: &str) -> (String, usize) {
     let mut value = String::new();
     let mut chars = text.char_indices().peekable();
@@ -427,25 +433,26 @@ fn quoted_value(text: &str) -> (String, usize) {
                 value.push(escaped);
                 chars.next();
             }
-            ('"', None) => return (value, at + 1),
-            ('"', Some(next)) if next.is_whitespace() => return (value, at + 1),
+            ('"', None) => return (value, at),
+            ('"', Some(next)) if next.is_whitespace() => return (value, at),
             _ => value.push(ch),
         }
     }
     (value, text.len())
 }
 
-/// The whole of `text` as the last argument's value: as typed, or without
-/// its quotes when it is one quoted value.
-fn remainder(text: &str) -> Option<String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
+/// The whole of `text` as the last argument's value, as [`word`] gives one:
+/// as typed, or without its quotes when it is one quoted value.
+fn remainder(text: &str) -> (Option<String>, Range<usize>, usize) {
+    let all = text.len();
+    let start = all - text.trim_start().len();
+    let typed = text.trim();
+    let (value, inside, taken) = word(&text[start..]);
+    if typed.starts_with('"') && text[start + taken..].trim().is_empty() {
+        return (value, start + inside.start..start + inside.end, all);
     }
-    match word(text) {
-        (Some(value), taken) if text.starts_with('"') && taken == text.len() => Some(value),
-        _ => Some(text.to_string()),
-    }
+    let value = (!typed.is_empty()).then(|| typed.to_string());
+    (value, start..all, all)
 }
 
 /// One prompt as the slash command that runs it.
@@ -1118,7 +1125,13 @@ mod tests {
             // One already typed is gone to, and nothing changes.
             (" one two three four", "a", " one| two three four"),
             (" one two three four", "c", " one two three four|"),
-            (" b=\"one two\" x", "b", " b=\"one two\"| x"),
+            // Inside its quotes, where what is typed next is still its own.
+            (" b=\"one two\" x", "b", " b=\"one two|\" x"),
+            (" \"\" x", "a", " \"|\" x"),
+            (" \"a \\\"b\\\"\" x", "a", " \"a \\\"b\\\"|\" x"),
+            (" one two \"three four\" ", "c", " one two \"three four|\" "),
+            // The last one's are its text when they don't hold all of it.
+            (" one two \"3\" or 4", "c", " one two \"3\" or 4|"),
             // A quote left open is closed, or the name would be part of it.
             (" \"one tw", "b", " \"one tw\" |"),
             (" \"one tw ", "c", " \"one tw \" c=|"),
@@ -1138,6 +1151,41 @@ mod tests {
             assert_eq!(given(&three, &ready), given(&three, text), "{text:?}");
             ready.insert(value.end, '|');
             assert_eq!(ready, expected, "{text:?} for {name}");
+        }
+    }
+
+    /// What the band promises: the highlighted argument is the one typing
+    /// fills. Tried on every text of up to four of the letters that matter.
+    #[test]
+    fn typing_where_the_arrows_stop_fills_that_argument_alone() {
+        let names = ["a", "b", "c"];
+        let three = prompt("three", &names.map(|name| (name, false)));
+        let mut texts = vec![String::new()];
+        let mut at = 0;
+        while texts[at].len() < 4 {
+            for letter in "ab \"\\=".chars() {
+                texts.push(format!("{}{letter}", texts[at]));
+            }
+            at += 1;
+        }
+        assert_eq!(texts.len(), 1 + 6 + 36 + 216 + 1296);
+        for text in texts.iter().map(|text| format!(" {text}")) {
+            for (index, name) in names.into_iter().enumerate() {
+                let (mut ready, value) = three.ready_for(&text, index);
+                ready.insert(value.end, 'z');
+                let mut before = three.arguments_in(&text);
+                let mut after = three.arguments_in(&ready);
+                let own = |given: &mut Vec<(String, String)>| {
+                    let at = given.iter().position(|(given, _)| given == name);
+                    at.map(|at| given.remove(at).1).unwrap_or_default()
+                };
+                let (was, is) = (own(&mut before), own(&mut after));
+                assert_eq!(after, before, "{text:?} for {name}: {ready:?}");
+                assert!(
+                    is.starts_with(&was) && is.ends_with('z') && is.len() > was.len(),
+                    "{text:?} for {name}: {ready:?} gives it {is:?}"
+                );
+            }
         }
     }
 
