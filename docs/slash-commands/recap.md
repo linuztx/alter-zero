@@ -75,10 +75,10 @@ for the whole half hour (`App::wants_recap`):
   dev server runs for as long as the session does, and would hold every
   recap off;
 - the conversation has **moved on** (`recap::worth_recapping`): it has at
-  least three finished turns, or two since its last recap, whoever asked for
-  that one. A turn that failed or that the user stopped is not a finished one.
-  A shorter conversation is read in a glance, and stepping away twice over the
-  same work would say the same thing twice;
+  least three finished turns, and two of them since its last recap, whoever
+  asked for that one. A turn that failed or that the user stopped is not a
+  finished one. A shorter conversation is read in a glance, and stepping away
+  twice over the same work would say the same thing twice;
 - **Auto recap** is on in `/settings`.
 
 The wait starts when the last of these becomes true, so a turn that finishes

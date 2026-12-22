@@ -433,17 +433,17 @@ const fn escaped_width(c: char) -> usize {
 }
 
 /// Whether a conversation has moved on enough for a recap nobody asked for:
-/// [`RECAP_MIN_TURNS`] finished turns in all, or [`RECAP_TURNS_BETWEEN`] since
-/// its last recap, whoever asked for that one. Counted off the receipts turns
-/// end on, newest first, and no further back than the answer needs. A turn
-/// that failed leaves none.
+/// [`RECAP_MIN_TURNS`] finished turns in all, and [`RECAP_TURNS_BETWEEN`] of
+/// them since its last recap, whoever asked for that one. Counted off the
+/// receipts turns end on, newest first, and no further back than the answer
+/// needs. A turn that failed leaves none.
 #[must_use]
 pub fn worth_recapping(history: &[HistoryItem]) -> bool {
     let mut turns = 0;
     for (at, item) in history.iter().enumerate().rev() {
         match item {
             HistoryItem::Summary(_) if !stopped(&history[..at]) => turns += 1,
-            HistoryItem::Recap(_) => return turns >= RECAP_TURNS_BETWEEN,
+            HistoryItem::Recap(_) if turns < RECAP_TURNS_BETWEEN => return false,
             _ => {}
         }
         if turns == RECAP_MIN_TURNS {
@@ -1195,6 +1195,26 @@ mod tests {
         history.extend(turns(RECAP_TURNS_BETWEEN - 1));
         assert!(!worth_recapping(&history));
         history.extend(turns(1));
+        assert!(worth_recapping(&history));
+    }
+
+    #[test]
+    fn a_recap_asked_for_early_makes_no_short_conversation_long() {
+        // `/recap` needs one message, so it can stand before the first turn
+        // that finished. The two turns after it are still all there is.
+        let mut history = vec![
+            user("ask"),
+            message(Role::Error, "no route to host"),
+            a_recap(),
+        ];
+        history.extend(turns(RECAP_TURNS_BETWEEN));
+        assert!(!worth_recapping(&history));
+        history.extend(turns(RECAP_MIN_TURNS - RECAP_TURNS_BETWEEN));
+        assert!(worth_recapping(&history));
+        // The turns behind it count as well as the ones since.
+        let mut history = turns(RECAP_MIN_TURNS - RECAP_TURNS_BETWEEN);
+        history.push(a_recap());
+        history.extend(turns(RECAP_TURNS_BETWEEN));
         assert!(worth_recapping(&history));
     }
 
