@@ -189,3 +189,20 @@ type_text "$resumed" "and the rest"
 sleep "$SMOKE_TYPE_SETTLE"
 keys "$resumed" Enter
 wait_for 10 "$resumed" -F "Answer 3" || fail "the resumed conversation did not go on"
+
+# A goal set while a prompt loads goes with that prompt's request, after its
+# text. The session ends here: the goal would keep it working.
+rm "$gate"
+type_text "$resumed" "/notes:overview "
+sleep "$SMOKE_TYPE_SETTLE"
+keys "$resumed" Enter
+wait_for 5 "$resumed" -F "Loading prompt from Notes…" || fail "the prompt did not start loading again"
+type_text "$resumed" "/goal Tidy the notes"
+sleep "$SMOKE_TYPE_SETTLE"
+keys "$resumed" Enter
+goal="$(wait_pane 5 "$resumed" -F "Goal set")" || fail "the goal was not set"
+dump "a goal set while a prompt loads" "$goal"
+touch "$gate"
+wait_file 10 "$SMOKE_TMP/request-4" -F "</mcp_prompt>" || fail "the prompt did not go out after the goal"
+tmux kill-session -t "$resumed"
+expect_eq "$(sed '1,/^<\/mcp_prompt>$/d' "$SMOKE_TMP/request-4" | grep -c 'Tidy the notes')" 1 "the goal is not in the prompt's request"

@@ -209,9 +209,6 @@ impl Session<'_> {
             }
         }
         self.app.begin_stream();
-        if !self.headless && self.models.is_real() && self.app.settings().tools {
-            self.app.include_goal_guidance();
-        }
         // Count the user's uploaded input into the tally (arrow ↑) so the status
         // shows `↑ N tokens` during the backend's pre-stream pause, before its
         // first chunk flips the arrow back to ↓. Any Ctrl+V-attached images add
@@ -240,17 +237,6 @@ impl Session<'_> {
         self.telemetry_day_check();
         // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
         self.update_day_check();
-        // The rollout exists before the turn's thread does (codex's rule: the
-        // file exists before the hook runs), so the turn's first hook — its
-        // `UserPromptSubmit` — already names the transcript instead of racing
-        // the loop-bottom sync that would otherwise create it, which then has
-        // nothing left to write (docs/extensions/hooks.md).
-        let submitting_goal = self.app.submitting_goal() && self.models.is_real();
-        if submitting_goal {
-            self.recorder.prepare_goal_submission();
-        } else {
-            self.sync_rollout();
-        }
         (prompt, paths)
     }
 
@@ -537,8 +523,26 @@ impl Session<'_> {
     }
 
     /// Derive the request from the conversation and the final tool listing
-    /// only once the review and any first connection have settled.
+    /// only once the review and any first connection have settled, and an MCP
+    /// prompt's text has arrived.
     fn spawn_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        if !synthetic {
+            // A goal set while the turn waited belongs in its request, not
+            // the next turn's.
+            if !self.headless && self.models.is_real() && self.app.settings().tools {
+                self.app.include_goal_guidance();
+            }
+            // The rollout exists before the turn's thread does (codex's rule:
+            // the file exists before the hook runs), so the turn's first hook
+            // — its `UserPromptSubmit` — already names the transcript instead
+            // of racing the loop-bottom sync that would otherwise create it,
+            // which then has nothing left to write (docs/extensions/hooks.md).
+            if self.app.submitting_goal() && self.models.is_real() {
+                self.recorder.prepare_goal_submission();
+            } else {
+                self.sync_rollout();
+            }
+        }
         let context = context::context_messages_full(
             self.app.user_instructions.as_deref(),
             self.app.listings.as_deref(),

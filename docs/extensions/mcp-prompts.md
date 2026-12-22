@@ -197,7 +197,9 @@ over is dropped.
   ```
 
 Text typed while the prompt loads queues as in any turn. After Esc or a failure
-it is sent on its own.
+it is sent on its own. A goal set while it loads goes with this request, after
+the prompt's text: the request is put together when the text arrives
+(`Session::spawn_reply`).
 
 **A command comes back to whatever the box has become**
 (`App::rollback_prompt`). The server can take seconds, and by then the app may
