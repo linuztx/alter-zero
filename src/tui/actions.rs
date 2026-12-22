@@ -526,7 +526,7 @@ impl Session<'_> {
             Some(alter_zero::app::InterruptedTurn::Undone) => {
                 // The title asked after the undone message goes with it
                 // (docs/screen/thread-title.md).
-                self.stop_title_job();
+                self.withdraw_title_job();
                 // Nothing had streamed: the submission is undone —
                 // interrupt_turn put the message back in the composer and
                 // dropped it from history. Repaint scrollback without it (a

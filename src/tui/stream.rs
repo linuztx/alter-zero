@@ -897,7 +897,7 @@ impl Session<'_> {
         // The title thread asked beside this turn waits on its hooks, so it
         // was refused with the prompt and sent nothing; let go of it here
         // (docs/screen/thread-title.md).
-        self.stop_title_job();
+        self.withdraw_title_job();
         self.render.reset();
         self.clocks.command_start = None;
         self.retract_withdrawn_rows();
