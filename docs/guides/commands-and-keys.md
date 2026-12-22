@@ -10,9 +10,15 @@ Type `/` on an empty composer to open the command palette. Keep typing to
 filter it. **Enter** runs the highlighted command, so `/co` and **Enter**
 runs `/copy`. **Tab** also runs the command, except on `/goal`, where it
 adds a space for the objective or a control, and on an MCP prompt that takes
-arguments. For other commands a space turns the line into an ordinary
-message. If you see `No matching commands`, **Enter** does nothing until you
-change the input.
+arguments. For other commands a space turns the line into an ordinary message.
+If you see `No matching commands`, **Enter** does nothing until you change the
+input. A path such as `/etc/hosts` is a message, not a command.
+
+Your [skills](using-skills.md#run-a-skill-by-name) are listed under the
+commands. **Enter** or **Tab** on one fills in its name, and the message you
+then send, such as `/web-search the newest Postgres release`, runs it. The
+[prompts](using-mcp-servers.md#run-a-servers-prompts) your MCP servers offer
+come last.
 
 | Command | What it does | More |
 | --- | --- | --- |
@@ -69,9 +75,9 @@ change the input.
 | **Ctrl+V** (**Alt+V**, **Ctrl+Alt+V**) | Paste an image from the clipboard |
 | **Ctrl+C** | Clear the draft. With an empty composer, interrupt a running goal or otherwise quit |
 | `?` | On an empty composer, show the shortcuts |
-| `/` | At the start of an empty composer, open the command palette |
+| `/` | At the start of an empty composer, open the command palette, which lists your skills too |
 | `@` | Pick a file path |
-| `$` | Pick a skill |
+| `$` | Mention a skill |
 | `!` | As the first character, run the line as a shell command |
 
 ## Keys anywhere in the conversation

@@ -264,7 +264,10 @@ The static half rides `extra_headers` in `providers.toml`. Three headers are
   tool round trips. The rule is the last message's role — a round the user's
   own text closes is theirs; one closing on a tool result (or on the
   assistant's own text, as a continuation does) is the agent's. Marking every
-  round `user` would bill the user several times over for one question. A
+  round `user` would bill the user several times over for one question. The
+  skill call the app makes for a message that opens with `/name` is read past,
+  to the message that asked for it (`docs/input/slash-skills.md` *The id says
+  who called*): the agent has done nothing yet. A
   **side request** — one the app asks on its own, beside a user message that
   already paid its premium request: the thread title
   (`docs/screen/thread-title.md`) and auto mode's verdicts

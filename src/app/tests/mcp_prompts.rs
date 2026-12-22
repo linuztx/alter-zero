@@ -189,6 +189,15 @@ fn a_built_in_stays_ahead_of_every_prompt() {
 }
 
 #[test]
+fn a_slash_in_a_prompts_name_is_part_of_it() {
+    // A second `/` makes a path of any other draft (`/etc/hosts`).
+    let mut app = app_with(vec![server("notes", vec![prompt("daily/plan", &[])])]);
+    type_str(&mut app, "/notes:daily/p");
+    assert!(app.command_menu.is_some());
+    assert_eq!(rows(&app), ["notes:daily/plan"]);
+}
+
+#[test]
 fn a_name_typed_whole_is_highlighted_first() {
     let mut app = app_with(vec![server(
         "s",
@@ -544,6 +553,76 @@ fn a_typed_secret_is_masked_in_the_command_and_its_arguments() {
     assert_eq!(run.text, "/everything:args-prompt <secret:TOKEN>");
     assert_eq!(given(&run), ["city=<secret:TOKEN>"]);
     assert_eq!(app.take_masked_secrets(), ["TOKEN"]);
+}
+
+// ===== beside the skills (docs/input/slash-skills.md) =====
+
+/// `vercel`'s prompts beside `skills`.
+fn app_with_both(skills: Vec<SkillMetadata>) -> App {
+    let mut app = app_with(vec![server(
+        "vercel",
+        vec![
+            prompt("deploy", &[("target", false)]),
+            prompt("vercel_help", &[]),
+        ],
+    )]);
+    app.set_skills(skills);
+    app
+}
+
+#[test]
+fn the_prompts_list_after_the_skills() {
+    // A server connects, and changes its list, while the palette is open:
+    // its rows come last, where they move no other.
+    let mut app = app_with_both(vec![skill("vercel-notes", "House rules")]);
+    type_str(&mut app, "/vercel");
+    assert_eq!(
+        rows(&app),
+        ["vercel-notes", "vercel:deploy", "vercel:vercel_help"]
+    );
+}
+
+#[test]
+fn a_skill_keeps_its_name_over_a_servers_prompt() {
+    // What a server offers changes while the app runs, and what a message
+    // does must not. A plugin's skill and a server's prompt are both named
+    // for whose they are, so the two can meet.
+    let mut app = app_with_both(vec![skill("vercel:deploy", "Ship it")]);
+    type_str(&mut app, "/vercel:deploy");
+    assert_eq!(rows(&app), ["vercel:deploy"], "one row for the name");
+    assert_eq!(
+        app.highlighted_command().map(|row| row.effect),
+        Some(CommandEffect::Skill)
+    );
+    type_str(&mut app, " the site");
+    assert_eq!(band(&app), None, "a message has no arguments to name");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Submit("/vercel:deploy the site".to_string())
+    );
+
+    // Like any message it waits its turn behind one that is running.
+    app.begin_stream();
+    type_str(&mut app, "/vercel:deploy the site");
+    assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
+    assert_eq!(app.queued.len(), 1);
+}
+
+#[test]
+fn a_skill_named_after_a_server_is_no_prompt_it_lacks() {
+    let mut app = app_with_both(vec![skill("vercel:logs", "Read the logs")]);
+    assert_eq!(
+        enter(&mut app, "/vercel:logs of today"),
+        Action::Submit("/vercel:logs of today".to_string())
+    );
+}
+
+#[test]
+fn a_skill_the_user_cant_start_leaves_a_prompt_its_name() {
+    let mut app = app_with_both(vec![models_skill("vercel:deploy")]);
+    let run = ran(enter(&mut app, "/vercel:deploy preview"));
+    assert_eq!(run.command.name, "vercel:deploy");
+    assert_eq!(given(&run), ["target=preview"]);
 }
 
 // ===== the band that names the arguments =====

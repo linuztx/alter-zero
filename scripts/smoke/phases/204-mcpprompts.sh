@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 203 — an MCP server's prompts are slash commands
+# Phase 204 — an MCP server's prompts are slash commands
 #
 # A stdio server offers three prompts and a stub provider answers, so what
 # the model is sent is read off the request itself. The server holds back a
@@ -56,6 +56,8 @@ PY
 cat >"$SMOKE_CFG/mcp.json" <<EOF
 {"mcpServers": {"notes": {"command": "python3", "args": ["$SMOKE_TMP/server.py", "$gate"]}}}
 EOF
+mkdir -p "$SMOKE_SKILLS/tidy"
+printf -- '---\nname: tidy\ndescription: Tidy the notes\n---\nThe tidy steps.\n' >"$SMOKE_SKILLS/tidy/SKILL.md"
 # Each request's last message lands in a file of its own, without the
 # reminder the conversation opens on, and its answer says which one it is.
 python3 - "$SMOKE_TMP" <<'PY' &
@@ -201,6 +203,22 @@ sleep "$SMOKE_TYPE_SETTLE"
 keys "$resumed" Enter
 wait_for 10 "$resumed" -F "Answer 3" || fail "the resumed conversation did not go on"
 
+# A skill's message sent while a prompt loads goes with that prompt's request,
+# and starts its skill there (docs/input/slash-skills.md).
+rm "$gate"
+type_text "$resumed" "/notes:overview "
+sleep "$SMOKE_TYPE_SETTLE"
+keys "$resumed" Enter
+wait_for 5 "$resumed" -F "Loading prompt from Notes…" || fail "the prompt did not load again"
+type_text "$resumed" "/tidy the rest"
+sleep "$SMOKE_TYPE_SETTLE"
+keys "$resumed" Enter
+touch "$gate"
+both="$(wait_settled 10 "$resumed" -F "Answer 4")" || fail "the prompt and the skill never reached the model"
+dump "a skill's message sent while a prompt loads" "$both"
+expect_has "$both" -F "● Skill(tidy)" "the message started no skill"
+expect_file_has "$SMOKE_TMP/request-4" -F "The tidy steps." "the skill's instructions are not in the prompt's request"
+
 # A goal set while a prompt loads goes with that prompt's request, after its
 # text. The session ends here: the goal would keep it working.
 rm "$gate"
@@ -214,6 +232,6 @@ keys "$resumed" Enter
 goal="$(wait_pane 5 "$resumed" -F "Goal set")" || fail "the goal was not set"
 dump "a goal set while a prompt loads" "$goal"
 touch "$gate"
-wait_file 10 "$SMOKE_TMP/request-4" -F "</mcp_prompt>" || fail "the prompt did not go out after the goal"
+wait_file 10 "$SMOKE_TMP/request-5" -F "</mcp_prompt>" || fail "the prompt did not go out after the goal"
 tmux kill-session -t "$resumed"
-expect_eq "$(sed '1,/^<\/mcp_prompt>$/d' "$SMOKE_TMP/request-4" | grep -c 'Tidy the notes')" 1 "the goal is not in the prompt's request"
+expect_eq "$(sed '1,/^<\/mcp_prompt>$/d' "$SMOKE_TMP/request-5" | grep -c 'Tidy the notes')" 1 "the goal is not in the prompt's request"

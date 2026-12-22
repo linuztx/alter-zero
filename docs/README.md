@@ -40,7 +40,7 @@ use and extending the agent. Every other folder here is design notes.
 | [guides/](guides/) | Task-oriented guides for people using the app: install, update, quickstart, providers, everyday use, permissions, sessions, configuration, skills, subagents, hooks, MCP servers, plugins, headless runs, every command and key, troubleshooting |
 | [architecture/](architecture/) | The design and its invariants, the module map, the event loop, and the inline viewport's frame pipeline (commits, flicker, flows into scrollback, overlay repaints) |
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
-| [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
+| [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, skills run by `/name`, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
 | [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
@@ -90,7 +90,7 @@ For a whole area:
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [cli/mcp-cli](cli/mcp-cli.md) |
-| `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md) |
+| `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md), [input/slash-skills](input/slash-skills.md) |
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
@@ -161,6 +161,7 @@ For a whole area:
 | Ctrl+R | [input/history-search](input/history-search.md) |
 | Shift+Enter, Ctrl+J | [input/shift-enter](input/shift-enter.md) |
 | Ctrl+V | [input/image-paste](input/image-paste.md) |
+| `/` and a skill's name | [input/slash-skills](input/slash-skills.md) |
 | `@`, `$`, `?`, `!` | [input/file-search](input/file-search.md), [input/skill-mentions](input/skill-mentions.md), [input/shortcuts](input/shortcuts.md), [input/shell-command](input/shell-command.md) |
 | Ctrl+O | [rendering/transcript-navigation](rendering/transcript-navigation.md), [rendering/tool-view-performance](rendering/tool-view-performance.md) |
 | Ctrl+D | [context/context](context/context.md) |
@@ -296,6 +297,7 @@ message — is the page of that name below.
 | [shortcuts](input/shortcuts.md) | input |
 | [skill-mentions](input/skill-mentions.md) | input |
 | [skills](extensions/skills.md) | extensions |
+| [slash-skills](input/slash-skills.md) | input |
 | [slow-stream](architecture/slow-stream.md) | architecture |
 | [smoke](testing/smoke.md) | testing |
 | [spinner](screen/spinner.md) | screen |

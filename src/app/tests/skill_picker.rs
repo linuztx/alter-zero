@@ -2,30 +2,13 @@
 
 use super::*;
 
-use crate::skills::SkillMetadata;
-
-/// A minimal discovered skill for the picker tests.
-fn skill(name: &str, description: &str) -> SkillMetadata {
-    SkillMetadata {
-        name: name.to_string(),
-        description: description.to_string(),
-        dir: std::path::PathBuf::from("/skills").join(name),
-        path: std::path::PathBuf::from("/skills")
-            .join(name)
-            .join(crate::skills::SKILL_FILE_NAME),
-        plugin: None,
-    }
-}
-
 /// An app that knows about the two demo skills (the boundary's
 /// `set_skills` injection).
 fn skilled_app() -> App {
-    let mut app = App::new();
-    app.set_skills(vec![
+    app_with_skills(vec![
         skill("dataviz", "Charts and dashboards"),
         skill("skill-creator", "Create or update a skill"),
-    ]);
-    app
+    ])
 }
 
 // ===== opening =====
@@ -55,6 +38,29 @@ fn the_picker_stays_closed_with_no_skills_installed() {
     type_str(&mut app, "$");
     assert!(app.skill_picker.is_none());
     assert!(app.skill_matches().is_empty());
+}
+
+#[test]
+fn a_mention_offers_only_what_the_model_may_load() {
+    // A mention asks the model to call the skill, which it may not do for a
+    // skill the user alone starts (docs/input/slash-skills.md *Who may start
+    // one*).
+    let mut app = app_with_skills(vec![
+        users_skill("deploy"),
+        skill("dataviz", "Charts and dashboards"),
+        models_skill("house-style"),
+    ]);
+    type_str(&mut app, "$");
+    let names: Vec<String> = app.skill_matches().into_iter().map(|m| m.name).collect();
+    assert_eq!(names, ["dataviz", "house-style"]);
+}
+
+#[test]
+fn a_dollar_is_only_a_dollar_when_every_skill_is_the_users() {
+    // Nothing to mention is the no-skills case: no empty band over a price.
+    let mut app = app_with_skills(vec![users_skill("deploy")]);
+    type_str(&mut app, "$");
+    assert!(app.skill_picker.is_none());
 }
 
 #[test]

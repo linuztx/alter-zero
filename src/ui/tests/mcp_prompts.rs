@@ -207,6 +207,24 @@ fn the_built_in_rows_read_the_same_beside_prompts() {
 }
 
 #[test]
+fn commands_skills_and_prompts_share_the_band() {
+    let mut app = prompts_app();
+    app.set_skills(vec![super::menu::smeta("everyday", "Plan the day")]);
+    app.on_paste("/e");
+    assert_eq!(
+        band(&app, 80),
+        [
+            "→ /export                  Copy or save the conversation as plain text",
+            "  /effort                  Choose the thinking effort",
+            "  /everyday                [Skill] Plan the day",
+            "  /everything:args-prompt (MCP)    A prompt with two arguments, one required an…",
+            "  /everything:simple-prompt (MCP)  A prompt without arguments",
+            "  (1/5)",
+        ]
+    );
+}
+
+#[test]
 fn a_long_list_of_prompts_scrolls_like_any_other() {
     let mut app = App::new();
     let prompts = (1..=40)

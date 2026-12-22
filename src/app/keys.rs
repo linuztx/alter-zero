@@ -266,6 +266,13 @@ impl App {
                 return Action::None;
             }
         }
+        // A skill's whole name in the box is a message, not a row to pick
+        // (docs/input/slash-skills.md *The `/` menu*): the palette steps
+        // aside, and Enter sends it, steers with it or breaks the line as it
+        // would for any other.
+        if key.code == KeyCode::Enter && self.skill_named_in_full() {
+            self.command_menu = None;
+        }
         let menu_open = self.command_menu.is_some();
         // The `@` file picker (docs/input/file-search.md): when its band is open it
         // intercepts the same navigation/select keys as the palette (they are
@@ -766,11 +773,20 @@ impl App {
         }
     }
 
+    /// Do ↑/↓ move the palette's highlight? Not over a draft that is still
+    /// exactly what the history recalled: a skill's `/name` is a message, so
+    /// it is in the history, and its palette would hold the arrows there —
+    /// on `No matching commands` too, where another project had the skill
+    /// (docs/input/slash-skills.md *The `/` menu*).
+    fn palette_takes_arrows(&self) -> bool {
+        self.command_menu.is_some() && !self.should_browse_history()
+    }
+
     /// ↑ / Ctrl+P: the open band's selection first (codex's "popups win"),
     /// then shell-style history recall (docs/input/input-history.md), then the
     /// textarea cursor.
     fn nav_up(&mut self) -> Action {
-        if self.command_menu.is_some() {
+        if self.palette_takes_arrows() {
             self.move_command_selection(-1);
             return Action::None;
         }
@@ -803,7 +819,7 @@ impl App {
     /// user has been in the roster before. Ctrl+N skips the walk: it is an
     /// editing key.
     fn nav_down(&mut self, footer_walk: bool) -> Action {
-        if self.command_menu.is_some() {
+        if self.palette_takes_arrows() {
             self.move_command_selection(1);
             return Action::None;
         }

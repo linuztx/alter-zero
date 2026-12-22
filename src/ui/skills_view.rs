@@ -1,9 +1,10 @@
 //! The inline `/skills` menu. See `docs/extensions/skills.md`.
 //!
 //! A searchable list of skill switches and a preview of the highlighted
-//! skill's composer mention and description. The preview sits beside the
-//! list when both columns fit and below it otherwise. A short terminal
-//! keeps the shared compact picker's search, selection and controls.
+//! skill: what a message says to use it, then its description. The preview
+//! sits beside the list when both columns fit and below it otherwise. A
+//! short terminal keeps the shared compact picker's search, selection and
+//! controls.
 
 use super::model_view::{
     PreviewLayout, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,
@@ -204,18 +205,18 @@ fn skills_header_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-/// The mention identifies a skill even when its list row had to cut its
-/// name. Wrap it on the full page, and give it one row on the short preview.
+/// What to type for a skill identifies it even when its list row had to cut
+/// its name. Wrap it on the full page, and give it one row on the short
+/// preview.
 fn skills_preview(
     row: &SkillMenuRow,
     width: u16,
     description_limit: Option<usize>,
 ) -> Vec<Line<'static>> {
-    let mention = format!("${}", row.name);
     let titles = if description_limit.is_some() {
-        vec![ellipsize(&mention, usize::from(width))]
+        vec![ellipsize(&row.typed, usize::from(width))]
     } else {
-        wrap_text(&mention, width.max(1))
+        wrap_text(&row.typed, width.max(1))
     };
     let mut lines: Vec<_> = titles
         .into_iter()
@@ -301,9 +302,9 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
     };
     let whole =
         |limit| page(layout.body(width, &list, &|w| skills_preview(&rows[selected], w, limit)));
-    // Beside the list, the mention shares the first list row and the
-    // counter supplies one more row for prose. Stacked, keep one summary
-    // row before falling back to the compact picker.
+    // Beside the list, the title shares the first list row and the counter
+    // supplies one more row for prose. Stacked, keep one summary row before
+    // falling back to the compact picker.
     let short_description = if layout.fits_beside(width) {
         rows.len().min(usize::from(SETTINGS_MENU_MAX_ROWS))
     } else {

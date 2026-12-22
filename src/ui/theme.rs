@@ -3411,9 +3411,10 @@ pub(super) const MENU_MAX_COMMANDS: usize = 5;
 /// its row, the five commands and the counter take six.
 pub(super) const MENU_MAX_ROWS: u16 = 8;
 
-/// The column descriptions start at — the [`MENU_MARKER`] (or its inset) and
-/// the name are padded out to here so the descriptions line up in a tidy
-/// column regardless of command-name length. Two past the 25 it was before the
+/// The column descriptions start at, in the palette and in the `$` skill
+/// picker — the [`MENU_MARKER`] (or its inset) and the name are padded out to
+/// here so the descriptions line up in a tidy column regardless of
+/// command-name length. Two past the 25 it was before the
 /// rows wore the marker, so the name keeps the room it had; 80 columns still
 /// leave every description (≤ 53 columns) its own row.
 pub(super) const MENU_DESC_COL: usize = 27;
@@ -3446,6 +3447,12 @@ pub(super) fn menu_selected_color() -> Color {
 pub(super) fn menu_dim_color() -> Color {
     tool_dim_color()
 }
+
+/// What a skill's row in the palette says ahead of its description. Enter runs
+/// a command and only fills in a skill's name, and nothing else on the row
+/// tells them apart (`docs/input/slash-skills.md` *The `/` menu*). In brackets,
+/// so it doesn't read as the description's first word.
+pub(super) const MENU_SKILL_LABEL: &str = "[Skill] ";
 
 /// The palette's single placeholder row when the `/token` matches no command.
 pub(super) const MENU_NO_MATCH: &str = "No matching commands";
@@ -3493,12 +3500,11 @@ pub(super) const FILE_MENU_DIR_LABEL: &str = "Dir";
 pub(super) const FILE_MENU_FILE_LABEL: &str = "File";
 
 // --- The `$` skill picker. A fourth band in the same slot, opened while the
-// cursor sits in a usable `$mention`: one row per matching skill — the name
-// column (widest visible name + `FILE_MENU_GAP`, matched characters bolded)
-// then the skill's own description, `…`-cut at the width — over the
-// palette's dim `(n/total)` counter. It reuses the palette's marker, inset
-// and colours — the selection lights up cyan, the rest dim. See
-// docs/input/skill-mentions.md. ---
+// cursor sits in a usable `$mention`: one row per matching skill — `$name`,
+// matched characters bolded, then the skill's own description, `…`-cut at the
+// width — over the palette's dim `(n/total)` counter. The rows are the
+// palette's own for a skill (`skill_row`): its marker, inset and colours, and
+// its `MENU_DESC_COL`. See docs/input/skill-mentions.md. ---
 
 /// The most skill rows shown at once — the `/` palette's five, a row each,
 /// since a description is `…`-cut rather than wrapped; longer lists scroll
@@ -3543,7 +3549,7 @@ pub(super) const SHORTCUTS: &[(&str, &str)] = &[
     ("/", " for commands"),
     ("!", " for shell command"),
     ("@", " for file paths"),
-    ("$", " for skills"),
+    ("$", " to mention skills"),
     ("↑", " for input history"),
     ("ctrl+r", " to search history"),
     ("shift+enter", " for newline"),

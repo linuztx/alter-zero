@@ -14,14 +14,19 @@
 //! [`App::commands`], codex's `SlashCommandItem::ServiceTier`
 //! (`docs/llm/fast-mode.md`). Nothing about a tier is hardcoded here: the rows
 //! are built from what the record said, so a tier the backend adds tomorrow
-//! is a command the day it is listed. After the built-ins come the prompts
-//! the session's MCP servers offer (`docs/extensions/mcp-prompts.md`).
+//! is a command the day it is listed.
+//!
+//! The **skills** a user may start follow. A row of theirs runs nothing: it
+//! fills in `/name `, and the message that opens is what starts the skill
+//! (`docs/input/slash-skills.md`). Last come the prompts the session's MCP
+//! servers offer (`docs/extensions/mcp-prompts.md`).
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::*;
 use crate::mcp::McpPromptCommand;
+use crate::skills::{SkillError, SkillMetadata, opening_skill_name, unloaded_skill_error};
 
 /// The toast shown when `/copy` writes the last response to the clipboard —
 /// codex's info event, verbatim. See `docs/slash-commands/copy.md`.
@@ -225,6 +230,9 @@ pub enum CommandEffect {
     Secrets,
     /// Exit the app (`/quit` — codex's `/quit`/`/exit`, "exit Codex").
     Quit,
+    /// Fill in a skill's `/name `. The message it opens is what starts the
+    /// skill, so the row itself runs nothing (`docs/input/slash-skills.md`).
+    Skill,
     /// Run a prompt an MCP server offers (`/server:prompt`), or write it
     /// into the box when it still needs an argument. See
     /// `docs/extensions/mcp-prompts.md`.
@@ -235,13 +243,16 @@ pub enum CommandEffect {
 /// and what it does (`effect`). The static registry ([`COMMANDS`]) holds the
 /// **built-in** rows, borrowed for the program's life; a **tier** row
 /// ([`SlashCommand::tier`]) is built per session from what the active
-/// model's listing says and owns its strings — hence the `Cow`s, which let
-/// one type serve both without the registry giving up being a `const`.
+/// model's listing says, and a **skill's** ([`SlashCommand::skill`]) from
+/// what was found on disk. Those own their strings — hence the `Cow`s, which
+/// let one type serve all three without the registry giving up being a
+/// `const`.
 /// Adding a built-in command is a one-line addition to [`COMMANDS`]; the
 /// palette, filtering, and scrolling don't change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashCommand {
-    /// The command name **without** the leading slash (e.g. `"clear"`), lowercase.
+    /// The command name **without** the leading slash (e.g. `"clear"`),
+    /// lowercase but for a plugin's skill, which keeps its author's capitals.
     pub name: Cow<'static, str>,
     /// A one-line description shown dimmed beside the name in the palette.
     pub description: Cow<'static, str>,
@@ -290,6 +301,18 @@ impl SlashCommand {
         })
     }
 
+    /// The row that names one skill. Its description was written for the
+    /// model and may be a YAML block of several lines; the row is one.
+    #[must_use]
+    pub fn skill(skill: &SkillMetadata) -> Self {
+        let words: Vec<&str> = skill.description.split_whitespace().collect();
+        Self {
+            name: Cow::Owned(skill.name.clone()),
+            description: Cow::Owned(words.join(" ")),
+            effect: CommandEffect::Skill,
+        }
+    }
+
     /// The row for a prompt an MCP server offers, described by the first
     /// line of what the server says it does.
     #[must_use]
@@ -300,6 +323,29 @@ impl SlashCommand {
             effect: CommandEffect::McpPrompt(Arc::clone(command)),
         }
     }
+}
+
+/// Does a message that opens with `/` and `skill`'s name start it
+/// (`docs/input/slash-skills.md` *The rules*)? Not a skill the model alone may
+/// start, nor one a built-in command shares its name with: the command keeps
+/// it, whatever its letter case, as it does in the palette.
+#[must_use]
+pub(crate) fn starts_by_name(skill: &SkillMetadata) -> bool {
+    skill.invocation.user && !is_builtin(&skill.name)
+}
+
+/// Is the file `error` is about in a folder called `name`? A file nothing
+/// could be read from names no skill but the one its folder is called.
+fn in_folder(error: &SkillError, name: &str) -> bool {
+    let folder = error.path.parent().and_then(std::path::Path::file_name);
+    folder.is_some_and(|folder| folder.eq_ignore_ascii_case(name))
+}
+
+/// Is `name` a built-in command's?
+fn is_builtin(name: &str) -> bool {
+    COMMANDS
+        .iter()
+        .any(|command| command.name.eq_ignore_ascii_case(name))
 }
 
 /// The built-in slash commands, in the order they list in the palette. Adding
@@ -455,13 +501,19 @@ pub struct CommandMenu {
 
 /// The slash-command query in `input`, if it is a **bare command token**: a
 /// leading `/` followed by no whitespace (so `/`, `/cl`, `/clear` qualify, but
-/// `ask /clear`, `/clear me`, and `/a\nb` do not — a space or newline ends it).
+/// `ask /clear`, `/clear me`, and `/a\nb` do not — a space or newline ends it)
+/// and by no second `/`, which makes it a path: `/etc/hosts` is a message.
+/// After a `:` it is part of an MCP prompt's name, `/notes:daily/plan`
+/// (`docs/extensions/mcp-prompts.md`).
 /// `Some("")` for a lone `/` (lists everything). Codex's repeated-o
 /// spelling of `/goal` highlights the same row as the short spelling.
 #[must_use]
 pub fn command_query(input: &str) -> Option<&str> {
     let rest = input.strip_prefix('/')?;
-    if rest.chars().any(char::is_whitespace) {
+    let is_path = rest
+        .split_once('/')
+        .is_some_and(|(first, _)| !first.contains(':'));
+    if is_path || rest.contains(char::is_whitespace) {
         None
     } else if rest.len() > "goal".len() && goal_suffix(input) == Some("") {
         Some("goal")
@@ -527,47 +579,39 @@ pub(crate) struct GoalCompletions {
     range: Range<usize>,
 }
 
-/// The rows of `commands` whose name starts with `query` (case-insensitive),
-/// in their order — the palette's filter over [`App::commands`], the
-/// session's rows with the tier commands spliced in. An empty query matches
-/// everything. An MCP prompt is found by its own name too, without its
-/// server's, and one typed whole goes ahead of the others.
+/// The rows of `commands` that `query` finds, ignoring letter case — the
+/// palette's filter over [`App::commands`]. A row is found by the start of
+/// its name or of any part after a `:`: `/gre` finds a plugin's skill
+/// `hello:greet`. They keep their order, but for a name typed in full, which
+/// comes first: Enter acts on that row, and one skill's name is often how
+/// another's begins. An empty query matches everything.
+///
+/// So does a prompt typed in full without its server's name, though only
+/// ahead of the other prompts: a server must not change what `/c` and Enter
+/// run.
 #[must_use]
 pub fn matching_commands<'a>(commands: &'a [SlashCommand], query: &str) -> Vec<&'a SlashCommand> {
-    let mut matches: Vec<(u8, &SlashCommand)> = commands
-        .iter()
-        .filter_map(|command| Some((match_rank(command, query)?, command)))
-        .collect();
-    // Stable, so the list's own order holds within a rank.
-    matches.sort_by_key(|(rank, _)| *rank);
-    matches.into_iter().map(|(_, command)| command).collect()
-}
-
-/// Where `command` lists among the rows matching `query`, lowest first, or
-/// `None` when it is not one. The app's own commands always lead: a server
-/// must not change what `/c` and Enter run.
-fn match_rank(command: &SlashCommand, query: &str) -> Option<u8> {
-    let name = opens_with(&command.name, query);
-    let CommandEffect::McpPrompt(prompt) = &command.effect else {
-        return name.map(|_| 0);
+    let opens = |text: &str| {
+        text.get(..query.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(query))
     };
-    match (name, opens_with(prompt.own_name(), query)) {
-        (Some(true), _) => Some(1),
-        (_, Some(true)) => Some(2),
-        (None, None) => None,
-        _ => Some(3),
-    }
-}
-
-/// Whether `text` starts with `prefix`, ignoring case: `Some(true)` when that
-/// is all of it. Allocates nothing, since every keystroke asks it of every
-/// row.
-fn opens_with(text: &str, prefix: &str) -> Option<bool> {
-    let mut text = text.chars().flat_map(char::to_lowercase);
-    let mut prefix = prefix.chars().flat_map(char::to_lowercase);
-    prefix
-        .all(|c| text.next() == Some(c))
-        .then(|| text.next().is_none())
+    let mut found: Vec<&SlashCommand> = commands
+        .iter()
+        .filter(|c| {
+            opens(&c.name)
+                || c.name
+                    .match_indices(':')
+                    .any(|(at, _)| opens(&c.name[at + 1..]))
+        })
+        .collect();
+    // Stable, so only those rows move.
+    found.sort_by_key(|c| match &c.effect {
+        _ if c.name.eq_ignore_ascii_case(query) => 0,
+        CommandEffect::McpPrompt(prompt) if prompt.own_name().eq_ignore_ascii_case(query) => 2,
+        CommandEffect::McpPrompt(_) => 3,
+        _ => 1,
+    });
+    found
 }
 
 impl App {
@@ -581,9 +625,16 @@ impl App {
     /// costs nothing. A tier whose name leaves no palette token, or whose
     /// name is a listed command's already — a built-in must never be
     /// shadowed, `/model` being the door to everything else — gets no row.
-    /// The MCP servers' prompts follow them all, but in an agent's session,
-    /// which has neither them nor `/goal`: both start the main
-    /// conversation's turns.
+    ///
+    /// The skills a user may start come after all of them, in the order they
+    /// were found, so a prefix that reached a command before any skill was
+    /// installed still does: `/com` and Enter run `/compact`, not `/commit`.
+    /// One whose name is a command's gets no row either, not even where that
+    /// command has none itself, as `/goal` has none in an agent's view.
+    ///
+    /// The MCP servers' prompts are last, where a server that connects or
+    /// changes its list moves no other row. An agent's session has none of
+    /// them, nor `/goal`: both start the main conversation's turns.
     #[must_use]
     pub fn commands(&self) -> Vec<SlashCommand> {
         let tiers = self
@@ -606,10 +657,71 @@ impl App {
                 }
             }
         }
+        for skill in self.skills.iter().filter(|skill| starts_by_name(skill)) {
+            let listed = |c: &SlashCommand| c.name.eq_ignore_ascii_case(&skill.name);
+            if !commands.iter().any(listed) {
+                commands.push(SlashCommand::skill(skill));
+            }
+        }
         if self.agent_view.is_none() {
-            commands.extend(self.mcp_prompts.commands().iter().map(SlashCommand::prompt));
+            let prompts = self.mcp_prompts.commands().iter();
+            commands.extend(
+                prompts
+                    .filter(|prompt| self.startable_skill(&prompt.name).is_none())
+                    .map(SlashCommand::prompt),
+            );
         }
         commands
+    }
+
+    /// The names of the skills `texts` start, each message the one it opens on
+    /// (`docs/input/slash-skills.md`).
+    #[must_use]
+    pub fn skills_started_by(&self, texts: &[String]) -> Vec<String> {
+        texts
+            .iter()
+            .filter_map(|text| self.startable_skill(opening_skill_name(text)?))
+            .map(|skill| skill.name.clone())
+            .collect()
+    }
+
+    /// The listed skill that a message opening with `/` and `name` starts.
+    pub(super) fn startable_skill(&self, name: &str) -> Option<&SkillMetadata> {
+        self.skills
+            .iter()
+            .find(|skill| skill.name.eq_ignore_ascii_case(name) && starts_by_name(skill))
+    }
+
+    /// Why a turn that opens on `texts` can't be sent: one of them runs a
+    /// skill that is not there to run (`docs/input/slash-skills.md` *When a
+    /// skill does not load*). It was among `had` before the turn looked for
+    /// skills again, or its file is one of the `broken` ones that look found.
+    /// A name that is neither is a word like any other.
+    #[must_use]
+    pub fn missing_skill(
+        &self,
+        texts: &[String],
+        had: &[String],
+        broken: &[SkillError],
+    ) -> Option<String> {
+        // The knobs alone: a user's only skill going makes skills unavailable.
+        if !(self.settings.tools && self.settings.skills) {
+            return None;
+        }
+        texts.iter().find_map(|text| {
+            let name = opening_skill_name(text)?;
+            if is_builtin(name) || self.startable_skill(name).is_some() {
+                return None;
+            }
+            let why = match broken.iter().find(|error| in_folder(error, name)) {
+                Some(error) => &error.message,
+                None if had.iter().any(|had| had.eq_ignore_ascii_case(name)) => {
+                    "no skill you can start has that name any more"
+                }
+                None => return None,
+            };
+            Some(unloaded_skill_error(name, why))
+        })
     }
 
     /// Re-derive the palette after an edit. Opens it when the input *becomes* a
@@ -743,6 +855,16 @@ impl App {
             .map(|command| (*command).clone())
     }
 
+    /// Is the draft the highlighted skill's whole name? Then there is nothing
+    /// left to fill in, and Enter treats it as the message it is.
+    pub(super) fn skill_named_in_full(&self) -> bool {
+        self.highlighted_command().is_some_and(|row| {
+            row.effect == CommandEffect::Skill
+                && command_query(self.input.text())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&row.name))
+        })
+    }
+
     /// Run the highlighted command: consume the input, close the palette, and
     /// dispatch its effect as an [`Action`] for the loop. `Action::None` if no
     /// command is highlighted (an empty query).
@@ -764,6 +886,10 @@ impl App {
         self.command_menu = None;
         match effect {
             CommandEffect::Goal => self.goal_summary(),
+            CommandEffect::Skill => {
+                self.input.set_text(&format!("/{} ", cmd.name));
+                Action::None
+            }
             CommandEffect::Diff => Action::OpenDiffReview,
             CommandEffect::Clear => {
                 self.clear_conversation();

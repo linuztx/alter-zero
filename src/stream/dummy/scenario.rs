@@ -24,6 +24,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::agents::AgentRegistry;
 use crate::ask::AskGate;
+use crate::llm::tools::{ToolCallRequest, ToolOutcome};
 use crate::permission::PermissionGate;
 
 use super::super::{CancelToken, StreamEvent};
@@ -38,7 +39,12 @@ pub(in crate::stream) struct Cue {
     lower: String,
     images: usize,
     scratchpad: Option<std::path::PathBuf>,
+    skills: Vec<StartedSkill>,
 }
+
+/// A skill the turn's messages start (`docs/input/slash-skills.md`): the
+/// app's call for it, and the answer.
+pub(in crate::stream) type StartedSkill = (ToolCallRequest, ToolOutcome);
 
 impl Cue {
     /// The cue for one turn's `prompt` with `images` attachments.
@@ -48,6 +54,7 @@ impl Cue {
             lower: prompt.to_lowercase(),
             images,
             scratchpad: None,
+            skills: Vec::new(),
         }
     }
 
@@ -62,6 +69,18 @@ impl Cue {
     /// The session's scratchpad, when it has one.
     pub(in crate::stream) fn scratchpad(&self) -> Option<&std::path::Path> {
         self.scratchpad.as_deref()
+    }
+
+    /// The same cue, for messages that start `skills`.
+    #[must_use]
+    pub(in crate::stream) fn with_skills(mut self, skills: Vec<StartedSkill>) -> Self {
+        self.skills = skills;
+        self
+    }
+
+    /// The skills the turn's messages start.
+    pub(in crate::stream) fn skills(&self) -> &[StartedSkill] {
+        &self.skills
     }
 
     /// The prompt as it was typed — what a reply is composed from.
@@ -167,10 +186,20 @@ pub(in crate::stream) struct Scenario {
     pub(in crate::stream) play: Play,
 }
 
-/// Every demo, in match order: the gated approval round trips first (their
-/// cues are the narrowest), then the scripted turns, then the default turn —
-/// which matches anything, so selection never falls off the end.
+/// Every demo, in match order: a skill started by its name, then the gated
+/// approval round trips (their cues are the narrowest), then the scripted
+/// turns, then the default turn — which matches anything, so selection never
+/// falls off the end.
 pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
+    // A message that opens with a skill's `/name` (docs/input/slash-skills.md).
+    // First, since the skill is what was asked for, whatever else the words
+    // after its name are a cue to.
+    Scenario {
+        #[cfg(test)]
+        name: "skill-start",
+        selects: |cue| !cue.skills().is_empty(),
+        play: Play::Script(turns::skill_start_turn),
+    },
     // A subagent that **asks**: its own parallel `bash` batch raises the
     // shared permission prompt from inside its session view, which is the
     // one place the view's context cells had no offline coverage — and so

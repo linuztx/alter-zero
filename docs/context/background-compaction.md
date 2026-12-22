@@ -150,6 +150,9 @@ whole with the tool schemas' estimate beside it.
    re-rendered, the kept user messages, the summary's bridge, and every item
    since the job's start as it was recorded, provider call ids included — and
    sends its request. The answer takes one loop iteration: milliseconds.
+   A skill one of the turn's messages started comes back ahead of that
+   request, if its instructions went with the tool results
+   (`docs/input/slash-skills.md` *After a compaction*).
 5. **Wait — at the ceiling with the summary unwritten.** The turn sends
    `StreamEvent::CompactionWaiting` once (the status verb becomes the fixed
    `Compacting…`) and polls the slot and its cancel token every 20 ms until the

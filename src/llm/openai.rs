@@ -630,6 +630,15 @@ impl OpenAiClient {
         }
     }
 
+    /// Can a turn open on a tool call the app wrote, without the model losing
+    /// its thinking over it (`docs/input/slash-skills.md` *When the name is
+    /// sent alone*)?
+    #[must_use]
+    pub fn takes_app_calls(&self) -> bool {
+        self.cfg.wire_api != super::WireApi::CloudCode
+            || !super::cloud_code::opens_loops_on_thinking(&self.cfg)
+    }
+
     /// The per-request headers GitHub Copilot needs on top of the static
     /// identity `providers.toml` carries — a no-op for every other provider.
     ///
@@ -2045,6 +2054,42 @@ mod tests {
         let client = OpenAiClient::new(cfg);
         let p = client.build_payload(&[ChatMessage::user("hi")]);
         assert_eq!(p["venice_parameters"]["disable_thinking"], json!(true));
+    }
+
+    #[test]
+    fn only_claudes_thinking_through_antigravity_hangs_on_making_its_own_call() {
+        // The app sends that model's thinking back there, and a tool loop has
+        // to open on it (docs/providers/antigravity.md *Thought signatures*):
+        // one that opened on the app's call would think through none of it.
+        // Elsewhere there is no thought to lose. The Messages wire sends none
+        // back, so a budgeted Claude (Haiku 4.5) stops thinking at a skill's
+        // result whoever called for it (docs/input/slash-skills.md *When the
+        // name is sent alone*).
+        use crate::llm::WireApi;
+        use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+        let takes = |wire, model: &str, thinking| {
+            let mut cfg = ModelConfig::fallback();
+            cfg.wire_api = wire;
+            cfg.model = model.to_string();
+            cfg.thinking = thinking;
+            OpenAiClient::new(cfg).takes_app_calls()
+        };
+        let on = Some(ThinkingMode::On);
+        let high = Some(ThinkingMode::Effort(ReasoningEffort::High));
+        assert!(!takes(WireApi::CloudCode, "claude-opus-4-6-thinking", on));
+        assert!(!takes(WireApi::CloudCode, "claude-opus-4-6-thinking", high));
+        assert!(takes(
+            WireApi::CloudCode,
+            "claude-opus-4-6-thinking",
+            Some(ThinkingMode::Off)
+        ));
+        assert!(takes(WireApi::CloudCode, "claude-opus-4-6-thinking", None));
+        assert!(takes(WireApi::CloudCode, "claude-sonnet-4-6", on));
+        assert!(takes(WireApi::CloudCode, "gemini-3.1-pro", high));
+        assert!(takes(WireApi::Anthropic, "claude-haiku-4-5", on));
+        assert!(takes(WireApi::Anthropic, "claude-opus-4-8", high));
+        assert!(takes(WireApi::Chat, "anthropic/claude-haiku-4.5", on));
+        assert!(takes(WireApi::Responses, "gpt-5.5", high));
     }
 
     #[test]

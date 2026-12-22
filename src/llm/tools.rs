@@ -648,26 +648,28 @@ pub fn ask_spec() -> Value {
 /// The `Skill` tool definition (`docs/extensions/skills.md`) — offered only when a
 /// **non-empty** [`crate::skills::SkillRegistry`] is attached
 /// (`LlmBackend::with_skills`): with no skills on disk the tool has nothing
-/// to load. Keep the matching-task, `$<name>` mention, and load-once guidance
-/// together and brief: this prose rides every request. The executor enforces
-/// deduplication even when the model calls again (`docs/extensions/skills.md`).
+/// to load. Keep the matching-task, `/<name>` and `$<name>`, and load-once
+/// guidance together and brief: this prose rides every request. The executor
+/// enforces deduplication even when the model calls again
+/// (`docs/extensions/skills.md`).
 #[must_use]
 pub fn skill_spec() -> Value {
     function_spec(
         crate::skills::SKILL_TOOL_NAME,
         "Load a skill's instructions before starting a matching task. Use only names \
-         listed in the system-reminder. A `$<name>` mention (e.g. `$commit`) requests \
-         that skill. Load each skill only once while its instructions remain in \
-         context. If already loaded, follow them without calling this tool again.",
+         listed in the system-reminder. A user message that opens with `/<name>`, or \
+         mentions `$<name>` (e.g. `$commit`), requests that skill. Load each skill \
+         only once while its instructions remain in context. If already loaded, \
+         follow them without calling this tool again.",
         json!({
             "type": "object",
             "properties": {
-                "skill": {
+                "name": {
                     "type": "string",
                     "description": "The skill name from the system-reminder."
                 }
             },
-            "required": ["skill"],
+            "required": ["name"],
             "additionalProperties": false
         }),
     )
@@ -1870,10 +1872,11 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         GET_GOAL_TOOL => Some(String::new()),
         CREATE_GOAL_TOOL => field("objective"),
         UPDATE_GOAL_TOOL => field("status"),
-        // `● Skill(dataviz)` — the name alone, the reference's header. The
-        // optional `args` stay out of it: they are prose, and the cell has
-        // one line (`docs/extensions/skills.md`).
-        crate::skills::SKILL_TOOL_NAME => field("skill"),
+        // `● Skill(dataviz)` — the name alone, the reference's header, under
+        // `name` or the old `skill` (`llm::skill::SkillArgs`). An old call's
+        // `args` stay out of it: they are prose, and the cell has one line
+        // (`docs/extensions/skills.md`).
+        crate::skills::SKILL_TOOL_NAME => field("name").or_else(|| field("skill")),
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
@@ -3619,18 +3622,21 @@ mod tests {
     }
 
     #[test]
-    fn the_skill_description_teaches_the_dollar_mention_syntax() {
+    fn the_skill_description_teaches_both_ways_a_message_names_one() {
         // The composer's `$` picker inserts mentions like `$commit`
         // (docs/input/skill-mentions.md) — the description is where the model
         // learns one is a load request, since the `<system-reminder>`
-        // listing carries the roster alone. There is no slash syntax: a
-        // leading `/` is the built-in command palette, never a skill.
+        // listing carries the roster alone. So is a message that opens with
+        // `/commit`: the app makes that call itself wherever it can, and
+        // leaves it to the model where the model's thinking hangs on making
+        // it (docs/input/slash-skills.md *When the name is sent alone*).
         let desc = skill_spec()["function"]["description"]
             .as_str()
             .unwrap()
             .to_string();
         assert!(desc.contains("`$<name>`"), "got {desc}");
         assert!(desc.contains("`$commit`"), "got {desc}");
+        assert!(desc.contains("opens with `/<name>`"), "got {desc}");
         assert!(!desc.contains("slash command"), "got {desc}");
         assert!(!desc.contains("/<something>"), "got {desc}");
         assert!(!desc.contains("/review-pr"), "got {desc}");
@@ -3638,15 +3644,15 @@ mod tests {
 
     #[test]
     fn the_skill_spec_takes_only_a_skill_name() {
-        // `skill` is the whole schema (docs/extensions/skills.md). The reference's
+        // `name` is the whole schema (docs/extensions/skills.md). The reference's
         // optional `args` string is gone: nothing downstream could consume
         // it without rewriting the body's own text, and a parameter the
         // loader ignores is one the model spends tokens filling in.
         let spec = skill_spec();
         assert_eq!(spec["function"]["name"], crate::skills::SKILL_TOOL_NAME);
         let params = &spec["function"]["parameters"];
-        assert_eq!(params["required"], serde_json::json!(["skill"]));
-        assert!(params["properties"]["skill"]["type"] == "string");
+        assert_eq!(params["required"], serde_json::json!(["name"]));
+        assert!(params["properties"]["name"]["type"] == "string");
         assert!(
             params["properties"]["args"].is_null(),
             "the schema offers no args parameter: {params}"
@@ -3654,7 +3660,7 @@ mod tests {
         assert_eq!(
             params["properties"].as_object().map(serde_json::Map::len),
             Some(1),
-            "`skill` is the only parameter: {params}"
+            "`name` is the only parameter: {params}"
         );
     }
 
@@ -3682,6 +3688,11 @@ mod tests {
     fn a_skill_call_renders_as_the_references_header() {
         // `● Skill(dataviz)` — the skill name is the whole header.
         assert_eq!(display_name(crate::skills::SKILL_TOOL_NAME), "Skill");
+        assert_eq!(
+            summarize_call(crate::skills::SKILL_TOOL_NAME, r#"{"name":"dataviz"}"#),
+            "dataviz"
+        );
+        // The parameter's name before, which a resumed conversation replays.
         assert_eq!(
             summarize_call(crate::skills::SKILL_TOOL_NAME, r#"{"skill":"dataviz"}"#),
             "dataviz"

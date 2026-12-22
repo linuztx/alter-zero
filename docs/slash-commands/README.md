@@ -9,7 +9,9 @@ larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
 [extensions/](../extensions/), `/theme` in
 [rendering/](../rendering/), and `/mascot` and `/spinner` in
 [screen/](../screen/). The registry every built-in command is listed in is
-`app::COMMANDS` (`src/app/commands.rs`).
+`app::COMMANDS` (`src/app/commands.rs`). The palette lists the skills a user
+may start below them, then MCP servers' prompts. A skill's `/name` runs it, and
+is no command ([input/slash-skills.md](../input/slash-skills.md)).
 
 | Page | What it covers | Code |
 | --- | --- | --- |

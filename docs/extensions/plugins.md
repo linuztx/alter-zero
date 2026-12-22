@@ -126,7 +126,7 @@ counterpart here.
 
 | Component | Becomes | Named |
 | --- | --- | --- |
-| Skill | a skill the `skill` tool loads and `$` mentions complete | `{plugin}:{skill}` |
+| Skill | a skill the `skill` tool loads, `/` runs and `$` mentions | `{plugin}:{skill}` |
 | Command | a skill — its markdown is the body | `{plugin}:{command}`, subdirectories adding segments (`{plugin}:db:migrate`) |
 | Agent | a subagent type | `{plugin}:{agent}`, subdirectories adding segments |
 | Hook | a hooks layer after the user's and the project's | by its event and matcher, as every hook is |
@@ -141,9 +141,11 @@ carrying the plugin it came from so its body's `${CLAUDE_PLUGIN_ROOT}` can be
 expanded; it lists in `/skills`, turns off there per directory, and loads by
 the same tool. A command is a skill whose `SKILL.md` is the command file:
 Claude Code merged the two itself (*"commands/ — skills as flat Markdown
-files"*), and this app has one way for the user to invoke a skill — the `$`
-mention — so a plugin command is reached as `$commit-commands:commit`. Its
+files"*), so `/hello:greet` runs a plugin's command as it runs any skill, and
+`/gre` finds it by the part after the `:` (`docs/input/slash-skills.md`). Its
 description is the frontmatter's, else the first non-blank line of the body.
+The `disable-model-invocation:` and `user-invocable:` keys say who may start a
+command as they do a skill.
 `$ARGUMENTS` and `` !`cmd` `` are left as written: the skill loader rewrites
 nothing in a body (`docs/extensions/skills.md`), and a model reading *"Current status:
 !`git status`"* runs the command, which is what the line asks for.
@@ -834,6 +836,6 @@ parse), `2` a grammar error, over the plugin page's usage block.
   (`docs/config/project-config.md`), and a marketplace of its own that `/plugins`
   finds (*Found without being added*); a plugin installed from that is
   installed for the user, as from any marketplace.
-- **No custom slash commands.** A plugin command is a skill. The one thing a
-  plugin adds to the palette is what any MCP server does, the prompts of the
-  servers it brings (`docs/extensions/mcp-prompts.md`).
+- **No arguments for a plugin's command.** It is a skill, which `/name` runs
+  with the message left as it was typed; `$ARGUMENTS` in its body stays as
+  written (`docs/extensions/skills.md` *Why there are no arguments*).

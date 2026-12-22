@@ -32,7 +32,7 @@ expect_has "$band_open" -E '^  / for commands {13}shift\+enter for newline {3}ct
 expect_has "$band_open" -E '^  ↑ for input history {8}alt\+↑ to edit queue {7}esc to quit$' "the 80-column band does not read down its columns"
 expect_has "$band_open" -E '^  ctrl\+r to search history {3}ctrl\+b to background {6}ctrl\+c to quit$' "the 80-column band's sixth row is not its last three entries"
 expect_has "$band_open" -E '^  @ for file paths ' "the band does not list the @ file picker"
-expect_lacks "$band_open" -E '^(/ for|\$ for|esc to|ctrl\+)' "a shortcuts row still starts flush against the edge"
+expect_lacks "$band_open" -E '^(/ for|\$ to|esc to|ctrl\+)' "a shortcuts row still starts flush against the edge"
 expect_lacks "$band_closed" -F "for commands" "a second '?' did not close the shortcuts band"
 # The shortcuts band displaces the session footer too; dismissing it brings the
 # footer back (same slot, codex's shortcut-overlay behaviour).
@@ -51,7 +51,7 @@ band_wide="$(wait_pane 3 "$S8W" -F "ctrl+c to quit")"
 dump "the shortcuts band on a 120-column pane" "$band_wide"
 tmux kill-session -t "$S8W" 2>/dev/null
 expect_has "$band_wide" -E '^  / for commands {11}ctrl\+r to search history {6}alt\+↑ to edit queue {9}ctrl\+t to cycle thinking$' "the 120-column band's first row is not four columns six apart"
-expect_has "$band_wide" -E '^  \$ for skills {13}ctrl\+w/u/k to kill text {7}ctrl\+d for llm context {6}ctrl\+c to quit$' "the 120-column band's fourth row does not end on the way out"
+expect_has "$band_wide" -E '^  \$ to mention skills {6}ctrl\+w/u/k to kill text {7}ctrl\+d for llm context {6}ctrl\+c to quit$' "the 120-column band's fourth row does not end on the way out"
 expect_has "$band_wide" -E '^  ↑ for input history {6}tab to queue next turn$' "the 120-column band's last row is not the first two columns' fifth entries"
 
 # Under 53 columns the full wording cannot make two columns, so the band

@@ -36,7 +36,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
@@ -46,7 +46,8 @@ use alter_zero::context;
 use alter_zero::mcp::McpPromptCommand;
 use alter_zero::paste;
 use alter_zero::project_doc;
-use alter_zero::stream::{CancelToken, ReplySource};
+use alter_zero::skills::SkillError;
+use alter_zero::stream::{CancelToken, ReplySource, StreamEvent};
 use alter_zero::ui;
 
 use super::Session;
@@ -106,8 +107,36 @@ impl Session<'_> {
     /// queue flush, so the paths can never drift. Empty batches are the caller's
     /// job to skip. See `docs/input/queue.md`.
     pub(crate) fn start_turn(&mut self, input: TurnInput) {
-        let (prompt, images) = self.open_turn(input);
+        let TurnInput { mut texts, images } = input;
+        let started = self.app.skills_started_by(&texts);
+        let (prompt, images, broken) = self.open_turn(&texts, images);
+        // The prompt runs a batch together, and only the start of a message
+        // runs a skill, so the messages go to the backend beside it
+        // (docs/input/slash-skills.md). A goal's objective is no message, and
+        // with skills off a name is a word.
+        if self.app.submitting_goal() {
+            texts.clear();
+        }
+        if let Some(reason) = self.app.missing_skill(&texts, &started, &broken) {
+            self.fail_reply(reason);
+            return;
+        }
+        if !self.app.settings().skills_offered() {
+            texts.clear();
+        }
+        self.steer.open_with(texts);
         self.begin_reply(prompt, images, false);
+    }
+
+    /// End the turn that is starting on `reason`, with nothing asked of the
+    /// backend. A thread reports it in the slot a reply's would have, so the
+    /// loop and a headless run settle it as any other turn that failed.
+    fn fail_reply(&mut self, reason: String) {
+        let tx = self.tx.clone();
+        let handle = thread::spawn(move || {
+            let _ = tx.send(StreamEvent::Error(reason));
+        });
+        self.inflight = Some(InFlight::Running(CancelToken::new(), handle));
     }
 
     /// Run an MCP prompt's command (`docs/extensions/mcp-prompts.md`): what
@@ -115,10 +144,7 @@ impl Session<'_> {
     /// text the turn is about ([`Session::on_prompt_load`]).
     pub(crate) fn run_mcp_prompt(&mut self, run: McpPromptRun) {
         let images = self.app.take_submission_images();
-        let (prompt, images) = self.open_turn(TurnInput {
-            texts: vec![run.text],
-            images,
-        });
+        let (prompt, images, _) = self.open_turn(&[run.text], images);
         self.app.begin_prompt_load(&run.command.server);
         self.prompt_round += 1;
         let cancel = CancelToken::new();
@@ -174,9 +200,13 @@ impl Session<'_> {
 
     /// The opening half of a user's turn, everything but its request: what
     /// was sent is on screen and in history, and the turn is under way.
-    /// Returns what the request opens on: the joined text and its pictures.
-    fn open_turn(&mut self, input: TurnInput) -> (String, Vec<PathBuf>) {
-        let TurnInput { texts, images } = input;
+    /// Returns what the request opens on, the joined text and its pictures,
+    /// and the skills it found that did not parse.
+    fn open_turn(
+        &mut self,
+        texts: &[String],
+        images: Vec<(String, PathBuf)>,
+    ) -> (String, Vec<PathBuf>, Vec<SkillError>) {
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
         // placeholder, in text-occurrence order — a merged batch's duplicate
@@ -185,7 +215,7 @@ impl Session<'_> {
         // order (docs/input/image-paste.md).
         let image_count = images.len();
         let paths: Vec<PathBuf> = images.iter().map(|(_, path)| path.clone()).collect();
-        let mut per_text = paste::distribute_images(&texts, images);
+        let mut per_text = paste::distribute_images(texts, images);
         // Committing is suppressed while an agent session view covers the screen
         // (a queued main turn can dispatch there) — the return's purge-rebuild
         // regenerates the bubbles from history (docs/agents/agent-tool.md) — and while
@@ -226,7 +256,7 @@ impl Session<'_> {
         // the turn that just ended may have written a `SKILL.md`, and a skill
         // the user drops in mid-session must not need a restart to be seen.
         // Re-renders the listing this turn's context is about to carry.
-        self.rescan_skills();
+        let broken = self.rescan_skills();
         self.rescan_agents();
         // The daily ping's day rollover (`docs/distribution/telemetry.md`): a session left
         // open across midnight counts on the new day too — this app idles in
@@ -237,7 +267,7 @@ impl Session<'_> {
         self.telemetry_day_check();
         // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
         self.update_day_check();
-        (prompt, paths)
+        (prompt, paths, broken)
     }
 
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the
@@ -641,6 +671,14 @@ impl Session<'_> {
             self.start_background_turn(&unheard);
         } else {
             self.start_goal_if_due();
+        }
+        // Nothing dispatched, so the composer is next, and the turn may have
+        // written a skill: whoever asked for one tries it by name, which a
+        // `/` that has not heard of it takes for a typo
+        // (docs/input/slash-skills.md). A turn started above has walked the
+        // roots itself, and a headless run has no composer.
+        if self.inflight.is_none() && !self.headless {
+            self.rescan_skills();
         }
     }
 

@@ -42,18 +42,25 @@ command.
   control characters in a server's or a prompt's name become `_`; everything
   else stays as the server wrote it, and the raw name is what goes on the wire
   (`mcp::McpPrompts`). A plugin's server keeps the name `/mcp` gives it, so
-  its prompts are `/plugin:{plugin}:{server}:{prompt}`.
+  its prompts are `/plugin:{plugin}:{server}:{prompt}`. A `/` in a prompt's own
+  name is kept too, though a second one makes a path of any other draft
+  (`app::command_query`).
 - **A name that is taken** (two prompts of one server that differ only in
   their spaces, a server `a:b` beside a server `a`) gets `_2`, `_3` in the
   order the servers list them, so no prompt is out of reach.
-- **Built-in commands come first**, in their own order; the prompts follow in
-  the order `/mcp` lists the servers. Adding a server never changes which row
-  Enter runs on a built-in's prefix.
-- **The filter matches the whole name or the prompt's own**, ignoring case:
-  `/vercel` lists everything Vercel offers, and `/help` finds
-  `/vercel:help_me` without naming its server.
-- **An exact name is highlighted first.** `/s:plan` with a `/s:plan-week`
-  listed above it runs `/s:plan`.
+- **The prompts come last**, after the built-in commands and the skills, in the
+  order `/mcp` lists the servers. A server that connects or changes its list
+  under an open palette moves no other row, and never changes which one Enter
+  runs on a command's prefix.
+- **A skill keeps its name.** A plugin's skill is `plugin:skill`, so it can meet
+  a prompt called `/vercel:deploy`. The skill runs and the prompt has no row:
+  which prompts there are changes with the server, and what a message does must
+  not (`docs/input/slash-skills.md`).
+- **The filter matches the start of the name or of any part after a `:`**,
+  ignoring case, as it does for a plugin's skill: `/vercel` lists everything
+  Vercel offers, and `/help` finds `/vercel:help_me` without naming its server.
+- **An exact name is highlighted first**, with its server or without: `/s:plan`
+  or `/plan` runs `/s:plan` with a `/s:plan-week` listed above it.
 - **A row is one line**, a long description cut on a `…`: a server's can be
   a paragraph, and `/mcp` shows it whole.
 
@@ -132,8 +139,8 @@ any prompt that takes arguments, required or not.
 argument missing (`Missing argument: city`), one named and given nothing
 (`Missing value: state`), a turn already running, a server that is not connected
 (`vercel needs authentication — /mcp`), a name the server doesn't have, an
-agent's session view. The toast goes when the prompt runs. A `/server:…` command
-never reaches the model as chat, whichever key sent it.
+agent's session view. The toast goes when the prompt runs. A command of a server
+the session has never reaches the model as chat, whichever key sent it.
 
 The empty name is refused for an optional argument too. The arrows write it, so
 Enter there may be meant to choose the argument from the list, and running the
@@ -291,7 +298,7 @@ pages over another list (`src/ui/mcp_view.rs`).
 - `src/ui/tests/mcp_prompts.rs`, `mcp_view.rs`: the rows, the band, the note
   and the `/mcp` pages.
 - `src/context.rs`: what a compaction keeps.
-- `scripts/smoke.sh 203`: the running app over a stdio server, with the
+- `scripts/smoke.sh 204`: the running app over a stdio server, with the
   request a stub provider was sent.
 
 The `#[ignore]`d live test asks real public servers, and the probe prints what

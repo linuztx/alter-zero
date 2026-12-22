@@ -65,8 +65,8 @@ az plugin install context7@claude-plugins-official
 
 | A plugin's… | Becomes | Called |
 | --- | --- | --- |
-| Skill | A skill | `$plugin:skill` |
-| Command | A skill (plugin commands are not slash commands here) | `$plugin:command` |
+| Skill | A skill | `/plugin:skill` |
+| Command | A skill | `/plugin:command` |
 | Agent | A subagent type | `plugin:agent` |
 | Hook | A hook, after yours and the project's | |
 | MCP server | A server under **Plugin** in `/mcp` | `plugin:<plugin>:<server>` |

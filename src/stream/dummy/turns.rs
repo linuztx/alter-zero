@@ -16,6 +16,8 @@ use super::script::{
     MARKDOWN_TOUR, chunks, dummy_response, handoff, image_ack, reply_parts, tokens,
     tool_output_events,
 };
+use crate::llm::agent::tool_start_event;
+use crate::llm::tools::summarize_call;
 
 /// The dummy's canned reasoning, streamed word-by-word as
 /// [`StreamEvent::ThinkingChunk`]s during its thinking phase — the offline
@@ -1394,7 +1396,7 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
         name: crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         args: SKILL_NAME.to_string(),
         detail: None,
-        arguments: Some(serde_json::json!({ "skill": SKILL_NAME }).to_string()),
+        arguments: Some(serde_json::json!({ "name": SKILL_NAME }).to_string()),
     });
     // The two-text split (docs/extensions/skills.md): the cell gets one line, the model
     // gets the body. `ToolAnswered` is what the live loop sends for it, so the
@@ -1409,6 +1411,55 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
         run: crate::stream::ToolRun::default(),
     });
     events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// What the demo answers a message that opens with a skill's `/name`
+/// (`docs/input/slash-skills.md`): what the cell above it was, and how that
+/// differs from a mention.
+const SKILL_START_REPLY: &str = concat!(
+    "The green line above came first: your message opens with a skill's name, \
+     so its instructions were loaded before I read a word of it. What you \
+     typed after the name is what I do with them.\n\n",
+    "`/` lists your skills under the commands. To leave the choice to me, \
+     mention one anywhere in a message with `$` instead. **ctrl+d** shows the \
+     instructions I was given.\n\n",
+    handoff!()
+);
+
+/// The **skill start** demo (`docs/input/slash-skills.md`): the app's calls for
+/// the skills the messages opened on, which lead the turn, where the model's
+/// own in [`skills_turn`] follows what the model said. Only the reply is
+/// scripted, and there is none when a skill did not load.
+pub(in crate::stream) fn skill_start_turn(cue: &Cue) -> Vec<StreamEvent> {
+    let mut events = Vec::new();
+    for (call, outcome) in cue.skills() {
+        events.push(tool_start_event(call, &|_| None));
+        events.push(match &outcome.context {
+            Some(result) => StreamEvent::ToolAnswered {
+                display: outcome.output.clone(),
+                result: result.clone(),
+                truncated: outcome.truncated,
+                run: crate::stream::ToolRun::default(),
+            },
+            None => StreamEvent::ToolEnd {
+                output: outcome.output.clone(),
+                ok: outcome.ok,
+                truncated: outcome.truncated,
+                run: crate::stream::ToolRun::default(),
+            },
+        });
+    }
+    if let Some((call, outcome)) = cue.skills().iter().find(|(_, outcome)| !outcome.ok) {
+        events.push(StreamEvent::Error(crate::skills::unloaded_skill_error(
+            &summarize_call(&call.name, &call.arguments),
+            &outcome.output,
+        )));
+        return events;
+    }
+    events.extend(opening(cue));
+    events.extend(say(SKILL_START_REPLY));
     events.push(StreamEvent::StreamDone);
     events
 }

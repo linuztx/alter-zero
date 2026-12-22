@@ -16,6 +16,7 @@ backtrack. The key handling is pure (`src/app/keys.rs` dispatches by `View`).
 | [history-persistence.md](history-persistence.md) | The input history kept across sessions in `history.jsonl` | `src/history.rs`, `src/tui/history_store.rs` |
 | [file-search.md](file-search.md) | The `@` file picker below the box: a fresh walk per query, ranked off-thread | `src/file_search.rs`, `src/app/file_picker.rs`, `src/ui/menu.rs` |
 | [skill-mentions.md](skill-mentions.md) | The `$` skill picker below the box, and how a `$name` mention loads a skill | `src/skills.rs`, `src/app/skill_picker.rs`, `src/ui/menu.rs` |
+| [slash-skills.md](slash-skills.md) | A message that opens with `/name` runs that skill: the skills in the `/` palette, and the `skill` call the app makes | `src/app/commands.rs`, `src/skills.rs`, `src/llm/skill.rs`, `src/llm/agent.rs`, `src/steer.rs` |
 | [shortcuts.md](shortcuts.md) | The `?` shortcuts band and its column layout | `src/ui/menu.rs`, `src/ui/theme.rs` |
 | [shell-command.md](shell-command.md) | `!` shell mode: run a local command from the composer as an exec cell | `src/tui/shell.rs`, `src/app/composer.rs` |
 | [queue.md](queue.md) | Messages typed while a turn runs: steered into the running turn at its next round (Enter) or queued as follow-up turns (Tab) | `src/steer.rs`, `src/app/queue.rs`, `src/tui/turn.rs` |

@@ -124,7 +124,8 @@ anything reads the working directory — which is why it runs before
 the lead agent sends), not alter-zero's turns (a turn is a whole exchange,
 however many replies its tool loop takes). Each request takes one from a
 budget shared by the prompt's turn and every follow-up turn the run starts;
-subagents' requests and a compaction's are not counted. When it is spent the
+subagents' requests and a compaction's are not counted, nor is the skill call
+the app makes for a `/name`, which sends no request. When it is spent the
 next request is never sent: the turn ends on `Stopped after N model replies —
 the run's --max-turns limit`, the run exits `1`, and the result's `subtype`
 is `error_max_turns`. The library half is `llm::agent::RoundBudget`, attached
@@ -148,6 +149,14 @@ included.
 The `<stdin>` block is codex's, because a model told *what* came from a pipe
 reads a diff as a diff: `{prompt}\n\n<stdin>\n{input}\n</stdin>`. Blank input
 adds nothing.
+
+A prompt that opens with a skill's `/name` runs that skill, as a message in
+the TUI does (`docs/input/slash-skills.md`): `git diff | alter-zero -p
+"/review the staged changes"`. A skill that does not load fails the run with
+exit 1 and no request sent, rather than answer without its instructions. A
+shell passes `/review` on as it is, where `"$review …"` in double quotes loses
+the name to an empty variable. The built-in commands belong to the palette, so
+`-p "/compact"` is a prompt like any other.
 
 A **pipe** is never cut off. A shell's `|` ends when its writer does, so
 waiting for it loses nothing — `./slow-tests.sh 2>&1 | alter-zero -p

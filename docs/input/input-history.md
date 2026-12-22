@@ -79,7 +79,8 @@ history even spans sessions).
 ### Key handling (`App::on_key_conversation`)
 
 The existing ↑/↓ arms gain a recall attempt *before* the cursor fallback; the
-palette's menu-open arms stay above both (codex's "popups win"):
+palette's menu-open arms stay above both (codex's "popups win"), but for a
+draft that is still the entry just recalled (*below*):
 
 ```rust
 KeyCode::Up => {
@@ -96,9 +97,13 @@ KeyCode::Up => {
 
 (↓ symmetric with `down()`.) `recall_input` is `set_text` — which already puts
 the cursor at the end, codex's recall placement — plus `refresh_command_menu`,
-so recalling a bare `/token` reopens the palette exactly like typing one (and
-the *next* ↑ is then palette navigation until it's dismissed — same dynamic as
-codex's slash popup).
+so recalling a bare `/token` reopens the palette exactly like typing one.
+
+The arrows go on browsing past such an entry (`App::palette_takes_arrows`). A
+command never enters the history, but a skill run by its bare name, `/commit`,
+is a message and does (`docs/input/slash-skills.md`), so a palette that took
+the *next* ↑, as codex's slash popup does, would stop the walk at every one of
+them. The palette takes the arrows once the recalled draft is edited.
 
 ### Recording sites
 

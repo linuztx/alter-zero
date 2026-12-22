@@ -188,8 +188,9 @@ line, the same goes in with `--client-id`, `--client-secret` and
 
 A prompt is a ready-made request a server offers: ask for a code review its
 way, load a product's usage guide, get help with the server itself. Each one
-from a connected server is a slash command, listed after the built-in ones as
-`/server:prompt (MCP)`. With the `everything` server added as above:
+from a connected server is a slash command, listed after the built-in ones and
+your skills as `/server:prompt (MCP)`. With the `everything` server added as
+above:
 
 ```text
 ❯ /everything
@@ -351,7 +352,8 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
 
 - **A prompt is missing from `/`.** Only a connected server's prompts are
   listed. Its page in `/mcp` counts them under `Prompts:`, or says why they
-  couldn't be loaded.
+  couldn't be loaded. If a plugin's skill has the same name, `/` lists the
+  skill instead.
 
 Alter Zero uses MCP tools and prompts. It doesn't support MCP resources,
 sampling, elicitation or roots, or the WebSocket transport.

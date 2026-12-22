@@ -4837,7 +4837,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         assert!(sent.output.starts_with("Exit code: 0"), "{}", sent.output);
         assert!(sent.output.contains("removed"), "{}", sent.output);
         assert!(
-            agents.take_pending_inputs(&agent).is_empty(),
+            agents.take_pending_texts(&agent).is_empty(),
             "the routed note is taken back"
         );
         assert!(registry.take_retracted(seq), "and its cell is not owed");
@@ -4980,7 +4980,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         );
         assert!(looked.output.contains("use another?"), "{}", looked.output);
         assert!(
-            agents.take_pending_inputs(&agent).is_empty(),
+            agents.take_pending_texts(&agent).is_empty(),
             "the stale note is out of its queue"
         );
         assert!(registry.take_retracted(seq), "and its cell is not owed");
@@ -5199,7 +5199,7 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             killed.output
         );
         assert_eq!(
-            agents.take_pending_inputs(&agent),
+            agents.take_pending_texts(&agent),
             ["[background] note"],
             "the agent still reads its own note"
         );

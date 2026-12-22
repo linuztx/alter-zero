@@ -14,7 +14,9 @@
 //! go to the `run_agents` launcher with the conversation they were made in,
 //! which a fork starts from (`docs/agents/fork-agent.md`). A `toolcall` is
 //! unwrapped into the call it wraps before anything else sees the round
-//! (`docs/tools/tool-search.md`).
+//! (`docs/tools/tool-search.md`). A message that opens with a skill's `/name`
+//! brings a round the app writes and the model is never asked for
+//! (`docs/input/slash-skills.md`).
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -278,6 +280,20 @@ fn unfinished_error(kind: &Unfinished) -> String {
     }
 }
 
+/// The round the app writes for the user (`docs/input/slash-skills.md`): the
+/// reply the model would have made to call for `calls`, with nothing said
+/// beside them.
+fn app_round(calls: Vec<ToolCallRequest>) -> RoundOutcome {
+    RoundOutcome::ToolCalls {
+        assistant: ChatMessage::assistant_tool_calls(
+            "",
+            super::backend::to_tool_call_specs(&calls),
+        ),
+        calls,
+        cut_off: false,
+    }
+}
+
 /// Answer a round that ended without finishing — keep what it said, ask for
 /// the rest in a new user message — and report whether the turn goes on
 /// (`docs/llm/unfinished-replies.md`).
@@ -417,9 +433,9 @@ pub enum RoundOutcome {
 }
 
 /// One thing waiting to be folded into the next round's context, taken at
-/// every round boundary by [`run_agent`]'s `pending_inputs` seam. All
-/// variants become a user-role message; what separates them is whether the
-/// *user* said it.
+/// every round boundary by [`run_agent`]'s `pending_inputs` seam. All but
+/// [`Start`](Self::Start) become a user-role message; what separates those is
+/// whether the *user* said it.
 ///
 /// The queue behind them is per-conversation: the session's own
 /// [`SteerQueue`](crate::steer::SteerQueue) for the main turn, the agent
@@ -439,6 +455,21 @@ pub enum PendingInput {
     /// (`docs/input/queue.md`). Announced with [`StreamEvent::Steered`] as it is
     /// taken, so the loop can turn its queued row into a real user bubble.
     User(String),
+    /// A call the **app** makes for the user: the skill a message of theirs
+    /// opened with `/name` to run (`docs/input/slash-skills.md`). It becomes no
+    /// message of its own but a round the model is never asked for, answered
+    /// like one it wrote, so the request after it already holds the result.
+    Start(AppCall),
+}
+
+/// A call the app makes for the user ([`PendingInput::Start`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppCall {
+    pub call: ToolCallRequest,
+    /// Whether the message that asks for it is one the turn **opened** on,
+    /// rather than one steered into it. The turn is then for the skill, and
+    /// ends there if the skill does not load.
+    pub opens: bool,
 }
 
 /// Drive one agentic turn to completion, sending the terminal `StreamDone` /
@@ -453,7 +484,7 @@ pub enum PendingInput {
 ///
 /// `pending_inputs` is taken at the top of **every** round, and it is what
 /// makes a turn *reachable while it runs*. Three kinds of
-/// [`PendingInput`] arrive there, all appended as user-role messages after
+/// [`PendingInput`] arrive there as user-role messages, appended after
 /// the prior round's tool results (the same form `context::context_messages`
 /// replays into later turns' contexts):
 ///
@@ -474,6 +505,15 @@ pub enum PendingInput {
 /// cancel check so an abandoned turn can't steal notes owed to the boundary's
 /// automatic follow-up turn — nor a queued message the boundary is about to
 /// re-dispatch as the next turn.
+///
+/// The fourth, [`PendingInput::Start`], is a call the app makes for the user
+/// (`docs/input/slash-skills.md`). The starts of one take are a round of their
+/// own behind the messages: `round` is not asked for it, and its calls go
+/// through everything below as a model's do, but for what keeps a *model* in
+/// check — `max_tool_calls`, `precheck` and the count of unfinished replies.
+/// One the turn opened on that fails ends the turn, unless the model was
+/// asked something first: a request without the skill is not the one the user
+/// sent.
 ///
 /// `run_agents` launches the round's `agent` calls (`docs/agents/agent-tool.md`)
 /// and answers each one. It is handed the conversation as those calls find it,
@@ -537,6 +577,9 @@ pub fn run_agent(
     // The rounds in a row that ended unfinished; any progress zeroes it
     // (docs/llm/unfinished-replies.md).
     let mut unfinished_rounds = 0usize;
+    // Whether the model has been asked anything yet. A round that compacted
+    // instead sent nothing.
+    let mut asked = false;
     loop {
         if cancel.is_cancelled() {
             return;
@@ -548,6 +591,7 @@ pub fn run_agent(
         let (notices, steered): (Vec<_>, Vec<_>) = pending_inputs()
             .into_iter()
             .partition(|input| matches!(input, PendingInput::Notice { .. }));
+        let mut starts: Vec<AppCall> = Vec::new();
         for input in notices.into_iter().chain(steered) {
             match input {
                 // The held notice cell lands here too, where the model reads
@@ -571,9 +615,36 @@ pub fn run_agent(
                     let _ = tx.send(StreamEvent::Steered { text: text.clone() });
                     messages.push(ChatMessage::user(&text));
                 }
+                // Made below, behind every message it came with. Several of
+                // them can name one skill, which is loaded once.
+                PendingInput::Start(start) => {
+                    let same = |made: &&mut AppCall| {
+                        (&made.call.name, &made.call.arguments)
+                            == (&start.call.name, &start.call.arguments)
+                    };
+                    match starts.iter_mut().find(same) {
+                        Some(made) => made.opens |= start.opens,
+                        None => starts.push(start),
+                    }
+                }
             }
         }
-        match round(messages) {
+        let app_made = !starts.is_empty();
+        // The calls the turn can't begin without (docs/input/slash-skills.md
+        // *When a skill does not load*), each struck off once it has run.
+        let mut required: Vec<String> = starts
+            .iter()
+            .filter(|start| start.opens && !asked)
+            .map(|start| start.call.id.clone())
+            .collect();
+        let outcome = if app_made {
+            app_round(starts.into_iter().map(|start| start.call).collect())
+        } else {
+            let outcome = round(messages);
+            asked |= !matches!(outcome, RoundOutcome::Compacted(_));
+            outcome
+        };
+        match outcome {
             // No answer at all: a round that only thought, or said nothing,
             // and ended its turn. Ending the turn with it looked finished
             // while nothing was (docs/llm/unfinished-replies.md).
@@ -714,7 +785,8 @@ pub fn run_agent(
                     Vec::new()
                 };
                 let all_cut = !cut.is_empty() && cut.len() == calls.len();
-                if !all_cut {
+                // The app's own round says nothing about the model's progress.
+                if !all_cut && !app_made {
                     unfinished_rounds = 0;
                 }
                 // The cap bounds TOOL CALLS, not the final answer: once the
@@ -730,7 +802,10 @@ pub fn run_agent(
                 // agentic task runs to its own end rather than being cut off
                 // part-way with its work half-done. The user's Esc is the
                 // stop button; the cap is for those who want a hard ceiling.
-                if max_tool_calls > 0 && used_calls >= max_tool_calls {
+                //
+                // What the user starts is outside it: the ceiling bounds what
+                // the model does on its own (docs/input/slash-skills.md).
+                if !app_made && max_tool_calls > 0 && used_calls >= max_tool_calls {
                     let message = limit_error(max_tool_calls);
                     // The ceiling ends the turn like an error does: `unknown`
                     // is the reference's catch-all — a local limit is no API
@@ -752,14 +827,16 @@ pub fn run_agent(
                 // Clamping rather than refusing the whole round matters: a
                 // model that opens with a batch wider than the entire ceiling
                 // would otherwise do nothing at all and just error.
-                let budget = if max_tool_calls == 0 {
+                let budget = if app_made || max_tool_calls == 0 {
                     calls.len()
                 } else {
                     max_tool_calls.saturating_sub(used_calls)
                 };
                 let allowed_n = calls.len().min(budget);
                 let (allowed, refused) = calls.split_at(allowed_n);
-                used_calls += allowed_n;
+                if !app_made {
+                    used_calls += allowed_n;
+                }
                 // The round's `agent` calls take their own path
                 // (`docs/agents/agent-tool.md`): the `run_agents` closure launches
                 // them all **concurrently**, emits the AgentBatch /
@@ -931,8 +1008,12 @@ pub fn run_agent(
                     // answers — is answered with why before any hook or gate
                     // is asked about it, the cell and the result one line, as
                     // a call over the ceiling is (docs/tools/tool-search.md
-                    // *Permissions, hooks and the record*).
-                    let unrunnable = if call.name == TOOL_CALL_TOOL_NAME {
+                    // *Permissions, hooks and the record*). The app makes no
+                    // such call, and one it makes may be one the model may
+                    // not (docs/input/slash-skills.md *Who may start one*).
+                    let unrunnable = if app_made {
+                        None
+                    } else if call.name == TOOL_CALL_TOOL_NAME {
                         unwrap_tool_call(call).err()
                     } else {
                         precheck(call)
@@ -1067,6 +1148,9 @@ pub fn run_agent(
                     let started = std::time::Instant::now();
                     let mut outcome = execute(call, &mut on_output);
                     let ran = outcome.run(started.elapsed());
+                    if outcome.ok {
+                        required.retain(|id| id != &call.id);
+                    }
                     // What the executor knows of how the call ran — an image
                     // the older model made (docs/tools/imagegen.md) — goes on the
                     // cell's provenance row, after the approval's.
@@ -1222,6 +1306,22 @@ pub fn run_agent(
                 if cancelled_mid_tools || cancel.is_cancelled() {
                     return;
                 }
+                // A skill the turn opened on did not load, whether a hook
+                // refused it or its file could not be read. The call is
+                // answered, so a later turn reads why there.
+                if let Some(failed) = calls.iter().find(|call| required.contains(&call.id)) {
+                    let why = results
+                        .iter()
+                        .find(|(id, _)| id == &failed.id)
+                        .map_or("", |(_, answer)| answer.as_str());
+                    let message = crate::skills::unloaded_skill_error(
+                        &summarize_call(&failed.name, &failed.arguments),
+                        why,
+                    );
+                    send_hook_report(tx, hooks.stop_failure("unknown", &message, cancel));
+                    let _ = tx.send(StreamEvent::Error(message));
+                    return;
+                }
                 // The ceiling clamped this round: what fitted has run and
                 // every call is answered, so end the turn here rather than
                 // asking for a round whose budget is already spent.
@@ -1325,7 +1425,7 @@ fn unwrap_tool_calls(
 /// **verbatim arguments**, which is what lets the recorded call replay
 /// losslessly next turn instead of being rebuilt from the summary
 /// (`docs/context/context.md`).
-fn tool_start_event(
+pub(crate) fn tool_start_event(
     call: &ToolCallRequest,
     session_command: &dyn Fn(&str) -> Option<String>,
 ) -> StreamEvent {
@@ -2033,10 +2133,10 @@ mod tests {
             &mut messages,
             vec![
                 vec![
-                    call("first", "skill", r#"{"skill":"alpha"}"#),
-                    call("same-batch", "skill", r#"{"skill":"alpha"}"#),
+                    call("first", "skill", r#"{"name":"alpha"}"#),
+                    call("same-batch", "skill", r#"{"name":"alpha"}"#),
                 ],
-                vec![call("next-round", "skill", r#"{"skill":"alpha"}"#)],
+                vec![call("next-round", "skill", r#"{"name":"alpha"}"#)],
             ],
             &NoHooks,
         );
@@ -2068,7 +2168,7 @@ mod tests {
         skill_rounds(
             &registry,
             &mut messages,
-            vec![vec![call("continued", "skill", r#"{"skill":"alpha"}"#)]],
+            vec![vec![call("continued", "skill", r#"{"name":"alpha"}"#)]],
             &NoHooks,
         );
         let results = skill_results(&messages);
@@ -2085,7 +2185,7 @@ mod tests {
         let mut messages = vec![ChatMessage::user("use alpha")];
         let hooks = FakeHooks {
             pre: PreToolVerdict {
-                updated_input: Some(r#"{"skill":"beta"}"#.to_string()),
+                updated_input: Some(r#"{"name":"beta"}"#.to_string()),
                 ..PreToolVerdict::default()
             },
             post: PostToolVerdict {
@@ -2097,14 +2197,14 @@ mod tests {
         let events = skill_rounds(
             &registry,
             &mut messages,
-            vec![vec![call("rewritten", "skill", r#"{"skill":"alpha"}"#)]],
+            vec![vec![call("rewritten", "skill", r#"{"name":"alpha"}"#)]],
             &hooks,
         );
         // Stored subagent conversations retain the original assistant call,
         // while the tool result belongs to the hook's replacement skill.
         assert_eq!(
             messages[1].tool_calls[0].function.arguments,
-            r#"{"skill":"alpha"}"#
+            r#"{"name":"alpha"}"#
         );
         assert!(events.iter().any(|event| matches!(
             event,
@@ -2119,8 +2219,8 @@ mod tests {
             &registry,
             &mut messages,
             vec![vec![
-                call("alpha", "skill", r#"{"skill":"alpha"}"#),
-                call("beta", "skill", r#"{"skill":"beta"}"#),
+                call("alpha", "skill", r#"{"name":"alpha"}"#),
+                call("beta", "skill", r#"{"name":"beta"}"#),
             ]],
             &NoHooks,
         );
@@ -5006,6 +5106,436 @@ mod tests {
                 text: "[background] note".to_string(),
             }),
             "a background notice is not a user bubble"
+        );
+    }
+
+    // ===== a call the app makes (docs/input/slash-skills.md) =====
+
+    /// Drive one turn whose round tops take `pending`, an entry each, and
+    /// whose model answers with `script`: the events, the message list every
+    /// request carried, and the id of each call that ran.
+    fn turn_taking(
+        pending: Vec<Vec<PendingInput>>,
+        script: Vec<RoundOutcome>,
+        max_tool_calls: usize,
+        hooks: &dyn HookSink,
+        precheck: impl FnMut(&ToolCallRequest) -> Option<String>,
+    ) -> (Vec<StreamEvent>, Vec<Vec<ChatMessage>>, Vec<String>) {
+        let (tx, mut rx) = unbounded_channel();
+        let mut pending = pending.into_iter();
+        let mut script = script.into_iter();
+        let mut requests = Vec::new();
+        let mut ran = Vec::new();
+        run_agent(
+            &tx,
+            &CancelToken::new(),
+            max_tool_calls,
+            &mut vec![ChatMessage::user("/alpha the parser")],
+            |msgs| {
+                requests.push(msgs.to_vec());
+                script
+                    .next()
+                    .expect("the loop asked for a round past the script's end")
+            },
+            |c, _sink| {
+                ran.push(c.id.clone());
+                if c.arguments.contains("gone") {
+                    return ToolOutcome::error("no such file\nand more of it");
+                }
+                ToolOutcome::ok(format!("ran {}", c.arguments))
+            },
+            || pending.next().unwrap_or_default(),
+            |_, _calls| Vec::new(),
+            |_call, _force| Approval::Allow,
+            hooks,
+            &no_sessions,
+            precheck,
+        );
+        (drain(&mut rx), requests, ran)
+    }
+
+    /// The app's call for the skill `name`, under `id`: a message the turn
+    /// opens on asked for it. The skill `gone` fails to load.
+    fn starting(id: &str, name: &str) -> PendingInput {
+        app_call(id, name, true)
+    }
+
+    /// [`starting`], for a message steered into the turn.
+    fn steering(id: &str, name: &str) -> PendingInput {
+        app_call(id, name, false)
+    }
+
+    fn app_call(id: &str, name: &str, opens: bool) -> PendingInput {
+        let call = call(id, "skill", &format!(r#"{{"name":"{name}"}}"#));
+        PendingInput::Start(AppCall { call, opens })
+    }
+
+    /// The ids of the calls `message` makes.
+    fn called(message: &ChatMessage) -> Vec<&str> {
+        message.tool_calls.iter().map(|c| c.id.as_str()).collect()
+    }
+
+    fn roles(messages: &[ChatMessage]) -> Vec<&str> {
+        messages.iter().map(|m| m.role.as_str()).collect()
+    }
+
+    #[test]
+    fn a_start_is_answered_before_the_model_is_asked_anything() {
+        let (events, requests, ran) = turn_taking(
+            vec![vec![starting("app1", "alpha")]],
+            vec![answered()],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["app1"]);
+        // One request, and it already holds the call and its answer.
+        assert_eq!(requests.len(), 1);
+        assert_eq!(roles(&requests[0]), ["user", "assistant", "tool"]);
+        assert_eq!(called(&requests[0][1]), ["app1"]);
+        assert_eq!(requests[0][2].tool_call_id.as_deref(), Some("app1"));
+        assert_eq!(text_of(&requests[0][2]), r#"ran {"name":"alpha"}"#);
+        // The loop hears what it hears of any round, under the call's own id,
+        // so the cell, the record and the replay need nothing of their own.
+        let order: Vec<&str> = events
+            .iter()
+            .map(|event| match event {
+                StreamEvent::RoundCalls(calls) => {
+                    assert_eq!(calls.len(), 1);
+                    assert_eq!(calls[0].id, "app1");
+                    "round"
+                }
+                StreamEvent::ToolBatch(_) => "batch",
+                StreamEvent::ToolStart { name, args, .. } => {
+                    assert_eq!((name.as_str(), args.as_str()), ("Skill", "alpha"));
+                    "start"
+                }
+                StreamEvent::ToolEnd { ok: true, .. } => "end",
+                StreamEvent::StreamDone => "done",
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(order, ["round", "batch", "start", "end", "done"]);
+    }
+
+    #[test]
+    fn starts_taken_together_are_one_round_with_one_call_a_skill() {
+        // A batch queued with Tab goes out as one turn, and a round top can
+        // take several steered messages: the calls share a round the way a
+        // model's parallel calls do, after every message they came with.
+        let (_, requests, ran) = turn_taking(
+            vec![vec![
+                starting("app1", "alpha"),
+                PendingInput::User("/beta too".to_string()),
+                starting("app2", "beta"),
+                PendingInput::User("/alpha again".to_string()),
+                starting("app3", "alpha"),
+                PendingInput::Notice {
+                    seq: 1,
+                    text: "[background] note".to_string(),
+                },
+            ]],
+            vec![answered()],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["app1", "app2"], "the second alpha is the first's");
+        assert_eq!(
+            roles(&requests[0]),
+            ["user", "user", "user", "user", "assistant", "tool", "tool"]
+        );
+        assert_eq!(text_of(&requests[0][1]), "[background] note");
+        assert_eq!(called(&requests[0][4]), ["app1", "app2"]);
+    }
+
+    #[test]
+    fn a_start_steered_into_a_turn_follows_the_round_that_was_running() {
+        let working = vec![call("c1", "bash", r#"{"command":"ls"}"#)];
+        let (events, requests, ran) = turn_taking(
+            vec![
+                Vec::new(),
+                vec![
+                    PendingInput::User("/beta now".to_string()),
+                    steering("app1", "beta"),
+                ],
+            ],
+            vec![
+                RoundOutcome::ToolCalls {
+                    assistant: assistant_with(&working),
+                    calls: working,
+                    cut_off: false,
+                },
+                answered(),
+            ],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["c1", "app1"]);
+        assert_eq!(requests.len(), 2, "the start asked the model for nothing");
+        assert_eq!(
+            roles(&requests[1]),
+            ["user", "assistant", "tool", "user", "assistant", "tool"]
+        );
+        // The queued row becomes a bubble before the skill's cell opens.
+        let steered = events
+            .iter()
+            .position(|e| matches!(e, StreamEvent::Steered { .. }))
+            .expect("announced");
+        let opened = events
+            .iter()
+            .position(|e| matches!(e, StreamEvent::ToolStart { name, .. } if name == "Skill"))
+            .expect("the skill's cell");
+        assert!(steered < opened, "{events:?}");
+    }
+
+    #[test]
+    fn a_start_spends_none_of_the_turns_tool_calls() {
+        // The ceiling bounds what the model does on its own. A turn allowed
+        // one call still gets it after the user's own `/alpha`.
+        let one = vec![call("c1", "bash", r#"{"command":"ls"}"#)];
+        let (events, _, ran) = turn_taking(
+            vec![vec![starting("app1", "alpha")]],
+            vec![
+                RoundOutcome::ToolCalls {
+                    assistant: assistant_with(&one),
+                    calls: one,
+                    cut_off: false,
+                },
+                answered(),
+            ],
+            1,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["app1", "c1"]);
+        assert_eq!(events.last(), Some(&StreamEvent::StreamDone));
+        // …and one that has spent it can still be steered with a skill.
+        let two = vec![call("c1", "bash", r#"{"command":"ls"}"#)];
+        let (events, _, ran) = turn_taking(
+            vec![Vec::new(), vec![steering("app1", "alpha")]],
+            vec![
+                RoundOutcome::ToolCalls {
+                    assistant: assistant_with(&two),
+                    calls: two,
+                    cut_off: false,
+                },
+                answered(),
+            ],
+            1,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["c1", "app1"]);
+        assert_eq!(events.last(), Some(&StreamEvent::StreamDone));
+    }
+
+    #[test]
+    fn a_start_answers_to_the_hooks_but_not_to_the_precheck() {
+        // The precheck turns away calls the model should not have made, a
+        // user's own skill among them; this one the user made. A hook that
+        // watches `Skill` watches it whoever calls.
+        let hooks = FakeHooks::default();
+        let (_, _, ran) = turn_taking(
+            vec![vec![starting("app1", "alpha")]],
+            vec![answered()],
+            MAX_TOOL_ITERATIONS,
+            &hooks,
+            |_| Some("not yours to call".to_string()),
+        );
+        assert_eq!(ran, ["app1"]);
+        assert_eq!(
+            *hooks.seen.lock().expect("not poisoned"),
+            [("skill".to_string(), r#"{"name":"alpha"}"#.to_string())]
+        );
+    }
+
+    /// Hooks that refuse every call, saying why.
+    fn refusing_hooks() -> FakeHooks {
+        FakeHooks {
+            pre: PreToolVerdict {
+                blocked: Some("not on this branch".into()),
+                ..PreToolVerdict::default()
+            },
+            ..FakeHooks::default()
+        }
+    }
+
+    #[test]
+    fn a_turn_whose_skill_does_not_load_ends_before_the_model_is_asked() {
+        // docs/input/slash-skills.md *When a skill does not load*: the user
+        // asked for the instructions, so a request without them is not the
+        // one they sent. The notice says which skill and, on one line, why.
+        let hooks = FakeHooks::default();
+        let (events, requests, ran) = turn_taking(
+            vec![vec![starting("app1", "gone")]],
+            Vec::new(),
+            MAX_TOOL_ITERATIONS,
+            &hooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["app1"]);
+        assert!(requests.is_empty(), "{requests:?}");
+        let notice = "Failed to load the skill gone, so the model wasn't asked: no such file";
+        // The red cell stays above it, and the turn's end is an error's.
+        let ends: Vec<_> = events
+            .iter()
+            .filter(|e| matches!(e, StreamEvent::ToolEnd { .. } | StreamEvent::Error(_)))
+            .collect();
+        assert!(
+            matches!(
+                ends[..],
+                [StreamEvent::ToolEnd { ok: false, .. }, StreamEvent::Error(message)]
+                    if message == notice
+            ),
+            "{events:?}"
+        );
+        assert_eq!(
+            hooks.stop_failures(),
+            [("unknown".to_string(), notice.to_string())]
+        );
+        // One a hook refused never loaded either.
+        let (events, requests, ran) = turn_taking(
+            vec![vec![starting("app1", "alpha")]],
+            Vec::new(),
+            MAX_TOOL_ITERATIONS,
+            &refusing_hooks(),
+            no_precheck,
+        );
+        assert!(ran.is_empty(), "{ran:?}");
+        assert!(requests.is_empty(), "{requests:?}");
+        assert_eq!(
+            events.last(),
+            Some(&StreamEvent::Error(
+                "Failed to load the skill alpha, so the model wasn't asked: \
+                 Blocked by PreToolUse hook: not on this branch"
+                    .to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn every_skill_a_turn_opens_on_has_to_load() {
+        // Messages queued with Tab go out as one turn. The skill that loaded
+        // keeps its cell, and the one that did not still ends the turn.
+        let (events, requests, ran) = turn_taking(
+            vec![vec![starting("app1", "alpha"), starting("app2", "gone")]],
+            Vec::new(),
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(ran, ["app1", "app2"]);
+        assert!(requests.is_empty(), "{requests:?}");
+        assert!(
+            matches!(events.last(), Some(StreamEvent::Error(m)) if m.contains("the skill gone")),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_steered_skill_that_does_not_load_leaves_the_turn_running() {
+        // The work under way was not the user's to lose over it: the model
+        // reads why, whether it had begun or was about to.
+        for pending in [
+            vec![vec![steering("app1", "gone")]],
+            vec![Vec::new(), vec![steering("app1", "gone")]],
+        ] {
+            let work = vec![call("c1", "bash", r#"{"command":"ls"}"#)];
+            let (events, requests, _) = turn_taking(
+                pending,
+                vec![
+                    RoundOutcome::ToolCalls {
+                        assistant: assistant_with(&work),
+                        calls: work,
+                        cut_off: false,
+                    },
+                    answered(),
+                ],
+                MAX_TOOL_ITERATIONS,
+                &NoHooks,
+                no_precheck,
+            );
+            assert_eq!(events.last(), Some(&StreamEvent::StreamDone), "{events:?}");
+            assert_eq!(requests.len(), 2);
+            assert!(
+                requests[1]
+                    .iter()
+                    .any(|message| message.tool_call_id.as_deref() == Some("app1")
+                        && text_of(message).contains("no such file")),
+                "{:?}",
+                requests[1]
+            );
+        }
+    }
+
+    #[test]
+    fn a_skill_loaded_again_can_only_end_a_turn_the_model_has_not_seen() {
+        // A compaction takes the instructions out, and the call is made again
+        // (docs/input/slash-skills.md *After a compaction*). Before the first
+        // request the turn still has nothing without them…
+        let compacted = || RoundOutcome::Compacted(vec![ChatMessage::user("what is left")]);
+        let (events, requests, _) = turn_taking(
+            vec![
+                vec![starting("app1", "alpha")],
+                Vec::new(),
+                vec![starting("app2", "gone")],
+            ],
+            vec![compacted()],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(requests.len(), 1, "the round that compacted instead");
+        assert!(
+            matches!(events.last(), Some(StreamEvent::Error(_))),
+            "{events:?}"
+        );
+        // …and after it, work is under way.
+        let work = vec![call("c1", "bash", r#"{"command":"ls"}"#)];
+        let (events, requests, _) = turn_taking(
+            vec![
+                vec![starting("app1", "alpha")],
+                Vec::new(),
+                Vec::new(),
+                vec![starting("app2", "gone")],
+            ],
+            vec![
+                RoundOutcome::ToolCalls {
+                    assistant: assistant_with(&work),
+                    calls: work,
+                    cut_off: false,
+                },
+                compacted(),
+                answered(),
+            ],
+            MAX_TOOL_ITERATIONS,
+            &NoHooks,
+            no_precheck,
+        );
+        assert_eq!(events.last(), Some(&StreamEvent::StreamDone), "{events:?}");
+        assert_eq!(requests.len(), 3);
+    }
+
+    #[test]
+    fn a_start_is_no_progress_of_the_models() {
+        // A model that keeps saying nothing is given up on after so many
+        // replies in a row (docs/llm/unfinished-replies.md). What the user
+        // starts in between is not an answer.
+        let mut pending = Vec::new();
+        for n in 0..=MAX_CONTINUATIONS {
+            pending.push(vec![starting(&format!("app{n}"), &format!("s{n}"))]);
+            pending.push(Vec::new());
+        }
+        let script = (0..=MAX_CONTINUATIONS).map(|_| reply("")).collect();
+        let (events, _, ran) =
+            turn_taking(pending, script, MAX_TOOL_ITERATIONS, &NoHooks, no_precheck);
+        assert_eq!(ran.len(), MAX_CONTINUATIONS + 1);
+        let message = unfinished_error(&Unfinished::Empty);
+        assert!(
+            matches!(events.last(), Some(StreamEvent::Error(m)) if *m == message),
+            "{events:?}"
         );
     }
 

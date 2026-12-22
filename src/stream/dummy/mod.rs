@@ -26,9 +26,11 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
+use crate::llm::secret_exec::run_with_secrets;
+use crate::llm::skill::{LoadedSkills, SkillStarter, run_skill_tool};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
-use self::scenario::{Cue, Play, Stage};
+use self::scenario::{Cue, Play, Stage, StartedSkill};
 use super::{CancelToken, ReplySource, StreamEvent};
 
 pub(super) mod agent;
@@ -143,6 +145,10 @@ pub struct DummyAi {
     /// writes, so its calls fold into the collapsed group as they would live
     /// (`docs/tools/tool-groups.md` *Scratchpad edits*).
     scratchpad: Option<std::path::PathBuf>,
+    /// The session's skills, when the app attached them: a message that opens
+    /// with one's `/name` loads it as it would live
+    /// (`docs/input/slash-skills.md`).
+    skills: Option<crate::skills::SkillRegistry>,
 }
 
 impl Default for DummyAi {
@@ -157,6 +163,7 @@ impl Default for DummyAi {
             steer: crate::steer::SteerQueue::new(),
             background: None,
             scratchpad: None,
+            skills: None,
         }
     }
 }
@@ -203,6 +210,14 @@ impl DummyAi {
     #[must_use]
     pub fn with_scratchpad(mut self, dir: Option<std::path::PathBuf>) -> Self {
         self.scratchpad = dir;
+        self
+    }
+
+    /// Attach the session's skills, so a message that opens with one's
+    /// `/name` starts it (`docs/input/slash-skills.md`).
+    #[must_use]
+    pub fn with_skills(mut self, registry: crate::skills::SkillRegistry) -> Self {
+        self.skills = Some(registry);
         self
     }
 
@@ -282,6 +297,7 @@ impl ReplySource for DummyAi {
         let mut dummy = self.clone();
         // The dummy can't read the files, only acknowledge how many arrived.
         let image_count = images.len();
+        let messages = self.steer.take_opening(&prompt);
         thread::spawn(move || {
             // Pause before streaming so the status indicator is visible first
             // (interruptibly — an Esc during the wait reaps the thread at once).
@@ -290,7 +306,9 @@ impl ReplySource for DummyAi {
             if cancel.is_cancelled() {
                 return;
             }
-            let cue = Cue::new(&prompt, image_count).with_scratchpad(dummy.scratchpad.take());
+            let cue = Cue::new(&prompt, image_count)
+                .with_scratchpad(dummy.scratchpad.take())
+                .with_skills(dummy.start_skills(&messages));
             let replay =
                 |events| dummy.replay(events, &tx, &cancel, |delay| pace.nap(delay, &cancel));
             let Self {
@@ -411,6 +429,35 @@ impl ReplySource for DummyAi {
 }
 
 impl DummyAi {
+    /// Load the skills `messages` open on as a real turn does, each once and
+    /// with the stored secrets hidden: the app's calls and what the loader
+    /// answers them (`docs/testing/dummy-backend.md` *A skill started by its
+    /// name*).
+    fn start_skills(&self, messages: &[String]) -> Vec<StartedSkill> {
+        let Some(registry) = &self.skills else {
+            return Vec::new();
+        };
+        let secrets = self
+            .background
+            .as_ref()
+            .and_then(crate::background::BackgroundRegistry::secrets);
+        let starter = SkillStarter::new(registry.clone(), true);
+        let mut loaded = LoadedSkills::default();
+        let mut started: Vec<StartedSkill> = Vec::new();
+        for call in messages.iter().filter_map(|text| starter.start(text)) {
+            if !started
+                .iter()
+                .any(|(made, _)| made.arguments == call.arguments)
+            {
+                let answer = run_with_secrets(secrets, &call, &mut |_| {}, |call, _| {
+                    run_skill_tool(registry, &mut loaded, call)
+                });
+                started.push((call, answer));
+            }
+        }
+        started
+    }
+
     /// Take what is waiting and announce it the way `run_agent` does —
     /// notices first, each by its board number, the user's messages last.
     /// `false` once the receiver has hung up.

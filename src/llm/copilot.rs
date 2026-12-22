@@ -358,12 +358,30 @@ impl ExchangedToken {
 ///
 /// The rule is the last message's role: a round the user's own text closes is
 /// theirs; a round closing on a tool result (or the assistant's own text, as a
-/// continuation does) is the agent's.
+/// continuation does) is the agent's. A call the **app** made for that text
+/// and its result are part of the user's doing, so the rule reads the message
+/// behind them (`docs/input/slash-skills.md` *The id says who called*).
 #[must_use]
 pub fn initiator(messages: &[ChatMessage]) -> &'static str {
-    match messages.last().map(|m| m.role.as_str()) {
+    let last = messages.iter().rev().find(|message| !app_made(message));
+    match last.map(|m| m.role.as_str()) {
         Some("user") => "user",
         _ => "agent",
+    }
+}
+
+/// Is `message` a call the app made for the user, or the result of one?
+fn app_made(message: &ChatMessage) -> bool {
+    use super::skill::is_app_call_id;
+    match &message.tool_call_id {
+        Some(id) => is_app_call_id(id),
+        None => {
+            !message.tool_calls.is_empty()
+                && message
+                    .tool_calls
+                    .iter()
+                    .all(|call| is_app_call_id(&call.id))
+        }
     }
 }
 
@@ -1530,6 +1548,51 @@ mod tests {
             "agent"
         );
         assert_eq!(initiator(&[]), "agent", "no messages is not a user turn");
+    }
+
+    #[test]
+    fn a_skill_the_app_loaded_for_the_user_is_still_the_users_round() {
+        // `/commit` reaches Copilot as the message, the `skill` call the app
+        // made and its result (docs/input/slash-skills.md). The user asked
+        // for it: billing it as the agent's own would be taking the turn for
+        // free, whatever the last message's role says.
+        let called = |id: &str| {
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![crate::llm::ToolCallSpec::function(id, "skill", "{}")],
+            )
+        };
+        let app = crate::llm::skill::app_call_id();
+        let asked = [
+            ChatMessage::system("s"),
+            ChatMessage::user("/commit"),
+            called(&app),
+            ChatMessage::tool_result(&app, "the steps"),
+        ];
+        assert_eq!(initiator(&asked), "user");
+        // Two skills in one round are two results over one message.
+        let second = crate::llm::skill::app_call_id();
+        let mut both = called(&app);
+        both.tool_calls.extend(called(&second).tool_calls);
+        let asked_twice = [
+            ChatMessage::user("/commit"),
+            both,
+            ChatMessage::tool_result(&app, "the steps"),
+            ChatMessage::tool_result(&second, "more steps"),
+        ];
+        assert_eq!(initiator(&asked_twice), "user");
+        // The model's own load of a skill is the agent's round, as ever.
+        let loaded = [
+            ChatMessage::user("commit this"),
+            called("call_1"),
+            ChatMessage::tool_result("call_1", "the steps"),
+        ];
+        assert_eq!(initiator(&loaded), "agent");
+        // …and so is the next round of a turn that a skill opened.
+        let mut working = asked.to_vec();
+        working.push(called("call_1"));
+        working.push(ChatMessage::tool_result("call_1", "output"));
+        assert_eq!(initiator(&working), "agent");
     }
 
     #[test]

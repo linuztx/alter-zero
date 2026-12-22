@@ -277,6 +277,9 @@ What the model keeps after a compaction:
 - everything that happened after the compaction
 - the system prompt, `AGENTS.md`, and the lists of skills, agents and secrets,
   which are sent fresh with every request
+- while a turn goes on, the instructions of a
+  [skill you ran by name](using-skills.md#run-a-skill-by-name) in it, which
+  are loaded again
 
 Older replies and tool output are replaced by the summary in the model's
 context only. The transcript, **Ctrl+O** and the saved file keep everything,

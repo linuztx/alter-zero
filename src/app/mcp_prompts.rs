@@ -70,7 +70,8 @@ impl App {
     }
 
     /// What the draft's opening `/word` names and the bytes it takes, its
-    /// slash included. `None` for any other draft, which is a message.
+    /// slash included. `None` for any other draft, which is a message. So is
+    /// one that opens on a skill's name: the skill keeps it.
     fn typed_prompt(&self) -> Option<(McpPromptMatch, usize)> {
         if self.shell_mode {
             return None;
@@ -81,6 +82,9 @@ impl App {
             .strip_prefix('/')?
             .split(char::is_whitespace)
             .next()?;
+        if self.startable_skill(word).is_some() {
+            return None;
+        }
         Some((self.mcp_prompts.find(word)?, "/".len() + word.len()))
     }
 

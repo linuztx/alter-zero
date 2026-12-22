@@ -12,6 +12,7 @@ pub(super) use super::*;
 // ===== Ctrl+T thinking mode (docs/llm/reasoning.md) =====
 
 use crate::llm::{ReasoningEffort, ServiceTier, SpeedState};
+use crate::skills::{SkillInvocation, SkillMetadata};
 
 mod agent;
 mod archive;
@@ -136,6 +137,51 @@ pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
         texts: texts.iter().map(|s| (*s).to_string()).collect(),
         images: Vec::new(),
     }
+}
+
+// --- skills (docs/input/slash-skills.md, docs/input/skill-mentions.md) ---
+
+/// A skill found on disk that the user and the model may both start.
+pub(super) fn skill(name: &str, description: &str) -> SkillMetadata {
+    SkillMetadata {
+        name: name.to_string(),
+        description: description.to_string(),
+        dir: std::path::PathBuf::from("/skills").join(name),
+        path: std::path::PathBuf::from("/skills")
+            .join(name)
+            .join(crate::skills::SKILL_FILE_NAME),
+        plugin: None,
+        invocation: SkillInvocation::default(),
+    }
+}
+
+/// A skill marked `disable-model-invocation: true`: the user's to start.
+pub(super) fn users_skill(name: &str) -> SkillMetadata {
+    SkillMetadata {
+        invocation: SkillInvocation {
+            user: true,
+            model: false,
+        },
+        ..skill(name, "Only when asked")
+    }
+}
+
+/// A skill marked `user-invocable: false`: the model's to load.
+pub(super) fn models_skill(name: &str) -> SkillMetadata {
+    SkillMetadata {
+        invocation: SkillInvocation {
+            user: false,
+            model: true,
+        },
+        ..skill(name, "Background knowledge")
+    }
+}
+
+/// An app that knows `skills` (the boundary's `set_skills` injection).
+pub(super) fn app_with_skills(skills: Vec<SkillMetadata>) -> App {
+    let mut app = App::new();
+    app.set_skills(skills);
+    app
 }
 
 // --- slash-command palette ---

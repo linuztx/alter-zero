@@ -7,7 +7,7 @@ context.
 
 ## Slash commands
 
-`/` in the composer lists them, and typing filters the list.
+`/` in the composer lists them, then the skills, and typing filters the list.
 
 | Command | What it does |
 | --- | --- |
@@ -36,7 +36,7 @@ context.
 | `/hooks` | Browse hooks and trust or stop trusting each one |
 | `/skills` | Browse skills and turn each one on or off |
 | `/mcp` | Manage MCP servers |
-| `/server:prompt` | Run a prompt a connected MCP server offers, listed as `/server:prompt (MCP)` after the commands here. Arguments follow the name. The last takes the rest of the line, an earlier one with spaces needs quotes, and `name=value` sets one by name. The server's text goes to the model with the command; Ctrl+O shows it |
+| `/server:prompt` | Run a prompt a connected MCP server offers, listed last as `/server:prompt (MCP)`. Arguments follow the name. The last takes the rest of the line, an earlier one with spaces needs quotes, and `name=value` sets one by name. The server's text goes to the model with the command; Ctrl+O shows it |
 | `/plugins` | Browse, install and manage plugins and marketplaces |
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
@@ -44,8 +44,11 @@ context.
 | `/secrets` | Store credentials the agent uses by placeholder without seeing them |
 | `/quit` | Exit |
 
-In a message, `$name` asks for a skill by name and `@` picks a file; a line
-that starts with `!` runs a shell command.
+A message that opens with `/<name>` runs the skill of that name, and the words
+after it say what to do with it. A built-in command keeps its name over a
+skill's, and a skill over an MCP prompt's. Anywhere in a message, `$<name>`
+mentions a skill and `@` picks a file; a line that starts with `!` runs a shell
+command.
 
 ## Keys
 

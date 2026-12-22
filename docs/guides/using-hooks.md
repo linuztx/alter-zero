@@ -136,7 +136,8 @@ For example, a hook could receive:
 ```
 
 `tool_input` holds the call's arguments: `command` for `bash`; `file_path`,
-`content`, `old_string` and `new_string` for the file tools. Calls a subagent
+`content`, `old_string` and `new_string` for the file tools; `name` for
+`skill` (`skill` in calls that use its older spelling). Calls a subagent
 makes also carry `agent_id` and `agent_type`. `ALTER_ZERO_PROJECT_DIR` (and
 `CLAUDE_PROJECT_DIR`) in the hook's environment is the repository's root.
 
@@ -161,6 +162,9 @@ A JSON answer can say more:
 
 When several hooks answer the same event, any block wins, and among
 permission answers `deny` beats `ask`, which beats `allow`.
+
+When you [run a skill by name](using-skills.md#run-a-skill-by-name), blocking
+its `skill` call stops the turn: the agent isn't asked to go on without it.
 
 A hook that runs past its timeout is stopped and the call carries on, and
 **Esc** stops a running hook along with the turn. Hooks run one at a time, in

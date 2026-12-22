@@ -87,6 +87,7 @@ pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, Ar
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
+pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
     CommandEffect, CommandMenu, FORK_BUSY_NOTICE, FORK_EMPTY_NOTICE, INIT_BUSY_NOTICE, INIT_PROMPT,
@@ -600,10 +601,11 @@ pub struct App {
     /// the file picker nothing is fetched. See `App::refresh_skill_picker`
     /// and `docs/input/skill-mentions.md`.
     pub skill_picker: Option<SkillPicker>,
-    /// The skills the composer may `$`-mention — the registry's **enabled**
+    /// The skills the composer may name — the registry's **enabled**
     /// snapshot, injected at the boundary ([`set_skills`](Self::set_skills),
-    /// beside every skill-listing render) so the picker, the listing, and
-    /// the `skill` tool always agree. Empty when none are offered.
+    /// beside every skill-listing render) so the `/` palette's rows, the `$`
+    /// picker, the listing, and the `skill` tool always agree. Empty when
+    /// none are offered.
     skills: Vec<crate::skills::SkillMetadata>,
     /// The open `/resume` session picker; `Some` exactly while
     /// [`View::ResumePicker`] is showing ([`App::open_resume_picker`] /

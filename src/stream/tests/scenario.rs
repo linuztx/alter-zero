@@ -4,6 +4,7 @@
 use super::super::dummy::scenario::{Cue, Play, SCENARIOS, select};
 use super::super::dummy::script::HANDOFF;
 use super::*;
+use crate::llm::tools::{ToolCallRequest, ToolOutcome};
 
 /// A prompt that must select each [`SCENARIOS`] entry, in the same order.
 ///
@@ -12,6 +13,7 @@ use super::*;
 /// check, and an example that lands on an *earlier* entry — the shadowing a
 /// hand-written `if`/`else` chain used to hide — fails it on the name.
 const EXAMPLES: &[&str] = &[
+    "/dataviz chart the visits",
     "launch a subagent that needs permission",
     "ask me some questions",
     "auto permission demo",
@@ -40,11 +42,32 @@ const EXAMPLES: &[&str] = &[
     "hello there",
 ];
 
+/// The cue `prompt` makes in a session that has a `dataviz` skill: a message
+/// that opens with its `/name` starts it (`docs/input/slash-skills.md`).
+fn cue(prompt: &str, images: usize) -> Cue {
+    let started = (crate::skills::opening_skill_name(prompt) == Some("dataviz")).then(|| {
+        (
+            skill_call("dataviz"),
+            ToolOutcome::ok(crate::skills::SKILL_LOADED_DISPLAY).with_context("The dataviz steps."),
+        )
+    });
+    Cue::new(prompt, images).with_skills(started.into_iter().collect())
+}
+
+/// The app's call for the skill `name`.
+fn skill_call(name: &str) -> ToolCallRequest {
+    ToolCallRequest {
+        id: "app000001".to_string(),
+        name: crate::skills::SKILL_TOOL_NAME.to_string(),
+        arguments: serde_json::json!({ "name": name }).to_string(),
+    }
+}
+
 /// Select for `prompt` as the dummy would with everything attached (the
-/// permission gate, the ask gate and the subagent registry — the app's
-/// default posture).
+/// permission gate, the ask gate, the subagent registry and the skills — the
+/// app's default posture).
 fn gated(prompt: &str) -> &'static str {
-    select(&Cue::new(prompt, 0), true, true, true).name
+    select(&cue(prompt, 0), true, true, true).name
 }
 
 /// Select for `prompt` as the dummy would with nothing attached — the
@@ -234,7 +257,7 @@ fn every_user_facing_script_acknowledges_attached_images() {
         if scenario.name == "compact" || scenario.name == "prompt-block" {
             continue; // prompt-block streams nothing: the loop's notice IS the demo
         }
-        let events = script(&Cue::new(example, 2));
+        let events = script(&cue(example, 2));
         assert!(
             chunk_text(&events).starts_with("Looking at your 2 images. "),
             "{} does not acknowledge attached images",
@@ -260,7 +283,7 @@ fn every_user_facing_script_hands_the_user_off_to_a_real_model() {
         if scenario.name == "compact" || scenario.name == "prompt-block" {
             continue; // prompt-block streams nothing: the loop's notice IS the demo
         }
-        let text = chunk_text(&script(&Cue::new(example, 0)));
+        let text = chunk_text(&script(&cue(example, 0)));
         assert!(
             text.trim_end().ends_with(HANDOFF),
             "{} doesn't close on the /login → /model hand-off: {text}",
@@ -913,6 +936,59 @@ fn a_dollar_mention_of_the_demo_skill_selects_the_skills_demo() {
     // demo even when the word "skill" never appears, so the offline dummy
     // answers the mention the way a live model would — by loading the skill.
     assert_eq!(gated("use $dataviz to chart this"), "skills");
+}
+
+#[test]
+fn a_skill_started_by_its_name_is_loaded_before_the_reply() {
+    // `/dataviz …` (docs/input/slash-skills.md): the app makes the call, so
+    // the cell is there before the model has said a word, holding what the
+    // loader answered and the body the model reads.
+    let scenario = SCENARIOS.iter().find(|s| s.name == "skill-start");
+    let Some(Play::Script(script)) = scenario.map(|s| s.play) else {
+        panic!("the skill-start demo is a script");
+    };
+    let events = script(&cue("/dataviz chart the visits", 0));
+    let StreamEvent::ToolStart {
+        name,
+        args,
+        arguments,
+        ..
+    } = &events[0]
+    else {
+        panic!("the call comes first: {events:?}");
+    };
+    assert_eq!((name.as_str(), args.as_str()), ("Skill", "dataviz"));
+    assert_eq!(arguments.as_deref(), Some(r#"{"name":"dataviz"}"#));
+    let StreamEvent::ToolAnswered {
+        display, result, ..
+    } = &events[1]
+    else {
+        panic!("then its answer: {events:?}");
+    };
+    assert_eq!(display, crate::skills::SKILL_LOADED_DISPLAY);
+    assert_eq!(result, "The dataviz steps.");
+    assert_eq!(events.last(), Some(&StreamEvent::StreamDone));
+    // One that does not load ends the turn as it would live.
+    let failed = (skill_call("gone"), ToolOutcome::error("no such file"));
+    let events = script(&Cue::new("/gone", 0).with_skills(vec![failed]));
+    assert!(
+        matches!(
+            &events[..],
+            [
+                StreamEvent::ToolStart { .. },
+                StreamEvent::ToolEnd { ok: false, output, .. },
+                StreamEvent::Error(message),
+            ] if output == "no such file"
+                && message == "Failed to load the skill gone, so the model wasn't asked: no such file"
+        ),
+        "{events:?}"
+    );
+    // Whatever the words after the name are a cue to, the skill was asked for,
+    // and only the start of a message asks.
+    assert_eq!(gated("/dataviz show me a table"), "skill-start");
+    for words in ["chart it, /dataviz style", "what is /dataviz"] {
+        assert_ne!(gated(words), "skill-start", "{words}");
+    }
 }
 
 #[test]

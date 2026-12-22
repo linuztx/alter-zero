@@ -6,15 +6,16 @@ verbatim, which is why it is here rather than in `SKILL.md`.
 
 ## Arguments
 
-There are none. A `skill` call carries exactly one field — `skill`, the name —
+There are none. A `skill` call carries exactly one field — `name`, the skill —
 and the loader performs **no** argument substitution: `$ARGUMENTS`, `$1` … `$9`
 and every other `$`-token are ordinary body text that reaches the model as
 written.
 
 Give a skill everything it needs in its own body, or have the body say which
-file to read for the rest. If a skill needs a value that varies per run, ask
-for it in the body ("ask the user which branch to review") rather than
-expecting a parameter.
+file to read for the rest. A value that varies per run comes from the user's
+message: `/review main` loads the skill and leaves `main` in the message, so
+say what to look for there and what to do without it ("review the branch the
+message names; ask which one if it names none").
 
 ## The skill's own directory
 

@@ -2007,6 +2007,17 @@ struct PendingInput {
     routed: Option<RoutedNote>,
 }
 
+/// One message an agent's loop took off its queue
+/// ([`AgentRegistry::take_pending_inputs`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentInput {
+    pub text: String,
+    /// The user typed it into the agent's session view. Their words alone run
+    /// a skill by its `/name` (`docs/input/slash-skills.md`); the lead's and
+    /// the app's notes are only read.
+    pub from_user: bool,
+}
+
 impl PendingInput {
     fn lead(text: &str) -> Self {
         Self {
@@ -3003,7 +3014,7 @@ impl AgentRegistry {
     /// Drain the pending chat inputs for one agent (its loop calls this per
     /// round).
     #[must_use]
-    pub fn take_pending_inputs(&self, id: &str) -> Vec<String> {
+    pub fn take_pending_inputs(&self, id: &str) -> Vec<AgentInput> {
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         let Some(slot) = inner.slots.get_mut(id) else {
             return Vec::new();
@@ -3026,7 +3037,23 @@ impl AgentRegistry {
                 announcements: taken.len(),
             });
         }
-        taken.into_iter().map(|input| input.text).collect()
+        taken
+            .into_iter()
+            .map(|input| AgentInput {
+                text: input.text,
+                from_user: input.from_user,
+            })
+            .collect()
+    }
+
+    /// The words alone of what [`take_pending_inputs`](Self::take_pending_inputs)
+    /// hands over, for a test that reads nothing else.
+    #[cfg(test)]
+    pub(crate) fn take_pending_texts(&self, id: &str) -> Vec<String> {
+        self.take_pending_inputs(id)
+            .into_iter()
+            .map(|input| input.text)
+            .collect()
     }
 
     /// The forwarder relayed `id`'s announcement of one message its loop read
@@ -4740,7 +4767,7 @@ mod tests {
     /// `id`'s loop drains its queue and the forwarder relays each message's
     /// announcement straight after — the two in step, as on a quiet machine.
     fn read_queued(registry: &AgentRegistry, id: &str) -> Vec<String> {
-        let read = registry.take_pending_inputs(id);
+        let read = registry.take_pending_texts(id);
         for _ in &read {
             registry.announce_read(id);
         }
@@ -4829,12 +4856,30 @@ mod tests {
     }
 
     #[test]
+    fn a_taken_message_says_whether_the_user_wrote_it() {
+        // `/deploy` in the user's words runs a skill; in the lead's, or in a
+        // note about a shell, it is a word (docs/input/slash-skills.md).
+        let registry = test_registry();
+        let (id, _cancel) = registry.register(GENERAL_PURPOSE);
+        assert!(registry.queue_user_input(&id, "/deploy"));
+        assert!(registry.queue_input(&id, "/deploy it yourself"));
+        let input = |text: &str, from_user| AgentInput {
+            text: text.to_string(),
+            from_user,
+        };
+        assert_eq!(
+            registry.take_pending_inputs(&id),
+            [input("/deploy", true), input("/deploy it yourself", false)]
+        );
+    }
+
+    #[test]
     fn chat_inputs_queue_while_busy_and_continuations_resume_the_stored_list() {
         let registry = test_registry();
         let (id, _cancel) = registry.register(GENERAL_PURPOSE);
         assert!(registry.queue_input(&id, "also check Manila"));
-        assert_eq!(registry.take_pending_inputs(&id), vec!["also check Manila"]);
-        assert!(registry.take_pending_inputs(&id).is_empty(), "drained");
+        assert_eq!(registry.take_pending_texts(&id), vec!["also check Manila"]);
+        assert!(registry.take_pending_texts(&id).is_empty(), "drained");
         assert!(
             registry.begin_continuation(&id).is_none(),
             "no continuation while busy"
@@ -4996,7 +5041,7 @@ mod tests {
             registry.has_pending_inputs(&id),
             "the run must not settle leaving this undelivered"
         );
-        assert_eq!(registry.take_pending_inputs(&id), ["one more thing"]);
+        assert_eq!(registry.take_pending_texts(&id), ["one more thing"]);
         assert!(!registry.has_pending_inputs(&id), "drained");
     }
 
@@ -5009,7 +5054,7 @@ mod tests {
         assert!(registry.queue_user_input(&id, "first"));
         assert!(registry.queue_user_input(&id, "second"));
         assert_eq!(registry.take_last_input(&id).as_deref(), Some("second"));
-        assert_eq!(registry.take_pending_inputs(&id), ["first"]);
+        assert_eq!(registry.take_pending_texts(&id), ["first"]);
         assert_eq!(
             registry.take_last_input(&id),
             None,
@@ -5100,7 +5145,7 @@ mod tests {
             registry.record_update(&id, "Looking around.");
         });
         assert!(registry.queue_input(&id, "also this"));
-        let _ = registry.take_pending_inputs(&id);
+        let _ = registry.take_pending_texts(&id);
         rings("a message read", &|| registry.announce_read(&id));
         rings("a message from the user", &|| {
             registry.note_user_message(&id, "and that");
@@ -6180,7 +6225,7 @@ mod tests {
         let registry = test_registry();
         let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, "d", "p");
         assert_eq!(registry.resume(&id, "also check gists"), Resume::Queued);
-        assert_eq!(registry.take_pending_inputs(&id), ["also check gists"]);
+        assert_eq!(registry.take_pending_texts(&id), ["also check gists"]);
     }
 
     #[test]
@@ -6210,7 +6255,7 @@ mod tests {
         assert!(!cancel.is_cancelled());
         assert!(!registry.is_done(&id), "running again");
         assert_eq!(registry.snapshot(&id).unwrap().state, AgentState::Running);
-        assert_eq!(registry.take_pending_inputs(&id), ["also list the repos"]);
+        assert_eq!(registry.take_pending_texts(&id), ["also list the repos"]);
         assert_eq!(
             drain(&mut rx),
             [AgentEvent::Resumed {
@@ -6343,7 +6388,7 @@ mod tests {
             registry.resume(&id, "and then?"),
             Resume::Continue { .. }
         ));
-        let _ = registry.take_pending_inputs(&id);
+        let _ = registry.take_pending_texts(&id);
         std::thread::sleep(Duration::from_millis(20));
         registry.finish(&id, Ok("second".into()), Vec::new());
         let snap = registry.snapshot(&id).unwrap();
@@ -6366,7 +6411,7 @@ mod tests {
         // report shows where in the agent's calls each arrived.
         let registry = test_registry();
         let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, "d", "p");
-        assert!(registry.take_pending_inputs(&id).is_empty());
+        assert!(registry.take_pending_texts(&id).is_empty());
         assert!(
             registry.snapshot(&id).unwrap().follow_ups.is_empty(),
             "nothing read"
@@ -6424,7 +6469,7 @@ mod tests {
         let registry = test_registry();
         let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, "d", "p");
         assert!(registry.queue_user_input(&id, "first"));
-        let _ = registry.take_pending_inputs(&id);
+        let _ = registry.take_pending_texts(&id);
         registry.finish(&id, Ok("one".into()), vec![ChatMessage::user("p")]);
         assert_eq!(registry.user_messages(&id), ["first"]);
         assert!(registry.begin_continuation(&id).is_some());
@@ -6441,7 +6486,7 @@ mod tests {
         assert!(registry.queue_user_input(&id, "oops"));
         assert!(registry.has_pending_inputs(&id));
         assert_eq!(registry.take_last_input(&id).as_deref(), Some("oops"));
-        assert!(registry.take_pending_inputs(&id).is_empty());
+        assert!(registry.take_pending_texts(&id).is_empty());
         assert!(registry.user_messages(&id).is_empty(), "never read");
     }
 
@@ -6460,7 +6505,7 @@ mod tests {
             None,
             "only the lead's is left"
         );
-        assert_eq!(registry.take_pending_inputs(&id), ["the lead's"]);
+        assert_eq!(registry.take_pending_texts(&id), ["the lead's"]);
     }
 
     #[test]
@@ -6489,7 +6534,7 @@ mod tests {
             registry.resume(&by_lead, "go on"),
             Resume::Continue { .. }
         ));
-        assert_eq!(registry.take_pending_inputs(&by_lead), ["go on"]);
+        assert_eq!(registry.take_pending_texts(&by_lead), ["go on"]);
     }
 
     /// A finished agent whose completion notice went out unobserved, with a
@@ -6579,7 +6624,7 @@ mod tests {
             .expect("its launcher claims it from its own queue");
         assert_eq!(exit.code, Some(0));
         assert!(
-            registry.take_pending_inputs(&agent).is_empty(),
+            registry.take_pending_texts(&agent).is_empty(),
             "the note it would have read is gone"
         );
     }
@@ -6590,7 +6635,7 @@ mod tests {
         let (agent, _cancel) = registry.register(GENERAL_PURPOSE);
         let (_dir, board, shell) = exited_shell(&registry, &agent);
         registry.route_shell_note(&agent, &shell, "[background] note", false, &board);
-        assert_eq!(registry.take_pending_inputs(&agent), ["[background] note"]);
+        assert_eq!(registry.take_pending_texts(&agent), ["[background] note"]);
         assert!(board.claim_exit(&shell, Some(&agent)).is_none());
     }
 
@@ -6604,7 +6649,7 @@ mod tests {
             registry.route_shell_note(&agent, &shell, "[background] note", false, &board),
             Route::Covered
         );
-        assert!(registry.take_pending_inputs(&agent).is_empty());
+        assert!(registry.take_pending_texts(&agent).is_empty());
     }
 
     #[test]
@@ -7223,7 +7268,7 @@ mod tests {
         let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, "d", "p");
         let mut recorder = RunRecorder::new(registry.clone(), id.clone());
         assert!(registry.queue_input(&id, "also the stars"));
-        let read = registry.take_pending_inputs(&id);
+        let read = registry.take_pending_texts(&id);
         recorder.observe(&chunk("I'll start with the profile."));
         recorder.observe(&StreamEvent::ToolBatch(Vec::new()));
         recorder.observe(&bash_start("curl one"));
@@ -7248,10 +7293,10 @@ mod tests {
         let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, "d", "p");
         let mut recorder = RunRecorder::new(registry.clone(), id.clone());
         assert!(registry.queue_input(&id, "first"));
-        let first = registry.take_pending_inputs(&id);
+        let first = registry.take_pending_texts(&id);
         assert!(registry.queue_user_input(&id, "second"));
         assert!(registry.queue_user_input(&id, "third"));
-        let second = registry.take_pending_inputs(&id);
+        let second = registry.take_pending_texts(&id);
         for text in first {
             recorder.observe(&StreamEvent::Steered { text });
         }
@@ -7278,7 +7323,7 @@ mod tests {
         let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, "d", "p");
         registry.record_call(&id, "Bash(curl one)");
         assert!(registry.queue_user_input(&id, "also the stars"));
-        let _ = registry.take_pending_inputs(&id);
+        let _ = registry.take_pending_texts(&id);
         assert_eq!(registry.user_messages(&id), ["also the stars"]);
         registry.finish(&id, Ok("done".into()), Vec::new());
         let report = output_report(&registry.snapshot(&id).unwrap());
