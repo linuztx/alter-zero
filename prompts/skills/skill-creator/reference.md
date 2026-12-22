@@ -6,7 +6,7 @@ verbatim, which is why it is here rather than in `SKILL.md`.
 
 ## Arguments
 
-There are none. A `skill` call carries exactly one field — `skill`, the name —
+There are none. A `skill` call carries exactly one field — `name`, the skill —
 and the loader performs **no** argument substitution: `$ARGUMENTS`, `$1` … `$9`
 and every other `$`-token are ordinary body text that reaches the model as
 written.

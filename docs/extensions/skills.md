@@ -675,12 +675,24 @@ displayed as `Skill`) **only when at least one skill loaded** — an empty
 listing means the tool has nothing to do, and both references omit it too.
 
 ```json
-{"skill": "dataviz"}
+{"name": "dataviz"}
 ```
 
-`skill` is the whole schema. The reference's optional `args` string is
+`name` is the whole schema. The reference's optional `args` string is
 **deliberately absent** — see [Why there are no arguments](#why-there-are-no-arguments)
 below.
+
+**The parameter is `name`.** It was `skill`, Claude Code's spelling, and Codex
+models kept getting their first call wrong: they sent `name` and spent a round
+on ``missing field `skill` ``. `name` is also what the skill is called
+everywhere else the model meets it, in the listing and in a `SKILL.md`'s
+frontmatter, and what OpenCode's `skill` tool documents. The old key still
+parses (a serde alias on `SkillArgs`, and the same fallback in
+`tools::summarize_call` for the header), so a resumed conversation's calls and
+a model trained on Claude Code's tool are not refused; only the schema stopped
+offering it. A lifecycle hook sees the arguments as the model sent them, so
+one that reads the skill from `tool_input` should take `.tool_input.name //
+.tool_input.skill`.
 
 The body the model receives is prefixed with its own directory so relative
 references resolve, and closes on one line saying the skill is loaded
@@ -815,12 +827,12 @@ red `User rejected …` display, never the stop-and-wait text the model read —
 and it is the reference's behaviour as well. It also keeps a 100 KiB skill body
 out of the transcript render cache, which is rebuilt per commit.
 
-The replayed call carries `{"skill": "<name>"}`: history stores the one-line
-summary, and for this tool the summary *is* the name. Since `skill` is now the
-whole schema, that replay is **exact** — nothing is lost — where it used to be
-lossy for the optional `args` (a provider that validates the schema rejects
-the `skill({})` an unmapped tool would have replayed, which is why the
-reconstruction exists at all).
+A call recorded without its raw arguments replays as `{"name": "<name>"}`:
+history stores the one-line summary, and for this tool the summary *is* the
+name. Since `name` is now the whole schema, that replay is **exact** — nothing
+is lost — where it used to be lossy for the optional `args` (a provider that
+validates the schema rejects the `skill({})` an unmapped tool would have
+replayed, which is why the reconstruction exists at all).
 
 The body is capped at [`SKILL_BODY_MAX_BYTES`] (100 KiB — the reference's
 `maxResultSizeChars`), truncated with a marker rather than refused. The

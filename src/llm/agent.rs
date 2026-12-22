@@ -2033,10 +2033,10 @@ mod tests {
             &mut messages,
             vec![
                 vec![
-                    call("first", "skill", r#"{"skill":"alpha"}"#),
-                    call("same-batch", "skill", r#"{"skill":"alpha"}"#),
+                    call("first", "skill", r#"{"name":"alpha"}"#),
+                    call("same-batch", "skill", r#"{"name":"alpha"}"#),
                 ],
-                vec![call("next-round", "skill", r#"{"skill":"alpha"}"#)],
+                vec![call("next-round", "skill", r#"{"name":"alpha"}"#)],
             ],
             &NoHooks,
         );
@@ -2068,7 +2068,7 @@ mod tests {
         skill_rounds(
             &registry,
             &mut messages,
-            vec![vec![call("continued", "skill", r#"{"skill":"alpha"}"#)]],
+            vec![vec![call("continued", "skill", r#"{"name":"alpha"}"#)]],
             &NoHooks,
         );
         let results = skill_results(&messages);
@@ -2085,7 +2085,7 @@ mod tests {
         let mut messages = vec![ChatMessage::user("use alpha")];
         let hooks = FakeHooks {
             pre: PreToolVerdict {
-                updated_input: Some(r#"{"skill":"beta"}"#.to_string()),
+                updated_input: Some(r#"{"name":"beta"}"#.to_string()),
                 ..PreToolVerdict::default()
             },
             post: PostToolVerdict {
@@ -2097,14 +2097,14 @@ mod tests {
         let events = skill_rounds(
             &registry,
             &mut messages,
-            vec![vec![call("rewritten", "skill", r#"{"skill":"alpha"}"#)]],
+            vec![vec![call("rewritten", "skill", r#"{"name":"alpha"}"#)]],
             &hooks,
         );
         // Stored subagent conversations retain the original assistant call,
         // while the tool result belongs to the hook's replacement skill.
         assert_eq!(
             messages[1].tool_calls[0].function.arguments,
-            r#"{"skill":"alpha"}"#
+            r#"{"name":"alpha"}"#
         );
         assert!(events.iter().any(|event| matches!(
             event,
@@ -2119,8 +2119,8 @@ mod tests {
             &registry,
             &mut messages,
             vec![vec![
-                call("alpha", "skill", r#"{"skill":"alpha"}"#),
-                call("beta", "skill", r#"{"skill":"beta"}"#),
+                call("alpha", "skill", r#"{"name":"alpha"}"#),
+                call("beta", "skill", r#"{"name":"beta"}"#),
             ]],
             &NoHooks,
         );

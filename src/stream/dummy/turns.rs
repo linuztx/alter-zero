@@ -1394,7 +1394,7 @@ pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
         name: crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         args: SKILL_NAME.to_string(),
         detail: None,
-        arguments: Some(serde_json::json!({ "skill": SKILL_NAME }).to_string()),
+        arguments: Some(serde_json::json!({ "name": SKILL_NAME }).to_string()),
     });
     // The two-text split (docs/extensions/skills.md): the cell gets one line, the model
     // gets the body. `ToolAnswered` is what the live loop sends for it, so the

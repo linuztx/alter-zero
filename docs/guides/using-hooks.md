@@ -136,7 +136,8 @@ For example, a hook could receive:
 ```
 
 `tool_input` holds the call's arguments: `command` for `bash`; `file_path`,
-`content`, `old_string` and `new_string` for the file tools. Calls a subagent
+`content`, `old_string` and `new_string` for the file tools; `name` for
+`skill` (`skill` in calls that use its older spelling). Calls a subagent
 makes also carry `agent_id` and `agent_type`. `ALTER_ZERO_PROJECT_DIR` (and
 `CLAUDE_PROJECT_DIR`) in the hook's environment is the repository's root.
 

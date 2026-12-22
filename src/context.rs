@@ -437,11 +437,11 @@ fn reconstruct_arguments(tool: &ToolCall) -> String {
         }
         "Read" | "Write" | "Edit" => "file_path",
         // A `skill` call's summary *is* the skill name (`docs/extensions/skills.md`), so
-        // it reconstructs exactly — and it must, since `skill` is a required
+        // it reconstructs exactly — and it must, since `name` is a required
         // parameter a validating provider rejects the call without. The
         // optional `args` are lossy the same way `bash`'s `timeout` is;
         // the result below carries the body they already rendered into.
-        crate::skills::SKILL_TOOL_DISPLAY => "skill",
+        crate::skills::SKILL_TOOL_DISPLAY => "name",
         // An `imagegen` call's summary is its prompt, the one required
         // parameter (`docs/tools/imagegen.md`) — lossy past the header's one line,
         // but a request a validating provider accepts.
@@ -3467,7 +3467,7 @@ mod tests {
     fn a_skill_call_replays_with_the_skill_it_loaded() {
         // Caught live: the replay carried `skill({})`, so a later round saw
         // the model call the tool with no arguments — and a validating
-        // provider rejects that outright, `skill` being required. The stored
+        // provider rejects that outright, `name` being required. The stored
         // summary IS the name (`summarize_call`), so it reconstructs exactly;
         // the optional `args` are lossy the same way `bash`'s `timeout`
         // is, and the result below carries the rendered body they produced.
@@ -3481,10 +3481,7 @@ mod tests {
         let ctx = context_messages(&history);
         assert_eq!(ctx[0].tool_calls.len(), 1, "{ctx:?}");
         assert_eq!(ctx[0].tool_calls[0].name, crate::skills::SKILL_TOOL_NAME);
-        assert_eq!(
-            ctx[0].tool_calls[0].arguments,
-            r#"{"skill":"haiku-writer"}"#
-        );
+        assert_eq!(ctx[0].tool_calls[0].arguments, r#"{"name":"haiku-writer"}"#);
     }
 
     #[test]

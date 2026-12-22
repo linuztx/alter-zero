@@ -436,7 +436,11 @@ fn override_dir() -> Option<PathBuf> {
 /// carried an `args` string: the field is dropped, the skill still loads.
 #[derive(Debug, serde::Deserialize)]
 struct SkillArgs {
-    skill: String,
+    /// The skill to load — sent as `name`, or as `skill`, the parameter's
+    /// name before and still Claude Code's, which resumed conversations
+    /// replay (`docs/extensions/skills.md`).
+    #[serde(alias = "skill")]
+    name: String,
 }
 
 /// Successful skill loads still present in one agent's context.
@@ -528,8 +532,8 @@ pub fn run_skill_tool(
         Ok(args) => args,
         Err(err) => return ToolOutcome::error(format!("Invalid skill arguments: {err}")),
     };
-    let Some(skill) = registry.find(&args.skill) else {
-        return ToolOutcome::error(unknown_skill_message(&args.skill, &registry.names()));
+    let Some(skill) = registry.find(&args.name) else {
+        return ToolOutcome::error(unknown_skill_message(&args.name, &registry.names()));
     };
     if loaded.files.contains(&skill.path) {
         return ToolOutcome::ok(format!(
@@ -921,7 +925,7 @@ mod tests {
         let registry = SkillRegistry::new(skills);
 
         let mut loaded = LoadedSkills::default();
-        let first = run_skill_tool(&registry, &mut loaded, &call(r#"{"skill":"dataviz"}"#));
+        let first = run_skill_tool(&registry, &mut loaded, &call(r#"{"name":"dataviz"}"#));
         assert!(
             first
                 .context
@@ -929,7 +933,7 @@ mod tests {
                 .contains("Use the palette.")
         );
         std::fs::remove_file(tmp.path().join("dataviz/SKILL.md")).expect("rm");
-        let repeated = run_skill_tool(&registry, &mut loaded, &call(r#"{"skill":" /DATAVIZ "}"#));
+        let repeated = run_skill_tool(&registry, &mut loaded, &call(r#"{"name":" /DATAVIZ "}"#));
         assert!(
             repeated.ok,
             "a duplicate must not reread the file: {}",
@@ -956,7 +960,7 @@ mod tests {
         );
         let (skills, _) = discover_skills(&[tmp.path().to_path_buf()]);
         let registry = SkillRegistry::new(skills);
-        let request = call(r#"{"skill":"dataviz"}"#);
+        let request = call(r#"{"name":"dataviz"}"#);
 
         let first = run_skill_tool(&registry, &mut LoadedSkills::default(), &request);
         assert_eq!(first.output, SKILL_LOADED_DISPLAY, "the cell keeps one row");
@@ -1006,7 +1010,7 @@ mod tests {
         let body = run_skill_tool(
             &registry,
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"big"}"#),
+            &call(r#"{"name":"big"}"#),
         )
         .context
         .expect("first load");
@@ -1032,9 +1036,9 @@ mod tests {
         let (skills, _) = discover_skills(&[tmp.path().to_path_buf()]);
         let registry = SkillRegistry::new(skills);
         let mut loaded = LoadedSkills::default();
-        let request = call(r#"{"skill":"x"}"#);
+        let request = call(r#"{"name":"x"}"#);
 
-        for arguments in ["not json", r#"{"skill":"missing"}"#] {
+        for arguments in ["not json", r#"{"name":"missing"}"#] {
             assert!(!run_skill_tool(&registry, &mut loaded, &call(arguments)).ok);
         }
         std::fs::remove_file(tmp.path().join("x/SKILL.md")).expect("rm");
@@ -1063,7 +1067,7 @@ mod tests {
         write_skill(tmp.path(), "x", &skill_md("X.", "instructions"));
         let (skills, _) = discover_skills(&[tmp.path().to_path_buf()]);
         let registry = SkillRegistry::new(skills);
-        let request = call(r#"{"skill":"x"}"#);
+        let request = call(r#"{"name":"x"}"#);
         let body = render_skill_body(&tmp.path().join("x"), "instructions");
         let assistant = |tool| {
             ChatMessage::assistant_tool_calls(
@@ -1136,7 +1140,7 @@ mod tests {
             })
             .expect("secret");
         let secrets = SecretRegistry::new(store);
-        let request = call(r#"{"skill":"x"}"#);
+        let request = call(r#"{"name":"x"}"#);
         let first = super::super::secret_exec::run_with_secrets(
             Some(&secrets),
             &request,
@@ -1186,7 +1190,7 @@ mod tests {
         let registry = SkillRegistry::new(skills);
         let shared = registry.clone();
         let mut lead = LoadedSkills::default();
-        let request = call(r#"{"skill":"x"}"#);
+        let request = call(r#"{"name":"x"}"#);
         assert!(
             run_skill_tool(&registry, &mut lead, &request)
                 .context
@@ -1226,7 +1230,7 @@ mod tests {
         write_skill(&root, "x", &skill_md("X.", "instructions"));
         let (skills, _) = discover_skills(&[root]);
         let registry = SkillRegistry::new(skills);
-        let request = call(r#"{"skill":"x"}"#);
+        let request = call(r#"{"name":"x"}"#);
         let first = run_skill_tool(&registry, &mut LoadedSkills::default(), &request);
         let mut app = crate::app::App::new();
         app.start_tool("Skill", "x", Some(&request.arguments));
@@ -1298,7 +1302,7 @@ mod tests {
         let outcome = run_skill_tool(
             &registry,
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"dataviz"}"#),
+            &call(r#"{"name":"dataviz"}"#),
         );
         assert!(outcome.ok);
         assert_eq!(outcome.output, SKILL_LOADED_DISPLAY, "the cell's one row");
@@ -1326,7 +1330,7 @@ mod tests {
         let outcome = run_skill_tool(
             &SkillRegistry::new(skills),
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"review-pr"}"#),
+            &call(r#"{"name":"review-pr"}"#),
         );
         assert!(
             outcome
@@ -1348,7 +1352,7 @@ mod tests {
         let outcome = run_skill_tool(
             &SkillRegistry::new(skills),
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"dataviz","args":"revenue"}"#),
+            &call(r#"{"name":"dataviz","args":"revenue"}"#),
         );
         assert!(outcome.ok, "{}", outcome.output);
         let body = outcome.context.expect("body");
@@ -1360,6 +1364,23 @@ mod tests {
     }
 
     #[test]
+    fn a_call_naming_the_skill_under_the_old_key_still_loads_it() {
+        // The parameter was `skill` before it was `name`. A resumed
+        // conversation replays calls made with it, and a model trained on
+        // Claude Code's tool still writes it: neither is refused.
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_skill(tmp.path(), "dataviz", &skill_md("Charts.", "# Charts"));
+        let (skills, _) = discover_skills(&[tmp.path().to_path_buf()]);
+        let outcome = run_skill_tool(
+            &SkillRegistry::new(skills),
+            &mut LoadedSkills::default(),
+            &call(r#"{"skill":"dataviz"}"#),
+        );
+        assert!(outcome.ok, "{}", outcome.output);
+        assert!(outcome.context.expect("body").contains("# Charts"));
+    }
+
+    #[test]
     fn an_unknown_skill_is_red_and_recoverable() {
         // Red, with the names listed — so the model can correct itself in the
         // same turn rather than ending the round on an error.
@@ -1367,7 +1388,7 @@ mod tests {
         let outcome = run_skill_tool(
             &registry,
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"nope"}"#),
+            &call(r#"{"name":"nope"}"#),
         );
         assert!(!outcome.ok);
         assert!(
@@ -1389,7 +1410,7 @@ mod tests {
         let outcome = run_skill_tool(
             &SkillRegistry::new(skills),
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"pdf"}"#),
+            &call(r#"{"name":"pdf"}"#),
         );
         assert!(
             outcome.output.contains("Available skills: commit."),
@@ -1423,7 +1444,7 @@ mod tests {
         let outcome = run_skill_tool(
             &SkillRegistry::new(skills),
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"gone"}"#),
+            &call(r#"{"name":"gone"}"#),
         );
         assert!(!outcome.ok);
         assert!(
@@ -1446,7 +1467,7 @@ mod tests {
         let outcome = run_skill_tool(
             &registry,
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"x"}"#),
+            &call(r#"{"name":"x"}"#),
         );
         assert!(outcome.context.expect("body").contains("new body"));
     }
@@ -1469,7 +1490,7 @@ mod tests {
         let outcome = run_skill_tool(
             &registry,
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"flaredantic"}"#),
+            &call(r#"{"name":"flaredantic"}"#),
         );
         assert!(outcome.ok, "{}", outcome.output);
         let body = outcome.context.expect("loaded body");
@@ -1555,7 +1576,7 @@ mod tests {
         let call = ToolCallRequest {
             id: "jina".into(),
             name: "skill".into(),
-            arguments: serde_json::json!({"skill": "jina-reader"}).to_string(),
+            arguments: serde_json::json!({"name": "jina-reader"}).to_string(),
         };
         let outcome = run_skill_tool(&registry, &mut LoadedSkills::default(), &call);
         assert!(outcome.ok, "{}", outcome.output);
@@ -1601,7 +1622,7 @@ mod tests {
         let call = ToolCallRequest {
             id: "media".into(),
             name: "skill".into(),
-            arguments: serde_json::json!({"skill": "yt-dlp"}).to_string(),
+            arguments: serde_json::json!({"name": "yt-dlp"}).to_string(),
         };
         let outcome = run_skill_tool(&registry, &mut LoadedSkills::default(), &call);
         assert!(outcome.ok, "{}", outcome.output);
@@ -1678,7 +1699,7 @@ mod tests {
         let call = ToolCallRequest {
             id: "search".into(),
             name: "skill".into(),
-            arguments: serde_json::json!({"skill": "web-search"}).to_string(),
+            arguments: serde_json::json!({"name": "web-search"}).to_string(),
         };
         let outcome = run_skill_tool(&registry, &mut LoadedSkills::default(), &call);
         assert!(outcome.ok, "{}", outcome.output);
@@ -1979,7 +2000,7 @@ mod tests {
         let outcome = run_skill_tool(
             &registry,
             &mut LoadedSkills::default(),
-            &call(r#"{"skill":"alter-zero"}"#),
+            &call(r#"{"name":"alter-zero"}"#),
         );
         assert!(outcome.ok, "{}", outcome.output);
         let body = outcome.context.expect("loaded body");

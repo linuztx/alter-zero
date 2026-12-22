@@ -3655,7 +3655,7 @@ fn live_a_skill_body_reaches_the_model_verbatim() {
         .expect("the model called the skill tool");
     println!("call arguments: {call_args}");
     let parsed: serde_json::Value = serde_json::from_str(&call_args).expect("an object");
-    assert_eq!(parsed["skill"], "greet");
+    assert_eq!(parsed["name"], "greet");
     assert!(
         parsed.get("args").is_none(),
         "the retired parameter is not on the wire: {call_args}"

@@ -66,6 +66,13 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Codex models load a skill on the first try.** The Skill tool now takes the
+  skill as `name`, the key they send, instead of `skill`, so the first call no
+  longer fails with a missing field. Calls that still send `skill` keep
+  working. **A hook of your own that reads `tool_input.skill` needs to read
+  `tool_input.name` too.**
+  [Skills](docs/extensions/skills.md#the-tool)
+
 - **Brief thinking phases** go straight to their summary with **Verbose
   output** off. The live thinking block and status label wait 150 ms, so
   a quick response no longer flashes extra rows above the prompt.
