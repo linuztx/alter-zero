@@ -81,6 +81,11 @@ if ! [ "${said:-0}" -gt 0 ] || ! [ "${cell:-0}" -gt "$said" ] || ! [ "${reply:-0
 	fail "the message, the skill's cell and the reply are not in that order (rows '$said', '$cell', '$reply')"
 fi
 expect_has "$turn" -F "Successfully loaded skill" "the skill's cell has no loaded row"
+# The skill itself was read, not a script's idea of one.
+keys "$S203" C-d
+wait_for 3 "$S203" -F "The dataviz steps." || fail "ctrl+d does not show the skill's own instructions"
+keys "$S203" C-d
+wait_for 3 "$S203" -F "dummy_model_name" || fail "ctrl+d did not close"
 # One that is gone by the time its message is sent stops the turn there.
 type_text "$S203" "/reti"
 wait_for 3 "$S203" -E '^→ /?retired +Skill · A skill deleted' || fail "the palette does not list the new skill"

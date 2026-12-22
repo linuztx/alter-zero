@@ -80,6 +80,7 @@ fn offline_backend(
     agents: &AgentRegistry,
     steer: &alter_zero::steer::SteerQueue,
     registry: &BackgroundRegistry,
+    skills: &alter_zero::skills::SkillRegistry,
     ask: Option<&alter_zero::ask::AskGate>,
     permissions: Option<&PermissionGate>,
 ) -> Box<dyn ReplySource> {
@@ -103,7 +104,10 @@ fn offline_backend(
         // lands mid-turn settles where the turn reads it
         // (docs/tools/background.md).
         .with_steer(steer.clone())
-        .with_background(registry.clone());
+        .with_background(registry.clone())
+        // …and the session's skills, for a message that opens on one's name
+        // (docs/testing/dummy-backend.md *A skill started by its name*).
+        .with_skills(skills.clone());
     // The asking demo only where somebody can answer it.
     let dummy = match ask {
         Some(gate) => dummy.with_ask(gate.clone()),
@@ -597,7 +601,15 @@ impl ModelSession {
                 round_budget,
                 imagegen.as_ref().filter(|_| imagegen_offered),
             )),
-            (None, None) => offline_backend(scratchpad, agents, steer, registry, ask, permissions),
+            (None, None) => offline_backend(
+                scratchpad,
+                agents,
+                steer,
+                registry,
+                &skills,
+                ask,
+                permissions,
+            ),
         };
         // The active model tracks what the backend actually answers as, so a
         // dummy fallback shows `dummy_model_name`.
@@ -2003,6 +2015,7 @@ impl ModelSession {
             &self.agents,
             &self.steer,
             &self.registry,
+            &self.skills,
             self.ask.as_ref(),
             self.permissions.as_ref(),
         );

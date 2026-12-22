@@ -87,13 +87,13 @@ pub(in crate::stream) const SCENARIOS: &[Scenario] = &[
 Three types carry it:
 
 - **`Cue`** — the turn's inputs as a scenario reads them: the prompt, its
-  lowercased form, and how many Ctrl+V images rode along. Built once per turn,
-  so a registry walk doesn't re-lowercase the prompt for every entry it tries.
-  `cue.mentions("table")` is case-insensitive (the *user* types these cues);
-  `cue.starts_with(marker)` is exact, for a prompt only its start can pick: a
-  generated request like `/compact`'s, where a fuzzy match would hijack a real
-  question about compaction, and `/dataviz …`, since only the start of a
-  message runs a skill (`docs/input/slash-skills.md`).
+  lowercased form, how many Ctrl+V images rode along, and the skills its
+  messages start ([*A skill started by its name*](#a-skill-started-by-its-name)).
+  Built once per turn, so a registry walk doesn't re-lowercase the prompt for
+  every entry it tries. `cue.mentions("table")` is case-insensitive (the *user*
+  types these cues); `cue.starts_with(marker)` is exact, for a generated
+  request like `/compact`'s, where a fuzzy match would hijack a real question
+  about compaction.
 - **`Play`** — how a scenario produces events. `Script(fn(&Cue) ->
   Vec<StreamEvent>)` is a pure turn, played back by `DummyAi` with the delays
   that make streaming visible. `Gated(fn(&Stage))` streams on the channel
@@ -214,6 +214,22 @@ the permission demos need the gate, the ask demo the ask gate, and
 gates its selection, and `AgentStage` carries the permission gate as an
 `Option` — with none attached (permissions off) its subagent runs its calls
 unasked, which is what the real approve seam does there too.
+
+### A skill started by its name
+
+A message that opens with a skill's `/name` (`docs/input/slash-skills.md`)
+loads that skill in the demo as it does live: `DummyAi::with_skills` holds the
+session's skills, the call is `SkillStarter`'s and the answer
+`run_skill_tool`'s, so the cell and the body Ctrl+D shows are the user's own
+skill's. The session file records that body, so a stored secret in it is
+hidden first, as a live turn hides it (`docs/slash-commands/secrets.md`). The
+calls ride on the `Cue`, and `skill-start` answers any message that has one.
+It comes first in the registry, since the skill is what was asked for whatever
+else the words after its name are a cue to. A skill that does not load ends
+the turn on the live turn's error.
+
+Only the reply is scripted, and only the messages a turn opens on start
+anything: the demo has no agent loop to take a steered one into.
 
 ## What the dummy actually says
 

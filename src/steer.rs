@@ -221,9 +221,8 @@ mod tests {
 
     #[test]
     fn an_opening_another_turn_left_is_dropped_unread() {
-        // The offline demo never takes its opening, and a backend that fails
-        // to start leaves one behind: a later turn the app starts itself must
-        // not run what the user typed for that one.
+        // A backend that fails to start leaves its opening behind: a later turn
+        // the app starts itself must not run what the user typed for that one.
         let queue = SteerQueue::default();
         queue.open_with(vec!["/deploy".into()]);
         assert!(queue.take_opening("").is_empty(), "nobody typed this turn");

@@ -312,8 +312,9 @@ and the model can load any skill but the user's own.
   every turn*).
 - **Esc after `/commit`** keeps the message once the skill's cell is on
   screen, as it does after any tool call.
-- The **offline demo** scripts one skill: `/dataviz …` plays the same cell a
-  `$dataviz` does (`docs/testing/dummy-backend.md`).
+- The **offline demo** loads the skill for real and scripts only the reply
+  (`docs/testing/dummy-backend.md`). It has no agent loop, so a message
+  steered into a demo turn starts nothing.
 
 ## Testing
 
@@ -332,6 +333,8 @@ and the model can load any skill but the user's own.
   message, the call and the body; the name alone where thinking needs it; a
   steered message; a queued batch; an agent's messages and its launcher's; a
   file that went, for the lead and for an agent; an agent compacted mid-run.
+- `stream` (unit): the demo loads the skill a message opens on, once a turn,
+  and hides a stored secret in it.
 - `tests/headless.rs`: a turn compacted as it runs, a message long enough to
   be compacted before its first request, in a window where every landing is
   past the ceiling too, and a broken `SKILL.md`.

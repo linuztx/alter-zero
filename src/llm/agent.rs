@@ -1425,7 +1425,7 @@ fn unwrap_tool_calls(
 /// **verbatim arguments**, which is what lets the recorded call replay
 /// losslessly next turn instead of being rebuilt from the summary
 /// (`docs/context/context.md`).
-fn tool_start_event(
+pub(crate) fn tool_start_event(
     call: &ToolCallRequest,
     session_command: &dyn Fn(&str) -> Option<String>,
 ) -> StreamEvent {

@@ -16,6 +16,8 @@ use super::script::{
     MARKDOWN_TOUR, chunks, dummy_response, handoff, image_ack, reply_parts, tokens,
     tool_output_events,
 };
+use crate::llm::agent::tool_start_event;
+use crate::llm::tools::summarize_call;
 
 /// The dummy's canned reasoning, streamed word-by-word as
 /// [`StreamEvent::ThinkingChunk`]s during its thinking phase — the offline
@@ -1367,45 +1369,9 @@ const SKILLS_REPLY: &str = concat!(
     handoff!()
 );
 
-/// The **skills** demo (`docs/extensions/skills.md`): the model loading a
-/// `dataviz` skill.
-pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
-    let (first, second) = reply_parts(SKILLS_REPLY);
-    let mut events = opening(cue);
-    events.extend(say(&first));
-    events.extend(loaded_skill());
-    events.extend(say(&second));
-    events.push(StreamEvent::StreamDone);
-    events
-}
-
-/// What the demo answers a message that opens with `/dataviz`
-/// (`docs/input/slash-skills.md`): what the cell above it was, and how that
-/// differs from a mention.
-const SKILL_START_REPLY: &str = concat!(
-    "The green line above came first: your message opens with `/dataviz`, so \
-     the skill was loaded before I read a word of it. What you typed after \
-     the name is what I do with it.\n\n",
-    "Every skill of yours works this way, and `/` lists them under the \
-     commands. To leave the choice to me, mention one anywhere in a message \
-     with `$` instead. **ctrl+d** shows the instructions I was given.\n\n",
-    handoff!()
-);
-
-/// The **skill start** demo (`docs/input/slash-skills.md`): the
-/// [`skills_turn`]'s call, made by the app because the message opened with
-/// `/dataviz` — so it leads the turn, where the model's own follows what the
-/// model said.
-pub(in crate::stream) fn skill_start_turn(cue: &Cue) -> Vec<StreamEvent> {
-    let mut events = Vec::from(loaded_skill());
-    events.extend(opening(cue));
-    events.extend(say(SKILL_START_REPLY));
-    events.push(StreamEvent::StreamDone);
-    events
-}
-
-/// The `dataviz` skill's call and its answer: the one-line cell over the
-/// rendered body the live tool produces.
+/// The **skills** demo (`docs/extensions/skills.md`): the model loading a `dataviz`
+/// skill, resolving to the same one-line cell over the same rendered body the
+/// live tool produces.
 ///
 /// The two texts come from [`crate::skills`]'s own constants,
 /// [`crate::skills::render_skill_body`] and
@@ -1413,7 +1379,7 @@ pub(in crate::stream) fn skill_start_turn(cue: &Cue) -> Vec<StreamEvent> {
 /// `llm::skill::run_skill_tool` calls — so the offline cell and the offline
 /// context entry are byte-for-byte the live ones, the rule every scripted
 /// demo follows.
-fn loaded_skill() -> [StreamEvent; 2] {
+pub(in crate::stream) fn skills_turn(cue: &Cue) -> Vec<StreamEvent> {
     const SKILL_NAME: &str = "dataviz";
     const SKILL_DIR: &str = "~/.claude/skills/dataviz";
     const SKILL_BODY: &str = "# Data visualization\n\n\
@@ -1423,16 +1389,19 @@ fn loaded_skill() -> [StreamEvent; 2] {
          - Label the axes in the units a reader thinks in.\n\
          - Never encode a quantity by area alone.";
 
-    let started = StreamEvent::ToolStart {
+    let (first, second) = reply_parts(SKILLS_REPLY);
+    let mut events = opening(cue);
+    events.extend(say(&first));
+    events.push(StreamEvent::ToolStart {
         name: crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         args: SKILL_NAME.to_string(),
         detail: None,
         arguments: Some(serde_json::json!({ "name": SKILL_NAME }).to_string()),
-    };
+    });
     // The two-text split (docs/extensions/skills.md): the cell gets one line, the model
     // gets the body. `ToolAnswered` is what the live loop sends for it, so the
     // recorded call keeps both and Ctrl+D shows what was really sent.
-    let answered = StreamEvent::ToolAnswered {
+    events.push(StreamEvent::ToolAnswered {
         display: crate::skills::SKILL_LOADED_DISPLAY.to_string(),
         result: crate::skills::loaded_skill_result(
             SKILL_NAME,
@@ -1440,8 +1409,59 @@ fn loaded_skill() -> [StreamEvent; 2] {
         ),
         truncated: false,
         run: crate::stream::ToolRun::default(),
-    };
-    [started, answered]
+    });
+    events.extend(say(&second));
+    events.push(StreamEvent::StreamDone);
+    events
+}
+
+/// What the demo answers a message that opens with a skill's `/name`
+/// (`docs/input/slash-skills.md`): what the cell above it was, and how that
+/// differs from a mention.
+const SKILL_START_REPLY: &str = concat!(
+    "The green line above came first: your message opens with a skill's name, \
+     so its instructions were loaded before I read a word of it. What you \
+     typed after the name is what I do with them.\n\n",
+    "`/` lists your skills under the commands. To leave the choice to me, \
+     mention one anywhere in a message with `$` instead. **ctrl+d** shows the \
+     instructions I was given.\n\n",
+    handoff!()
+);
+
+/// The **skill start** demo (`docs/input/slash-skills.md`): the app's calls for
+/// the skills the messages opened on, which lead the turn, where the model's
+/// own in [`skills_turn`] follows what the model said. Only the reply is
+/// scripted, and there is none when a skill did not load.
+pub(in crate::stream) fn skill_start_turn(cue: &Cue) -> Vec<StreamEvent> {
+    let mut events = Vec::new();
+    for (call, outcome) in cue.skills() {
+        events.push(tool_start_event(call, &|_| None));
+        events.push(match &outcome.context {
+            Some(result) => StreamEvent::ToolAnswered {
+                display: outcome.output.clone(),
+                result: result.clone(),
+                truncated: outcome.truncated,
+                run: crate::stream::ToolRun::default(),
+            },
+            None => StreamEvent::ToolEnd {
+                output: outcome.output.clone(),
+                ok: outcome.ok,
+                truncated: outcome.truncated,
+                run: crate::stream::ToolRun::default(),
+            },
+        });
+    }
+    if let Some((call, outcome)) = cue.skills().iter().find(|(_, outcome)| !outcome.ok) {
+        events.push(StreamEvent::Error(crate::skills::unloaded_skill_error(
+            &summarize_call(&call.name, &call.arguments),
+            &outcome.output,
+        )));
+        return events;
+    }
+    events.extend(opening(cue));
+    events.extend(say(SKILL_START_REPLY));
+    events.push(StreamEvent::StreamDone);
+    events
 }
 
 /// The **tool search** demo's narration (`docs/tools/tool-search.md`).
