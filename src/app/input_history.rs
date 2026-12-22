@@ -144,6 +144,12 @@ impl InputHistory {
         self.last_recall.as_deref() == Some(text)
     }
 
+    /// Count what was recalled as a draft from here on, as an edit to it
+    /// would.
+    pub(super) fn settle_recall(&mut self) {
+        self.last_recall = None;
+    }
+
     /// Step to the older entry (↑), entering browsing at the newest. `None` at
     /// the oldest — the caller falls back to cursor movement, like codex.
     pub fn up(&mut self) -> Option<String> {

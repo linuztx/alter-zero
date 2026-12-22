@@ -56,7 +56,7 @@ change the input.
 | **Enter** | Send. While a turn runs, hand the message to the running turn |
 | **Tab** | While a turn runs, queue the message as the next turn |
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
-| **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
+| **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines; while a list is open under the composer, move through it |
 | **Ctrl+R** | Search earlier messages |
 | **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |

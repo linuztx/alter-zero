@@ -782,7 +782,7 @@ impl App {
             self.move_skill_selection(-1);
             return Action::None;
         }
-        if self.move_goal_selection(-1) {
+        if self.move_goal_selection(-1) || self.move_prompt_argument(-1) {
             return Action::None;
         }
         if self.should_browse_history()
@@ -815,7 +815,7 @@ impl App {
             self.move_skill_selection(1);
             return Action::None;
         }
-        if self.move_goal_selection(1) {
+        if self.move_goal_selection(1) || self.move_prompt_argument(1) {
             return Action::None;
         }
         if self.should_browse_history()

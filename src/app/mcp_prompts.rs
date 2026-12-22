@@ -27,6 +27,8 @@ pub struct McpPromptRun {
 /// The arguments of the command being typed, for the band under the box.
 pub(crate) struct PromptArguments {
     command: Arc<McpPromptCommand>,
+    /// Where in the draft the command ends and what is typed for them starts.
+    typed_at: usize,
     /// The one the caret is on.
     pub(crate) selected: usize,
 }
@@ -124,9 +126,8 @@ impl App {
     }
 
     /// The band's view of the draft: the arguments the command takes and the
-    /// one the caret is on. A guide, not a menu, so whatever else wants the
-    /// slot or the keys comes first. The draft is read as it stands, a paste
-    /// still its placeholder.
+    /// one the caret is on. Whatever else wants the slot or the keys comes
+    /// first. The draft is read as it stands, a paste still its placeholder.
     pub(crate) fn prompt_arguments(&self) -> Option<PromptArguments> {
         if self.prompt_band_hidden
             || self.agent_view.is_some()
@@ -147,7 +148,62 @@ impl App {
         Some(PromptArguments {
             selected: command.prompt.argument_at(typed, caret)?,
             command,
+            typed_at,
         })
+    }
+
+    /// ↑/↓ on the band: the argument above or below, round the ends. The
+    /// caret is what moves, so the highlighted argument is always the one
+    /// typing fills. Returns whether the band was up to take the key.
+    pub(super) fn move_prompt_argument(&mut self, delta: isize) -> bool {
+        let Some(band) = self.prompt_arguments() else {
+            return false;
+        };
+        // The ends of a recalled command are the history's, which would take
+        // the keys back as soon as the caret reached one.
+        self.input_history.settle_recall();
+        if self.move_inside_argument(band.selected, delta) {
+            return true;
+        }
+        let (command, typed) = self.input.text().split_at(band.typed_at);
+        let count = band.arguments().len();
+        let mut index = band.selected;
+        let moved = (1..count).find_map(|_| {
+            index = wrap_step(index, count, delta);
+            let (typed, value) = band.command.prompt.ready_for(typed, index);
+            // Never inside a placeholder, which a key typed there would
+            // break: an argument with no other place is passed over.
+            let caret = [value.end, value.start]
+                .map(|at| band.typed_at + at)
+                .into_iter()
+                .find(|at| self.widen_over_placeholders(*at..*at).is_empty())?;
+            Some((format!("{command}{typed}"), caret))
+        });
+        if let Some((draft, caret)) = moved {
+            self.input.set_text_with_cursor(&draft, caret);
+        }
+        true
+    }
+
+    /// ↑/↓ in a value of several rows: the box's own move, where it stays on
+    /// that argument.
+    fn move_inside_argument(&mut self, selected: usize, delta: isize) -> bool {
+        if delta > 0 && self.input.on_last_row() {
+            return false;
+        }
+        let before = self.input.clone();
+        if delta > 0 {
+            self.input.move_down();
+        } else {
+            self.input.move_up();
+        }
+        let stays = self
+            .prompt_arguments()
+            .is_some_and(|band| band.selected == selected);
+        if !stays {
+            self.input = before;
+        }
+        stays
     }
 
     /// Esc on the band: away until the next edit.
@@ -191,6 +247,10 @@ impl App {
         // its placeholder, which is one word whatever the value was.
         let typed = crate::paste::expand_pastes(&self.input.text()[typed_at..], &self.pasted);
         let (typed, _) = self.mask_typed(typed);
+        // Enter on a name the arrows wrote may be meant to choose it.
+        if let Some(name) = command.prompt.unfinished_in(&typed) {
+            return self.refuse_prompt(format!("Missing value: {name}"));
+        }
         match command.prompt.missing_in(&typed).as_slice() {
             [] => {}
             [name] => return self.refuse_prompt(format!("Missing argument: {name}")),

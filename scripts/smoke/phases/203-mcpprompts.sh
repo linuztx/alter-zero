@@ -149,6 +149,17 @@ keys "$session" Enter
 band="$(wait_pane 5 "$session" -E '^→ path +required · The note to read$')" || fail "the arguments are not named"
 dump "the arguments" "$band"
 expect_has "$band" -E '^  focus +optional · What to look at first$' "the second argument is not named"
+# ↓ goes to the next one and names it in the box, where a value is asked for
+# before anything is sent; ↑ takes the name out again.
+keys "$session" Down
+named="$(wait_pane 5 "$session" -E '^→ focus +optional')" || fail "↓ does not reach the second argument"
+dump "↓ in the arguments" "$named"
+expect_has "$named" -E '^❯ /notes:review focus=$' "the argument ↓ went to is not named in the box"
+keys "$session" Enter
+wait_for 5 "$session" -F "Missing value: focus" || fail "a name with no value was sent"
+keys "$session" Up
+first="$(wait_pane 5 "$session" -E '^→ path ')" || fail "↑ does not go back to the first argument"
+expect_has "$first" -E '^❯ /notes:review *$' "the empty name stayed in the box"
 keys "$session" Enter
 wait_for 5 "$session" -F "Missing argument: path" || fail "a missing argument went unsaid"
 type_text "$session" "todo.md the dates"

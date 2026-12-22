@@ -78,7 +78,8 @@ it is required. They are typed after the command:
   argument needs no quotes at all: `/docs:ask how do I deploy this?`. Other
   clients split on spaces and drop what is left over.
 - **By name**, `state=TX`, for one that is not next. Only a declared name
-  counts, so a URL's `?a=b` is just text.
+  counts, so a URL's `?a=b` is just text. A `state=` with nothing after it is
+  not sent; `state=""` gives an empty value.
 - **Text after a prompt that takes no arguments** is not refused. It is part of
   the command the model reads, so `/cloudflare:workers-prompt-full build a
   counter` gives the model the server's guide and the request.
@@ -99,18 +100,44 @@ band lists the arguments with the one under the caret highlighted, the
   (1/2)
 ```
 
-It is a guide and not a menu, so ↑/↓ keep their meaning in the box. Esc hides
-it until the next edit.
+**↑/↓ go to the argument above or below**, round the ends, and Ctrl+P/Ctrl+N
+with them. What moves is the caret (`App::move_prompt_argument`), to the end of
+the argument's value or, for one that has none yet, to the end of the box. There
+its `name=` is written, unless a word would fill it anyway
+(`McpPromptInfo::ready_for`):
+
+```
+❯ /vercel:get_project_status includeDeployments=
+──────────────────────────────────────────────────
+  projectId           optional
+→ includeDeployments  optional
+  includeDomains      optional
+  (2/3)
+```
+
+So the highlighted argument is always the one typing fills. A highlight of its
+own, which is what `/goal` keeps for Tab to complete, would have let the next
+word go to another argument than the one it pointed at. A name left with no value
+is taken out again on the way to the next, so a look through the list leaves no
+names behind. Where a value takes several rows, the arrows move by row until they
+are at its first or last.
+
+Esc hides the band until the next edit, and the arrows are the box's again.
 
 **Enter on a palette row** runs a prompt that can run as it stands. One that
 needs an argument is written into the box instead, ready for it. Tab writes in
 any prompt that takes arguments, required or not.
 
 **What can't run stays in the box**, with a toast saying why: a required
-argument missing (`Missing argument: city`), a turn already running, a server
-that is not connected (`vercel needs authentication — /mcp`), a name the server
-doesn't have, an agent's session view. The toast goes when the prompt runs. A
-`/server:…` command never reaches the model as chat, whichever key sent it.
+argument missing (`Missing argument: city`), one named and given nothing
+(`Missing value: state`), a turn already running, a server that is not connected
+(`vercel needs authentication — /mcp`), a name the server doesn't have, an
+agent's session view. The toast goes when the prompt runs. A `/server:…` command
+never reaches the model as chat, whichever key sent it.
+
+The empty name is refused for an optional argument too. The arrows write it, so
+Enter there may be meant to choose the argument from the list, and running the
+prompt without it would spend a turn on the wrong request.
 
 ## What is sent, and what is shown
 

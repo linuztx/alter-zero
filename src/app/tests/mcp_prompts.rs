@@ -100,6 +100,33 @@ fn band(app: &App) -> Option<Vec<String>> {
     )
 }
 
+/// Three arguments and none needed, like Vercel's `get_project_status`.
+fn status_app() -> App {
+    let arguments = ["projectId", "includeDeployments", "includeDomains"];
+    app_with(vec![server(
+        "vercel",
+        vec![prompt(
+            "get_project_status",
+            &arguments.map(|name| (name, false)),
+        )],
+    )])
+}
+
+/// The argument the band highlights, and what the box holds after the
+/// command with a `|` at the caret.
+fn filling(app: &App) -> (String, String) {
+    let band = app.prompt_arguments().expect("the band is up");
+    let name = band.arguments()[band.selected].name.clone();
+    let mut draft = app.input.text().to_string();
+    draft.insert(app.input.cursor(), '|');
+    let (_, typed) = draft.split_once(' ').expect("a command, then a space");
+    (name, typed.to_string())
+}
+
+fn is_filling(app: &App, name: &str, typed: &str) {
+    assert_eq!(filling(app), (name.to_string(), typed.to_string()));
+}
+
 // ===== the palette =====
 
 #[test]
@@ -552,6 +579,10 @@ fn esc_puts_the_band_away_until_the_next_edit() {
     type_str(&mut app, "/everything:args-prompt P");
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
     assert!(band(&app).is_none());
+    // The arrows are the box's again.
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.cursor(), 0);
+    app.on_key(key(KeyCode::End));
     // The next one means what it always does.
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::Interrupt);
     type_str(&mut app, "a");
@@ -559,23 +590,153 @@ fn esc_puts_the_band_away_until_the_next_edit() {
 }
 
 #[test]
-fn the_band_is_a_guide_the_arrow_keys_ignore() {
+fn the_arrows_go_round_the_arguments() {
+    let mut app = status_app();
+    type_str(&mut app, "/vercel:get_project_status ");
+    is_filling(&app, "projectId", "|");
+    for (press, name, typed) in [
+        (
+            key(KeyCode::Down),
+            "includeDeployments",
+            "includeDeployments=|",
+        ),
+        (key(KeyCode::Down), "includeDomains", "includeDomains=|"),
+        // Round to the first, where a word needs no name and the box is as
+        // it was.
+        (key(KeyCode::Down), "projectId", "|"),
+        (key(KeyCode::Up), "includeDomains", "includeDomains=|"),
+        (ctrl('p'), "includeDeployments", "includeDeployments=|"),
+        (ctrl('n'), "includeDomains", "includeDomains=|"),
+    ] {
+        assert_eq!(app.on_key(press), Action::None);
+        is_filling(&app, name, typed);
+    }
+    // What is typed next is the highlighted one's.
+    type_str(&mut app, "true");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(given(&run), ["includeDomains=true"]);
+}
+
+#[test]
+fn the_arrows_reach_what_was_typed_and_keep_it() {
+    let mut app = status_app();
+    type_str(&mut app, "/vercel:get_project_status blog");
+    // The next one in order needs only a space.
+    app.on_key(key(KeyCode::Down));
+    is_filling(&app, "includeDeployments", "blog |");
+    type_str(&mut app, "true");
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "projectId", "blog| true");
+    type_str(&mut app, "-2");
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "includeDomains", "blog-2 true |");
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "includeDeployments", "blog-2 true| ");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(given(&run), ["projectId=blog-2", "includeDeployments=true"]);
+}
+
+#[test]
+fn a_value_of_several_rows_is_moved_through_first() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:args-prompt Paris a");
+    for line in ["bc", "de"] {
+        app.on_key(alt(KeyCode::Enter));
+        type_str(&mut app, line);
+    }
+    app.on_key(key(KeyCode::Left));
+    is_filling(&app, "state", "Paris a\nbc\nd|e");
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "state", "Paris a\nb|c\nde");
+    // The row above is not all the state's, so the city is next.
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "city", "Paris| a\nbc\nde");
+    app.on_key(key(KeyCode::Down));
+    is_filling(&app, "state", "Paris a\nbc\nde|");
+    // On its last row ↓ leaves at once, wherever in it the caret is.
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Down));
+    is_filling(&app, "city", "Paris| a\nbc\nde");
+    // Rows the box wraps count too, once it has been drawn.
+    app.on_key(key(KeyCode::Down));
+    let rows = app.input.wrapped_rows(30).len();
+    assert_eq!(rows, 4, "the command's own row wraps");
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "state", "Paris a\nbc|\nde");
+}
+
+#[test]
+fn the_arrows_leave_a_lone_argument_alone() {
+    let mut app = prompts_app();
+    type_str(&mut app, "/everything:topic-prompt how so");
+    app.on_key(key(KeyCode::Left));
+    for code in [KeyCode::Up, KeyCode::Down] {
+        assert_eq!(app.on_key(key(code)), Action::None);
+        is_filling(&app, "topic", "how s|o");
+    }
+}
+
+#[test]
+fn a_recalled_command_is_browsed_past_until_the_arrows_are_the_bands() {
     let mut app = prompts_app();
     submit(&mut app, "earlier message");
-    type_str(&mut app, "/everything:args-prompt Paris");
-    app.on_key(alt(KeyCode::Enter));
-    type_str(&mut app, "TX");
-    let end = app.input.cursor();
-    app.on_key(key(KeyCode::Up));
-    assert!(app.input.cursor() < end, "↑ moves the caret");
-    assert_eq!(app.input.text(), "/everything:args-prompt Paris\nTX");
-    // Browsing past a command it was typed in once doesn't open it either.
+    type_str(&mut app, "/everything:args-prompt Paris TX");
     app.on_key(ctrl('c'));
     app.on_key(key(KeyCode::Up));
-    assert_eq!(app.input.text(), "/everything:args-prompt Paris\nTX");
+    assert_eq!(app.input.text(), "/everything:args-prompt Paris TX");
     assert!(band(&app).is_none());
     app.on_key(key(KeyCode::Up));
     assert_eq!(app.input.text(), "earlier message");
+    // A step into it makes it a draft, back at its end too.
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Left));
+    is_filling(&app, "state", "Paris T|X");
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Up));
+    is_filling(&app, "state", "Paris TX|");
+}
+
+#[test]
+fn the_arrows_never_stop_inside_a_paste() {
+    let mut app = status_app();
+    let paste = format!("{} end", "word ".repeat(300));
+    type_str(&mut app, "/vercel:get_project_status ");
+    app.on_paste(&paste);
+    let draft = app.input.text().to_string();
+    assert!(!draft.contains("word"), "a placeholder: {draft}");
+    // Its text is every argument's, and only its two ends can be typed at.
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), draft);
+    is_filling(
+        &app,
+        "projectId",
+        &format!("|{}", &draft["/vercel:get_project_status ".len()..]),
+    );
+    type_str(&mut app, "first ");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert!(
+        run.text.ends_with(" end"),
+        "the paste is whole: {}",
+        run.text
+    );
+    assert_eq!(given(&run)[0], "projectId=first");
+}
+
+#[test]
+fn a_name_with_nothing_after_it_is_not_sent() {
+    let mut app = status_app();
+    type_str(&mut app, "/vercel:get_project_status ");
+    app.on_key(key(KeyCode::Down));
+    // Enter here may be meant to choose the argument, not to go without it.
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast("Missing value: includeDeployments".to_string())
+    );
+    is_filling(&app, "includeDeployments", "includeDeployments=|");
+    // Nothing, said outright, is a value.
+    type_str(&mut app, "\"\"");
+    let run = ran(app.on_key(key(KeyCode::Enter)));
+    assert_eq!(given(&run), ["includeDeployments="]);
 }
 
 #[test]

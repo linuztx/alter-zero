@@ -232,6 +232,17 @@ Type the values in that order, separated by spaces, then press **Enter**.
 **Tab** on a prompt in the list writes it in the same way, to fill in optional
 arguments.
 
+**↑** and **↓** go from one argument to the next. One that isn't next in order
+has its name written for you, and you type its value after it:
+
+```text
+❯ /everything:args-prompt state=
+────────────────────────────────────────────────────────────────
+  city   required · Name of the city
+→ state  optional
+  (2/2)
+```
+
 - The last argument takes the rest of the line, so a sentence needs no quotes.
 - Put quotes around an earlier value with spaces: `"New York" NY`.
 - Give a value by name to skip others or change the order: `state=NY`.
@@ -241,6 +252,8 @@ arguments.
 The command stays in the composer, and the reason shows above it:
 
 - `Missing argument: city`: add the value and press **Enter** again.
+- `Missing value: state`: type the value after `state=`, or press **↑** to go
+  back and leave that argument out.
 - `vercel needs authentication — /mcp`: sign in to the server first. A server
   that is still connecting, failed or turned off says so the same way.
 - `… is disabled while a task is in progress`: wait for the turn to end, or

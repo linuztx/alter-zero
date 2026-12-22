@@ -324,6 +324,46 @@ impl McpPromptInfo {
         (0..self.arguments.len()).find(|index| !before.iter().any(|typed| typed.argument == *index))
     }
 
+    /// The argument `text` names and gives nothing, by a bare `name=`.
+    #[must_use]
+    pub fn unfinished_in(&self, text: &str) -> Option<&str> {
+        let typed = self.typed(text);
+        let bare = typed.iter().find(|typed| typed.value.is_none())?;
+        Some(&self.arguments[bare.argument].name)
+    }
+
+    /// `text` ready for argument `index` to be typed, and the bytes its
+    /// value takes up. One without a value yet goes at the end, behind its
+    /// `name=` unless a word there would fill it anyway. Another's `name=`
+    /// left empty at the end goes, since nothing was typed for it.
+    #[must_use]
+    pub fn ready_for(&self, text: &str, index: usize) -> (String, Range<usize>) {
+        let mut text = text;
+        let mut typed = self.typed(text);
+        if let Some(bare) = typed.pop_if(|last| last.value.is_none() && last.argument != index) {
+            text = &text[..bare.range.start];
+        }
+        if let Some(typed) = typed.iter().find(|typed| typed.argument == index) {
+            return (text.to_string(), typed.range.clone());
+        }
+        // Past the last value, and out of the quote it may have been left in.
+        let is_past = |text: &String| {
+            let typed = self.typed(text);
+            typed.last().is_none_or(|last| last.range.end < text.len())
+        };
+        let mut ready = ["", " ", "\" ", "\\\" "]
+            .iter()
+            .map(|gap| format!("{text}{gap}"))
+            .find(is_past)
+            .unwrap_or_else(|| text.to_string());
+        if self.argument_at(&ready, ready.len()) != Some(index) {
+            ready.push_str(&self.arguments[index].name);
+            ready.push('=');
+        }
+        let end = ready.len();
+        (ready, end..end)
+    }
+
     /// Walk `text`, giving each value to the argument it names, else to the
     /// next one still open. The last one open takes the rest of the text, so
     /// a prompt with one argument needs no quotes.
@@ -1058,6 +1098,57 @@ mod tests {
         assert_eq!(at("state=", 6), Some("state"));
         assert_eq!(at("state=TX ", 9), Some("city"));
         assert_eq!(prompt("help", &[]).argument_at("me", 1), None);
+    }
+
+    #[test]
+    fn a_draft_is_made_ready_for_any_argument() {
+        let three = prompt("three", &[("a", false), ("b", false), ("c", false)]);
+        for (text, name, expected) in [
+            // The next in order needs a space and no name.
+            (" ", "a", " |"),
+            (" one", "b", " one |"),
+            (" one ", "b", " one |"),
+            (" c=x", "a", " c=x |"),
+            // Any other is named, and the name goes when it was given nothing.
+            (" ", "b", " b=|"),
+            (" b=", "c", " c=|"),
+            (" c= ", "a", " |"),
+            (" one c=", "a", " one| "),
+            (" one c=", "c", " one c=|"),
+            // One already typed is gone to, and nothing changes.
+            (" one two three four", "a", " one| two three four"),
+            (" one two three four", "c", " one two three four|"),
+            (" b=\"one two\" x", "b", " b=\"one two\"| x"),
+            // A quote left open is closed, or the name would be part of it.
+            (" \"one tw", "b", " \"one tw\" |"),
+            (" \"one tw ", "c", " \"one tw \" c=|"),
+            (" \"C:\\", "b", " \"C:\\\\\" |"),
+            // An empty name stays when words follow it: without it `y` would
+            // be b's.
+            (" b= x y", "a", " b= x| y"),
+        ] {
+            let index = ["a", "b", "c"].iter().position(|own| *own == name);
+            let index = index.expect("a declared name");
+            let (mut ready, value) = three.ready_for(text, index);
+            assert_eq!(
+                three.argument_at(&ready, value.end),
+                Some(index),
+                "{text:?} for {name}"
+            );
+            assert_eq!(given(&three, &ready), given(&three, text), "{text:?}");
+            ready.insert(value.end, '|');
+            assert_eq!(ready, expected, "{text:?} for {name}");
+        }
+    }
+
+    #[test]
+    fn a_name_given_nothing_is_unfinished() {
+        assert_eq!(weather().unfinished_in("Paris state="), Some("state"));
+        assert_eq!(weather().unfinished_in("state= Paris"), Some("state"));
+        assert_eq!(weather().unfinished_in("city="), Some("city"));
+        for finished in ["", "Paris", "Paris state=\"\"", "Paris=", "city=Paris"] {
+            assert_eq!(weather().unfinished_in(finished), None, "{finished}");
+        }
     }
 
     // ===== the commands =====

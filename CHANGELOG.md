@@ -39,7 +39,8 @@ release heading when a version is cut.
 
 - **Run your MCP servers' prompts as slash commands.** Every prompt a
   connected server offers is listed under `/` as `/server:prompt (MCP)`.
-  Press Enter to send it, with its arguments after the name. The conversation
+  Press Enter to send it, with its arguments after the name: a list under the
+  box says what they are, and ↑/↓ go from one to the next. The conversation
   shows the command over one `Loaded prompt` line, Ctrl+O shows the text the
   server gave, and `/mcp` lists each server's prompts.
   [Run a server's prompts](docs/guides/using-mcp-servers.md#run-a-servers-prompts)

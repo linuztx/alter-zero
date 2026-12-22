@@ -455,8 +455,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   on the top rule and its hint in the model row. Enter saves, Ctrl+J starts
   a line, Esc or Ctrl+C cancels.
 - **MCP prompts** (`docs/extensions/mcp-prompts.md`) list after the app's
-  commands, one row each. The band names a typed one's arguments: `→`
-  follows the caret, ↑/↓ stay the box's.
+  commands, one row each. The band names a typed one's arguments: ↑/↓
+  take the caret, and `→`, to each.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
