@@ -294,9 +294,9 @@ step when there is one:
 ```
 
 You can keep typing while it is written; **Esc** cancels it, and so does
-sending a message. The recap is for you: the agent doesn't read it, and it
-frees up no context the way `/compact` does. It is saved with the
-conversation, so it is there after `--continue`.
+sending a message. The recap is for you. The agent doesn't read it, and unlike
+`/compact` it doesn't free up any context. It is saved with the conversation,
+so it is there after `--continue`.
 
 Leave a conversation of three turns or more for half an hour and a recap is
 written while you are gone, ready when you come back. You count as gone from
