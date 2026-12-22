@@ -210,30 +210,50 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     if app.agent_group().is_some() || !app.tool_queue().is_empty() {
         return Some(preview_tool_lines(app, width));
     }
-    if app.tool_drafts().previews().next().is_some() {
+    if strip_drafts(app).next().is_some() {
         return Some(drafting_lines(app, width));
     }
     let group = open_group_lines(app, width);
     if !group.is_empty() {
         return Some(group);
     }
-    app.live_thought()
-        .map(|thought| live_reasoning_lines(thought, app.pulse(), width))
+    strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
 }
 
-/// The strip while the model generates a `write`: the open group — which a
-/// write into the scratchpad joins, counting its lines as they arrive — over
-/// the cells of the writes that are no part of it, among them one whose path
-/// is not out yet (`docs/tools/tool-groups.md` *Scratchpad edits*). The one walk
-/// [`preview_lines`] and `preview_rows` share for the branch, so the rows
-/// reserved and the rows drawn agree.
+/// A short phase settles directly. Only its live indicators wait, so Ctrl+O,
+/// the token tally and the reply all advance immediately.
+fn thinking_ready(app: &App) -> bool {
+    app.settings().verbose
+        || app
+            .status()
+            .and_then(|status| status.thinking)
+            .is_some_and(|elapsed| elapsed >= REASONING_PREVIEW_DELAY)
+}
+
+/// A group holds the preview through a thought. A hidden block must leave
+/// the group's frozen rows alone even when the strip overflows.
+fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
+    app.live_thought()
+        .filter(|_| app.tool_group_range().is_none() && thinking_ready(app))
+}
+
+/// In the compact strip a write can still join the scratchpad group until
+/// its path closes. Keep that draft out of both the paint and the scrollback
+/// signature. Verbose cells and the agent view show every draft immediately.
+fn strip_drafts(app: &App) -> impl Iterator<Item = &crate::app::ToolDraft> {
+    let agent = app.viewed_agent();
+    let drafts = agent.map_or_else(|| app.tool_drafts(), |run| run.drafts());
+    let immediate = agent.is_some() || app.settings().verbose;
+    drafts
+        .previews()
+        .filter(move |draft| immediate || !draft.path_pending())
+}
+
+/// Scratchpad writes stream into the group. Only the other visible drafts
+/// need their own cells and separators (docs/tools/tool-groups.md).
 pub(super) fn drafting_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let mut lines = open_group_lines(app, width);
-    for draft in app
-        .tool_drafts()
-        .previews()
-        .filter(|draft| !app.is_group_draft(draft))
-    {
+    for draft in strip_drafts(app).filter(|draft| !app.is_group_draft(draft)) {
         if !lines.is_empty() {
             lines.push(Line::default());
         }
@@ -517,8 +537,15 @@ pub(super) fn strip_lines(
         } else {
             // While some task is in progress the spinner wears its
             // activeForm instead of the turn's verb (docs/tools/task-tools.md).
-            app.status()
-                .map(|status| styled_status_line(status, app.live_verb(), app.spinner(), width))
+            app.status().map(|status| {
+                super::status::render_status_line(
+                    status,
+                    app.live_verb(),
+                    app.spinner(),
+                    width,
+                    thinking_ready(app),
+                )
+            })
         };
         lines.push(line.unwrap_or_default());
         // The rows hanging off the status line, in `hang_rows`' sum: the
@@ -610,8 +637,8 @@ fn strip_preview_is_live_cells(app: &App) -> bool {
     }
     app.agent_group().is_some()
         || !app.tool_queue().is_empty()
-        || app.tool_drafts().previews().next().is_some()
-        || app.reasoning().is_some()
+        || strip_drafts(app).next().is_some()
+        || strip_thought(app).is_some()
         || app.tool_group_range().is_some()
 }
 
@@ -656,7 +683,7 @@ pub(super) fn strip_flow_key(app: &App) -> u64 {
     let mut hasher = DefaultHasher::new();
     app.agent_view.hash(&mut hasher);
     strip_has_status(app).hash(&mut hasher);
-    app.reasoning().is_some().hash(&mut hasher);
+    strip_thought(app).is_some().hash(&mut hasher);
     app.streaming_text().is_some().hash(&mut hasher);
     let queue = app
         .viewed_agent()
@@ -683,10 +710,7 @@ pub(super) fn strip_flow_key(app: &App) -> u64 {
     // streaming or the head it settles on — never on its rows: a streamed
     // line re-signs nothing, while the flip, which replaces every row, does
     // (docs/tools/write-streaming.md).
-    let drafts = app
-        .viewed_agent()
-        .map_or_else(|| app.tool_drafts(), |run| run.drafts());
-    for draft in drafts.previews() {
+    for draft in strip_drafts(app) {
         draft.path().hash(&mut hasher);
         draft.path_pending().hash(&mut hasher);
         draft.finished().hash(&mut hasher);

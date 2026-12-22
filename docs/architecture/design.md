@@ -1569,21 +1569,22 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - On `ToolEnd{output,ok,truncated}`: `end_tool` records the finished tool; commit it
   *collapsed* (green/red) to scrollback. The full output is kept for the Ctrl+O
   view.
-- On `ThinkingStart`/`ThinkingEnd`: the loop flips its `thinking_start` `Instant`
-  so the status line shows/drops `Thinking for Ns`; nothing is committed (thinking
-  is live-only). Each `ThinkingChunk` in between is counted into the token tally
-  (`App::push_thinking`, which also accumulates it for the thinking stream's
-  live block when a phase is open — `docs/rendering/thinking-stream.md`), so the count keeps
-  ticking while the model thinks.
+- On `ThinkingStart`/`ThinkingEnd` the loop starts and stops the phase
+  clock. Each `ThinkingChunk` counts toward the tally immediately. In the
+  main conversation with **Verbose output** off, the live block and
+  `Thinking for Ns` clause wait 150 ms on that clock. The transcript
+  receives the thought immediately when thinking is shown. The phase
+  settles without delay, either as a summary or inside an open group
+  (`docs/rendering/thinking-stream.md`).
 - On `ToolCallDelta(piece)`: the model is generating a call. The piece is
   counted into the tally and folded into the round's drafts
-  (`App::push_tool_call_fragment`); a `write`'s file streams into a live cell
-  — the newest ten rows while it arrives, the first ten once it has, under a
-  `● Write(waiting for path…)` header until the path has arrived, since some
-  models write the content first — and the
-  piece that opens it flushes the text segment first, like a `ToolStart`.
-  Nothing is committed: the cell commits when the call resolves
-  (`docs/tools/write-streaming.md`).
+  (`App::push_tool_call_fragment`). The piece that opens a `write` flushes
+  the text segment first. With **Verbose output** off the main strip waits
+  for the path before choosing a scratchpad group or a file preview. Ctrl+O
+  and verbose cells show the draft immediately, with `waiting for path…`
+  until the path arrives. A file preview follows the newest ten rows, then
+  shows the first ten once the content closes. The call commits when it
+  resolves (`docs/tools/write-streaming.md`).
 - On `StreamDone`: clear streaming state and end the turn (record the `Done for Ns`
   summary), then commit the final text segment + spacer + the summary. Because the
   streaming strip (preview + gap + status + gap) is drawn *above* the box, the loop first

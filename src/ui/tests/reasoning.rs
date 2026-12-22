@@ -232,6 +232,7 @@ fn a_long_think_stands_four_rows_tall_in_the_strip() {
     app.begin_stream();
     app.begin_reasoning();
     app.push_thinking(&twenty_lines());
+    app.set_status_times(Duration::from_secs(1), Some(Duration::from_secs(1)));
     let width = 60;
     let pv = preview_rows(&app, width);
     assert_eq!(pv, 4, "the header plus three rows of thought");
@@ -282,6 +283,7 @@ fn the_live_block_wraps_only_what_arrived_since_the_last_frame() {
     app.begin_stream();
     app.begin_reasoning();
     app.push_thinking(&paragraph(4_000));
+    app.set_status_times(Duration::from_secs(1), Some(Duration::from_secs(1)));
     let (_, first) = block_and_scan(&app, 80);
     assert!(
         first >= 100_000,
@@ -446,6 +448,71 @@ fn the_live_bullet_blinks_but_the_committed_one_never_does() {
 }
 
 #[test]
+fn a_brief_compact_thought_never_opens_the_strip_but_still_settles() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.begin_reasoning();
+    app.push_thinking("one\ntwo\nthree");
+    for ms in [0, 12, 149] {
+        app.set_status_times(Duration::from_secs(20), Some(Duration::from_millis(ms)));
+        assert_eq!(preview_rows(&app, 44), 0);
+        assert!(crate::ui::view_flow_signature(&app, 44, 10, usize::MAX).is_none());
+        let strip = crate::ui::live::strip_lines(&app, 100, None, 0);
+        assert!(!plain(&strip[0]).contains("Thinking for"));
+        assert!(plain(&strip[0]).contains("tokens"));
+    }
+    assert!(
+        transcript_lines(&app, 44)
+            .iter()
+            .any(|line| plain(line).contains("three"))
+    );
+    let thought = app.finish_reasoning(0).expect("keep the brief thought");
+    assert!(plain(&reasoning_lines(&thought, 44)[0]).starts_with("Thought for 0s"));
+    assert!(
+        transcript_lines(&app, 44)
+            .iter()
+            .any(|line| plain(line).contains("three"))
+    );
+}
+
+#[test]
+fn the_compact_thinking_block_and_status_use_the_phase_clock() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.begin_reasoning();
+    app.push_thinking("one\ntwo\nthree");
+    for (ms, visible) in [(149, false), (150, true), (1_000, true)] {
+        app.set_status_times(Duration::from_secs(20), Some(Duration::from_millis(ms)));
+        let rows = preview_rows(&app, 44);
+        assert_eq!(rows, if visible { 4 } else { 0 });
+        let strip = crate::ui::live::strip_lines(&app, 100, None, rows);
+        assert_eq!(
+            strip
+                .iter()
+                .any(|line| plain(line).contains("Thinking for")),
+            visible
+        );
+        assert_eq!(plain(&strip[0]).contains("Thinking…"), visible);
+    }
+}
+
+#[test]
+fn verbose_thinking_is_visible_immediately() {
+    let mut app = verbose_app();
+    app.begin_stream();
+    app.begin_reasoning();
+    app.push_thinking("sample");
+    app.set_status_times(Duration::ZERO, Some(Duration::ZERO));
+    assert_eq!(preview_rows(&app, 44), 2);
+    let strip = crate::ui::live::strip_lines(&app, 100, None, 2);
+    assert!(
+        strip
+            .iter()
+            .any(|line| plain(line).contains("Thinking for 0s"))
+    );
+}
+
+#[test]
 fn a_live_phase_previews_in_the_strip() {
     // The strip's preview slot shows the block, and `preview_rows` sizes
     // exactly what `preview_lines` draws (the strip's debug_assert).
@@ -453,6 +520,7 @@ fn a_live_phase_previews_in_the_strip() {
     app.begin_stream();
     app.begin_reasoning();
     app.push_thinking("a\nb");
+    app.set_status_times(Duration::from_secs(1), Some(Duration::from_secs(1)));
     let width = 60;
     let pv = preview_rows(&app, width);
     assert_eq!(pv, 3, "header + two rows");
@@ -548,6 +616,7 @@ fn the_live_block_stays_inside_the_frame_budget_on_a_long_paragraph() {
     app.begin_stream();
     app.begin_reasoning();
     app.push_thinking(&paragraph(35_000));
+    app.set_status_times(Duration::from_secs(1), Some(Duration::from_secs(1)));
     let _ = block_and_scan(&app, 80); // the first wrap
     let frames = 10u32;
     let mut total = Duration::ZERO;

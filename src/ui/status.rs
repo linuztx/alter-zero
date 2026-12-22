@@ -397,6 +397,18 @@ pub fn styled_status_line(
     spinner: Spinner,
     width: u16,
 ) -> Line<'static> {
+    render_status_line(status, verb, spinner, width, true)
+}
+
+/// The main strip can defer the thinking clause together with its preview
+/// without changing the phase clock or the status used by other views.
+pub(super) fn render_status_line(
+    status: &TurnStatus,
+    verb: Option<&str>,
+    spinner: Spinner,
+    width: u16,
+    show_thinking: bool,
+) -> Line<'static> {
     let dim = Style::new().fg(status_detail_color());
     let mut spans = spinner_spans(spinner, status.elapsed);
     // While no connection can be made the line says so in the verb slot —
@@ -453,7 +465,7 @@ pub fn styled_status_line(
     }
     // The thinking clause wears the thinking colour — the footer's thinking
     // mode wears it too — so what is happening reads apart from the counts.
-    if let Some(thinking) = status.thinking {
+    if show_thinking && let Some(thinking) = status.thinking {
         spans.push(Span::styled(
             format!(" · Thinking for {}", format_elapsed(thinking.as_secs())),
             Style::new().fg(status_thinking_color()),

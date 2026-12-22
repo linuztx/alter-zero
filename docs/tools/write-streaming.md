@@ -8,8 +8,9 @@ the tool-call fragments for the status line's token tally
 appeared only once the whole round had finished, so for half a minute the
 user watched `↓ 4.1k tokens` climb with no sign of what was being written.
 
-The cell now goes up the moment the model names the call, and the file
-appears in it as the model writes it:
+The main strip opens the file preview as soon as it knows the path. With
+**Verbose output** on, the preview opens as soon as the model names the call.
+Ctrl+O shows the draft from the start in either mode.
 
 ```
 While the content streams:                    Once it has all arrived:
@@ -199,7 +200,7 @@ geometry is the committed cell's, so the two cannot drift:
 The window flips from tail to head on the content's closing quote, or when the
 round seals without one. It does not wait for the call to be announced. A
 `content` streamed before its `file_path` shows its head, under the waiting
-header, while the path is still arriving.
+header in verbose mode while the path is still arriving.
 
 Queued, a `Write` with an adopted draft shows the head under `Waiting…` instead
 of the bare `⎿ Waiting…` row. This applies in the live strip only. The
@@ -245,6 +246,17 @@ where the every-line cache's resident cost was about twenty-seven
 (`docs/performance/memory.md`).
 
 ## Waiting for the path
+
+In the default compact view, the main strip leaves the preview slot alone
+until the path string closes. The token tally advances and Ctrl+O shows
+the full file. A scratchpad path joins the existing group directly. Any
+other path reveals the ordinary preview, including content already received.
+This avoids opening a file preview that can grow to thirteen rows and
+disappear in a single frame on a short terminal. A sealed call with no
+path keeps the ordinary fallback.
+
+The following waiting header appears in verbose mode, the agent session
+view and Ctrl+O.
 
 A model writes a call's arguments in whatever order it chooses, and some write
 the `content` first. The whole file then streams before anything names it,
@@ -306,9 +318,9 @@ off (the default): once its path is out and inside a session's scratchpad
 `⎿` row names its file (`docs/tools/tool-groups.md` *Scratchpad edits*). The branch
 is one walk, `ui::live::drafting_lines`, shared by the rows reserved and the
 rows drawn: the open group, then a cell for every draft that is not part of
-it. A draft whose path has not finished arriving is one of those — nothing
-says yet where it writes — so its cell, `waiting for path…`, streams under
-the group, which stays open over it; only a path outside every scratchpad
+it and is ready to show. While a path is pending in compact mode, the draft
+contributes neither a cell nor a blank separator to the strip and leaves
+any existing scrollback flow alone. Only a path outside every scratchpad
 closes the group
 (`App::draft_ends_group`, asked by the boundary after each piece). Once the
 batch adopts the drafts, a scratchpad `Write` the group counts takes its

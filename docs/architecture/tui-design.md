@@ -403,20 +403,19 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `Goal instructions` in the usual dim style, showing the `goal_update`
   block verbatim. The opening `user_goal`
   block appears in Ctrl+D, not as a second transcript entry.
-- **A tool cell** is a bold `● Name(args)` over a `⎿` result
-  (`ui::tool_header_lines`). The bullet is its state: dim while it waits
-  (`⎿ Waiting…`), blinking grey while it runs, then green or red. A path
-  follows the path display rule (`docs/tools/tools.md`); a long header is
-  cut at `TOOL_HEADER_MAX_ROWS` rows on `…`.
-- **Output folds, counted in the unit Ctrl+O shows**: a settled command shows
-  `TOOL_FOLD_ROWS` rows over `… +N lines (ctrl+o to expand)` — or one more
-  row whole, since a hint must not cost the row it hides; a file cell peeks
-  `FILE_PEEK_LINES`; a `!` command never folds. A cell never grows when it
-  settles.
-- **Live things settle into facts**: `● Thinking…` becomes a dim,
-  bullet-less `Thought for 1m 5s · 1.5k tokens`; a group's `● Reading 2
-  files…` becomes `Read 2 files (ctrl+o to expand)`; a turn ends on
-  `Hatched for 12s · 11:14 PM`, the time it finished (`docs/rendering/thinking-stream.md`,
+- **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
+  `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while
+  running, then turns green or red. Cap headers at `TOOL_HEADER_MAX_ROWS`
+  with `…`. Follow `docs/tools/tools.md` for paths. With **Verbose output** off,
+  wait for the path so scratchpad writes join their group directly.
+- **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
+  `… +N lines (ctrl+o to expand)` or show a lone extra row whole. Files
+  peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
+- **Live cells settle into facts**. With **Verbose output** off, show the thinking
+  block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less
+  `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
+  `Read 2 files (ctrl+o to expand)`. End turns with the finish time,
+  `Hatched for 12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
   `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block

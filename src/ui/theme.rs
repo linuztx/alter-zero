@@ -383,6 +383,10 @@ pub(super) fn reasoning_text_color() -> Color {
 /// Italic: the one cue separating a thought's `⎿` body from a tool's.
 pub(super) const REASONING_TEXT_MODIFIER: Modifier = Modifier::ITALIC;
 
+/// Wait one short burst before showing either compact thinking indicator.
+/// The phase clock is independent of how long the turn has been running.
+pub(super) const REASONING_PREVIEW_DELAY: Duration = Duration::from_millis(150);
+
 /// The live block's header, under which the thought tails.
 pub(super) const REASONING_RUNNING: &str = "Thinking…";
 
