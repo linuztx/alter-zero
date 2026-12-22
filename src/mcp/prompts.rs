@@ -59,6 +59,7 @@ pub fn parse_prompts_page(result: &Value) -> (Vec<McpPromptInfo>, Option<String>
 
 fn parse_prompt(item: &Value) -> Option<McpPromptInfo> {
     let mut arguments: Vec<McpPromptArgument> = Vec::new();
+    let mut named = HashSet::new();
     for item in item
         .get("arguments")
         .and_then(Value::as_array)
@@ -66,7 +67,7 @@ fn parse_prompt(item: &Value) -> Option<McpPromptInfo> {
         .flatten()
     {
         let Some(name) = name_of(item) else { continue };
-        if arguments.iter().any(|argument| argument.name == name) {
+        if !named.insert(name.clone()) {
             continue;
         }
         arguments.push(McpPromptArgument {
