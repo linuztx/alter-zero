@@ -23,6 +23,10 @@ pub enum Action {
     /// Ctrl+V-attached images travel separately — the loop drains
     /// [`App::take_submission_images`] for their paths. See `docs/input/image-paste.md`.
     Submit(String),
+    /// An MCP prompt's command: start a turn for it as [`Submit`](Action::Submit)
+    /// does — attached images included — and fetch the prompt's text from
+    /// its server before the request. See `docs/extensions/mcp-prompts.md`.
+    RunMcpPrompt(McpPromptRun),
     /// The user pressed Ctrl+V (or Ctrl+Alt+V) to paste an image. The decision is
     /// pure; the loop does the clipboard I/O ([`crate::clipboard`]) and calls
     /// [`App::attach_image`] on success (or commits a red notice on failure). See

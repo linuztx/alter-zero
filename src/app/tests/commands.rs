@@ -39,6 +39,7 @@ fn command_query_is_none_for_non_command_input() {
     assert_eq!(command_query("/a\nb"), None); // a newline ends the token too
     assert_eq!(command_query("/etc/hosts"), None); // a path, not a name
     assert_eq!(command_query("/etc/"), None); // from its second slash on
+    assert_eq!(command_query("/src/main.rs:12"), None); // a line in one, too
 }
 
 #[test]

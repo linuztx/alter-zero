@@ -51,6 +51,7 @@ mod look;
 mod mascot;
 mod mascot_motion;
 mod mcp_menu;
+mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
@@ -94,6 +95,7 @@ pub use self::commands::{
 };
 pub use self::compact::{BackgroundCompaction, COMPACT_VERB, Compaction, CompactionRow};
 pub(crate) use self::compact::{estimate_messages_tokens, message_tokens};
+use self::composer::SavedDraft;
 pub use self::composer::{SHELL_EMPTY_NOTICE, shell_query};
 pub use self::context_usage::{ContextUsagePage, ContextUsageRow};
 pub use self::diff::{DiffFilter, DiffFocus, DiffReview};
@@ -119,6 +121,8 @@ pub use self::mascot_motion::{
 pub use self::mcp_menu::{
     McpAuthView, McpClientField, McpClientForm, McpMenu, McpPage, McpServerAction, server_actions,
 };
+pub(crate) use self::mcp_prompts::PromptArguments;
+pub use self::mcp_prompts::{McpPromptRun, PROMPT_AGENT_VIEW_NOTICE};
 pub use self::model_picker::{ModelLoad, ModelPicker, ProviderList, ProviderLoad};
 pub use self::open_elsewhere::{
     FORKED_NOTICE, OPEN_ELSEWHERE_TITLE, OpenElsewhere, STILL_OPEN_ELSEWHERE_NOTICE,
@@ -576,6 +580,16 @@ pub struct App {
     /// until the next edit. The choices depend on the live caret position.
     /// See `docs/slash-commands/goal.md`.
     goal_selection: Option<usize>,
+    /// The prompts the session's MCP servers offer, each a slash command
+    /// ([`set_mcp_prompts`](Self::set_mcp_prompts),
+    /// `docs/extensions/mcp-prompts.md`).
+    mcp_prompts: crate::mcp::McpPrompts,
+    /// Esc put away the band naming a prompt's arguments; the next edit
+    /// brings it back.
+    prompt_band_hidden: bool,
+    /// What the last toast that refused a prompt said, so that running one
+    /// takes it down and no other.
+    prompt_refused: Option<String>,
     /// The open `@` file picker (when the cursor is in an `@token`); `None` when
     /// closed. Esc dismisses it (sticky within the token); the boundary fetches
     /// its matches asynchronously. See `App::refresh_file_search` and

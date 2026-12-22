@@ -31,7 +31,7 @@
 //! | `mod.rs` | The [`Session`] struct and [`StatusClocks`] — the shared state. |
 //! | [`event_loop`] | [`event_loop::run`]: the `select!` over every source that wakes the loop, the loop-bottom work, the teardown. |
 //! | [`actions`] | The [`alter_zero::app::Action`] dispatch — one method per key-press outcome. |
-//! | [`turn`] | Starting and ending turns: user, queued, `!` shell, background follow-up, `/compact`. |
+//! | [`turn`] | Starting and ending turns: user, queued, an MCP prompt's, `!` shell, background follow-up, `/compact`. |
 //! | [`stream`] | Folding one streamed reply event into `App` + scrollback. |
 //! | [`agent`] | Subagent events, the roster's clocks, the linger sweep (`docs/agents/agent-tool.md`). |
 //! | [`background`] | Background-shell events and settling their notices (`docs/tools/background.md`). |
@@ -56,7 +56,7 @@
 //! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
 //! | [`plugin_cli`] | The `alter-zero plugin` subcommands: resolving a plugin's name, the store operation, the printout (`docs/extensions/plugins.md`). |
 //! | [`plugins`] | The plugins on in this directory, the `/plugins` page's worker, and the reload after a change (`docs/extensions/plugins.md`). |
-//! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / transcript-render jobs. |
+//! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / MCP-prompt / transcript-render jobs. |
 //! | [`worktree`] | `/worktree`'s git runs on workers, and the switch that ends the session and starts the next one in another checkout (`docs/sessions/worktree.md`). |
 //! | [`host`] | Clocks, dates, the OS string, ids — the raw impurities. |
 
@@ -334,6 +334,12 @@ pub(crate) struct Session<'t> {
     /// MCP server state changes (`docs/extensions/mcp.md`) — never swapped either;
     /// connections outlive turns like background shells.
     mcp_rx: tokio::sync::mpsc::UnboundedReceiver<alter_zero::llm::mcp::McpEvent>,
+    /// The text of the MCP prompt a turn waits for
+    /// (`docs/extensions/mcp-prompts.md`), and the round the last one was
+    /// asked under: an answer to an older one is dropped.
+    prompt_tx: tokio::sync::mpsc::UnboundedSender<workers::PromptLoad>,
+    prompt_rx: tokio::sync::mpsc::UnboundedReceiver<workers::PromptLoad>,
+    prompt_round: u64,
     /// The telemetry ping worker's report (`docs/distribution/telemetry.md`): the UTC day
     /// it delivered and the version the ping carried, which the **loop**
     /// then records in `telemetry.json` — the worker never writes the file,
@@ -505,7 +511,8 @@ pub(crate) struct Session<'t> {
     tips_saved: Option<usize>,
 
     // ----- the in-flight turn -----
-    /// One turn, including any wait for newly approved MCP servers.
+    /// One turn, including any wait for newly approved MCP servers or for an
+    /// MCP prompt's text.
     inflight: Option<turn::InFlight>,
     /// Opening hooks for the submitted prompt (docs/slash-commands/goal.md).
     goal_clearance: Option<alter_zero::llm::PromptClearance>,

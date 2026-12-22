@@ -6,6 +6,9 @@
 //!
 //! - [`Session::start_turn`] — the user's message(s). A `Submit` is a batch of
 //!   one; a queue flush sends one batch as a single turn (`docs/input/queue.md`).
+//! - [`Session::run_mcp_prompt`] — an MCP server's prompt, run by its slash
+//!   command: the command opens the turn, and the request goes out once the
+//!   server has given the text (`docs/extensions/mcp-prompts.md`).
 //! - [`Session::run_shell`] — a `!command`, run locally but on the same reply
 //!   channel, so the status strip, the Esc interrupt and the resize repaint work
 //!   with no special cases (`docs/input/shell-command.md`).
@@ -32,20 +35,24 @@
 //! (`docs/input/interrupt.md`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use alter_zero::app::{QueuedTurn, Role};
+use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
+use alter_zero::mcp::McpPromptCommand;
 use alter_zero::paste;
 use alter_zero::project_doc;
+use alter_zero::skills::SkillError;
 use alter_zero::stream::{CancelToken, ReplySource, StreamEvent};
 use alter_zero::ui;
 
 use super::Session;
 use super::shell::spawn_shell_command;
+use super::workers::{PromptLoad, spawn_prompt_load};
 
 /// One turn's user input handed to [`Session::start_turn`]: the text message(s)
 /// — a Submit is a batch of one, a queue flush a batch — plus any Ctrl+V-attached
@@ -61,12 +68,36 @@ pub(crate) struct TurnInput {
 /// /clear and shutdown can discard it exactly as they stop a running turn.
 pub(super) enum InFlight {
     Running(CancelToken, JoinHandle<()>),
+    /// An MCP prompt's command is recorded and its text is on the way
+    /// (`docs/extensions/mcp-prompts.md`); `prompt` and `images` are what
+    /// was submitted with it.
+    LoadingPrompt {
+        cancel: CancelToken,
+        handle: JoinHandle<()>,
+        round: u64,
+        command: Arc<McpPromptCommand>,
+        prompt: String,
+        images: Vec<PathBuf>,
+    },
     WaitingForMcp {
         prompt: String,
         images: Vec<PathBuf>,
         synthetic: bool,
         deadline: Option<Instant>,
     },
+}
+
+impl InFlight {
+    /// Stop it, handing back the thread left to wind down, if it has one.
+    pub(super) fn cancel(self) -> Option<JoinHandle<()>> {
+        match self {
+            Self::Running(cancel, handle) | Self::LoadingPrompt { cancel, handle, .. } => {
+                cancel.cancel();
+                Some(handle)
+            }
+            Self::WaitingForMcp { .. } => None,
+        }
+    }
 }
 
 impl Session<'_> {
@@ -77,6 +108,105 @@ impl Session<'_> {
     /// job to skip. See `docs/input/queue.md`.
     pub(crate) fn start_turn(&mut self, input: TurnInput) {
         let TurnInput { mut texts, images } = input;
+        let started = self.app.skills_started_by(&texts);
+        let (prompt, images, broken) = self.open_turn(&texts, images);
+        // The prompt runs a batch together, and only the start of a message
+        // runs a skill, so the messages go to the backend beside it
+        // (docs/input/slash-skills.md). A goal's objective is no message, and
+        // with skills off a name is a word.
+        if self.app.submitting_goal() {
+            texts.clear();
+        }
+        if let Some(reason) = self.app.missing_skill(&texts, &started, &broken) {
+            self.fail_reply(reason);
+            return;
+        }
+        if !self.app.settings().skills_offered() {
+            texts.clear();
+        }
+        self.steer.open_with(texts);
+        self.begin_reply(prompt, images, false);
+    }
+
+    /// End the turn that is starting on `reason`, with nothing asked of the
+    /// backend. A thread reports it in the slot a reply's would have, so the
+    /// loop and a headless run settle it as any other turn that failed.
+    fn fail_reply(&mut self, reason: String) {
+        let tx = self.tx.clone();
+        let handle = thread::spawn(move || {
+            let _ = tx.send(StreamEvent::Error(reason));
+        });
+        self.inflight = Some(InFlight::Running(CancelToken::new(), handle));
+    }
+
+    /// Run an MCP prompt's command (`docs/extensions/mcp-prompts.md`): what
+    /// was typed opens the turn at once, and a worker asks the server for the
+    /// text the turn is about ([`Session::on_prompt_load`]).
+    pub(crate) fn run_mcp_prompt(&mut self, run: McpPromptRun) {
+        let images = self.app.take_submission_images();
+        let (prompt, images, _) = self.open_turn(&[run.text], images);
+        self.app.begin_prompt_load(&run.command.server);
+        self.prompt_round += 1;
+        let cancel = CancelToken::new();
+        let handle = spawn_prompt_load(
+            self.prompt_round,
+            self.mcp.clone(),
+            Arc::clone(&run.command),
+            run.arguments,
+            self.secrets.clone(),
+            cancel.clone(),
+            self.prompt_tx.clone(),
+        );
+        self.inflight = Some(InFlight::LoadingPrompt {
+            cancel,
+            handle,
+            round: self.prompt_round,
+            command: run.command,
+            prompt,
+            images,
+        });
+    }
+
+    /// The server answered: the text joins the conversation under its command
+    /// and the request goes out, or the command goes back to the box with
+    /// what went wrong. An answer to a turn that has since ended is dropped.
+    pub(crate) fn on_prompt_load(&mut self, load: PromptLoad) {
+        let (command, prompt, images) = match self.inflight.take() {
+            Some(InFlight::LoadingPrompt {
+                round,
+                command,
+                prompt,
+                images,
+                ..
+            }) if round == load.round => (command, prompt, images),
+            other => {
+                self.inflight = other;
+                return;
+            }
+        };
+        match load.result {
+            Ok(text) => {
+                let block = self.commit_prompt(&command, &text);
+                self.begin_reply(format!("{prompt}\n\n{block}"), images, false);
+            }
+            Err(reason) => {
+                self.app.fail_prompt(&command, &reason);
+                self.submission_returned();
+                self.dispatch_after_turn();
+            }
+        }
+        self.frame.schedule_frame();
+    }
+
+    /// The opening half of a user's turn, everything but its request: what
+    /// was sent is on screen and in history, and the turn is under way.
+    /// Returns what the request opens on, the joined text and its pictures,
+    /// and the skills it found that did not parse.
+    fn open_turn(
+        &mut self,
+        texts: &[String],
+        images: Vec<(String, PathBuf)>,
+    ) -> (String, Vec<PathBuf>, Vec<SkillError>) {
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
         // placeholder, in text-occurrence order — a merged batch's duplicate
@@ -85,7 +215,7 @@ impl Session<'_> {
         // order (docs/input/image-paste.md).
         let image_count = images.len();
         let paths: Vec<PathBuf> = images.iter().map(|(_, path)| path.clone()).collect();
-        let mut per_text = paste::distribute_images(&texts, images);
+        let mut per_text = paste::distribute_images(texts, images);
         // Committing is suppressed while an agent session view covers the screen
         // (a queued main turn can dispatch there) — the return's purge-rebuild
         // regenerates the bubbles from history (docs/agents/agent-tool.md) — and while
@@ -109,9 +239,6 @@ impl Session<'_> {
             }
         }
         self.app.begin_stream();
-        if !self.headless && self.models.is_real() && self.app.settings().tools {
-            self.app.include_goal_guidance();
-        }
         // Count the user's uploaded input into the tally (arrow ↑) so the status
         // shows `↑ N tokens` during the backend's pre-stream pause, before its
         // first chunk flips the arrow back to ↓. Any Ctrl+V-attached images add
@@ -129,7 +256,6 @@ impl Session<'_> {
         // the turn that just ended may have written a `SKILL.md`, and a skill
         // the user drops in mid-session must not need a restart to be seen.
         // Re-renders the listing this turn's context is about to carry.
-        let started = self.app.skills_started_by(&texts);
         let broken = self.rescan_skills();
         self.rescan_agents();
         // The daily ping's day rollover (`docs/distribution/telemetry.md`): a session left
@@ -141,44 +267,7 @@ impl Session<'_> {
         self.telemetry_day_check();
         // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
         self.update_day_check();
-        // The rollout exists before the turn's thread does (codex's rule: the
-        // file exists before the hook runs), so the turn's first hook — its
-        // `UserPromptSubmit` — already names the transcript instead of racing
-        // the loop-bottom sync that would otherwise create it, which then has
-        // nothing left to write (docs/extensions/hooks.md).
-        let submitting_goal = self.app.submitting_goal() && self.models.is_real();
-        if submitting_goal {
-            self.recorder.prepare_goal_submission();
-        } else {
-            self.sync_rollout();
-        }
-        // The prompt runs a batch together, and only the start of a message
-        // runs a skill, so the messages go to the backend beside it
-        // (docs/input/slash-skills.md). A goal's objective is no message, and
-        // with skills off a name is a word.
-        if self.app.submitting_goal() {
-            texts.clear();
-        }
-        if let Some(reason) = self.app.missing_skill(&texts, &started, &broken) {
-            self.fail_reply(reason);
-            return;
-        }
-        if !self.app.settings().skills_offered() {
-            texts.clear();
-        }
-        self.steer.open_with(texts);
-        self.begin_reply(prompt, paths, false);
-    }
-
-    /// End the turn that is starting on `reason`, with nothing asked of the
-    /// backend. A thread reports it in the slot a reply's would have, so the
-    /// loop and a headless run settle it as any other turn that failed.
-    fn fail_reply(&mut self, reason: String) {
-        let tx = self.tx.clone();
-        let handle = thread::spawn(move || {
-            let _ = tx.send(StreamEvent::Error(reason));
-        });
-        self.inflight = Some(InFlight::Running(CancelToken::new(), handle));
+        (prompt, paths, broken)
     }
 
     /// The `[PROMPT]` CLI shortcut (`docs/cli/cli.md`): the message given on the
@@ -464,8 +553,26 @@ impl Session<'_> {
     }
 
     /// Derive the request from the conversation and the final tool listing
-    /// only once the review and any first connection have settled.
+    /// only once the review and any first connection have settled, and an MCP
+    /// prompt's text has arrived.
     fn spawn_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        if !synthetic {
+            // A goal set while the turn waited belongs in its request, not
+            // the next turn's.
+            if !self.headless && self.models.is_real() && self.app.settings().tools {
+                self.app.include_goal_guidance();
+            }
+            // The rollout exists before the turn's thread does (codex's rule:
+            // the file exists before the hook runs), so the turn's first hook
+            // — its `UserPromptSubmit` — already names the transcript instead
+            // of racing the loop-bottom sync that would otherwise create it,
+            // which then has nothing left to write (docs/extensions/hooks.md).
+            if self.app.submitting_goal() && self.models.is_real() {
+                self.recorder.prepare_goal_submission();
+            } else {
+                self.sync_rollout();
+            }
+        }
         let context = context::context_messages_full(
             self.app.user_instructions.as_deref(),
             self.app.listings.as_deref(),
@@ -642,10 +749,8 @@ impl Session<'_> {
         // in the middle of it — so herdr-core is told idle when it ends, not
         // done (docs/cli/herdr.md).
         self.herdr_interrupted();
-        if let Some(InFlight::Running(cancel, handle)) = self.inflight.take() {
-            cancel.cancel();
-            self.reaping.push(handle);
-        }
+        let stopped = self.inflight.take().and_then(InFlight::cancel);
+        self.reaping.extend(stopped);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         self.tx = tx;
         self.reply_rx = rx;

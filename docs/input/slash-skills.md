@@ -73,7 +73,10 @@ opens with `/` further down a message starts nothing either.
 row, `/init with words after it` goes out as the plain message it has always
 been, and `$init` still mentions it. A speed tier's row (`/fast`,
 `docs/llm/fast-mode.md`) only hides a skill of its name from the list: which
-tiers there are changes with the model, and what a message does must not.
+tiers there are changes with the model, and what a message does must not. An
+MCP server's prompts change with the server, so one called `/vercel:deploy`
+gives way to a plugin's skill of that name, row and all
+(`docs/extensions/mcp-prompts.md`).
 
 **The words stay in the message.** Nothing is cut from it and nothing is
 substituted into the skill: `$ARGUMENTS` in a body is left as its author wrote
@@ -85,8 +88,9 @@ context, and the body arrives right after it.
 gets the executor's one-line reminder in place of the body.
 
 **A path is sent, a typo is not.** A second `/` ends the search for a command,
-so `/etc/hosts is wrong?` and a bare `/etc/hosts` are messages. `/comit` stays
-in the box under `No matching commands`, as a mistyped command always has.
+so `/etc/hosts is wrong?` and a bare `/etc/hosts` are messages. After a `:` it
+is part of an MCP prompt's name, as in `/notes:daily/plan`. `/comit` stays in
+the box under `No matching commands`, as a mistyped command always has.
 
 ## Who may start one
 
@@ -118,9 +122,9 @@ user: the app's own call needs it in the request.
 
 ## The `/` menu
 
-`App::commands` adds one row per skill after the commands and speed tiers, in
-the order the skills were found. `CommandEffect::Skill` is what tells them
-apart.
+`App::commands` adds one row per skill after the commands and speed tiers and
+ahead of the MCP servers' prompts, in the order the skills were found.
+`CommandEffect::Skill` is what tells them apart.
 
 - **Matching.** A row matches on the start of its name, or of any part after
   a `:`, so `/gre` finds a plugin's `hello:greet`. A row whose whole name was

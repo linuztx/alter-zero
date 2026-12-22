@@ -2,7 +2,8 @@
 
 MCP (Model Context Protocol) servers give the agent tools beyond its own, such
 as searching documentation, querying a database or working with an issue
-tracker. Alter Zero connects to a server as a program it starts on your machine
+tracker. Some also offer [prompts](#run-a-servers-prompts), which become slash
+commands. Alter Zero connects to a server as a program it starts on your machine
 (stdio), or to a remote one over HTTP or SSE, including remote servers you sign
 in to with OAuth.
 
@@ -142,10 +143,11 @@ with its status:
 | `◯ off` | MCP is turned off for this session |
 
 Choose a server to see its details (the command or URL, where it's
-configured, its tools) and the actions that fit its state: **View tools**,
-**Authenticate**, **Re-authenticate**, **Clear authentication**, **Reconnect**,
-and **Disable** or **Enable**. Disabling a server is remembered for the current
-directory. **Esc** goes back a page; **Ctrl+C** closes the menu.
+configured, its tools and prompts) and the actions that fit its state:
+**View tools**, **View prompts**, **Authenticate**, **Re-authenticate**,
+**Clear authentication**, **Reconnect**, and **Disable** or **Enable**.
+Disabling a server is remembered for the current directory. **Esc** goes back
+a page; **Ctrl+C** closes the menu.
 
 If the list changes, `/mcp` keeps the same server highlighted. If the
 server you're viewing disappears or its configuration changes, you return
@@ -181,6 +183,89 @@ own and need an OAuth client you create with them. **Authenticate** then asks
 for its client ID, an optional secret and the callback port. From the command
 line, the same goes in with `--client-id`, `--client-secret` and
 `--callback-port`.
+
+## Run a server's prompts
+
+A prompt is a ready-made request a server offers: ask for a code review its
+way, load a product's usage guide, get help with the server itself. Each one
+from a connected server is a slash command, listed after the built-in ones and
+your skills as `/server:prompt (MCP)`. With the `everything` server added as
+above:
+
+```text
+❯ /everything
+────────────────────────────────────────────────────────────────
+→ /everything:simple-prompt (MCP)   A prompt with no arguments
+  /everything:args-prompt (MCP)     A prompt with two arguments…
+  /everything:completable-prompt (MCP)  First argument choice n…
+  /everything:resource-prompt (MCP)  A prompt that includes an …
+  (1/4)
+```
+
+Type the start of the server's name, or of the prompt's own: `/args` finds
+the second one too. **Enter** runs it. The model gets your command and the
+server's text, and the conversation shows the text as one line:
+
+```text
+❯ /everything:simple-prompt
+
+Loaded prompt · 1 line (ctrl+o to expand)
+```
+
+**Ctrl+O** shows the whole text. Read it when you don't know the server: it
+wrote those instructions, not you. Permissions apply to what the agent does
+with them as they do to any request.
+
+### Give a prompt its arguments
+
+A prompt that needs something from you is written into the composer instead of
+sent, and a list under it names what it takes:
+
+```text
+❯ /everything:args-prompt Paris
+────────────────────────────────────────────────────────────────
+→ city   required · Name of the city
+  state  optional
+  (1/2)
+```
+
+Type the values in that order, separated by spaces, then press **Enter**.
+**Tab** on a prompt in the list writes it in the same way, to fill in optional
+arguments.
+
+**↑** and **↓** go from one argument to the next. One that isn't next in order
+has its name written for you, and you type its value after it:
+
+```text
+❯ /everything:args-prompt state=
+────────────────────────────────────────────────────────────────
+  city   required · Name of the city
+→ state  optional
+  (2/2)
+```
+
+- The last argument takes the rest of the line, so a sentence needs no quotes.
+- Put quotes around an earlier value with spaces: `"New York" NY`.
+- Give a value by name to skip others or change the order: `state=NY`.
+
+### When a prompt doesn't run
+
+The command stays in the composer, and the reason shows above it:
+
+- `Missing argument: city`: add the value and press **Enter** again.
+- `Missing value: state`: type the value after `state=`, or press **↑** to go
+  back and leave that argument out.
+- `vercel needs authentication — /mcp`: sign in to the server first. A server
+  that is still connecting, failed or turned off says so the same way.
+- `… is disabled while a task is in progress`: wait for the turn to end, or
+  press **Esc** to stop it.
+
+If the server refuses, a red `Failed to load /server:prompt:` line gives its
+reason. **Esc** while `Loading prompt from …` shows cancels it. Either way you
+get the command back to edit.
+
+Prompts run in the main conversation. They aren't available in a subagent's
+view, or as the message of `az -p`, which is sent as you wrote it.
 
 ## How the agent uses MCP tools
 
@@ -265,8 +350,13 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
 - **In `alter-zero -p` runs**, servers that fail or need a sign-in are reported
   on stderr and the run goes on without them.
 
-Alter Zero uses MCP tools. It doesn't support MCP resources, prompts, sampling,
-elicitation or roots, or the WebSocket transport.
+- **A prompt is missing from `/`.** Only a connected server's prompts are
+  listed. Its page in `/mcp` counts them under `Prompts:`, or says why they
+  couldn't be loaded. If a plugin's skill has the same name, `/` lists the
+  skill instead.
+
+Alter Zero uses MCP tools and prompts. It doesn't support MCP resources,
+sampling, elicitation or roots, or the WebSocket transport.
 
 ## Related
 

@@ -70,6 +70,7 @@ az plugin install context7@claude-plugins-official
 | Agent | A subagent type | `plugin:agent` |
 | Hook | A hook, after yours and the project's | |
 | MCP server | A server under **Plugin** in `/mcp` | `plugin:<plugin>:<server>` |
+| MCP server's prompt | [A slash command](using-mcp-servers.md#run-a-servers-prompts) | `/plugin:<plugin>:<server>:<prompt>` |
 
 A plugin's agents always run on your session's model. If two enabled plugins
 share a name, the second is marked `✘ not loaded`.

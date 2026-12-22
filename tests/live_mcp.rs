@@ -11,10 +11,11 @@
 //! OPENROUTER_API_KEY=sk-or-… cargo test --test live_mcp -- --ignored --nocapture
 //! ```
 //!
-//! The server-only test needs no key at all:
+//! The server-only tests need no key at all:
 //!
 //! ```sh
 //! cargo test --test live_mcp -- --ignored --nocapture live_deepwiki_tool_descriptions
+//! cargo test --test live_mcp prompts -- --ignored --nocapture
 //! ```
 //!
 //! `ALTER_ZERO_LIVE_MODEL` overrides the model (default `openai/gpt-4o-mini`).
@@ -177,6 +178,44 @@ fn live_a_server_behind_a_gateway_asks_for_a_sign_in() {
     assert_eq!(found.resource, URL);
     assert_eq!(found.scopes.as_deref(), Some("participant"));
     assert!(found.registration_endpoint.is_some());
+}
+
+/// Real servers' prompts, through what the palette reads and what its Enter
+/// asks (`docs/extensions/mcp-prompts.md`): each is listed under its command,
+/// and the command loads its text.
+#[test]
+#[ignore = "hits the network (docs.mcp.cloudflare.com, mcp.exa.ai)"]
+fn live_a_servers_prompts_are_commands_that_load_their_text() {
+    for (server, url, word) in [
+        ("cloudflare", DUAL_ERA_URL, "cloudflare:workers-prompt-full"),
+        ("exa", "https://mcp.exa.ai/mcp", "exa:web_search_help"),
+    ] {
+        let manager = connected_server(server, url);
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while manager.prompt_servers()[0].prompts.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let prompts = mcp::McpPrompts::new(manager.prompt_servers());
+        let Some(mcp::McpPromptMatch::Prompt(command)) = prompts.find(word) else {
+            panic!("no /{word} among {:?}", prompts.commands());
+        };
+        let text = manager
+            .get_prompt(
+                &command.server,
+                &command.prompt.name,
+                &[],
+                &CancelToken::new(),
+            )
+            .expect("the prompt's text");
+        manager.shutdown();
+        println!(
+            "{} — {} ({} bytes)",
+            command.display_name(),
+            command.summary(),
+            text.len()
+        );
+        assert!(!text.trim().is_empty(), "{word}");
+    }
 }
 
 /// The model under test.

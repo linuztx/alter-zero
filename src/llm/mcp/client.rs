@@ -21,10 +21,11 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::mcp::{
-    ExcludedTool, LEGACY_PROTOCOL_VERSION, McpServerConfig, McpToolInfo, PROTOCOL_VERSION,
-    ParamHeader, ServerIdentity, choose_version, discover_params, initialize_params_for,
-    input_schema_problem, is_modern_error, param_headers, parse_discover, parse_initialize,
-    parse_tools_page, result_type_problem, tools_list_params, unsupported_versions,
+    ExcludedTool, LEGACY_PROTOCOL_VERSION, McpPromptInfo, McpServerConfig, McpToolInfo,
+    PROTOCOL_VERSION, ParamHeader, ServerIdentity, choose_version, discover_params,
+    initialize_params_for, input_schema_problem, is_modern_error, list_params, param_headers,
+    parse_discover, parse_initialize, parse_prompts_page, parse_tools_page, result_type_problem,
+    unsupported_versions,
 };
 use crate::stream::CancelToken;
 
@@ -32,10 +33,10 @@ use super::transport::{
     HttpTransport, RemoteHeaders, SseTransport, StdioTransport, Transport, TransportError,
 };
 
-/// The page/entry caps the `tools/list` drain enforces (codex's
+/// The page/entry caps one of a server's lists is read under (codex's
 /// `MAX_MCP_CATALOG_ITEMS` posture — a runaway cursor must terminate).
-const MAX_TOOL_PAGES: usize = 100;
-const MAX_TOOLS: usize = 2048;
+const MAX_LIST_PAGES: usize = 100;
+const MAX_LIST_ITEMS: usize = 2048;
 
 /// The largest pagination cursor sent back — an opaque token has no reason
 /// to be bigger, and a server growing it page by page is not paging.
@@ -371,6 +372,8 @@ fn legacy_handshake(
 /// The `tools/list` drain over a settled transport — both eras end here. A
 /// server whose capabilities name no `tools` (one serving only resources or
 /// prompts) has nothing to list, so it isn't asked: it connects with none.
+/// Its prompts are not the connect's business: [`list_prompts`] asks for them
+/// once the tools are in use.
 fn finish(
     mut transport: Transport,
     identity: ServerIdentity,
@@ -396,48 +399,89 @@ fn finish(
 /// model can't be offered, and arm the transport's `x-mcp-header` mirror
 /// with the rest's declarations. What a connect ends on, and what a call
 /// refused with `-32020 HeaderMismatch` runs again before its one retry
-/// (the spec's "SHOULD call `tools/list` to check for changes"). A page
-/// that got no answer, or one that says try again, is asked for again
-/// ([`Transport::request_retrying`]).
+/// (the spec's "SHOULD call `tools/list` to check for changes").
 pub(super) fn list_tools(
     transport: &mut Transport,
     until: Instant,
     cancel: &CancelToken,
 ) -> Result<(Vec<McpToolInfo>, Vec<ExcludedTool>), ConnectError> {
-    let mut tools: Vec<McpToolInfo> = Vec::new();
+    let tools = drain(
+        transport,
+        "tools/list",
+        parse_tools_page,
+        |tool| &tool.name,
+        until,
+        cancel,
+    )?;
+    let (tools, excluded, declarations) =
+        set_aside_unusable(tools, transport.mirrors_param_headers());
+    transport.set_param_headers(declarations);
+    Ok((tools, excluded))
+}
+
+/// List a settled transport's prompts — every page. Asked once the server is
+/// connected, and only of one that declares them
+/// (`docs/extensions/mcp-prompts.md`).
+pub fn list_prompts(
+    transport: &mut Transport,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Vec<McpPromptInfo>, ConnectError> {
+    drain(
+        transport,
+        "prompts/list",
+        parse_prompts_page,
+        |prompt| &prompt.name,
+        until,
+        cancel,
+    )
+}
+
+/// Read one of a server's lists to its end, page by page, each entry once by
+/// its name. A page that got no answer, or one that says try again, is asked
+/// for again ([`Transport::request_retrying`]).
+fn drain<T>(
+    transport: &mut Transport,
+    method: &str,
+    parse: fn(&Value) -> (Vec<T>, Option<String>),
+    name: fn(&T) -> &String,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Vec<T>, ConnectError> {
+    let mut entries: Vec<T> = Vec::new();
     let mut listed: HashSet<String> = HashSet::new();
     let mut cursor: Option<String> = None;
     // Every cursor sent so far: a server that hands back one it already
     // gave — not only the one just used — has started a cycle, and would
-    // otherwise be paged through until `MAX_TOOL_PAGES`.
+    // otherwise be paged through until `MAX_LIST_PAGES`.
     let mut sent: HashSet<String> = HashSet::new();
-    for page_number in 0..MAX_TOOL_PAGES {
+    for page_number in 0..MAX_LIST_PAGES {
         let page = match transport.request_retrying(
-            "tools/list",
-            tools_list_params(cursor.as_deref()),
+            method,
+            list_params(cursor.as_deref()),
             left(until),
             cancel,
         ) {
             Ok(page) => page,
-            // A server that doesn't do tools at all says so with
-            // method-not-found: no tools, not a failed server.
+            // A server that doesn't do this list at all says so with
+            // method-not-found: it has none, and hasn't failed.
             Err(TransportError::Rpc(error)) if error.code == -32601 && page_number == 0 => {
                 break;
             }
             Err(e) => return Err(ConnectError::from_transport(e)),
         };
         if let Some(problem) = result_type_problem(&page) {
-            return Err(ConnectError::Failed(format!("tools/list: {problem}")));
+            return Err(ConnectError::Failed(format!("{method}: {problem}")));
         }
-        let (page_tools, next) = parse_tools_page(&page);
-        // A tool a later page lists again is the same tool.
-        tools.extend(
-            page_tools
+        let (page_entries, next) = parse(&page);
+        // An entry a later page lists again is the same entry.
+        entries.extend(
+            page_entries
                 .into_iter()
-                .filter(|tool| listed.insert(tool.name.clone())),
+                .filter(|entry| listed.insert(name(entry).clone())),
         );
-        if tools.len() > MAX_TOOLS {
-            tools.truncate(MAX_TOOLS);
+        if entries.len() > MAX_LIST_ITEMS {
+            entries.truncate(MAX_LIST_ITEMS);
             break;
         }
         match next {
@@ -449,10 +493,7 @@ pub(super) fn list_tools(
             _ => break,
         }
     }
-    let (tools, excluded, declarations) =
-        set_aside_unusable(tools, transport.mirrors_param_headers());
-    transport.set_param_headers(declarations);
-    Ok((tools, excluded))
+    Ok(entries)
 }
 
 /// Split a listing into the tools the model can be offered and the ones no

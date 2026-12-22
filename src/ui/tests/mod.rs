@@ -42,6 +42,7 @@ mod layout;
 mod live;
 mod login_view;
 mod mascot_view;
+mod mcp_prompts;
 mod mcp_view;
 mod menu;
 mod message;
@@ -284,6 +285,7 @@ pub(super) fn status(
         retry: None,
         offline: None,
         tip: None,
+        loading: None,
     }
 }
 

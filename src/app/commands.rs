@@ -16,13 +16,16 @@
 //! are built from what the record said, so a tier the backend adds tomorrow
 //! is a command the day it is listed.
 //!
-//! The **skills** a user may start follow them all. A row of theirs runs
-//! nothing: it fills in `/name `, and the message that opens is what starts
-//! the skill (`docs/input/slash-skills.md`).
+//! The **skills** a user may start follow. A row of theirs runs nothing: it
+//! fills in `/name `, and the message that opens is what starts the skill
+//! (`docs/input/slash-skills.md`). Last come the prompts the session's MCP
+//! servers offer (`docs/extensions/mcp-prompts.md`).
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use super::*;
+use crate::mcp::McpPromptCommand;
 use crate::skills::{SkillError, SkillMetadata, opening_skill_name, unloaded_skill_error};
 
 /// The toast shown when `/copy` writes the last response to the clipboard —
@@ -230,6 +233,10 @@ pub enum CommandEffect {
     /// Fill in a skill's `/name `. The message it opens is what starts the
     /// skill, so the row itself runs nothing (`docs/input/slash-skills.md`).
     Skill,
+    /// Run a prompt an MCP server offers (`/server:prompt`), or write it
+    /// into the box when it still needs an argument. See
+    /// `docs/extensions/mcp-prompts.md`.
+    McpPrompt(Arc<McpPromptCommand>),
 }
 
 /// One entry in the slash-command palette: how it shows (`name`/`description`)
@@ -303,6 +310,17 @@ impl SlashCommand {
             name: Cow::Owned(skill.name.clone()),
             description: Cow::Owned(words.join(" ")),
             effect: CommandEffect::Skill,
+        }
+    }
+
+    /// The row for a prompt an MCP server offers, described by the first
+    /// line of what the server says it does.
+    #[must_use]
+    pub fn prompt(command: &Arc<McpPromptCommand>) -> Self {
+        Self {
+            name: Cow::Owned(command.name.clone()),
+            description: Cow::Owned(command.summary().to_string()),
+            effect: CommandEffect::McpPrompt(Arc::clone(command)),
         }
     }
 }
@@ -485,12 +503,17 @@ pub struct CommandMenu {
 /// leading `/` followed by no whitespace (so `/`, `/cl`, `/clear` qualify, but
 /// `ask /clear`, `/clear me`, and `/a\nb` do not — a space or newline ends it)
 /// and by no second `/`, which makes it a path: `/etc/hosts` is a message.
+/// After a `:` it is part of an MCP prompt's name, `/notes:daily/plan`
+/// (`docs/extensions/mcp-prompts.md`).
 /// `Some("")` for a lone `/` (lists everything). Codex's repeated-o
 /// spelling of `/goal` highlights the same row as the short spelling.
 #[must_use]
 pub fn command_query(input: &str) -> Option<&str> {
     let rest = input.strip_prefix('/')?;
-    if rest.contains(|c: char| c == '/' || c.is_whitespace()) {
+    let is_path = rest
+        .split_once('/')
+        .is_some_and(|(first, _)| !first.contains(':'));
+    if is_path || rest.contains(char::is_whitespace) {
         None
     } else if rest.len() > "goal".len() && goal_suffix(input) == Some("") {
         Some("goal")
@@ -558,10 +581,14 @@ pub(crate) struct GoalCompletions {
 
 /// The rows of `commands` that `query` finds, ignoring letter case — the
 /// palette's filter over [`App::commands`]. A row is found by the start of
-/// its name or, for a plugin's skill, of any part after a `:`: `/gre` finds
+/// its name or of any part after a `:`: `/gre` finds a plugin's skill
 /// `hello:greet`. They keep their order, but for a name typed in full, which
 /// comes first: Enter acts on that row, and one skill's name is often how
 /// another's begins. An empty query matches everything.
+///
+/// So does a prompt typed in full without its server's name, though only
+/// ahead of the other prompts: a server must not change what `/c` and Enter
+/// run.
 #[must_use]
 pub fn matching_commands<'a>(commands: &'a [SlashCommand], query: &str) -> Vec<&'a SlashCommand> {
     let opens = |text: &str| {
@@ -577,8 +604,13 @@ pub fn matching_commands<'a>(commands: &'a [SlashCommand], query: &str) -> Vec<&
                     .any(|(at, _)| opens(&c.name[at + 1..]))
         })
         .collect();
-    // Stable, so only that one row moves.
-    found.sort_by_key(|c| !c.name.eq_ignore_ascii_case(query));
+    // Stable, so only those rows move.
+    found.sort_by_key(|c| match &c.effect {
+        _ if c.name.eq_ignore_ascii_case(query) => 0,
+        CommandEffect::McpPrompt(prompt) if prompt.own_name().eq_ignore_ascii_case(query) => 2,
+        CommandEffect::McpPrompt(_) => 3,
+        _ => 1,
+    });
     found
 }
 
@@ -599,6 +631,10 @@ impl App {
     /// installed still does: `/com` and Enter run `/compact`, not `/commit`.
     /// One whose name is a command's gets no row either, not even where that
     /// command has none itself, as `/goal` has none in an agent's view.
+    ///
+    /// The MCP servers' prompts are last, where a server that connects or
+    /// changes its list moves no other row. An agent's session has none of
+    /// them, nor `/goal`: both start the main conversation's turns.
     #[must_use]
     pub fn commands(&self) -> Vec<SlashCommand> {
         let tiers = self
@@ -627,6 +663,14 @@ impl App {
                 commands.push(SlashCommand::skill(skill));
             }
         }
+        if self.agent_view.is_none() {
+            let prompts = self.mcp_prompts.commands().iter();
+            commands.extend(
+                prompts
+                    .filter(|prompt| self.startable_skill(&prompt.name).is_none())
+                    .map(SlashCommand::prompt),
+            );
+        }
         commands
     }
 
@@ -642,7 +686,7 @@ impl App {
     }
 
     /// The listed skill that a message opening with `/` and `name` starts.
-    fn startable_skill(&self, name: &str) -> Option<&SkillMetadata> {
+    pub(super) fn startable_skill(&self, name: &str) -> Option<&SkillMetadata> {
         self.skills
             .iter()
             .find(|skill| skill.name.eq_ignore_ascii_case(name) && starts_by_name(skill))
@@ -688,6 +732,7 @@ impl App {
     /// (a None→Some transition) does.
     pub(super) fn refresh_command_menu(&mut self, had_query: bool) {
         self.goal_selection = None;
+        self.prompt_band_hidden = false;
         // In shell mode the whole draft is a literal command — a leading `/`
         // there (e.g. `!/usr/bin/env`) is a path, never the palette. In an
         // agent chat even bare `/goal` belongs to the agent as a message.
@@ -825,9 +870,13 @@ impl App {
     /// command is highlighted (an empty query).
     pub(super) fn run_selected_command(&mut self, key: KeyCode) -> Action {
         let Some(cmd) = self.highlighted_command() else {
-            return Action::None;
+            // No row, but a server the session knows: say why it can't run.
+            return self.explain_prompt_refusal();
         };
         let effect = cmd.effect;
+        if let CommandEffect::McpPrompt(command) = &effect {
+            return self.choose_prompt(command, key);
+        }
         if key == KeyCode::Tab && effect == CommandEffect::Goal {
             self.input.set_text("/goal ");
             self.refresh_command_menu(true);
@@ -1089,6 +1138,8 @@ impl App {
                 Action::OpenSecretsPage
             }
             CommandEffect::Quit => Action::Quit,
+            // Chosen above: it may stay in the box.
+            CommandEffect::McpPrompt(_) => Action::None,
         }
     }
 }

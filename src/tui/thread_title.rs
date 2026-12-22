@@ -34,6 +34,15 @@ impl Session<'_> {
         }
     }
 
+    /// A submission was taken back. The title asked after it goes too; one
+    /// asked after an earlier message is still wanted, since what was taken
+    /// back may have asked for none.
+    pub(crate) fn withdraw_title_job(&mut self) {
+        if !self.app.thread_title_request_stands() {
+            self.stop_title_job();
+        }
+    }
+
     /// Cancel the title request in flight, if any — the conversation it was
     /// asked for is gone, or its message was taken back — parking its thread
     /// in `reaping` like an abandoned turn's.

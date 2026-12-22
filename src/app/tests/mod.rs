@@ -39,6 +39,7 @@ mod login;
 mod mascot;
 mod mascot_motion;
 mod mcp_menu;
+mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;

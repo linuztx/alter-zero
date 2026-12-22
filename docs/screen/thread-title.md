@@ -143,7 +143,10 @@ message asks again, and stability is asked for instead:
   `UserPromptSubmit` refusal does the same. Either way the title goes back to
   what it was before that message — none, for a conversation's first — and
   the request asked for it is dropped, its answer with it
-  (`App::withdraw_thread_title`).
+  (`App::withdraw_thread_title`). A message can also be taken back before it
+  has asked, as an MCP prompt's command is when its text never loads
+  (`docs/extensions/mcp-prompts.md`); a request still out for the message
+  before it then goes on (`App::thread_title_request_stands`).
 - `/fork` keeps it — the copy is the same conversation.
 
 ## Saved with the conversation

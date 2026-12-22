@@ -54,6 +54,14 @@ release heading when a version is cut.
   to use its tools on that turn.
   [Using MCP servers](docs/guides/using-mcp-servers.md#use-a-new-server-in-the-same-session)
 
+- **Run your MCP servers' prompts as slash commands.** Every prompt a
+  connected server offers is listed under `/` as `/server:prompt (MCP)`.
+  Press Enter to send it, with its arguments after the name: a list under the
+  box says what they are, and ↑/↓ go from one to the next. The conversation
+  shows the command over one `Loaded prompt` line, Ctrl+O shows the text the
+  server gave, and `/mcp` lists each server's prompts.
+  [Run a server's prompts](docs/guides/using-mcp-servers.md#run-a-servers-prompts)
+
 - **Connect Meta with a Model API key or a Muse subscription** in `/login`.
   Choose **Meta** to paste a [Model API key](https://dev.meta.ai/api-keys)
   or **Meta Muse** to sign in with a device code.
@@ -121,6 +129,15 @@ release heading when a version is cut.
 - **`/mcp` keeps the right server selected** when the list changes.
   Removing or replacing an open server closes its details and clears
   any sign-in form.
+
+- **Quitting or disabling an MCP server stops it** even while it is being
+  asked for its tools again. One that didn't answer could be left running.
+
+- **A message a hook refuses always comes back to the composer.** If the app
+  had shown a notice while the `UserPromptSubmit` hook was deciding, the
+  refused message stayed in the conversation and the model read it on the next
+  turn. If a permission prompt or a question is open, what you are typing there
+  stays, and the message is in the composer once you have answered.
 
 - **Meta Muse sign-in** now identifies Alter Zero to Meta so the device
   request can get a code. If a redirect or web page intervenes, the error

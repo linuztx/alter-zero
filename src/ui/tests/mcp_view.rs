@@ -48,9 +48,12 @@ fn snapshot(name: &str, scope: McpScope, status: McpServerStatus) -> McpServerSn
             capabilities: vec!["tools".to_string()],
             instructions: None,
             tools_list_changed: false,
+            prompts_list_changed: false,
         }),
         excluded: Vec::new(),
         kept_client: None,
+        prompts: Vec::new(),
+        prompts_error: None,
         tools: vec![McpToolInfo {
             name: "ask_question".to_string(),
             description: "Ask any question about a GitHub repository.".to_string(),
@@ -338,6 +341,145 @@ fn the_tools_and_tool_detail_pages_render() {
     assert!(all.contains("● repoName (required): unknown - owner/repo"));
     assert!(all.contains("● question (required): string - The question."));
     assert!(all.contains("Esc to go back"));
+}
+
+/// `everything` connected with two prompts, its page open, and the session's
+/// commands made from the same list.
+fn prompts_page_app() -> App {
+    use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer};
+    let mut server = snapshot("everything", McpScope::User, McpServerStatus::Connected);
+    server.prompts = vec![
+        McpPromptInfo {
+            name: "args prompt".to_string(),
+            title: Some("Arguments Prompt".to_string()),
+            description: "A prompt with two arguments.\nOne of them is optional.".to_string(),
+            arguments: vec![
+                McpPromptArgument {
+                    name: "city".to_string(),
+                    description: "Name of the city".to_string(),
+                    required: true,
+                },
+                McpPromptArgument {
+                    name: "state".to_string(),
+                    description: String::new(),
+                    required: false,
+                },
+            ],
+        },
+        McpPromptInfo {
+            name: "simple-prompt".to_string(),
+            title: None,
+            description: String::new(),
+            arguments: Vec::new(),
+        },
+    ];
+    let mut app = App::new();
+    app.set_mcp_prompts(vec![McpPromptServer {
+        name: server.name.clone(),
+        status: server.status.clone(),
+        prompts: server.prompts.clone(),
+    }]);
+    app.open_mcp_menu(vec![server]);
+    app.on_key(key(KeyCode::Enter)); // its detail
+    app
+}
+
+/// The rows of the page from `first` on, the closing rule left out.
+fn rows_from(app: &App, first: &str) -> Vec<String> {
+    let rows: Vec<String> = texts(app)
+        .iter()
+        .map(|row| row.trim_end().to_string())
+        .collect();
+    let at = rows
+        .iter()
+        .position(|row| row == first)
+        .unwrap_or_else(|| panic!("no row {first:?}: {rows:#?}"));
+    rows[at..rows.len() - 1].to_vec()
+}
+
+#[test]
+fn the_server_page_counts_its_prompts_and_shows_them() {
+    let mut app = prompts_page_app();
+    let page = texts(&app);
+    let tools = page
+        .iter()
+        .position(|row| row.contains("Tools:"))
+        .expect("the tools row");
+    assert_eq!(page[tools + 1].trim_end(), "  Prompts:          2 prompts");
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter)); // View prompts
+    assert_eq!(
+        rows_from(&app, "  Prompts for everything"),
+        [
+            "  Prompts for everything",
+            "  2 prompts",
+            "",
+            "  ❯ 1. args prompt",
+            "    2. simple-prompt",
+            "",
+            "  ↑/↓ to navigate · Enter to select · Esc to back",
+        ]
+    );
+}
+
+#[test]
+fn a_prompts_page_says_how_to_run_it_and_what_it_takes() {
+    let mut app = prompts_page_app();
+    app.on_key(key(KeyCode::Char('2'))); // View prompts
+    app.on_key(key(KeyCode::Char('1')));
+    assert_eq!(
+        rows_from(&app, "  args prompt"),
+        [
+            "  args prompt",
+            "  everything",
+            "",
+            "  Command: /everything:args_prompt",
+            "  Title:   Arguments Prompt",
+            "",
+            "  Description:",
+            "  A prompt with two arguments.",
+            "  One of them is optional.",
+            "",
+            "  Arguments:",
+            "    ● city (required): Name of the city",
+            "    ● state",
+            "",
+            "  Esc to go back",
+        ]
+    );
+    // Only what the server said: no title, description or arguments.
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Char('2')));
+    assert_eq!(
+        rows_from(&app, "  simple-prompt"),
+        [
+            "  simple-prompt",
+            "  everything",
+            "",
+            "  Command: /everything:simple-prompt",
+            "",
+            "  Esc to go back",
+        ]
+    );
+}
+
+#[test]
+fn prompts_that_could_not_be_listed_say_why_on_the_server_page() {
+    let mut server = snapshot("docs", McpScope::User, McpServerStatus::Connected);
+    server.prompts_error = Some("the prompts are on fire".to_string());
+    let mut app = App::new();
+    app.open_mcp_menu(vec![server]);
+    app.on_key(key(KeyCode::Enter));
+    let line = mcp_view_lines(&app, 100)
+        .into_iter()
+        .find(|line| plain(line).contains("Prompts:"))
+        .expect("the prompts row");
+    assert_eq!(
+        plain(&line).trim_end(),
+        "  Prompts:          Couldn't load: the prompts are on fire"
+    );
+    assert_eq!(line.spans.last().unwrap().style.fg, Some(error_color()));
+    assert!(!texts(&app).join("\n").contains("View prompts"));
 }
 
 /// The `Full name:` row is the name the model actually calls, so a tool
@@ -678,6 +820,17 @@ fn every_page_hugs_its_frame() {
         ("a failed server's detail", failed),
         ("a server's tools", tools),
         ("a tool's detail", tool_detail_app()),
+        ("a server's prompts", {
+            let mut app = prompts_page_app();
+            app.on_key(key(KeyCode::Char('2')));
+            app
+        }),
+        ("a prompt's detail", {
+            let mut app = prompts_page_app();
+            app.on_key(key(KeyCode::Char('2')));
+            app.on_key(key(KeyCode::Char('1')));
+            app
+        }),
         ("the auth page waiting for its URL", auth(false, false)),
         ("the auth page with its URL", auth(true, false)),
         ("the auth page checking a pasted URL", auth(true, true)),

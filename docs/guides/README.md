@@ -52,7 +52,7 @@ Read these four in order:
 | [Skills](using-skills.md) | Use the built-in skills and write your own `SKILL.md` |
 | [Subagents](using-subagents.md) | Delegate focused work to agents with their own context, and define your own |
 | [Hooks](using-hooks.md) | Run your own commands around tool calls and turns to approve, block or add context |
-| [MCP servers](using-mcp-servers.md) | Connect tools over stdio, HTTP or SSE, including servers that sign in with OAuth |
+| [MCP servers](using-mcp-servers.md) | Connect tools over stdio, HTTP or SSE, including servers that sign in with OAuth, and run their prompts as slash commands |
 | [Plugins](using-plugins.md) | Install skills, agents, hooks and MCP servers from a marketplace |
 
 ## Reference

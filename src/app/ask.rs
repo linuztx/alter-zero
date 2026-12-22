@@ -116,9 +116,7 @@ pub struct AskPrompt {
     pub remaining: Option<Duration>,
     /// The composer draft this prompt displaced — restored verbatim when it
     /// closes, the permission prompt's stash.
-    saved_input: String,
-    saved_cursor: usize,
-    saved_shell_mode: bool,
+    pub(super) saved: SavedDraft,
     /// The secrets whose values the entry fields masked so far — announced
     /// when a submission carries them, never while an answer is only kept
     /// (`docs/slash-commands/secrets.md` *What the user types*).
@@ -208,11 +206,7 @@ impl App {
         self.backtrack = Backtrack::default();
         self.background_focus = false;
         self.agent_selection = None;
-        let saved_input = self.input.text().to_string();
-        let saved_cursor = self.input.cursor();
-        let saved_shell_mode = self.shell_mode;
-        self.input.clear();
-        self.shell_mode = false;
+        let saved = self.set_draft_aside();
         let answers = vec![AskAnswerState::default(); request.questions.len()];
         self.ask = Some(AskPrompt {
             request,
@@ -221,9 +215,7 @@ impl App {
             answers,
             input_mode: AskInput::Select,
             remaining: None,
-            saved_input,
-            saved_cursor,
-            saved_shell_mode,
+            saved,
             masked: Vec::new(),
         });
     }
@@ -236,9 +228,7 @@ impl App {
         let Some(prompt) = self.ask.take() else {
             return;
         };
-        self.input
-            .set_text_with_cursor(&prompt.saved_input, prompt.saved_cursor);
-        self.shell_mode = prompt.saved_shell_mode;
+        self.put_draft_back(&prompt.saved);
     }
 
     /// Open the next queued modal, if any — the shared tail of every resolve:

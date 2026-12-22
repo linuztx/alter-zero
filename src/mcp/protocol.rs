@@ -4,7 +4,7 @@
 //! so every transport speaks through the same tested vocabulary.
 
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// The modern protocol revision this client proposes — 2026-07-28, the
 /// current spec: **stateless**, no `initialize` handshake, the version and
@@ -377,7 +377,8 @@ pub fn parse_discover(result: &Value, negotiated: &str) -> (ServerIdentity, Vec<
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string),
-            tools_list_changed: promises_tool_changes(result),
+            tools_list_changed: promises_changes(result, "tools"),
+            prompts_list_changed: promises_changes(result, "prompts"),
         },
         supported,
     )
@@ -463,20 +464,35 @@ pub struct ServerIdentity {
     /// `capabilities.tools.listChanged`: the server says when its tools
     /// change — what the client opens a change stream for (`docs/extensions/mcp.md`).
     pub tools_list_changed: bool,
+    /// `capabilities.prompts.listChanged`: the same promise for its prompts
+    /// (`docs/extensions/mcp-prompts.md`).
+    pub prompts_list_changed: bool,
 }
 
-/// Does a result's `capabilities` promise tool-list change notifications?
-fn promises_tool_changes(result: &Value) -> bool {
+impl ServerIdentity {
+    /// Does the server advertise `capability` (`tools`, `prompts`, …)?
+    #[must_use]
+    pub fn offers(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|name| name == capability)
+    }
+}
+
+/// Do a result's `capabilities` promise to say when `list` (`tools`,
+/// `prompts`) changes?
+fn promises_changes(result: &Value, list: &str) -> bool {
     result
         .get("capabilities")
-        .and_then(|capabilities| capabilities.get("tools"))
-        .and_then(|tools| tools.get("listChanged"))
+        .and_then(|capabilities| capabilities.get(list))
+        .and_then(|list| list.get("listChanged"))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
 /// The notification a server sends when its tool list changed.
 pub const TOOLS_LIST_CHANGED: &str = "notifications/tools/list_changed";
+
+/// The notification a server sends when its prompt list changed.
+pub const PROMPTS_LIST_CHANGED: &str = "notifications/prompts/list_changed";
 
 /// A notification's method — a message with a `method` and no `id` — when
 /// `message` is one.
@@ -673,12 +689,21 @@ impl<'de> Deserialize<'de> for Kind {
     }
 }
 
-/// The `subscriptions/listen` params (2026-07-28) asking for the tool list's
-/// change notifications — the one kind this client acts on, and a server
-/// MUST NOT send a kind the client did not ask for.
+/// The `subscriptions/listen` params (2026-07-28) asking for the change
+/// notifications this client acts on, of those the server promised — it MUST
+/// NOT send a kind the client did not ask for. `None` when it promised none:
+/// there is nothing to listen for.
 #[must_use]
-pub fn listen_params() -> Value {
-    json!({"notifications": {"toolsListChanged": true}})
+pub fn listen_params(identity: &ServerIdentity) -> Option<Value> {
+    let kinds: Map<String, Value> = [
+        ("toolsListChanged", identity.tools_list_changed),
+        ("promptsListChanged", identity.prompts_list_changed),
+    ]
+    .into_iter()
+    .filter(|(_, promised)| *promised)
+    .map(|(kind, _)| (kind.to_string(), Value::Bool(true)))
+    .collect();
+    (!kinds.is_empty()).then(|| json!({"notifications": kinds}))
 }
 
 /// Parse an `initialize` result.
@@ -708,7 +733,8 @@ pub fn parse_initialize(result: &Value) -> ServerIdentity {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string),
-        tools_list_changed: promises_tool_changes(result),
+        tools_list_changed: promises_changes(result, "tools"),
+        prompts_list_changed: promises_changes(result, "prompts"),
     }
 }
 
@@ -766,13 +792,17 @@ pub fn parse_tools_page(result: &Value) -> (Vec<McpToolInfo>, Option<String>) {
                 .collect()
         })
         .unwrap_or_default();
-    // An empty string is a cursor like any other (2026-07-28: it "MUST NOT
-    // be treated as the end of results"); only an absent one ends the list.
-    let cursor = result
+    (tools, next_cursor(result))
+}
+
+/// A list page's `nextCursor`. An empty string is a cursor like any other
+/// (2026-07-28: it "MUST NOT be treated as the end of results"); only an
+/// absent one ends the list.
+pub(super) fn next_cursor(result: &Value) -> Option<String> {
+    result
         .get("nextCursor")
         .and_then(Value::as_str)
-        .map(str::to_string);
-    (tools, cursor)
+        .map(str::to_string)
 }
 
 /// What a folded root combinator adds to the front of the tool's description
@@ -925,9 +955,9 @@ fn is_model_parameter_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// The `tools/list` params for a page.
+/// A list request's params for one page (`tools/list`, `prompts/list`).
 #[must_use]
-pub fn tools_list_params(cursor: Option<&str>) -> Value {
+pub fn list_params(cursor: Option<&str>) -> Value {
     match cursor {
         Some(cursor) => json!({"cursor": cursor}),
         None => Value::Null,
@@ -1019,7 +1049,7 @@ pub fn parse_call_result(result: &Value) -> CallOutcome {
         Some(items) => {
             let mut texts: Vec<String> = Vec::new();
             for item in items {
-                if let Some(text) = content_text(item, &mut image) {
+                if let Some(text) = content_text(item, Some(&mut image)) {
                     texts.push(text);
                 }
             }
@@ -1048,24 +1078,29 @@ pub fn parse_call_result(result: &Value) -> CallOutcome {
 }
 
 /// One content item as the model reads it — see [`parse_call_result`].
-/// `image` takes the first image's `data:` URL.
-fn content_text(item: &Value, image: &mut Option<String>) -> Option<String> {
+/// `image` takes the first image's `data:` URL, or is `None` where a
+/// picture has nowhere to go and is only named (a prompt's,
+/// [`parse_prompt_result`](super::parse_prompt_result)).
+pub(super) fn content_text(item: &Value, image: Option<&mut Option<String>>) -> Option<String> {
     let field = |key: &str| item.get(key).and_then(Value::as_str);
     let mime = || field("mimeType").unwrap_or("unknown type");
     match field("type") {
         Some("text") => field("text").map(str::to_string),
         Some("image") => {
             let data = field("data")?;
-            if image.is_none() {
-                *image = Some(format!("data:{};base64,{data}", mime()));
-                Some(format!("[image: {}]", mime()))
-            } else {
-                Some(format!(
-                    "[image: {}, {} — only the first image is shown]",
-                    mime(),
-                    encoded_size(data)
-                ))
-            }
+            let why_not = match image {
+                Some(image @ None) => {
+                    *image = Some(format!("data:{};base64,{data}", mime()));
+                    return Some(format!("[image: {}]", mime()));
+                }
+                Some(Some(_)) => "only the first image is shown",
+                None => "not sent",
+            };
+            Some(format!(
+                "[image: {}, {} — {why_not}]",
+                mime(),
+                encoded_size(data)
+            ))
         }
         Some("audio") => Some(format!(
             "[audio: {}, {} — not supported here]",
@@ -1367,9 +1402,42 @@ mod tests {
         );
         assert_eq!(notification_method("not json"), None);
         assert_eq!(
-            listen_params(),
-            serde_json::json!({"notifications": {"toolsListChanged": true}})
+            notification_method(
+                r#"{"jsonrpc":"2.0","method":"notifications/prompts/list_changed"}"#
+            )
+            .as_deref(),
+            Some(PROMPTS_LIST_CHANGED)
         );
+    }
+
+    /// A subscription names the lists this client reads and the server
+    /// promised to announce, no other: a server may refuse a filter naming
+    /// one it doesn't keep.
+    #[test]
+    fn a_subscription_asks_for_what_was_promised() {
+        let promising = |capabilities: Value| {
+            listen_params(&parse_initialize(
+                &serde_json::json!({"capabilities": capabilities}),
+            ))
+        };
+        let changing = serde_json::json!({"listChanged": true});
+        assert_eq!(
+            promising(serde_json::json!({"tools": changing, "prompts": {}})),
+            Some(serde_json::json!({"notifications": {"toolsListChanged": true}}))
+        );
+        assert_eq!(
+            promising(serde_json::json!({"prompts": changing})),
+            Some(serde_json::json!({"notifications": {"promptsListChanged": true}}))
+        );
+        assert_eq!(
+            promising(serde_json::json!({
+                "tools": changing, "prompts": changing, "resources": changing
+            })),
+            Some(serde_json::json!({
+                "notifications": {"toolsListChanged": true, "promptsListChanged": true}
+            }))
+        );
+        assert_eq!(promising(serde_json::json!({"tools": {}})), None);
     }
 
     /// [`notification_method`] as it was when it read every message whole —
@@ -1580,23 +1648,26 @@ mod tests {
         );
     }
 
-    /// `capabilities.tools.listChanged` — the server's promise to say when
-    /// its tools change — is read in both eras.
+    /// `capabilities.tools.listChanged` and `capabilities.prompts.listChanged`
+    /// — the server's promise to say when each list changes — are read in
+    /// both eras, apart from each other.
     #[test]
-    fn a_server_promising_tool_changes_says_so_in_either_era() {
+    fn a_server_promising_changes_says_so_in_either_era() {
         let legacy = parse_initialize(&serde_json::json!({
             "protocolVersion": "2025-06-18",
             "capabilities": {"tools": {"listChanged": true}},
             "serverInfo": {"name": "s", "version": "1"}
         }));
-        assert!(legacy.tools_list_changed);
+        assert!(legacy.tools_list_changed && !legacy.prompts_list_changed);
         let (modern, _) = parse_discover(
-            &serde_json::json!({"capabilities": {"tools": {"listChanged": true}}}),
+            &serde_json::json!({"capabilities": {
+                "tools": {}, "prompts": {"listChanged": true}
+            }}),
             "2026-07-28",
         );
-        assert!(modern.tools_list_changed);
+        assert!(modern.prompts_list_changed && !modern.tools_list_changed);
         let quiet = parse_initialize(&serde_json::json!({"capabilities": {"tools": {}}}));
-        assert!(!quiet.tools_list_changed);
+        assert!(!quiet.tools_list_changed && !quiet.prompts_list_changed);
     }
 
     #[test]
@@ -1979,11 +2050,8 @@ mod tests {
             json!({"type": "object", "properties": {}})
         );
         assert_eq!(cursor.as_deref(), Some("page2"));
-        assert_eq!(
-            tools_list_params(cursor.as_deref()),
-            json!({"cursor": "page2"})
-        );
-        assert_eq!(tools_list_params(None), Value::Null);
+        assert_eq!(list_params(cursor.as_deref()), json!({"cursor": "page2"}));
+        assert_eq!(list_params(None), Value::Null);
     }
 
     /// The schema rides **every** request as the function's `parameters`,

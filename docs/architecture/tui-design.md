@@ -1,6 +1,6 @@
 # TUI design guide
 
-`CLAUDE.md` loads this guide beside `AGENTS.md` in every coding session.
+`CLAUDE.md` loads this guide beside `AGENTS.md`.
 Read it before changing `src/ui/`, a page's keys in `src/app/`, or what
 `src/tui/` paints. Where the code differs, follow the guide (*Known drift*).
 
@@ -268,21 +268,21 @@ Reach for these before writing a builder.
   `model_view::picker_page` over `picker_header`, the `❯` search line
   (`model_view::search_line`), the window, counter, detail and hint. Typing
   filters. `/model` aligns dim hyphenated provider tags four spaces past
-  the longest visible id. It reserves the active check and narrows the gap
-  to one space before cutting long ids in the middle. It keeps the name and
-  whole capability facts as the window shrinks to three. Like `/skills`, its search
-  field suggests what to type and scrolls with the caret.
+  the longest visible id, reserves the active check, narrows the gap to one
+  space before cutting long ids in the middle, and keeps the name and whole
+  capability facts as the window shrinks to three. Like `/skills`, its
+  search field suggests what to type and scrolls with the caret.
   `/settings` and `/skills` match a row's description too.
   **Terminal title** follows **Thread title** in `/settings`
   (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
-  `/mcp` follows the selected server by name. Removing or replacing it
+  `/mcp` follows the selected server by name; removing or replacing it
   clears any sign-in form and returns to the list. Server reviews name
-  the source. Personal changes start unchecked. Space selects, Enter
-  enables immediately. With no selection, only `Disable all` responds
-  to Enter. Disabling applies to this directory.
+  the source. Personal changes start unchecked: Space selects, Enter
+  enables at once, and with none selected only `Disable all`, for this
+  directory, takes Enter.
 - **Boxed pages** — `/donate`, `/sponsor`, `/discord`: a `♥` and the title, a
   dim blurb, numbered rows each over its value in a rounded box, the
   highlighted box in the accent, a caution only where a mistake can't be
@@ -291,15 +291,15 @@ Reach for these before writing a builder.
   freshness reads `updated 3m ago` or `refreshing…`.
 - **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume pages and
   `/worktree`'s removal ask the question in the title. A dim line below
-  states the change or objective. The safe answer comes first and starts
-  highlighted, so pressing Enter right away changes nothing. A paused goal
-  offers `Leave paused`. A stalled or usage-limited goal names the reason
-  beside the objective and offers `Leave stopped`.
+  states the change or objective. The safe answer comes first, highlighted,
+  so Enter right away changes nothing. A paused goal offers `Leave paused`;
+  a stalled or usage-limited one names the reason beside the objective and
+  offers `Leave stopped`.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
-  When Meta Muse receives a redirect or a web page during device sign-in,
-  the error names the host to check and keeps the response body private.
+  A redirect or a web page answering Meta Muse's device sign-in is an error
+  naming the host to check, never quoting the body.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) get a title, no filter, a hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
@@ -397,10 +397,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `Goal updated` hang the literal objective below it in the tool result's
   `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
   one line. The footer alone follows the live state. Ctrl+O pins the
-  heading above a long objective and labels the model's update note
-  `Goal instructions` in the usual dim style, showing the `goal_update`
-  block verbatim. The opening `user_goal`
-  block appears in Ctrl+D, not as a second transcript entry.
+  heading above a long objective and shows the `goal_update` block verbatim
+  under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's.
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
   `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while
   running, then turns green or red. Cap headers at `TOOL_HEADER_MAX_ROWS`
@@ -412,8 +410,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Live cells settle into facts**. With **Verbose output** off, show the thinking
   block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less
   `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
-  `Read 2 files (ctrl+o to expand)`. End turns with the finish time,
-  `Hatched for 12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
+  `Read 2 files (ctrl+o to expand)`, and an MCP prompt's `● Loading prompt
+  from Notes…` becomes `Loaded prompt · 12 lines`. End turns with the finish
+  time, `Hatched for 12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
   `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
@@ -443,19 +442,20 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
-- **The `/` palette** lists commands, then skills (`[Skill] …`). Enter runs
-  a command, fills in a skill's name and sends one typed in full
-  (`docs/input/slash-skills.md`). `$` lists skills in its columns.
+- **The `/` palette** lists commands, then skills (`[Skill] …`), then MCP
+  prompts (`… (MCP)`). Enter fills in a skill's name, sends one typed in full
+  (`docs/input/slash-skills.md`) and runs the rest. `$` lists skills in its
+  columns. The band names a typed prompt's arguments: ↑/↓ take the caret, and
+  `→`, to each (`docs/extensions/mcp-prompts.md`).
 - **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
   `clear`, `edit`, `pause`, `resume` as bare words over the counter.
   ↑/↓ and Ctrl+P/N wrap, Tab completes the first word under the caret and
-  keeps the tail, Esc hides them until the next edit. Enter submits the
-  literal draft so a suggestion can't clear a goal by accident. `@` and `$`
-  mentions take priority. In a goal turn the `?` grid labels both Esc and
-  Ctrl+C `to interrupt`.
-- **Edit goal** uses the multiline composer. Its label takes the title's
-  place on the top rule and its hint takes the model row. Enter saves,
-  Ctrl+J inserts a newline, Esc or Ctrl+C cancels.
+  keeps the tail, Esc hides them until the next edit. Enter submits the draft
+  as typed, never a suggestion. `@` and `$` mentions take priority. In a goal
+  turn the `?` grid labels both Esc and Ctrl+C `to interrupt`.
+- **Edit goal** uses the multiline composer, its label in the title's place
+  on the top rule and its hint in the model row. Enter saves, Ctrl+J starts
+  a line, Esc or Ctrl+C cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
@@ -465,12 +465,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   same), and pinned right the permission mode, warming with its autonomy,
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
   its counts, then its bar, and the path and branch share their row
-  (`docs/screen/footer.md`). A goal adds a dim status before the permission
-  mode. Narrow rows shed the detail in parentheses, then the whole status.
+  (`docs/screen/footer.md`). A goal's dim status goes before the permission
+  mode; a narrow row sheds its parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim and shares its last preview
-  row when it fits. Omit the hint rather than grow the cell or cut its clock
+  row, left out where it would grow the cell or cut its clock
   (`docs/tools/background.md`).
 - The region is never blanked to repaint it: commits ride inside the
   synchronized frame (`docs/architecture/flicker.md`).

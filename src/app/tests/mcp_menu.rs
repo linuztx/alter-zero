@@ -27,6 +27,8 @@ fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnaps
         identity: None,
         excluded: Vec::new(),
         kept_client: None,
+        prompts: Vec::new(),
+        prompts_error: None,
         tools: (0..tools)
             .map(|i| McpToolInfo {
                 name: format!("tool_{i}"),
@@ -88,6 +90,80 @@ fn enter_walks_list_to_server_to_tools_to_tool_and_esc_walks_back() {
     // Esc from the list closes.
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseMcpMenu);
     assert!(app.mcp_menu.is_none());
+}
+
+/// A connected server with this many tools and prompts.
+fn offering(tools: usize, prompts: usize) -> McpServerSnapshot {
+    let mut server = snapshot("everything", McpServerStatus::Connected, tools);
+    server.prompts = (0..prompts)
+        .map(|i| crate::mcp::McpPromptInfo {
+            name: format!("prompt_{i}"),
+            title: None,
+            description: format!("Prompt {i}."),
+            arguments: Vec::new(),
+        })
+        .collect();
+    server
+}
+
+#[test]
+fn a_server_with_prompts_offers_to_show_them() {
+    use McpServerAction as A;
+    assert_eq!(
+        server_actions(&offering(2, 3)),
+        [A::ViewTools, A::ViewPrompts, A::Reconnect, A::Disable]
+    );
+    assert_eq!(
+        server_actions(&offering(0, 1)),
+        [A::ViewPrompts, A::Reconnect, A::Disable]
+    );
+}
+
+/// The `/mcp` page showing and the row highlighted on it.
+fn at(app: &App) -> (McpPage, usize) {
+    let menu = app.mcp_menu.as_ref().expect("open");
+    (menu.page.clone(), menu.selected)
+}
+
+#[test]
+fn the_prompts_pages_take_the_tools_pages_keys() {
+    let mut app = App::new();
+    app.open_mcp_menu(vec![offering(2, 3)]);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter)); // View prompts
+    assert_eq!(at(&app), (McpPage::Prompts, 0));
+    app.on_key(key(KeyCode::Up)); // wraps
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(at(&app).0, McpPage::Prompt { prompt: 2 });
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(at(&app), (McpPage::Prompts, 2));
+    app.on_key(key(KeyCode::Char('2')));
+    assert_eq!(at(&app).0, McpPage::Prompt { prompt: 1 });
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!(at(&app), (McpPage::Prompts, 1));
+    app.on_key(key(KeyCode::Char('9'))); // no such row
+    app.on_key(key(KeyCode::Home));
+    assert_eq!(at(&app), (McpPage::Prompts, 0));
+    app.on_key(key(KeyCode::End));
+    assert_eq!(at(&app), (McpPage::Prompts, 2));
+    // Back on the action that opened them.
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(at(&app), (McpPage::Server, 1));
+}
+
+#[test]
+fn open_prompt_pages_follow_the_servers_list() {
+    let mut app = App::new();
+    app.open_mcp_menu(vec![offering(2, 3)]);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('2'))); // View prompts
+    app.on_key(key(KeyCode::Char('3')));
+    assert_eq!(at(&app).0, McpPage::Prompt { prompt: 2 });
+    app.update_mcp_snapshot(vec![offering(2, 2)]);
+    assert_eq!(at(&app), (McpPage::Prompts, 1), "the prompt shown is gone");
+    app.update_mcp_snapshot(vec![offering(2, 1)]);
+    assert_eq!(at(&app), (McpPage::Prompts, 0));
 }
 
 #[test]

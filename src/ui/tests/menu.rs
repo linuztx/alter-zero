@@ -1817,7 +1817,7 @@ fn the_file_counter_owns_up_to_a_walk_that_stopped_at_its_cap() {
 // ===== the `$` skill picker band (docs/input/skill-mentions.md) =====
 
 /// A discovered skill for the band tests.
-fn smeta(name: &str, description: &str) -> crate::skills::SkillMetadata {
+pub(super) fn smeta(name: &str, description: &str) -> crate::skills::SkillMetadata {
     crate::skills::SkillMetadata {
         name: name.to_string(),
         description: description.to_string(),

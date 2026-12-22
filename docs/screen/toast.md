@@ -45,11 +45,14 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| An MCP prompt without a required argument | `Missing argument: {name}` | info |
+| An MCP prompt that can't run now | the server's state (`{server} is still connecting`), a running turn, an agent's view (`docs/extensions/mcp-prompts.md`) | info |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted
-change dismisses a stale goal refusal immediately. Other toasts keep
-their normal lifetime.
+change dismisses a stale goal refusal immediately, and an MCP prompt that
+runs takes down the toast that said it couldn't. Other toasts keep their
+normal lifetime.
 
 The original rows (`/copy`, `/model`, `/login`, `/resume`, and the retired
 `/help`) were all committed as scrollback messages before this design; the

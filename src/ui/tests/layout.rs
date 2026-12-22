@@ -993,6 +993,8 @@ fn tall_mcp_server_app() -> App {
         identity: None,
         excluded: Vec::new(),
         kept_client: None,
+        prompts: Vec::new(),
+        prompts_error: None,
         tools: Vec::new(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = crate::app::McpPage::Server;

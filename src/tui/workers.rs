@@ -22,6 +22,8 @@
 //!   `cancel` trips.
 //! - [`spawn_usage_fetch`] — one subscription's usage, for the `/usage` page
 //!   (`docs/slash-commands/usage.md`).
+//! - [`spawn_prompt_load`] — the text of an MCP prompt its command runs
+//!   (`docs/extensions/mcp-prompts.md`).
 //! - [`spawn_telemetry_ping`] — the once-a-day anonymous usage ping
 //!   (`docs/distribution/telemetry.md`), fire-and-forget: it reports only success, so the
 //!   loop can record the day, and a dead collector costs the user nothing.
@@ -46,7 +48,10 @@ use std::thread::JoinHandle;
 use alter_zero::app::{App, ServerTest, SigninKind, ToastKind};
 use alter_zero::clipboard;
 use alter_zero::file_search::{FileMatch, rank_files, sibling_order};
+use alter_zero::llm::mcp::{McpManager, PromptError};
 use alter_zero::llm::{self, AuthScheme, ModelConfig, ModelEntry};
+use alter_zero::mcp::McpPromptCommand;
+use alter_zero::secrets::SecretRegistry;
 use alter_zero::stream::CancelToken;
 use alter_zero::ui;
 
@@ -941,6 +946,46 @@ pub(crate) fn spawn_usage_fetch(
             let _ = tx.send((round, provider, result));
         }
     });
+}
+
+/// What a server answered for an MCP prompt — its text, or why there is none
+/// — with the round it was asked under.
+#[derive(Debug)]
+pub(crate) struct PromptLoad {
+    pub(crate) round: u64,
+    pub(crate) result: Result<String, String>,
+}
+
+/// Ask `command`'s server for its text. A stored secret goes the way a tool
+/// call's does: a `<secret:NAME>` in an argument reaches the server as its
+/// value, and a value in the answer comes back as its placeholder. A
+/// cancelled one reports nothing.
+pub(crate) fn spawn_prompt_load(
+    round: u64,
+    manager: McpManager,
+    command: Arc<McpPromptCommand>,
+    arguments: Vec<(String, String)>,
+    secrets: SecretRegistry,
+    cancel: CancelToken,
+    tx: tokio::sync::mpsc::UnboundedSender<PromptLoad>,
+) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let answer = arguments
+            .into_iter()
+            .map(|(name, value)| Ok((name, secrets.expand_checked(&value)?)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(PromptError::Failed)
+            .and_then(|arguments| {
+                manager.get_prompt(&command.server, &command.prompt.name, &arguments, &cancel)
+            });
+        let result = match answer {
+            Ok(text) => Ok(secrets.redact(&text)),
+            // A server may quote the argument it refused.
+            Err(PromptError::Failed(reason)) => Err(secrets.redact(&reason)),
+            Err(PromptError::Cancelled) => return,
+        };
+        let _ = tx.send(PromptLoad { round, result });
+    })
 }
 
 impl Session<'_> {

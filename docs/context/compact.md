@@ -47,8 +47,9 @@ happens at **derivation time** — `context_messages` finds the *last* marker an
 emits, in place of everything before it:
 
 1. the pre-marker **typed user messages** (`Role::User` text only — images,
-   tool records, shell transcripts, and notices drop, codex-parity) and the
-   **hooks' added context** among them in its place (each hook note wrapped
+   tool records, shell transcripts, and notices drop, codex-parity; an MCP
+   prompt's command keeps the text it loaded, `docs/extensions/mcp-prompts.md`)
+   and the **hooks' added context** among them in its place (each hook note wrapped
    in a `<system-reminder>` — the summarizer is never sent one and no
    request makes it again, so this is where it survives;
    `docs/context/background-compaction.md` *The marker*), walked

@@ -439,9 +439,11 @@ The `tab to queue next turn` binding is listed in the `?` shortcuts band
   turn never read — the interrupt honestly happened.
 - **Slash commands aren't queued.** A bare `/token` runs inline via the palette.
   A skill's `/name` is a message, so Enter steers it and Tab queues it like any
-  other (`docs/input/slash-skills.md`). Tab on `/goal` or one of its
-  suggestions completes the command. Enter reads the literal argument. A goal
-  that still needs work after the queue drains can then start its next turn
+  other (`docs/input/slash-skills.md`). An MCP prompt's command is not one, even
+  with arguments after it: the queue holds messages, so its raw text would reach
+  the model as chat (`docs/extensions/mcp-prompts.md`). Tab on `/goal` or one of
+  its suggestions completes the command. Enter reads the literal argument. A
+  goal that still needs work after the queue drains can then start its next turn
   (`docs/slash-commands/goal.md`).
 - **Idle Tab is a no-op.** Codex's idle Tab submits like Enter (and inserts a tab
   in a `!` bang draft); ours does nothing — Tab only queues against a running

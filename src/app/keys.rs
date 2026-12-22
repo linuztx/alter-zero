@@ -313,6 +313,12 @@ impl App {
                 self.goal_selection = None;
                 Action::None
             }
+            // …and the band naming an MCP prompt's arguments, until the next
+            // edit (docs/extensions/mcp-prompts.md).
+            KeyCode::Esc if self.prompt_arguments().is_some() => {
+                self.hide_prompt_arguments();
+                Action::None
+            }
             // Esc on an empty shell-mode composer exits the mode (codex's
             // bash-mode escape) — before the interrupt/quit fallbacks, like the
             // palette dismissal. With a draft, Esc keeps its normal meaning.
@@ -375,6 +381,9 @@ impl App {
             // A goal is a local command even while a reply streams. Tab
             // fills a matching control and never queues the raw slash text.
             KeyCode::Tab if self.is_goal_command() => self.complete_goal_control(),
+            // An MCP prompt's command is one too: queued, its raw text would
+            // reach the model as chat (docs/extensions/mcp-prompts.md).
+            KeyCode::Tab if self.is_prompt_command() => self.explain_prompt_refusal(),
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
             // agent's own queue (docs/input/queue.md). It has to be checked before
@@ -404,7 +413,10 @@ impl App {
                 self.queue_draft(/*new_batch*/ true);
                 Action::None
             }
-            KeyCode::Enter if menu_open && !(newline && self.is_goal_command()) => {
+            KeyCode::Enter
+                if menu_open
+                    && !(newline && (self.is_goal_command() || self.is_prompt_command())) =>
+            {
                 self.run_selected_command(key.code)
             }
             KeyCode::Enter if file_open && self.highlighted_file().is_some() => {
@@ -425,6 +437,11 @@ impl App {
                 self.file_search = None;
                 self.skill_picker = None;
                 self.run_goal_command()
+            }
+            KeyCode::Enter if self.is_prompt_command() => {
+                self.file_search = None;
+                self.skill_picker = None;
+                self.run_prompt_command()
             }
             KeyCode::Enter => {
                 if self.shell_mode && self.input.text().trim().is_empty() {
@@ -781,7 +798,7 @@ impl App {
             self.move_skill_selection(-1);
             return Action::None;
         }
-        if self.move_goal_selection(-1) {
+        if self.move_goal_selection(-1) || self.move_prompt_argument(-1) {
             return Action::None;
         }
         if self.should_browse_history()
@@ -814,7 +831,7 @@ impl App {
             self.move_skill_selection(1);
             return Action::None;
         }
-        if self.move_goal_selection(1) {
+        if self.move_goal_selection(1) || self.move_prompt_argument(1) {
             return Action::None;
         }
         if self.should_browse_history()

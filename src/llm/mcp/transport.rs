@@ -249,13 +249,14 @@ impl Transport {
 
     /// Hand the server's change notifications to `sink` from now on, read
     /// wherever this transport reads the server — and, when the server
-    /// promised them (`subscribe`, its `tools.listChanged`), open what it
-    /// sends them on: a modern stdio server's `subscriptions/listen`, a
-    /// streamable-HTTP server's long-lived stream (`docs/extensions/mcp.md`).
-    pub fn watch_changes(&mut self, sink: ChangeSink, subscribe: bool) {
+    /// promised some (`listen`, the [`crate::mcp::listen_params`] asking for
+    /// them), open what it sends them on: a modern stdio server's
+    /// `subscriptions/listen`, a streamable-HTTP server's long-lived stream
+    /// (`docs/extensions/mcp.md`).
+    pub fn watch_changes(&mut self, sink: ChangeSink, listen: Option<Value>) {
         match self {
-            Self::Stdio(t) => t.watch_changes(sink, subscribe),
-            Self::Http(t) => t.watch_changes(sink, subscribe),
+            Self::Stdio(t) => t.watch_changes(sink, listen),
+            Self::Http(t) => t.watch_changes(sink, listen),
             Self::Sse(t) => t.changes.set(sink),
         }
     }
@@ -530,12 +531,12 @@ impl StdioTransport {
     /// written now and never waited on — the subscription lasts as long as
     /// the process, and its eventual answer is a late reply the request
     /// loop drops.
-    fn watch_changes(&mut self, sink: ChangeSink, subscribe: bool) {
+    fn watch_changes(&mut self, sink: ChangeSink, listen: Option<Value>) {
         self.changes.set(sink);
-        if subscribe && let Some(version) = self.modern.clone() {
+        if let (Some(listen), Some(version)) = (listen, self.modern.clone()) {
             let id = self.next_id;
             self.next_id += 1;
-            let params = with_meta(crate::mcp::listen_params(), &version);
+            let params = with_meta(listen, &version);
             let _ = self.send(&request(id, "subscriptions/listen", params));
         }
     }
@@ -1063,15 +1064,19 @@ impl HttpTransport {
     /// `subscriptions/listen`, an earlier one's GET stream — reopened when
     /// it ends, given up when the server offers none or fails it over and
     /// over (`listen_for_changes`).
-    fn watch_changes(&mut self, sink: ChangeSink, subscribe: bool) {
+    fn watch_changes(&mut self, sink: ChangeSink, listen: Option<Value>) {
         self.changes.set(sink);
-        if subscribe && self.listener.is_none() {
+        if let Some(listen) = listen
+            && self.listener.is_none()
+        {
             self.publish();
             let stop = Arc::new(AtomicBool::new(false));
             self.listener = Some(Arc::clone(&stop));
             let live = Arc::clone(&self.live);
             let modern = self.modern.clone();
-            std::thread::spawn(move || listen_for_changes(&live, &stop, modern.as_deref()));
+            std::thread::spawn(move || {
+                listen_for_changes(&live, &stop, modern.as_deref(), &listen);
+            });
         }
     }
 
@@ -1431,7 +1436,12 @@ enum ListenRefused {
 /// GET stream. Reopened when it ends — a timeout, a server restart — with a
 /// growing pause, and given up when the server offers no stream or every
 /// opening in a row fails.
-fn listen_for_changes(live: &Mutex<Option<Endpoint>>, stop: &AtomicBool, modern: Option<&str>) {
+fn listen_for_changes(
+    live: &Mutex<Option<Endpoint>>,
+    stop: &AtomicBool,
+    modern: Option<&str>,
+    listen: &Value,
+) {
     // The listen request's id: a range of its own, never one a call uses.
     let mut id: u64 = 1 << 40;
     let mut failures: u32 = 0;
@@ -1440,7 +1450,7 @@ fn listen_for_changes(live: &Mutex<Option<Endpoint>>, stop: &AtomicBool, modern:
             return;
         };
         let opened = Instant::now();
-        match open_change_stream(&endpoint, modern, id) {
+        match open_change_stream(&endpoint, modern, listen, id) {
             Ok(response) => {
                 let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
                 let mut reader = BufReader::new(response);
@@ -1482,10 +1492,12 @@ fn listen_for_changes(live: &Mutex<Option<Endpoint>>, stop: &AtomicBool, modern:
 }
 
 /// Open one change stream: `subscriptions/listen` POSTed to a modern
-/// server (its response is the stream), a GET to an earlier one.
+/// server with the kinds asked for (its response is the stream), a GET to an
+/// earlier one.
 fn open_change_stream(
     endpoint: &Endpoint,
     modern: Option<&str>,
+    listen: &Value,
     id: u64,
 ) -> Result<reqwest::blocking::Response, ListenRefused> {
     let client =
@@ -1500,7 +1512,7 @@ fn open_change_stream(
                 request(
                     id,
                     "subscriptions/listen",
-                    with_meta(crate::mcp::listen_params(), version),
+                    with_meta(listen.clone(), version),
                 )
                 .to_string(),
             ),

@@ -269,6 +269,30 @@ fn a_prompt_a_hook_refused_never_names_the_conversation() {
     assert_eq!(app.thread_title(), None);
 }
 
+#[test]
+fn a_message_that_asked_for_no_title_leaves_the_last_ones_request_out() {
+    // A message can be taken back before it has asked: an MCP prompt's
+    // command asks only once its text is there (docs/extensions/mcp-prompts.md).
+    let mut app = App::new();
+    exchange(&mut app, "who is the current world chess champ", "Gukesh.");
+    let request = app.thread_title_request().unwrap();
+    app.record_user_message("/notes:plan");
+    app.begin_stream();
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert!(
+        app.thread_title_request_stands(),
+        "the answer still applies"
+    );
+    assert!(app.apply_thread_title(named(request.round(), "World chess champion")));
+
+    // One that did takes its request with it.
+    app.record_user_message("now a haiku");
+    app.thread_title_request().unwrap();
+    app.begin_stream();
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert!(!app.thread_title_request_stands());
+}
+
 // --- what the rollout keeps (docs/screen/thread-title.md *Saved with the conversation*) ---
 
 #[test]

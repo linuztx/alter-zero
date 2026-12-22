@@ -1,12 +1,15 @@
-//! The bands below the input box: the slash-command palette and its goal
-//! controls, the `@` file and `$` skill pickers, and the `?` shortcuts overlay.
-//! See `docs/slash-commands/goal.md`, `docs/input/slash-skills.md`,
-//! `docs/input/file-search.md`, `docs/input/skill-mentions.md` and
-//! `docs/input/shortcuts.md`.
+//! The bands below the input box: the slash-command palette, its goal
+//! controls and the arguments of an MCP prompt's command, the `@` file and
+//! `$` skill pickers, and the `?` shortcuts overlay. See
+//! `docs/slash-commands/goal.md`, `docs/input/slash-skills.md`,
+//! `docs/extensions/mcp-prompts.md`, `docs/input/file-search.md`,
+//! `docs/input/skill-mentions.md` and `docs/input/shortcuts.md`.
 
 use super::theme::*;
-use super::wrap::{cols, truncate_cols, wrap_text};
+use super::wrap::{clamp_spans, cols, ellipsize, truncate_cols, wrap_text};
 use super::*;
+use crate::app::PromptArguments;
+use crate::mcp::{MCP_DISPLAY_SUFFIX, McpPromptCommand};
 
 /// How many rows the command palette occupies for `app` at `width`: 0 when
 /// closed, otherwise **the built line count** of [`command_menu_lines`] — the
@@ -165,7 +168,7 @@ fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'s
         let room = (width as usize).saturating_sub(cols(marker)).max(1);
         return vec![Line::from(vec![
             marker_span,
-            Span::styled(super::wrap::ellipsize(&name, room), name_style),
+            Span::styled(ellipsize(&name, room), name_style),
         ])];
     }
     let mut rows = wrap_text(&cmd.description, desc_width as u16).into_iter();
@@ -247,6 +250,99 @@ fn skill_row(
     Line::from(row)
 }
 
+/// An MCP prompt's command with its tag, as wide as its row shows it.
+fn prompt_name_cols(prompt: &McpPromptCommand) -> usize {
+    cols("/") + cols(&prompt.name) + cols(MCP_DISPLAY_SUFFIX)
+}
+
+/// The column the prompts' descriptions start at: past the longest command,
+/// though one that would take over half the row only pushes its own.
+fn prompt_desc_col(widest: usize, width: u16) -> usize {
+    let name = widest.min(usize::from(width) / 2);
+    (cols(MENU_MARKER) + name + FILE_MENU_GAP).max(MENU_DESC_COL)
+}
+
+/// One MCP prompt's row: `/server:prompt (MCP)`, then what its server says it
+/// does. Always one row, `…`-cut like the `$` band's, since nobody here chose
+/// how long that is. A narrow terminal loses the description first, then the
+/// tag, then the end of the name.
+fn prompt_row_line(
+    prompt: &McpPromptCommand,
+    selected: bool,
+    desc_col: usize,
+    width: u16,
+) -> Line<'static> {
+    let (marker, name_style) = menu_row_head(selected);
+    let style = marker.style;
+    let width = usize::from(width);
+    let room = width.saturating_sub(cols(MENU_MARKER));
+    let name = format!("/{}", prompt.name);
+    let named = prompt_name_cols(prompt);
+    let tagged = named <= room;
+    let mut spans = vec![
+        marker,
+        Span::styled(ellipsize(&name, room.max(1)), name_style),
+    ];
+    if tagged {
+        spans.push(Span::styled(MCP_DISPLAY_SUFFIX, style));
+    }
+    let used = cols(MENU_MARKER) + named;
+    let desc_at = desc_col.max(used + FILE_MENU_GAP);
+    let desc_room = width.saturating_sub(desc_at);
+    if desc_room >= MENU_MIN_DESC_WIDTH && !prompt.summary().is_empty() {
+        spans.push(Span::raw(" ".repeat(desc_at - used)));
+        spans.push(Span::styled(ellipsize(prompt.summary(), desc_room), style));
+    }
+    clamp_spans(spans, width)
+}
+
+/// The rows naming the arguments of the prompt command being typed, the one
+/// the caret is on marked: whether each must be given, then what it is.
+fn prompt_argument_lines(prompt: &PromptArguments, width: u16) -> Vec<Line<'static>> {
+    let arguments = prompt.arguments();
+    let total = usize::from(width);
+    let name_col = arguments
+        .iter()
+        .map(|argument| cols(&argument.name))
+        .max()
+        .unwrap_or(0)
+        .min(total / 2);
+    let first = centered_window(arguments.len(), prompt.selected, MENU_MAX_COMMANDS);
+    let mut lines: Vec<Line<'static>> = arguments
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(MENU_MAX_COMMANDS)
+        .map(|(index, argument)| {
+            let (marker, name_style) = menu_row_head(index == prompt.selected);
+            let style = marker.style;
+            let name = ellipsize(&argument.name, name_col);
+            let pad = " ".repeat(name_col - cols(&name) + FILE_MENU_GAP);
+            let mut what = if argument.required {
+                MENU_ARGUMENT_REQUIRED.to_string()
+            } else {
+                MENU_ARGUMENT_OPTIONAL.to_string()
+            };
+            for (at, word) in argument.description.split_whitespace().enumerate() {
+                what.push_str(if at == 0 { FOOTER_SEPARATOR } else { " " });
+                what.push_str(word);
+            }
+            let room = total.saturating_sub(cols(MENU_MARKER) + name_col + FILE_MENU_GAP);
+            clamp_spans(
+                vec![
+                    marker,
+                    Span::styled(name, name_style),
+                    Span::raw(pad),
+                    Span::styled(ellipsize(&what, room), style),
+                ],
+                total,
+            )
+        })
+        .collect();
+    lines.extend(menu_counter_line(prompt.selected, arguments.len(), width));
+    lines
+}
+
 /// The palette's dim `(n/total)` counter: which match the highlight is on,
 /// of how many — the pickers' counter (`docs/architecture/view-flow.md` *A picker's
 /// page*), hanging under the command names at [`MENU_INDENT`] the way
@@ -269,9 +365,10 @@ fn counter_line(counter: String, width: u16) -> Option<Line<'static>> {
 }
 
 /// The styled lines for the open command palette: the session's commands
-/// ([`App::commands`] — the active model's speed-tier rows and the user's
-/// skills included) filtered by the query, a command's description
-/// **wrapped** to the width and a skill's cut to its one row, windowed by
+/// ([`App::commands`] — the active model's speed-tier rows, the user's
+/// skills and the MCP servers' prompts included) filtered by the query, a
+/// command's description **wrapped** to the width and a skill's or a prompt's
+/// cut to its one row, windowed by
 /// `centered_window_rows` to keep the selection **centered** among at most
 /// `MENU_MAX_COMMANDS` of them — the `/model` and `/resume` lists' rule, so
 /// the commands above *and* below the highlight stay in view as it scrolls —
@@ -280,7 +377,9 @@ fn counter_line(counter: String, width: u16) -> Option<Line<'static>> {
 /// five rows of commands; where descriptions wrap the window shows fewer
 /// *whole* commands (scrolling reveals the rest) rather than clipping text
 /// or growing the band past `MENU_MAX_ROWS`; or a single dim placeholder
-/// when nothing matches. Empty when the palette is closed.
+/// when nothing matches, saying why when it is an MCP prompt that can't run.
+/// The band's other two lists are the goal's controls and the arguments of a
+/// prompt being typed. Empty when the palette is closed.
 #[must_use]
 pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // Codex offers the goal controls as bare words in the same band.
@@ -288,13 +387,16 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         let mut lines = Vec::with_capacity(menu.choices.len() + 1);
         for (index, control) in menu.choices.iter().enumerate() {
             let (marker, style) = menu_row_head(index == menu.selected);
-            lines.push(super::wrap::clamp_spans(
+            lines.push(clamp_spans(
                 vec![marker, Span::styled(control.word(), style)],
                 usize::from(width),
             ));
         }
         lines.extend(menu_counter_line(menu.selected, menu.choices.len(), width));
         return lines;
+    }
+    if let Some(prompt) = app.prompt_arguments() {
+        return prompt_argument_lines(&prompt, width);
     }
     let Some(menu) = &app.command_menu else {
         return Vec::new();
@@ -305,30 +407,50 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let commands = app.commands();
     let matches = matching_commands(&commands, query);
     if matches.is_empty() {
-        return vec![placeholder_line(MENU_NO_MATCH)];
+        let room = usize::from(width).saturating_sub(cols(MENU_INDENT)).max(1);
+        return vec![app.prompt_refusal().map_or_else(
+            || placeholder_line(MENU_NO_MATCH),
+            |why| placeholder_line(&ellipsize(&why, room)),
+        )];
     }
     // The commands' rows: the band's ceiling less the counter's row.
     let max_rows = usize::from(MENU_MAX_ROWS) - 1;
-    let blocks: Vec<Vec<Line<'static>>> = matches
+    // A skill or a prompt is always one row, so only the window's are built:
+    // a server may list thousands.
+    let widest = matches
         .iter()
-        .enumerate()
-        .map(|(i, cmd)| {
-            let selected = i == menu.selected;
-            match cmd.effect {
-                CommandEffect::Skill => vec![menu_skill_line(cmd, selected, width)],
-                _ => menu_row_lines(cmd, selected, width),
-            }
+        .filter_map(|cmd| match &cmd.effect {
+            CommandEffect::McpPrompt(prompt) => Some(prompt_name_cols(prompt)),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let desc_col = prompt_desc_col(widest, width);
+    let heights: Vec<usize> = matches
+        .iter()
+        .map(|cmd| match cmd.effect {
+            CommandEffect::Skill | CommandEffect::McpPrompt(_) => 1,
+            _ => menu_row_lines(cmd, false, width).len(),
         })
         .collect();
-    let heights: Vec<usize> = blocks.iter().map(Vec::len).collect();
     let (start, end) = centered_window_rows(&heights, menu.selected, max_rows, MENU_MAX_COMMANDS);
     // `take(max_rows)` only ever bites on a lone entry taller than the whole
     // budget (a degenerately narrow terminal): its first rows show.
-    let mut lines: Vec<Line<'static>> = blocks
-        .into_iter()
+    let mut lines: Vec<Line<'static>> = matches
+        .iter()
+        .enumerate()
         .skip(start)
         .take(end.saturating_sub(start))
-        .flatten()
+        .flat_map(|(i, cmd)| {
+            let selected = i == menu.selected;
+            match &cmd.effect {
+                CommandEffect::Skill => vec![menu_skill_line(cmd, selected, width)],
+                CommandEffect::McpPrompt(prompt) => {
+                    vec![prompt_row_line(prompt, selected, desc_col, width)]
+                }
+                _ => menu_row_lines(cmd, selected, width),
+            }
+        })
         .take(max_rows)
         .collect();
     let selected = menu.selected.min(matches.len() - 1);

@@ -134,6 +134,14 @@ impl App {
         self.settings.thread_title
     }
 
+    /// Is the message the last title request was asked after still in the
+    /// conversation? One taken back (`App::withdraw_thread_title`) took its
+    /// request with it.
+    #[must_use]
+    pub const fn thread_title_request_stands(&self) -> bool {
+        self.thread_title.asked.is_some()
+    }
+
     /// The conversation's trailing user messages were taken back — an
     /// interrupt's undo, a `UserPromptSubmit` refusal — leaving it as it was
     /// before them: a request asked after one of them is withdrawn, so its

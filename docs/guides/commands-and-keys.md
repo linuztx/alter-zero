@@ -9,14 +9,16 @@ on an empty composer shows the most-used keys.
 Type `/` on an empty composer to open the command palette. Keep typing to
 filter it. **Enter** runs the highlighted command, so `/co` and **Enter**
 runs `/copy`. **Tab** also runs the command, except on `/goal`, where it
-adds a space for the objective or a control. For other commands a space
-turns the line into an ordinary message. If you see `No matching commands`,
-**Enter** does nothing until you change the input. A path such as `/etc/hosts`
-is a message, not a command.
+adds a space for the objective or a control, and on an MCP prompt that takes
+arguments. For other commands a space turns the line into an ordinary message.
+If you see `No matching commands`, **Enter** does nothing until you change the
+input. A path such as `/etc/hosts` is a message, not a command.
 
 Your [skills](using-skills.md#run-a-skill-by-name) are listed under the
 commands. **Enter** or **Tab** on one fills in its name, and the message you
-then send, such as `/web-search the newest Postgres release`, runs it.
+then send, such as `/web-search the newest Postgres release`, runs it. The
+[prompts](using-mcp-servers.md#run-a-servers-prompts) your MCP servers offer
+come last.
 
 | Command | What it does | More |
 | --- | --- | --- |
@@ -51,6 +53,7 @@ then send, such as `/web-search the newest Postgres release`, runs it.
 | `/discord` | Join the community on Discord | |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
+| `/server:prompt` | Run a prompt one of your MCP servers offers, shown as `/server:prompt (MCP)`. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
 
 ## Keys in the composer
 
@@ -59,7 +62,7 @@ then send, such as `/web-search the newest Postgres release`, runs it.
 | **Enter** | Send. While a turn runs, hand the message to the running turn |
 | **Tab** | While a turn runs, queue the message as the next turn |
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
-| **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines |
+| **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines; while a list is open under the composer, move through it |
 | **Ctrl+R** | Search earlier messages |
 | **←** / **→** (**Ctrl+B** / **Ctrl+F**) | Move one character. Ctrl+B moves left only when nothing can go to the background |
 | **Alt+B** / **Alt+F**, **Ctrl+←** / **Ctrl+→** | Move one word |

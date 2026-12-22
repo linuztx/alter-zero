@@ -57,8 +57,8 @@ widened for the split.
 | `status.rs` | `TurnStatus`, `TurnSummary`, `TokenArrow`, `RetryInfo` and the token tally the spinner line renders. |
 | `action.rs` | `Action`: what a key press asks the loop to do. |
 | `keys.rs` | `on_key` (dispatch by `View`) and the conversation view's key map. |
-| `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode. |
-| `commands.rs` | The `COMMANDS` registry, the rows of the skills a user may start (`docs/input/slash-skills.md`), the `/token` filter, running the highlighted command and `/goal` argument completion. |
+| `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode, the draft an open modal keeps. |
+| `commands.rs` | The `COMMANDS` registry, the rows of the skills a user may start (`docs/input/slash-skills.md`) and of MCP servers' prompts, the `/token` filter, running the highlighted command and `/goal` argument completion. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
 | `goal.rs` | `/goal` commands, the editor, confirmations, accounting and turn decisions (`docs/slash-commands/goal.md`). |
 | `skill_picker.rs` | The `$` skill picker's query and the Tab/Enter accept that completes a mention in place (`docs/input/skill-mentions.md`). |
@@ -77,7 +77,8 @@ widened for the split.
 | `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the cycle Enter/Space performs (`docs/config/settings.md`). |
 | `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
-| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool), its auth page and client form (`docs/extensions/mcp.md`). |
+| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its prompts), its auth page and client form (`docs/extensions/mcp.md`). |
+| `mcp_prompts.rs` | MCP servers' prompts as `/server:prompt` commands: running one with its arguments, the band that names them, every refusal, the loading state and the note its text is recorded as (`docs/extensions/mcp-prompts.md`). |
 | `config_review.rs` | The startup review that asks about hooks and project MCP servers before they run (`docs/config/config-review.md`). |
 | `open_elsewhere.rs` | The open-elsewhere notice's state and key map. A conversation another alter-zero holds is shown read-only: `r` retries, `f` forks, `n` starts a new one, Esc picks another, `q` quits, and a held `[PROMPT]` waits in the composer (`docs/sessions/session-lock.md`). |
 | `look.rs` | The per-directory persistence the two looks share: the `Look` trait and `LookFile<T>` — the `mascot.json`/`spinner.json` format, `config.json`'s last-and-pinned rule (`docs/config/per-directory-state.md`). |
@@ -121,6 +122,7 @@ widened for the split.
 | `conversation.rs` | The whole-history walk and the tail a purge rebuild (resize, `/clear`, a rewind) repaints. |
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
+| `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |
@@ -131,7 +133,7 @@ widened for the split.
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |
 | `compaction_row.rs` | The row that hangs off the status line while a summary is written in the background (`docs/context/background-compaction.md`). |
 | `agent.rs` | Subagent trees, cells, and the footer roster. |
-| `menu.rs` | The palette / `@` picker / `?` shortcuts bands. |
+| `menu.rs` | The palette / prompt-argument / `@` picker / `?` shortcuts bands. |
 | `footer.rs` | The footer's two rows — the model row with its context gauge over the workspace row with the branch and the mode (`docs/screen/footer.md`) — what takes the model row's place, the toast, and the queued rows. |
 | `meter.rs` | A share as the screen shows it — a whole percent and a bar's filled cells — one rule for `/usage`'s limits, `/context`'s cache line and the footer's gauge. |
 | `header.rs` | The startup banner — the gradient mascot beside the metadata column (`docs/screen/mascot.md`) — at rest for everything committed, and in the mascot's current pose, sweep of light included, for the live block the boundary repaints (`docs/screen/mascot-animation.md`). |
@@ -189,7 +191,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
 | `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
-| `turn.rs` | Turn lifecycle including `start_turn`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
+| `turn.rs` | Turn lifecycle including `start_turn`, `run_mcp_prompt`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
 | `terminal_title.rs` | Writing a changed title between frames and restoring the terminal title at shutdown (`docs/screen/terminal-title.md`). |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
@@ -234,7 +236,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `update_cli.rs` | The `alter-zero update` subcommand: the same check, then the Unix installer fetched to a temp file or the embedded Windows installer run over this binary's own directory (`docs/distribution/update.md`). |
 | `herdr.rs` | Reporting the session's state to the herdr pane or herdr-core terminal it runs in, including automatic Herdr Desktop profile registration. The loop feeds the library's `herdr::Tracker`, then the `herdr::Reporter` worker or the `herdr::Escapes` written between frames. Also the failed-turn hold, the interrupt that makes a turn's end idle, the resume command's `PATH`-checked first word and the release or clear on quit (`docs/cli/herdr.md`). |
 | `shell.rs` | The `!` command runner and its drain/cap unit tests (`docs/input/shell-command.md`). |
-| `workers.rs` | The off-thread file-search / clipboard / model-list / device-sign-in / usage / telemetry-ping / update-check jobs, and the Ctrl+O transcript's render worker. |
+| `workers.rs` | The off-thread file-search / clipboard / model-list / device-sign-in / usage / MCP-prompt / telemetry-ping / update-check jobs, and the Ctrl+O transcript's render worker. |
 | `host.rs` | Clocks, dates, the OS string, the uid, ids — the raw impurities. |
 
 ### `src/stream/` — the backend seam

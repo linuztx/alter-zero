@@ -1291,7 +1291,10 @@ neither see nor clear — the modal routes above its key handler — and that co
 back *armed* when the prompt closes, where the next Enter opens the background
 manager band instead of doing what they meant. Closing restores the draft, so a
 request that lands mid-sentence does not eat what you were typing — and Tab's
-amend field starts empty, because it *is* the same textarea. A second request
+amend field starts empty, because it *is* the same textarea. A submission the
+app hands back while the prompt is open (a message a hook refused, an MCP
+prompt that failed to load) goes to the stashed draft and leaves the field
+alone (`App::edit_own_draft`). A second request
 arriving while one is open queues (`App::pending_permissions`) and opens as
 soon as the first resolves; its backend thread simply stays blocked meanwhile.
 

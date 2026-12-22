@@ -85,6 +85,10 @@ pub struct TurnStatus {
     /// [`App::set_status_times`] (`docs/screen/tips.md`). `None` until then, and
     /// for every status built with no turn behind it (a preview, a copy).
     pub tip: Option<ShownTip>,
+    /// The MCP server the turn is waiting on for its prompt's text, before
+    /// the model has been asked anything ([`App::loading_prompt`],
+    /// `docs/extensions/mcp-prompts.md`).
+    pub loading: Option<String>,
 }
 
 /// A live retry indicator for the status line: the 1-based retry number and the

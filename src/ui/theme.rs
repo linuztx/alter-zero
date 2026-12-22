@@ -252,6 +252,12 @@ pub(super) const MCP_CALLING_PREFIX: &str = "Calling ";
 pub(super) const MCP_CALLING_SUFFIX: &str = "…";
 pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 
+/// The same two states for a prompt (`docs/extensions/mcp-prompts.md`):
+/// `● Loading prompt from Vercel…` in the strip, then the settled
+/// `Loaded prompt · 12 lines (ctrl+o to expand)`.
+pub(super) const MCP_PROMPT_LOADING_PREFIX: &str = "Loading prompt from ";
+pub(super) const MCP_PROMPT_LOADED: &str = "Loaded prompt";
+
 /// The collapsed group's glyphs (`docs/tools/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).
@@ -2856,8 +2862,16 @@ pub(super) fn mcp_description_color() -> Color {
 /// value sits where the eye already is instead of across a gulf.
 pub(super) const MCP_TOOL_FIELD_GAP: &str = " ";
 
-/// The `Parameters:` listing's bullet and its continuation-row indent (the
-/// same width, so a wrapped parameter hangs under its own name).
+/// A prompt page's two labels, padded to one width for the same reason.
+pub(super) const MCP_PROMPT_COMMAND_LABEL: &str = "Command:";
+pub(super) const MCP_PROMPT_TITLE_LABEL: &str = "Title:  ";
+/// The server page's `Prompts:` value when they could not be listed, its
+/// reason after it.
+pub(super) const MCP_PROMPTS_FAILED: &str = "Couldn't load: ";
+
+/// The bullet of the `Parameters:` and `Arguments:` listings and their
+/// continuation-row indent (the same width, so a wrapped row hangs under its
+/// own name).
 pub(super) const MCP_PARAM_BULLET: &str = "  ● ";
 pub(super) const MCP_PARAM_INDENT: &str = "    ";
 /// The auth page's fixed lines.
@@ -3404,6 +3418,15 @@ pub(super) const MENU_MAX_ROWS: u16 = 8;
 /// rows wore the marker, so the name keeps the room it had; 80 columns still
 /// leave every description (≤ 53 columns) its own row.
 pub(super) const MENU_DESC_COL: usize = 27;
+
+/// The fewest columns an MCP prompt's description is worth showing in: its
+/// command can take most of the row, and a word's first letters say nothing.
+pub(super) const MENU_MIN_DESC_WIDTH: usize = 8;
+
+/// What the band under a prompt's command says of each argument it names
+/// (`docs/extensions/mcp-prompts.md`), before its description.
+pub(super) const MENU_ARGUMENT_REQUIRED: &str = "required";
+pub(super) const MENU_ARGUMENT_OPTIONAL: &str = "optional";
 
 /// The selected row's arrow marker, in every band below the box that lists
 /// something to pick — the palette, the `@` file picker, the `$` skill

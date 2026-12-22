@@ -144,6 +144,12 @@ impl InputHistory {
         self.last_recall.as_deref() == Some(text)
     }
 
+    /// Count what was recalled as a draft from here on, as an edit to it
+    /// would.
+    pub(super) fn settle_recall(&mut self) {
+        self.last_recall = None;
+    }
+
     /// Step to the older entry (↑), entering browsing at the newest. `None` at
     /// the oldest — the caller falls back to cursor movement, like codex.
     pub fn up(&mut self) -> Option<String> {
@@ -497,7 +503,7 @@ impl App {
 
     /// Cancel the search, restoring the draft — text *and* cursor — from
     /// before it opened (codex's `cancel_history_search` → `restore_draft`).
-    fn cancel_history_search(&mut self) {
+    pub(super) fn cancel_history_search(&mut self) {
         if let Some(search) = self.history_search.take() {
             self.input = search.snapshot;
             self.shell_mode = search.snapshot_shell;

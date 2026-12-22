@@ -2,7 +2,8 @@
 //! a content-driven framed body ([`mcp_view_lines`] builds it line by line,
 //! so the height falls out as `lines.len()` and [`mcp_menu_height`] /
 //! [`render_mcp_menu`] can never disagree), the pages walking
-//! servers → server detail → tools → tool detail, plus the OAuth page.
+//! servers → server detail → tools → tool detail, the same two for its
+//! prompts (`docs/extensions/mcp-prompts.md`), plus the OAuth page.
 
 use super::inline::wrap_inline;
 use super::menu::centered_window;
@@ -14,7 +15,10 @@ use super::wrap::{cols, ellipsize, wrap_output};
 use super::*;
 
 use crate::app::{McpClientField, McpClientForm, McpMenu, McpPage, server_actions};
-use crate::mcp::{McpServerSnapshot, McpServerStatus, tool_parameters, tool_wire_name, wire_names};
+use crate::mcp::{
+    McpPromptCommand, McpServerSnapshot, McpServerStatus, tool_parameters, tool_wire_name,
+    wire_names,
+};
 
 /// A `MODEL_INDENT`-inset single line in `style`, `…`-cut to the width
 /// ([`ellipsize`] — a cut row says so, never a silent clip).
@@ -71,7 +75,7 @@ fn inset_wrapped(text: &str, style: Style, width: u16) -> Vec<Line<'static>> {
 }
 
 /// `{n} server(s)` / `{n} tool(s)`.
-fn count_noun(n: usize, noun: &str) -> String {
+pub(super) fn count_noun(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("{n} {noun}")
     } else {
@@ -569,6 +573,22 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
                 width,
             ));
         }
+        // The prompts it offers as commands, or why it has none to offer.
+        if let Some(reason) = &server.prompts_error {
+            lines.extend(field_lines(
+                "Prompts:",
+                &format!("{MCP_PROMPTS_FAILED}{reason}"),
+                Style::new().fg(error_color()),
+                width,
+            ));
+        } else if !server.prompts.is_empty() {
+            lines.push(field_line(
+                "Prompts:",
+                &count_noun(server.prompts.len(), "prompt"),
+                value,
+                width,
+            ));
+        }
     }
     if let McpServerStatus::Failed(reason) = &server.status {
         lines.push(Line::default());
@@ -619,23 +639,43 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
 
 /// The tools page: `Tools for {server}` over the numbered tool names.
 fn tools_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<Line<'static>> {
+    let names: Vec<&str> = server.tools.iter().map(|tool| tool.name.as_str()).collect();
+    listing_lines("Tools", "tool", &names, menu.selected, server, width)
+}
+
+/// The prompts page, the tools page's twin.
+fn prompts_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<Line<'static>> {
+    let names: Vec<&str> = server.prompts.iter().map(|p| p.name.as_str()).collect();
+    listing_lines("Prompts", "prompt", &names, menu.selected, server, width)
+}
+
+/// What a server offers of one kind: `{Kind} for {server}` and the count over
+/// the numbered `names`, windowed around `selected`.
+fn listing_lines(
+    kind: &str,
+    noun: &str,
+    names: &[&str],
+    selected: usize,
+    server: &McpServerSnapshot,
+    width: u16,
+) -> Vec<Line<'static>> {
     let mut lines = vec![
         model_rule(width),
-        title_line(&format!("Tools for {}", server.name), width),
-        dim_line(&count_noun(server.tools.len(), "tool"), width),
+        title_line(&format!("{kind} for {}", server.name), width),
+        dim_line(&count_noun(names.len(), noun), width),
         Line::default(),
     ];
-    let selected = menu.selected.min(server.tools.len().saturating_sub(1));
+    let selected = selected.min(names.len().saturating_sub(1));
     let window = HOOKS_MENU_MAX_ROWS.max(1);
-    let offset = centered_window(server.tools.len(), selected, window);
-    let end = (offset + window).min(server.tools.len());
+    let offset = centered_window(names.len(), selected, window);
+    let end = (offset + window).min(names.len());
     if offset > 0 {
         lines.push(dim_line(
             &format!("{HOOKS_UP_MARKER}{offset} more above"),
             width,
         ));
     }
-    for (i, tool) in server.tools.iter().enumerate().take(end).skip(offset) {
+    for (i, name) in names.iter().enumerate().take(end).skip(offset) {
         let marker = if i == selected {
             Span::styled(
                 HOOKS_MARKER.to_string(),
@@ -658,12 +698,12 @@ fn tools_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<Li
             Span::raw(MODEL_INDENT),
             marker,
             Span::styled(format!("{}. ", i + 1), style),
-            Span::styled(ellipsize(&tool.name, room), style),
+            Span::styled(ellipsize(name, room), style),
         ]));
     }
-    if end < server.tools.len() {
+    if end < names.len() {
         lines.push(dim_line(
-            &format!("{HOOKS_DOWN_MARKER}{} more below", server.tools.len() - end),
+            &format!("{HOOKS_DOWN_MARKER}{} more below", names.len() - end),
             width,
         ));
     }
@@ -685,7 +725,6 @@ fn tool_lines_page(
         return vec![model_rule(width), model_rule(width)];
     };
     let label = Style::new().fg(mcp_detail_label_color());
-    let dim = Style::new().fg(mcp_detail_value_color());
     let mut lines = vec![
         model_rule(width),
         title_line(&tool.name, width),
@@ -705,62 +744,141 @@ fn tool_lines_page(
             |(wire, _)| wire,
         );
     lines.extend(tool_field_lines("Full name:", &full, width));
-    if !tool.description.trim().is_empty() {
-        lines.push(Line::default());
-        lines.push(mcp_line("Description:", label, width));
-        // The one paragraph on the page written *for* a reader, so it reads
-        // as brightly as the label announcing it.
-        lines.extend(wrapped(
-            tool.description.trim(),
-            Style::new().fg(mcp_description_color()),
-            width,
-        ));
-    }
+    lines.extend(description_block(&tool.description, width));
     let parameters = tool_parameters(&tool.input_schema);
     if !parameters.is_empty() {
         lines.push(Line::default());
         lines.push(mcp_line("Parameters:", label, width));
-        let room = (width as usize)
-            .saturating_sub(cols(MODEL_INDENT) + cols(MCP_PARAM_BULLET))
-            .max(1) as u16;
         for parameter in parameters {
-            let requirement = if parameter.required {
-                " (required)"
+            let about = if parameter.description.is_empty() {
+                parameter.kind
             } else {
-                ""
+                format!("{} - {}", parameter.kind, parameter.description)
             };
-            let text = if parameter.description.is_empty() {
-                format!("{}{requirement}: {}", parameter.name, parameter.kind)
+            lines.extend(parameter_rows(
+                &parameter.name,
+                parameter.required,
+                &about,
+                width,
+            ));
+        }
+    }
+    lines.extend([
+        Line::default(),
+        dim_line(HOOKS_DETAIL_HINT, width),
+        model_rule(width),
+    ]);
+    lines
+}
+
+/// A detail page's `Description:` block, or nothing where the server wrote
+/// none.
+fn description_block(description: &str, width: u16) -> Vec<Line<'static>> {
+    let description = description.trim();
+    if description.is_empty() {
+        return Vec::new();
+    }
+    let label = Style::new().fg(mcp_detail_label_color());
+    let mut lines = vec![Line::default(), mcp_line("Description:", label, width)];
+    // The one paragraph on the page written *for* a reader, so it reads as
+    // brightly as the label announcing it.
+    lines.extend(wrapped(
+        description,
+        Style::new().fg(mcp_description_color()),
+        width,
+    ));
+    lines
+}
+
+/// One entry of a detail page's `Parameters:` or `Arguments:`:
+/// `● {name} (required): {about}`, wrapped to hang under its name.
+fn parameter_rows(name: &str, required: bool, about: &str, width: u16) -> Vec<Line<'static>> {
+    let label = Style::new().fg(mcp_detail_label_color());
+    let dim = Style::new().fg(mcp_detail_value_color());
+    let room = (width as usize)
+        .saturating_sub(cols(MODEL_INDENT) + cols(MCP_PARAM_BULLET))
+        .max(1) as u16;
+    let requirement = if required { " (required)" } else { "" };
+    let text = if about.is_empty() {
+        format!("{name}{requirement}")
+    } else {
+        format!("{name}{requirement}: {about}")
+    };
+    wrap_output(&text, room)
+        .into_iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let first = i == 0;
+            let lead = if first {
+                MCP_PARAM_BULLET
             } else {
-                format!(
-                    "{}{requirement}: {} - {}",
-                    parameter.name, parameter.kind, parameter.description
-                )
+                MCP_PARAM_INDENT
             };
-            for (i, row) in wrap_output(&text, room).into_iter().enumerate() {
-                let first = i == 0;
-                let lead = if first {
-                    MCP_PARAM_BULLET
-                } else {
-                    MCP_PARAM_INDENT
-                };
-                let mut spans = vec![
-                    Span::raw(MODEL_INDENT),
-                    Span::styled(lead, if first { label } else { dim }),
-                ];
-                // The name leads its row bright — it is what the reader is
-                // scanning this column for; the schema's boilerplate around
-                // it (the requirement, the type, the server's prose) and
-                // every continuation row stay dim.
-                match row.strip_prefix(parameter.name.as_str()).filter(|_| first) {
-                    Some(rest) => {
-                        spans.push(Span::styled(parameter.name.clone(), label));
-                        spans.push(Span::styled(rest.to_string(), dim));
-                    }
-                    None => spans.push(Span::styled(row, dim)),
+            let mut spans = vec![
+                Span::raw(MODEL_INDENT),
+                Span::styled(lead, if first { label } else { dim }),
+            ];
+            // The name leads its row bright — it is what the reader is
+            // scanning this column for; the schema's boilerplate around
+            // it (the requirement, the type, the server's prose) and
+            // every continuation row stay dim.
+            match row.strip_prefix(name).filter(|_| first) {
+                Some(rest) => {
+                    spans.push(Span::styled(name.to_string(), label));
+                    spans.push(Span::styled(rest.to_string(), dim));
                 }
-                lines.push(Line::from(spans));
+                None => spans.push(Span::styled(row, dim)),
             }
+            Line::from(spans)
+        })
+        .collect()
+}
+
+/// The prompt detail page: the command that runs it, its title, description
+/// and arguments, whatever of those the server gave.
+fn prompt_lines_page(
+    commands: &[std::sync::Arc<McpPromptCommand>],
+    server: &McpServerSnapshot,
+    prompt_index: usize,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let Some(prompt) = server.prompts.get(prompt_index) else {
+        return vec![model_rule(width), model_rule(width)];
+    };
+    let mut lines = vec![
+        model_rule(width),
+        title_line(&prompt.name, width),
+        dim_line(&server.name, width),
+        Line::default(),
+    ];
+    // The session's own spelling: a name with spaces or one two prompts
+    // share is typed differently from how the server wrote it.
+    let command = commands
+        .iter()
+        .find(|command| command.server == server.name && command.prompt.name == prompt.name)
+        .map_or_else(
+            || format!("/{}:{}", server.name, prompt.name),
+            |command| format!("/{}", command.name),
+        );
+    lines.extend(tool_field_lines(MCP_PROMPT_COMMAND_LABEL, &command, width));
+    if let Some(title) = &prompt.title {
+        lines.extend(tool_field_lines(MCP_PROMPT_TITLE_LABEL, title, width));
+    }
+    lines.extend(description_block(&prompt.description, width));
+    if !prompt.arguments.is_empty() {
+        lines.push(Line::default());
+        lines.push(mcp_line(
+            "Arguments:",
+            Style::new().fg(mcp_detail_label_color()),
+            width,
+        ));
+        for argument in &prompt.arguments {
+            lines.extend(parameter_rows(
+                &argument.name,
+                argument.required,
+                argument.description.trim(),
+                width,
+            ));
         }
     }
     lines.extend([
@@ -1192,6 +1310,10 @@ pub fn mcp_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {
                 McpPage::Server => server_lines(menu, server, width),
                 McpPage::Tools => tools_lines(menu, server, width),
                 McpPage::Tool { tool } => tool_lines_page(server, *tool, width),
+                McpPage::Prompts => prompts_lines(menu, server, width),
+                McpPage::Prompt { prompt } => {
+                    prompt_lines_page(app.mcp_prompts().commands(), server, *prompt, width)
+                }
                 McpPage::Auth => auth_lines(menu, server, width),
                 McpPage::List => unreachable!("matched above"),
             }

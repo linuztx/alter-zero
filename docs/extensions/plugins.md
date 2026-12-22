@@ -130,7 +130,7 @@ counterpart here.
 | Command | a skill — its markdown is the body | `{plugin}:{command}`, subdirectories adding segments (`{plugin}:db:migrate`) |
 | Agent | a subagent type | `{plugin}:{agent}`, subdirectories adding segments |
 | Hook | a hooks layer after the user's and the project's | by its event and matcher, as every hook is |
-| MCP server | a server in the `/mcp` manager's **Plugin** scope | `plugin:{plugin}:{server}` — its tools `mcp__plugin_{plugin}_{server}__{tool}` |
+| MCP server | a server in the `/mcp` manager's **Plugin** scope | `plugin:{plugin}:{server}` — its tools `mcp__plugin_{plugin}_{server}__{tool}`, its prompts `/plugin:{plugin}:{server}:{prompt}` |
 
 The prefix is the **manifest's** name — what Claude Code and codex both
 namespace under — while the install key is the marketplace entry's

@@ -479,6 +479,7 @@ impl App {
             retry: None,
             offline: None,
             tip: None,
+            loading: None,
         });
     }
 
@@ -529,6 +530,7 @@ impl App {
             retry: None,
             offline: None,
             tip: None,
+            loading: None,
         });
         self.start_tool(command, "", None);
         if let Some(tool) = self.tool_queue.front_mut() {
@@ -851,7 +853,8 @@ impl App {
     ///   notice is recorded — there is nothing to keep, so we roll back to the
     ///   pre-submit state (the user's "move it back to the textarea" case). A
     ///   non-empty queue opts out: the user wants their follow-ups sent, so the
-    ///   keep path runs instead.
+    ///   keep path runs instead. An MCP prompt that is still loading is undone
+    ///   whatever is queued, which then goes out on its own.
     /// - **Something streamed** — keep any non-empty partial reply as an
     ///   assistant message (codex never retracts streamed text), resolve every
     ///   live tool call as [`ToolStatus::Failed`] with
@@ -871,6 +874,15 @@ impl App {
         if !self.is_streaming() && !self.turn_active() {
             return None;
         }
+        let goal_submission = self.interrupt_goal(elapsed_secs);
+        // While an MCP prompt loads the model has been asked nothing, so its
+        // command goes back whatever came after it: kept, it would reach the
+        // model as chat, without the text it stands for
+        // (docs/extensions/mcp-prompts.md).
+        if self.loading_prompt().is_some() {
+            self.rollback_prompt(None);
+            return Some(InterruptedTurn::Undone);
+        }
         // A /compact turn: drop the half-streamed summary — the swap happens
         // only at StreamDone (codex replaces history at the very end), so an
         // interrupt leaves the old context standing. Taking the buffer also
@@ -878,7 +890,6 @@ impl App {
         // unrelated user message (the marker was never appended), and pulling
         // it into the composer would undo a submission this turn never made.
         // See docs/context/compact.md.
-        let goal_submission = self.interrupt_goal(elapsed_secs);
         let compacting = self.compact_buffer.take().is_some();
         // Take the partial first (empties the streaming buffer either way).
         let partial = self.streaming.take().filter(|text| !text.is_empty());
@@ -909,8 +920,14 @@ impl App {
         // history tail, nothing has been committed since, so the undo is the
         // right call; otherwise this turn already produced output and the Kept
         // path below records the notice. See `docs/tools/tools.md` / `docs/input/interrupt.md`.
+        //
+        // An MCP prompt's text is part of what was submitted, not output: it
+        // goes with the command it was loaded for (docs/extensions/mcp-prompts.md).
+        let loaded = self.history.len() > self.undo_floor
+            && matches!(self.history.last(), Some(HistoryItem::HookNote(note)) if note.is_prompt());
+        let submitted = self.history.iter().rev().nth(usize::from(loaded));
         let submission_is_intact =
-            matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
+            matches!(submitted, Some(HistoryItem::Message(m)) if m.role.is_user());
         if !compacting
             && !goal_submission
             && submission_is_intact
@@ -929,6 +946,9 @@ impl App {
             && !self.steered_this_turn
         {
             self.status = None;
+            if loaded {
+                self.history.pop();
+            }
             let (text, pairs) = self.take_trailing_user_messages();
             // An /init turn's recorded message is the canned prompt, but the
             // user typed "/init" — restoring 1.8KB of text the composer never
@@ -1075,10 +1095,13 @@ impl App {
     /// censored ever reaches a later turn's context), and a red notice
     /// carrying only the *reason* is the visible record. Trailing
     /// `HookNote`s survive the pop — a SessionStart hook's context persists
-    /// even when the prompt is refused, both references' rule. Returns
+    /// even when the prompt is refused, both references' rule — but the text
+    /// an MCP prompt loaded for the refused command goes with it. Returns
     /// whether a submission was rolled back (a stale event rolls nothing).
     pub fn block_prompt(&mut self, reason: &str) -> bool {
-        self.rollback_prompt(Some(reason))
+        self.rollback_prompt(Some(format!(
+            "Prompt blocked by UserPromptSubmit hook: {reason}"
+        )))
     }
 
     /// The user stopped a new goal before its opening hooks approved it.
@@ -1087,67 +1110,46 @@ impl App {
         self.submitting_goal() && self.rollback_prompt(None)
     }
 
-    fn rollback_prompt(&mut self, reason: Option<&str>) -> bool {
+    /// End the turn and return its submission to the composer, with `notice`
+    /// as the red line saying why.
+    pub(super) fn rollback_prompt(&mut self, notice: Option<String>) -> bool {
         self.tool_drafts.clear();
         if self.streaming.take().is_none() {
             return false;
         }
         let goal_submission = self.reject_goal_submission();
         self.status = None;
+        // The model has read nothing yet, so all that can lie on top of the
+        // submission are notes and the app's own lines, such as a paste that
+        // failed while a hook was deciding or an MCP prompt was loading.
+        let submitted = self.history.iter().rposition(|item| match item {
+            HistoryItem::HookNote(_) => false,
+            HistoryItem::Message(m) => !matches!(m.role, Role::Local | Role::System | Role::Error),
+            _ => true,
+        });
+        let mut after = self.history.split_off(submitted.map_or(0, |last| last + 1));
         // A summary shown while the hook was deciding can contain the
         // refused objective. Remove that echo and its guidance with the
         // submission. Session-start notes and unrelated local notices stay.
-        let mut kept: Vec<HistoryItem> = Vec::new();
-        loop {
-            let remove = match self.history.last() {
-                Some(HistoryItem::HookNote(note)) => goal_submission && note.label == "Goal",
-                Some(HistoryItem::Message(message)) if message.role == Role::Local => {
-                    goal_submission
-                }
-                _ => break,
-            };
-            let item = self.history.pop();
-            if !remove {
-                kept.extend(item);
+        after.retain(|item| match item {
+            HistoryItem::HookNote(note) => {
+                !(note.is_prompt() || goal_submission && note.label == "Goal")
             }
-        }
+            HistoryItem::Message(m) => !(goal_submission && m.role == Role::Local),
+            _ => true,
+        });
         let rolled =
             matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         let restored = rolled.then(|| self.take_trailing_user_messages());
-        kept.reverse();
-        self.history.append(&mut kept);
+        self.history.append(&mut after);
         if let Some((text, pairs)) = restored {
-            // A slow hook may answer over a newer draft or a goal page.
-            // Retire the page before restoring a chat prompt into its field.
-            // Like Ctrl+C, preserve the displaced draft only for local recall,
-            // expanding pastes, masking secrets and dropping its attachments.
-            let (draft, _) = self.take_draft();
-            let draft = match self.goal_page.take() {
-                Some(GoalPage::Edit) if !draft.is_empty() => format!("/goal {draft}"),
-                Some(GoalPage::Replace { objective, .. }) => format!("/goal {objective}"),
-                _ if self.shell_mode => format!("!{draft}"),
-                _ => draft,
-            };
-            if !draft.is_empty() {
-                self.input_history.record_ephemeral(&draft);
-            }
-            // The /init special case, the interrupt-undo's rule: the user
-            // typed "/init", not the canned prompt (docs/slash-commands/init.md).
-            let text = if goal_submission {
-                format!("/goal {text}")
-            } else if text == INIT_PROMPT.trim_end() {
-                "/init".to_string()
-            } else {
-                text
-            };
-            self.recall_input(&text);
-            self.images = pairs;
+            // The answer can come at any time, so the box may be a search's
+            // or a modal's by now.
+            self.cancel_history_search();
+            self.edit_own_draft(|app| app.return_submission(text, pairs, goal_submission));
         }
-        if let Some(reason) = reason {
-            self.record_message(
-                Role::Error,
-                format!("Prompt blocked by UserPromptSubmit hook: {reason}"),
-            );
+        if let Some(notice) = notice {
+            self.record_message(Role::Error, notice);
         }
         self.flush_goal_update();
         // The pop was a non-append mutation even when the take bumped
@@ -1155,6 +1157,40 @@ impl App {
         // prefix (docs/rendering/tool-view-performance.md).
         self.history_generation += 1;
         rolled
+    }
+
+    /// Put a submission taken back out of history into the composer.
+    fn return_submission(
+        &mut self,
+        text: String,
+        images: Vec<(String, PathBuf)>,
+        goal_submission: bool,
+    ) {
+        // A slow hook may answer over a newer draft or a goal page.
+        // Retire the page before restoring a chat prompt into its field.
+        // Like Ctrl+C, preserve the displaced draft only for local recall,
+        // expanding pastes, masking secrets and dropping its attachments.
+        let (draft, _) = self.take_draft();
+        let draft = match self.goal_page.take() {
+            Some(GoalPage::Edit) if !draft.is_empty() => format!("/goal {draft}"),
+            Some(GoalPage::Replace { objective, .. }) => format!("/goal {objective}"),
+            _ if self.shell_mode => format!("!{draft}"),
+            _ => draft,
+        };
+        if !draft.is_empty() {
+            self.input_history.record_ephemeral(&draft);
+        }
+        // The /init special case, the interrupt-undo's rule: the user
+        // typed "/init", not the canned prompt (docs/slash-commands/init.md).
+        let text = if goal_submission {
+            format!("/goal {text}")
+        } else if text == INIT_PROMPT.trim_end() {
+            "/init".to_string()
+        } else {
+            text
+        };
+        self.recall_input(&text);
+        self.images = images;
     }
 }
 
@@ -1232,9 +1268,9 @@ impl Withdrawn {
 #[allow(clippy::large_enum_variant)]
 pub enum InterruptedTurn {
     /// The turn had produced **no output** (no partial reply, no tool call —
-    /// running or waiting) and nothing was queued behind it, so the whole
-    /// submission is rolled back rather than interrupted:
-    /// [`App::interrupt_turn`] has already pulled the
+    /// running or waiting) and nothing was queued behind it, or it was still
+    /// loading an MCP prompt, so the whole submission is rolled back rather
+    /// than interrupted: [`App::interrupt_turn`] has already pulled the
     /// turn's user message(s) back into the composer and dropped them from
     /// [`App::history`], recording **no** `Conversation interrupted` notice
     /// (there was nothing to keep). The loop repaints scrollback without the

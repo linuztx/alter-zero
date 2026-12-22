@@ -14,16 +14,20 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::mcp::{
-    McpScope, McpServerConfig, McpServerEntry, McpServerSnapshot, McpServerStatus, McpToolInfo,
-    ServerIdentity, call_params_retrying, parse_call_result,
+    McpPromptInfo, McpScope, McpServerConfig, McpServerEntry, McpServerSnapshot, McpServerStatus,
+    McpToolInfo, ServerIdentity, parse_call_result,
 };
 use crate::stream::CancelToken;
 use crate::trust::{ServerParts, ServerReview, ServerTrust};
 
-use super::client::{ConnectError, connect_with_helper};
+use super::client::{ConnectError, connect_with_helper, list_prompts, list_tools};
 use super::oauth::{self, AuthProgress, EnteredClient};
 use super::transport::{Transport, TransportError};
 use crate::llm::tools::{ToolCallRequest, ToolOutcome};
+
+mod prompts;
+
+pub use self::prompts::PromptError;
 
 /// What the manager reports on the loop's MCP channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +123,12 @@ pub const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 /// The cancel-poll cadence every blocking wait shares with the transports.
 const POLL: Duration = Duration::from_millis(20);
 
+/// The most time a server gets to list its prompts. A listing holds the
+/// connection, and a tool call arriving meanwhile waits for it: less than the
+/// connect budget, so a server that declares prompts and never lists them
+/// costs its first call no more than this.
+const PROMPTS_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How long a stdio server gets at each shutdown step when the session
 /// quits — to exit once its stdin closes, then once it is sent `SIGTERM` —
 /// shorter than a mid-session stop's, since the user is waiting on it.
@@ -155,14 +165,15 @@ fn lock_unless_cancelled<'a>(
     }
 }
 
-/// One `tools/call` over a held transport. A `requestState`-only
-/// `input_required` is the server asking for the same call again (load
+/// One `tools/call` or `prompts/get` over a held transport, its params built
+/// by `params` around the state to echo. A `requestState`-only
+/// `input_required` is the server asking for the same request again (load
 /// shedding, 2026-07-28's MRTR): answered by repeating it with the state
 /// echoed — a few times, a little further apart each time, inside `timeout`.
 fn call_once(
     transport: &mut Transport,
-    tool: &str,
-    arguments: &Value,
+    method: &str,
+    params: &dyn Fn(Option<&str>) -> Value,
     timeout: Duration,
     cancel: &CancelToken,
 ) -> Result<Value, TransportError> {
@@ -171,12 +182,7 @@ fn call_once(
     let mut retries: u32 = 0;
     loop {
         let budget = timeout.saturating_sub(started.elapsed());
-        let result = transport.request(
-            "tools/call",
-            call_params_retrying(tool, arguments, state.as_deref()),
-            budget,
-            cancel,
-        )?;
+        let result = transport.request(method, params(state.as_deref()), budget, cancel)?;
         match crate::mcp::input_required(&result) {
             Some(crate::mcp::InputRequired::Retry { request_state })
                 if retries < MAX_STATE_RETRIES =>
@@ -205,6 +211,58 @@ fn sleep_unless_cancelled(pause: Duration, cancel: &CancelToken) -> bool {
         std::thread::sleep(POLL.min(pause.saturating_sub(started.elapsed())));
     }
     !cancel.is_cancelled()
+}
+
+/// One of the lists a server keeps, and may change while it is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Catalog {
+    Tools,
+    Prompts,
+}
+
+/// One of a server's lists as it answered for it.
+enum Listing {
+    Tools(Result<(Vec<McpToolInfo>, Vec<crate::mcp::ExcludedTool>), ConnectError>),
+    Prompts(Result<Vec<McpPromptInfo>, ConnectError>),
+}
+
+/// Whether one of a server's lists is being read outside its connect. A burst
+/// of change notifications is one listing, plus one more if any arrived while
+/// it ran (`again`), never one each.
+#[derive(Debug, Clone, Copy, Default)]
+struct Relisting {
+    running: bool,
+    again: bool,
+}
+
+/// Where a request to a connected server goes — looked up once, so none of
+/// the request itself runs under the manager's lock.
+struct Route {
+    server: String,
+    /// The connection it goes out on: an answer that comes back after a
+    /// reconnect changes nothing about the newer one.
+    generation: u64,
+    transport: Arc<Mutex<Transport>>,
+    url: Option<String>,
+    auth_path: Option<PathBuf>,
+    timeout: Duration,
+}
+
+/// Why a server gave a request no result. The caller words it for whoever
+/// reads it: the model, for a tool call; the user, for a prompt.
+enum Unanswered {
+    Cancelled,
+    /// The stored token was refused, and renewing it failed in a way that
+    /// passes: the grant and the connection are kept.
+    RefreshFailed(String),
+    /// It wants a sign-in, and is marked so.
+    NeedsAuth,
+    /// The connection died under the request.
+    Stopped {
+        detail: String,
+        restarting: bool,
+    },
+    Failed(TransportError),
 }
 
 struct ServerState {
@@ -248,11 +306,16 @@ struct ServerState {
     /// A personal entry discovered while running, from review through
     /// the first connect. Startup connections never delay a typed prompt.
     live_review: Option<ServerTrust>,
-    /// A listing prompted by the server's change notification is running —
-    /// a burst of them is one listing, plus one more if any arrived while it
-    /// ran (`relist_again`), never one each.
-    relisting: bool,
-    relist_again: bool,
+    /// The prompts it offers the user as slash commands — the live
+    /// connection's facts, like `tools` (`docs/extensions/mcp-prompts.md`).
+    prompts: Vec<McpPromptInfo>,
+    /// Why its prompts couldn't be listed, when they couldn't.
+    prompts_error: Option<String>,
+    tools_relisting: Relisting,
+    prompts_relisting: Relisting,
+    /// Tripped as the live connection is let go of, so a listing waiting on
+    /// it ([`McpManager::relist`]) lets go too.
+    let_go: CancelToken,
 }
 
 impl ServerState {
@@ -291,17 +354,51 @@ impl ServerState {
             .collect()
     }
 
-    /// Forget the live connection and everything it told us — the transport
-    /// (dropping it ends a stdio child), the identity and the tool list —
-    /// and supersede any connect still in flight. What a disable, a
-    /// needs-auth refusal and a fresh connect all start from: the `/mcp`
-    /// page shows the *live* connection's facts, so none may outlive it.
-    fn drop_connection(&mut self) {
+    /// Let go of the live connection, superseding any connect or listing
+    /// still in flight, and hand over its transport. A listing gives the
+    /// transport up at once: one a server never answers would otherwise keep
+    /// it, and the server's process, past a quit.
+    fn take_transport(&mut self) -> Option<Arc<Mutex<Transport>>> {
         self.generation = 0;
-        self.transport = None;
+        std::mem::take(&mut self.let_go).cancel();
+        self.transport.take()
+    }
+
+    /// Forget the live connection and everything it told us — the transport
+    /// (dropping it ends a stdio child), the identity, the tools and the
+    /// prompts. What a disable, a needs-auth refusal and a fresh connect all
+    /// start from: the `/mcp` page shows the *live* connection's facts, so
+    /// none may outlive it.
+    fn drop_connection(&mut self) {
+        drop(self.take_transport());
         self.identity = None;
         self.tools.clear();
         self.excluded.clear();
+        self.prompts.clear();
+        self.prompts_error = None;
+        // A listing superseded here never comes back to say it is done, and
+        // the next connection's own would wait behind it for good.
+        self.tools_relisting = Relisting::default();
+        self.prompts_relisting = Relisting::default();
+    }
+
+    fn relisting(&mut self, catalog: Catalog) -> &mut Relisting {
+        match catalog {
+            Catalog::Tools => &mut self.tools_relisting,
+            Catalog::Prompts => &mut self.prompts_relisting,
+        }
+    }
+
+    /// Where a request to this server goes — `None` with no connection.
+    fn route(&self, auth_path: Option<&PathBuf>, timeout: Duration) -> Option<Route> {
+        Some(Route {
+            server: self.entry.name.clone(),
+            generation: self.generation,
+            transport: self.transport.clone()?,
+            url: self.url().map(str::to_string),
+            auth_path: auth_path.cloned(),
+            timeout,
+        })
     }
 }
 
@@ -472,8 +569,11 @@ fn server_state(
         challenge: None,
         generation: 0,
         live_review: None,
-        relisting: false,
-        relist_again: false,
+        prompts: Vec::new(),
+        prompts_error: None,
+        tools_relisting: Relisting::default(),
+        prompts_relisting: Relisting::default(),
+        let_go: CancelToken::new(),
         entry,
     }
 }
@@ -908,14 +1008,16 @@ impl McpManager {
                 return; // a reconnect/disable superseded this attempt
             }
             server.live_review = None;
+            let mut has_prompts = false;
             match result {
                 Ok(mut connection) => {
-                    // The server's change notifications list its tools again;
-                    // one that promised them is asked for them.
-                    let subscribe = connection.identity.tools_list_changed;
+                    has_prompts = connection.identity.offers("prompts");
+                    // The server's change notifications read the list that
+                    // changed again; one that promised them is asked for them.
+                    let listen = crate::mcp::listen_params(&connection.identity);
                     connection
                         .transport
-                        .watch_changes(manager.change_sink(&name, generation), subscribe);
+                        .watch_changes(manager.change_sink(&name, generation), listen);
                     server.identity = Some(connection.identity);
                     server.tools = connection.tools;
                     server.excluded = connection.excluded;
@@ -953,13 +1055,16 @@ impl McpManager {
                 .url()
                 .and_then(|url| kept_client_id(auth_path.as_deref(), url));
             drop(inner);
+            if has_prompts {
+                manager.relist(&name, generation, Catalog::Prompts);
+            }
             manager.notify(McpEvent::Changed);
         });
     }
 
-    /// What a connection's change notifications reach: a tool-list change
-    /// lists `name` again (`relist`), while the connection of `generation`
-    /// is still the one in use. Holds the manager weakly — the transport
+    /// What a connection's change notifications reach: a changed list is read
+    /// again (`relist`), while `name`'s connection of `generation` is still
+    /// the one in use. Holds the manager weakly — the transport
     /// lives inside the manager, and a strong handle there would keep both
     /// alive for good.
     fn change_sink(&self, name: &str, generation: u64) -> super::transport::ChangeSink {
@@ -967,29 +1072,36 @@ impl McpManager {
         let events = self.events.clone();
         let name = name.to_string();
         Arc::new(move |method: &str| {
-            if method != crate::mcp::TOOLS_LIST_CHANGED {
-                return;
-            }
+            let catalog = match method {
+                crate::mcp::TOOLS_LIST_CHANGED => Catalog::Tools,
+                crate::mcp::PROMPTS_LIST_CHANGED => Catalog::Prompts,
+                _ => return,
+            };
             if let Some(inner) = inner.upgrade() {
                 McpManager {
                     inner,
                     events: events.clone(),
                 }
-                .relist(&name, generation);
+                .relist(&name, generation, catalog);
             }
         })
     }
 
-    /// List a server's tools again after it said they changed, on a worker —
-    /// the notification arrives on a reader thread that must not wait, and a
-    /// call may hold the connection. The fresh listing replaces the tools
-    /// the model is offered (the event loop re-attaches the backend when the
-    /// set moved), and a burst of notifications costs one listing, plus one
-    /// more for any that arrived while it ran.
-    fn relist(&self, name: &str, generation: u64) {
-        let (transport, budget) = {
+    /// Read one of a server's lists on a worker, outside its connect: again
+    /// after it said the list changed — the notification arrives on a reader
+    /// thread that must not wait, and a call may hold the connection — and
+    /// its prompts for the first time once it is connected, so its tools
+    /// never wait for them. The fresh listing replaces the old one (the event
+    /// loop re-attaches the backend when the tools moved), and a burst of
+    /// notifications costs one listing, plus one more for any that arrived
+    /// while it ran.
+    fn relist(&self, name: &str, generation: u64, catalog: Catalog) {
+        let (transport, cancel, budget) = {
             let mut inner = self.lock();
-            let budget = inner.startup_timeout;
+            let budget = match catalog {
+                Catalog::Tools => inner.startup_timeout,
+                Catalog::Prompts => inner.startup_timeout.min(PROMPTS_TIMEOUT),
+            };
             let Some(server) = inner
                 .servers
                 .iter_mut()
@@ -1000,24 +1112,31 @@ impl McpManager {
             if server.status != McpServerStatus::Connected {
                 return;
             }
-            if server.relisting {
-                server.relist_again = true;
-                return;
-            }
             let Some(transport) = server.transport.clone() else {
                 return;
             };
-            server.relisting = true;
-            (transport, budget)
+            let relisting = server.relisting(catalog);
+            if relisting.running {
+                relisting.again = true;
+                return;
+            }
+            relisting.running = true;
+            (transport, server.let_go.clone(), budget)
         };
         let manager = self.clone();
         let name = name.to_string();
         std::thread::spawn(move || {
             loop {
-                let listing = transport.lock().map_err(|_| ()).and_then(|mut transport| {
+                let listing = transport.lock().ok().map(|mut transport| {
                     let until = std::time::Instant::now() + budget;
-                    super::client::list_tools(&mut transport, until, &CancelToken::new())
-                        .map_err(|_| ())
+                    match catalog {
+                        Catalog::Tools => {
+                            Listing::Tools(list_tools(&mut transport, until, &cancel))
+                        }
+                        Catalog::Prompts => {
+                            Listing::Prompts(list_prompts(&mut transport, until, &cancel))
+                        }
+                    }
                 });
                 let mut inner = manager.lock();
                 let Some(server) = inner
@@ -1027,16 +1146,30 @@ impl McpManager {
                 else {
                     return; // reconnected or disabled meanwhile
                 };
-                // A failed listing keeps the tools the server had: they are
-                // the best knowledge there is.
-                if let Ok((tools, excluded)) = listing {
-                    server.tools = tools;
-                    server.excluded = excluded;
+                // A failed listing keeps what the server had: it is the best
+                // knowledge there is.
+                match listing {
+                    Some(Listing::Tools(Ok((tools, excluded)))) => {
+                        server.tools = tools;
+                        server.excluded = excluded;
+                    }
+                    Some(Listing::Prompts(Ok(prompts))) => {
+                        server.prompts = prompts;
+                        server.prompts_error = None;
+                    }
+                    Some(Listing::Prompts(Err(error))) => {
+                        server.prompts_error = Some(match error {
+                            ConnectError::NeedsAuth(_) => "authentication required".to_string(),
+                            ConnectError::Failed(detail) => detail,
+                        });
+                    }
+                    Some(Listing::Tools(Err(_))) | None => {}
                 }
-                if std::mem::take(&mut server.relist_again) {
+                let relisting = server.relisting(catalog);
+                if std::mem::take(&mut relisting.again) {
                     continue;
                 }
-                server.relisting = false;
+                relisting.running = false;
                 drop(inner);
                 manager.notify(McpEvent::Changed);
                 return;
@@ -1538,6 +1671,8 @@ impl McpManager {
                 tools: server.tools.clone(),
                 excluded: server.excluded.clone(),
                 kept_client: server.kept_client.clone(),
+                prompts: server.prompts.clone(),
+                prompts_error: server.prompts_error.clone(),
             })
             .collect()
     }
@@ -1668,48 +1803,30 @@ impl McpManager {
                     .into_iter()
                     .find(|(wire, _)| *wire == call.name)
                     .map(|(_, tool)| tool.name.clone())?;
-                Some((
-                    server.entry.name.clone(),
-                    raw_tool,
-                    server.transport.clone()?,
-                    server.url().map(str::to_string),
-                    inner.auth_path.clone(),
-                    inner.tool_timeout,
-                    server.generation,
-                ))
+                let route = server.route(inner.auth_path.as_ref(), inner.tool_timeout)?;
+                Some((route, raw_tool))
             })
         };
-        let Some((server_name, raw_tool, transport, server_url, auth_path, timeout, generation)) =
-            lookup
-        else {
+        let Some((route, raw_tool)) = lookup else {
             return ToolOutcome::error(format!(
                 "unknown MCP tool: {} (run /mcp to see the connected servers)",
                 call.name
             ));
         };
+        let server_name = &route.server;
         let arguments: Value = match serde_json::from_str(call.arguments.trim()) {
             Ok(value) => value,
             Err(_) if call.arguments.trim().is_empty() => Value::Object(Default::default()),
             Err(e) => return ToolOutcome::error(format!("invalid tool arguments: {e}")),
         };
+        let params =
+            |state: Option<&str>| crate::mcp::call_params_retrying(&raw_tool, &arguments, state);
         // What a `-32020 HeaderMismatch` made us list again, for the server
         // state once the call is over.
         let mut relisted: Option<(Vec<McpToolInfo>, Vec<crate::mcp::ExcludedTool>)> = None;
-        // Set when the connection turned out dead under the call — a stdio
-        // server that exited, a legacy stream that ended.
-        let mut died = false;
-        let mut request = |refreshed_bearer: Option<String>| {
-            // Another call to this server holds its connection: wait for it
-            // polling the turn's cancel, never blind — and a call cancelled
-            // while it waited is never sent.
-            let Some(mut transport) = lock_unless_cancelled(&transport, cancel) else {
-                return Err(TransportError::Cancelled);
-            };
-            if let Some(bearer) = refreshed_bearer {
-                transport.set_bearer(Some(bearer));
-            }
+        let result = self.send(&route, cancel, &mut |transport| {
             let started = std::time::Instant::now();
-            let outcome = match call_once(&mut transport, &raw_tool, &arguments, timeout, cancel) {
+            match call_once(transport, "tools/call", &params, route.timeout, cancel) {
                 // The server wants headers the listing we hold didn't mark —
                 // its schemas changed. The spec's answer: list again, then
                 // retry the call once with what the fresh listing says.
@@ -1717,87 +1834,26 @@ impl McpManager {
                     if error.code == -32020 && transport.mirrors_param_headers() =>
                 {
                     let until =
-                        std::time::Instant::now() + timeout.saturating_sub(started.elapsed());
-                    match super::client::list_tools(&mut transport, until, cancel) {
+                        std::time::Instant::now() + route.timeout.saturating_sub(started.elapsed());
+                    match list_tools(transport, until, cancel) {
                         Ok(listing) => {
                             relisted = Some(listing);
-                            let budget = timeout.saturating_sub(started.elapsed());
-                            call_once(&mut transport, &raw_tool, &arguments, budget, cancel)
+                            let budget = route.timeout.saturating_sub(started.elapsed());
+                            call_once(transport, "tools/call", &params, budget, cancel)
                         }
                         Err(_) => Err(TransportError::Rpc(error)),
                     }
                 }
                 other => other,
-            };
-            if matches!(outcome, Err(TransportError::Failed(_))) && !transport.is_alive() {
-                died = true;
             }
-            outcome
-        };
-        // Proactive: a grant inside its expiry skew refreshes *before* the
-        // call, so the token never goes over the wire dead — the 401 arm
-        // below stays as the backstop for revocation, clock skew, and grants
-        // with no known expiry (`docs/extensions/mcp.md`). Off-thread with the turn's
-        // cancel polled, because a wedged token endpoint must not eat Esc.
-        let stale_refresh = match &server_url {
-            Some(url) => {
-                let (path, url) = (auth_path.clone(), url.clone());
-                match crate::llm::off_thread(
-                    move || oauth::refresh_if_stale(path.as_deref(), &url),
-                    cancel,
-                ) {
-                    Some(refreshed) => refreshed,
-                    None => return ToolOutcome::error("tool call cancelled"),
-                }
-            }
-            None => None,
-        };
-        let mut result = request(stale_refresh);
-        // Reactive: a 401 mid-session gets one forced refresh and one retry
-        // before anyone is told to re-authenticate — the reference client's
-        // rule, and the difference between a session that renews itself and
-        // one that asks the user again every hour.
-        if matches!(result, Err(TransportError::NeedsAuth(_)))
-            && let Some(url) = server_url.clone()
-        {
-            let path = auth_path.clone();
-            let refreshed = match crate::llm::off_thread(
-                move || {
-                    // The token the store held when the server refused
-                    // us; a concurrent rotation past it wins the
-                    // single-flight and we take its grant instead.
-                    let presented =
-                        oauth::load_tokens(path.as_deref(), &url).map(|t| t.access_token);
-                    oauth::refresh_grant(path.as_deref(), &url, presented.as_deref())
-                },
-                cancel,
-            ) {
-                Some(refreshed) => refreshed,
-                None => return ToolOutcome::error("tool call cancelled"),
-            };
-            match refreshed {
-                Ok(tokens) => result = request(Some(tokens.access_token)),
-                Err(oauth::RefreshFailure::Transient(detail)) => {
-                    // A blip is not an auth state: keep the grant AND the
-                    // connection, and let the model (or the next call) retry.
-                    return ToolOutcome::error(format!(
-                        "the {server_name} MCP server rejected the stored token and the \
-                         refresh failed transiently ({detail}) — retry shortly"
-                    ));
-                }
-                Err(_) => {} // no grant / a cleared dead one: fall through to needs-auth
-            }
-        }
-        if died && let Err(TransportError::Failed(detail)) = &result {
-            return self.restart_dead(&server_name, generation, detail);
-        }
+        });
         if let Some((tools, excluded)) = relisted {
             {
                 let mut inner = self.lock();
                 if let Some(server) = inner
                     .servers
                     .iter_mut()
-                    .find(|s| s.entry.name == server_name && s.generation == generation)
+                    .find(|s| s.entry.name == *server_name && s.generation == route.generation)
                 {
                     server.tools = tools;
                     server.excluded = excluded;
@@ -1823,85 +1879,185 @@ impl McpManager {
                 }
                 out
             }
-            Err(TransportError::NeedsAuth(challenge)) => {
-                {
-                    let mut inner = self.lock();
-                    let auth_path = inner.auth_path.clone();
-                    // Only the connection the call went out on: a reconnect
-                    // that landed meanwhile is a newer one, and a 401 from
-                    // the old must not tear it down.
-                    if let Some(server) = inner
-                        .servers
-                        .iter_mut()
-                        .find(|s| s.entry.name == server_name && s.generation == generation)
-                    {
-                        if challenge.is_some() {
-                            server.challenge = challenge;
-                        }
-                        server.drop_connection();
-                        server.status = McpServerStatus::NeedsAuth;
-                        // The refresh dance above may have cleared the grant.
-                        server.has_tokens = server.url().is_some_and(|url| {
-                            oauth::load_tokens(auth_path.as_deref(), url).is_some()
-                        });
-                    }
-                }
-                self.notify(McpEvent::Changed);
-                ToolOutcome::error(format!(
-                    "the {server_name} MCP server requires authentication — \
-                     ask the user to run /mcp and authenticate"
-                ))
-            }
-            Err(TransportError::Cancelled) => ToolOutcome::error("tool call cancelled"),
-            Err(other) => {
-                ToolOutcome::error(format!("MCP tool call failed ({server_name}): {other}"))
+            Err(Unanswered::Cancelled) => ToolOutcome::error("tool call cancelled"),
+            Err(Unanswered::RefreshFailed(detail)) => ToolOutcome::error(format!(
+                "the {server_name} MCP server rejected the stored token and the \
+                 refresh failed transiently ({detail}) — retry shortly"
+            )),
+            Err(Unanswered::NeedsAuth) => ToolOutcome::error(format!(
+                "the {server_name} MCP server requires authentication — \
+                 ask the user to run /mcp and authenticate"
+            )),
+            Err(Unanswered::Stopped {
+                detail,
+                restarting: true,
+            }) => ToolOutcome::error(format!(
+                "the {server_name} MCP server stopped ({detail}); it is being restarted — \
+                 try the call again in a moment"
+            )),
+            Err(Unanswered::Stopped {
+                detail,
+                restarting: false,
+            }) => ToolOutcome::error(format!(
+                "the {server_name} MCP server stopped again ({detail}) — \
+                 ask the user to check it in /mcp"
+            )),
+            Err(Unanswered::Failed(error)) => {
+                ToolOutcome::error(format!("MCP tool call failed ({server_name}): {error}"))
             }
         }
     }
 
-    /// A call found its server's connection dead — a stdio server that
+    /// Put one request to `route`'s server through everything a live
+    /// connection may need on the way: its turn on the connection, a grant
+    /// renewed before it lapses and once more when the server refuses it, a
+    /// server that died restarted, and one that wants a sign-in marked so.
+    /// `ask` makes the request itself, and runs again after a renewed grant.
+    fn send(
+        &self,
+        route: &Route,
+        cancel: &CancelToken,
+        ask: &mut dyn FnMut(&mut Transport) -> Result<Value, TransportError>,
+    ) -> Result<Value, Unanswered> {
+        // Set when the connection turned out dead under the request — a stdio
+        // server that exited, a legacy stream that ended.
+        let mut died = false;
+        let mut request = |refreshed_bearer: Option<String>| {
+            // Another call to this server holds its connection: wait for it
+            // polling the turn's cancel, never blind — and a call cancelled
+            // while it waited is never sent.
+            let Some(mut transport) = lock_unless_cancelled(&route.transport, cancel) else {
+                return Err(TransportError::Cancelled);
+            };
+            if let Some(bearer) = refreshed_bearer {
+                transport.set_bearer(Some(bearer));
+            }
+            let outcome = ask(&mut transport);
+            if matches!(outcome, Err(TransportError::Failed(_))) && !transport.is_alive() {
+                died = true;
+            }
+            outcome
+        };
+        // Proactive: a grant inside its expiry skew refreshes *before* the
+        // call, so the token never goes over the wire dead — the 401 arm
+        // below stays as the backstop for revocation, clock skew, and grants
+        // with no known expiry (`docs/extensions/mcp.md`). Off-thread with the turn's
+        // cancel polled, because a wedged token endpoint must not eat Esc.
+        let stale_refresh = match &route.url {
+            Some(url) => {
+                let (path, url) = (route.auth_path.clone(), url.clone());
+                crate::llm::off_thread(
+                    move || oauth::refresh_if_stale(path.as_deref(), &url),
+                    cancel,
+                )
+                .ok_or(Unanswered::Cancelled)?
+            }
+            None => None,
+        };
+        let mut result = request(stale_refresh);
+        // Reactive: a 401 mid-session gets one forced refresh and one retry
+        // before anyone is told to re-authenticate — the reference client's
+        // rule, and the difference between a session that renews itself and
+        // one that asks the user again every hour.
+        if matches!(result, Err(TransportError::NeedsAuth(_)))
+            && let Some(url) = route.url.clone()
+        {
+            let path = route.auth_path.clone();
+            let refreshed = crate::llm::off_thread(
+                move || {
+                    // The token the store held when the server refused
+                    // us; a concurrent rotation past it wins the
+                    // single-flight and we take its grant instead.
+                    let presented =
+                        oauth::load_tokens(path.as_deref(), &url).map(|t| t.access_token);
+                    oauth::refresh_grant(path.as_deref(), &url, presented.as_deref())
+                },
+                cancel,
+            )
+            .ok_or(Unanswered::Cancelled)?;
+            match refreshed {
+                Ok(tokens) => result = request(Some(tokens.access_token)),
+                Err(oauth::RefreshFailure::Transient(detail)) => {
+                    // A blip is not an auth state: keep the grant AND the
+                    // connection, and let the model (or the next call) retry.
+                    return Err(Unanswered::RefreshFailed(detail));
+                }
+                Err(_) => {} // no grant / a cleared dead one: fall through to needs-auth
+            }
+        }
+        match result {
+            Ok(result) => Ok(result),
+            Err(TransportError::Failed(detail)) if died => Err(self.restart_dead(route, detail)),
+            Err(TransportError::NeedsAuth(challenge)) => {
+                self.mark_needs_auth(route, challenge);
+                Err(Unanswered::NeedsAuth)
+            }
+            Err(TransportError::Cancelled) => Err(Unanswered::Cancelled),
+            Err(other) => Err(Unanswered::Failed(other)),
+        }
+    }
+
+    /// A server refused the grant a request went out with, and it couldn't be
+    /// renewed: the connection goes, and the server waits for a sign-in.
+    fn mark_needs_auth(&self, route: &Route, challenge: Option<String>) {
+        {
+            let mut inner = self.lock();
+            let auth_path = inner.auth_path.clone();
+            // Only the connection the call went out on: a reconnect
+            // that landed meanwhile is a newer one, and a 401 from
+            // the old must not tear it down.
+            if let Some(server) = inner
+                .servers
+                .iter_mut()
+                .find(|s| s.entry.name == route.server && s.generation == route.generation)
+            {
+                if challenge.is_some() {
+                    server.challenge = challenge;
+                }
+                server.drop_connection();
+                server.status = McpServerStatus::NeedsAuth;
+                // The refresh may have cleared the grant.
+                server.has_tokens = server
+                    .url()
+                    .is_some_and(|url| oauth::load_tokens(auth_path.as_deref(), url).is_some());
+            }
+        }
+        self.notify(McpEvent::Changed);
+    }
+
+    /// A request found its server's connection dead — a stdio server that
     /// exited, a legacy stream that ended. "The client SHOULD restart it":
     /// the server is marked failed with the reason and reconnected at once,
     /// so it doesn't sit `✔ connected` over a dead pipe failing every call
     /// until the user notices. At most once per [`RESTART_COOLDOWN`] — a
     /// server that dies again that soon stays failed for a manual Reconnect,
-    /// never a crash loop. The model is told to try again.
-    fn restart_dead(&self, server_name: &str, generation: u64, detail: &str) -> ToolOutcome {
-        let restart = {
+    /// never a crash loop.
+    fn restart_dead(&self, route: &Route, detail: String) -> Unanswered {
+        let restarting = {
             let mut inner = self.lock();
             let Some(server) = inner
                 .servers
                 .iter_mut()
-                .find(|s| s.entry.name == server_name && s.generation == generation)
+                .find(|s| s.entry.name == route.server && s.generation == route.generation)
             else {
-                return ToolOutcome::error(format!(
-                    "MCP tool call failed ({server_name}): {detail}"
-                ));
+                return Unanswered::Failed(TransportError::Failed(detail));
             };
             let now = std::time::Instant::now();
             let restart = server
                 .last_restart
                 .is_none_or(|at| now.duration_since(at) >= RESTART_COOLDOWN);
             server.drop_connection();
-            server.status = McpServerStatus::Failed(detail.to_string());
+            server.status = McpServerStatus::Failed(detail.clone());
             if restart {
                 server.last_restart = Some(now);
             }
             restart
         };
         self.notify(McpEvent::Changed);
-        if restart {
-            self.spawn_connect(server_name);
-            ToolOutcome::error(format!(
-                "the {server_name} MCP server stopped ({detail}); it is being restarted — \
-                 try the call again in a moment"
-            ))
-        } else {
-            ToolOutcome::error(format!(
-                "the {server_name} MCP server stopped again ({detail}) — \
-                 ask the user to check it in /mcp"
-            ))
+        if restarting {
+            self.spawn_connect(&route.server);
         }
+        Unanswered::Stopped { detail, restarting }
     }
 
     /// Tear every connection down (session shutdown). Every stdio server is
@@ -1919,10 +2075,7 @@ impl McpManager {
             inner
                 .servers
                 .iter_mut()
-                .filter_map(|server| {
-                    server.generation = 0;
-                    server.transport.take()
-                })
+                .filter_map(ServerState::take_transport)
                 .collect()
         };
         let (done, finished) = mpsc::channel();
@@ -2161,7 +2314,7 @@ mod tests {
         }
     }
 
-    fn manager_with(
+    pub(super) fn manager_with(
         entries: Vec<McpServerEntry>,
     ) -> (McpManager, tokio::sync::mpsc::UnboundedReceiver<McpEvent>) {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -2176,7 +2329,7 @@ mod tests {
         (manager, rx)
     }
 
-    fn wait_connected(manager: &McpManager, name: &str) {
+    pub(super) fn wait_connected(manager: &McpManager, name: &str) {
         for _ in 0..200 {
             let snapshot = manager.snapshot();
             let server = snapshot.iter().find(|s| s.name == name).unwrap();
@@ -2234,7 +2387,7 @@ mod tests {
     /// `one` to `one`, `two` once it announces the change. `modern` makes it
     /// a 2026-07-28 server, which announces only on the `subscriptions/listen`
     /// it was sent; a legacy one announces unasked.
-    fn changing_stdio_entry(name: &str, modern: bool) -> McpServerEntry {
+    pub(super) fn changing_stdio_entry(name: &str, modern: bool) -> McpServerEntry {
         #[cfg(unix)]
         let discover = if modern {
             r#"{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":{\"tools\":{\"listChanged\":true}},\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"dyn\",\"version\":\"0\"}}}}"#
@@ -2313,6 +2466,26 @@ done"#
                 .map(|t| t.name.clone())
                 .collect::<Vec<_>>())
         );
+    }
+
+    /// A listing that a reconnect overtakes never reports back, so the new
+    /// connection must not wait behind it to read its own.
+    #[test]
+    fn a_dropped_connection_forgets_the_listings_it_had_running() {
+        let (manager, _rx) = manager_with(vec![http_entry("docs", "http://127.0.0.1:1/mcp", None)]);
+        let mut inner = manager.lock();
+        let server = &mut inner.servers[0];
+        for catalog in [Catalog::Tools, Catalog::Prompts] {
+            *server.relisting(catalog) = Relisting {
+                running: true,
+                again: true,
+            };
+        }
+        server.drop_connection();
+        for catalog in [Catalog::Tools, Catalog::Prompts] {
+            let relisting = server.relisting(catalog);
+            assert!(!relisting.running && !relisting.again);
+        }
     }
 
     /// A server that says its tools changed is listed again, and the model
@@ -2450,7 +2623,7 @@ done"#
         manager.shutdown();
     }
 
-    fn http_entry(
+    pub(super) fn http_entry(
         name: &str,
         url: &str,
         oauth: Option<crate::mcp::OAuthClientConfig>,
@@ -4045,7 +4218,7 @@ done
 
     /// How the refresh fixtures' token endpoint answers a refresh grant.
     #[derive(Clone, Copy)]
-    enum TokenMode {
+    pub(super) enum TokenMode {
         /// Rotate: issue `tok-{n+1}` / `rt-{n+1}`.
         Rotate,
         /// The AS's permanent verdict: 400 `invalid_grant`.
@@ -4057,22 +4230,22 @@ done
         Hang,
     }
 
-    struct OauthFixture {
+    pub(super) struct OauthFixture {
         /// The MCP endpoint URL (`{base}/mcp`).
-        url: String,
+        pub(super) url: String,
         /// The token endpoint URL (`{base}/token`).
         token_url: String,
         /// The token generation `/mcp` currently accepts (`tok-{required}`).
-        required: Arc<std::sync::atomic::AtomicUsize>,
+        pub(super) required: Arc<std::sync::atomic::AtomicUsize>,
         /// How many requests `/mcp` answered 401.
-        unauthorized: Arc<std::sync::atomic::AtomicUsize>,
+        pub(super) unauthorized: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     /// A canned streamable-HTTP MCP server plus its OAuth token endpoint on
     /// one socket: `/mcp` serves the handshake and calls only under
     /// `Authorization: Bearer tok-{required}` (anything else 401s with a
     /// challenge), `/token` answers a refresh grant per [`TokenMode`].
-    fn spawn_oauth_fixture(mode: TokenMode) -> OauthFixture {
+    pub(super) fn spawn_oauth_fixture(mode: TokenMode) -> OauthFixture {
         use std::io::{BufRead, BufReader, Read, Write};
         use std::sync::atomic::{AtomicUsize, Ordering};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -4193,6 +4366,15 @@ done
                         .to_string();
                         respond(&mut stream, "200 OK", "", &body);
                     }
+                    "prompts/get" => {
+                        let body = serde_json::json!({
+                            "jsonrpc": "2.0", "id": id,
+                            "result": {"messages": [{"role": "user", "content":
+                                {"type": "text", "text": "authed prompt"}}]}
+                        })
+                        .to_string();
+                        respond(&mut stream, "200 OK", "", &body);
+                    }
                     _ => {
                         let body = serde_json::json!({
                             "jsonrpc": "2.0", "id": id,
@@ -4212,7 +4394,11 @@ done
         }
     }
 
-    fn seed_tokens(path: &std::path::Path, fixture: &OauthFixture, expires_at: Option<u64>) {
+    pub(super) fn seed_tokens(
+        path: &std::path::Path,
+        fixture: &OauthFixture,
+        expires_at: Option<u64>,
+    ) {
         oauth::save_tokens(
             Some(path),
             &fixture.url,
@@ -4231,7 +4417,7 @@ done
         .expect("the store write");
     }
 
-    fn oauth_manager(fixture: &OauthFixture, auth_path: &std::path::Path) -> McpManager {
+    pub(super) fn oauth_manager(fixture: &OauthFixture, auth_path: &std::path::Path) -> McpManager {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         McpManager::new(
             tx,
@@ -4255,7 +4441,11 @@ done
         )
     }
 
-    fn wait_status(manager: &McpManager, name: &str, want: impl Fn(&McpServerStatus) -> bool) {
+    pub(super) fn wait_status(
+        manager: &McpManager,
+        name: &str,
+        want: impl Fn(&McpServerStatus) -> bool,
+    ) {
         for _ in 0..200 {
             let snapshot = manager.snapshot();
             let server = snapshot.iter().find(|s| s.name == name).unwrap();

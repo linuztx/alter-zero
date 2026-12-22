@@ -440,6 +440,19 @@ impl TextArea {
         }
     }
 
+    /// Is the cursor on the last **visual** row, where [`move_down`] has no
+    /// row to go to?
+    ///
+    /// [`move_down`]: TextArea::move_down
+    #[must_use]
+    pub fn on_last_row(&self) -> bool {
+        match self.cached_rows() {
+            Some(rows) => row_of(&rows, self.cursor) + 1 >= rows.len(),
+            // Cache cold: the last logical line.
+            None => !self.text[self.cursor..].contains('\n'),
+        }
+    }
+
     /// The column a vertical move should aim for from a row starting at `line_start`:
     /// the remembered [`preferred_col`] if set, else the cursor's current column.
     ///
@@ -1117,6 +1130,19 @@ mod tests {
         let _ = ta.wrapped_rows(5);
         ta.move_down();
         assert_eq!(ta.cursor(), 11);
+    }
+
+    #[test]
+    fn the_last_row_is_the_drawn_one_or_the_last_line_before_a_draw() {
+        let mut ta = at("hello world", 2);
+        assert!(ta.on_last_row(), "one line, and not wrapped yet");
+        let _ = ta.wrapped_rows(5);
+        assert!(!ta.on_last_row(), "it wraps after `hello`");
+        ta.move_down();
+        assert!(ta.on_last_row());
+        assert!(!at("ab\ncd", 2).on_last_row());
+        assert!(at("ab\ncd", 3).on_last_row());
+        assert!(at("", 0).on_last_row());
     }
 
     #[test]

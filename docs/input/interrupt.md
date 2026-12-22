@@ -22,6 +22,10 @@ worth keeping:
   user message goes back into the composer to edit, and **no** `Conversation
   interrupted` notice is committed. There was no output, so we return to the
   pre-submit state instead of leaving a stray user bubble + notice on screen.
+  The text an MCP prompt loaded is part of its command, not output, so it goes
+  back with it. While that text is still loading the command goes back whatever
+  waits behind it, and what waited is sent on its own: the model has been asked
+  nothing yet (`docs/extensions/mcp-prompts.md`).
 - **A `!` shell interrupt commits no notice.** A cancelled shell command already
   resolves its cell to `⎿ Interrupted by user`; a second `Conversation
   interrupted` line under it would be redundant, so the shell turn skips the
