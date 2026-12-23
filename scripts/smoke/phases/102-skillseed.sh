@@ -42,7 +42,7 @@ expect_has "$skillseed_menu" -F "alter-zero" "the first launch's /skills does no
 expect_has "$skillseed_menu" -F "flaredantic" "the first launch's /skills does not list flaredantic"
 expect_has "$skillseed_menu" -F "skill-creator" "the first launch's /skills does not list skill-creator"
 expect_has "$skillseed_menu" -F "web-search" "the first launch's /skills does not list web-search"
-# yt-dlp sorts below the window; searching brings it up, highlighted.
+# yt-dlp sorts last; searching brings it up, highlighted.
 type_text "$S102" "yt-dlp"
 skillseed_search="$(wait_pane 10 "$S102" -E '→ +yt-dlp')" ||
 	fail "the first launch's /skills does not list yt-dlp"

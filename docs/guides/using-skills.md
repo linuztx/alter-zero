@@ -14,7 +14,6 @@ Codex.
 | `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
 | `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
 | `web-search` | Searches the web and reads pages and PDFs through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3`; no API key |
-| `jina-reader` | Reads web pages and PDFs as Markdown through Jina Reader | `curl` |
 | `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
@@ -82,7 +81,7 @@ of your own called `init` is not `/init`; mention that one with `$`.
 Type `$` anywhere in a message and pick a skill from the list:
 
 ```text
-❯ Read https://example.com/changelog with $jina-reader, then update our docs
+❯ Read https://example.com/changelog with $web-search, then update our docs
 ```
 
 The mention stays in your message, and the agent decides whether to load the
@@ -97,8 +96,8 @@ command.
 ## Turn skills on or off
 
 Open `/skills` and type part of a name or description. For example, search
-for `PDF` to find `jina-reader`. Use **↑** and **↓** to see each match's
-description and what to type to use it, such as `/jina-reader`. The preview sits
+for `PDF` to find `web-search`. Use **↑** and **↓** to see each match's
+description and what to type to use it, such as `/web-search`. The preview sits
 beside the list in a wide terminal and below it in a narrow one. In a short
 terminal, the preview gives way to the search field and highlighted skill.
 
@@ -189,7 +188,8 @@ them. Each launch brings an untouched built-in up to the version of the
 release you're running. A built-in you've edited is never overwritten; when a
 release changes it, the new version is saved beside yours as `SKILL.md.new` for
 you to merge. A deleted built-in comes back at the next launch, so to stop
-using one, turn it off in `/skills` instead.
+using one, turn it off in `/skills` instead. One that a release drops is removed,
+unless you've edited it.
 
 ## Skills from plugins
 

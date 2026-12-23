@@ -156,6 +156,14 @@ release heading when a version is cut.
   them without calling the Skill tool a second time.
   [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
 
+### Removed
+
+- **The built-in `jina-reader` skill.** `web-search` reads web pages and PDFs
+  too, through Jina Reader among others, so use `/web-search` or `$web-search`
+  in its place. The next launch removes your copy, and `web-search`'s old
+  scripts, unless you edited them: an edited `jina-reader` stays as a skill of
+  your own.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added

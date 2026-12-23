@@ -1,6 +1,6 @@
 # Built-in updates — a release reaches the skills and agent types it changed
 
-The seven built-in skills and the three built-in agent types are files on disk:
+The six built-in skills and the three built-in agent types are files on disk:
 a launch writes each one into `{config_home}/skills` or the agents directory
 when it is absent, so a default is something the user can read, edit and diff
 (`docs/extensions/skills.md`, `docs/agents/subagents.md`). Until now that write was the *only*
@@ -188,7 +188,8 @@ A file the user added to a built-in's folder is never looked at: the history
 names the files the seed owns, and nothing else is touched.
 
 **What has been retired so far.** `web-search`'s six `scripts/` became the one
-`search.py` beside its `SKILL.md` (`docs/extensions/skills.md` *web-search*). Their
+`search.py` beside its `SKILL.md`, and `jina-reader` went whole, since
+`web-search` reads pages too (`docs/extensions/skills.md` *web-search*). Their
 lines stay in the history, which is how a launch knows those files; the test
 `a_retired_built_in_file_keeps_its_lines_in_the_shipped_history` names each. A
 file retired later joins that test.
