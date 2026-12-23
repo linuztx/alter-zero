@@ -159,9 +159,10 @@ built-in's `SKILL.md` says what to do, in order, with the real commands, then th
 rules that are easy to get wrong. It leaves out what the model already knows, and
 the reasons for its rules, which are on this page. Detail needed only sometimes
 goes in a file beside it, and the body says when to read that one.
-`every_built_in_prompt_is_short` holds each `SKILL.md` to 5 KiB, and
-`alter-zero`'s, which carries the links, the guide map and the donation
-addresses, to 9 KiB.
+`every_built_in_prompt_is_short` holds each `SKILL.md` to 5 KiB. Two have more
+room: `alter-zero`'s (9 KiB) carries the links, the guide map and the donation
+addresses, and `imagegen`'s (20 KiB) is Codex's own, kept whole for the design
+guidance a prompt is written from (`docs/tools/imagegen.md` *The skill*).
 
 #### `skill-creator`
 
@@ -567,17 +568,14 @@ provider the session runs on (`docs/tools/imagegen.md`). It covers:
   the fallback CLI does;
 - which way an edit names its images: a path, or `num_last_images_to_include`
   for a picture with no file, never both;
-- how to shape a prompt, with Codex's use-case taxonomy in
-  `references/prompting.md`;
+- how to shape a prompt, and Codex's use-case taxonomy;
 - where a generated image belongs: copied into the project when the project
   uses it.
 
 Its fallback CLI (`scripts/image_gen.py`, needing `OPENAI_API_KEY` and the
 `openai` package) is run through `python3` from the `Base directory` header,
 as `web-search`'s script is. Its scripts are Codex's own, unmodified; its
-prose is shortened, and adapted to this app's tool names and paths. The CLI looks
-for an existing output file only when it writes one, after the image was made and
-billed, so `references/cli.md` says to pick a name that isn't taken.
+prose is adapted to this app's tool names and paths.
 
 It is the one built-in that is **gated**:
 - It is always seeded, so a signed-out launch never retires it.

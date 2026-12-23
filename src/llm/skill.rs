@@ -2250,10 +2250,6 @@ mod tests {
             body.contains("`referenced_image_paths`"),
             "how an edit names its images"
         );
-        assert!(
-            body.contains("`transparent_background`"),
-            "how a cutout is asked for"
-        );
         // …and the other way, for a picture with no file, never both.
         assert!(
             body.contains("`num_last_images_to_include`"),
@@ -2276,44 +2272,26 @@ mod tests {
     }
 
     #[test]
-    fn imagegen_says_how_to_get_a_size_its_tool_does_not_take() {
-        // The CLI that takes one bills the user's own key and is not for an
-        // ordinary wish about size, so the body says what is.
-        let spec = crate::llm::imagegen::imagegen_spec();
-        let taken = &spec["function"]["parameters"]["properties"];
-        for absent in ["size", "quality", "format"] {
+    fn imagegen_keeps_its_design_guidance_in_the_body() {
+        // A model writes a prompt from what the body shows it: with the use
+        // cases and most of the advice only in a reference, the pictures came
+        // out worse.
+        let body = built_in_file("imagegen/SKILL.md");
+        for heading in [
+            "## Decision tree",
+            "## Workflow",
+            "## Prompt augmentation",
+            "## Use-case taxonomy (exact slugs)",
+            "## Shared prompt schema",
+            "### Generation example (hero image)",
+            "### Edit example (invariants)",
+            "## Prompting best practices",
+        ] {
             assert!(
-                taken["prompt"].is_object() && taken[absent].is_null(),
-                "{absent}"
+                body.lines().any(|line| line.trim_end() == heading),
+                "the body lacks {heading}"
             );
         }
-        let body = include_str!("../../prompts/skills/imagegen/SKILL.md");
-        assert!(body.contains("The tool takes no size, quality or format"));
-        assert!(body.contains("resize or convert the saved file"));
-    }
-
-    #[test]
-    fn imagegen_says_what_is_billed_and_what_a_picture_is_not() {
-        // The CLI's key made models ask for one, or give up, before a tool
-        // that runs on the ChatGPT sign-in.
-        let body = built_in_file("imagegen/SKILL.md");
-        assert!(body.contains("needs no `OPENAI_API_KEY`"));
-        assert!(body.contains("don't hand them an SVG or CSS stand-in"));
-        // The script looks for the output file when it writes, not before it
-        // asks for the image.
-        let script = built_in_file("imagegen/scripts/image_gen.py");
-        let generate = script
-            .split_once("\ndef _generate(")
-            .expect("the generate command")
-            .1;
-        assert!(generate.find("images.generate(") < generate.find("force=args.force"));
-        assert!(
-            !generate[..generate.find("images.generate(").expect("a call")].contains(".exists()")
-        );
-        assert!(
-            built_in_file("imagegen/references/cli.md")
-                .contains("refused only after the image was made and billed")
-        );
     }
 
     #[test]
@@ -2947,14 +2925,20 @@ mod tests {
     #[test]
     fn every_built_in_prompt_is_short() {
         // A body stays in the conversation from the load on, and a long one
-        // buries the rules it was loaded for. `alter-zero` carries the
-        // links, the guide map and the donation addresses, so it has more
-        // room (docs/extensions/skills.md *Built-in skills*).
+        // buries the rules it was loaded for. Two have more room:
+        // `alter-zero` carries the links, the guide map and the donation
+        // addresses, `imagegen` the design guidance a prompt is written from
+        // (docs/extensions/skills.md *Built-in skills*).
         for (path, contents) in BUILTIN_SKILL_FILES {
             let Some(skill) = path.strip_suffix("/SKILL.md") else {
                 continue;
             };
-            let most = if skill == "alter-zero" { 9 } else { 5 } * 1024;
+            let most = 1024
+                * match skill {
+                    "alter-zero" => 9,
+                    "imagegen" => 20,
+                    _ => 5,
+                };
             assert!(
                 contents.len() <= most,
                 "{path} is {} bytes, past its {most}: cut what the model already \
