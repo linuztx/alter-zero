@@ -198,7 +198,10 @@ file retired later joins that test.
 
 - **A copy brought up to date** — one dim toast, `Updated the built-in
   web-search skill`, raised before the startup's other reports so any error
-  among them covers it.
+  among them covers it. A built-in that went is said first, `Removed the
+  built-in jina-reader skill this release no longer ships; updated the …`: the
+  toast is one row cut at the terminal's width, and behind the names of six
+  updated skills the removal was past the cut.
 - **An edited copy kept** — an `Edited built-ins` card naming each `.new`
   written and the two ways on: merge from it, or delete the copy and the next
   launch writes the new version. It is committed under the banner after the
