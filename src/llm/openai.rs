@@ -105,7 +105,8 @@ pub enum StopReason {
     /// The reply filled the model's whole context window (Anthropic's
     /// `model_context_window_exceeded`).
     ContextWindow,
-    /// A content filter stopped the reply (`content_filter`).
+    /// A content filter stopped the reply (`content_filter`, and GLM's
+    /// `sensitive`).
     ContentFilter,
     /// The model declined, whatever it had said by then: Anthropic's
     /// `refusal`, and the one OpenAI sends beside a reply
@@ -125,7 +126,8 @@ pub(super) const REFUSAL_NOTICE: &str = "the model declined this request";
 impl StreamOutcome {
     /// This stream's end, `refusal` being what its model said as it declined,
     /// if it did: both of OpenAI's wires send that apart from the reply
-    /// (`docs/llm/unfinished-replies.md` *A model that declines*).
+    /// (`docs/llm/unfinished-replies.md` *A model that declines*). A gateway
+    /// may send no words, and only end the stream for it.
     ///
     /// Those words are no reply text, which a summary, a title and a verdict
     /// are read out of. With nothing else said the request failed, and they
@@ -136,11 +138,11 @@ impl StreamOutcome {
     /// # Errors
     /// The model declined at once.
     fn or_declined(mut self, refusal: Option<String>) -> Result<Self> {
-        let Some(words) = refusal else {
+        if refusal.is_none() && self.stop_reason() != StopReason::Refused {
             return Ok(self);
-        };
+        }
         if self.text.response.trim().is_empty() && self.tool_calls.is_empty() {
-            let body = match words.trim() {
+            let body = match refusal.unwrap_or_default().trim() {
                 "" => REFUSAL_NOTICE.to_string(),
                 words => format!("{REFUSAL_NOTICE}: {words}"),
             };
@@ -168,7 +170,7 @@ impl StreamOutcome {
             StopReason::OutputCap
         } else if is("model_context_window_exceeded") {
             StopReason::ContextWindow
-        } else if is("content_filter") {
+        } else if is("content_filter") || is("sensitive") {
             StopReason::ContentFilter
         } else if is("refusal") {
             StopReason::Refused
@@ -3939,6 +3941,20 @@ data: {"type":"response.completed","response":{"status":"completed"}}
     }
 
     #[test]
+    fn a_stream_that_only_ends_for_a_refusal_was_declined() {
+        // What a gateway makes of Anthropic's: no field, and no words.
+        let body = br#"data: {"choices":[{"delta":{"content":""}}]}
+data: {"choices":[{"delta":{},"finish_reason":"refusal"}]}
+data: [DONE]
+"#;
+        let (out, _) = drain_queued(vec![Ok(body.to_vec())]);
+        let Err(LlmError::Api { status: 0, body }) = out else {
+            panic!("a request that was declined has no reply: {out:?}");
+        };
+        assert_eq!(body, "the model declined this request");
+    }
+
+    #[test]
     fn a_filter_that_stopped_a_reply_is_what_stopped_it() {
         // A gateway may name both. A filtered reply fails its turn, saying
         // so; one the model broke off is over, and says nothing.
@@ -3993,7 +4009,10 @@ data: {"type":"response.completed","response":{"status":"completed"}}
             ended(Some("model_context_window_exceeded")),
             StopReason::ContextWindow
         );
-        assert_eq!(ended(Some("content_filter")), StopReason::ContentFilter);
+        // `sensitive` is what GLM's own API calls its filter's stop.
+        for reason in ["content_filter", "sensitive"] {
+            assert_eq!(ended(Some(reason)), StopReason::ContentFilter, "{reason}");
+        }
         assert_eq!(ended(Some("refusal")), StopReason::Refused);
         // The model's own end, a round that ran tools, and no reason at all
         // (a shim that never sends one) are all a finish.

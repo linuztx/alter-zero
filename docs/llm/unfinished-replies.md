@@ -47,7 +47,8 @@ Five things, each a stop the providers document:
 - **The context window.** Anthropic's `model_context_window_exceeded`: the
   reply filled the model's whole context before it finished.
 - **A content filter.** `finish_reason: "content_filter"` (and the Responses
-  API's `content_filter` reason): the provider omitted the rest of the reply.
+  API's `content_filter` reason), or `sensitive` on Z.ai's API: the provider
+  omitted the rest of the reply.
 
 ## Classified where the wire speaks, decided where the loop runs
 
@@ -225,6 +226,8 @@ that one fails the turn and says so.
   The stream then ends as any other does, `stop` or `completed`. Left unread, a
   declined request was an empty reply: the loop asked for one twice more, then
   said that the model had stopped without replying.
+- **A gateway** in front of a Claude model may send no words at all, and only
+  end the stream for it: `finish_reason: "refusal"`.
 
 The model's words are never reply text (`StreamOutcome::or_declined`). A
 `/compact` that took them for one would leave the conversation an apology for a
