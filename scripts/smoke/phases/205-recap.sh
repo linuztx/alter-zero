@@ -9,9 +9,9 @@ smoke_begin
 # demo writes one 1.2 s after it is asked. Phase 206 covers the one nobody
 # asked for. Three sessions side by side:
 #   RC   asks: the refusal, the strip's row and the cell in its place, one that
-#        lands under Ctrl+O, one Esc stops and one the next message does, the
-#        session file and --continue. The suite has the Auto recap row at never
-#        (lib.sh), so what it asked for is all it may ever hold;
+#        lands under Ctrl+O, the session file and --continue. The suite has the
+#        Auto recap row at never (lib.sh), so what it asked for is all it may
+#        ever hold. What stops one is phase 206's, whose stub can hold it back;
 #   RCQ  only quits, past a SessionEnd hook that holds it up. The demo runs no
 #        hooks, so this one has a provider, which it never asks anything;
 #   RCV  asks in an agent's session view, which is not the conversation a
@@ -75,6 +75,7 @@ submit "$RC" "/recap"
 rc_row="$(wait_pane 5 "$RC" -F "$RC_LIVE")" || fail "/recap showed no row while the recap was being written"
 dump "being written" "$rc_row"
 type_text "$RC" "a draft"
+wait_for 5 "$RC" -E '^❯ a draft$' || fail "the composer took no text while a recap was written"
 rc_cell="$(wait_pane 10 "$RC" -E '^● Recap$')" || fail "/recap wrote no recap"
 dump "written" "$rc_cell"
 expect_lacks "$rc_cell" -F "Recapping" "the strip kept its row beside the finished recap"
@@ -100,22 +101,8 @@ keys "$RC" C-o
 wait_for 5 "$RC" -E '^❯$' || fail "Ctrl+O did not close"
 expect_eq "$(rc_cells "$RC")" 2 "the recap that landed under Ctrl+O is not in the conversation once"
 
-# 5. Esc stops one being written, and nothing else: the next Esc is the
-#    composer's again. A message sent meanwhile stops one too.
-submit "$RC" "/recap"
-wait_for 5 "$RC" -F "$RC_LIVE" || fail "a third /recap showed no row"
-keys "$RC" Escape
-poll 5 eval '! pane_has "$RC" -F "Recapping"' || fail "Esc left the recap being written"
-expect_lacks "$(pane "$RC")" -F "Esc again to edit" "the Esc that stopped the recap primed the backtrack too"
-submit "$RC" "/recap"
-wait_for 5 "$RC" -F "$RC_LIVE" || fail "/recap after Esc showed no row"
-submit "$RC" "show me table 4"
-wait_summaries 20 "$RC" 4 -S -500 >/dev/null || fail "the message sent over a recap never got its reply"
-expect_lacks "$(pane "$RC")" -F "Recapping" "the recap's row outlived the message sent over it"
-
-# 6. It is the user's to read, never the model's: Ctrl+D has none of it. The
-#     two that landed are in the session file and come back with it; the ones
-#     that were stopped are nowhere.
+# 5. It is the user's to read, never the model's: Ctrl+D has none of it. The
+#    two that landed are in the session file and come back with it.
 keys "$RC" C-d
 wait_for 5 "$RC" -F "C O N T E X T" || fail "Ctrl+D did not open"
 rc_context="$(tmux capture-pane -t "$RC" -p)"
@@ -139,13 +126,13 @@ rc_launch "$RC" "$BIN_ABS --continue"
 rc_back="$(wait_pane 10 "$RC" -S -500 -- -E '^● Recap$')" || fail "--continue brought no recap back"
 expect_eq "$(grep -cE '^● Recap$' <<<"$rc_back")" 2 "--continue did not bring both recaps back"
 
-# 7. A quit while one is being written waits for nothing.
+# 6. A quit while one is being written waits for nothing.
 submit "$RC" "/recap"
 wait_for 5 "$RC" -F "$RC_LIVE" || fail "/recap showed no row after --continue"
 submit "$RC" "/quit"
 wait_gone 2 "$RC" || fail "/quit waited for the recap being written"
 
-# 8. In an agent's session view /recap says where it works, and what was
+# 7. In an agent's session view /recap says where it works, and what was
 #    typed never reaches the agent as a message.
 wait_for 20 "$RCV" -F "Stream a comparison table" || fail "no agent was launched"
 for rc_key in Down Down Enter; do

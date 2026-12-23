@@ -395,12 +395,14 @@ there while one nobody asked for is being written drops that one.
 - `stream::tests::recap` — the demo's.
 - `tests/recap_memory.rs` — the budget above.
 - `scripts/smoke.sh 205` — `/recap` in the running app: the row it shows, one
-  that lands under Ctrl+O, one Esc and one a message stops, `--continue`, a
-  quit that a hook holds up, and the refusal in an agent's session.
+  that lands under Ctrl+O, `--continue`, a quit that a hook holds up, and the
+  refusal in an agent's session.
 - `scripts/smoke.sh 206` — the one nobody asked for: a terminal that has the
   focus, one that lost it, whose session file is no newer for its recap, and
   one that never says; a user who comes back while it is written and one who
-  types; a page left open over the box, and leaving during `/worktree`. A stub
-  provider keeps the request to compare and says what each one cost, which
-  `/context` has to count. Phase 179 holds the wait to no frames and no
-  wakeups, and phase 153 holds `-p` to no focus reports.
+  types; a page left open over the box, and leaving during a `/worktree` that
+  outlasts the wait. A stub provider can hold an answer back, so the steps
+  that stop a recap, an Esc and a message among them, race nothing. It keeps
+  each request to compare and says what each one cost, which `/context` has to
+  count. Phase 179 holds the wait to no frames and no wakeups, and phase 153
+  holds `-p` to no focus reports.

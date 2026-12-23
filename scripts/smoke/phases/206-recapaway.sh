@@ -10,12 +10,13 @@ smoke_begin
 # Nobody is attached to the suite's tmux, so it reports no focus, and this
 # types a terminal's own reports in. Three sessions side by side, since half
 # of this is that nothing happens, which one can wait for while another works:
-#   RA  has a terminal that says where the focus is, and goes on in a worktree
-#       with nobody there;
+#   RA  has a terminal that says where the focus is;
 #   RK  has one that never says, so the last key is all there is to go by. A
 #       page is left open over its box, too tall for the terminal;
 #   RP  has a provider: a stub that keeps each recap's request and can hold
-#       its answer back, for a user who comes back while one is being written.
+#       its answer back, for whoever comes back, stops it or changes the
+#       directory while one is being written. No step has to be quicker than
+#       the recap it is about.
 RA="${S}_awayfocus"
 RK="${S}_awaykeys"
 RP="${S}_awaystub"
@@ -44,6 +45,9 @@ away_focus() { tmux send-keys -t "$1" -H "${@:2}"; }
 # How many recaps SESSION's files hold, whatever its screen shows.
 away_count() { cat "$SMOKE_TMP/$1.sessions"/*/*/*/rollout-*.jsonl 2>/dev/null | grep -cF '"type":"recap"'; }
 away_counts() { [ "$(away_count "$1")" = "$2" ]; }
+# Whether SESSION's strip says that a recap is being written.
+away_row() { wait_for 5 "$1" -F "Recapping the conversation… (esc to interrupt)"; }
+away_no_row() { ! pane_has "$1" -F "Recapping"; }
 # How many turns SESSION's file holds to their end.
 away_turns() { [ "$(cat "$SMOKE_TMP/$1.sessions"/*/*/*/rollout-*.jsonl | grep -cF '"type":"summary"')" = "$2" ]; }
 # away_say SESSION N TEXT — send TEXT as message N and wait for its turn.
@@ -203,9 +207,10 @@ wait_file 10 "$AS/recap-2.json" -F "question 5" || fail "no recap was asked for 
 type_text "$RP" "x"
 wait_for 5 "$RP" -E '^❯ x$' || fail "the composer took no text while a recap was written"
 rm "$AS/hold"
-keys "$RP" BSpace
 wait_file 10 "$AS/recap-3.json" -F "question 5" || fail "a key did not start the wait over"
 wait_for 5 "$RP" -F "This is recap 3." || fail "the recap after a key never landed"
+keys "$RP" BSpace
+wait_for 5 "$RP" -E '^❯$' || fail "the draft was not taken back"
 expect_lacks "$(pane "$RP" -S -500)" -F "This is recap 2." "a user at work was given the recap they had let go of"
 expect_eq "$(away_count "$RP")" 2 "the session file does not hold the two recaps that landed"
 # Both are in what the session has spent: /context says so.
@@ -216,13 +221,28 @@ expect_has "$away_spent" -E "Since launch +2 requests · 1k in · 80 out" "/cont
 keys "$RP" Escape
 poll 5 eval '! pane_has "$RP" -F "Since launch"' || fail "/context never closed"
 
-# 6. A recap that fails says why to a user who asked for it.
+# 6. One the user asked for shows its row. Esc stops it, and nothing else: the
+#    next Esc is the composer's again. A message sent meanwhile stops one too,
+#    and neither is ever told. One that fails says why.
+touch "$AS/hold"
+submit "$RP" "/recap"
+away_row "$RP" || fail "/recap showed no row"
+keys "$RP" Escape
+poll 5 away_no_row "$RP" || fail "Esc left the recap being written"
+expect_lacks "$(pane "$RP")" -F "Esc again to edit" "the Esc that stopped the recap primed the backtrack too"
+submit "$RP" "/recap"
+away_row "$RP" || fail "/recap after Esc showed no row"
+away_say "$RP" 6 "question 6"
+expect_lacks "$(pane "$RP")" -F "Recapping" "the recap's row outlived the message sent over it"
 touch "$AS/refuse"
+rm "$AS/hold"
 submit "$RP" "/recap"
 away_refused="$(wait_pane 10 "$RP" -F "Recap failed: ")" || fail "a failed /recap went unsaid"
 dump "refused" "$away_refused"
 expect_has "$away_refused" -F "No recaps today" "the toast does not say why"
 expect_lacks "$away_refused" -F "Recapping" "the row stayed after the recap failed"
+expect_eq "$(away_count "$RP")" 2 "a recap that was stopped was told all the same"
+rm "$AS/refuse"
 
 # 7. By now a second recap over the same work would have landed. Two turns on
 #    there is news again — for a user who stays away. Back before the wait is
@@ -230,9 +250,9 @@ expect_lacks "$away_refused" -F "Recapping" "the row stayed after the recap fail
 #    the next absence from its own. An Esc on the way out, read in one piece
 #    with the report behind it, counts as both, and neither is typed.
 expect_eq "$(away_count "$RA")" 1 "a second absence over the same work was recapped again"
-for turn in 4 5; do away_say "$RA" "$turn" "show me table $turn"; done
-away_focus "$RA" "${RA_LOST[@]}"
 away_focus "$RA" "${RA_GAINED[@]}"
+for turn in 4 5; do away_say "$RA" "$turn" "show me table $turn"; done
+away_focus "$RA" "${RA_LOST[@]}" "${RA_GAINED[@]}"
 sleep 2.5 # the wait and the writing, had it left one behind
 expect_eq "$(away_count "$RA")" 1 "a user who was back was recapped"
 away_focus "$RA" 1b "${RA_LOST[@]}"
@@ -241,16 +261,31 @@ away_next="$(wait_pane 5 "$RA" -F "“show me table 5”")" || fail "the second 
 expect_has "$away_next" -E '^❯$' "a focus report was typed into the composer"
 
 # 8. Whoever leaves while /worktree makes the checkout is still away in the
-#    session that comes up there, and its terminal does not say so again. The
-#    two recaps the conversation had cross with it, in a file of its own, and
-#    the worktree's session writes the third.
-for turn in 6 7; do away_say "$RA" "$turn" "show me table $turn"; done
-away_focus "$RA" "${RA_GAINED[@]}"
-type_text "$RA" "/worktree"
-wait_for 5 "$RA" -F "Work in a separate git worktree" || fail "the palette never listed /worktree"
-keys "$RA" Enter
-wait_for 10 "$RA" -F "Browse worktrees" || fail "/worktree never showed its menu"
-away_focus "$RA" 0d "${RA_LOST[@]}" # Enter on Continue, and gone
-wait_for 15 "$RA" -S -60 -- -F "Working directory changed to" || fail "/worktree never switched"
-poll 10 away_counts "$RA" 5 || fail "the user who left during /worktree was not away in the worktree ($(away_count "$RA") recaps)"
-wait_for 5 "$RA" -F "“show me table 7”" || fail "the worktree's recap does not tell the newest work"
+#    session that comes up there, and its terminal does not say so again. A
+#    slow one outlasts the wait: this checkout ends once the recap has been
+#    asked for, by a session that is then gone. The one in the worktree waits
+#    and asks again, over the two recaps that crossed with the conversation
+#    into a file of its own.
+cat >"$RA_REPO/.git/hooks/post-checkout" <<HOOK
+#!/bin/sh
+for _ in \$(seq 500); do
+	[ -e "$AS/recap-7.json" ] && exit 0
+	sleep 0.02
+done
+HOOK
+chmod +x "$RA_REPO/.git/hooks/post-checkout"
+touch "$AS/hold"
+away_focus "$RP" "${RA_GAINED[@]}"
+away_say "$RP" 7 "question 7"
+type_text "$RP" "/worktree"
+wait_for 5 "$RP" -F "Work in a separate git worktree" || fail "the palette never listed /worktree"
+keys "$RP" Enter
+wait_for 10 "$RP" -F "Browse worktrees" || fail "/worktree never showed its menu"
+away_focus "$RP" 0d "${RA_LOST[@]}" # Enter on Continue, and gone
+wait_for 15 "$RP" -S -60 -- -F "Working directory changed to" || fail "/worktree never switched"
+expect_file_has "$AS/recap-7.json" -F "question 7" "no recap was asked for while the checkout was made"
+wait_file 10 "$AS/recap-8.json" -F "question 7" || fail "the user who left during /worktree was not away in the worktree"
+rm "$AS/hold"
+wait_for 5 "$RP" -F "This is recap 8." || fail "the worktree's recap never landed"
+expect_lacks "$(pane "$RP" -S -500)" -F "This is recap 7." "a recap outlived the session that asked for it"
+poll 5 away_counts "$RP" 5 || fail "the worktree's file does not hold the three recaps ($(away_count "$RP") in both)"
