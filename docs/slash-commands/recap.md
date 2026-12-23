@@ -57,7 +57,9 @@ Whatever starts stops one as well, since it would tell a conversation that has
 moved on: a message, a `!` command, `/compact`, and a turn that starts by
 itself, as when a background agent finishes. Its user asked for it a moment
 ago and may have done nothing since, so a toast says what became of it:
-`Recap stopped: the conversation has moved on` (`App::overtake_recap`).
+`Recap stopped: the conversation has moved on` (`App::overtake_recap`). A
+notice the same step raised stands instead, such as a secret kept from the
+agent: there is room for one, and that one says more.
 
 A `/recap` that fails says why in a red toast, `Recap failed: {reason}`, with
 the reasons under *What is asked*.

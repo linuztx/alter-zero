@@ -999,6 +999,9 @@ pub struct App {
     /// [`clear_toast`]: App::clear_toast
     /// [`history`]: App::history
     toast: Option<Toast>,
+    /// A toast was raised since the loop last came round
+    /// ([`take_overtaken_recap`](App::take_overtaken_recap)).
+    toast_raised: bool,
     /// The [`history`] index below which the interrupt-undo may never pop.
     /// Usually 0 — a previous turn's tail (summary/notice/tool) already stops
     /// [`take_trailing_user_messages`] — but a `/resume` can install a history
@@ -1336,6 +1339,7 @@ impl App {
             text: text.into(),
             kind,
         });
+        self.toast_raised = true;
     }
 
     /// Drop the live toast (the boundary's expiry, and `/clear`).

@@ -172,9 +172,13 @@ impl App {
     }
 
     /// Whether to say now that a `/recap` was stopped
-    /// ([`RECAP_OVERTAKEN_NOTICE`]): `true` once for each.
+    /// ([`RECAP_OVERTAKEN_NOTICE`]): `true` once for each. Asked at every
+    /// loop bottom. What stopped it may have raised a notice of its own by
+    /// then, a secret kept from the agent or a skill that will not load, and
+    /// there is room for one: that one stands.
     pub fn take_overtaken_recap(&mut self) -> bool {
-        std::mem::take(&mut self.recap.overtaken)
+        let raised = std::mem::take(&mut self.toast_raised);
+        std::mem::take(&mut self.recap.overtaken) && !raised
     }
 
     /// Let go of a recap nobody asked for: its user typed something, and is

@@ -342,6 +342,30 @@ fn a_start_that_stops_a_recap_says_so_once() {
 }
 
 #[test]
+fn a_notice_of_the_same_step_stands_over_a_stopped_recaps() {
+    // A message can hide a secret from the agent on its way out, or find a
+    // skill that will not load, and there is room for one notice.
+    let hid = "Hid the value of <secret:TOKEN> from the agent";
+    let mut app = worked();
+    asked(&mut app);
+    app.show_toast(hid, ToastKind::Info);
+    app.begin_stream();
+    assert!(!app.take_overtaken_recap());
+    let mut app = worked();
+    asked(&mut app);
+    app.begin_stream();
+    app.show_toast(hid, ToastKind::Info);
+    assert!(!app.take_overtaken_recap());
+    // One from a step before gives way, as any does to the next.
+    let mut app = worked();
+    asked(&mut app);
+    app.show_toast("Copied last message to clipboard", ToastKind::Info);
+    assert!(!app.take_overtaken_recap());
+    app.begin_stream();
+    assert!(app.take_overtaken_recap());
+}
+
+#[test]
 fn esc_lets_go_of_a_recap_before_it_does_anything_else() {
     let mut app = worked();
     let round = asked(&mut app);

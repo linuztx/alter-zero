@@ -50,7 +50,7 @@ there" and fades it after a few seconds.
 | `/recap` while one is being written | `A recap is already being written` | info |
 | `/recap` in an agent's session view | `/recap works in the main conversation` | info |
 | `/recap` that failed | `Recap failed: {reason}` (`docs/slash-commands/recap.md`) | error |
-| `/recap` stopped by a message, a `!` command, `/compact` or a turn that started by itself | `Recap stopped: the conversation has moved on` | info |
+| `/recap` stopped by a message, a `!` command, `/compact` or a turn that started by itself | `Recap stopped: the conversation has moved on`, unless the same step raised another | info |
 | An MCP prompt without a required argument | `Missing argument: {name}` | info |
 | An MCP prompt that can't run now | the server's state (`{server} is still connecting`), a running turn, an agent's view (`docs/extensions/mcp-prompts.md`) | info |
 
