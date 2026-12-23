@@ -2962,6 +2962,40 @@ mod tests {
     }
 
     #[test]
+    fn the_skill_that_skill_creator_shows_is_one_the_loader_takes() {
+        // A model copies the shape of the one whole skill it is shown.
+        let body = built_in_file("skill-creator/SKILL.md");
+        let example = body
+            .split_once("```markdown\n")
+            .and_then(|(_, rest)| rest.split_once("\n```"))
+            .expect("SKILL.md shows a whole skill")
+            .0;
+        let name = example
+            .lines()
+            .find_map(|line| line.strip_prefix("name: "))
+            .expect("the example has a name");
+        let parsed = parse_skill(example, name).expect("the example parses");
+        assert_eq!(parsed.name, name);
+        assert!(parsed.description.contains("Use when"));
+        assert!(!parsed.description.ends_with('…'), "listed whole");
+        assert!(parsed.body.lines().count() > 1, "{}", parsed.body);
+    }
+
+    #[test]
+    fn skill_creator_lists_the_folders_in_the_order_the_walk_reads_them() {
+        // The first skill of a name wins, so the order decides which copy of
+        // two is the one used.
+        let body = built_in_file("skill-creator/SKILL.md");
+        assert!(body.contains("read in that order"));
+        let at = |dir: &str| body.find(&format!("| `{dir}/skills` |")).expect("a row");
+        let order: Vec<_> = project_dirs(Path::new(""))
+            .iter()
+            .map(|dir| at(dir.parent().and_then(Path::to_str).expect("a folder")))
+            .collect();
+        assert!(order.is_sorted() && order.len() == 3, "{order:?}");
+    }
+
+    #[test]
     fn every_authored_built_in_file_is_embedded() {
         // A file authored under `prompts/skills/` ships only when it is
         // listed in `BUILTIN_SKILL_FILES`: one added there and forgotten here

@@ -168,8 +168,12 @@ addresses, to 9 KiB.
 **`skill-creator`** teaches this
 format — the frontmatter contract, where to write the folder, how to word a
 description that actually triggers, and how to update an existing skill
-without clobbering it. The limits it states are the loader's own, and
-`skill_creator_teaches_the_loaders_own_rules` compares the two.
+without clobbering it. It opens on one small skill shown whole, since a model
+copies a shape better than it follows a description of one. The limits, the
+example and the order of the folders are held to the loader's own by
+`skill_creator_teaches_the_loaders_own_rules`,
+`the_skill_that_skill_creator_shows_is_one_the_loader_takes` and
+`skill_creator_lists_the_folders_in_the_order_the_walk_reads_them`.
 
 It exists because the format is *ours*. A model asked to "write me a skill"
 without it writes something plausible — a lone `my-skill.md` at a root, an

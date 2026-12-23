@@ -3,7 +3,19 @@ name: skill-creator
 description: Create a new skill, or edit and improve an existing one. Use when asked to write, add, update or fix a SKILL.md, when a repeated workflow or house style should become a reusable skill, or when a skill never triggers.
 ---
 
-A skill is a folder with a `SKILL.md` in it: YAML frontmatter over a markdown body. Every request carries its description, and the body arrives only when the skill loads. So the description decides whether the skill is ever used, and the body decides how well it goes.
+A skill is a folder with a `SKILL.md` in it: YAML frontmatter over a markdown body. Every request carries its description, and the body arrives only when the skill loads. So the description decides whether the skill is ever used, and the body decides how well it goes. A whole one:
+
+```markdown
+---
+name: release-notes
+description: Write this project's release notes from what was merged. Use when drafting release notes, updating the changelog, or summarising what shipped since the last tag.
+---
+
+List the changes with `git log --merges --format='%h %s' "$(git describe --tags --abbrev=0)"..HEAD`, and group them by what a user will notice.
+
+- Put breaking changes first, each with what to do about it.
+- Name the pull request on every line. Never invent an entry.
+```
 
 Write one for something reusable, specific and hard to guess: a workflow, a house style, an API, a checklist. Don't write one for a single task, for what the code or `AGENTS.md` already says, or for advice any model follows anyway.
 
@@ -19,16 +31,9 @@ Write `<root>/<name>/SKILL.md`, by its absolute path:
 
 Use `.alter-zero/skills` at the project root for a skill about this codebase, and the personal one for how the user works everywhere; ask only when it could be either. The personal folder can be moved, so take it from the `Base directory` line above: it is this skill's parent folder.
 
-Project folders are read in every directory from the cwd up to the project root (the nearest `.git`), nearest first, and the personal ones after them. The first skill found with a name is the one used.
+Project folders are read in that order, in every directory from the cwd up to the project root (the nearest `.git`), nearest first, and the personal ones after them. The first skill found with a name is the one used.
 
 ## The frontmatter
-
-```yaml
----
-name: release-checklist
-description: Run this project's release steps in order. Use when cutting a release, tagging a version, or publishing a build.
----
-```
 
 - `name`: the same as the folder. Lowercase letters, digits and underscores, joined by single hyphens, 64 characters at most.
 - `description`: required, and cut past 250 characters. Say what the skill does, then "Use when" and the words a user would type. `Helps with releases.` never triggers.
