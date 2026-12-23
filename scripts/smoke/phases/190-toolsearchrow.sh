@@ -127,7 +127,7 @@ expect_file_has "$STUB_LOG" -F '"mcp__fixture__echo_text"' "auto did not offer t
 # 2. on: the tool waits for a search, at once.
 cycle_row "$S190" "on"
 keys "$S190" C-d
-listing="$(wait_pane 5 "$S190" -F "fixture: echo_text")" || fail "Ctrl+D does not list the deferred tool"
+listing="$(wait_pane 5 "$S190" -F "mcp__fixture__: echo_text")" || fail "Ctrl+D does not list the deferred tool"
 dump "Ctrl+D with Tool search on" "$listing"
 expect_has "$listing" -F "The following tools are deferred" "Ctrl+D lacks the listing's header"
 keys "$S190" q

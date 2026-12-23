@@ -1236,6 +1236,10 @@ impl ReplySource for LlmBackend {
                     })
                     .unwrap_or_default(),
             );
+            // The deferred tools whose schemas the context holds, read off
+            // the messages when a round searches
+            // (docs/tools/tool-search.md *Loaded once*).
+            let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
             // The context's size at each round top, for the compaction step:
             // the gauge until the first usage frame, then the provider's count
             // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -1337,6 +1341,13 @@ impl ReplySource for LlmBackend {
                     let sent = msgs.len();
                     let (outcome, usage) =
                         stream_round_measured(&client, msgs, &tx, &cancel, max_retries);
+                    if searches(&outcome) {
+                        *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
+                            &deferred,
+                            msgs,
+                            secrets.as_ref(),
+                        );
+                    }
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
@@ -1389,12 +1400,17 @@ impl ReplySource for LlmBackend {
                             }
                             // A `toolsearch` call (docs/tools/tool-search.md):
                             // the deferred schemas it names come back as
-                            // text, for `toolcall` to call. Nothing runs, so
-                            // there is no gate to pass — the `skill` rule.
+                            // text, for `toolcall` to call, but for those the
+                            // context holds. Nothing runs, so there is no
+                            // gate to pass — the `skill` rule.
                             if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                                 && !deferred.is_empty()
                             {
-                                return super::tool_search::run_tool_search(&deferred, call);
+                                return super::tool_search::run_tool_search(
+                                    &deferred,
+                                    &mut loaded_tools.borrow_mut(),
+                                    call,
+                                );
                             }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
@@ -2242,6 +2258,15 @@ fn fork_messages(parent: &[ChatMessage], note: &str, directive: &str) -> Vec<Cha
     messages
 }
 
+/// Whether a round's reply asks for a tool search, the one call that needs
+/// to know what the context has loaded.
+fn searches(outcome: &agent::RoundOutcome) -> bool {
+    matches!(outcome, agent::RoundOutcome::ToolCalls { calls, .. }
+        if calls
+            .iter()
+            .any(|call| call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME))
+}
+
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
 /// requests share the lead's cached prefix, but the user's attention, task
@@ -2750,9 +2775,11 @@ fn spawn_subagent_run(
         let executor = executor;
         let inputs_registry = registry.clone();
         let inputs_id = id.clone();
-        // A cell rather than a plain local: the round closure re-seeds it
+        // Cells rather than plain locals: the round closure re-seeds them
         // after a splice, when the skills whose bodies left the list must be
-        // loadable again (docs/extensions/skills.md) — the lead's rule.
+        // loadable again (docs/extensions/skills.md), and the deferred tools
+        // whose schemas did (docs/tools/tool-search.md *Loaded once*) — the
+        // lead's rule.
         let loaded_skills = std::cell::RefCell::new(
             skills
                 .as_ref()
@@ -2761,6 +2788,7 @@ fn spawn_subagent_run(
                 })
                 .unwrap_or_default(),
         );
+        let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
         // The context's size at each round top, and the agent's own
         // background compaction (docs/context/background-compaction.md *Subagents*).
         let mut meter = PromptMeter::from_gauge(0, tools_overhead);
@@ -2810,6 +2838,13 @@ fn spawn_subagent_run(
                 let sent = msgs.len();
                 let (outcome, usage) =
                     stream_round_measured(&client, msgs, &tx2, &cancel, max_retries);
+                if searches(&outcome) {
+                    *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
+                        &deferred,
+                        msgs,
+                        secrets.as_ref(),
+                    );
+                }
                 if let Some(usage) = usage {
                     meter.measured(usage.input, sent);
                 }
@@ -2875,7 +2910,11 @@ fn spawn_subagent_run(
                         if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                             && !deferred.is_empty()
                         {
-                            return super::tool_search::run_tool_search(&deferred, call);
+                            return super::tool_search::run_tool_search(
+                                &deferred,
+                                &mut loaded_tools.borrow_mut(),
+                                call,
+                            );
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
@@ -6095,7 +6134,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             listing.starts_with("The following tools are deferred"),
             "{listing}"
         );
-        assert!(listing.ends_with("\n\nfix: echo"), "{listing}");
+        assert!(listing.ends_with("\n\nmcp__fix__: echo"), "{listing}");
         let roomy = windowed_backend(1, None).with_mcp(manager);
         assert_eq!(ReplySource::deferred_tool_listing(&roomy, 4_000), "");
     }
@@ -6168,6 +6207,181 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 tools::display_name("mcp__fix__echo")
             ]
         );
+    }
+
+    /// The query that loads the fixture server's one tool.
+    const LOAD_ECHO: &str = r#"{"query":"select:mcp__fix__echo"}"#;
+    /// What a second one is answered.
+    const ECHO_IS_LOADED: &str = "mcp__fix__echo is already loaded. Call it; do not load it again.";
+
+    /// What a turn over `context` sent, one body per request.
+    fn requests_of_turn(
+        backend: &LlmBackend,
+        bodies: &std::sync::mpsc::Receiver<String>,
+        context: Vec<ContextMessage>,
+    ) -> Vec<serde_json::Value> {
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo hi".into(),
+                Vec::new(),
+                context,
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect()
+    }
+
+    /// A tool stays loaded in later turns (docs/tools/tool-search.md *Loaded
+    /// once*): the turn reads what its context holds, so a search for a tool
+    /// an earlier turn loaded is answered without its schema.
+    #[test]
+    fn a_tool_an_earlier_turn_loaded_is_not_loaded_again() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", LOAD_ECHO),
+            saying("Loaded."),
+            calling("s2", "toolsearch", LOAD_ECHO),
+            saying("I had it."),
+        ]);
+        let backend = windowed_backend(port, Some(200)).with_mcp(manager);
+        let mut context = vec![ContextMessage::new(ContextRole::User, "load echo")];
+        let first = requests_of_turn(&backend, &bodies, context.clone());
+        let loaded = answered(&first[1], "s1");
+        assert!(loaded.contains("<function>"), "{loaded}");
+        context.extend([
+            ContextMessage::assistant_tool_calls(
+                "",
+                vec![ContextToolCall::new("s1", "toolsearch", LOAD_ECHO)],
+            ),
+            ContextMessage::tool_result("s1", loaded),
+            ContextMessage::new(ContextRole::Assistant, "Loaded."),
+            ContextMessage::new(ContextRole::User, "echo hi"),
+        ]);
+        let second = requests_of_turn(&backend, &bodies, context);
+        assert_eq!(answered(&second[1], "s2"), ECHO_IS_LOADED);
+    }
+
+    /// The same on a wire that loads tools itself, within one turn: the
+    /// second result references nothing, since each reference costs the
+    /// schema again.
+    #[test]
+    fn a_native_turn_references_a_loaded_tool_once() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", LOAD_ECHO),
+            messages_call("s2", "toolsearch", LOAD_ECHO),
+            messages_text("I had it."),
+        ]);
+        let backend = native_backend(port).with_mcp(manager);
+        let requests = requests_of_turn(&backend, &bodies, Vec::new());
+        assert_eq!(
+            messages_result(&requests[2], "s1"),
+            serde_json::json!([{"type": "tool_reference", "tool_name": "mcp__fix__echo"}])
+        );
+        assert_eq!(messages_result(&requests[2], "s2"), ECHO_IS_LOADED);
+    }
+
+    /// Nor does a search reference a companion that a result in the context
+    /// loaded: the reference would cost its schema again.
+    #[test]
+    fn a_native_search_leaves_out_a_companion_a_result_loaded() {
+        // The platform's own shell and one of its companions.
+        let shell = tools::SHELL_TOOL;
+        let companion = format!("{shell}kill");
+        let search = serde_json::json!({ "query": format!("select:{companion}") }).to_string();
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", &search),
+            messages_text("I had it."),
+        ]);
+        let backend = native_backend(port);
+        let context = vec![
+            ContextMessage::new(ContextRole::User, "start the server"),
+            ContextMessage::assistant_tool_calls(
+                "",
+                vec![ContextToolCall::new(
+                    "b1",
+                    shell,
+                    r#"{"command":"npm run dev"}"#,
+                )],
+            ),
+            ContextMessage::tool_result(
+                "b1",
+                format!("[Still running as session 7: {companion} stops it.]"),
+            ),
+            ContextMessage::new(ContextRole::Assistant, "Started."),
+            ContextMessage::new(ContextRole::User, "restart it"),
+        ];
+        let requests = requests_of_turn(&backend, &bodies, context);
+        let loaded = messages_result(&requests[0], "b1").to_string();
+        assert!(
+            loaded.contains("tool_reference") && loaded.contains(&companion),
+            "{loaded}"
+        );
+        assert_eq!(
+            messages_result(&requests[1], "s1"),
+            format!("{companion} is already loaded. Call it; do not load it again.")
+        );
+    }
+
+    /// A compaction swapped in mid-turn takes the schema out of the context,
+    /// so the tool loads again.
+    #[test]
+    fn a_tool_loaded_before_the_context_was_compacted_loads_again() {
+        let (manager, _events) = echo_server();
+        let mut grown = calling("s1", "toolsearch", LOAD_ECHO);
+        grown.frames.push(
+            serde_json::json!({"choices": [], "usage":
+                {"prompt_tokens": 50_000, "completion_tokens": 5}})
+            .to_string(),
+        );
+        let (port, bodies) = sse_server_recording(vec![
+            grown,
+            calling("s2", "toolsearch", LOAD_ECHO),
+            saying("Loaded again."),
+        ]);
+        let slot = CompactionSlot::new();
+        slot.configure(Some(60_000));
+        let backend = windowed_backend(port, Some(200))
+            .with_mcp(manager)
+            .with_compaction(slot.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "echo hi".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        // The boundary's side of the swap: the summary is written at once,
+        // and the context goes on from it.
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::CompactionStart { id } => slot.ready(id),
+                StreamEvent::CompactionSwap { id } => slot.answer(
+                    id,
+                    Some(vec![ContextMessage::new(
+                        ContextRole::User,
+                        "echo hi\n\nThe echo tool was looked up.",
+                    )]),
+                ),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(answered(&requests[1], "s1"), "", "the swap took it");
+        let loaded = answered(&requests[2], "s2");
+        assert!(loaded.contains("<function>"), "{loaded}");
     }
 
     /// A gate that refuses every call it would ask about, as a headless run's
@@ -6791,7 +7005,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let briefing = body_text(&first["messages"][1]);
         assert!(
             briefing.contains("The following tools are deferred")
-                && briefing.contains("\n\nfix: echo"),
+                && briefing.contains("\n\nmcp__fix__: echo"),
             "{briefing}"
         );
         let loaded = answered(&requests[1], "s1");
@@ -6800,6 +7014,64 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "its own catalog answered: {loaded}"
         );
         assert!(answered(&requests[2], "c1").contains("echoed"));
+    }
+
+    /// An agent's loads are its own context's (docs/tools/tool-search.md
+    /// *Loaded once*): the first loads the tool whatever the lead holds, the
+    /// next is told it has it, and once a compaction took the schema, it
+    /// loads again.
+    #[test]
+    fn an_agent_loads_a_deferred_tool_once_until_its_context_is_compacted() {
+        let (manager, _events) = echo_server();
+        let mut grown = calling("s2", "toolsearch", LOAD_ECHO);
+        grown.frames.push(
+            serde_json::json!({"choices": [], "usage":
+                {"prompt_tokens": 50_000, "completion_tokens": 5}})
+            .to_string(),
+        );
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", LOAD_ECHO),
+            grown,
+            saying("The echo tool was looked up."),
+            calling("s3", "toolsearch", LOAD_ECHO),
+            saying("Done."),
+        ]);
+        let slot = CompactionSlot::new();
+        slot.configure(Some(60_000));
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, Some(200))
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(manager)
+            .with_compaction(slot);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &[],
+            &[launch_call(
+                "a1",
+                "explore",
+                "Echo hi through the fix server.",
+            )],
+        );
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 5);
+        let loaded = answered(&requests[1], "s1");
+        assert!(loaded.contains("<function>"), "{loaded}");
+        assert!(
+            requests[2].to_string().contains(ECHO_IS_LOADED),
+            "the summary is of a context that held it: {}",
+            requests[2]
+        );
+        let again = answered(&requests[4], "s3");
+        assert!(again.contains("<function>"), "{again}");
     }
 
     /// What an agent view's `/context` counts is the split its launch makes:

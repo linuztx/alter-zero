@@ -399,12 +399,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   recap's words are dim italic, its `Next:` in the accent
   (`docs/slash-commands/recap.md`).
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
-  `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while
-  running, then turns green or red. Cap headers at `TOOL_HEADER_MAX_ROWS`
-  with `…`. Follow `docs/tools/tools.md` for paths. With **Verbose output** off,
-  wait for the path so scratchpad writes join their group directly.
+  `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks while running,
+  then green or red. Cap headers at `TOOL_HEADER_MAX_ROWS` with `…`. Count,
+  don't name: `Loaded 2 tools`. Paths: `docs/tools/tools.md`. With **Verbose
+  output** off, wait for the path so scratchpad writes join their group.
 - **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
-  `… +N lines (ctrl+o to expand)` or show a lone extra row whole. Files
+  `… +N lines (ctrl+o to expand)` or a lone extra row whole. Files
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
 - **Live cells settle into facts**. With **Verbose output** off, show the thinking
   block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less

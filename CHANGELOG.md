@@ -96,6 +96,11 @@ release heading when a version is cut.
   where the `/` menu's do, so the column no longer shifts as you scroll.
   [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
 
+- **A tool search shows how many tools it loaded, not their names.** Under
+  `ToolSearch(…)` you now read `Loaded 2 tools`. The search above it already
+  names them, and an MCP server's long names could fill the row.
+  [Tool search](docs/tools/tool-search.md#on-screen)
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the
@@ -156,6 +161,15 @@ release heading when a version is cut.
   not to load the skill again, so a follow-up request of the same kind uses
   them without calling the Skill tool a second time.
   [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
+
+- **Models stop reloading an MCP tool they already have.** Under **Tool
+  search**, the search that loads a tool now tells the model that it stays
+  loaded, so a later question about the same thing uses it without loading it
+  again. A model that searches for it anyway is told it is already loaded,
+  and its schema isn't sent a second time. The model also sees each tool
+  under the one name it calls it by, so it seldom searches for the same tools
+  twice in one reply.
+  [Tool search](docs/tools/tool-search.md#loaded-once)
 
 - **A message the model declines** is no longer sent two more times. On an
   OpenAI-style API the turn took it for an empty reply, asked again twice, and
