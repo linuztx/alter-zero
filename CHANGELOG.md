@@ -88,6 +88,11 @@ release heading when a version is cut.
   where the `/` menu's do, so the column no longer shifts as you scroll.
   [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
 
+- **A tool search shows how many tools it loaded, not their names.** Under
+  `ToolSearch(…)` you now read `Loaded 2 tools`. The search above it already
+  names them, and an MCP server's long names could fill the row.
+  [Tool search](docs/tools/tool-search.md#on-screen)
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the

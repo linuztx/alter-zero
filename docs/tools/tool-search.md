@@ -154,7 +154,7 @@ linear: create_issue, list_issues, update_issue, …
 **The result:**
 
 - It loads what it names, by the wire's own mechanism (*Per wire*), and says
-  in one line what it loaded.
+  in one line how many tools that was.
 - A name `select:` doesn't know is answered with the nearest names, the
   tools its words rank highest; a keyword search that loads nothing points
   back at the listing. On Anthropic a note beside a load is dropped
@@ -616,12 +616,13 @@ unless what they are built from does, and what is new goes at the frontier.
 ## On screen
 
 - **A `toolsearch` cell** is built from the `skill` cell, its sibling:
-  `● ToolSearch(github pull request)` over
-  `⎿  Loaded 2 tools: create_pull_request, get_pull_request`, while the
-  schemas it loaded reach only the model and Ctrl+D. It stands on its own in
-  every view, as the `skill` cell does; folding it into its group's line as
-  `loaded 2 tools`, without **Verbose output**, is not built yet
-  (`docs/tools/tool-groups.md`).
+  `● ToolSearch(github pull request)` over `⎿  Loaded 2 tools`. The row counts
+  the tools and never names them: a `select:` query above it already does,
+  and a server's names are long. The names and schemas reach only the model
+  and Ctrl+D. A search that finds nothing reads `No matching tools`. The cell
+  stands on its own in every view, as the `skill` cell does; folding it into
+  its group's line as `loaded 2 tools`, without **Verbose output**, is not
+  built yet (`docs/tools/tool-groups.md`).
 - **A parent's loads are silent.** They are part of the result that the
   parent's cell already shows.
 - **A `toolcall` cell** is the unwrapped tool's own cell
@@ -716,7 +717,7 @@ unless what they are built from does, and what is new goes at the frontier.
 - **The offline demo**: the `tool-search` scenario searches six
   deferred tools through the real `run_tool_search` and loads two
   (`docs/testing/dummy-backend.md`), and `smoke.sh` Phase 189 checks that
-  the cell shows the loaded names while the schemas reach only Ctrl+D. It
+  the cell counts what loaded while the schemas reach only Ctrl+D. It
   calls neither: the demo has no server to answer.
 - **Live tests, `#[ignore]`d, not built yet:** one per open question below,
   each a request against the real API.

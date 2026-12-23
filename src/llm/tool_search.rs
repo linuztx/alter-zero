@@ -733,7 +733,7 @@ pub fn defer_companions(specs: Vec<Value>, mode: ToolSearchMode) -> (Vec<Value>,
 }
 
 /// A `toolsearch` call against `catalog` (`docs/tools/tool-search.md`
-/// *`toolsearch`*): the cell says what it loaded and the model reads
+/// *`toolsearch`*): the cell says how many tools it loaded and the model reads
 /// [`result_text`], the schemas inline. Nothing runs,
 /// so nothing asks: the `skill` tool's rule. A `max_results` the model sent
 /// as a string is read too, and anything else unreadable is the default.
@@ -944,10 +944,11 @@ fn direct_line(names: &[&str]) -> String {
     )
 }
 
-/// A `toolsearch` result: the cell's one line and the text the model reads,
-/// which carries each loaded tool's schema — the generic wires' form, from
-/// which a native wire derives its own ([`native_answer`]). Names the search
-/// couldn't resolve are said after what it loaded.
+/// A `toolsearch` result: the cell's one line, which counts the tools and
+/// never names them, and the text the model reads, which carries each loaded
+/// tool's schema — the generic wires' form, from which a native wire derives
+/// its own ([`native_answer`]). Names the search couldn't resolve are said
+/// after what it loaded.
 #[must_use]
 pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
     let count = search.loaded.len();
@@ -962,20 +963,7 @@ pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
             format!("No tool loaded.{hint}"),
         )
     } else {
-        let shorts: Vec<&str> = search
-            .loaded
-            .iter()
-            .map(|name| {
-                catalog
-                    .get(name)
-                    .map_or(name.as_str(), |tool| tool.short.as_str())
-            })
-            .collect();
-        let display = format!(
-            "Loaded {count} {}: {}",
-            tools_noun(count),
-            shorts.join(", ")
-        );
+        let display = format!("Loaded {count} {}", tools_noun(count));
         let mut context = if count == 1 {
             format!(
                 "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
@@ -2026,7 +2014,7 @@ mod tests {
         let catalog = catalog();
         let search = catalog.search("select:mcp__github__get_issue", 5);
         let (display, context) = result_text(&catalog, &search);
-        assert_eq!(display, "Loaded 1 tool: get_issue");
+        assert_eq!(display, "Loaded 1 tool");
         let spec = &catalog.get("mcp__github__get_issue").expect("listed").spec["function"];
         assert_eq!(
             context,
@@ -2035,6 +2023,26 @@ mod tests {
                  that match its schema.\n<functions>\n<function>{spec}</function>\n</functions>"
             )
         );
+    }
+
+    /// The cell says how many tools loaded, never which: the schemas' names
+    /// reach only the model and Ctrl+D (docs/tools/tool-search.md *On
+    /// screen*).
+    #[test]
+    fn the_cell_counts_what_loaded_without_naming_it() {
+        let catalog = catalog();
+        for (query, cell) in [
+            ("select:mcp__github__get_issue", "Loaded 1 tool"),
+            (
+                "select:mcp__github__get_issue,mcp__github__create_issue",
+                "Loaded 2 tools",
+            ),
+            ("+linear", "Loaded 2 tools"),
+            ("kubernetes", "No matching tools"),
+        ] {
+            let (display, _) = result_text(&catalog, &catalog.search(query, 5));
+            assert_eq!(display, cell, "{query}");
+        }
     }
 
     #[test]
@@ -2241,17 +2249,8 @@ mod tests {
             &catalog(),
             &search_call(r#"{"query": "issue", "max_results": 1}"#),
         );
-        assert_eq!(
-            outcome.output.matches(", ").count(),
-            0,
-            "{}",
-            outcome.output
-        );
-        assert!(
-            outcome.output.starts_with("Loaded 1 tool: "),
-            "{}",
-            outcome.output
-        );
+        assert_eq!(outcome.output, "Loaded 1 tool");
+        assert_eq!(answered_names(outcome.context_text()).len(), 1);
     }
 
     #[test]
