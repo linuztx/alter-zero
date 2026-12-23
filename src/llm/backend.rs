@@ -6291,8 +6291,12 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// loaded: the reference would cost its schema again.
     #[test]
     fn a_native_search_leaves_out_a_companion_a_result_loaded() {
+        // The platform's own shell and one of its companions.
+        let shell = tools::SHELL_TOOL;
+        let companion = format!("{shell}kill");
+        let search = serde_json::json!({ "query": format!("select:{companion}") }).to_string();
         let (port, bodies) = sse_server_recording(vec![
-            messages_call("s1", "toolsearch", r#"{"query":"select:bashsend"}"#),
+            messages_call("s1", "toolsearch", &search),
             messages_text("I had it."),
         ]);
         let backend = native_backend(port);
@@ -6302,13 +6306,13 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 "",
                 vec![ContextToolCall::new(
                     "b1",
-                    "bash",
+                    shell,
                     r#"{"command":"npm run dev"}"#,
                 )],
             ),
             ContextMessage::tool_result(
                 "b1",
-                "[Still running as session 7: bashsend types into it.]",
+                format!("[Still running as session 7: {companion} stops it.]"),
             ),
             ContextMessage::new(ContextRole::Assistant, "Started."),
             ContextMessage::new(ContextRole::User, "restart it"),
@@ -6316,12 +6320,12 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let requests = requests_of_turn(&backend, &bodies, context);
         let loaded = messages_result(&requests[0], "b1").to_string();
         assert!(
-            loaded.contains("tool_reference") && loaded.contains("bashsend"),
+            loaded.contains("tool_reference") && loaded.contains(&companion),
             "{loaded}"
         );
         assert_eq!(
             messages_result(&requests[1], "s1"),
-            "bashsend is already loaded. Call it; do not load it again."
+            format!("{companion} is already loaded. Call it; do not load it again.")
         );
     }
 
