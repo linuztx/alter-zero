@@ -13,6 +13,7 @@ use super::ChatMessage;
 use super::classifier::{request_with_retries, verdict_config};
 use super::config::ModelConfig;
 use super::openai::OpenAiClient;
+use super::reasoning::ThinkingMode;
 use super::retry;
 use crate::recap::{
     RECAP_SYSTEM_PROMPT, Recap, RecapAnswer, RecapRequest, RecapTrigger, parse_recap,
@@ -29,15 +30,18 @@ pub const NO_RECAP: &str = "the model gave no recap";
 pub const RECAP_ANSWER_MAX_BYTES: usize = 128 * 1024;
 
 /// The config a recap is asked with, from the session's: the classifier's
-/// ([`verdict_config`]), for the classifier's reasons — no thinking mode, so
-/// the model reasons at its own default rather than an explicit off, which
-/// not every model accepts, and the standard speed tier. No variable names
-/// another model, as one does for a title: a recap weighs the work itself, and
-/// the model that did it is the one to say where it stands. Pure —
+/// ([`verdict_config`]), for the classifier's reasons — no thinking level, so
+/// the model reasons at its own default, and the standard speed tier. Thinking
+/// switched **off** stays off: left unsaid, a model that thinks by default
+/// would think anyway, and this one is known to take being told. No variable
+/// names another model, as one does for a title: a recap weighs the work
+/// itself, and the model that did it is the one to say where it stands. Pure —
 /// unit-tested.
 #[must_use]
 pub fn recap_config(session: &ModelConfig) -> ModelConfig {
-    verdict_config(session, None)
+    let mut cfg = verdict_config(session, None);
+    cfg.thinking = session.thinking.filter(|mode| *mode == ThinkingMode::Off);
+    cfg
 }
 
 /// Reach one recap for the request whose user message is `prompt`
@@ -154,8 +158,10 @@ impl RecapWriter {
 mod tests {
     use std::cell::RefCell;
 
+    use serde_json::json;
+
     use super::*;
-    use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+    use crate::llm::reasoning::ReasoningEffort;
     use crate::llm::retry::retry_backoff;
     use crate::llm::{LlmError, MessageContent};
 
@@ -269,6 +275,19 @@ mod tests {
         assert_eq!(cfg.model, "kimi-k3");
         assert_eq!(cfg.thinking, None);
         assert_eq!(cfg.service_tier, None);
+    }
+
+    #[test]
+    fn thinking_switched_off_for_the_session_stays_off_in_its_recap() {
+        // Some models think unless they are told not to, a local one for
+        // minutes (docs/providers/ollama.md), and this one takes being told:
+        // the session's own turns say it.
+        let mut session = ModelConfig::fallback();
+        session.thinking = Some(ThinkingMode::Off);
+        let cfg = recap_config(&session);
+        assert_eq!(cfg.thinking, Some(ThinkingMode::Off));
+        let payload = OpenAiClient::new(cfg).build_payload(&[ChatMessage::user("recap")]);
+        assert_eq!(payload["reasoning"], json!({"enabled": false}));
     }
 
     #[test]

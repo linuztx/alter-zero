@@ -311,8 +311,9 @@ written.
   what the agent does next. It is saved with the conversation, and `/resume`
   brings it back.
 - Each one is a small extra request to the model you are using, at that
-  model's default thinking effort. GitHub Copilot counts a `/recap` like a
-  message you send, and doesn't count the ones you didn't ask for.
+  model's default thinking effort, or without thinking if you have turned it
+  off. GitHub Copilot counts a `/recap` like a message you send, and doesn't
+  count the ones you didn't ask for.
 - **Auto recap** in `/settings` changes the half hour, from 5 minutes to an
   hour. `never` stops the ones you didn't ask for; `/recap` still works.
 

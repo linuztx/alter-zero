@@ -157,11 +157,14 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
   cheap model, and `ALTER_ZERO_THREAD_TITLE_MODEL` names one; a recap weighs
   the work itself, and the model that did it is the one to say where it
   stands, so no variable names another;
-- **no thinking mode**, which is the model's own default and never an explicit
-  off. Whatever `/effort` is set to buys hard work, and sixty words are not
-  hard work; an explicit off is a parameter some models refuse. On the wire
+- **no thinking level**, which is the model's own default. Whatever `/effort`
+  is set to buys hard work, and sixty words are not hard work. On the wire
   that spells the level in the model id, the id is still the one the
   session's requests name;
+- **thinking switched off stays off.** Said nothing about it, a model that
+  thinks by default would think all the same, and a local one can take
+  minutes over it (`docs/providers/ollama.md`). Some models refuse to be told,
+  so nothing is said unless the session's own turns say it;
 - the **standard speed tier**, since a priority tier bills more for an answer
   nobody is timing.
 
