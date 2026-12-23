@@ -2279,6 +2279,30 @@ mod tests {
     }
 
     #[test]
+    fn imagegen_says_what_is_billed_and_what_a_picture_is_not() {
+        // The CLI's key made models ask for one, or give up, before a tool
+        // that runs on the ChatGPT sign-in.
+        let body = built_in_file("imagegen/SKILL.md");
+        assert!(body.contains("needs no `OPENAI_API_KEY`"));
+        assert!(body.contains("don't hand them an SVG or CSS stand-in"));
+        // The script looks for the output file when it writes, not before it
+        // asks for the image.
+        let script = built_in_file("imagegen/scripts/image_gen.py");
+        let generate = script
+            .split_once("\ndef _generate(")
+            .expect("the generate command")
+            .1;
+        assert!(generate.find("images.generate(") < generate.find("force=args.force"));
+        assert!(
+            !generate[..generate.find("images.generate(").expect("a call")].contains(".exists()")
+        );
+        assert!(
+            built_in_file("imagegen/references/cli.md")
+                .contains("refused only after the image was made and billed")
+        );
+    }
+
+    #[test]
     fn the_seeded_imagegen_is_withheld_while_its_tool_is_not_offered() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path().join("skills");

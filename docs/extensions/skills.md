@@ -554,7 +554,10 @@ references and scripts (Apache-2.0, its `LICENSE.txt` seeded beside it). It
 drives the native **`imagegen`** tool, which makes images with Images 2.6
 (`gpt-image-2.6-sunburst`) through the ChatGPT Codex sign-in, whatever
 provider the session runs on (`docs/tools/imagegen.md`). It covers:
-- when a bitmap is right and when SVG/CSS is;
+- when a bitmap is right and when SVG/CSS is, and that a user who asked for a
+  picture gets one;
+- that the tool runs on the ChatGPT sign-in and needs no `OPENAI_API_KEY`, which
+  the fallback CLI does;
 - which way an edit names its images: a path, or `num_last_images_to_include`
   for a picture with no file, never both;
 - how to shape a prompt, with Codex's use-case taxonomy in
@@ -565,7 +568,9 @@ provider the session runs on (`docs/tools/imagegen.md`). It covers:
 Its fallback CLI (`scripts/image_gen.py`, needing `OPENAI_API_KEY` and the
 `openai` package) is run through `python3` from the `Base directory` header,
 as `web-search`'s script is. Its scripts are Codex's own, unmodified; its
-prose is shortened, and adapted to this app's tool names and paths.
+prose is shortened, and adapted to this app's tool names and paths. The CLI looks
+for an existing output file only when it writes one, after the image was made and
+billed, so `references/cli.md` says to pick a name that isn't taken.
 
 It is the one built-in that is **gated**:
 - It is always seeded, so a signed-out launch never retires it.

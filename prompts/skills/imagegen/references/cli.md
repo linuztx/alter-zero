@@ -68,8 +68,9 @@ chose the CLI, not because they said "batch".
   `--subject`, `--style`, `--composition`, `--lighting`, `--palette`,
   `--materials`, `--text`, `--constraints` and `--negative` add its labelled
   lines, and `--no-augment` sends the prompt alone.
-- An existing file is never overwritten without `--force`. `--out-dir` names the
-  files `image_1.png`, `image_2.png` and so on.
+- Pick a name that isn't taken: without `--force`, an existing file is
+  refused only after the image was made and billed. `--out-dir` names the files
+  `image_1.png`, `image_2.png` and so on.
 - `--downscale-max-dim 1024` also writes a smaller copy, with `-web` in its name.
 - `--mask` (edit only) takes one PNG with an alpha channel, the size of the first
   image, which it applies to. The mask guides the edit; it doesn't cut exactly.

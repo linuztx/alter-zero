@@ -8,7 +8,9 @@ description: Generate or edit raster images (photos, illustrations, textures, sp
 license: Complete terms in LICENSE.txt
 ---
 
-Use the `imagegen` tool for bitmaps: photos, illustrations, sprites, textures, product shots, mockups. Write SVG, HTML/CSS or canvas instead for simple shapes and diagrams, and for icons, logos or UI that belong with what the project already draws in code.
+Use the `imagegen` tool for bitmaps: photos, illustrations, sprites, textures, product shots, mockups. It runs on the user's ChatGPT sign-in and needs no `OPENAI_API_KEY`.
+
+Write SVG, HTML/CSS or canvas instead for simple shapes and diagrams, and for icons, logos or UI that belong with what the project already draws in code. When the user asked for a picture, don't hand them an SVG or CSS stand-in.
 
 ## Make an image
 
