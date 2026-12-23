@@ -648,10 +648,12 @@ struct WireRecap {
 /// work stands. The caller stamps it.
 #[must_use]
 pub fn parse_recap(reply: &str) -> Option<Recap> {
-    let (summary, next) = json_objects::<WireRecap>(reply).rev().find_map(|wire| {
-        let summary = unlabelled(&plain_line(&wire.summary), &["recap", "summary"]);
-        says_something(&summary).then_some((summary, wire.next_action))
-    })?;
+    let (summary, next) = json_objects::<WireRecap>(reply)
+        .filter_map(|wire| {
+            let summary = unlabelled(&plain_line(&wire.summary), &["recap", "summary"]);
+            says_something(&summary).then_some((summary, wire.next_action))
+        })
+        .last()?;
     let next = next
         .and_then(|next| serde_json::from_str::<String>(next.get()).ok())
         .map(|next| unlabelled(&plain_line(&next), &["next", "next step", "next action"]))
@@ -1737,6 +1739,24 @@ mod tests {
         }
         // An empty form after it is not an answer.
         let reply = r#"{"summary": "Done."} as {"summary": "...", "next_action": "..."}"#;
+        assert_eq!(parse_recap(reply), recap("Done.", None));
+    }
+
+    #[test]
+    fn an_object_inside_the_answer_is_no_answer_of_its_own() {
+        // A model may file more under the form than it was asked for, and a
+        // part of its answer is not a later one.
+        let reply = r#"{"summary": "Staged.", "next_action": "Deploy it.",
+            "history": [{"summary": "Built."}, {"summary": "Tested."}]}"#;
+        assert_eq!(parse_recap(reply), recap("Staged.", Some("Deploy it.")));
+        // One that is only wrapped is still found, and so is one that
+        // follows.
+        assert_eq!(
+            parse_recap(r#"{"recap": {"summary": "Done."}}"#),
+            recap("Done.", None)
+        );
+        let reply = r#"{"summary": "Staged.", "was": {"summary": "Built."}}
+            {"summary": "Done."}"#;
         assert_eq!(parse_recap(reply), recap("Done.", None));
     }
 

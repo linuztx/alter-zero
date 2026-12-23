@@ -173,22 +173,26 @@ pub fn parse_title(reply: &str) -> Option<String> {
 /// The JSON objects in `reply` that read as a `T`, in order, past whatever a
 /// model printed around them: a code fence, a preamble, a thought. What every
 /// small answer the app asks a model for is read with — a title here, a
-/// recap in [`crate::recap`].
+/// recap in [`crate::recap`]. One inside another that was read is a part of
+/// it, and none of these.
 ///
 /// A control character is read as a space. A string that holds one is no
 /// JSON, and small models break their lines inside a string all the same;
 /// between tokens a space says as much, and each text read here ends as one
 /// plain line anyway.
-pub(crate) fn json_objects<T: DeserializeOwned>(reply: &str) -> impl DoubleEndedIterator<Item = T> {
+pub(crate) fn json_objects<T: DeserializeOwned>(reply: &str) -> impl Iterator<Item = T> {
     let reply = reply.replace(|c: char| c.is_ascii_control(), " ");
-    (0..reply.len()).filter_map(move |at| {
-        if reply.as_bytes()[at] != b'{' {
-            return None;
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let at = from + reply[from..].find('{')?;
+            let mut objects = serde_json::Deserializer::from_str(&reply[at..]).into_iter::<T>();
+            if let Some(Ok(object)) = objects.next() {
+                from = at + objects.byte_offset();
+                return Some(object);
+            }
+            from = at + 1;
         }
-        serde_json::Deserializer::from_str(&reply[at..])
-            .into_iter::<T>()
-            .next()?
-            .ok()
     })
 }
 
