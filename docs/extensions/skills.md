@@ -369,6 +369,9 @@ sites, which settled a few of them:
   given later wins, so the playlist row can turn it back on.
 - YouTube needs a JavaScript runtime. Deno is the default and Node has to be
   named, with `--js-runtimes node`.
+- The install line asks for the `curl-cffi` and `deno` extras. The plain package
+  has no JavaScript runtime, and warns on TikTok and Vimeo that it can't pass as
+  a browser.
 
 The skill **does not install or bundle** `yt-dlp` or `ffmpeg`, and loading it
 downloads nothing. Later CLI calls use the ordinary shell and permission gate.

@@ -2043,6 +2043,9 @@ mod tests {
         assert!(body.contains("--download-archive"));
         assert!(body.contains("Ask before accessing browser cookies"));
         assert!(body.contains("Check the command's exit status"));
+        // The plain package has no JavaScript runtime for YouTube, and can't
+        // pass as a browser where TikTok and Vimeo want one.
+        assert!(body.contains("pipx install 'yt-dlp[default,curl-cffi,deno]'"));
     }
 
     #[test]

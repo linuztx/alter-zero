@@ -26,8 +26,8 @@ Look before a large or unclear download. `--print '%(title)s, %(duration_string)
 
 When it fails, read the error first:
 
-- Sites change and old versions stop working: update with `yt-dlp -U` or the package manager that installed it. To install, use `pipx install 'yt-dlp[default]'` or `brew install yt-dlp`, and `ffmpeg` to merge, convert or cut.
-- YouTube needs a JavaScript runtime: Deno, or Node with `--js-runtimes node`.
+- Sites change and old versions stop working: update with `yt-dlp -U` or the package manager that installed it. To install, use `pipx install 'yt-dlp[default,curl-cffi,deno]'` or `brew install yt-dlp`, and `ffmpeg` to merge, convert or cut.
+- YouTube needs a JavaScript runtime: Deno, or Node with `--js-runtimes node`. TikTok, Vimeo and others may answer only a browser, and `curl-cffi` lets yt-dlp pass as one. The `pipx` line installs both.
 - A login, an age check or "not a bot" needs the user's cookies: `--cookies-from-browser firefox`. Ask before accessing browser cookies, and never print or copy them.
 - Too many requests (HTTP 429): slow down with `-t sleep`.
 - DRM, or something the user has no access to: say it can't be downloaded, and don't look for a way around it.
