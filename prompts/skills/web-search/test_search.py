@@ -671,6 +671,8 @@ class Usage(unittest.TestCase):
             "https://git.internal./",
             "https://printer.local/",
             "https://router.home.arpa/",
+            "http://nas.localdomain/",
+            "http://shop.test/",
             "https://user:pass@example.org/",
             "https://token@example.org/",
             "file:///etc/passwd",

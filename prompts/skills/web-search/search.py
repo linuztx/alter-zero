@@ -29,7 +29,7 @@ from uuid import uuid4
 APP = "alter-zero"
 BETWEEN_RESULTS = "\n\n---\n\n"
 # Top-level names no public page has. Nothing under them is sent to a provider.
-PRIVATE = {"arpa", "corp", "home", "internal", "intranet", "lan", "local", "localhost", "private"}
+PRIVATE = set("arpa corp home internal intranet lan local localdomain localhost private test".split())
 
 
 class Failed(Exception):
