@@ -317,11 +317,15 @@ The reason is for a toast, which has one line:
 | `the answer ran too long` | it reached the provider's output limit, or the 128 KiB above |
 | `the answer filled the model's context window` | what the model wrote found no more room behind the conversation |
 | `the provider's content filter stopped the reply` | as it says |
+| `the model declined this request` | as it says, and why where the provider does |
 | `the model gave no recap` | the answer ended as it should and holds none |
 | anything else | the request's own error, as a turn would show it |
 
 An answer that was cut after its recap was whole is a recap like any other,
-whether the provider cut it or the app did.
+whether the provider cut it or the app did: small models write the object and
+then run on. One that was filtered, or that the model broke off declining, is
+none however much of it came, since its provider took it back. Neither is asked
+for again.
 
 **The bill.** A recap is a small request of its own. GitHub Copilot counts a
 `/recap` as the user's, as it does a `/compact`, since they typed it. One

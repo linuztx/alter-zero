@@ -362,6 +362,7 @@ One that fails while you are away says nothing. Run `/recap` to see why.
 | `the answer ran too long` | The model never got to the end. Run `/recap` again, turn thinking off with **Ctrl+T**, or pick another model with `/model` |
 | `the answer filled the model's context window` | Pick a model with a larger context window. For one on your own machine, load it with more context |
 | `the provider's content filter stopped the reply` | Something in the conversation trips your provider's filter. Switch providers with `/model` |
+| `the model declined this request` | The model won't take up something in the conversation. Pick another with `/model` |
 | `the model gave no recap` | It answered with something else, as very small models do. Run `/recap` again, or pick a larger model |
 
 ## Still stuck?

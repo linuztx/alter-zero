@@ -107,6 +107,9 @@ pub enum StopReason {
     ContextWindow,
     /// A content filter stopped the reply (`content_filter`).
     ContentFilter,
+    /// The model declined, whatever it had said by then (Anthropic's
+    /// `refusal`).
+    Refused,
 }
 
 impl StreamOutcome {
@@ -128,6 +131,8 @@ impl StreamOutcome {
             StopReason::ContextWindow
         } else if is("content_filter") {
             StopReason::ContentFilter
+        } else if is("refusal") {
+            StopReason::Refused
         } else {
             StopReason::Finished
         }
@@ -3768,6 +3773,7 @@ data: {"type":"response.incomplete","response":{"status":"incomplete","incomplet
             StopReason::ContextWindow
         );
         assert_eq!(ended(Some("content_filter")), StopReason::ContentFilter);
+        assert_eq!(ended(Some("refusal")), StopReason::Refused);
         // The model's own end, a round that ran tools, and no reason at all
         // (a shim that never sends one) are all a finish.
         for reason in [Some("stop"), Some("end_turn"), Some("tool_calls"), None] {

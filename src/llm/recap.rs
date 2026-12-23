@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+use super::anthropic::REFUSAL_NOTICE;
 use super::backend::CONTENT_FILTER_NOTICE;
 use super::classifier::{request_with_retries, verdict_config};
 use super::config::ModelConfig;
@@ -139,20 +140,22 @@ pub fn reach_recap(
             reason: in_words(&error),
             try_again: !refused(&error, signed_in),
         })?;
-    // An answer that was cut after its last brace is as good as any.
-    parse_recap(&answer.text.response).ok_or_else(|| {
-        let cut = match answer.stop_reason() {
-            StopReason::Finished => None,
-            StopReason::OutputCap => Some(ANSWER_TOO_LONG),
-            StopReason::ContextWindow => Some(ANSWER_FILLED_THE_WINDOW),
-            StopReason::ContentFilter => Some(CONTENT_FILTER_NOTICE),
-        };
-        NoRecap {
-            reason: cut.unwrap_or(NO_RECAP).to_string(),
-            // The same request would be cut the same way. A model that only
-            // lost its way may find it the next time.
-            try_again: cut.is_none(),
-        }
+    // An answer that was cut after its last brace is as good as any. One that
+    // was filtered or declined is none, however much of it came: its provider
+    // took it back.
+    let (cut, stands) = match answer.stop_reason() {
+        StopReason::Finished => (None, true),
+        StopReason::OutputCap => (Some(ANSWER_TOO_LONG), true),
+        StopReason::ContextWindow => (Some(ANSWER_FILLED_THE_WINDOW), true),
+        StopReason::ContentFilter => (Some(CONTENT_FILTER_NOTICE), false),
+        StopReason::Refused => (Some(REFUSAL_NOTICE), false),
+    };
+    let said = stands.then_some(answer.text.response.as_str());
+    said.and_then(parse_recap).ok_or_else(|| NoRecap {
+        reason: cut.unwrap_or(NO_RECAP).to_string(),
+        // The same request would be cut the same way. A model that only lost
+        // its way may find it the next time.
+        try_again: cut.is_none(),
     })
 }
 
@@ -177,10 +180,11 @@ fn in_words(error: &LlmError) -> String {
     }
 }
 
-/// Whether the provider turned the request down for what it is — the model,
-/// the length, a pasted key — and so would again. The bearer of a sign-in is
-/// the app's own to renew: one that was refused is dropped, and the next
-/// request takes another (`llm::xai::advise`, `llm::meta::advise`).
+/// Whether the request was turned down for what it is — by the provider, over
+/// the model, the length or a pasted key, or by the model itself — and so
+/// would be again. The bearer of a sign-in is the app's own to renew: one that
+/// was refused is dropped, and the next request takes another
+/// (`llm::xai::advise`, `llm::meta::advise`).
 fn refused(error: &LlmError, signed_in: bool) -> bool {
     match error {
         LlmError::Api {
@@ -189,6 +193,9 @@ fn refused(error: &LlmError, signed_in: bool) -> bool {
         LlmError::Api {
             status: 400..=499, ..
         } => !retry::is_retryable(error),
+        // A model that declines at once does so inside a reply, which has no
+        // status.
+        LlmError::Api { status: 0, body } => body.starts_with(REFUSAL_NOTICE),
         _ => false,
     }
 }
@@ -416,10 +423,6 @@ mod tests {
                 "model_context_window_exceeded",
                 "the answer filled the model's context window",
             ),
-            (
-                "content_filter",
-                "the provider's content filter stopped the reply",
-            ),
         ] {
             assert_eq!(without_one(ended(reason, half)).reason, said);
             // One that was whole by then is a recap like any other.
@@ -427,6 +430,29 @@ mod tests {
                 .run(vec![ended(reason, r#"{"summary": "CI is green."}"#)])
                 .expect("a recap");
             assert_eq!(recap.summary, "CI is green.");
+        }
+    }
+
+    #[test]
+    fn an_answer_its_provider_took_back_is_no_recap() {
+        // However much of it came: a turn does not end on a filtered reply
+        // either (docs/llm/unfinished-replies.md).
+        for answer in [
+            "",
+            r#"{"summary": "CI is gre"#,
+            r#"{"summary": "CI is green."}"#,
+        ] {
+            for (reason, said) in [
+                (
+                    "content_filter",
+                    "the provider's content filter stopped the reply",
+                ),
+                ("refusal", "the model declined this request"),
+            ] {
+                let none = without_one(ended(reason, answer));
+                assert_eq!(none.reason, said, "{answer}");
+                assert!(!none.try_again, "it would be taken back again: {none:?}");
+            }
         }
     }
 
@@ -522,6 +548,8 @@ mod tests {
             ended("length", "{"),
             ended("model_context_window_exceeded", "{"),
             ended("content_filter", "{"),
+            // What a model that declines at once comes back as.
+            refused(0, "the model declined this request (cyber)"),
         ] {
             let none = without_one(reply);
             assert!(!none.try_again, "{none:?}");

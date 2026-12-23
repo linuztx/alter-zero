@@ -872,8 +872,12 @@ fn block_slot(value: &Value) -> usize {
     usize::try_from(block_index(value)).unwrap_or(usize::MAX)
 }
 
-/// What to tell the user when the model declined the request outright. The
-/// category is an open set, so it is quoted rather than mapped.
+/// What to tell the user when the model declined.
+pub(super) const REFUSAL_NOTICE: &str = "the model declined this request";
+
+/// [`REFUSAL_NOTICE`] for a request that was declined outright, with what the
+/// provider says of it. The category is an open set, so it is quoted rather
+/// than mapped.
 fn refusal_notice(delta: Option<&Value>) -> String {
     let details = delta.and_then(|d| d.get("stop_details"));
     let category = details
@@ -885,11 +889,9 @@ fn refusal_notice(delta: Option<&Value>) -> String {
         .and_then(Value::as_str)
         .filter(|e| !e.trim().is_empty());
     match (category, explanation) {
-        (_, Some(explanation)) => format!("the model declined this request: {explanation}"),
-        (Some(category), None) => {
-            format!("the model declined this request ({category})")
-        }
-        (None, None) => "the model declined this request".to_string(),
+        (_, Some(explanation)) => format!("{REFUSAL_NOTICE}: {explanation}"),
+        (Some(category), None) => format!("{REFUSAL_NOTICE} ({category})"),
+        (None, None) => REFUSAL_NOTICE.to_string(),
     }
 }
 

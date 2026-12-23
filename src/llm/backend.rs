@@ -3370,7 +3370,9 @@ fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
             text: outcome.text.response,
             call: outcome.unfinished_call,
         },
-        StopReason::Finished => RoundOutcome::Complete {
+        // A model that declines part-way has said what it had to say; one
+        // that declines at once failed on the wire.
+        StopReason::Finished | StopReason::Refused => RoundOutcome::Complete {
             text: outcome.text.response,
         },
     }
@@ -7411,6 +7413,13 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             };
             assert_eq!(text, reply);
         }
+        // So is what it said before it declined to go on.
+        let RoundOutcome::Complete { text } =
+            round_outcome(ended_stream("So far, so good.", "", "refusal"))
+        else {
+            panic!("what it said stands");
+        };
+        assert_eq!(text, "So far, so good.");
         // No reason at all — a shim that never sends one — is a finish too.
         let mut outcome = ended_stream("Hi", "", "stop");
         outcome.finish_reason = None;

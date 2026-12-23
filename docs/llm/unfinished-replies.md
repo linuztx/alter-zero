@@ -54,9 +54,9 @@ Five things, each a stop the providers document:
 **The wire's half** is one question with one answer per spelling.
 `StreamOutcome::stop_reason` (`src/llm/openai.rs`) folds every wire's
 finish reason into the crate's own `StopReason` — `Finished`, `OutputCap`,
-`ContextWindow`, `ContentFilter` — case-insensitively, so a shim passing a
-provider's `MAX_TOKENS` through reads the same. The Responses drain now
-carries `incomplete_details.reason` as the finish reason (it used to keep
+`ContextWindow`, `ContentFilter`, `Refused` — case-insensitively, so a shim
+passing a provider's `MAX_TOKENS` through reads the same. The Responses drain
+now carries `incomplete_details.reason` as the finish reason (it used to keep
 only the bare status, `incomplete`, which said a response was unfinished but
 not why). No reason at all — a shim that never sends one — is a finish.
 
@@ -69,7 +69,7 @@ acts on, purely, so every branch is a unit test:
 | filled the context window | `Failed`: the conversation has no room for a continuation either, and the message points at `/compact` |
 | was stopped by a content filter | `Failed`, naming the filter: asking again meets the same filter |
 | hit the output cap | `CutOff { text, call }`, the reply so far kept, and the call it was writing when its wire dropped it |
-| anything else | `Complete { text }` — empty or not |
+| anything else, one the model broke off declining included | `Complete { text }` — empty or not |
 
 Whether an **empty** `Complete` may end the turn is deliberately not the
 wire's question: it is the same fact on every provider, and the loop is
