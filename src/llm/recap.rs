@@ -9,6 +9,8 @@
 
 use std::time::{Duration, Instant};
 
+use serde_json::{Map, Value};
+
 use super::ChatMessage;
 use super::classifier::{request_with_retries, verdict_config};
 use super::config::ModelConfig;
@@ -41,7 +43,33 @@ pub const RECAP_ANSWER_MAX_BYTES: usize = 128 * 1024;
 pub fn recap_config(session: &ModelConfig) -> ModelConfig {
     let mut cfg = verdict_config(session, None);
     cfg.thinking = session.thinking.filter(|mode| *mode == ThinkingMode::Off);
+    drop_lookups(&mut cfg.extra_body);
     cfg
+}
+
+/// Take out of a provider's settings (`docs/providers/user-providers.md`)
+/// what would have it look something up: its own tools and its web search. A
+/// recap has the whole of what it tells, and a search for it would carry the
+/// conversation's words to a search engine. Everything else stays, for the
+/// provider may ask for it.
+fn drop_lookups(settings: &mut Map<String, Value>) {
+    settings.retain(|name, _| !looks_things_up(name));
+    // Venice keeps its settings in a table, OpenRouter in a list by id.
+    if let Some(Value::Object(venice)) = settings.get_mut("venice_parameters") {
+        venice.retain(|name, _| !looks_things_up(name));
+    }
+    if let Some(Value::Array(plugins)) = settings.get_mut("plugins") {
+        plugins.retain(|plugin| plugin["id"] != "web");
+    }
+}
+
+/// Whether a setting is about tools or a search, by its name. Each provider
+/// has its own, and they all say one of these.
+fn looks_things_up(setting: &str) -> bool {
+    !setting.starts_with("disable_")
+        && ["tool", "function", "mcp", "search", "web_"]
+            .iter()
+            .any(|word| setting.contains(word))
 }
 
 /// Reach one recap for the request whose user message is `prompt`
@@ -288,6 +316,54 @@ mod tests {
         assert_eq!(cfg.thinking, Some(ThinkingMode::Off));
         let payload = OpenAiClient::new(cfg).build_payload(&[ChatMessage::user("recap")]);
         assert_eq!(payload["reasoning"], json!({"enabled": false}));
+    }
+
+    #[test]
+    fn a_recap_looks_nothing_up_whatever_the_providers_settings_say() {
+        // They go with every request of the session, and a search of the
+        // provider's own can be switched on there
+        // (docs/providers/user-providers.md): a recap would take the
+        // conversation's words along to it.
+        let settings = |value: serde_json::Value| match value {
+            serde_json::Value::Object(table) => table,
+            _ => panic!("a table"),
+        };
+        let mut session = ModelConfig::fallback();
+        session.extra_body = settings(json!({
+            "tools": [{"type": "web_search"}],
+            "tool_choice": "auto",
+            "parallel_tool_calls": false,
+            "functions": [],
+            "mcp_servers": [{"type": "url", "url": "https://mcp.example.com"}],
+            "web_search_options": {"search_context_size": "medium"},
+            "search_parameters": {"mode": "auto"},
+            "enable_search": true,
+            "plugins": [{"id": "web"}, {"id": "auto-router", "allowed_models": ["a/*"]}],
+            "venice_parameters": {
+                "include_venice_system_prompt": false,
+                "enable_web_search": "auto",
+                "enable_web_scraping": true,
+                "enable_x_search": true,
+            },
+            // The rest is what the provider takes, or what the user wants of it.
+            "disable_search": true,
+            "temperature": 0.2,
+            "max_tokens": 2048,
+            "provider": {"data_collection": "deny"},
+            "metadata": {"tool": "alter-zero"},
+        }));
+        assert_eq!(
+            recap_config(&session).extra_body,
+            settings(json!({
+                "plugins": [{"id": "auto-router", "allowed_models": ["a/*"]}],
+                "venice_parameters": {"include_venice_system_prompt": false},
+                "disable_search": true,
+                "temperature": 0.2,
+                "max_tokens": 2048,
+                "provider": {"data_collection": "deny"},
+                "metadata": {"tool": "alter-zero"},
+            }))
+        );
     }
 
     #[test]

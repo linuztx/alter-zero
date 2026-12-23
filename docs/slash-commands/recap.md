@@ -166,7 +166,12 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
   minutes over it (`docs/providers/ollama.md`). Some models refuse to be told,
   so nothing is said unless the session's own turns say it;
 - the **standard speed tier**, since a priority tier bills more for an answer
-  nobody is timing.
+  nobody is timing;
+- the **provider's own settings**, less its tools and its web search
+  (`llm::recap::drop_lookups`). Those are for the work: a recap is given all
+  that it tells, and a search for it would hand the conversation's words to a
+  search engine. The rest goes along, since a gateway may turn down a request
+  without it (`docs/providers/user-providers.md`).
 
 **The conversation's newest exchanges, and no more than 32 KiB** with the
 system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
