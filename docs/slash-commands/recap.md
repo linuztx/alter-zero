@@ -311,7 +311,7 @@ The reason is for a toast, which has one line:
 
 | `Recap failed: …` | when |
 | --- | --- |
-| `HTTP 402: Insufficient credits` | the provider turned the request down. Its own sentence, out of the JSON it came in; the status alone where the body is a web page or empty |
+| `HTTP 402: Insufficient credits` | the provider turned the request down. Its own sentence, out of the JSON it came in, or that JSON where its shape is not known; the status alone where the body is a web page or empty |
 | `the answer ran too long` | it reached the provider's output limit, or the 128 KiB above |
 | `the answer filled the model's context window` | what the model wrote found no more room behind the conversation |
 | `the provider's content filter stopped the reply` | as it says |

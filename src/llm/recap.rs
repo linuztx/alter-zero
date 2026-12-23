@@ -157,14 +157,22 @@ pub fn reach_recap(
 }
 
 /// A failed request in the one line a toast has: what the provider said, and
-/// not the JSON around it.
+/// not the JSON around it, where the JSON is of a shape that is known.
+/// Everything else is told as a turn would tell it, but for a web page, which
+/// has nothing a line can hold.
 fn in_words(error: &LlmError) -> String {
     match error {
         // A failure reported inside a reply has no status, and is all words.
-        LlmError::Api { status, body } if *status != 0 => match provider_said(body) {
-            Some(said) => format!("HTTP {status}: {said}"),
-            None => format!("HTTP {status}"),
-        },
+        LlmError::Api { status, body } if *status != 0 => {
+            let body = body.trim_start();
+            if body.is_empty() || body.starts_with('<') {
+                return format!("HTTP {status}");
+            }
+            match provider_said(body).filter(|_| body.starts_with(['{', '['])) {
+                Some(said) => format!("HTTP {status}: {said}"),
+                None => error.to_string(),
+            }
+        }
         error => error.to_string(),
     }
 }
@@ -435,6 +443,32 @@ mod tests {
             garbled.reason,
             "could not decode the response: expected value"
         );
+    }
+
+    #[test]
+    fn a_refusal_in_a_shape_of_its_own_is_told_as_it_came() {
+        let said = |status, body: &str| without_one(refused(status, body)).reason;
+        // Nothing in it is known to be the sentence, and a bare status would
+        // leave its reader with nothing to go on.
+        let odd = r#"{"detail": [{"loc": ["body"], "msg": "field required"}]}"#;
+        assert_eq!(said(422, odd), format!("HTTP 422: {odd}"));
+        // One of them wraps its error in a list.
+        assert_eq!(
+            said(
+                400,
+                "[{\n  \"error\": {\"code\": 400, \"message\": \"Bad model\"}\n}]"
+            ),
+            "HTTP 400: Bad model"
+        );
+        // The app's own advice is a sentence already, and its end is what to
+        // do about it.
+        let advice = format!(
+            "The model was loaded with less context than this takes. {} Reload it with a larger \
+             one: `lms load a-model --context-length 65536`",
+            "The server says so itself, at some length.".repeat(3)
+        );
+        assert!(advice.len() > 200);
+        assert_eq!(said(400, &advice), format!("HTTP 400: {advice}"));
     }
 
     #[test]
