@@ -396,7 +396,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and shows the `goal_update` block verbatim
   under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's. A
-  recap wears the same dress, its `Next:` bold
+  recap wears the same dress, its next step in the accent
   (`docs/slash-commands/recap.md`).
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
   `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while

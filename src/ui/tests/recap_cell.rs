@@ -78,20 +78,35 @@ fn a_recap_never_outgrows_its_width() {
 }
 
 #[test]
-fn a_recap_wears_the_notice_dress_and_marks_what_is_next() {
-    let lines = recap_lines(&recap("Finished.", Some("Ship it.")), 60);
+fn a_recap_wears_the_notice_dress_and_its_next_step_stands_out() {
+    let whole = recap("Finished, all of it.", Some("Ship it before the weekend."));
+    let lines = recap_lines(&whole, 28);
     let bold = Modifier::BOLD;
     assert_eq!(lines[0].spans[0].style.fg, Some(system_color()));
     assert_eq!(lines[0].spans[1].content, "Recap");
     assert!(lines[0].spans[1].style.add_modifier.contains(bold));
     assert_eq!(lines[1].spans[0].style.fg, Some(tool_dim_color()));
     assert_eq!(lines[1].spans[1].style.fg, Some(tool_output_color()));
-    let next = &lines[2].spans[1];
-    assert_eq!(next.content, "Next:");
-    assert_eq!(next.style.fg, Some(system_color()));
-    assert!(next.style.add_modifier.contains(bold));
-    assert_eq!(lines[2].spans[2].content, " Ship it.");
-    assert_eq!(lines[2].spans[2].style.fg, Some(tool_output_color()));
+    // The step is what its user acts on, so all of it is in the accent, the
+    // rows it wraps onto too, and its label is bold.
+    let [_, label, step] = lines[2].spans.as_slice() else {
+        panic!("a gutter, a label and the step: {:?}", lines[2]);
+    };
+    assert_eq!(
+        (&*label.content, &*step.content),
+        ("Next:", " Ship it before")
+    );
+    assert_eq!(label.style.fg, Some(system_color()));
+    assert!(label.style.add_modifier.contains(bold));
+    let [_, rest] = lines[3].spans.as_slice() else {
+        panic!("a gutter and the rest of the step: {:?}", lines[3]);
+    };
+    assert_eq!(rest.content, "the weekend.");
+    for text in [step, rest] {
+        assert_eq!(text.style.fg, Some(system_color()));
+        assert!(!text.style.add_modifier.contains(bold));
+    }
+    assert_eq!(lines.len(), 4);
 }
 
 #[test]
