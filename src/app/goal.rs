@@ -5,8 +5,8 @@
 use super::commands::{GoalControl, goal_args};
 use super::*;
 use crate::goal::{
-    GOAL_EDITED_LABEL, GOAL_SET_LABEL, GOAL_STATE_LABEL, GOAL_UPDATE_LABEL, Goal, GoalStatus,
-    goal_update_context,
+    GOAL_CONTINUATION_LABEL, GOAL_EDITED_LABEL, GOAL_SET_LABEL, GOAL_STATE_LABEL,
+    GOAL_UPDATE_LABEL, Goal, GoalStatus, goal_update_context,
 };
 use crate::llm::GoalOp;
 
@@ -195,7 +195,7 @@ pub(super) fn is_goal_record(item: &HistoryItem) -> bool {
         HistoryItem::Message(message) => message.role == Role::UserGoal,
         HistoryItem::HookNote(note) => matches!(
             note.label.as_str(),
-            "Goal" | GOAL_UPDATE_LABEL | "Goal continuation" | GOAL_STATE_LABEL
+            "Goal" | GOAL_UPDATE_LABEL | GOAL_CONTINUATION_LABEL | GOAL_STATE_LABEL
         ),
         HistoryItem::Tool(tool) => {
             tool.name == crate::llm::tools::CREATE_GOAL_DISPLAY && tool.status == ToolStatus::Ok

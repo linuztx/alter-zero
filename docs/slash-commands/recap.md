@@ -208,6 +208,12 @@ Answer with the JSON object alone.
   what stands in the way and no reply says so: the red line the user was
   shown, on one line and cut at 200 characters. A picture that would not
   paste leaves such a line too and ends no turn (`clipboard::PASTE_FAILED`).
+- **A red line past the turn's receipt** is another turn's only where one
+  started by itself in between (`starts_a_turn`): a command or an agent ended
+  in the background, or a goal went on with its next turn. That one belongs to
+  the exchange that set it going, and its failure is told there. Any other is
+  a `/compact`'s or a prompt's that a hook refused, and says nothing of the
+  work, whatever notes were left beside it.
 - **The goal** leads, when the conversation has one
   (`docs/slash-commands/goal.md`), with how it stands: the message that set it
   may be long out of the window, and nothing said since tells that it was

@@ -21,6 +21,10 @@ pub(crate) const GOAL_EDITED_LABEL: &str = GOAL_UPDATE_LABEL;
 /// a round's acknowledgement of a change the user made during a request.
 pub(crate) const GOAL_STATE_LABEL: &str = "Goal state";
 
+/// The note the goal's own next turn opens with, which nobody typed. A recap
+/// knows by it that one began (`docs/slash-commands/recap.md`).
+pub const GOAL_CONTINUATION_LABEL: &str = "Goal continuation";
+
 /// The state shared by the footer, goal tools and session recorder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

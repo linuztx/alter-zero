@@ -19,7 +19,7 @@ use serde_json::value::RawValue;
 
 use crate::app::{HistoryItem, INTERRUPT_NOTICE, Role};
 use crate::clipboard::PASTE_FAILED;
-use crate::goal::{Goal, GoalStatus, objective_in};
+use crate::goal::{GOAL_CONTINUATION_LABEL, Goal, GoalStatus, objective_in};
 use crate::stream::TokenUsage;
 use crate::thread_title::{TITLE_MAX_CHARS, cut_chars, escape, json_objects, plain_line};
 
@@ -560,9 +560,11 @@ fn ends_a_turn(item: &HistoryItem) -> bool {
 /// did.
 ///
 /// A red line ends a turn only from inside it. One past the receipt the turn
-/// closed on is about something else, as a stopped `/compact` is — unless
-/// something only a turn reads or writes stands between the two: then a turn
-/// that started by itself, as when an agent finishes, broke off there.
+/// closed on is about something else, as a failed `/compact` or a prompt a
+/// hook refused is, unless another turn started by itself in between
+/// ([`starts_a_turn`]): then that one broke off there. A turn the user stopped
+/// leaves a receipt of its own, so a notice of it without one is a
+/// `/compact`'s too.
 fn ending(behind: &[HistoryItem]) -> Option<Ending> {
     let mut red = None;
     for (at, item) in behind.iter().enumerate().rev() {
@@ -570,21 +572,38 @@ fn ending(behind: &[HistoryItem]) -> Option<Ending> {
             red = Some(line);
             continue;
         }
-        match item {
-            HistoryItem::Summary(_) => {
-                return Some(if stopped(&behind[..at]) {
-                    Ending::Stopped
-                } else {
-                    Ending::Finished
-                });
-            }
-            HistoryItem::Message(_) | HistoryItem::Recap(_) | HistoryItem::Compaction(_) => {}
-            HistoryItem::Tool(tool) if tool.shell => {}
-            _ if red.is_some() => break,
-            _ => {}
+        let closed = matches!(item, HistoryItem::Summary(_));
+        // What ends while a turn runs is told once that is over, just above
+        // its receipt.
+        let cause = if closed {
+            behind[..at].last()
+        } else {
+            Some(item)
+        };
+        if cause.is_some_and(starts_a_turn) && red.is_some_and(|line| line != INTERRUPT_NOTICE) {
+            break;
+        }
+        if closed {
+            return Some(if stopped(&behind[..at]) {
+                Ending::Stopped
+            } else {
+                Ending::Finished
+            });
         }
     }
     red.map(Ending::broken_off)
+}
+
+/// Whether a turn nobody typed follows `item`: the end of a command or an
+/// agent in the background, or the note a goal's next turn opens with. Any
+/// other note can be left while nothing runs, as a cleared goal's is.
+fn starts_a_turn(item: &HistoryItem) -> bool {
+    match item {
+        HistoryItem::Background(_) => true,
+        HistoryItem::AgentNotice(notice) => !notice.resumed,
+        HistoryItem::HookNote(note) => note.label == GOAL_CONTINUATION_LABEL,
+        _ => false,
+    }
 }
 
 /// Whether the user stopped the turn whose receipt comes next: that turn
@@ -768,7 +787,8 @@ mod tests {
     use super::*;
     use crate::agents::AgentStatus;
     use crate::app::{
-        AgentNotice, INTERRUPT_NOTICE, Message, Reasoning, ToolCall, ToolStatus, TurnSummary,
+        AgentNotice, BackgroundNotice, HookNote, INTERRUPT_NOTICE, Message, Reasoning, ToolCall,
+        ToolStatus, TurnSummary,
     };
     use crate::goal::GoalStatus;
 
@@ -806,6 +826,35 @@ mod tests {
             position: None,
             run: crate::stream::ToolRun::default(),
             via_toolcall: false,
+        })
+    }
+
+    /// The end of a command that ran in the background.
+    fn shell_notice() -> HistoryItem {
+        HistoryItem::Background(BackgroundNotice {
+            description: "npm run dev".into(),
+            id: "b1".into(),
+            code: Some(0),
+            killed: false,
+            output_tail: String::new(),
+            origin: None,
+            waiting: false,
+            timestamp: String::new(),
+        })
+    }
+
+    /// The end of an agent in the background, or word that the user has
+    /// `resumed` it.
+    fn agent_notice(resumed: bool) -> HistoryItem {
+        HistoryItem::AgentNotice(AgentNotice {
+            id: "a1".into(),
+            description: "Look around".into(),
+            status: AgentStatus::Done,
+            secs: 4,
+            result: "Nothing there.".into(),
+            timestamp: String::new(),
+            user_messages: Vec::new(),
+            resumed,
         })
     }
 
@@ -1244,24 +1293,68 @@ mod tests {
     }
 
     #[test]
+    fn what_is_left_between_turns_never_reads_as_one_that_broke_off() {
+        // A note is written between turns too, as one a cleared goal leaves,
+        // or a hook as a session is picked up again: a red line after it can
+        // be a `/compact`'s, or a prompt's that a hook refused.
+        let hook = |label: &str| {
+            HistoryItem::HookNote(HookNote {
+                label: label.into(),
+                text: "read this".into(),
+                report: None,
+                timestamp: String::new(),
+            })
+        };
+        let red = |text: &str| message(Role::Error, text);
+        let answered = [user("write the docs"), agent("Written."), receipt()];
+        for behind in [
+            vec![
+                hook(crate::goal::GOAL_UPDATE_LABEL),
+                message(Role::Local, "Goal cleared"),
+                red(INTERRUPT_NOTICE),
+            ],
+            vec![hook(crate::goal::GOAL_STATE_LABEL), red("HTTP 429")],
+            vec![
+                hook("SessionStart hook"),
+                red("Prompt blocked by UserPromptSubmit hook: no secrets"),
+            ],
+            // A `!` command of the user's that went on in the background
+            // starts no turn when it ends, and a turn the user stops leaves
+            // a receipt: this was a `/compact`.
+            vec![shell_notice(), red(INTERRUPT_NOTICE)],
+            // An agent the user set going again has not ended.
+            vec![agent_notice(true), red("HTTP 429")],
+        ] {
+            let history = [&answered[..], &behind].concat();
+            assert_eq!(notes(&history), [""; 0], "{history:?}");
+        }
+        // The note a goal's own next turn opens with is that turn's.
+        let next = [hook(GOAL_CONTINUATION_LABEL), red("HTTP 429")];
+        let history = [&answered[..], &next].concat();
+        assert_eq!(notes(&history), [failed("HTTP 429")]);
+    }
+
+    #[test]
     fn a_follow_up_that_failed_at_once_is_told_too() {
         // The turn an agent's end starts has no message of the user's: it
         // belongs to the exchange that sent the agent off.
-        let finished = HistoryItem::AgentNotice(AgentNotice {
-            id: "a1".into(),
-            description: "Look around".into(),
-            status: AgentStatus::Done,
-            secs: 4,
-            result: "Nothing there.".into(),
-            timestamp: String::new(),
-            user_messages: Vec::new(),
-            resumed: false,
-        });
+        let finished = agent_notice(false);
         let mut history = vec![user("send an agent"), agent("Sent."), receipt()];
         history.push(finished.clone());
         assert_eq!(notes(&history), [""; 0]);
         history.push(message(Role::Error, "HTTP 429"));
         assert_eq!(notes(&history), [failed("HTTP 429")]);
+        // An end that comes while the agent still speaks is held until that
+        // turn is over, and its notice stands above the receipt.
+        let held = [
+            user("send an agent"),
+            agent("Sent."),
+            finished.clone(),
+            receipt(),
+            message(Role::Error, "HTTP 429"),
+        ];
+        assert_eq!(notes(&held[..4]), [""; 0]);
+        assert_eq!(notes(&held), [failed("HTTP 429")]);
         // One that settled inside a turn is no end of it.
         let stopped = [
             user("ask"),
