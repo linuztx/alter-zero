@@ -63,9 +63,10 @@ A `/recap` that fails says why in a red toast, `Recap failed: {reason}`.
 
 ### On its own
 
-Half an hour after the user leaves the terminal, the conversation is recapped
-unasked, so the recap is there when they come back. All of this has to hold,
-for the whole half hour (`App::wants_recap`):
+Half an hour after the user leaves the terminal, or as long as **Auto recap**
+in `/settings` says, the conversation is recapped unasked, so the recap is
+there when they come back. All of this has to hold for the whole wait
+(`App::recap_wait`):
 
 - the terminal is **out of focus**, and nothing was typed in it since;
 - **nothing is left to happen**: no turn runs and no subagent is still
@@ -79,12 +80,12 @@ for the whole half hour (`App::wants_recap`):
   asked for that one. A turn that failed or that the user stopped is not a
   finished one. A shorter conversation is read in a glance, and stepping away
   twice over the same work would say the same thing twice;
-- **Auto recap** is on in `/settings`.
+- **Auto recap** is not `never`.
 
 The wait starts when the last of these becomes true, so a turn that finishes
 an hour after the user left is recapped half an hour after it finished. It is
 measured on the monotonic clock, which stands still while Linux or macOS
-sleeps, so a closed laptop has the rest of its half hour left when it wakes.
+sleeps, so a closed laptop has the rest of its wait left when it wakes.
 
 This one shows nothing until it lands: no row in the strip, no toast. It is
 dropped the moment the user is back, since they are reading the conversation
@@ -296,16 +297,17 @@ the last message, says whether that has its reply or was stopped before it, and
 names `/login` and `/model` as the next step, all in the answer's real form and
 read back through `parse_recap`.
 
-## Turning it off
+## How long, or never
 
-`/settings` → **Auto recap**, per directory (`docs/config/settings.md`), or
-`ALTER_ZERO_AUTO_RECAP=0` for one run. Off, nothing is recapped unasked, and
-`/recap` still works. Turning it off while one nobody asked for is being
-written drops that one.
+`/settings` → **Auto recap** sets the wait, per directory
+(`docs/config/settings.md`): `5m`, `10m`, `30m`, `1h` or `never`
+(`AUTO_RECAP_CHOICES`). It is laid out and saved as **Ask timeout** is
+(`docs/tools/ask.md`), and like it takes any other wait from its variable:
+`ALTER_ZERO_AUTO_RECAP_SECS=90` for one run, `0` being `never`. The smoke
+suite sits out a second.
 
-The half hour is not a setting. `ALTER_ZERO_RECAP_DELAY_SECS` shortens it for
-the smoke suite (`0` waits forever), as `ALTER_ZERO_STARTUP_DELAY_MS` does the
-demo's pause.
+At `never` nothing is recapped unasked, and `/recap` still works. Setting it
+there while one nobody asked for is being written drops that one.
 
 ## Code
 
@@ -344,6 +346,6 @@ demo's pause.
 - `scripts/smoke.sh 205` — the running app: `/recap` and the row it shows, one
   that lands under Ctrl+O, one Esc and one a message stops, `--continue`, a
   terminal left alone, whose session file is no newer for its recap, one left
-  during `/worktree` and one left alone with the row off, and a quit that a
+  during `/worktree` and one left alone with the row at never, and a quit that a
   hook holds up. Phase 179 holds the wait to no frames and no wakeups, and
   phase 153 holds `-p` to no focus reports.

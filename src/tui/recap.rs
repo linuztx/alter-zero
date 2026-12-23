@@ -117,8 +117,7 @@ impl Session<'_> {
         if self.recap_job.is_some() && !self.app.recap_stands() {
             self.stop_recap_job();
         }
-        let wait = self.recap_delay.filter(|_| self.app.wants_recap());
-        self.recap_timer.sync(wait, Instant::now());
+        self.recap_timer.sync(self.app.recap_wait(), Instant::now());
     }
 
     /// The wait is over: ask for the recap, unless it is no longer wanted or

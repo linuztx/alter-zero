@@ -456,7 +456,7 @@ pub struct App {
     thread_title: thread_title::ThreadTitleState,
     /// Whether the user is away, and the conversation recap being written,
     /// if any (`docs/slash-commands/recap.md`); read through
-    /// [`recapping`](Self::recapping) and [`wants_recap`](Self::wants_recap).
+    /// [`recapping`](Self::recapping) and [`recap_wait`](Self::recap_wait).
     recap: recap::RecapState,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,

@@ -78,17 +78,17 @@ impl App {
         self.recap.away
     }
 
-    /// Whether a recap nobody asked for is wanted **now** — what its wait
-    /// runs on ([`AwayTimer`](crate::recap::AwayTimer)): the user is away and
-    /// left the **Auto recap** row on, nothing is left to happen, and the
+    /// How long to wait for a recap nobody asked for, while one is wanted —
+    /// what its timer runs on ([`AwayTimer`](crate::recap::AwayTimer)): the
+    /// **Auto recap** row's wait, `None` where it says never. One is wanted
+    /// while the user is away, nothing is left to happen, and the
     /// conversation has moved on since it was last told
     /// ([`worth_recapping`]).
     #[must_use]
-    pub fn wants_recap(&self) -> bool {
-        self.recap.away
-            && self.settings.auto_recap
-            && self.at_rest()
-            && worth_recapping(&self.history)
+    pub fn recap_wait(&self) -> Option<Duration> {
+        self.settings
+            .auto_recap()
+            .filter(|_| self.recap.away && self.at_rest() && worth_recapping(&self.history))
     }
 
     /// Nothing runs and nothing is about to: no turn, no subagent whose end
@@ -105,7 +105,7 @@ impl App {
     /// The request for a recap nobody asked for, once its wait is over.
     /// `None` when it is not wanted after all, or one is being written.
     pub fn away_recap_request(&mut self) -> Option<RecapRequest> {
-        if self.recap_stands() || !self.wants_recap() {
+        if self.recap_stands() || self.recap_wait().is_none() {
             return None;
         }
         self.recap_request(RecapTrigger::Away)
@@ -144,7 +144,7 @@ impl App {
 
     /// Whether the recap being written may still land: in the conversation it
     /// was asked about, and — unless the user asked for it — only while it is
-    /// still wanted ([`wants_recap`](Self::wants_recap)), which a user who
+    /// still wanted ([`recap_wait`](Self::recap_wait)), which a user who
     /// came back does not. The boundary stops the request once it may not.
     #[must_use]
     pub fn recap_stands(&self) -> bool {
@@ -152,7 +152,7 @@ impl App {
             asked.epoch == self.history_epoch
                 && match asked.trigger {
                     RecapTrigger::Command => true,
-                    RecapTrigger::Away => self.wants_recap(),
+                    RecapTrigger::Away => self.recap_wait().is_some(),
                 }
         })
     }

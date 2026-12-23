@@ -63,7 +63,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ratatui::crossterm::event::EventStream;
 
@@ -528,9 +528,8 @@ pub(crate) struct Session<'t> {
     /// (`docs/slash-commands/recap.md`).
     recap_job: Option<recap::RecapJob>,
     /// The wait for a recap nobody asked for, which the event loop sleeps on
-    /// while the user is away — and how long it is, `None` for never.
+    /// while the user is away.
     recap_timer: alter_zero::recap::AwayTimer,
-    recap_delay: Option<Duration>,
 
     // ----- odds and ends the boundary has to remember -----
     /// Keeps the last native clipboard selection a copy made alive

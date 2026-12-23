@@ -18,9 +18,9 @@ release heading when a version is cut.
   next, in a few sentences written by the model you are using. When the
   terminal has been out of focus for half an hour and the agent has nothing
   left to do, one is written without asking, so it is there when you come
-  back. The agent never reads it. Turn that off with **Auto recap** in
-  `/settings` or `ALTER_ZERO_AUTO_RECAP=0`; `/recap` stays. Inside tmux it
-  needs `set -g focus-events on`.
+  back. The agent never reads it. **Auto recap** in `/settings` changes the
+  half hour, or stops them with `never`; `/recap` stays. Inside tmux it needs
+  `set -g focus-events on`.
   [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
 
 - **Run a skill with `/name`.** Open a message with a skill's name and say

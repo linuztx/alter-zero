@@ -14,7 +14,7 @@ smoke_begin
 #        message does, the session file and --continue;
 #   RCA  is left alone, for a second where a user's wait is half an hour, and
 #        goes on in a worktree with nobody there;
-#   RCO  is left alone too, with the Auto recap row off;
+#   RCO  is left alone too, with the Auto recap row at never;
 #   RCQ  only quits, past a SessionEnd hook that holds it up. The demo runs no
 #        hooks, so this one has a provider, which it never asks anything.
 RC="${S}_recap"
@@ -38,7 +38,7 @@ rc_start() {
 	shift
 	rm -f "$RC_GO"
 	: >"$raw"
-	launch -c "$RC_REPO" -n "$sess" 110 40 "until [ -e $RC_GO ]; do sleep 0.05; done; exec env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/$sess.sessions ALTER_ZERO_STARTUP_DELAY_MS=50 ALTER_ZERO_CHUNK_DELAY_MS=1 ALTER_ZERO_RECAP_DELAY_SECS=1 $*"
+	launch -c "$RC_REPO" -n "$sess" 110 40 "until [ -e $RC_GO ]; do sleep 0.05; done; exec env $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/$sess.sessions ALTER_ZERO_STARTUP_DELAY_MS=50 ALTER_ZERO_CHUNK_DELAY_MS=1 ALTER_ZERO_AUTO_RECAP_SECS=1 $*"
 	tmux pipe-pane -t "$sess" -o "cat >> $raw"
 	touch "$RC_GO"
 }
@@ -57,7 +57,7 @@ rc_cells() { pane "$1" -S -500 | grep -cE '^● Recap$'; }
 
 rc_launch "$RC" "$BIN_ABS"
 rc_launch "$RCA" "$BIN_ABS"
-rc_launch "$RCO" "ALTER_ZERO_AUTO_RECAP=0 $BIN_ABS"
+rc_launch "$RCO" "ALTER_ZERO_AUTO_RECAP_SECS=0 $BIN_ABS"
 # The hook keeps what the terminal had been sent half a second into the quit.
 printf '{"hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": "sleep 0.5; cp %s %s"}]}]}}\n' \
 	"$SMOKE_TMP/$RCQ.raw" "$SMOKE_TMP/rc.quitting" >"$SMOKE_TMP/rc.hooks.json"
@@ -144,11 +144,11 @@ wait_summaries 20 "$RC" 4 -S -500 >/dev/null || fail "the message sent over a re
 expect_lacks "$(pane "$RC")" -F "Recapping" "the recap's row outlived the message sent over it"
 
 # 7. By now a second recap over the same work would have landed, and one with
-#    the row off. The command is there either way.
+#    the row at never. The command is there either way.
 expect_eq "$(rc_count "$RCA")" 1 "a second absence over the same work was recapped again"
-expect_eq "$(rc_count "$RCO")" 0 "the terminal left alone was recapped with the Auto recap row off"
+expect_eq "$(rc_count "$RCO")" 0 "the terminal left alone was recapped with the Auto recap row at never"
 submit "$RCO" "/recap"
-wait_for 10 "$RCO" -E '^● Recap$' || fail "/recap wrote no recap with the Auto recap row off"
+wait_for 10 "$RCO" -E '^● Recap$' || fail "/recap wrote no recap with the Auto recap row at never"
 
 # 8. Two turns on there is news again — for a user who stays away. Back
 #    before the wait is over, or typing in a terminal that never said it has

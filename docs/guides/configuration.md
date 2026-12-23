@@ -84,7 +84,7 @@ under `"projects"` in the files above.
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
 | Checkpoints | `false` | `true` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `true` | `false` | Summarize the conversation as the context window fills |
-| Auto recap | `true` | `false` | Say where the work stands once the terminal has been out of focus for half an hour ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
+| Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long the terminal is out of focus before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
 | Project docs | `true` | `false` | Send the project's `AGENTS.md` with every request |
 | Hooks | `true` | `false` | Run your trusted hooks |
 | Skills | `true` | `false` | Offer the agent your skills |
@@ -250,7 +250,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_TIPS`, `ALTER_ZERO_MASCOT_ANIMATION` | Show tips, Animate mascot |
 | `ALTER_ZERO_TERMINAL_TITLE` | Terminal title for this run. Use `1` for thread and project, `thread` for the thread alone or `0` for off |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
-| `ALTER_ZERO_AUTO_RECAP` | Auto recap |
+| `ALTER_ZERO_AUTO_RECAP_SECS` | Auto recap, in seconds; `0` is never |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
 **Features and limits**

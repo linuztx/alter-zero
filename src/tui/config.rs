@@ -1027,10 +1027,6 @@ const MASCOT_ANIMATION_ENV: &str = "ALTER_ZERO_MASCOT_ANIMATION";
 /// (`docs/screen/thread-title.md`).
 const THREAD_TITLE_ENV: &str = "ALTER_ZERO_THREAD_TITLE";
 
-/// The variable that seeds the `/settings` **Auto recap** row for a run
-/// (`docs/slash-commands/recap.md`).
-const AUTO_RECAP_ENV: &str = "ALTER_ZERO_AUTO_RECAP";
-
 /// An **explicitly set** `ALTER_ZERO_*` on/off flag, or `None` when the
 /// variable is absent. The `/settings` seed needs the distinction [`env_flag`]
 /// erases: an unset variable must leave the saved value alone, where a set one
@@ -1042,6 +1038,13 @@ fn env_flag_set(name: &str) -> Option<bool> {
             "0" | "false" | "no" | "off"
         )
     })
+}
+
+/// A wait in whole seconds, as an `ALTER_ZERO_*` variable gives one — `0`
+/// meaning never, as the `/settings` rows it seeds have it — or `None` when
+/// the variable is absent or no number.
+fn env_secs(name: &str) -> Option<u64> {
+    std::env::var(name).ok()?.trim().parse().ok()
 }
 
 // ===== the `/settings` menu's persisted knobs (docs/config/settings.md) =====
@@ -1531,11 +1534,14 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // The Ask timeout row: `ALTER_ZERO_ASK_TIMEOUT_SECS` seeds it for the
     // run, `0` meaning never — a wait the menu doesn't list still reads whole
     // (`1m 30s`), which is how the smoke suite sits one out (docs/tools/ask.md).
-    if let Some(secs) = std::env::var("ALTER_ZERO_ASK_TIMEOUT_SECS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-    {
+    if let Some(secs) = env_secs("ALTER_ZERO_ASK_TIMEOUT_SECS") {
         settings.ask_timeout_secs = secs;
+    }
+    // …and the Auto recap row's wait, by `ALTER_ZERO_AUTO_RECAP_SECS` in the
+    // same way: the recap phase sits a second out, and every other one has it
+    // at never (docs/slash-commands/recap.md).
+    if let Some(secs) = env_secs("ALTER_ZERO_AUTO_RECAP_SECS") {
+        settings.auto_recap_secs = secs;
     }
     // The Telemetry row: `ALTER_ZERO_TELEMETRY` (and the cross-tool
     // `DO_NOT_TRACK`, which outranks it) seed it for the run over the value
@@ -1561,11 +1567,6 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // the composer rule its phases read (docs/screen/thread-title.md).
     if let Some(on) = env_flag_set(THREAD_TITLE_ENV) {
         settings.thread_title = on;
-    }
-    // The Auto recap row: `ALTER_ZERO_AUTO_RECAP` seeds it for the run,
-    // never saved (docs/slash-commands/recap.md).
-    if let Some(on) = env_flag_set(AUTO_RECAP_ENV) {
-        settings.auto_recap = on;
     }
     // The Terminal title mode is independent of whether the model names
     // the thread. An unrecognised value leaves the directory's choice alone.
@@ -1625,19 +1626,6 @@ pub(crate) fn chunk_delay() -> Duration {
         .ok()
         .and_then(|ms| ms.parse::<u64>().ok())
         .map_or(stream::CHUNK_DELAY, Duration::from_millis)
-}
-
-/// How long the terminal is out of focus before the conversation is recapped
-/// on its own: [`RECAP_DELAY`](alter_zero::recap::RECAP_DELAY) unless
-/// `ALTER_ZERO_RECAP_DELAY_SECS` overrides it — `0` meaning never, `None`
-/// here. The smoke suite's recap phase sits out a second of it
-/// (`docs/slash-commands/recap.md`).
-pub(crate) fn recap_delay() -> Option<Duration> {
-    let delay = std::env::var("ALTER_ZERO_RECAP_DELAY_SECS")
-        .ok()
-        .and_then(|secs| secs.trim().parse::<u64>().ok())
-        .map_or(alter_zero::recap::RECAP_DELAY, Duration::from_secs);
-    (!delay.is_zero()).then_some(delay)
 }
 
 /// The sampling temperature every request carries (`ALTER_ZERO_TEMPERATURE`),

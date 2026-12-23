@@ -128,9 +128,11 @@ The terminal shows up to 48 characters of the thread and 24 of the project.
 `ALTER_ZERO_THREAD_TITLE=0` stops naming conversations. The default terminal
 title then shows only the project.
 
-`ALTER_ZERO_AUTO_RECAP=0` stops the recaps nobody asked for. `/recap` still
-works. The app learns that its terminal lost the focus from the terminal, and
-inside tmux only with `set -g focus-events on`.
+Auto recap in `/settings` sets how long the user is away before a recap
+nobody asked for: `5m`, `10m`, `30m`, `1h` or `never`.
+`ALTER_ZERO_AUTO_RECAP_SECS` sets it in seconds for one run, `0` being never.
+`/recap` works either way. The app learns that its terminal lost the focus
+from the terminal, and inside tmux only with `set -g focus-events on`.
 
 Herdr Desktop uses the terminal title alongside the agent's status. A local
 Desktop session adds the launcher, name and Crest SVG to its existing

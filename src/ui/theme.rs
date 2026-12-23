@@ -1722,7 +1722,8 @@ pub(super) fn settings_value_off_color() -> Color {
 }
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
-/// timeout** row's (no clock runs, `docs/tools/ask.md`).
+/// timeout** and **Auto recap** rows' (no clock runs, `docs/tools/ask.md`,
+/// `docs/slash-commands/recap.md`).
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
     "false",
     "default",

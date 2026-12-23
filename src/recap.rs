@@ -46,9 +46,10 @@ pub const RECAP_SUMMARY_MAX_CHARS: usize = 700;
 /// The character cap on a recap's next action.
 pub const RECAP_NEXT_MAX_CHARS: usize = 200;
 
-/// How long the terminal is out of focus, with nothing left to happen, before
-/// the conversation is recapped on its own.
-pub const RECAP_DELAY: Duration = Duration::from_secs(30 * 60);
+/// How long the user is away, with nothing left to happen, before the
+/// conversation is recapped on its own. The `/settings` **Auto recap** row and
+/// `ALTER_ZERO_AUTO_RECAP_SECS` change it, `0` meaning never.
+pub const DEFAULT_AUTO_RECAP: Duration = Duration::from_secs(30 * 60);
 
 /// How long after a recap nobody asked for failed it is asked once more.
 pub const RECAP_RETRY_DELAY: Duration = Duration::from_secs(30);
@@ -1483,7 +1484,7 @@ mod tests {
 
     // ===== the wait =====
 
-    const WAIT: Option<Duration> = Some(RECAP_DELAY);
+    const WAIT: Option<Duration> = Some(DEFAULT_AUTO_RECAP);
 
     fn after(start: Instant, secs: u64) -> Instant {
         start + Duration::from_secs(secs)
@@ -1495,10 +1496,10 @@ mod tests {
         let mut timer = AwayTimer::default();
         assert_eq!(timer.due(), None, "nothing waits at rest");
         timer.sync(WAIT, start);
-        assert_eq!(timer.due(), Some(start + RECAP_DELAY));
+        assert_eq!(timer.due(), Some(start + DEFAULT_AUTO_RECAP));
         // Whatever wakes the loop meanwhile does not start it over.
         timer.sync(WAIT, after(start, 600));
-        assert_eq!(timer.due(), Some(start + RECAP_DELAY));
+        assert_eq!(timer.due(), Some(start + DEFAULT_AUTO_RECAP));
     }
 
     #[test]
@@ -1509,7 +1510,7 @@ mod tests {
         timer.sync(None, after(start, 60));
         assert_eq!(timer.due(), None);
         timer.sync(WAIT, after(start, 90));
-        assert_eq!(timer.due(), Some(after(start, 90) + RECAP_DELAY));
+        assert_eq!(timer.due(), Some(after(start, 90) + DEFAULT_AUTO_RECAP));
     }
 
     #[test]

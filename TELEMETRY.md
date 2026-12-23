@@ -319,8 +319,9 @@ messages and replies, and its title when the older ones are left out: 32 KiB
 at most, and no tool output. If that fails it tries again, and then not until
 you have been back or another turn has run.
 
-Turn it off with **Auto recap** in `/settings`, for that directory, or with
-`ALTER_ZERO_AUTO_RECAP=0` for one run. The offline demo sends nothing.
+**Auto recap** in `/settings` changes the half hour, and `never` turns it off,
+for that directory; `ALTER_ZERO_AUTO_RECAP_SECS=0` does for one run. The
+offline demo sends nothing.
 [`docs/slash-commands/recap.md`](docs/slash-commands/recap.md) says exactly
 what the request carries.
 

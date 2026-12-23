@@ -344,11 +344,11 @@ One is written only when all of these hold:
    `set -g focus-events on` in `~/.tmux.conf`; detach and attach again after
    adding it.
 2. It was out of focus for half an hour after the agent had finished,
-   background agents included. On Linux and macOS the time the computer sleeps
-   does not count.
+   background agents included, or for as long as **Auto recap** in `/settings`
+   says. On Linux and macOS the time the computer sleeps does not count.
 3. The conversation has at least three finished turns, and two of them since
    its last recap. A turn you stopped is not a finished one.
-4. **Auto recap** is on in `/settings`.
+4. **Auto recap** is not set to `never`.
 
 `/recap` writes one at any time, whatever the terminal reports.
 

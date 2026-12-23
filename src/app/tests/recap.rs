@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::recap::{
-    RECAP_MIN_TURNS, RECAP_TURNS_BETWEEN, RECAP_WINDOW, Recap, RecapAnswer, RecapTrigger,
+    DEFAULT_AUTO_RECAP, RECAP_MIN_TURNS, RECAP_TURNS_BETWEEN, RECAP_WINDOW, Recap, RecapAnswer,
+    RecapTrigger,
 };
 
 /// A conversation that moved on far enough to be recapped unasked.
@@ -35,6 +36,11 @@ fn failed(round: u64) -> RecapAnswer {
         round,
         recap: Err("HTTP 500".to_string()),
     }
+}
+
+/// Whether a recap nobody asked for is wanted now, and so waited for.
+fn wanted(app: &App) -> bool {
+    app.recap_wait().is_some()
 }
 
 /// `/recap` typed and run: the round it asks in.
@@ -332,23 +338,23 @@ fn an_open_band_or_view_takes_esc_first() {
 fn left() -> App {
     let mut app = worked();
     app.set_away(true);
-    assert!(app.wants_recap());
+    assert!(wanted(&app));
     app
 }
 
 #[test]
 fn a_recap_is_wanted_once_the_user_leaves_work_behind() {
     let mut app = worked();
-    assert!(!app.wants_recap(), "they are still here");
+    assert!(!wanted(&app), "they are still here");
     app.set_away(true);
-    assert!(app.wants_recap());
+    assert!(wanted(&app));
     app.set_away(false);
-    assert!(!app.wants_recap());
+    assert!(!wanted(&app));
 
     let mut short = App::new();
     more_turns(&mut short, RECAP_MIN_TURNS - 1);
     short.set_away(true);
-    assert!(!short.wants_recap(), "too short to have forgotten");
+    assert!(!wanted(&short), "too short to have forgotten");
 }
 
 #[test]
@@ -357,23 +363,23 @@ fn a_recap_waits_until_nothing_is_left_to_happen() {
     // about to change.
     let mut app = left();
     app.begin_stream();
-    assert!(!app.wants_recap());
+    assert!(!wanted(&app));
     app.finish_stream();
     app.end_turn(1);
-    assert!(app.wants_recap());
+    assert!(wanted(&app));
 
     let mut app = left();
     app.start_agent_group(/*background=*/ true, &agent_specs(true));
-    assert!(!app.wants_recap());
+    assert!(!wanted(&app));
 
     // Nor one another process is having, nor one whose startup review is
     // still to be answered.
     let mut app = left();
     app.show_open_elsewhere();
-    assert!(!app.wants_recap());
+    assert!(!wanted(&app));
     let mut app = left();
     app.open_config_review(vec![servers_page()]);
-    assert!(!app.wants_recap());
+    assert!(!wanted(&app));
 }
 
 /// The startup review's page over one new server.
@@ -404,14 +410,22 @@ fn a_shell_left_running_does_not_hold_a_recap_off() {
     // would be no recap at all.
     let mut app = left();
     app.bg_started("bash_1", "npm run dev", None, true, None);
-    assert!(app.wants_recap());
+    assert!(wanted(&app));
 }
 
 #[test]
-fn auto_recap_off_leaves_only_the_command() {
+fn the_wait_is_as_long_as_the_row_says() {
     let mut app = left();
-    app.settings_mut().auto_recap = false;
-    assert!(!app.wants_recap());
+    assert_eq!(app.recap_wait(), Some(DEFAULT_AUTO_RECAP));
+    app.settings_mut().auto_recap_secs = 90;
+    assert_eq!(app.recap_wait(), Some(Duration::from_secs(90)));
+}
+
+#[test]
+fn auto_recap_at_never_leaves_only_the_command() {
+    let mut app = left();
+    app.settings_mut().auto_recap_secs = 0;
+    assert_eq!(app.recap_wait(), None);
     assert_eq!(app.away_recap_request(), None);
     asked(&mut app);
     assert!(app.recap_stands());
@@ -423,7 +437,7 @@ fn a_recap_nobody_asked_for_shows_nothing_until_it_lands() {
     let round = app.away_recap_request().expect("wanted").round();
     assert!(app.recap_stands());
     assert!(!app.recapping(), "no row, and Esc keeps its meaning");
-    assert!(app.wants_recap(), "still the one wanted");
+    assert!(wanted(&app), "still the one wanted");
     assert!(
         matches!(
             app.apply_recap(written(round)),
@@ -431,9 +445,9 @@ fn a_recap_nobody_asked_for_shows_nothing_until_it_lands() {
         ),
         "and it is no use of the conversation (docs/sessions/resume.md)"
     );
-    assert!(!app.wants_recap(), "it was just said");
+    assert!(!wanted(&app), "it was just said");
     more_turns(&mut app, RECAP_TURNS_BETWEEN);
-    assert!(app.wants_recap(), "until the work moved on");
+    assert!(wanted(&app), "until the work moved on");
 }
 
 #[test]
@@ -447,7 +461,7 @@ fn coming_back_lets_go_of_a_recap_nobody_asked_for() {
     // Turning the row off too.
     let mut app = left();
     app.away_recap_request().expect("wanted");
-    app.settings_mut().auto_recap = false;
+    app.settings_mut().auto_recap_secs = 0;
     assert!(!app.recap_stands());
 }
 

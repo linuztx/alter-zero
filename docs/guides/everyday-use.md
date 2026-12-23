@@ -311,8 +311,8 @@ none is written.
 - Each one is a small extra request to the model you are using, at that
   model's default thinking effort. GitHub Copilot counts a `/recap` like a
   message you send, and doesn't count the ones you didn't ask for.
-- To stop the ones you didn't ask for, turn off **Auto recap** in `/settings`.
-  `/recap` still works.
+- **Auto recap** in `/settings` changes the half hour, from 5 minutes to an
+  hour. `never` stops the ones you didn't ask for; `/recap` still works.
 
 ## Review and share the work
 

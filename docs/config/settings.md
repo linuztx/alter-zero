@@ -55,7 +55,7 @@ same thing on every row and the menu never needs an edit mode.
 | **Permission mode** | `manual` / `edit` / **`auto`** / `master` | The same posture Shift+Tab cycles (`docs/tools/permissions.md`) — the row is a second door onto one state, not a copy of it. **`auto` until a project saves another mode**, which it keeps per project in `permissions.json` rather than `settings.json`; seeded for a run, and never saved, from `ALTER_ZERO_PERMISSION_MODE`. |
 | **Checkpoints** | **`false`** / `true` | Per-turn working-directory snapshots (`docs/sessions/checkpoint.md`). **Off until a directory turns it on** (`docs/config/per-directory-state.md`); seeded from `ALTER_ZERO_CHECKPOINTS`; forced to `false`, unchangeably, when the store can't run at all (no git, no config home, or a cwd the feature refuses — see *Unavailable settings*). |
 | **Auto compact** | `true` / `false` | Whether the loop runs the summarization turn on its own past 90 % of the context window (`docs/context/compact.md`). `/compact` by hand is unaffected. |
-| **Auto recap** | **`true`** / `false` | Whether the conversation is recapped unasked — where the work stands and what is next, in a few sentences — once the terminal has been out of focus for half an hour and the agent has nothing left to do (`docs/slash-commands/recap.md`). One small side request on the session's own model at its default thinking level, whose answer only the user reads. `/recap` by hand is unaffected. Seeded from `ALTER_ZERO_AUTO_RECAP`. Needs nothing from the host the app can check — a terminal that never reports its focus is never recapped — so it is never unavailable. |
+| **Auto recap** | `5m` / `10m` / **`30m`** / `1h` / `never` | How long the terminal is out of focus, with nothing left for the agent to do, before the conversation is recapped unasked — where the work stands and what is next, in a few sentences (`docs/slash-commands/recap.md`). One small side request on the session's own model at its default thinking level, whose answer only the user reads. `never` leaves it to `/recap`, which works whatever the row says. Seeded from `ALTER_ZERO_AUTO_RECAP_SECS`, in seconds, `0` being `never`. Needs nothing from the host the app can check — a terminal that never reports its focus is never recapped — so it is never unavailable. |
 | **Project docs** | `true` / `false` | Whether the project's `AGENTS.md` files are re-read each turn into the context's leading user entry (`docs/context/project-doc.md`). Seeded from `ALTER_ZERO_PROJECT_DOC_MAX_BYTES=0`. |
 | **Hooks** | **`true`** / `false` | Whether the lifecycle hooks the user trusted run — the user's `~/.alter-zero/hooks.json` and a project's — around tool calls, turns, and the session boundaries (`docs/extensions/hooks.md`). **On until a directory turns it off** (`docs/config/per-directory-state.md`); each hook runs once it is trusted in the startup review (`docs/config/config-review.md`); seeded from `ALTER_ZERO_HOOKS`; **unavailable** when no hooks file resolved or it had nothing runnable in it. |
 | **Skills** | `true` / `false` | Whether the `skill` tool is offered and the `<system-reminder>` listing rides the context (`docs/extensions/skills.md`). Seeded from `ALTER_ZERO_SKILLS`; **unavailable** when no `SKILL.md` loaded — there is nothing to turn on. |
@@ -333,7 +333,7 @@ docs`.
     history. Turning it on first lets go of an open group, so the calls it
     held come back as cells of their own (`docs/tools/tool-groups.md`).
   - **Auto recap** needs nothing either: the loop bottom reads the row
-    through `App::wants_recap`, so off ends a wait under way and drops a
+    through `App::recap_wait`, so `never` ends a wait under way and drops a
     recap nobody asked for that is being written
     (`docs/slash-commands/recap.md`).
   - **Hide thinking** and **Auto compact** need nothing beyond the pure flag:
@@ -423,7 +423,8 @@ value for that one setting (`tui::config::apply_setting_overrides` — including
 seeds **Tools**, `ALTER_ZERO_MCP`, which seeds **MCP** the same way, and
 `ALTER_ZERO_IMAGEGEN`, which seeds **Image generation**,
 `ALTER_ZERO_TOOL_SEARCH`, which seeds **Tool search**, and
-`ALTER_ZERO_AUTO_RECAP`, which seeds **Auto recap**).
+`ALTER_ZERO_ASK_TIMEOUT_SECS` and `ALTER_ZERO_AUTO_RECAP_SECS`, which seed
+**Ask timeout** and **Auto recap** with a number of seconds, `0` for `never`).
 Anything neither set nor saved takes its default.
 
 And, as with `ALTER_ZERO_MODEL`, the environment **never sticks**. A save is a

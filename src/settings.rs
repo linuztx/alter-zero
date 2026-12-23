@@ -35,8 +35,15 @@ pub const TOOL_CALL_CHOICES: &[usize] = &[0, 5, 10, 20, 50, 100];
 /// the default is [`crate::ask::DEFAULT_ASK_TIMEOUT`].
 pub const ASK_TIMEOUT_CHOICES: &[u64] = &[5 * 60, 10 * 60, 20 * 60, 30 * 60, 60 * 60, 0];
 
-/// What the **Ask timeout** row reads when no clock runs.
+/// What the **Ask timeout** and **Auto recap** rows read when no clock runs.
 pub const ASK_TIMEOUT_NEVER_LABEL: &str = "never";
+
+/// The waits **Auto recap** cycles through, in seconds: how long the user is
+/// away before the conversation is recapped for them
+/// (`docs/slash-commands/recap.md`). Laid out as [`ASK_TIMEOUT_CHOICES`] is,
+/// with `0` — never — at the far end; the default is
+/// [`crate::recap::DEFAULT_AUTO_RECAP`].
+pub const AUTO_RECAP_CHOICES: &[u64] = &[5 * 60, 10 * 60, 30 * 60, 60 * 60, 0];
 
 /// The sampling temperatures **Temperature** cycles through. `None` is
 /// `default` — send no `temperature` at all and leave it to the provider.
@@ -89,8 +96,8 @@ pub enum SettingKey {
     Checkpoints,
     /// Auto-run `/compact` past the context threshold (`docs/context/compact.md`).
     AutoCompact,
-    /// Recap the conversation on its own once its user has been away a while
-    /// (`docs/slash-commands/recap.md`).
+    /// How long the user is away before the conversation is recapped on its
+    /// own (`docs/slash-commands/recap.md`); `never` leaves it to `/recap`.
     AutoRecap,
     /// Re-read the project's `AGENTS.md` each turn (`docs/context/project-doc.md`).
     ProjectDocs,
@@ -232,7 +239,7 @@ impl SettingKey {
                 "Summarize the conversation on its own once the context window fills up"
             }
             Self::AutoRecap => {
-                "Recap the conversation once the terminal has been out of focus for half an hour"
+                "How long you are away before the conversation is recapped for your return — any key restarts the wait"
             }
             Self::ProjectDocs => "Load the project's AGENTS.md instructions into every request",
             Self::Hooks => {
@@ -417,11 +424,12 @@ pub struct SessionSettings {
     /// Auto-compaction past the context threshold (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub auto_compact: bool,
-    /// Recap the conversation on its own once its user has been away a while
-    /// (default `true` — a directory turning it off is what its entry
-    /// records; `/recap` stays either way, `docs/slash-commands/recap.md`).
-    #[serde(skip_serializing_if = "is_true")]
-    pub auto_recap: bool,
+    /// How long, in seconds, the user is away before the conversation is
+    /// recapped on its own (default [`crate::recap::DEFAULT_AUTO_RECAP`]).
+    /// `0` never recaps it unasked; `/recap` stays either way
+    /// (`docs/slash-commands/recap.md`).
+    #[serde(skip_serializing_if = "is_default_auto_recap")]
+    pub auto_recap_secs: u64,
     /// Load `AGENTS.md` into the context (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub project_docs: bool,
@@ -506,7 +514,7 @@ impl Default for SessionSettings {
             tools: true,
             checkpoints: false,
             auto_compact: true,
-            auto_recap: true,
+            auto_recap_secs: crate::recap::DEFAULT_AUTO_RECAP.as_secs(),
             project_docs: true,
             hooks: true,
             skills: true,
@@ -622,11 +630,15 @@ impl SessionSettings {
     /// unanswered (`docs/tools/ask.md`) — `None` when the row says `never`.
     #[must_use]
     pub const fn ask_timeout(&self) -> Option<std::time::Duration> {
-        if self.ask_timeout_secs == 0 {
-            None
-        } else {
-            Some(std::time::Duration::from_secs(self.ask_timeout_secs))
-        }
+        wait(self.ask_timeout_secs)
+    }
+
+    /// How long the user is away before the conversation is recapped on its
+    /// own (`docs/slash-commands/recap.md`) — `None` when the row says
+    /// `never`.
+    #[must_use]
+    pub const fn auto_recap(&self) -> Option<std::time::Duration> {
+        wait(self.auto_recap_secs)
     }
 
     /// Whether `key` can be cycled at all in this session: the host's verdict
@@ -683,7 +695,7 @@ impl SessionSettings {
             ),
             SettingKey::Checkpoints => bool_text(self.checkpoints_active()),
             SettingKey::AutoCompact => bool_text(self.auto_compact),
-            SettingKey::AutoRecap => bool_text(self.auto_recap),
+            SettingKey::AutoRecap => wait_text(self.auto_recap_secs),
             SettingKey::ProjectDocs => bool_text(self.project_docs),
             SettingKey::Hooks => bool_text(self.hooks_active()),
             SettingKey::Skills => bool_text(self.skills_active()),
@@ -692,7 +704,7 @@ impl SessionSettings {
             SettingKey::ImageGen => bool_text(self.imagegen_active()),
             SettingKey::Temperature => temperature_text(self.temperature),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
-            SettingKey::AskTimeout => ask_timeout_text(self.ask_timeout_secs),
+            SettingKey::AskTimeout => wait_text(self.ask_timeout_secs),
             SettingKey::Tips => bool_text(self.tips),
             SettingKey::UpdateCheck => bool_text(self.update_check_active()),
             SettingKey::Telemetry => bool_text(self.telemetry_active()),
@@ -728,7 +740,9 @@ impl SessionSettings {
             SettingKey::PermissionMode => return false,
             SettingKey::Checkpoints => self.checkpoints = !self.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = !self.auto_compact,
-            SettingKey::AutoRecap => self.auto_recap = !self.auto_recap,
+            SettingKey::AutoRecap => {
+                self.auto_recap_secs = next_in(AUTO_RECAP_CHOICES, &self.auto_recap_secs);
+            }
             SettingKey::ProjectDocs => self.project_docs = !self.project_docs,
             SettingKey::Hooks => self.hooks = !self.hooks,
             SettingKey::Skills => self.skills = !self.skills,
@@ -776,7 +790,7 @@ impl SessionSettings {
             SettingKey::Tools => self.tools = live.tools,
             SettingKey::Checkpoints => self.checkpoints = live.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = live.auto_compact,
-            SettingKey::AutoRecap => self.auto_recap = live.auto_recap,
+            SettingKey::AutoRecap => self.auto_recap_secs = live.auto_recap_secs,
             SettingKey::ProjectDocs => self.project_docs = live.project_docs,
             SettingKey::Hooks => self.hooks = live.hooks,
             SettingKey::Skills => self.skills = live.skills,
@@ -914,6 +928,11 @@ fn is_default_ask_timeout(v: &u64) -> bool {
     *v == crate::ask::DEFAULT_ASK_TIMEOUT.as_secs()
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_auto_recap(v: &u64) -> bool {
+    *v == crate::recap::DEFAULT_AUTO_RECAP.as_secs()
+}
+
 /// The deserialized value of a field the file never carries — `telemetry`
 /// is `#[serde(skip)]`, so a plain `Default` would read it as `false` and a
 /// parsed blob would silently turn the ping off.
@@ -926,9 +945,19 @@ fn bool_text(on: bool) -> String {
     if on { "true" } else { "false" }.to_string()
 }
 
-/// An ask timeout's value text: the wait as a limit reads (`10m`, `1h`,
-/// `1m 30s` — [`crate::app::format_timeout`]), or `never` for `0`.
-fn ask_timeout_text(secs: u64) -> String {
+/// A wait of `secs` seconds — or none for `0`, the **Ask timeout** and
+/// **Auto recap** rows' `never`.
+const fn wait(secs: u64) -> Option<std::time::Duration> {
+    if secs == 0 {
+        None
+    } else {
+        Some(std::time::Duration::from_secs(secs))
+    }
+}
+
+/// A wait's value text: as a limit reads (`10m`, `1h`, `1m 30s` —
+/// [`crate::app::format_timeout`]), or `never` for `0`.
+fn wait_text(secs: u64) -> String {
     if secs == 0 {
         ASK_TIMEOUT_NEVER_LABEL.to_string()
     } else {
