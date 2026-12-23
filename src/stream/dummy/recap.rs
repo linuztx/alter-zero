@@ -1,7 +1,8 @@
 //! The offline demo's recap (`docs/slash-commands/recap.md` *The offline
-//! demo*): what the conversation is, whether its last message has its reply,
-//! and the way to a real model — written into the real answer's form and
-//! read back through its parse, so the demo shows what a model's would.
+//! demo*): that no model is there to tell the work, whether the last message
+//! has its reply, and the way to a real model — written into the real
+//! answer's form and read back through its parse, so the demo shows what a
+//! model's would.
 
 use std::time::Duration;
 
@@ -29,7 +30,7 @@ pub fn demo_recap(request: &RecapRequest) -> Option<Recap> {
     };
     let answer = serde_json::json!({
         "summary": format!(
-            "You are trying {APP_NAME} offline, where every reply is scripted. \
+            "{APP_NAME} is offline, with no model to say where the work stands. \
              Your last message, “{quote}”, {stands}."
         ),
         "next_action": "Run /login, then /model, to work with a real model.",

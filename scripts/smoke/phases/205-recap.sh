@@ -80,7 +80,7 @@ dump "written" "$rc_cell"
 expect_lacks "$rc_cell" -F "Recapping" "the strip kept its row beside the finished recap"
 expect_has "$rc_cell" -E '^❯ a draft$' "the draft typed meanwhile was lost"
 expect_eq "$(grep -A7 -E '^● Recap$' <<<"$rc_cell")" "● Recap
-  ⎿  You are trying Alter Zero offline, where every reply is scripted. Your last message, “show me table 3”,
+  ⎿  Alter Zero is offline, with no model to say where the work stands. Your last message, “show me table 3”,
      has its reply.
      Next: Run /login, then /model, to work with a real model.
 
@@ -119,7 +119,7 @@ expect_lacks "$(pane "$RC")" -F "Recapping" "the recap's row outlived the messag
 keys "$RC" C-d
 wait_for 5 "$RC" -F "C O N T E X T" || fail "Ctrl+D did not open"
 rc_context="$(tmux capture-pane -t "$RC" -p)"
-expect_lacks "$rc_context" -F "every reply is scripted" "a recap is in the model's context"
+expect_lacks "$rc_context" -F "no model to say" "a recap is in the model's context"
 keys "$RC" C-d
 wait_for 5 "$RC" -E '^❯$' || fail "Ctrl+D did not close"
 expect_eq "$(rc_count "$RC")" 2 "the session file does not hold the recaps that landed, once each"

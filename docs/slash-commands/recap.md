@@ -330,10 +330,12 @@ the last three turns.
 
 The dummy is a real backend here too (`docs/testing/dummy-backend.md`):
 `DummyAi::spawn_recap` answers 1.2 seconds after it is asked, long enough to
-see the row and to press Esc on it. It says that the demo is offline, quotes
-the last message, says whether that has its reply or was stopped before it, and
-names `/login` and `/model` as the next step, all in the answer's real form and
-read back through `parse_recap`.
+see the row and to press Esc on it. It says that there is no model to tell the
+work, quotes the last message, says whether that has its reply or was stopped
+before it, and names `/login` and `/model` as the next step, all in the
+answer's real form and read back through `parse_recap`. It says nothing of the
+replies: signed out of its provider, a conversation a model did work in is the
+demo's to tell as well.
 
 ## How long, or never
 

@@ -356,10 +356,10 @@ for a title. `stream::tests::title` pins all of it.
 `/recap` works offline too (`docs/slash-commands/recap.md`):
 `DummyAi::spawn_recap` answers 1.2 s after it is asked
 (`dummy::recap::DEMO_RECAP_DELAY`), long enough for the strip's row to be seen
-and for Esc to stop it. `demo_recap` says the demo is offline, quotes the last
-message and says whether it has its reply, and names `/login` and `/model` as
-the next step, written in the answer's JSON and read back through the real
-`parse_recap`. `stream::tests::recap` pins it.
+and for Esc to stop it. `demo_recap` says that there is no model to tell the
+work, quotes the last message and says whether it has its reply, and names
+`/login` and `/model` as the next step, written in the answer's JSON and read
+back through the real `parse_recap`. `stream::tests::recap` pins it.
 
 ## What did not change
 

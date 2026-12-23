@@ -33,9 +33,11 @@ pub(super) fn request(round: u64, asked: &str) -> RecapRequest {
 
 #[test]
 fn the_demo_recaps_the_conversation_it_was_asked_about() {
-    // It says what it is, what was asked last and whether that has its
-    // reply, and what would make it real: a model's answer, read back
-    // through the real parse.
+    // It says that there is no model, what was asked last and whether that
+    // has its reply, and what would make it real: a model's answer, read back
+    // through the real parse. Of the replies it says nothing: signed out of
+    // its provider, a conversation a model did work in is the demo's to tell
+    // as well.
     let history = [
         message(Role::User, "show me a table"),
         message(Role::Assistant, "Here is one."),
@@ -44,13 +46,10 @@ fn the_demo_recaps_the_conversation_it_was_asked_about() {
     ];
     let answered = RecapRequest::new(1, RecapTrigger::Command, &history, None).expect("a request");
     let recap = demo_recap(&answered).expect("a recap");
-    assert!(recap.summary.contains("offline"), "{}", recap.summary);
-    assert!(
-        recap
-            .summary
-            .contains("“now fix \"CI\" on main”, has its reply"),
-        "{}",
-        recap.summary
+    assert_eq!(
+        recap.summary,
+        "Alter Zero is offline, with no model to say where the work stands. \
+         Your last message, “now fix \"CI\" on main”, has its reply."
     );
     let next = recap.next_action.expect("the way to a real model");
     assert!(next.contains("/login") && next.contains("/model"), "{next}");
