@@ -58,18 +58,36 @@ const RECAP_UNASKED_LIMIT: Duration = Duration::from_secs(10 * 60);
 pub fn recap_config(session: &ModelConfig) -> ModelConfig {
     let mut cfg = verdict_config(session, None);
     cfg.thinking = session.thinking.filter(|mode| *mode == ThinkingMode::Off);
-    drop_lookups(&mut cfg.extra_body);
+    leave_to_the_turns(&mut cfg.extra_body);
     cfg
 }
 
-/// Take out of a provider's settings (`docs/providers/user-providers.md`)
-/// what would have it look something up: its own tools and its web search. A
-/// recap has the whole of what it tells, and a search for it would carry the
-/// conversation's words to a search engine. Everything else stays, for the
-/// provider may ask for it — and so does a search switched **off**, since an
-/// account may have one on by default.
-fn drop_lookups(settings: &mut Map<String, Value>) {
-    settings.retain(|name, value| !looks_things_up(name, value));
+/// Take out of a provider's settings (`docs/providers/user-providers.md`),
+/// which go over every request, what is for the session's turns alone:
+///
+/// - other words in the place of what is asked;
+/// - what would have the provider look something up: its own tools and its web
+///   search. A recap has the whole of what it tells, and a search for it would
+///   carry the conversation's words to a search engine;
+/// - what would have it keep the request on its servers.
+///
+/// Everything else stays, for the provider may ask for it — and so does a
+/// search or a store switched **off**, since an account may have one on by
+/// default.
+fn leave_to_the_turns(settings: &mut Map<String, Value>) {
+    // What a kept request is filed under is no use without it, and OpenAI
+    // turns down a request that has only the one.
+    if settings.get("store").is_some_and(|store| !is_off(store)) {
+        settings.remove("metadata");
+    }
+    settings.retain(|name, value| match name.as_str() {
+        // Where each wire puts what is asked.
+        "messages" | "system" | "instructions" | "input" | "contents" | "systemInstruction" => {
+            false
+        }
+        "store" | "background" => is_off(value),
+        _ => !looks_things_up(name, value),
+    });
     // Venice and Open WebUI keep theirs in a table, OpenRouter in a list by
     // id.
     for table in ["venice_parameters", "features"] {
@@ -313,6 +331,7 @@ mod tests {
 
     use super::*;
     use crate::llm::MessageContent;
+    use crate::llm::WireApi;
     use crate::llm::reasoning::ReasoningEffort;
     use crate::llm::retry::retry_backoff;
 
@@ -683,6 +702,75 @@ mod tests {
         assert_eq!(
             kept(json!({"tool_choice": "none", "parallel_tool_calls": false})),
             json!({})
+        );
+    }
+
+    /// The body a recap's request goes out with, for a session on `wire`
+    /// whose provider's settings are `settings`.
+    fn body_on(wire: WireApi, settings: &serde_json::Value) -> serde_json::Value {
+        use std::io::Read as _;
+        let mut session = ModelConfig::fallback();
+        session.wire_api = wire;
+        session.extra_body = settings.as_object().expect("a table").clone();
+        let ask = vec![ChatMessage::system("Recap it."), ChatMessage::user("Work.")];
+        let (mut reader, _) = OpenAiClient::new(recap_config(&session))
+            .request_stream(ask)
+            .expect("a body");
+        let mut body = String::new();
+        reader.read_to_string(&mut body).expect("the whole body");
+        serde_json::from_str(&body).expect("json")
+    }
+
+    #[test]
+    fn no_setting_puts_other_words_in_a_recaps_place() {
+        // Each wire has its own names for what is asked, and a provider's
+        // settings go over them in a turn's request.
+        let settings = json!({
+            "messages": "another task",
+            "system": "another task",
+            "instructions": "another task",
+            "input": "another task",
+            "contents": "another task",
+            "systemInstruction": "another task",
+        });
+        for wire in [
+            WireApi::Chat,
+            WireApi::Responses,
+            WireApi::Anthropic,
+            WireApi::Ollama,
+            WireApi::CloudCode,
+        ] {
+            let body = body_on(wire, &settings).to_string();
+            assert!(!body.contains("another task"), "{wire:?}: {body}");
+            for said in ["Recap it.", "Work."] {
+                assert!(body.contains(said), "{wire:?} lost {said:?}: {body}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_recap_is_not_left_on_the_providers_servers() {
+        // Kept there for the turns of the session, it may well be wanted. A
+        // recap nobody asked for has no use there.
+        let on = json!({"store": true, "background": true});
+        let body = body_on(WireApi::Responses, &on);
+        assert_eq!(body["store"], json!(false));
+        // One that runs in the background is kept to be asked after, and
+        // Azure turns it down without a store.
+        assert!(body.get("background").is_none(), "{body}");
+        assert!(body_on(WireApi::Chat, &on).get("store").is_none());
+        // An account can keep them by default, and this says no to it.
+        let off = json!({"store": false});
+        assert_eq!(body_on(WireApi::Chat, &off)["store"], json!(false));
+        // What the kept ones are filed under goes with them: OpenAI turns
+        // down a request that has it and is not to be kept.
+        let filed = json!({"store": true, "metadata": {"app": "alter-zero"}});
+        assert!(body_on(WireApi::Chat, &filed).get("metadata").is_none());
+        // A gateway may want it for its own ends.
+        let billed = json!({"metadata": {"team": "tools"}});
+        assert_eq!(
+            body_on(WireApi::Chat, &billed)["metadata"],
+            billed["metadata"]
         );
     }
 

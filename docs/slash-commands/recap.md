@@ -181,18 +181,29 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
 - **thinking switched off stays off.** Not told so, a model that thinks by
   default would think all the same, and a local one can take minutes over it
   (`docs/providers/ollama.md`). Some models refuse to be told, so the request
-  says it only where the session's own turns do;
+  says it only where the session's own turns do. A provider's setting that has
+  the model think whatever it is told does so in a recap as in a turn;
 - the **standard speed tier**, since a priority tier bills more for an answer
   nobody is timing;
-- the **provider's own settings**, less its tools and its web search
-  (`llm::recap::drop_lookups`). Those are for the work: a recap is given all
-  that it tells, and a search for it would hand the conversation's words to a
-  search engine. They are told by their names, which covers what OpenRouter,
-  Venice, NanoGPT, xAI, Qwen, Azure and Open WebUI call theirs. A search
-  switched **off** there stays off, since an account may have one on by
-  default. A model that searches by itself, such as an `:online` one, still
-  does: it is the one the user picked. The rest goes along, since a gateway may
-  turn down a request without it (`docs/providers/user-providers.md`).
+- the **provider's own settings**, less what is for the turns alone
+  (`llm::recap::leave_to_the_turns`). The rest goes along, since a gateway may
+  turn down a request without it (`docs/providers/user-providers.md`). What
+  stays behind:
+  - its **tools and its web search**. A recap is given all that it tells, and a
+    search for it would hand the conversation's words to a search engine. They
+    are told by their names, which covers what OpenRouter, Venice, NanoGPT,
+    xAI, Qwen, Azure and Open WebUI call theirs. A model that searches by
+    itself, such as an `:online` one, still does: it is the one the user
+    picked;
+  - **`store`** and **`background`**, which would leave it on the provider's
+    servers among the turns kept there. The `metadata` they are filed under
+    goes with it, since OpenAI turns down a request that has only that;
+  - **other words in the place of what is asked**, under any wire's name for it
+    (`messages`, `instructions`, …): a setting goes over the request's own
+    field.
+
+  A search or a `store` switched **off** stays off, since an account may have
+  one on by default.
 
 **The conversation's newest exchanges, and no more than 32 KiB** with the
 system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
