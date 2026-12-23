@@ -99,6 +99,12 @@ refused, or an answer that ran too long, would only fail again
 (`recap::NoRecap`). After that nothing is asked until the user has been back
 or another turn has run.
 
+An answer still being written after **10 minutes** is hung up on, and not asked
+for again (`RECAP_UNASKED_LIMIT` in `src/llm/recap.rs`). A slow machine that
+runs its own model needs minutes for one. A model caught in a loop would keep
+that machine busy for hours, with nobody there to press Esc. A `/recap` has no
+such limit, since its user sees the row and can.
+
 ### Knowing that the user left
 
 The wait runs from whichever came last of a key, the end of a turn and the

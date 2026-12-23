@@ -40,6 +40,11 @@ const ANSWER_FILLED_THE_WINDOW: &str = "the answer filled the model's context wi
 /// nobody's, all of it paid for and held in memory.
 pub const RECAP_ANSWER_MAX_BYTES: usize = 128 * 1024;
 
+/// How long the answer to a recap nobody asked for may take. A slow machine
+/// that runs its own model writes one well inside it; a model caught in a
+/// loop there would take hours to reach the bytes above.
+const RECAP_UNASKED_LIMIT: Duration = Duration::from_secs(10 * 60);
+
 /// The config a recap is asked with, from the session's: the classifier's
 /// ([`verdict_config`]), for the classifier's reasons — no thinking level, so
 /// the model reasons at its own default, and the standard speed tier. Thinking
@@ -161,6 +166,8 @@ fn refused(error: &LlmError) -> bool {
 #[derive(Debug, Clone)]
 pub struct RecapWriter {
     client: OpenAiClient,
+    /// How long one answer may take.
+    limit: Duration,
     max_retries: u32,
 }
 
@@ -170,15 +177,18 @@ impl RecapWriter {
     /// **Error retry** row. `trigger` says whose request it is, for a
     /// provider that bills by it (`docs/providers/copilot.md`): a `/recap`
     /// is the user's, as a `/compact` is, and one nobody asked for the app's
-    /// own, beside messages that already paid.
+    /// own, beside messages that already paid. Only that one has a time limit:
+    /// whoever asked sees the strip's row and has Esc.
     #[must_use]
     pub fn new(cfg: &ModelConfig, trigger: RecapTrigger, max_retries: u32) -> Self {
         let client = OpenAiClient::new(recap_config(cfg));
+        let (client, limit) = match trigger {
+            RecapTrigger::Command => (client, Duration::MAX),
+            RecapTrigger::Away => (client.as_side_request(), RECAP_UNASKED_LIMIT),
+        };
         Self {
-            client: match trigger {
-                RecapTrigger::Command => client,
-                RecapTrigger::Away => client.as_side_request(),
-            },
+            client,
+            limit,
             max_retries,
         }
     }
@@ -212,21 +222,29 @@ impl RecapWriter {
         }
     }
 
-    /// One request. An answer past [`RECAP_ANSWER_MAX_BYTES`] is hung up on
-    /// and is one cut at a limit, with nothing in it.
+    /// Whether an answer has had its share: of bytes, or of time.
+    fn runs_on(&self, streamed: usize, elapsed: Duration) -> bool {
+        streamed > RECAP_ANSWER_MAX_BYTES || elapsed > self.limit
+    }
+
+    /// One request. An answer that [runs on](Self::runs_on) is hung up on and
+    /// is one cut at a limit, with nothing in it. One that says nothing at all
+    /// is the client's to give up on.
     fn send(
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
     ) -> super::Result<StreamOutcome> {
-        let mut streamed = 0;
+        let started = Instant::now();
+        let (mut streamed, mut cut) = (0, false);
         let outcome = self.client.stream_chat(messages, cancel, |delta| {
             streamed += delta.response.len() + delta.reasoning.len();
-            if streamed > RECAP_ANSWER_MAX_BYTES {
+            if self.runs_on(streamed, started.elapsed()) {
+                cut = true;
                 cancel.cancel();
             }
         });
-        if streamed > RECAP_ANSWER_MAX_BYTES {
+        if cut {
             return Ok(StreamOutcome {
                 finish_reason: Some("length".to_string()),
                 ..StreamOutcome::default()
@@ -531,5 +549,23 @@ mod tests {
         };
         assert!(!is_the_apps(RecapTrigger::Command));
         assert!(is_the_apps(RecapTrigger::Away));
+    }
+
+    #[test]
+    fn a_recap_nobody_asked_for_has_ten_minutes() {
+        // Its user is not there to press Esc on a model that is caught in a
+        // loop, and one of their own would keep the machine busy for hours.
+        let minutes = |minutes: u64| Duration::from_secs(60 * minutes);
+        let runs_on = |trigger, streamed, elapsed| {
+            RecapWriter::new(&ModelConfig::fallback(), trigger, 3).runs_on(streamed, elapsed)
+        };
+        assert!(!runs_on(RecapTrigger::Away, 900, minutes(9)));
+        assert!(runs_on(RecapTrigger::Away, 900, minutes(11)));
+        assert!(!runs_on(RecapTrigger::Command, 900, minutes(90)));
+        // Neither may write without end.
+        for trigger in [RecapTrigger::Away, RecapTrigger::Command] {
+            assert!(!runs_on(trigger, RECAP_ANSWER_MAX_BYTES, minutes(1)));
+            assert!(runs_on(trigger, RECAP_ANSWER_MAX_BYTES + 1, minutes(1)));
+        }
     }
 }
