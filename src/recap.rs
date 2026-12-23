@@ -789,9 +789,9 @@ impl AwayTimer {
     /// again can help ([`NoRecap::try_again`]) it is asked once more,
     /// [`RECAP_RETRY_DELAY`] from `now` — a dropped connection is back by
     /// then — and not a third time.
-    pub fn failed(&mut self, now: Instant, try_again: bool) {
+    pub fn failed(&mut self, now: Instant, none: &NoRecap) {
         if let Stage::Asked { again } = self.stage {
-            self.stage = if try_again && !again {
+            self.stage = if none.try_again && !again {
                 Stage::Waiting {
                     at: now + RECAP_RETRY_DELAY,
                     again: true,
@@ -1853,6 +1853,14 @@ mod tests {
         Some(after(start, secs) + DEFAULT_AUTO_RECAP)
     }
 
+    /// A failure another try may get past.
+    fn may_work() -> NoRecap {
+        NoRecap {
+            reason: "could not reach the provider".to_string(),
+            try_again: true,
+        }
+    }
+
     #[test]
     fn a_wait_starts_once_and_runs_its_length() {
         let start = Instant::now();
@@ -1974,19 +1982,19 @@ mod tests {
         let mut timer = AwayTimer::default();
         timer.sync(|| WAIT, start);
         timer.fire();
-        timer.failed(after(start, 1_800), true);
+        timer.failed(after(start, 1_800), &may_work());
         let again = Some(after(start, 1_800) + RECAP_RETRY_DELAY);
         assert_eq!(timer.due(), again);
         timer.sync(|| WAIT, after(start, 1_801));
         assert_eq!(timer.due(), again);
         timer.fire();
-        timer.failed(after(start, 1_830), true);
+        timer.failed(after(start, 1_830), &may_work());
         assert_eq!(timer.due(), None, "twice is enough");
         // The next absence starts over.
         timer.touch();
         timer.sync(|| WAIT, after(start, 2_000));
         timer.fire();
-        timer.failed(after(start, 3_800), true);
+        timer.failed(after(start, 3_800), &may_work());
         assert!(timer.due().is_some());
     }
 
@@ -1996,7 +2004,11 @@ mod tests {
         let mut timer = AwayTimer::default();
         timer.sync(|| WAIT, start);
         timer.fire();
-        timer.failed(after(start, 1_800), false);
+        let refusal = NoRecap {
+            reason: "HTTP 402: out of credit".to_string(),
+            try_again: false,
+        };
+        timer.failed(after(start, 1_800), &refusal);
         assert_eq!(timer.due(), None);
         timer.sync(|| WAIT, after(start, 1_801));
         assert_eq!(timer.due(), None);
@@ -2026,12 +2038,12 @@ mod tests {
     fn a_failure_with_no_wait_behind_it_books_nothing() {
         // The user came back, or `/recap` failed: nobody is waiting.
         let mut timer = AwayTimer::default();
-        timer.failed(Instant::now(), true);
+        timer.failed(Instant::now(), &may_work());
         assert_eq!(timer.due(), None);
         timer.sync(|| WAIT, Instant::now());
         timer.fire();
         timer.focus(true);
-        timer.failed(Instant::now(), true);
+        timer.failed(Instant::now(), &may_work());
         assert_eq!(timer.due(), None);
     }
 

@@ -97,7 +97,9 @@ way to another one would otherwise throw it away and pay for a second.
 
 A failure is silent as well. Where another try can help it gets one, 30
 seconds later: a dropped connection may be back by then, a busy provider free,
-and a model that answered without a recap may answer with one. A key that was
+and a model that answered without a recap may answer with one. A sign-in that
+was refused gets one too, since the app drops the refused token and takes a
+new one for the next request (`docs/providers/xai.md`). A pasted key that was
 refused, or an answer that ran too long, would only fail again
 (`recap::NoRecap`). After that nothing is asked until the user has been back
 or another turn has run.

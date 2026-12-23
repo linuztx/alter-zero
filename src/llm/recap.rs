@@ -108,7 +108,9 @@ fn is_off(value: &Value) -> bool {
 /// Reach one recap for the request whose user message is `prompt`
 /// ([`RecapRequest::prompt`]): `send` makes one request and returns the
 /// reply's text, `sleep` waits out a backoff, `elapsed` reads how long the
-/// recap has taken. Pure but for what those do.
+/// recap has taken. Pure but for what those do. `signed_in` says that the
+/// provider is an account signed in to, not a pasted key
+/// ([`AuthScheme::is_subscription`](super::AuthScheme::is_subscription)).
 ///
 /// One `[system, user]` request under [`RECAP_SYSTEM_PROMPT`], asked again
 /// after a failure by the classifier's own rule
@@ -121,6 +123,7 @@ fn is_off(value: &Value) -> bool {
 /// the message says which, in words a user can read.
 pub fn reach_recap(
     prompt: String,
+    signed_in: bool,
     max_retries: u32,
     cancel: &CancelToken,
     send: impl FnMut(Vec<ChatMessage>) -> super::Result<StreamOutcome>,
@@ -134,7 +137,7 @@ pub fn reach_recap(
     let answer = request_with_retries(&ask, &mut 0, max_retries, cancel, send, sleep, elapsed)
         .map_err(|error| NoRecap {
             reason: in_words(&error),
-            try_again: !refused(&error),
+            try_again: !refused(&error, signed_in),
         })?;
     // An answer that was cut after its last brace is as good as any.
     parse_recap(&answer.text.response).ok_or_else(|| {
@@ -166,16 +169,20 @@ fn in_words(error: &LlmError) -> String {
     }
 }
 
-/// Whether the provider turned the request down for what it is — the key, the
-/// model, the length — and so would again.
-fn refused(error: &LlmError) -> bool {
-    matches!(
-        error,
+/// Whether the provider turned the request down for what it is — the model,
+/// the length, a pasted key — and so would again. The bearer of a sign-in is
+/// the app's own to renew: one that was refused is dropped, and the next
+/// request takes another (`llm::xai::advise`, `llm::meta::advise`).
+fn refused(error: &LlmError, signed_in: bool) -> bool {
+    match error {
         LlmError::Api {
-            status: 400..=499,
-            ..
-        }
-    ) && !retry::is_retryable(error)
+            status: 401 | 403, ..
+        } => !signed_in,
+        LlmError::Api {
+            status: 400..=499, ..
+        } => !retry::is_retryable(error),
+        _ => false,
+    }
 }
 
 /// The recap's writer bound to one provider: a tools-free client on the
@@ -222,6 +229,7 @@ impl RecapWriter {
         let mut usage = None;
         let recap = reach_recap(
             request.prompt(),
+            self.client.config().auth.is_subscription(),
             self.max_retries,
             cancel,
             |messages| {
@@ -298,6 +306,7 @@ mod tests {
     /// order, and what it asked and slept.
     #[derive(Default)]
     struct Script {
+        signed_in: bool,
         asked: RefCell<Vec<Vec<ChatMessage>>>,
         slept: RefCell<Vec<Duration>>,
     }
@@ -307,6 +316,7 @@ mod tests {
             let mut replies = replies.into_iter();
             reach_recap(
                 PROMPT.to_string(),
+                self.signed_in,
                 3,
                 &CancelToken::new(),
                 |messages| {
@@ -464,6 +474,7 @@ mod tests {
             refused(400, "unknown field"),
             refused(401, "bad key"),
             refused(402, "out of credit"),
+            refused(403, "no access"),
             refused(404, "no such model"),
             ended("length", "{"),
             ended("model_context_window_exceeded", "{"),
@@ -478,6 +489,23 @@ mod tests {
             let none = Script::default().run(busy).expect_err("no recap");
             assert!(none.try_again, "{none:?}");
         }
+    }
+
+    #[test]
+    fn a_refused_sign_in_is_worth_another_try() {
+        // The app drops the bearer it was given and takes a new one for the
+        // next request. A pasted key is the same one the next time.
+        let try_again = |status| {
+            let script = Script {
+                signed_in: true,
+                ..Script::default()
+            };
+            let none = script.run(vec![refused(status, "no")]);
+            none.expect_err("no recap").try_again
+        };
+        assert!(try_again(401));
+        assert!(try_again(403));
+        assert!(!try_again(402));
     }
 
     #[test]

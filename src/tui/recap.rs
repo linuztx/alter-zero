@@ -99,7 +99,7 @@ impl Session<'_> {
                 self.frame.schedule_frame();
             }
             RecapOutcome::Failed(RecapTrigger::Away, none) => {
-                self.recap_timer.failed(Instant::now(), none.try_again);
+                self.recap_timer.failed(Instant::now(), &none);
             }
         }
     }
