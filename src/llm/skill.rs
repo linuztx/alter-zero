@@ -1959,10 +1959,19 @@ mod tests {
             )
         );
         assert!(body.contains("Do not start a public tunnel as a documentation test"));
+        // It may answer with one, an error or a warning to visitors.
+        assert!(body.contains("a provider's own page is not the app"));
+        // `flare` handles Ctrl+C and no other signal: killed, it leaves the
+        // program that holds the tunnel running, and the address up.
+        assert!(body.contains("`kill` of `flare` alone leaves the tunnel up"));
         let reference = std::fs::read_to_string(root.join("flaredantic/reference.md"))
             .expect("seeded reference");
         assert!(reference.contains("from flaredantic import FlareConfig, FlareTunnel"));
         assert!(reference.contains("--allow-anonymous"));
+        // A program using the package has the same gap, so the example closes it.
+        assert!(reference.contains("signal.signal(signal.SIGTERM"));
+        // Nothing reads that program's output once the address is known.
+        assert!(reference.contains("`flare` doesn't say when the tunnel drops"));
     }
 
     #[test]

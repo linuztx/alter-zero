@@ -44,9 +44,13 @@ Install Flaredantic in the app's own environment. The address works while the
 context is open:
 
 ```python
+import signal
+import sys
 import time
 
 from flaredantic import FlareConfig, FlareTunnel
+
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # a kill closes the tunnel too
 
 with FlareTunnel(FlareConfig(port=8080, timeout=60)) as tunnel:
     print(tunnel.tunnel_url, flush=True)
@@ -57,10 +61,10 @@ with FlareTunnel(FlareConfig(port=8080, timeout=60)) as tunnel:
 `ServeoTunnel(ServeoConfig(port=2222, tcp=True))` and
 `MicrosoftTunnel(MicrosoftConfig(port=8080, tunnel_id="my-app"))`, from the same
 package, work the same way. Every config also takes `bin_dir`, `timeout` (30)
-and `verbose`. Ctrl+C closes the tunnel; SIGTERM does so only if the program
-turns it into an exit. Without a context, call `start()` and then `stop()`, and
-make a new object to start again. The async context manager blocks the event loop
-while it starts.
+and `verbose`. Keep the `signal` line: a program killed without it leaves the
+tunnel up. Without a context, call `start()` and then `stop()`, and make a new
+object to start again. The async context manager blocks the event loop while it
+starts.
 
 ## When it fails
 
@@ -70,6 +74,9 @@ while it starts.
   download, a login or an SSH error.
 - **An address that doesn't answer:** give it a few seconds, then check that
   `flare` and its child are still running, and try another provider.
+- **It worked and then stopped:** `flare` doesn't say when the tunnel drops, as it
+  stops reading its program's output once it has the address. Request the address
+  again to know, and start a new tunnel.
 - **Serveo is down:** offer Cloudflare for HTTP. Nothing here replaces it for TCP.
 - **A permanent address, a custom domain or a login for visitors:** a quick
   tunnel has none of them. Say so.

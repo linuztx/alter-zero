@@ -21,11 +21,11 @@ description: Give a local service a public URL with Flaredantic tunnels through 
 
    Cloudflare suits web apps and webhooks, and `--tunnel serveo` is the alternative. `--tcp` forwards raw TCP, always through Serveo, to a `host:port`. Use `--tunnel microsoft` only when the user asks for it, and read `reference.md` first: it can publish other ports as well. On Windows the command can't stay running, so use the Python API in `reference.md`.
 
-3. **Test the public address** with the same request, and compare the answer with the local one. A new address can take a few seconds. If you can't reach it from here, say it is untested.
+3. **Test the public address** with the same request, and compare the answer with the local one: a provider's own page is not the app. A new address can take a few seconds. If you can't reach it from here, say it is untested.
 
 4. **Report** the address, that it stays public until stopped, and how to stop it. Leave it running.
 
-To stop it, press Ctrl+C in that shell or kill the shell, then check that `flare` and the program it started are gone. Never `pkill` by name: another tunnel may be running.
+To stop it, press Ctrl+C in that shell or kill the shell. A `kill` of `flare` alone leaves the tunnel up, so check that the program it started (`cloudflared`, `ssh` or `devtunnel`) is gone too. Never `pkill` by name: another tunnel may be running.
 
 If `flare` is missing, `pipx install flaredantic` installs it. The first start downloads the provider's program.
 

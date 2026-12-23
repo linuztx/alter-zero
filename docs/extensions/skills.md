@@ -427,9 +427,14 @@ then asks before exposing a debug console, admin pages, a file listing, private
 data, a database or SSH; HTTPS alone is not app authentication. The tunnel runs in
 a tracked background shell, its address is read from its output and never
 guessed, and a request to the public address is compared with the local answer
-before it is called live. Stopping it goes through that shell and verifies the
-exact wrapper and child have stopped, never a global process kill, which could
-take another tunnel down. Microsoft shutdown leaves cloud-side resources; deleting
+before it is called live: a provider may answer with a page of its own, an error
+or a warning to visitors. Stopping it goes through that shell and verifies the
+exact wrapper and child have stopped, never a global process kill, which could take another tunnel
+down. The check matters: `flare` 0.1.5 handles Ctrl+C and no other signal, so a
+plain `kill` of it leaves `cloudflared` running and the address up. A program that
+uses the package has the same gap, which the reference's Python example closes.
+Nor does `flare` say when a tunnel drops later, since it stops reading its
+program's output once it has the address. Microsoft shutdown leaves cloud-side resources; deleting
 them needs separate intent.
 
 This is a temporary share from a running machine, not deployment. The skill
