@@ -292,7 +292,7 @@ class Reading(unittest.TestCase):
             "status": "ok",
         }
         out = run("--fetch", PAGE, "--max-chars", "50", keenable=plain(doc))[1]
-        self.assertTrue(out.endswith("x\n\n[cut at 47 of 65241 characters]\n"), out)
+        self.assertTrue(out.endswith("x\n\n[cut at 47 of 65241 characters: --max-chars reads more]\n"), out)
 
     def test_every_provider_says_when_it_cut_a_page(self):
         text = "x" * 9000
@@ -308,15 +308,20 @@ class Reading(unittest.TestCase):
             with self.subTest(provider):
                 code, out, _, _ = run("--provider", provider, "--fetch", PAGE, **{provider: reply})
                 self.assertEqual(code, 0)
-                self.assertRegex(out, r"x\n\n\[cut at 4000( of 9000)? characters\]\n$")
+                self.assertRegex(out, r"x\n\n\[cut at 4000( of 9000)? characters: --max-chars reads more\]\n$")
                 self.assertNotIn("web_fetch_exa", out)
                 self.assertEqual(out.count("x" * 4000), 1)
 
-    def test_a_page_exa_cut_short_of_the_limit_says_so(self):
-        note = "[Showing characters 0 to 39504. Call web_fetch_exa with this URL and offset=39504 to read more.]"
-        reply = event(f"# A\nURL: {PAGE}\nPublished: 2026-12-23\n\n{'x' * 39504}\n\n{note}")
-        out = run("--provider", "exa", "--fetch", PAGE, "--max-chars", "100000", exa=reply)[1]
-        self.assertTrue(out.endswith("x\n\n[cut at 39504 characters]\n"), out[-200:])
+    def test_a_cut_page_says_what_reads_more_of_it(self):
+        # Exa stops a little short of a limit, and at 40,000 bytes whatever the limit is.
+        for got, limit, more in ((3993, 4000, "--max-chars"), (39504, 100000, "another --provider")):
+            with self.subTest(limit):
+                note = (
+                    f"[Showing characters 0 to {got}. Call web_fetch_exa with this URL and offset={got} to read more.]"
+                )
+                reply = event(f"# A\nURL: {PAGE}\nPublished: 2026-12-23\n\n{'x' * got}\n\n{note}")
+                out = run("--provider", "exa", "--fetch", PAGE, "--max-chars", str(limit), exa=reply)[1]
+                self.assertTrue(out.endswith(f"x\n\n[cut at {got} characters: {more} reads more]\n"), out[-200:])
 
     def test_a_page_that_fits_is_whole(self):
         reply = event({"results": [{"url": PAGE, "title": "A", "raw_content": "x" * 4000}]})

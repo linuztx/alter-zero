@@ -97,7 +97,7 @@ release heading when a version is cut.
 - **`web-search` moves on by itself when a provider fails.** Its six scripts are
   now one, which asks Keenable, Exa, Parallel, Tavily and Jina Reader in turn
   until one answers, where the agent used to pick the next script itself. It
-  reads PDFs, says when it cut a page short and how long the page was, and never
+  reads PDFs, says when it cut a page short and what reads the rest, and never
   sends a private address such as `localhost` to a provider. The old scripts'
   own options are gone: for `--site`, put `site:docs.python.org` in the query.
 

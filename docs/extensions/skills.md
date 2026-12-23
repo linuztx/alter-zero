@@ -257,9 +257,12 @@ POST: none of them asks for a handshake or a transport session first.
 
 **The answer has one shape whoever gave it**: a title, a URL and a date where
 there is one, then the text, results separated by a rule. A search result is cut
-at 1200 characters and a page at 4000, `--max-chars` moves either, and a cut text
-ends on `[cut at 4000 of 65241 characters]`. Without that line a model takes the
-start of a page for all of it.
+at 1200 characters and a page at 4000, and `--max-chars` moves either. A cut text
+says so on its last line, or a model takes the start of a page for all of it, and
+a page's line says what reads the rest: `[cut at 4000 of 65241 characters:
+--max-chars reads more]`, or `another --provider reads more` where the provider
+stopped well short of the limit and has no more to send. A search result's line
+names neither, since its page is there to open.
 
 **What each provider was seen to answer** is what the script handles and
 `test_search.py` holds it to:

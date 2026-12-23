@@ -123,14 +123,18 @@ def session(provider):
     return os.environ.get(f"{provider.upper()}_SESSION_ID") or uuid4().hex
 
 
-def cut(text, limit, total=0, more=False):
-    """`text` within `limit`, saying so when that, or the provider, cut it."""
+def cut(text, args, total=0, more=False):
+    """`text` within the limit, saying so when that, or the provider, cut it."""
     text = text.strip()
-    if not more and len(text) <= limit:
+    if not more and len(text) <= args.max_chars:
         return text
     total = total or (0 if more else len(text))
-    text = text[:limit].rstrip()
-    return f"{text}\n\n[cut at {len(text)}{f' of {total}' if total else ''} characters]"
+    text = text[: args.max_chars].rstrip()
+    note = f"cut at {len(text)}{f' of {total}' if total else ''} characters"
+    if args.fetch:  # A search result's page is there to open instead.
+        # A provider that stopped well short of the limit has no more to send.
+        note += f": {'--max-chars' if len(text) > 0.9 * args.max_chars else 'another --provider'} reads more"
+    return f"{text}\n\n[{note}]"
 
 
 def heading(title, url, date=None):
@@ -150,7 +154,7 @@ def render(text, field, args):
         if isinstance(body, list):
             body = "\n…\n".join(body)
         more = doc.get("truncated", False)
-        body = cut(body[:-3] if more else body, args.max_chars, doc.get("total_chars", 0), more)
+        body = cut(body[:-3] if more else body, args, doc.get("total_chars", 0), more)
         date = doc.get("published_at") or doc.get("publish_date")
         # A result with no text is still a link to open. A page with none was not read.
         if body or not args.fetch:
@@ -186,13 +190,13 @@ def exa(args):
         text = call("exa", url, "web_fetch_exa", {"urls": [args.fetch], "maxCharacters": args.max_chars}, headers)
         head, _, body = text.partition("\n\n")
         body, more = re.subn(r"\s*\[Showing characters [^\]]*\]\s*$", "", body)
-        return body and f"{head}\n\n{cut(body, args.max_chars, more=bool(more))}"
+        return body and f"{head}\n\n{cut(body, args, more=bool(more))}"
     arguments = {"query": args.query, "numResults": args.n, "objective": args.objective or args.query}
     text = call("exa", url, "web_search_exa", arguments, headers)
     if "URL: " not in text:
         raise Failed(text or "no results")  # Exa says in words that it found nothing.
     results = re.split(r"\n+---\n+(?=Title: )", text)
-    return BETWEEN_RESULTS.join(cut(result, args.max_chars) for result in results[: args.n])
+    return BETWEEN_RESULTS.join(cut(result, args) for result in results[: args.n])
 
 
 def parallel(args):
@@ -231,7 +235,7 @@ def jina(args):
     if missing:
         raise Failed(f"the page answered {missing[1]}")
     head = re.sub(r"\n+", "\n", head.strip()).replace("\nURL Source:", "\nURL:", 1)
-    return body.strip() and f"{head}\n\n{cut(body, args.max_chars)}"
+    return body.strip() and f"{head}\n\n{cut(body, args)}"
 
 
 def yahoo(page, args):
