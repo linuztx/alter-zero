@@ -390,7 +390,7 @@ app:
   Codex's stale text says to load the image with `view_image` first.
 - `$CODEX_HOME/generated_images` becomes the folder the tool result names.
 - The fallback CLI is run as `python3 <base directory>/scripts/image_gen.py`.
-  The path is built from the `Base directory` header, as `web-search` does;
+  The path is built from the `Base directory` header, as `web-search`'s is;
   the scripts are seeded without the executable bit (`docs/extensions/skills.md`).
   `image_gen.py` and `remove_chroma_key.py` are Codex's own, unmodified.
 - `references/codex-network.md` is not ported. It explains Codex's sandbox

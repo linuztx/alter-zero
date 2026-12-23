@@ -5,7 +5,7 @@
 # and Windows too), the smoke suite over the real binary in tmux, the release tooling's
 # own fixture tests plus the version/changelog agreement, the shipped history
 # of built-in files against every version git has, and the npm launcher's
-# tests, the telemetry collector's pure-half tests, and the scripts the
+# tests, the telemetry collector's pure-half tests, and the script the
 # built-in web-search skill seeds.
 # The release workflow re-runs the gate and the tooling tests before it builds
 # anything. container.yml tests the optional local Kali archive builds,
@@ -261,11 +261,11 @@ jobs:
 
   skill-scripts:
     # The scripts a built-in skill seeds beside its SKILL.md (docs/extensions/skills.md).
-    # Offline: the providers' recorded response shapes, trimmed copies of each
-    # engine's pages and a fake fetcher, so no request leaves the runner.
+    # Offline: the providers' recorded response shapes and a fake opener, so no
+    # request leaves the runner.
     name: built-in skill scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: web-search's scripts
-        run: python3 -m unittest discover -s prompts/skills/web-search/scripts -p 'test_*.py' -v
+      - name: web-search's script
+        run: python3 -m unittest discover -s prompts/skills/web-search -p 'test_*.py' -v

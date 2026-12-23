@@ -721,17 +721,17 @@ release before replacing the running copy and its short name in place
 - **Built-in skills are editable defaults** (`docs/extensions/skills.md`): `skill-creator`,
   `jina-reader`, `web-search`, `yt-dlp`, `flaredantic`, `alter-zero` and `imagegen` ship embedded and seed absent files
   in the personal root before discovery. An edited file is never overwritten,
-  an unedited one an older release wrote is replaced with this release's — the
-  shipped history (`prompts/shipped.sha256`) is how a copy nobody edited is
-  told from an edit, `docs/extensions/builtin-updates.md` — project skills keep
-  precedence, and `ALTER_ZERO_SKILLS_DIR` is never seeded.
+  an unedited one an older release wrote is replaced with this release's. The shipped history
+  (`prompts/shipped.sha256`) is how a copy nobody edited is told from an edit
+  (`docs/extensions/builtin-updates.md`). Project skills keep precedence, and
+  `ALTER_ZERO_SKILLS_DIR` is never seeded.
   Jina Reader adds curl-based public web/PDF retrieval instructions;
-  `web-search` prefers Keenable's native MCP tools when configured, otherwise
-  it uses a bundled keyless MCP client for search and Markdown page reads.
-  Its standard-library Python fallbacks use Exa's, Parallel's and Tavily's
-  hosted MCP servers and Jina Reader on DuckDuckGo, Yahoo, Wikipedia, GitHub,
-  arXiv and Hacker News; `yt-dlp` guides the external media CLI (not
-  bundled); `flaredantic` guides public tunnels through the external `flare`
+  `web-search` uses a connected search MCP server's tools, otherwise it runs
+  one standard-library Python script that searches or reads a page through the
+  first provider that answers: Keenable's, Exa's, Parallel's and Tavily's
+  hosted MCP servers without a key, then Jina Reader; `yt-dlp` guides the
+  external media CLI (not bundled); `flaredantic`
+  guides public tunnels through the external `flare`
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification
   and cleanup; `alter-zero` is the app's knowledge of itself (its maintainer,

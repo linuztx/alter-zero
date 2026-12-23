@@ -75,6 +75,16 @@ release heading when a version is cut.
 
 ### Changed
 
+- **`$web-search` is one command.** It searches, or reads a page or PDF, by
+  asking Keenable, Exa, Parallel, Tavily and Jina Reader in turn until one
+  answers, so the agent no longer chooses between six scripts. A page that is
+  cut says how long it is and how to read more, a provider that fails says why
+  in one line, and an address on your own network is refused before anything
+  is sent. `site:docs.rs` in a query keeps to one site. The options that only
+  one provider had are gone: recent pages only, asking a question of a page,
+  and picking the search engine behind Jina Reader.
+  [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
+
 - **Compare models before switching.** `/model` aligns provider tags beside
   the visible model ids. Search accepts both `chatgpt-codex` and
   `chatgpt_codex`. The highlighted model’s context window and capabilities

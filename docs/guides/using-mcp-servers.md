@@ -70,7 +70,7 @@ az mcp add keenable --url https://api.keenable.ai/mcp --transport http
 
 No key or sign-in is needed. Open `/mcp`, enable `keenable` and check that
 it connects. The skill then uses its search and page-read tools
-instead of the scripts, as it does for a connected Exa, Parallel or Tavily
+instead of its own script, as it does for a connected Exa, Parallel or Tavily
 server; these go through your ordinary MCP permissions and don't need Python.
 
 ### Edit the file directly

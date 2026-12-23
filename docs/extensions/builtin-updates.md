@@ -168,7 +168,7 @@ file nobody told them about.
 ## Per file — and retirements per built-in
 
 Each file is decided on its own: a `web-search` whose `SKILL.md` the user tuned
-still gets this release's scripts, and gets `SKILL.md.new` to merge from. The
+still gets this release's `search.py`, and gets `SKILL.md.new` to merge from. The
 one decision taken per built-in is removing a file a release stopped
 shipping: it goes only when every file of its built-in — the skill's folder,
 or the agent's one file — is as a release wrote it. A `SKILL.md` the user
@@ -260,5 +260,4 @@ the agent brought up to date, no `.new` written, and the interactive launch
 after it making the offer. A bare `--resume` first: the card landing once the
 picked conversation is back on screen. The older `explore.md` it plants is a
 development version the history lists, byte for byte. Retirement and a `.new`
-mid-merge are `builtins::tests`' alone: no built-in file has been retired yet,
-so the real history names none to plant.
+mid-merge are `builtins::tests`' alone.

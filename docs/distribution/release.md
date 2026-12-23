@@ -513,7 +513,7 @@ on macOS and Windows x64 and ARM64), **smoke** (the tmux suite over the real Uni
 binary), **release tooling** (`shellcheck` over the scripts and
 `install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
 **telemetry** (the collector's `node --test`), and **built-in skill scripts**
-(the offline `unittest`s of the scripts the `web-search` skill seeds). The
+(the offline `unittest`s of the script the `web-search` skill seeds). The
 smoke job runs one worker per core rather than the suite's default of twice
 that: a `-j 8`
 run on a four-core box here failed phases 58 and 61 — the permission
