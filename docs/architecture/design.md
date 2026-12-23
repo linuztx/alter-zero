@@ -728,8 +728,8 @@ release before replacing the running copy and its short name in place
   `web-search` prefers a search MCP server when one is connected, otherwise it
   runs one standard-library Python script that searches or reads a page, asking
   Keenable, Exa, Parallel, Tavily and Jina Reader in turn, with no key, until one
-  answers; `yt-dlp` guides the external media CLI (not
-  bundled); `flaredantic` guides public tunnels through the external `flare`
+  answers; `yt-dlp` guides the external media CLI (not bundled) for any site it
+  knows; `flaredantic` guides public tunnels through the external `flare`
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification
   and cleanup; `alter-zero` is the app's knowledge of itself (its maintainer,

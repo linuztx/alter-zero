@@ -14,7 +14,7 @@ Codex.
 | `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
 | `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
 | `web-search` | Searches the web and reads pages and PDFs through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3`; no API key |
-| `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
+| `yt-dlp` | Downloads video, audio, playlists and subtitles from YouTube, TikTok, Instagram, X, SoundCloud and over a thousand other sites | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
 

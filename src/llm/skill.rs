@@ -29,8 +29,8 @@ use crate::skills::{
 /// code and docs are, its commands, and how to report a bug — each fact held
 /// to its source in the code by this module's tests; `skill-creator` teaches
 /// this runtime's own skill format; `web-search` searches the web and reads
-/// pages with its own script; `yt-dlp` teaches media downloads and
-/// `flaredantic` sharing a local service, both through external CLIs
+/// pages with its own script; `yt-dlp` teaches downloading media from any site
+/// and `flaredantic` sharing a local service, both through external CLIs
 /// (`docs/extensions/skills.md`); `imagegen`, OpenAI Codex's system skill,
 /// makes images with the `imagegen` tool and is listed only while that tool is
 /// offered (`docs/tools/imagegen.md`). A skill is a *directory*, so extra files
@@ -2017,6 +2017,12 @@ mod tests {
         let listing = registry.listing(crate::skills::listing_budget(None));
         assert!(listing.contains("yt-dlp"), "{listing}");
         assert!(listing.contains("subtitles/captions"), "{listing}");
+        // It downloads from over a thousand sites, and the listing is all a
+        // model sees before choosing: one naming no site but YouTube, or no
+        // site at all, isn't chosen for a TikTok or SoundCloud link.
+        for site in ["YouTube", "TikTok", "Instagram", "SoundCloud"] {
+            assert!(listing.contains(site), "{site}: {listing}");
+        }
         assert!(!listing.contains("--no-playlist"), "body stays on demand");
 
         let call = ToolCallRequest {
@@ -2027,6 +2033,7 @@ mod tests {
         let outcome = run_skill_tool(&registry, &mut LoadedSkills::default(), &call);
         assert!(outcome.ok, "{}", outcome.output);
         let body = outcome.context.expect("loaded body");
+        assert!(body.contains("Try the URL before saying a site isn't supported"));
         assert!(body.contains("--no-playlist"));
         assert!(body.contains("--download-archive"));
         assert!(body.contains("Ask before accessing browser cookies"));

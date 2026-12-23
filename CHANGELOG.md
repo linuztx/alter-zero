@@ -95,6 +95,11 @@ release heading when a version is cut.
   sends a private address such as `localhost` to a provider. The old scripts'
   own options are gone: for `--site`, put `site:docs.python.org` in the query.
 
+- **`yt-dlp` is for any site, not only YouTube.** The skill never said which
+  sites it covers. It now names TikTok, Instagram, X, SoundCloud and over a
+  thousand more, so the agent uses it for those links too, and it tries a link
+  before telling you a site isn't supported.
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the

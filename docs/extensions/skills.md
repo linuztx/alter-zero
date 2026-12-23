@@ -336,23 +336,35 @@ a CSS selector names, went with it; whoever needs that can write a skill for it.
 
 #### `yt-dlp`
 
-**`yt-dlp`** guides downloads of authorized online videos and playlists,
-subtitles/transcripts and audio extraction with the external `yt-dlp` CLI.
-Mention `$yt-dlp` or ask to save media; its listing covers format/quality
-selection and access troubleshooting. The single
-`prompts/skills/yt-dlp/SKILL.md` checks for `yt-dlp`, `ffmpeg` and `ffprobe`
-before promising conversions, defaults to a single item unless a playlist was
-requested, and inspects formats and subtitle languages when needed. Its recipes
-cover playlist archives, resolution ceilings, MP4 preferences, audio extraction
-and captions; the agent checks the actual output files before reporting success.
+**`yt-dlp`** downloads media with the external `yt-dlp` CLI: video, audio,
+playlists, and subtitles or a transcript. It is **not a YouTube tool**. The
+release this was written against has extractors for over a thousand sites
+(TikTok, Instagram, X, Reddit, SoundCloud, Bandcamp, Twitch, the Internet
+Archive), and a generic one that finds the video in many other pages and takes a
+direct file or stream link. The description names some of those sites, since it
+is all a model sees before choosing, and the body says to try the URL before
+saying a site isn't supported.
 
-The skill **does not install or bundle** `yt-dlp`, `ffmpeg` or `ffprobe`, and
-loading it does not download anything. Later CLI calls use the ordinary shell
-and permission gate. Browser cookies require asking first; credentials must
-not be logged or copied into the download directory. It does not claim to
-bypass DRM or access controls. Like the other built-ins, its seeded copy is
-editable, project skills can shadow it, `/skills` can disable it, and an
-`ALTER_ZERO_SKILLS_DIR` override is never seeded.
+The body is one base command, a table of what to add to it, how to look before a
+large download, and what to do when it fails. The recipes were run against real
+sites, which settled a few of them:
+
+- `-t mp4` goes before any `-S`: a preset's own sort order otherwise replaces a
+  resolution cap given first, and the cap is silently lost.
+- English subtitles need no `--sub-langs`. `en.*` also matches the tracks YouTube
+  translates on request, which it answers with HTTP 429.
+- `--no-playlist` is in the base command: a watch link copied from a playlist
+  carries the list's id, and without it one link downloads all of it. An option
+  given later wins, so the playlist row can turn it back on.
+- YouTube needs a JavaScript runtime. Deno is the default and Node has to be
+  named, with `--js-runtimes node`.
+
+The skill **does not install or bundle** `yt-dlp` or `ffmpeg`, and loading it
+downloads nothing. Later CLI calls use the ordinary shell and permission gate.
+Browser cookies require asking first, and are never printed or copied. It does
+not claim to get past DRM or access controls. Like the other built-ins, its
+seeded copy is editable, project skills can shadow it, `/skills` can disable it,
+and an `ALTER_ZERO_SKILLS_DIR` override is never seeded.
 
 #### `flaredantic`
 
