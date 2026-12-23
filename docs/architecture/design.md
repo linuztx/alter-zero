@@ -400,7 +400,7 @@ release before replacing the running copy and its short name in place
   sentences on where the work stands, asked for beside the conversation and
   committed as a cell the model never reads; a `Toast` mid-turn, with nothing
   said yet or while one is being written — see
-  `docs/slash-commands/recap.md`, `smoke.sh` Phase 205). A `Notice` is
+  `docs/slash-commands/recap.md`, `smoke.sh` Phases 205 and 206). A `Notice` is
   recorded as a `Role::System` message and committed to scrollback like any
   other. Adding a command later is a one-line registry edit + an effect arm in
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
@@ -1514,7 +1514,7 @@ channel, **draw ticks** come from the frame scheduler, the **`@` file-search
 worker** answers on a fourth channel (`docs/input/file-search.md`), and each Ctrl+V
 **image-paste worker** delivers its saved file on a fifth
 (`docs/input/image-paste.md`) — and, since, a dozen more workers each on a channel
-of its own, and one timer: the half hour before a recap nobody asked for, armed
+of its own, and one timer: the wait before a recap nobody asked for, armed
 only while one is wanted (`docs/slash-commands/recap.md`). Input is polled first
 and the draw tick second, so a key and the frame that shows it wait behind
 nothing; the other sources are chosen at random among themselves, so none of

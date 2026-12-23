@@ -145,7 +145,7 @@ The patched parser keeps the second escape when a `[` or an `O` follows it in
 the same read. Only those two open a sequence. Any other byte behind two Escs
 is a key of its own, and reading it with the second Esc would make it an Alt
 chord nobody pressed. `scripts/smoke.sh` Phase 161 sends an Esc, a ← and a
-letter in one write; Phase 205 does the same with a focus report.
+letter in one write; Phase 206 does the same with a focus report.
 
 ### Why vendored
 

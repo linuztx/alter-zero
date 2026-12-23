@@ -34,7 +34,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
-| `src/recap.rs` | The conversation recap's pure core: the newest exchanges cut to one request's budget, the prompt, the lenient parse of `{"summary": …, "next_action": …}`, when a conversation is worth recapping unasked, and `AwayTimer`, the wait before that one (`docs/slash-commands/recap.md`). |
+| `src/recap.rs` | The conversation recap's pure core: the newest exchanges cut to one request's budget, the prompt, the lenient parse of `{"summary": …, "next_action": …}`, when a conversation is worth recapping unasked, and `AwayTimer`, how long its user has been away (`docs/slash-commands/recap.md`). |
 | `src/llm/meta.rs` | Meta's Muse subscription sign-in and key exchange, chat models, context windows, thinking levels and output limits (`docs/providers/meta.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
 | `src/llm/recap.rs` | The recap's model call — `RecapWriter`, built for one request on the session's own model at its default thinking level, the retries it shares with the classifier, and the cap an answer that runs on is stopped at (`docs/slash-commands/recap.md`). |
@@ -108,7 +108,7 @@ widened for the split.
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
 | `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
 | `thread_title.rs` | The conversation's title: the request after a message, the round and epoch an answer must match to apply, the recapitalized answer that keeps it, the withdrawal when a message is taken back, and the title a rollout records and a resume restores (`docs/screen/thread-title.md`). |
-| `recap.rs` | The conversation recap on `App`: whether the user is away, the one request being written with its round and epoch, whether one nobody asked for is wanted, `/recap`'s refusals, and what lands (`docs/slash-commands/recap.md`). |
+| `recap.rs` | The conversation recap on `App`: the one request being written with its round and epoch, whether one nobody asked for is wanted, `/recap`'s refusals, and what lands (`docs/slash-commands/recap.md`). |
 
 ### `src/ui/` — pure rendering
 

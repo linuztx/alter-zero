@@ -1,7 +1,6 @@
 //! The conversation recap (`docs/slash-commands/recap.md`): a few sentences
 //! the model writes about where the work stands, for a user coming back to
-//! it — on `/recap`, or on its own once the terminal has been out of focus
-//! for a while.
+//! it — on `/recap`, or on its own once they have been away for a while.
 //!
 //! This is the pure half: what one request carries ([`RecapRequest`] — the
 //! newest exchanges, cut to [`RECAP_PROMPT_MAX_BYTES`] whatever the history
@@ -101,8 +100,8 @@ pub struct Recap {
 pub enum RecapTrigger {
     /// The user ran `/recap`: progress shows, and a failure is said.
     Command,
-    /// The terminal was out of focus for a while: silent until it lands, and
-    /// dropped the moment the user is back.
+    /// The user had been away for a while: silent until it lands, and dropped
+    /// as soon as they type.
     Away,
 }
 
@@ -583,23 +582,29 @@ fn spells_null(text: &str) -> bool {
 /// The wait before a recap nobody asked for — pure, its instants handed in by
 /// the boundary that sleeps on [`due`](Self::due).
 ///
-/// It is told only whether a recap is wanted **now**: the user is away, nothing
-/// runs, and the conversation has moved on ([`worth_recapping`]). The wait
-/// starts when that becomes true, so it runs from whichever came last —
-/// stepping away or the end of the turn — with neither kept anywhere.
+/// It runs from whatever came last of a key ([`touch`](Self::touch)), the
+/// terminal losing its focus ([`focus`](Self::focus)) and the end of a turn
+/// ([`sync`](Self::sync)). Each only puts the timer to rest, and the next
+/// `sync` starts the wait, so none of their times is kept anywhere. A terminal
+/// that has the focus is looked at, however long nothing is typed there; one
+/// that has never said — many don't — is taken at its keys.
 ///
 /// A wait that ran out is spent: [`due`](Self::due) is `None` from
 /// [`fire`](Self::fire) on, whatever becomes of the request, so a loop asleep
 /// on it is woken once and never spins on an instant gone by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct AwayTimer(Away);
+pub struct AwayTimer {
+    /// What the terminal last said of its focus, once it has said anything.
+    focused: Option<bool>,
+    stage: Stage,
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Away {
-    /// No recap is wanted.
+enum Stage {
+    /// No wait is running.
     #[default]
     Rest,
-    /// One is due at `at`: the first, or the second `try`.
+    /// One is due at `at`, for the second time where `again` says so.
     Waiting { at: Instant, again: bool },
     /// It was asked for.
     Asked { again: bool },
@@ -608,17 +613,38 @@ enum Away {
 }
 
 impl AwayTimer {
-    /// Tell the timer how things stand: `wait` is how long to wait for a
-    /// recap while one is wanted, `None` while it is not — which ends a wait
-    /// under way and makes the next one a fresh start. Called on every turn
-    /// of the loop; it changes nothing while the answer stays the same.
-    pub fn sync(&mut self, wait: Option<Duration>, now: Instant) {
-        self.0 = match (wait, self.0) {
-            (None, _) => Away::Rest,
+    /// The terminal gained the focus or lost it. The same absence can be
+    /// reported twice, and is still one.
+    pub fn focus(&mut self, gained: bool) {
+        if self.focused != Some(gained) {
+            self.focused = Some(gained);
+            self.stage = Stage::Rest;
+        }
+    }
+
+    /// A key or a paste: the user is there, whatever the terminal last said
+    /// of its focus.
+    pub fn touch(&mut self) {
+        self.stage = Stage::Rest;
+    }
+
+    /// Tell the timer how things stand, on every turn of the loop: `wait`
+    /// says how long to wait for a recap while one is wanted, and `None`
+    /// while it is not — which ends a wait under way and makes the next one a
+    /// fresh start. It is not asked while the terminal has the focus. Nothing
+    /// changes while its answer stays the same.
+    pub fn sync(&mut self, wait: impl FnOnce() -> Option<Duration>, now: Instant) {
+        let wait = if self.focused == Some(true) {
+            None
+        } else {
+            wait()
+        };
+        self.stage = match (wait, self.stage) {
+            (None, _) => Stage::Rest,
             // A wait past what the clock can hold never ends.
-            (Some(wait), Away::Rest) => now
+            (Some(wait), Stage::Rest) => now
                 .checked_add(wait)
-                .map_or(Away::Spent, |at| Away::Waiting { at, again: false }),
+                .map_or(Stage::Spent, |at| Stage::Waiting { at, again: false }),
             (Some(_), standing) => standing,
         };
     }
@@ -626,16 +652,16 @@ impl AwayTimer {
     /// When the recap is due, while one waits.
     #[must_use]
     pub const fn due(&self) -> Option<Instant> {
-        match self.0 {
-            Away::Waiting { at, .. } => Some(at),
-            Away::Rest | Away::Asked { .. } | Away::Spent => None,
+        match self.stage {
+            Stage::Waiting { at, .. } => Some(at),
+            Stage::Rest | Stage::Asked { .. } | Stage::Spent => None,
         }
     }
 
     /// The wait ran out, and the recap is being asked for.
     pub fn fire(&mut self) {
-        if let Away::Waiting { again, .. } = self.0 {
-            self.0 = Away::Asked { again };
+        if let Stage::Waiting { again, .. } = self.stage {
+            self.stage = Stage::Asked { again };
         }
     }
 
@@ -643,10 +669,10 @@ impl AwayTimer {
     /// once more, [`RECAP_RETRY_DELAY`] from `now` — a dropped connection is
     /// back by then — and not a third time.
     pub fn failed(&mut self, now: Instant) {
-        if let Away::Asked { again } = self.0 {
-            self.0 = match now.checked_add(RECAP_RETRY_DELAY) {
-                Some(at) if !again => Away::Waiting { at, again: true },
-                _ => Away::Spent,
+        if let Stage::Asked { again } = self.stage {
+            self.stage = match now.checked_add(RECAP_RETRY_DELAY) {
+                Some(at) if !again => Stage::Waiting { at, again: true },
+                _ => Stage::Spent,
             };
         }
     }
@@ -1490,27 +1516,107 @@ mod tests {
         start + Duration::from_secs(secs)
     }
 
+    /// When a recap is due whose wait started `secs` after `start`.
+    fn due(start: Instant, secs: u64) -> Option<Instant> {
+        Some(after(start, secs) + DEFAULT_AUTO_RECAP)
+    }
+
     #[test]
     fn a_wait_starts_once_and_runs_its_length() {
         let start = Instant::now();
         let mut timer = AwayTimer::default();
         assert_eq!(timer.due(), None, "nothing waits at rest");
-        timer.sync(WAIT, start);
-        assert_eq!(timer.due(), Some(start + DEFAULT_AUTO_RECAP));
+        timer.sync(|| WAIT, start);
+        assert_eq!(timer.due(), due(start, 0));
         // Whatever wakes the loop meanwhile does not start it over.
-        timer.sync(WAIT, after(start, 600));
-        assert_eq!(timer.due(), Some(start + DEFAULT_AUTO_RECAP));
+        timer.sync(|| WAIT, after(start, 600));
+        assert_eq!(timer.due(), due(start, 0));
     }
 
     #[test]
-    fn coming_back_ends_the_wait_and_leaving_starts_another() {
+    fn where_focus_is_never_reported_the_wait_runs_from_the_last_key() {
+        // Many terminals never say, and tmux says nothing by default: a user
+        // who types nothing for that long is taken to have left.
         let start = Instant::now();
         let mut timer = AwayTimer::default();
-        timer.sync(WAIT, start);
-        timer.sync(None, after(start, 60));
+        timer.sync(|| WAIT, start);
+        timer.touch();
         assert_eq!(timer.due(), None);
-        timer.sync(WAIT, after(start, 90));
-        assert_eq!(timer.due(), Some(after(start, 90) + DEFAULT_AUTO_RECAP));
+        timer.sync(|| WAIT, after(start, 60));
+        assert_eq!(timer.due(), due(start, 60));
+    }
+
+    #[test]
+    fn a_terminal_that_has_the_focus_is_looked_at() {
+        // However long nothing is typed. The question whether a recap is
+        // wanted is not even asked there.
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.sync(|| WAIT, start);
+        timer.focus(true);
+        timer.sync(|| panic!("asked"), after(start, 60));
+        assert_eq!(timer.due(), None);
+        timer.touch();
+        timer.sync(|| panic!("asked"), after(start, 70));
+        assert_eq!(timer.due(), None);
+    }
+
+    #[test]
+    fn losing_the_focus_starts_the_wait() {
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.focus(true);
+        timer.sync(|| WAIT, start);
+        timer.focus(false);
+        timer.sync(|| WAIT, after(start, 60));
+        assert_eq!(timer.due(), due(start, 60));
+        // The same absence can be reported twice.
+        timer.focus(false);
+        timer.sync(|| WAIT, after(start, 90));
+        assert_eq!(timer.due(), due(start, 60));
+        // Back, and away again.
+        timer.focus(true);
+        timer.sync(|| WAIT, after(start, 120));
+        assert_eq!(timer.due(), None);
+        timer.focus(false);
+        timer.sync(|| WAIT, after(start, 150));
+        assert_eq!(timer.due(), due(start, 150));
+    }
+
+    #[test]
+    fn leaving_a_terminal_that_had_said_nothing_starts_the_wait_too() {
+        // Its first word is the loss: until then the user was there.
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.sync(|| WAIT, start);
+        timer.focus(false);
+        timer.sync(|| WAIT, after(start, 60));
+        assert_eq!(timer.due(), due(start, 60));
+    }
+
+    #[test]
+    fn a_key_where_the_focus_was_lost_is_the_user_back() {
+        // Some terminals say that they lost it and never that they got it
+        // back. The absence starts over from the key.
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.focus(false);
+        timer.sync(|| WAIT, start);
+        timer.touch();
+        timer.sync(|| WAIT, after(start, 60));
+        assert_eq!(timer.due(), due(start, 60));
+    }
+
+    #[test]
+    fn a_turn_ends_the_wait_and_its_end_starts_another() {
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.focus(false);
+        timer.sync(|| WAIT, start);
+        timer.sync(|| None, after(start, 60));
+        assert_eq!(timer.due(), None);
+        timer.sync(|| WAIT, after(start, 90));
+        assert_eq!(timer.due(), due(start, 90));
     }
 
     #[test]
@@ -1519,29 +1625,34 @@ mod tests {
         // on every turn.
         let start = Instant::now();
         let mut timer = AwayTimer::default();
-        timer.sync(WAIT, start);
+        timer.sync(|| WAIT, start);
         timer.fire();
         assert_eq!(timer.due(), None);
-        timer.sync(WAIT, after(start, 9_000));
+        timer.sync(|| WAIT, after(start, 9_000));
         assert_eq!(timer.due(), None, "it was asked for, and that is that");
+        // Until the user has been there.
+        timer.touch();
+        timer.sync(|| WAIT, after(start, 9_100));
+        assert_eq!(timer.due(), due(start, 9_100));
     }
 
     #[test]
     fn a_failed_recap_is_asked_for_once_more() {
         let start = Instant::now();
         let mut timer = AwayTimer::default();
-        timer.sync(WAIT, start);
+        timer.sync(|| WAIT, start);
         timer.fire();
         timer.failed(after(start, 1_800));
-        assert_eq!(timer.due(), Some(after(start, 1_800) + RECAP_RETRY_DELAY));
-        timer.sync(WAIT, after(start, 1_801));
-        assert_eq!(timer.due(), Some(after(start, 1_800) + RECAP_RETRY_DELAY));
+        let again = Some(after(start, 1_800) + RECAP_RETRY_DELAY);
+        assert_eq!(timer.due(), again);
+        timer.sync(|| WAIT, after(start, 1_801));
+        assert_eq!(timer.due(), again);
         timer.fire();
         timer.failed(after(start, 1_830));
         assert_eq!(timer.due(), None, "twice is enough");
-        // The next time the user steps away starts over.
-        timer.sync(None, after(start, 1_900));
-        timer.sync(WAIT, after(start, 2_000));
+        // The next absence starts over.
+        timer.touch();
+        timer.sync(|| WAIT, after(start, 2_000));
         timer.fire();
         timer.failed(after(start, 3_800));
         assert!(timer.due().is_some());
@@ -1553,12 +1664,17 @@ mod tests {
         let mut timer = AwayTimer::default();
         timer.failed(Instant::now());
         assert_eq!(timer.due(), None);
+        timer.sync(|| WAIT, Instant::now());
+        timer.fire();
+        timer.focus(true);
+        timer.failed(Instant::now());
+        assert_eq!(timer.due(), None);
     }
 
     #[test]
     fn a_wait_no_clock_can_reach_is_never() {
         let mut timer = AwayTimer::default();
-        timer.sync(Some(Duration::MAX), Instant::now());
+        timer.sync(|| Some(Duration::MAX), Instant::now());
         assert_eq!(timer.due(), None);
     }
 }

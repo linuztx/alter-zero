@@ -528,7 +528,7 @@ pub(crate) struct Session<'t> {
     /// (`docs/slash-commands/recap.md`).
     recap_job: Option<recap::RecapJob>,
     /// The wait for a recap nobody asked for, which the event loop sleeps on
-    /// while the user is away.
+    /// while it runs.
     recap_timer: alter_zero::recap::AwayTimer,
 
     // ----- odds and ends the boundary has to remember -----

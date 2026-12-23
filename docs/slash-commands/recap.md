@@ -63,12 +63,11 @@ A `/recap` that fails says why in a red toast, `Recap failed: {reason}`.
 
 ### On its own
 
-Half an hour after the user leaves the terminal, or as long as **Auto recap**
-in `/settings` says, the conversation is recapped unasked, so the recap is
-there when they come back. All of this has to hold for the whole wait
-(`App::recap_wait`):
+Half an hour after the user leaves, or as long as **Auto recap** in
+`/settings` says, the conversation is recapped unasked, so the recap is there
+when they come back. All of this has to hold for the whole wait:
 
-- the terminal is **out of focus**, and nothing was typed in it since;
+- the user is **away**, as the next section has it (`recap::AwayTimer`);
 - **nothing is left to happen**: no turn runs and no subagent is still
   working, whose end would start one; the conversation is not another
   terminal's, shown read-only (`docs/sessions/session-lock.md`), and no
@@ -80,48 +79,67 @@ there when they come back. All of this has to hold for the whole wait
   asked for that one. A turn that failed or that the user stopped is not a
   finished one. A shorter conversation is read in a glance, and stepping away
   twice over the same work would say the same thing twice;
-- **Auto recap** is not `never`.
+- **Auto recap** is not `never` (`App::recap_wait` holds these last three).
 
 The wait starts when the last of these becomes true, so a turn that finishes
 an hour after the user left is recapped half an hour after it finished. It is
 measured on the monotonic clock, which stands still while Linux or macOS
 sleeps, so a closed laptop has the rest of its wait left when it wakes.
 
-This one shows nothing until it lands: no row in the strip, no toast. It is
-dropped the moment the user is back, since they are reading the conversation
-themselves by then. A failure is silent as well, and is tried once more 30
-seconds later, when a dropped connection may be back. After that nothing is
-asked until the user has been back or another turn has run.
+This one shows nothing until it lands: no row in the strip, no toast. A key
+lets go of one being written, since its user is at work in the conversation
+it would tell. The focus coming back does not: they came back to find out
+where they were, and it is about to say so. Switching past the window on the
+way to another one would otherwise throw it away and pay for a second.
+
+A failure is silent as well, and is tried once more 30 seconds later, when a
+dropped connection may be back. After that nothing is asked until the user
+has been back or another turn has run.
 
 ### Knowing that the user left
 
-The terminal says so. `term::init` turns on **focus reports**
+The wait runs from whichever came last of a key, the end of a turn and the
+terminal losing its focus:
+
+| what the terminal says of its focus | the wait |
+| --- | --- |
+| it has it | none runs, however long nothing is typed: somebody may be reading |
+| it lost it | runs from then |
+| nothing | runs from the last key |
+
+**Many terminals never say.** tmux is the usual one: it passes the reports on
+only with `set -g focus-events on`, which is off by default and which an
+attached client takes up when it attaches again. There the last key is all
+there is to go by, so whoever reads for half an hour without touching one is
+recapped as well. That is one small request, where believing them present
+would leave everyone in tmux without a recap. A terminal that has said
+nothing yet is taken the same way until it does.
+
+Where it does say, `term::init` has turned on **focus reports**
 (`EnableFocusChange`, DEC mode 1004) beside bracketed paste, and the terminal
-then sends `ESC [ O` as its window or tab loses the focus and `ESC [ I` as it
-gets it back. They arrive through the one stdin reader as crossterm's
-`FocusLost` and `FocusGained` (AGENTS.md invariant 1), and `restore`, the
-panic hook and a failed start turn the mode off again, so a shell never
-inherits a terminal that reports its focus. `-p` never turns it on.
+sends `ESC [ O` as its window or tab loses the focus and `ESC [ I` as it gets
+it back. They arrive through the one stdin reader as crossterm's `FocusLost`
+and `FocusGained` (AGENTS.md invariant 1), and `restore`, the panic hook and a
+failed start turn the mode off again, so a shell never inherits a terminal
+that reports its focus. `-p` never turns it on.
 
 A quit turns it off before anything else it does
 (`InlineViewport::stop_focus_reports`). Nothing reads the terminal from there
 on, and a `SessionEnd` hook can hold the quit for two seconds: the report of a
 window switched to meanwhile would be typed into the shell.
 
-- **Any key counts as being back** (`Session::note_user_activity`), as does a
-  paste, for a terminal that says it lost the focus and never that it got it
-  back.
-- **A terminal that never reports** leaves the user present for good, so
-  nothing is recapped unasked, and `/recap` is still there. tmux is the usual
-  one: it passes the reports on only with `set -g focus-events on`, which is
-  off by default and which an attached client takes up when it attaches again.
+- **A key starts the wait over** (`Session::note_user_activity`), as a paste
+  does, whatever the terminal last said: some say that they lost the focus and
+  never that they got it back.
+- **The same absence can be reported twice**, and the wait runs on from the
+  first.
 - **Native Windows** reports the focus through the console API without being
   asked, so it needs no mode (`docs/architecture/windows.md`).
 - **An Esc on the way out** can be read in one piece with the report behind
   it, `ESC ESC [ O`. crossterm made that an Esc and a typed `[O`; the vendored
   copy reads both events (`vendor/README.md`).
-- **`/worktree` hands the absence on** (`App::is_away`). The terminal says that
-  it lost the focus once, and the session that takes over in the other
+- **`/worktree` hands the timer on**, with what the terminal has said. It says
+  that it lost the focus once, and the session that takes over in the other
   checkout would never hear of it (`docs/sessions/worktree.md`).
 
 ## What is asked
@@ -248,9 +266,9 @@ counts, as a title's is, since those are the turns'.
 
 The answer lands as a `HistoryItem::Recap` at the end of the history, stamped
 like every item, if it still stands (`App::apply_recap`): it answers the
-newest request, in the conversation it was asked about, and for one nobody
-asked for, the user is still away. `App` holds the round and the history epoch
-that decide it, as it does for a title.
+newest request, in the conversation it was asked about, and one nobody asked
+for is still wanted. `App` holds the round and the history epoch that decide
+it, as it does for a title.
 
 - **The cell** is the goal cell's (`ui::recap_lines`): the accent `●` and a
   bold heading over a body in the `⎿` gutter, the next step on a row of its
@@ -285,8 +303,9 @@ recap is a request and no more*, held by `tests/recap_memory.rs`).
 The wait costs one timer in the loop's `select!`, armed only while a recap is
 wanted. It draws nothing and polls nothing, and the whole half hour is a
 handful of wakeups, none of them in phase 179's window
-(`docs/performance/idle-cpu.md`). While the user is here, the loop bottom's
-check is one flag read.
+(`docs/performance/idle-cpu.md`). The loop bottom looks whether one is wanted:
+one flag read at a terminal that has the focus, and elsewhere a walk back over
+the last three turns.
 
 ## The offline demo
 
@@ -304,7 +323,7 @@ read back through `parse_recap`.
 (`AUTO_RECAP_CHOICES`). It is laid out and saved as **Ask timeout** is
 (`docs/tools/ask.md`), and like it takes any other wait from its variable:
 `ALTER_ZERO_AUTO_RECAP_SECS=90` for one run, `0` being `never`. The smoke
-suite sits out a second.
+suite has it at never, and sits out a second of it in phase 206.
 
 At `never` nothing is recapped unasked, and `/recap` still works. Setting it
 there while one nobody asked for is being written drops that one.
@@ -317,11 +336,11 @@ there while one nobody asked for is being written drops that one.
 | The model call: the config, the retries, the answer's cap | `src/llm/recap.rs`, `src/llm/classifier.rs` (`request_with_retries`) |
 | The seam: `ReplySource::spawn_recap`, one answer whatever came of it, defaulting to none | `src/stream/source.rs`, `src/llm/backend.rs` |
 | The demo's recap | `src/stream/dummy/recap.rs`, `src/stream/dummy/mod.rs` |
-| Who is away, the request being written, its round and epoch, and what lands | `src/app/recap.rs`, with `src/app/turn.rs`, `src/app/compact.rs` and `src/app/keys.rs` letting go of it |
+| Whether one is wanted, the request being written, its round and epoch, and what lands | `src/app/recap.rs`, with `src/app/turn.rs`, `src/app/compact.rs` and `src/app/keys.rs` letting go of it |
 | The command and the setting | `src/app/commands.rs`, `src/settings.rs`, `src/tui/config.rs` |
 | The cell and the strip's row | `src/ui/recap_cell.rs`, `src/ui/live.rs`, `src/ui/theme.rs` |
 | The record | `src/session.rs` (`RecapRecord`) |
-| Focus reports | `src/term.rs`, `src/tui/actions.rs`, `src/tui/ask.rs`, `src/tui/bootstrap.rs` (`shutdown`) |
+| Focus reports and keys, told to the timer | `src/term.rs`, `src/tui/actions.rs`, `src/tui/ask.rs` (`note_user_activity`), `src/tui/bootstrap.rs` (`shutdown`) |
 | Asking, stopping, committing, and the timer | `src/tui/recap.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
 | The file's time | `src/tui/recorder.rs` (`sync_unasked`) |
 
@@ -330,7 +349,8 @@ there while one nobody asked for is being written drops that one.
 - `recap::tests` — the window, the budget and its fair share, a long message
   keeping its head and tail, the escaping; which turns are told as stopped or
   failed, and the title; the lenient parse and the caps; when a conversation
-  is worth a recap; the wait, its one retry, and that it never fires twice.
+  is worth a recap; the wait with a terminal that reports its focus and with
+  one that never does, its one retry, and that it never fires twice.
 - `llm::recap::tests`, `llm::backend::tests` — the session's model at its
   default and standard speed, whose request each one is, the retries, a
   runaway answer hung up on.
@@ -343,9 +363,12 @@ there while one nobody asked for is being written drops that one.
   the strip's row and its hint, and the row in no agent's session.
 - `stream::tests::recap` — the demo's.
 - `tests/recap_memory.rs` — the budget above.
-- `scripts/smoke.sh 205` — the running app: `/recap` and the row it shows, one
-  that lands under Ctrl+O, one Esc and one a message stops, `--continue`, a
-  terminal left alone, whose session file is no newer for its recap, one left
-  during `/worktree` and one left alone with the row at never, and a quit that a
-  hook holds up. Phase 179 holds the wait to no frames and no wakeups, and
-  phase 153 holds `-p` to no focus reports.
+- `scripts/smoke.sh 205` — `/recap` in the running app: the row it shows, one
+  that lands under Ctrl+O, one Esc and one a message stops, `--continue`, and a
+  quit that a hook holds up.
+- `scripts/smoke.sh 206` — the one nobody asked for: a terminal that has the
+  focus, one that lost it, whose session file is no newer for its recap, and
+  one that never says; a user who comes back while it is written and one who
+  types; a page left open over the box, and leaving during `/worktree`. A stub
+  provider keeps the request to compare. Phase 179 holds the wait to no frames
+  and no wakeups, and phase 153 holds `-p` to no focus reports.

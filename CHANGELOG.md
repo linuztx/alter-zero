@@ -15,12 +15,11 @@ release heading when a version is cut.
 ### Added
 
 - **Catch up with `/recap`.** It says where the work stands and what comes
-  next, in a few sentences written by the model you are using. When the
-  terminal has been out of focus for half an hour and the agent has nothing
-  left to do, one is written without asking, so it is there when you come
-  back. The agent never reads it. **Auto recap** in `/settings` changes the
-  half hour, or stops them with `never`; `/recap` stays. Inside tmux it needs
-  `set -g focus-events on`.
+  next, in a few sentences written by the model you are using. When you have
+  been away for half an hour and the agent has nothing left to do, one is
+  written without asking, so it is there when you come back. The agent never
+  reads it. **Auto recap** in `/settings` changes the half hour, or stops
+  them with `never`; `/recap` stays.
   [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
 
 - **Run a skill with `/name`.** Open a message with a skill's name and say

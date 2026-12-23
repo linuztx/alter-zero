@@ -195,7 +195,6 @@ fn a_turn_nobody_typed_says_that_it_stopped_the_recap() {
     assert_eq!(app.apply_recap(written(round)), RecapOutcome::Stale);
     assert_eq!(app.overtake_recap(), None, "nothing was being written");
     // One nobody asked for goes the way it came.
-    app.set_away(true);
     assert!(app.away_recap_request().is_some());
     assert_eq!(app.overtake_recap(), None);
     assert!(!app.recap_stands());
@@ -242,7 +241,6 @@ fn a_failure_records_nothing_and_says_who_asked() {
     );
     assert_eq!(app.history.len(), before);
     assert!(!app.recapping(), "and another can be asked for");
-    app.set_away(true);
     let round = app.away_recap_request().expect("wanted").round();
     assert_eq!(
         app.apply_recap(failed(round)),
@@ -334,26 +332,13 @@ fn an_open_band_or_view_takes_esc_first() {
 
 // ===== one nobody asked for =====
 
-/// A conversation left to itself, a recap wanted.
-fn left() -> App {
-    let mut app = worked();
-    app.set_away(true);
-    assert!(wanted(&app));
-    app
-}
-
 #[test]
-fn a_recap_is_wanted_once_the_user_leaves_work_behind() {
-    let mut app = worked();
-    assert!(!wanted(&app), "they are still here");
-    app.set_away(true);
-    assert!(wanted(&app));
-    app.set_away(false);
-    assert!(!wanted(&app));
-
+fn a_recap_is_wanted_once_there_is_something_to_have_forgotten() {
+    // Whether its user is away is for the timer to say
+    // (`recap::AwayTimer`): this is whether there is a reason to wait.
+    assert!(wanted(&worked()));
     let mut short = App::new();
     more_turns(&mut short, RECAP_MIN_TURNS - 1);
-    short.set_away(true);
     assert!(!wanted(&short), "too short to have forgotten");
 }
 
@@ -361,23 +346,23 @@ fn a_recap_is_wanted_once_the_user_leaves_work_behind() {
 fn a_recap_waits_until_nothing_is_left_to_happen() {
     // A turn, or a subagent whose end starts one: what would be told is
     // about to change.
-    let mut app = left();
+    let mut app = worked();
     app.begin_stream();
     assert!(!wanted(&app));
     app.finish_stream();
     app.end_turn(1);
     assert!(wanted(&app));
 
-    let mut app = left();
+    let mut app = worked();
     app.start_agent_group(/*background=*/ true, &agent_specs(true));
     assert!(!wanted(&app));
 
     // Nor one another process is having, nor one whose startup review is
     // still to be answered.
-    let mut app = left();
+    let mut app = worked();
     app.show_open_elsewhere();
     assert!(!wanted(&app));
-    let mut app = left();
+    let mut app = worked();
     app.open_config_review(vec![servers_page()]);
     assert!(!wanted(&app));
 }
@@ -408,14 +393,14 @@ fn servers_page() -> ReviewPage {
 fn a_shell_left_running_does_not_hold_a_recap_off() {
     // A dev server runs for as long as the session does: waiting for its end
     // would be no recap at all.
-    let mut app = left();
+    let mut app = worked();
     app.bg_started("bash_1", "npm run dev", None, true, None);
     assert!(wanted(&app));
 }
 
 #[test]
 fn the_wait_is_as_long_as_the_row_says() {
-    let mut app = left();
+    let mut app = worked();
     assert_eq!(app.recap_wait(), Some(DEFAULT_AUTO_RECAP));
     app.settings_mut().auto_recap_secs = 90;
     assert_eq!(app.recap_wait(), Some(Duration::from_secs(90)));
@@ -423,7 +408,7 @@ fn the_wait_is_as_long_as_the_row_says() {
 
 #[test]
 fn auto_recap_at_never_leaves_only_the_command() {
-    let mut app = left();
+    let mut app = worked();
     app.settings_mut().auto_recap_secs = 0;
     assert_eq!(app.recap_wait(), None);
     assert_eq!(app.away_recap_request(), None);
@@ -433,7 +418,7 @@ fn auto_recap_at_never_leaves_only_the_command() {
 
 #[test]
 fn a_recap_nobody_asked_for_shows_nothing_until_it_lands() {
-    let mut app = left();
+    let mut app = worked();
     let round = app.away_recap_request().expect("wanted").round();
     assert!(app.recap_stands());
     assert!(!app.recapping(), "no row, and Esc keeps its meaning");
@@ -451,15 +436,15 @@ fn a_recap_nobody_asked_for_shows_nothing_until_it_lands() {
 }
 
 #[test]
-fn coming_back_lets_go_of_a_recap_nobody_asked_for() {
-    let mut app = left();
+fn a_user_who_types_lets_go_of_a_recap_nobody_asked_for() {
+    let mut app = worked();
     let round = app.away_recap_request().expect("wanted").round();
-    app.set_away(false);
+    app.drop_unasked_recap();
     assert!(!app.recap_stands());
     assert_eq!(app.apply_recap(written(round)), RecapOutcome::Stale);
 
     // Turning the row off too.
-    let mut app = left();
+    let mut app = worked();
     app.away_recap_request().expect("wanted");
     app.settings_mut().auto_recap_secs = 0;
     assert!(!app.recap_stands());
@@ -467,13 +452,11 @@ fn coming_back_lets_go_of_a_recap_nobody_asked_for() {
 
 #[test]
 fn leaving_again_asks_again() {
-    // The first absence's recap was let go the moment its user was back, so
+    // The first absence's recap was let go when its user typed something, so
     // none is being written when they leave a second time.
-    let mut app = left();
+    let mut app = worked();
     let first = app.away_recap_request().expect("wanted").round();
-    app.set_away(false);
-    app.set_away(true);
-    assert!(!app.recap_stands());
+    app.drop_unasked_recap();
     let second = app.away_recap_request().expect("wanted again").round();
     assert_eq!(app.apply_recap(written(first)), RecapOutcome::Stale);
     assert!(matches!(
@@ -483,17 +466,15 @@ fn leaving_again_asks_again() {
 }
 
 #[test]
-fn one_the_user_asked_for_is_theirs_wherever_they_look() {
+fn one_the_user_asked_for_is_theirs_whatever_they_type() {
     let mut app = worked();
     let round = asked(&mut app);
-    app.set_away(true);
-    assert!(app.recap_stands());
     assert_eq!(
         app.away_recap_request(),
         None,
         "one is already being written"
     );
-    app.set_away(false);
+    app.drop_unasked_recap();
     assert!(app.recapping());
     assert!(matches!(
         app.apply_recap(written(round)),
@@ -504,9 +485,9 @@ fn one_the_user_asked_for_is_theirs_wherever_they_look() {
 #[test]
 fn a_user_back_early_can_ask_at_once() {
     // The one being written while they were away is let go, not in the way.
-    let mut app = left();
+    let mut app = worked();
     let unasked = app.away_recap_request().expect("wanted").round();
-    app.set_away(false);
+    app.drop_unasked_recap();
     let round = asked(&mut app);
     assert_eq!(app.apply_recap(written(unasked)), RecapOutcome::Stale);
     assert!(matches!(

@@ -36,6 +36,7 @@ use alter_zero::app::{
 use alter_zero::checkpoint;
 use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
+use alter_zero::recap::AwayTimer;
 use alter_zero::session;
 use alter_zero::stream::CancelToken;
 use alter_zero::subprocess::ShellChild;
@@ -176,9 +177,9 @@ pub(crate) struct Landing {
     /// Whether the conversation is one the checkout recorded, brought back
     /// by the startup directive.
     resumed: bool,
-    /// Whether the user left while git was working. The terminal has said so
-    /// already and won't again (`docs/slash-commands/recap.md`).
-    away: bool,
+    /// The wait for a recap, with what the terminal has said of its focus: it
+    /// says so once, and won't again (`docs/slash-commands/recap.md`).
+    recap_timer: AwayTimer,
     /// The notice naming the new directory.
     notice: String,
     /// Why the process could not move into the directory, when it could not:
@@ -459,7 +460,7 @@ impl Session<'_> {
             landing: Landing {
                 conversation,
                 resumed,
-                away: self.app.is_away(),
+                recap_timer: self.recap_timer,
                 notice,
                 failure,
             },
@@ -476,11 +477,11 @@ impl Session<'_> {
         let Landing {
             conversation,
             resumed,
-            away,
+            recap_timer,
             notice,
             failure,
         } = landing;
-        self.app.set_away(away);
+        self.recap_timer = recap_timer;
         let moved = failure.is_none();
         let carried = conversation.is_some();
         if let Some(conversation) = conversation {

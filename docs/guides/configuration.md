@@ -84,7 +84,7 @@ under `"projects"` in the files above.
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
 | Checkpoints | `false` | `true` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `true` | `false` | Summarize the conversation as the context window fills |
-| Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long the terminal is out of focus before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
+| Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long you are away before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
 | Project docs | `true` | `false` | Send the project's `AGENTS.md` with every request |
 | Hooks | `true` | `false` | Run your trusted hooks |
 | Skills | `true` | `false` | Offer the agent your skills |

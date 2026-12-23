@@ -311,9 +311,10 @@ against a local stand-in server, so you can watch the one request it makes.
 ## The automatic recap
 
 This one goes to the model provider you are using, never to this project.
-When the terminal has been out of focus for half an hour and the agent has
-nothing left to do, the app asks the model you have selected where the work
-stands, so the answer is there when you come back. A shell still running in
+When you have been away for half an hour (the terminal out of focus, or
+nothing typed where it doesn't report that) and the agent has nothing left to
+do, the app asks the model you have selected where the work stands, so the
+answer is there when you come back. A shell still running in
 the background does not hold it off. It sends the conversation's newest
 messages and replies, and its title when the older ones are left out: 32 KiB
 at most, and no tool output. If that fails it tries again, and then not until

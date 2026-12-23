@@ -31,11 +31,13 @@ const ASK_OVERLAY_TICK_MAX: Duration = Duration::from_secs(60 * 60);
 impl Session<'_> {
     /// A key press or a paste: the user is here, so a waiting question's wait
     /// starts over — wherever the key lands, an overlay over the modal
-    /// included — and nobody is away to recap the conversation for, whatever
-    /// the terminal last said of its focus (`docs/slash-commands/recap.md`).
+    /// included — and the wait for a recap with it, whatever the terminal
+    /// last said of its focus; one nobody asked for is let go of
+    /// (`docs/slash-commands/recap.md`).
     pub(crate) fn note_user_activity(&mut self) {
         self.ask_timer.touch(Instant::now());
-        self.app.set_away(false);
+        self.recap_timer.touch();
+        self.app.drop_unasked_recap();
     }
 
     /// The draw tick's half, run before the paint. Past the wait, every

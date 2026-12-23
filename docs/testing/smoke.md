@@ -131,11 +131,13 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   listings, shell commands and MCP calls folds into one collapsed line and the
   phases assert on the per-call cells — Phases 146, 147, 177 and 178 unset it
   to cover the default,
-  `docs/tools/tool-groups.md`), run before the phase's first launch, so a phase run
-  on its own is as hermetic as one run by the suite. **Auto recap** needs no
-  pin: a tmux server that reads no configuration passes no focus reports on,
-  so the app is never told that its user left. Phases 179 and 205 send the
-  reports themselves (`docs/slash-commands/recap.md`).
+  `docs/tools/tool-groups.md`; and **Auto recap** exported at never, since
+  half an hour without a key would have a conversation recapped mid-phase on
+  a machine slow enough to get there — Phases 179 and 206 set a wait of their
+  own, and type the terminal's focus reports in, which a tmux nobody is
+  attached to never sends, `docs/slash-commands/recap.md`), run before the
+  phase's first launch, so a phase run on its own is as hermetic as one run by
+  the suite.
 
 That isolation is what makes the parallel runner *correct* rather than
 merely fast: the phases were already independent scenarios on separate

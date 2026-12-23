@@ -46,7 +46,7 @@ impl Session<'_> {
         // it; the wait for a recap does, at the loop bottom
         // (docs/slash-commands/recap.md).
         if matches!(event, Event::FocusGained | Event::FocusLost) {
-            self.app.set_away(event == Event::FocusLost);
+            self.recap_timer.focus(event == Event::FocusGained);
             return Ok(Flow::Continue);
         }
         // ↑, Ctrl+R and a send read or add to the input history: no event

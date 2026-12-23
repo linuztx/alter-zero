@@ -330,8 +330,8 @@ running and checks that the command also exits (`vendor/README.md`).
   second level and wakes at the slot's start to move it down a level, then at
   the deadline. Every deadline past 64 ms takes those two steps, which is
   why a toast's one frame costs three wakeups.
-- **The wait for a recap**: with the terminal out of focus and a
-  conversation worth one, a single deadline half an hour away
+- **The wait for a recap**: with a conversation worth one and a terminal
+  that lost the focus, or never says, a single deadline half an hour away
   (`docs/slash-commands/recap.md`). It draws nothing and polls nothing. The
   timer wheel moves it down a level at a time, as it does a countdown's, so
   the whole half hour costs a handful of wakeups, and phase 179 sees none of

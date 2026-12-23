@@ -340,17 +340,17 @@ turn to finish, or press **Esc** to stop it.
 
 One is written only when all of these hold:
 
-1. Your terminal reports when it loses the focus. Inside tmux that needs
-   `set -g focus-events on` in `~/.tmux.conf`; detach and attach again after
-   adding it.
-2. It was out of focus for half an hour after the agent had finished,
-   background agents included, or for as long as **Auto recap** in `/settings`
-   says. On Linux and macOS the time the computer sleeps does not count.
-3. The conversation has at least three finished turns, and two of them since
+1. You were away for half an hour after the agent had finished, background
+   agents included, or for as long as **Auto recap** in `/settings` says. The
+   wait runs from when the terminal lost the focus, or from your last key if
+   it doesn't report that. On Linux and macOS the time the computer sleeps
+   does not count.
+2. The conversation has at least three finished turns, and two of them since
    its last recap. A turn you stopped is not a finished one.
-4. **Auto recap** is not set to `never`.
+3. **Auto recap** is not set to `never`.
 
-`/recap` writes one at any time, whatever the terminal reports.
+A terminal that still has the focus is taken to have you at it, however long
+you type nothing. `/recap` writes one at any time.
 
 ## Still stuck?
 

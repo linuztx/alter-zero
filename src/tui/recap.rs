@@ -111,13 +111,14 @@ impl Session<'_> {
     }
 
     /// The loop bottom's half: stop a recap that may no longer land, and tell
-    /// the timer whether one nobody asked for is wanted now — which with the
-    /// user here is one flag read.
+    /// the timer whether one nobody asked for is wanted now — which it does
+    /// not ask at a terminal that has the focus.
     pub(crate) fn sync_recap(&mut self) {
         if self.recap_job.is_some() && !self.app.recap_stands() {
             self.stop_recap_job();
         }
-        self.recap_timer.sync(self.app.recap_wait(), Instant::now());
+        self.recap_timer
+            .sync(|| self.app.recap_wait(), Instant::now());
     }
 
     /// The wait is over: ask for the recap, unless it is no longer wanted or

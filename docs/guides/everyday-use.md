@@ -295,15 +295,17 @@ It covers what you set out to do, what is finished, what is still open, and
 the next step when the conversation names one. You can keep typing while it is
 written. **Esc** stops it, and so does sending a message.
 
-You also get one without asking. When the terminal has been out of focus for
-half an hour and the agent has nothing left to do, a recap is written for you
-to find when you come back. A shell in the background, such as a dev server,
-does not hold it off; an agent still working there does. It needs at least
-three finished turns, and two more before the next one. Come back sooner and
-none is written.
+You also get one without asking. When you have been away for half an hour and
+the agent has nothing left to do, a recap is written for you to find when you
+come back. A shell in the background, such as a dev server, does not hold it
+off; an agent still working there does. It needs at least three finished
+turns, and two more before the next one. Come back sooner and none is
+written.
 
-- Your terminal has to report when it loses the focus. Most do. Inside tmux,
-  add `set -g focus-events on` to `~/.tmux.conf`, reload it with
+- You are away once the terminal has lost the focus. Some terminals don't say
+  that they did, and there it is half an hour without a key, so you may get
+  one while you read. tmux is one of them until you add
+  `set -g focus-events on` to `~/.tmux.conf`, reload it with
   `tmux source-file ~/.tmux.conf`, then detach and attach again.
 - The recap is for you. The model never reads it, so it changes nothing about
   what the agent does next. It is saved with the conversation, and `/resume`

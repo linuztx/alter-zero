@@ -36,12 +36,10 @@ pub enum RecapOutcome {
     Failed(RecapTrigger, String),
 }
 
-/// What [`App`] keeps of the recap: whether its user is away, and the one
-/// request whose answer may still land.
+/// What [`App`] keeps of the recap: the one request whose answer may still
+/// land.
 #[derive(Debug, Default)]
 pub(super) struct RecapState {
-    /// The terminal is out of focus, and nothing was typed in it since.
-    away: bool,
     asked: Option<Asked>,
     /// Rounds handed out so far; the next request's is one more.
     rounds: u64,
@@ -58,37 +56,16 @@ struct Asked {
 }
 
 impl App {
-    /// Say whether the user is away: the terminal lost its focus, or it came
-    /// back or something was typed — for some terminals never say that it did.
-    /// A recap nobody asked for is let go with the absence it was for.
-    pub fn set_away(&mut self, away: bool) {
-        self.recap.away = away;
-        if !away {
-            self.recap.asked = self
-                .recap
-                .asked
-                .filter(|asked| asked.trigger == RecapTrigger::Command);
-        }
-    }
-
-    /// Whether the user is away ([`set_away`](Self::set_away)): what a
-    /// `/worktree` switch hands on, for the terminal says it once.
-    #[must_use]
-    pub const fn is_away(&self) -> bool {
-        self.recap.away
-    }
-
-    /// How long to wait for a recap nobody asked for, while one is wanted —
-    /// what its timer runs on ([`AwayTimer`](crate::recap::AwayTimer)): the
-    /// **Auto recap** row's wait, `None` where it says never. One is wanted
-    /// while the user is away, nothing is left to happen, and the
-    /// conversation has moved on since it was last told
-    /// ([`worth_recapping`]).
+    /// How long to wait for a recap nobody asked for, while one is wanted:
+    /// the **Auto recap** row's wait, or `None` where it says never. One is
+    /// wanted while nothing is left to happen and the conversation has moved
+    /// on since it was last told ([`worth_recapping`]). Whether the user is
+    /// away is the timer's to say ([`AwayTimer`](crate::recap::AwayTimer)).
     #[must_use]
     pub fn recap_wait(&self) -> Option<Duration> {
         self.settings
             .auto_recap()
-            .filter(|_| self.recap.away && self.at_rest() && worth_recapping(&self.history))
+            .filter(|_| self.at_rest() && worth_recapping(&self.history))
     }
 
     /// Nothing runs and nothing is about to: no turn, no subagent whose end
@@ -143,9 +120,9 @@ impl App {
     }
 
     /// Whether the recap being written may still land: in the conversation it
-    /// was asked about, and — unless the user asked for it — only while it is
-    /// still wanted ([`recap_wait`](Self::recap_wait)), which a user who
-    /// came back does not. The boundary stops the request once it may not.
+    /// was asked about, and — unless the user asked for it — only while one
+    /// is wanted at all ([`recap_wait`](Self::recap_wait)). The boundary
+    /// stops the request once it may not.
     #[must_use]
     pub fn recap_stands(&self) -> bool {
         self.recap.asked.is_some_and(|asked| {
@@ -172,6 +149,15 @@ impl App {
     /// conversation it no longer tells.
     pub fn drop_recap(&mut self) {
         self.recap.asked = None;
+    }
+
+    /// Let go of a recap nobody asked for: its user typed something, and is
+    /// at work in the conversation it would tell. The focus coming back is no
+    /// reason to — they came for just that, and it is about to land.
+    pub fn drop_unasked_recap(&mut self) {
+        self.recap
+            .asked
+            .take_if(|asked| asked.trigger == RecapTrigger::Away);
     }
 
     /// [`drop_recap`](Self::drop_recap) for a turn that starts by itself, as
