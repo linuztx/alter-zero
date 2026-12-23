@@ -13,7 +13,7 @@ use std::time::Instant;
 use ratatui::text::Line;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use alter_zero::app::{RecapOutcome, ToastKind};
+use alter_zero::app::{RECAP_OVERTAKEN_NOTICE, RecapOutcome, ToastKind};
 use alter_zero::recap::{NoRecap, Recap, RecapAnswer, RecapRequest, RecapTrigger};
 use alter_zero::stream::CancelToken;
 use alter_zero::ui;
@@ -118,12 +118,17 @@ impl Session<'_> {
         self.term.insert_before(vec![Line::default()]);
     }
 
-    /// The loop bottom's half: stop a recap that may no longer land, and tell
-    /// the timer whether one nobody asked for is wanted now — which it does
-    /// not ask at a terminal that has the focus.
+    /// The loop bottom's half: stop a recap that may no longer land, say so
+    /// where its user would wonder, and tell the timer whether one nobody
+    /// asked for is wanted now — which it does not ask at a terminal that has
+    /// the focus.
     pub(crate) fn sync_recap(&mut self) {
         if self.recap_job.is_some() && !self.app.recap_stands() {
             self.stop_recap_job();
+        }
+        if self.app.take_overtaken_recap() {
+            self.toast(RECAP_OVERTAKEN_NOTICE, ToastKind::Info);
+            self.frame.schedule_frame();
         }
         self.recap_timer
             .sync(|| self.app.recap_wait(), Instant::now());

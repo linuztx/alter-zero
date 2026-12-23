@@ -39,7 +39,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use alter_zero::app::{McpPromptRun, QueuedTurn, Role, ToastKind};
+use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
@@ -393,11 +393,6 @@ impl Session<'_> {
     /// reports the result, exactly like the user's example transcript. See
     /// `docs/tools/background.md`.
     fn start_background_turn(&mut self, notices: &[PendingNotice]) {
-        // Nobody typed this turn, so the `/recap` it stops needs a word
-        // (docs/slash-commands/recap.md).
-        if let Some(notice) = self.app.overtake_recap() {
-            self.toast(notice, ToastKind::Info);
-        }
         let prompt = notices
             .iter()
             .map(|note| note.context.as_str())

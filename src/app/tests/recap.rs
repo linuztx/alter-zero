@@ -205,22 +205,6 @@ fn recap_in_an_agents_session_is_rejected_with_a_toast() {
     assert_eq!(refused(&mut app), elsewhere);
 }
 
-#[test]
-fn a_turn_nobody_typed_says_that_it_stopped_the_recap() {
-    // A subagent's end starts a turn by itself. The user is still waiting
-    // for the recap they asked for, and would never learn what became of it.
-    let mut app = worked();
-    let round = asked(&mut app);
-    assert_eq!(app.overtake_recap(), Some(RECAP_OVERTAKEN_NOTICE));
-    assert!(!app.recapping());
-    assert_eq!(app.apply_recap(written(round)), RecapOutcome::Stale);
-    assert_eq!(app.overtake_recap(), None, "nothing was being written");
-    // One nobody asked for goes the way it came.
-    assert!(app.away_recap_request().is_some());
-    assert_eq!(app.overtake_recap(), None);
-    assert!(!app.recap_stands());
-}
-
 // ===== the answer =====
 
 #[test]
@@ -317,6 +301,44 @@ fn whatever_starts_next_lets_go_of_a_recap() {
                 .any(|item| matches!(item, HistoryItem::Recap(_)))
         );
     }
+}
+
+#[test]
+fn a_start_that_stops_a_recap_says_so_once() {
+    // The user is waiting for the recap they asked for, and may have sent the
+    // next message on their way back to it, or done nothing at all: a
+    // subagent's end starts a turn by itself.
+    let starts: [fn(&mut App); 3] = [
+        App::begin_stream,
+        |app| app.begin_shell("ls"),
+        |app| app.begin_compact(false),
+    ];
+    for start in starts {
+        let mut app = worked();
+        asked(&mut app);
+        assert!(!app.take_overtaken_recap());
+        start(&mut app);
+        assert!(app.take_overtaken_recap());
+        assert!(!app.take_overtaken_recap(), "it was said");
+        // One nobody asked for goes the way it came.
+        let mut app = worked();
+        assert!(app.away_recap_request().is_some());
+        start(&mut app);
+        assert!(!app.take_overtaken_recap());
+    }
+    // What stops it on purpose needs no word: Esc, and leaving the
+    // conversation it would have told.
+    let mut app = worked();
+    asked(&mut app);
+    app.on_key(key(KeyCode::Esc));
+    app.begin_stream();
+    assert!(!app.take_overtaken_recap());
+    let mut app = worked();
+    asked(&mut app);
+    type_str(&mut app, "/clear");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Clear);
+    app.begin_stream();
+    assert!(!app.take_overtaken_recap());
 }
 
 #[test]

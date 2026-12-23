@@ -223,18 +223,22 @@ poll 5 eval '! pane_has "$RP" -F "Since launch"' || fail "/context never closed"
 
 # 6. One the user asked for shows its row. Esc stops it, and nothing else: the
 #    next Esc is the composer's again. A message sent meanwhile stops one too,
-#    and neither is ever told. One that fails says why, in the provider's own
-#    words.
+#    and says so. Neither is ever told. One that fails says why, in the
+#    provider's own words.
 touch "$AS/hold"
 submit "$RP" "/recap"
 away_row "$RP" || fail "/recap showed no row"
 keys "$RP" Escape
 poll 5 away_no_row "$RP" || fail "Esc left the recap being written"
 expect_lacks "$(pane "$RP")" -F "Esc again to edit" "the Esc that stopped the recap primed the backtrack too"
+expect_lacks "$(pane "$RP")" -F "Recap stopped" "the Esc that stopped the recap was announced to its user"
 submit "$RP" "/recap"
 away_row "$RP" || fail "/recap after Esc showed no row"
-away_say "$RP" 6 "question 6"
-expect_lacks "$(pane "$RP")" -F "Recapping" "the recap's row outlived the message sent over it"
+submit "$RP" "question 6"
+away_over="$(wait_pane 5 "$RP" -F "Recap stopped: the conversation has moved on")" || fail "a message stopped the recap without a word"
+dump "a message over it" "$away_over"
+expect_lacks "$away_over" -F "Recapping" "the recap's row outlived the message sent over it"
+wait_summaries 20 "$RP" 6 -S -500 >/dev/null || fail "turn 6 never finished"
 touch "$AS/refuse"
 rm "$AS/hold"
 submit "$RP" "/recap"

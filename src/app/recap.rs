@@ -24,8 +24,8 @@ pub const RECAP_EMPTY_NOTICE: &str = "Nothing to recap";
 /// The toast a second `/recap` raises while the first is being written.
 pub const RECAP_RUNNING_NOTICE: &str = "A recap is already being written";
 
-/// The toast a turn nobody typed raises over the `/recap` it stops.
-pub const RECAP_OVERTAKEN_NOTICE: &str = "Recap stopped: the agent is back at work";
+/// The toast over a `/recap` that something else stopped by starting.
+pub const RECAP_OVERTAKEN_NOTICE: &str = "Recap stopped: the conversation has moved on";
 
 /// What came of a recap's answer ([`App::apply_recap`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,9 @@ pub(super) struct RecapState {
     asked: Option<Asked>,
     /// Rounds handed out so far; the next request's is one more.
     rounds: u64,
+    /// Something started and stopped a `/recap`, which its user is still to
+    /// be told.
+    overtaken: bool,
 }
 
 /// The request being written, as [`App`] remembers it.
@@ -153,10 +156,25 @@ impl App {
             && self.recap_stands()
     }
 
-    /// Let go of the recap being written: Esc, or a turn starting, whose
-    /// conversation it no longer tells.
+    /// Let go of the recap being written: Esc.
     pub fn drop_recap(&mut self) {
         self.recap.asked = None;
+    }
+
+    /// Let go of the recap being written because something is starting, whose
+    /// conversation it would no longer tell: a turn, a `!` command, a
+    /// `/compact`. Whoever asked for one is waiting for it, and may have done
+    /// nothing — a subagent's end starts a turn by itself — so they are told
+    /// ([`take_overtaken_recap`](Self::take_overtaken_recap)).
+    pub(super) fn overtake_recap(&mut self) {
+        self.recap.overtaken |= self.recapping();
+        self.drop_recap();
+    }
+
+    /// Whether to say now that a `/recap` was stopped
+    /// ([`RECAP_OVERTAKEN_NOTICE`]): `true` once for each.
+    pub fn take_overtaken_recap(&mut self) -> bool {
+        std::mem::take(&mut self.recap.overtaken)
     }
 
     /// Let go of a recap nobody asked for: its user typed something, and is
@@ -166,15 +184,6 @@ impl App {
         self.recap
             .asked
             .take_if(|asked| asked.trigger == RecapTrigger::Away);
-    }
-
-    /// [`drop_recap`](Self::drop_recap) for a turn that starts by itself, as
-    /// when a background agent finishes: the user did nothing to stop the
-    /// `/recap` they are waiting for, so this hands back what to tell them.
-    pub fn overtake_recap(&mut self) -> Option<&'static str> {
-        let asked = self.recapping();
-        self.drop_recap();
-        asked.then_some(RECAP_OVERTAKEN_NOTICE)
     }
 
     /// Take a recap's answer. One that lands is recorded where the
