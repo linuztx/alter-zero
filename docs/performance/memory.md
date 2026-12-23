@@ -905,10 +905,14 @@ half an hour. Three things keep it out of the resident figure.
 
 `tests/recap_memory.rs` asks for twenty recaps of an 8 MB conversation from a
 stand-in on the loopback, after a warm-up turn has paid for the HTTP client.
-They raise the peak and the resident size by 0.2 to 0.25 MB in all, a figure
-that has stopped growing by then: four hundred raise it no further. Copying
-the conversation into the request instead raises the peak by 8 MB, and fails
-the gate, which allows 1 MB of peak and 0.5 MB kept.
+They raise private memory by about 0.25 MB in all. That is the allocator
+settling under requests, not anything a recap holds: six thousand more take it
+to between 0.4 and 0.65 MB, and as many ordinary turns to between 0.4 and
+0.5 MB. Copying the conversation into the request instead raises the peak by
+8 MB, and fails the gate, which allows 1 MB of peak and 0.5 MB of private
+memory kept. What is kept is read from `RssAnon`, because the resident size
+also counts however much of the program's code the kernel has mapped, and that
+alone differs by a few hundred kilobytes from run to run.
 
 At rest a session with the feature holds the memory it held without it
 (`docs/performance/text-layout.md`): the wait before a recap nobody asked for

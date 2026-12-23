@@ -133,7 +133,7 @@ fn recap(backend: &LlmBackend, round: u64, history: &[HistoryItem]) {
 
 #[test]
 fn a_recap_costs_one_request_and_leaves_nothing() {
-    let Some(_) = vm_kb("VmHWM:") else {
+    let (Some(_), Some(_)) = (vm_kb("VmHWM:"), vm_kb("RssAnon:")) else {
         eprintln!("no /proc — skipping the resident-memory probe");
         return;
     };
@@ -157,11 +157,17 @@ fn a_recap_costs_one_request_and_leaves_nothing() {
     turn(&backend);
     let _ = std::fs::write("/proc/self/clear_refs", "5");
     let before = vm_kb("VmRSS:").expect("rss");
+    let private = vm_kb("RssAnon:").expect("the private part");
     for round in 1..=20 {
         recap(&backend, round, &history);
     }
     let peak = vm_kb("VmHWM:").expect("hwm").saturating_sub(before);
-    let kept = vm_kb("VmRSS:").expect("rss").saturating_sub(before);
+    // Whatever outlives a recap is private memory. The resident size counts
+    // the program's own code too, and how much of that the kernel has mapped
+    // by now differs by hundreds of kilobytes from one run to the next.
+    let kept = vm_kb("RssAnon:")
+        .expect("the private part")
+        .saturating_sub(private);
     eprintln!("20 recaps of an 8 MB conversation: peak +{peak} KB, kept +{kept} KB");
     assert!(
         peak < 1024,
