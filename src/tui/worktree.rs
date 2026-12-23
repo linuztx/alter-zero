@@ -460,7 +460,7 @@ impl Session<'_> {
             landing: Landing {
                 conversation,
                 resumed,
-                recap_timer: self.recap_timer,
+                recap_timer: self.recap_timer.handed_on(),
                 notice,
                 failure,
             },

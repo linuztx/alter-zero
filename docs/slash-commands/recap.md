@@ -137,9 +137,12 @@ window switched to meanwhile would be typed into the shell.
 - **An Esc on the way out** can be read in one piece with the report behind
   it, `ESC ESC [ O`. crossterm made that an Esc and a typed `[O`; the vendored
   copy reads both events (`vendor/README.md`).
-- **`/worktree` hands the timer on**, with what the terminal has said. It says
-  that it lost the focus once, and the session that takes over in the other
-  checkout would never hear of it (`docs/sessions/worktree.md`).
+- **`/worktree` hands the timer on**, with what the terminal has said
+  (`AwayTimer::handed_on`). It says that it lost the focus once, and the
+  session that takes over in the other checkout would never hear of it
+  (`docs/sessions/worktree.md`). A checkout that outlasts the wait has a recap
+  being written when the switch comes. That one ends with the session that
+  asked for it, and the next session waits for its own.
 
 ## What is asked
 

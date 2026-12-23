@@ -769,6 +769,18 @@ impl AwayTimer {
         }
     }
 
+    /// The timer for the session that takes this one's place, as after a
+    /// `/worktree`: the user is as much away there. A recap being written ends
+    /// with the session that asked for it, so there the wait starts over.
+    #[must_use]
+    pub fn handed_on(self) -> Self {
+        let stage = match self.stage {
+            Stage::Asked { .. } => Stage::Rest,
+            stage => stage,
+        };
+        Self { stage, ..self }
+    }
+
     /// The request this timer fired came back without a recap: worth asking
     /// once more, [`RECAP_RETRY_DELAY`] from `now` — a dropped connection is
     /// back by then — and not a third time.
@@ -790,7 +802,6 @@ mod tests {
         AgentNotice, BackgroundNotice, HookNote, INTERRUPT_NOTICE, Message, Reasoning, ToolCall,
         ToolStatus, TurnSummary,
     };
-    use crate::goal::GoalStatus;
 
     fn message(role: Role, text: impl Into<String>) -> HistoryItem {
         HistoryItem::Message(Message {
@@ -1967,6 +1978,26 @@ mod tests {
         timer.fire();
         timer.failed(after(start, 3_800));
         assert!(timer.due().is_some());
+    }
+
+    #[test]
+    fn an_absence_goes_on_in_the_session_that_takes_over() {
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.focus(false);
+        timer.sync(|| WAIT, start);
+        // A wait goes along as far as it has got.
+        assert_eq!(timer.handed_on().due(), due(start, 0));
+        // A recap being written does not, since whoever asked is gone.
+        timer.fire();
+        let mut next = timer.handed_on();
+        next.sync(|| WAIT, after(start, 1_900));
+        assert_eq!(next.due(), due(start, 1_900));
+        // So does what the terminal said of its focus, which it won't repeat.
+        timer.focus(true);
+        let mut next = timer.handed_on();
+        next.sync(|| panic!("asked"), after(start, 1_900));
+        assert_eq!(next.due(), None);
     }
 
     #[test]
