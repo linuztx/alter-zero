@@ -252,8 +252,11 @@ content:
   object no JSON, and small models write them all the same;
 - a next action that is no text, or that only spells out there is none
   (`"null"`, `"None."`, `"N/A"`), is none;
+- a label of the model's own before either text, `Recap:` or `Next step:`, is
+  dropped, since the cell writes its own;
 - a reply with no such object is no recap, even a line that reads like one,
-  because a refusal must never be shown as where the work stands.
+  because a refusal must never be shown as where the work stands. Nor is one
+  that only repeats the prompt's example, which tells somebody else's work.
 
 Each text is cleaned to one plain line as a title is, with control characters
 and bidi overrides dropped, and cut at 700 and 200 characters.

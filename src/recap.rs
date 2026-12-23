@@ -609,25 +609,42 @@ struct WireRecap {
 }
 
 /// Read a recap out of a model's reply: the last object whose summary says
-/// something, past a code fence, a thought or the empty form the prompt
-/// shows, each text cleaned to one plain line and cut to its cap. `None` when
-/// the reply holds none — a refusal must never be shown as where the work
-/// stands. The caller stamps it.
+/// something, past a code fence, a thought or a form the prompt shows, each
+/// text cleaned to one plain line without a label and cut to its cap. `None`
+/// when the reply holds none — a refusal must never be shown as where the
+/// work stands. The caller stamps it.
 #[must_use]
 pub fn parse_recap(reply: &str) -> Option<Recap> {
     let (summary, next) = json_objects::<WireRecap>(reply).rev().find_map(|wire| {
-        let summary = plain_line(&wire.summary);
-        says_something(&summary).then_some((summary, wire.next_action))
+        let summary = unlabelled(&plain_line(&wire.summary), &["recap", "summary"]);
+        let told = says_something(&summary) && !is_the_prompts(&summary);
+        told.then_some((summary, wire.next_action))
     })?;
     let next = next
         .and_then(|next| serde_json::from_str::<String>(next.get()).ok())
-        .map(|next| plain_line(&next))
+        .map(|next| unlabelled(&plain_line(&next), &["next", "next step", "next action"]))
         .filter(|next| says_something(next) && !spells_null(next));
     Some(Recap {
         summary: cut_chars(&summary, RECAP_SUMMARY_MAX_CHARS),
         next_action: next.map(|next| cut_chars(&next, RECAP_NEXT_MAX_CHARS)),
         timestamp: String::new(),
     })
+}
+
+/// `text` without the one of `labels` a model put before it: the cell writes
+/// its own.
+fn unlabelled(text: &str, labels: &[&str]) -> String {
+    let is_one = |label: &str| labels.iter().any(|known| label.eq_ignore_ascii_case(known));
+    match text.split_once(':') {
+        Some((label, rest)) if is_one(label) => rest.trim_start().to_string(),
+        _ => text.to_string(),
+    }
+}
+
+/// Whether `summary` is the one the prompt's example has: a model that only
+/// repeats it has told nothing of this conversation.
+fn is_the_prompts(summary: &str) -> bool {
+    RECAP_SYSTEM_PROMPT.contains(&format!("\"{summary}\""))
 }
 
 /// Whether `text` holds a word, in any script: an ellipsis is a form left
@@ -1669,10 +1686,41 @@ mod tests {
     }
 
     #[test]
-    fn the_prompts_own_example_is_an_answer() {
-        // The form the prompt teaches is the form the app reads.
-        let example = parse_recap(RECAP_SYSTEM_PROMPT).expect("the prompt shows an answer");
+    fn a_label_the_model_wrote_is_left_to_the_cell() {
+        // The cell says `Recap` and `Next:` itself.
+        for (summary, next) in [
+            ("Recap: The parser is done.", "Next: Run the tests."),
+            ("summary: The parser is done.", "Next step: Run the tests."),
+            ("RECAP:The parser is done.", "next action:  Run the tests."),
+        ] {
+            let reply = serde_json::json!({"summary": summary, "next_action": next}).to_string();
+            assert_eq!(
+                parse_recap(&reply),
+                recap("The parser is done.", Some("Run the tests.")),
+                "{reply}"
+            );
+        }
+        // What only opens on the same word is no label…
+        let reply = r#"{"summary": "Recap lands: it works.", "next_action": "Next.js: upgrade."}"#;
+        assert_eq!(
+            parse_recap(reply),
+            recap("Recap lands: it works.", Some("Next.js: upgrade."))
+        );
+        // …and a label with nothing behind it says nothing.
+        let reply = r#"{"summary": "Done.", "next_action": "Next: none"}"#;
+        assert_eq!(parse_recap(reply), recap("Done.", None));
+        assert_eq!(parse_recap(r#"{"summary": "Recap:"}"#), None);
+    }
+
+    #[test]
+    fn the_prompts_own_example_is_no_recap() {
+        // The form the prompt teaches is the form the app reads…
+        let told = RECAP_SYSTEM_PROMPT.replace("OAuth", "passkeys");
+        let example = parse_recap(&told).expect("the prompt shows an answer");
         assert!(example.next_action.is_some(), "{example:?}");
+        // …but a model that only repeats it has said nothing of this
+        // conversation.
+        assert_eq!(parse_recap(RECAP_SYSTEM_PROMPT), None);
     }
 
     // ===== the wait =====
