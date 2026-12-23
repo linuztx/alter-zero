@@ -43,16 +43,22 @@ def limited(seconds=None):
     return Failed(f"rate limited{wait}")
 
 
+def complaint(reply):
+    """What an error answer says is wrong, wherever its provider puts it."""
+    if isinstance(reply, dict):
+        return next(filter(None, (complaint(reply.get(name)) for name in ("message", "detail", "error"))), "")
+    return reply if isinstance(reply, str) else ""
+
+
 def refused(error):
     """An HTTP error status, with the provider's message where it sent one."""
     if error.code == 429:
         return limited(error.headers.get("Retry-After"))
     try:
-        reply = json.loads(error.read(2**16))
-        reason = reply["error"]["message"] if isinstance(reply.get("error"), dict) else reply["message"]
-    except (AttributeError, KeyError, TypeError, ValueError, OSError, HTTPException):
-        reason = error.reason
-    return Failed(f"HTTP {error.code}: {reason}")
+        reason = complaint(json.loads(error.read(2**16)))
+    except (ValueError, OSError, HTTPException):
+        reason = ""
+    return Failed(f"HTTP {error.code}: {reason or error.reason}")
 
 
 def request(provider, url, headers, payload=None, timeout=20):
@@ -95,14 +101,16 @@ def call(provider, url, tool, arguments, headers=None):
     payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
     reply = response(*request(provider, url, headers, payload))
     result = reply.get("result") or {}
-    texts = [part["text"] for part in result.get("content") or [] if part.get("type") == "text"]
-    error = reply["error"]["message"] if reply.get("error") else texts[0] if result.get("isError") else ""
+    text = "\n".join(part["text"] for part in result.get("content") or [] if part.get("type") == "text")
+    error = ""
+    if reply.get("error") or result.get("isError"):
+        error = complaint(reply) or text or "an error with no details"
     if "rate limit" in error.lower() or (result.get("_meta") or {}).get("ai.exa/rateLimited"):
         wait = re.search(r"retry after: *(\d+)", error, re.I)
         raise limited(wait and wait[1])
     if error:
         raise Failed(error)
-    return "\n".join(texts)
+    return text
 
 
 def session(provider):
@@ -130,26 +138,28 @@ def heading(title, url, date=None):
 def render(text, field, args):
     """A JSON answer as text: the results found, or the page read."""
     reply = json.loads(text)
-    if "retry_after_seconds" in reply:
-        raise limited(reply["retry_after_seconds"])
-    if reply.get("error") or reply.get("code"):
-        raise Failed(str(reply.get("message") or reply["error"]))
-    # Keenable sends the one page it was asked for by itself, not in a list.
-    found = reply.get("results", [reply] if "url" in reply else [])
-    unread = reply.get("errors") or reply.get("failed_results")
-    if unread and not found:
-        raise Failed(json.dumps(unread[0]))
     blocks = []
-    for doc in found[: args.n]:
+    # Keenable sends the one page it was asked for by itself, not in a list.
+    for doc in reply.get("results", [reply] if "url" in reply else [])[: args.n]:
         body = doc.get(field) or ""
         if isinstance(body, list):
             body = "\n…\n".join(body)
         more = doc.get("truncated", False)
         body = cut(body[:-3] if more else body, args.max_chars, doc.get("total_chars", 0), more)
-        if body:
-            date = doc.get("published_at") or doc.get("publish_date")
-            blocks.append(f"{heading(doc.get('title'), doc['url'], date)}\n\n{body}")
-    return BETWEEN_RESULTS.join(blocks)
+        date = doc.get("published_at") or doc.get("publish_date")
+        # A result with no text is still a link to open. A page with none was not read.
+        if body or not args.fetch:
+            blocks.append(f"{heading(doc.get('title'), doc['url'], date)}\n\n{body}".rstrip())
+    if blocks:
+        return BETWEEN_RESULTS.join(blocks)
+    if "retry_after_seconds" in reply:
+        raise limited(reply["retry_after_seconds"])
+    unread = reply.get("errors") or reply.get("failed_results")
+    if unread:
+        raise Failed(" ".join(str(value) for name, value in unread[0].items() if value and name != "url"))
+    if reason := complaint(reply):
+        raise Failed(reason)
+    return ""
 
 
 def keenable(args):
@@ -173,7 +183,10 @@ def exa(args):
         body, more = re.subn(r"\s*\[Showing characters [^\]]*\]\s*$", "", body)
         return body and f"{head}\n\n{cut(body, args.max_chars, more=bool(more))}"
     arguments = {"query": args.query, "numResults": args.n, "objective": args.objective or args.query}
-    results = re.split(r"\n+---\n+(?=Title: )", call("exa", url, "web_search_exa", arguments, headers))
+    text = call("exa", url, "web_search_exa", arguments, headers)
+    if "URL: " not in text:
+        raise Failed(text or "no results")  # Exa says in words that it found nothing.
+    results = re.split(r"\n+---\n+(?=Title: )", text)
     return BETWEEN_RESULTS.join(cut(result, args.max_chars) for result in results[: args.n])
 
 
@@ -300,6 +313,8 @@ def main(argv=None):
         if answer:
             print(answer)
             return 0
+        # Without the addresses: a long one fills the line and hides the reason.
+        reason = re.sub(r"https?://\S+", "…", reason)
         print(f"{provider}: {shorten(reason, 200, placeholder='…')}", file=sys.stderr)
     return 1
 

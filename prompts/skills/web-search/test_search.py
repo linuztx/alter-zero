@@ -206,6 +206,12 @@ class Searching(unittest.TestCase):
         out = run("--provider", "parallel", "q", parallel=plain(json.dumps(doc, indent=2)))[1]
         self.assertEqual(out, f"Title: (untitled)\nURL: {PAGE}\nPublished: 2026-10-09\n\nOne.\n…\nTwo.\n")
 
+    def test_a_result_with_no_text_is_still_a_link(self):
+        reply = plain(keenable_results({**HIT, "snippet": None}, HIT))
+        code, out, err, _ = run("q", keenable=reply)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"Title: A guide\nURL: {PAGE}\n\n---\n\nTitle: A guide\nURL: {PAGE}\n\nHow it works.\n")
+
     def test_tavily_is_keyless_by_its_header(self):
         reply = event({"query": "q", "results": [{"url": PAGE, "title": "A guide", "content": "How it works."}]})
         code, out, _, sent = run("--provider", "tavily", "q", tavily=reply)
@@ -334,23 +340,51 @@ class Reading(unittest.TestCase):
         )
 
     def test_a_missing_page_is_a_failure_in_every_provider(self):
-        for provider, reply in {
-            "keenable": plain(f"Error fetching {PAGE}: The page does not exist. (page_not_found)", isError=True),
-            "exa": event(f"Error fetching URL(s): {PAGE}: CRAWL_NOT_FOUND", isError=True),
-            "parallel": plain(
-                {"results": [], "errors": [{"url": PAGE, "error_type": "http_error", "http_status_code": 404}]}
+        for provider, reply, reason in (
+            (
+                "keenable",
+                plain(f"Error fetching {PAGE}: The page does not exist. (page_not_found)", isError=True),
+                "Error fetching … The page does not exist. (page_not_found)",
             ),
-            "tavily": event({"results": [], "failed_results": [{"url": PAGE, "error": "404 Not Found"}]}),
+            (
+                "exa",
+                event(f"Error fetching URL(s): {PAGE}: CRAWL_NOT_FOUND", isError=True),
+                "Error fetching URL(s): … CRAWL_NOT_FOUND",
+            ),
+            (
+                "parallel",
+                plain(
+                    {
+                        "results": [],
+                        "errors": [{"url": PAGE, "error_type": "http_error", "http_status_code": 404, "content": None}],
+                    }
+                ),
+                "http_error 404",
+            ),
+            (
+                "tavily",
+                event({"results": [], "failed_results": [{"url": PAGE, "error": "404 Not Found"}]}),
+                "404 Not Found",
+            ),
             # Jina passes the site's error page on, under a warning.
-            "jina": Reply(
-                f"Title: Oops\n\nURL Source: {PAGE}\n\nWarning: Target URL returned error 404: Not Found\n\nMarkdown Content:\nOops.",
-                "text/plain",
+            (
+                "jina",
+                Reply(
+                    f"Title: Oops\n\nURL Source: {PAGE}\n\nWarning: Target URL returned error 404: Not Found\n\nMarkdown Content:\nOops.",
+                    "text/plain",
+                ),
+                "the page answered 404: Not Found",
             ),
-        }.items():
+        ):
             with self.subTest(provider):
                 code, out, err, _ = run("--provider", provider, "--fetch", PAGE, **{provider: reply})
-                self.assertEqual((code, out), (1, ""))
-                self.assertRegex(err, rf"^{provider}: .*(404|not_found|NOT_FOUND).*\n$")
+                self.assertEqual((code, out, err), (1, "", f"{provider}: {reason}\n"))
+
+    def test_a_long_address_does_not_push_the_reason_off_the_line(self):
+        url = "https://docs.example.org/" + "a-long-path/" * 20
+        reply = event(f"Error fetching URL(s): {url}: CRAWL_NOT_FOUND", isError=True)
+        err = run("--provider", "exa", "--fetch", url, exa=reply)[2]
+        self.assertEqual(err, "exa: Error fetching URL(s): … CRAWL_NOT_FOUND\n")
 
 
 class FallingThrough(unittest.TestCase):
@@ -404,11 +438,53 @@ class FallingThrough(unittest.TestCase):
                 reply = event(advice, _meta={"ai.exa/rateLimited": True}, **flags)
                 self.assertEqual(run("--provider", "exa", "q", exa=reply)[2], "exa: rate limited\n")
 
+    def test_exa_saying_it_found_nothing_is_not_an_answer(self):
+        # It says so in words: no error, and no empty list to tell it by.
+        code, out, err, _ = run(
+            "q",
+            keenable=plain(keenable_results()),
+            exa=event("No search results found. Please try a different query."),
+            parallel=plain({"results": [{"url": PAGE, "title": "A", "excerpts": ["Text."]}]}),
+        )
+        self.assertEqual((code, out), (0, f"Title: A\nURL: {PAGE}\n\nText.\n"))
+        self.assertEqual(err, "keenable: no results\nexa: No search results found. Please try a different query.\n")
+        self.assertEqual(run("--provider", "exa", "q", exa=event(""))[2], "exa: no results\n")
+
+    def test_results_count_even_beside_a_retry_hint(self):
+        code, out, err, _ = run("q", keenable=plain({**KEENABLE, "retry_after_seconds": 60}))
+        self.assertEqual((code, err, out.count("URL: ")), (0, "", 1))
+
+    def test_the_reason_is_read_wherever_a_provider_puts_it(self):
+        for provider, reply, reason in (
+            # Tavily refuses a key inside an ordinary answer, and says so only in its detail.
+            (
+                "tavily",
+                event(
+                    {
+                        "error": "Search failed",
+                        "status": 401,
+                        "detail": {"error": "Unauthorized: missing or invalid API key."},
+                    }
+                ),
+                "Unauthorized: missing or invalid API key.",
+            ),
+            ("exa", status(400, '{"detail": {"error": "query is too long"}}'), "HTTP 400: query is too long"),
+            ("exa", status(502, "<html>Bad gateway</html>"), "HTTP 502: Its Reason"),
+            ("exa", event("", isError=True), "an error with no details"),
+            (
+                "parallel",
+                Reply('{"jsonrpc": "2.0", "id": 1, "error": {"code": -32603}}'),
+                "an error with no details",
+            ),
+        ):
+            with self.subTest(reason):
+                err = run("--provider", provider, "q", **{provider: reply})[2]
+                self.assertEqual(err, f"{provider}: {reason}\n")
+
     def test_no_failure_stops_at_the_first_provider(self):
         long = "The tool\nchanged. " + "Read on. " * 90
         for failure, reason in {
             "no results": (plain(keenable_results()), "no results"),
-            "a result with no text": (plain(keenable_results({**HIT, "snippet": ""})), "no results"),
             "forbidden": (status(403, "error code: 1010"), "HTTP 403: Its Reason"),
             "a refused key": (
                 status(401, '{"error": "requires_auth", "message": "Invalid API key."}'),

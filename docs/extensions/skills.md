@@ -271,9 +271,12 @@ start of a page for all of it.
   token as an OAuth sign-in, and a keyless call names the app in
   `X-Keenable-Title`, as its docs ask. An objective past 1000 characters is an
   error.
-- **Exa** answers in one server-sent event, as text rather than JSON. Cloudflare
-  in front of it refuses urllib's default user agent (error 1010), so every
-  request names itself. A spent quota is HTTP 429, or a flagged result
+- **Exa** answers in one server-sent event, as text rather than JSON, and says in
+  words that it found nothing (*No search results found. Please try a different
+  query.*), with no error. So text with no `URL:` in it is a reason, not an
+  answer: taken for one, it ended the search there. Cloudflare in front of Exa
+  refuses urllib's default user agent (error 1010), so every request names
+  itself. A spent quota is HTTP 429, or a flagged result
   (`_meta["ai.exa/rateLimited"]`) advising the assistant what to tell the user. A
   page stops at 40,000 bytes whatever was asked for, with a note naming a tool the
   model doesn't have; the script replaces the note with its own, which gives no
@@ -286,7 +289,8 @@ start of a page for all of it.
 - **Tavily** answers a keyless call with a 401 OAuth challenge unless it carries
   `X-Tavily-Access-Mode: keyless`. Its failures are ordinary HTTP 200 answers: a
   spent quota as `{code, message, retry_after_seconds, …}`, a page it could not
-  read in `failed_results`.
+  read in `failed_results`, a refused key as `Search failed` with the reason only
+  in its `detail`.
 - **Jina Reader** answers a missing page with HTTP 200, the site's error page and a
   `Warning: Target URL returned error 404` above it, which the script reads as a
   failure. It takes a query string for its own options and decodes the path once,
@@ -299,13 +303,16 @@ start of a page for all of it.
 
 **No failure stops at the first provider.** A refusal, an outage, a timeout, a
 body cut short, a changed answer and an empty one all go on to the next, a 403
-included: Cloudflare's or a proxy's says nothing about the other four. The line
-on stderr is short and never the provider's own words for a spent quota, because
-they are an offer to sign up, pay per call or answer a survey, and the body tells
-the agent to take none. Another error's message is passed on, cut to a line. What
-Python says of an answer it can't read is reduced to the kind of error, since the
-text can quote what was sent, a key included. The five timeouts add up to less
-than the two minutes a shell command gets.
+included: Cloudflare's or a proxy's says nothing about the other four. Results
+are never thrown away, though: one with no text is still a link to open, and any
+are kept when a retry hint comes beside them. The line on stderr is short and
+never the provider's own words for a spent quota, because they are an offer to
+sign up, pay per call or answer a survey, and the body tells the agent to take
+none. Another error's message is passed on, cut to a line and without the
+addresses in it, since a long one filled the line and hid what was wrong with the
+page. What Python says of an answer it can't read is reduced to the kind of
+error, since the text can quote what was sent, a key included. The five timeouts
+add up to less than the two minutes a shell command gets.
 
 **What leaves the machine.** Every query and address reaches a third party, so
 the body forbids private ones, and the script refuses to send an address that
