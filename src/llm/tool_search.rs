@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use super::config::ModelConfig;
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
 use super::{ChatMessage, WireApi, flatten_text};
-use crate::mcp::parse_wire_name;
+use crate::mcp::{MCP_TOOL_PREFIX, parse_wire_name};
 
 /// The search tool's wire name: one lowercase word, the task tools'
 /// convention.
@@ -64,8 +64,9 @@ pub const LISTING_HEADER: &str = "The following tools are deferred: their schema
      Call toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before calling it. \
      A loaded tool stays loaded in later turns.";
 
-/// The sentence the listing adds when it names an MCP tool.
-const LISTING_MCP_NAMES: &str = "An MCP tool's full name is mcp__<server>__<tool>.";
+/// The sentence the listing adds when it names an MCP tool: how to read a
+/// line [`line_prefix`] heads.
+const LISTING_MCP_NAMES: &str = "An MCP tool's full name is its line's prefix, then its name.";
 
 /// What a `toolsearch` call with no query is answered with.
 const SEARCH_NEEDS_QUERY: &str =
@@ -493,12 +494,23 @@ pub struct Search {
     pub ambiguous: Vec<(String, Vec<String>)>,
 }
 
+/// What heads a group's line in the [`listing`]: a server's tools carry
+/// their names' own prefix, so the line spells each tool as a call does and
+/// the model has one spelling to search for.
+fn line_prefix(group: &str, server: bool) -> String {
+    if server {
+        format!("{MCP_TOOL_PREFIX}{group}__")
+    } else {
+        group.to_string()
+    }
+}
+
 /// The reminder's section naming every deferred tool, kept within `budget`
 /// tokens (`docs/tools/tool-search.md` *The listing*): the built-in tools
-/// first, then each server in name order. Over budget, the server with the
-/// most tools shrinks to its count and a search hint, then the next, until
-/// the section fits; the built-in tools stay named. Empty for an empty
-/// catalog.
+/// first, then each server in name order, under the prefix its tools' names
+/// share. Over budget, the server with the most tools shrinks to its count
+/// and a search hint, then the next, until the section fits; the built-in
+/// tools stay named. Empty for an empty catalog.
 #[must_use]
 pub fn listing(catalog: &Catalog, budget: usize) -> String {
     if catalog.is_empty() {
@@ -521,7 +533,9 @@ pub fn listing(catalog: &Catalog, budget: usize) -> String {
     }
     let mut lines: Vec<String> = groups
         .iter()
-        .map(|(&(_, group), names)| format!("{group}: {}", names.join(", ")))
+        .map(|(&(server, group), names)| {
+            format!("{}: {}", line_prefix(group, server), names.join(", "))
+        })
         .collect();
     let render = |lines: &[String]| format!("{header}\n\n{}", lines.join("\n"));
     let mut largest: Vec<(usize, &str, usize)> = groups
@@ -546,9 +560,10 @@ pub fn listing(catalog: &Catalog, budget: usize) -> String {
 
 /// A server's line once the listing shrinks it: its tool count and the
 /// search that lists them.
-fn shrunk_line(group: &str, count: usize) -> String {
+fn shrunk_line(server: &str, count: usize) -> String {
     format!(
-        "{group}: {count} {} — toolsearch \"+{group} …\"",
+        "{}: {count} {} — toolsearch \"+{server} …\"",
+        line_prefix(server, true),
         tools_noun(count)
     )
 }
@@ -598,9 +613,14 @@ pub fn listed_groups(section: &str) -> Vec<ListedGroup<'_>> {
 }
 
 /// One line of a rendered [`listing`] read back: a group's names, or its
-/// count once shrunk.
+/// count once shrunk. Only what [`line_prefix`] writes heads one.
 fn listed_group(line: &str) -> Option<ListedGroup<'_>> {
-    let (group, names) = line.split_once(": ")?;
+    let (head, names) = line.split_once(": ")?;
+    let group = if head == BUILTIN_GROUP {
+        head
+    } else {
+        head.strip_prefix(MCP_TOOL_PREFIX)?.strip_suffix("__")?
+    };
     if group.is_empty() || group.contains(char::is_whitespace) || names.trim().is_empty() {
         return None;
     }
@@ -1911,12 +1931,42 @@ mod tests {
             "The following tools are deferred: their schemas are not loaded. Call \
              toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
              calling it. A loaded tool stays loaded in later turns. An MCP tool's full name \
-             is mcp__<server>__<tool>.\n\
+             is its line's prefix, then its name.\n\
              \n\
              builtin: bashsend\n\
-             github: create_issue, create_pull_request, get_issue, list_commits\n\
-             linear: create_issue, list_projects"
+             mcp__github__: create_issue, create_pull_request, get_issue, list_commits\n\
+             mcp__linear__: create_issue, list_projects"
         );
+    }
+
+    #[test]
+    fn a_listed_name_after_its_lines_prefix_selects_its_tool() {
+        // One spelling, on the page as in the call: what heads a server's
+        // line and a name on it are the tool's full name.
+        let catalog = catalog();
+        let listing = listing(&catalog, 4_000);
+        let (_, lines) = listing.split_once("\n\n").expect("a header, then lines");
+        let mut listed = Vec::new();
+        for line in lines.lines() {
+            let (prefix, names) = line.split_once(": ").expect("a prefix and names");
+            let prefix = if prefix == BUILTIN_GROUP { "" } else { prefix };
+            for name in names.split(", ") {
+                let full = format!("{prefix}{name}");
+                assert_eq!(
+                    catalog.search(&format!("select:{full}"), 1).loaded,
+                    [full.as_str()],
+                    "{line}"
+                );
+                listed.push(full);
+            }
+        }
+        listed.sort();
+        let named: Vec<&str> = catalog
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect();
+        assert_eq!(listed, named);
     }
 
     #[test]
@@ -1945,8 +1995,8 @@ mod tests {
         assert!(
             shrunk.ends_with(
                 "builtin: bashsend\n\
-                 github: 4 tools — toolsearch \"+github …\"\n\
-                 linear: create_issue, list_projects"
+                 mcp__github__: 4 tools — toolsearch \"+github …\"\n\
+                 mcp__linear__: create_issue, list_projects"
             ),
             "{shrunk}"
         );
@@ -1963,8 +2013,8 @@ mod tests {
         assert!(
             shrunk.ends_with(
                 "builtin: bashsend\n\
-                 github: 4 tools — toolsearch \"+github …\"\n\
-                 linear: 4 tools — toolsearch \"+linear …\""
+                 mcp__github__: 4 tools — toolsearch \"+github …\"\n\
+                 mcp__linear__: 4 tools — toolsearch \"+linear …\""
             ),
             "{shrunk}"
         );
@@ -1975,8 +2025,8 @@ mod tests {
         let shrunk = listing(&catalog(), 1);
         assert!(
             shrunk.ends_with(
-                "github: 4 tools — toolsearch \"+github …\"\n\
-                 linear: create_issue, list_projects"
+                "mcp__github__: 4 tools — toolsearch \"+github …\"\n\
+                 mcp__linear__: create_issue, list_projects"
             ),
             "{shrunk}"
         );
@@ -2000,12 +2050,12 @@ mod tests {
                 ListedGroup {
                     group: "github",
                     tools: 4,
-                    line: "github: 4 tools — toolsearch \"+github …\"",
+                    line: "mcp__github__: 4 tools — toolsearch \"+github …\"",
                 },
                 ListedGroup {
                     group: "linear",
                     tools: 2,
-                    line: "linear: create_issue, list_projects",
+                    line: "mcp__linear__: create_issue, list_projects",
                 },
             ]
         );
@@ -2018,14 +2068,20 @@ mod tests {
         // its header: only the session's own rendering — its header, then
         // nothing but group lines to the reminder's closing tag — reads as
         // groups (docs/context/context-usage.md).
-        let quoted = format!(
-            "{LISTING_HEADER}\n\nlinear: list_issues\nThen ask for an issue.\n</system-reminder>"
-        );
-        assert!(listed_groups(&quoted).is_empty());
-        assert!(listed_groups("Deferred elsewhere\n\nlinear: list_issues").is_empty());
-        assert!(
-            listed_groups(&format!("{LISTING_HEADER}\n\nlinear: \n</system-reminder>")).is_empty()
-        );
+        let line = "mcp__linear__: list_issues";
+        let headed = |body: &str| format!("{LISTING_HEADER}\n\n{body}\n</system-reminder>");
+        assert_eq!(listed_groups(&headed(line)).len(), 1);
+        for body in [
+            &format!("{line}\nThen ask for an issue."),
+            "mcp__linear__: ",
+            // Neither the built-in tools' line nor a server's prefix.
+            "linear: list_issues",
+            "mcp__linear: list_issues",
+            "mcp____: list_issues",
+        ] {
+            assert!(listed_groups(&headed(body)).is_empty(), "{body}");
+        }
+        assert!(listed_groups(&format!("Deferred elsewhere\n\n{line}")).is_empty());
         let whole = format!("{}\n</system-reminder>", listing(&catalog(), 4_000));
         assert_eq!(listed_groups(&whole).len(), 3);
         let bare = listing(&Catalog::new([spec("bashsend", "")]), 4_000);

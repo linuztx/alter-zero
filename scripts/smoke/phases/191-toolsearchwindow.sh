@@ -137,7 +137,7 @@ dump "the footer once the window is known" "$footer"
 
 # 3. The context the next request derives lists them already.
 keys "$S191" C-d
-listing="$(wait_pane 5 "$S191" -F "fixture: echo_text")" || fail "Ctrl+D does not list the tools the learned window deferred"
+listing="$(wait_pane 5 "$S191" -F "mcp__fixture__: echo_text")" || fail "Ctrl+D does not list the tools the learned window deferred"
 dump "Ctrl+D once the window is known" "$listing"
 keys "$S191" q
 wait_for 5 "$S191" -E '^❯' || fail "q did not close Ctrl+D"
@@ -147,4 +147,4 @@ ask "$S191" "second message"
 last="$(tail -n 1 "$STUB_LOG")"
 expect_has "$last" -F '"toolsearch"' "the window learned late did not defer the server's tools"
 expect_lacks "$last" -F '"mcp__fixture__echo_text"' "the request after the window was learned still offers the tools"
-expect_has "$last" -F 'fixture: echo_text, echo_text_10' "the request's reminder does not list the deferred tools"
+expect_has "$last" -F 'mcp__fixture__: echo_text, echo_text_10' "the request's reminder does not list the deferred tools"

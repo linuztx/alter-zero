@@ -6109,7 +6109,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             listing.starts_with("The following tools are deferred"),
             "{listing}"
         );
-        assert!(listing.ends_with("\n\nfix: echo"), "{listing}");
+        assert!(listing.ends_with("\n\nmcp__fix__: echo"), "{listing}");
         let roomy = windowed_backend(1, None).with_mcp(manager);
         assert_eq!(ReplySource::deferred_tool_listing(&roomy, 4_000), "");
     }
@@ -6938,7 +6938,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let briefing = body_text(&first["messages"][1]);
         assert!(
             briefing.contains("The following tools are deferred")
-                && briefing.contains("\n\nfix: echo"),
+                && briefing.contains("\n\nmcp__fix__: echo"),
             "{briefing}"
         );
         let loaded = answered(&requests[1], "s1");

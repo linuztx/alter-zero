@@ -99,19 +99,31 @@ line per group: `builtin` first, then each server in name order.
 The following tools are deferred: their schemas are not loaded. Call
 toolsearch with "select:<name>[,<name>…]" or keywords to load one before
 calling it. A loaded tool stays loaded in later turns. An MCP tool's full
-name is mcp__<server>__<tool>.
+name is its line's prefix, then its name.
 
 builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
-github: add_issue_comment, create_issue, create_pull_request, get_file_contents, …
-linear: create_issue, list_issues, update_issue, …
+mcp__github__: add_issue_comment, create_issue, create_pull_request, …
+mcp__linear__: create_issue, list_issues, update_issue, …
 ```
 
-- **Size.** About 4 tokens a name: 133 MCP tools list in 625 tokens.
+- **One spelling.** A server's line opens on the prefix its tools' names
+  share, so the listing spells a tool as a call does. It used to open on
+  the server's name (`github: create_issue, …`), with the header saying how
+  to build the full one. Once the header also said that a load lasts, the
+  model loaded the tools that go together in its first reply, and often
+  asked for them both ways: `select:mcp__vercel__get_domain_price,…`, then
+  `select:get_domain_price,…`. That was 26 of 60 first replies on Chat
+  Completions, and 1 of 60 with the prefix; on Messages with thinking off,
+  18 of 24 and then 5. Every name spelled in full costs twice the tokens and
+  had the model load one tool at a time: 33 of 40 third turns searched,
+  against 4 (*Loaded once* has the sessions).
+- **Size.** About 4 tokens a name, and 5 a server for its prefix: 133 MCP
+  tools of two servers list in about 650 tokens.
 - **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
   context window (Hermes's budget). When the names don't fit, the largest
   server shrinks to one line, its name, tool count and a search hint
-  (`github: 98 tools — toolsearch "+github …"`). Then the next largest
-  shrinks, and so on until the listing fits.
+  (`mcp__github__: 98 tools — toolsearch "+github …"`). Then the next
+  largest shrinks, and so on until the listing fits.
 - **Re-rendered with its siblings.** `Session::sync_listings` reads the
   section from the backend that left the tools out
   (`ReplySource::deferred_tool_listing`), so it names exactly what the
@@ -127,7 +139,7 @@ linear: create_issue, list_issues, update_issue, …
   one note to `history` at the frontier, wrapped in a `<system-reminder>`,
   the shape a hook's additional context already takes
   (`docs/extensions/hooks.md`). It reads
-  `Deferred tools now available: github: create_gist, …` or
+  `Deferred tools now available: mcp__github__: create_gist, …` or
   `No longer available: …`.
   - The summarizer never reads the note (`reminder::is_reminder`).
   - The next rebuild folds the change into the section.
@@ -227,6 +239,32 @@ mcp__vercel__get_domain_price is already loaded. Call it; do not load it again.
 - **Keywords count the same tools.** A keyword search ranks and stops at
   `max_results` as ever, then loads what is missing of what it found. The same
   words a second time load nothing, rather than the next tools down.
+
+**Measured** with Haiku 5.5 on both wires it serves, 60 sessions of the
+unchanged binary against 60 of this one. A session is three turns: "use the
+vercel mcp to check the price of" one domain, then of another, then a third's
+availability and price.
+
+| in 60 sessions | Chat Completions, before | after | Messages, before | after |
+| --- | --- | --- | --- | --- |
+| a later turn searched for a tool it held | 20 | 0 | 8 | 1 |
+| a schema was sent a second time | 22 | 0 | 9 | 0 |
+| third turns that searched at all | 52 | 12 | 50 | 8 |
+| searches | 116 | 74 | 112 | 68 |
+| requests | 473 | 432 | 471 | 428 |
+
+What each part did, in 48 sessions an arm:
+
+- The closing line, without the header's sentence, already stopped every
+  repeat on Chat Completions.
+- The header's sentence has the model load the tools that go together at
+  once: third turns that searched fell from 44 to 27 on Chat Completions and
+  from 40 to 26 on Messages. The prefix on a server's line did the rest
+  (*The listing*).
+- Longer headers did no better, nor did a sentence in `toolsearch`'s own
+  description, so it has none.
+- Asked for the same tool again and nothing more, the model never searched
+  for it in a later turn, before the change or after it.
 
 ### `toolcall`
 
@@ -736,7 +774,8 @@ unless what they are built from does, and what is new goes at the frontier.
 
 - **Unit tests, pure:**
   - BM25 ranking and `select:` resolution over a fixed catalog;
-  - each rung of the listing's budget;
+  - each rung of the listing's budget, and a listed name after its line's
+    prefix selecting its tool;
   - a tool the context holds named and not loaded again, by `select:` and by
     keywords, in the same round and in a later turn, for the lead and a
     fresh agent, until a compaction drops it or its server changes it

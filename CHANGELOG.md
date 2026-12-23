@@ -158,7 +158,9 @@ release heading when a version is cut.
   search**, the search that loads a tool now tells the model that it stays
   loaded, so a later question about the same thing uses it without loading it
   again. A model that searches for it anyway is told it is already loaded,
-  and its schema isn't sent a second time.
+  and its schema isn't sent a second time. The model also sees each tool
+  under the one name it calls it by, so it seldom searches for the same tools
+  twice in one reply.
   [Tool search](docs/tools/tool-search.md#loaded-once)
 
 ## [0.24.0] - 2026-12-18
