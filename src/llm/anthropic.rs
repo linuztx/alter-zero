@@ -1436,9 +1436,13 @@ mod tests {
             name: tool_search::TOOL_SEARCH_TOOL_NAME.to_string(),
             arguments: format!(r#"{{"query":"select:{names}"}}"#),
         };
-        tool_search::run_tool_search(&tool_search::Catalog::new(deferred.to_vec()), &call)
-            .context_text()
-            .to_string()
+        tool_search::run_tool_search(
+            &tool_search::Catalog::new(deferred.to_vec()),
+            &mut tool_search::LoadedTools::default(),
+            &call,
+        )
+        .context_text()
+        .to_string()
     }
 
     fn tool_names(payload: &Value) -> Vec<&str> {
@@ -1539,7 +1543,9 @@ mod tests {
         let payload = build_native_payload(&cfg(), &[], &messages, &render);
         assert_eq!(
             payload["messages"][1]["content"][0]["content"],
-            "Loaded 1 tool: bashsend. Call it directly."
+            "Loaded 1 tool: bashsend. Call it directly.\n\
+             This tool is now loaded and stays in context. Call it whenever you need it, in \
+             later turns too; do not load it again."
         );
     }
 

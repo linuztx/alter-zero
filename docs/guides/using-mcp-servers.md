@@ -290,8 +290,10 @@ up to more than 5% of the model's context window, or 10,000 tokens if that is
 less, they stay out of the requests. The model sees each tool's name, grouped
 by server, and loads the few a task needs with a search, shown as
 `ToolSearch(<query>)` over how many it loaded: `Loaded 2 tools`. It then calls
-them as usual: approval prompts and hooks see the real tool. Subagents do the
-same with the tools their type allows.
+them as usual: approval prompts and hooks see the real tool. A loaded tool
+stays loaded for the rest of the conversation, so your next question about the
+same thing needs no search; after a compaction the model loads again what it
+still needs. Subagents do the same with the tools their type allows.
 `/context` counts the names in its **MCP tools** row and marks each such
 server `deferred`.
 

@@ -7,7 +7,7 @@
 //! network; the backend hands it specs and gets back text and names.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -57,9 +57,12 @@ const DEFER_THRESHOLD_CAP: usize = 10_000;
 const WINDOW_SHARE_PERCENT: usize = 5;
 
 /// The listing's opening sentences, which `/context` finds the section by
-/// (`docs/context/context-usage.md`).
+/// (`docs/context/context-usage.md`). Every request repeats the first, so
+/// the last says a load outlives its turn (`docs/tools/tool-search.md`
+/// *Loaded once*).
 pub const LISTING_HEADER: &str = "The following tools are deferred: their schemas are not loaded. \
-     Call toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before calling it.";
+     Call toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before calling it. \
+     A loaded tool stays loaded in later turns.";
 
 /// The sentence the listing adds when it names an MCP tool.
 const LISTING_MCP_NAMES: &str = "An MCP tool's full name is mcp__<server>__<tool>.";
@@ -478,12 +481,14 @@ fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> 
         .then(|| &text[prefix.len()..])
 }
 
-/// What a `toolsearch` query found: the full names it loads, in order, the
-/// names it didn't know, and each short name more than one server has, with
-/// the full names to choose from.
+/// What a `toolsearch` query found: the full names it loads, in order, those
+/// the context holds already ([`LoadedTools`]), the names it didn't know, and
+/// each short name more than one server has, with the full names to choose
+/// from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Search {
     pub loaded: Vec<String>,
+    pub held: Vec<String>,
     pub unknown: Vec<String>,
     pub ambiguous: Vec<(String, Vec<String>)>,
 }
@@ -732,13 +737,100 @@ pub fn defer_companions(specs: Vec<Value>, mode: ToolSearchMode) -> (Vec<Value>,
     (kept, deferred)
 }
 
-/// A `toolsearch` call against `catalog` (`docs/tools/tool-search.md`
-/// *`toolsearch`*): the cell says how many tools it loaded and the model reads
-/// [`result_text`], the schemas inline. Nothing runs,
-/// so nothing asks: the `skill` tool's rule. A `max_results` the model sent
-/// as a string is read too, and anything else unreadable is the default.
+/// The deferred tools whose schemas one agent's context holds, so a search
+/// for one of them doesn't load it again (`docs/tools/tool-search.md` *Loaded
+/// once*): the `skill` tool's rule ([`LoadedSkills`]) for tools. Read off the
+/// agent's messages as its turn starts, and again once a compaction has
+/// swapped them, since the schemas may have gone with it; each search in
+/// between adds what it loads.
+///
+/// [`LoadedSkills`]: super::skill::LoadedSkills
+#[derive(Debug, Default)]
+pub struct LoadedTools {
+    names: BTreeSet<String>,
+}
+
+impl LoadedTools {
+    /// The tools of `catalog` that `messages` loaded: each one whose schema,
+    /// as the catalog has it now, a `toolsearch` result in them carries. A
+    /// tool its server changed since is not among them, so it loads anew.
+    ///
+    /// Only a search's own result counts: a native wire references no other
+    /// (`native_loads`). `secrets` are the session's, whose values the
+    /// recorded result holds masked.
+    #[must_use]
+    pub fn from_messages(
+        catalog: &Catalog,
+        messages: &[ChatMessage],
+        secrets: Option<&crate::secrets::SecretRegistry>,
+    ) -> Self {
+        let mut names = BTreeSet::new();
+        if catalog.is_empty() {
+            return Self { names };
+        }
+        let mut searches: HashSet<&str> = HashSet::new();
+        for message in messages {
+            searches.extend(
+                message
+                    .tool_calls
+                    .iter()
+                    .filter(|call| call.function.name == TOOL_SEARCH_TOOL_NAME)
+                    .map(|call| call.id.as_str()),
+            );
+            let answers_a_search = message.role == "tool"
+                && message
+                    .tool_call_id
+                    .as_deref()
+                    .is_some_and(|id| searches.contains(id));
+            if !answers_a_search {
+                continue;
+            }
+            let answer = flatten_text(&message.content);
+            for name in answered_names(&answer) {
+                let Some(tool) = catalog.get(&name) else {
+                    continue;
+                };
+                let schema = function_line(tool);
+                let masked = secrets.map(|secrets| secrets.redact(&schema));
+                if answer
+                    .lines()
+                    .any(|line| line == schema || masked.as_deref() == Some(line))
+                {
+                    names.insert(name);
+                }
+            }
+        }
+        Self { names }
+    }
+
+    /// `search` with the tools this context holds told apart from those it
+    /// loads, which count as held from here on.
+    fn admit(&mut self, search: Search) -> Search {
+        let (held, loaded): (Vec<String>, Vec<String>) = search
+            .loaded
+            .into_iter()
+            .partition(|name| self.names.contains(name));
+        self.names.extend(loaded.iter().cloned());
+        Search {
+            loaded,
+            held,
+            ..search
+        }
+    }
+}
+
+/// A `toolsearch` call against `catalog` in a context that holds `held`
+/// (`docs/tools/tool-search.md` *`toolsearch`*): the cell says how many tools
+/// it loaded and the model reads [`result_text`], the schemas inline, those
+/// already held left out. Nothing runs, so nothing asks: the `skill` tool's
+/// rule. A `max_results` the model sent as a string is read too, and anything
+/// else unreadable is the default.
 #[must_use]
-pub fn run_tool_search(catalog: &Catalog, call: &ToolCallRequest) -> ToolOutcome {
+pub fn run_tool_search(
+    catalog: &Catalog,
+    held: &mut LoadedTools,
+    call: &ToolCallRequest,
+) -> ToolOutcome {
     let arguments: Value = serde_json::from_str(call.arguments.trim()).unwrap_or(Value::Null);
     let Some(query) = arguments
         .get("query")
@@ -756,7 +848,7 @@ pub fn run_tool_search(catalog: &Catalog, call: &ToolCallRequest) -> ToolOutcome
                 .or_else(|| value.as_str()?.trim().parse().ok())
         })
         .map_or(0, |asked| usize::try_from(asked).unwrap_or(usize::MAX));
-    let search = catalog.search(query, max_results);
+    let search = held.admit(catalog.search(query, max_results));
     let (display, context) = result_text(catalog, &search);
     ToolOutcome::ok(display).with_context(context)
 }
@@ -881,11 +973,17 @@ const FUNCTIONS_CLOSE: &str = "</functions>";
 fn functions_block<'a>(tools: impl IntoIterator<Item = &'a DeferredTool>) -> String {
     let mut block = String::from(FUNCTIONS_OPEN);
     for tool in tools {
-        block.push_str(&format!("\n<function>{}</function>", tool.spec["function"]));
+        block.push('\n');
+        block.push_str(&function_line(tool));
     }
     block.push('\n');
     block.push_str(FUNCTIONS_CLOSE);
     block
+}
+
+/// One tool's line of a [`functions_block`].
+fn function_line(tool: &DeferredTool) -> String {
+    format!("<function>{}</function>", tool.spec["function"])
 }
 
 /// What a search's answer says that its native load (`loaded`) doesn't, in
@@ -947,51 +1045,98 @@ fn direct_line(names: &[&str]) -> String {
 /// A `toolsearch` result: the cell's one line, which counts the tools and
 /// never names them, and the text the model reads, which carries each loaded
 /// tool's schema — the generic wires' form, from which a native wire derives
-/// its own ([`native_answer`]). Names the search couldn't resolve are said
-/// after what it loaded.
+/// its own ([`native_answer`]). What follows the schemas is said on every
+/// wire that can say it: that the load lasts, the tools the context held
+/// already, then the names the search couldn't resolve.
 #[must_use]
 pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
-    let count = search.loaded.len();
-    let (display, mut context) = if count == 0 {
+    let (count, held) = (search.loaded.len(), search.held.len());
+    let display = match (count, held) {
+        (0, 0) => "No matching tools".to_string(),
+        (0, _) => format!("{held} {} already loaded", tools_noun(held)),
+        (_, 0) => format!("Loaded {count} {}", tools_noun(count)),
+        _ => format!(
+            "Loaded {count} {} · {held} already loaded",
+            tools_noun(count)
+        ),
+    };
+    let mut parts = Vec::new();
+    if count > 0 {
+        parts.push(call_line(count));
+        parts.push(functions_block(
+            search.loaded.iter().filter_map(|name| catalog.get(name)),
+        ));
+        parts.push(loaded_line(count));
+    }
+    if held > 0 {
+        parts.push(held_line(&search.held));
+    }
+    if parts.is_empty() {
         let hint = if search.unknown.is_empty() && search.ambiguous.is_empty() {
             " The deferred tools are listed by name in the system reminder."
         } else {
             ""
         };
-        (
-            "No matching tools".to_string(),
-            format!("No tool loaded.{hint}"),
-        )
-    } else {
-        let display = format!("Loaded {count} {}", tools_noun(count));
-        let mut context = if count == 1 {
-            format!(
-                "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
-                 and arguments that match its schema."
-            )
-        } else {
-            format!(
-                "Loaded {count} tools. Call them through {TOOL_CALL_TOOL_NAME}, with their \
-                 full names and arguments that match their schemas."
-            )
-        };
-        context.push('\n');
-        context.push_str(&functions_block(
-            search.loaded.iter().filter_map(|name| catalog.get(name)),
-        ));
-        (display, context)
-    };
+        parts.push(format!("No tool loaded.{hint}"));
+    }
     for (asked, names) in &search.ambiguous {
-        context.push_str(&format!(
-            "\n\"{asked}\" names more than one tool: {}. Select one by its full name.",
+        parts.push(format!(
+            "\"{asked}\" names more than one tool: {}. Select one by its full name.",
             names.join(", ")
         ));
     }
     for asked in &search.unknown {
-        context.push('\n');
-        context.push_str(&unknown_note(asked, &catalog.nearest(asked)));
+        parts.push(unknown_note(asked, &catalog.nearest(asked)));
     }
-    (display, context)
+    (display, parts.join("\n"))
+}
+
+/// What opens an answer that loads `count` tools: how a generic wire calls
+/// them.
+fn call_line(count: usize) -> String {
+    if count == 1 {
+        format!(
+            "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
+             and arguments that match its schema."
+        )
+    } else {
+        format!(
+            "Loaded {count} tools. Call them through {TOOL_CALL_TOOL_NAME}, with their \
+             full names and arguments that match their schemas."
+        )
+    }
+}
+
+/// What closes the schemas of `count` loaded tools: that they stay, the
+/// `skill` tool's closing line ([`loaded_skill_result`]) for tools
+/// (*Loaded once*). It names no wire's way to call one, so a native wire
+/// forwards it as it is.
+///
+/// [`loaded_skill_result`]: crate::skills::loaded_skill_result
+fn loaded_line(count: usize) -> String {
+    if count == 1 {
+        "This tool is now loaded and stays in context. Call it whenever you need it, in later \
+         turns too; do not load it again."
+            .to_string()
+    } else {
+        "These tools are now loaded and stay in context. Call them whenever you need them, in \
+         later turns too; do not load them again."
+            .to_string()
+    }
+}
+
+/// What a search for tools the context holds reads: their names, and to call
+/// them, in no wire's words, as [`loaded_line`] is.
+fn held_line(names: &[String]) -> String {
+    let (are, them) = if names.len() == 1 {
+        ("is", "it")
+    } else {
+        ("are", "them")
+    };
+    format!(
+        "{} {are} already loaded. Call {them}; do not load {them} again.",
+        names.join(", ")
+    )
 }
 
 /// What a search, or a call, reads for a name no deferred tool has: the
@@ -1765,7 +1910,8 @@ mod tests {
             listing(&catalog(), 4_000),
             "The following tools are deferred: their schemas are not loaded. Call \
              toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
-             calling it. An MCP tool's full name is mcp__<server>__<tool>.\n\
+             calling it. A loaded tool stays loaded in later turns. An MCP tool's full name \
+             is mcp__<server>__<tool>.\n\
              \n\
              builtin: bashsend\n\
              github: create_issue, create_pull_request, get_issue, list_commits\n\
@@ -1780,7 +1926,7 @@ mod tests {
             listing(&only, 4_000),
             "The following tools are deferred: their schemas are not loaded. Call \
              toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
-             calling it.\n\
+             calling it. A loaded tool stays loaded in later turns.\n\
              \n\
              builtin: bashsend, bashwait"
         );
@@ -2013,14 +2159,15 @@ mod tests {
     fn a_generic_result_carries_each_loaded_schema_as_json() {
         let catalog = catalog();
         let search = catalog.search("select:mcp__github__get_issue", 5);
-        let (display, context) = result_text(&catalog, &search);
-        assert_eq!(display, "Loaded 1 tool");
+        let (_, context) = result_text(&catalog, &search);
         let spec = &catalog.get("mcp__github__get_issue").expect("listed").spec["function"];
         assert_eq!(
             context,
             format!(
                 "Loaded 1 tool. Call it through toolcall, with its full name and arguments \
-                 that match its schema.\n<functions>\n<function>{spec}</function>\n</functions>"
+                 that match its schema.\n<functions>\n<function>{spec}</function>\n</functions>\n\
+                 This tool is now loaded and stays in context. Call it whenever you need it, in \
+                 later turns too; do not load it again."
             )
         );
     }
@@ -2043,6 +2190,25 @@ mod tests {
             let (display, _) = result_text(&catalog, &catalog.search(query, 5));
             assert_eq!(display, cell, "{query}");
         }
+    }
+
+    /// The model is told where it reads the schemas that a load lasts, as a
+    /// skill's body tells it (docs/tools/tool-search.md *Loaded once*).
+    #[test]
+    fn an_answer_that_loads_tools_closes_on_their_staying_loaded() {
+        let catalog = catalog();
+        let two = catalog.search("select:mcp__github__get_issue,bashsend,nope", 5);
+        let (_, context) = result_text(&catalog, &two);
+        let after = context.split("</functions>\n").nth(1).expect(&context);
+        assert_eq!(
+            after,
+            "These tools are now loaded and stay in context. Call them whenever you need them, \
+             in later turns too; do not load them again.\n\
+             No deferred tool is named \"nope\"."
+        );
+        // Nothing loaded, so nothing to keep.
+        let (_, context) = result_text(&catalog, &catalog.search("kubernetes", 5));
+        assert!(!context.contains("stay"), "{context}");
     }
 
     #[test]
@@ -2247,6 +2413,7 @@ mod tests {
     fn a_search_call_keeps_to_its_max_results() {
         let outcome = run_tool_search(
             &catalog(),
+            &mut LoadedTools::default(),
             &search_call(r#"{"query": "issue", "max_results": 1}"#),
         );
         assert_eq!(outcome.output, "Loaded 1 tool");
@@ -2255,7 +2422,7 @@ mod tests {
 
     #[test]
     fn a_search_call_without_a_query_is_refused_with_why() {
-        let outcome = run_tool_search(&catalog(), &search_call("{}"));
+        let outcome = run_tool_search(&catalog(), &mut LoadedTools::default(), &search_call("{}"));
         assert!(!outcome.ok);
         assert!(outcome.output.contains("query"), "{}", outcome.output);
     }
@@ -2389,9 +2556,155 @@ mod tests {
             name: TOOL_SEARCH_TOOL_NAME.to_string(),
             arguments: format!(r#"{{"query":"select:{names}"}}"#),
         };
-        run_tool_search(&Catalog::new(specs.to_vec()), &call)
-            .context_text()
-            .to_string()
+        run_tool_search(
+            &Catalog::new(specs.to_vec()),
+            &mut LoadedTools::default(),
+            &call,
+        )
+        .context_text()
+        .to_string()
+    }
+
+    // ===== loaded once (docs/tools/tool-search.md *Loaded once*) =====
+
+    /// A search for `query` in a context that holds `loaded`: the cell, and
+    /// what the model reads.
+    fn searched(loaded: &mut LoadedTools, query: &str) -> (String, String) {
+        let arguments = json!({ "query": query }).to_string();
+        let outcome = run_tool_search(&catalog(), loaded, &search_call(&arguments));
+        assert!(outcome.ok, "{}", outcome.output);
+        (outcome.output.clone(), outcome.context_text().to_string())
+    }
+
+    #[test]
+    fn a_tool_already_loaded_is_not_loaded_again() {
+        let mut loaded = LoadedTools::default();
+        let (cell, first) = searched(&mut loaded, "select:mcp__github__get_issue");
+        assert_eq!(cell, "Loaded 1 tool");
+        assert_eq!(answered_names(&first), ["mcp__github__get_issue"]);
+        // Asked for again, by its short name this time: no second schema.
+        let (cell, again) = searched(&mut loaded, "select:get_issue");
+        assert_eq!(cell, "1 tool already loaded");
+        assert_eq!(
+            again,
+            "mcp__github__get_issue is already loaded. Call it; do not load it again."
+        );
+    }
+
+    #[test]
+    fn a_search_loads_only_what_the_context_lacks() {
+        let mut loaded = LoadedTools::default();
+        searched(&mut loaded, "select:mcp__github__get_issue,bashsend");
+        let (cell, answer) = searched(
+            &mut loaded,
+            "select:mcp__github__get_issue,bashsend,list_commits,nope",
+        );
+        assert_eq!(cell, "Loaded 1 tool · 2 already loaded");
+        assert_eq!(answered_names(&answer), ["mcp__github__list_commits"]);
+        let after = answer.split("</functions>\n").nth(1).expect(&answer);
+        assert_eq!(
+            after,
+            "This tool is now loaded and stays in context. Call it whenever you need it, in \
+             later turns too; do not load it again.\n\
+             mcp__github__get_issue, bashsend are already loaded. Call them; do not load them \
+             again.\n\
+             No deferred tool is named \"nope\"."
+        );
+    }
+
+    /// The same keywords find the same tools: once they are loaded, asking
+    /// again loads nothing further down the ranking.
+    #[test]
+    fn the_same_keywords_again_load_nothing_more() {
+        let mut loaded = LoadedTools::default();
+        let (_, first) = searched(&mut loaded, "github issue");
+        let count = answered_names(&first).len();
+        assert!(count > 1, "{first}");
+        let (cell, again) = searched(&mut loaded, "github issue");
+        assert_eq!(cell, format!("{count} tools already loaded"));
+        assert!(answered_names(&again).is_empty(), "{again}");
+    }
+
+    /// A conversation whose search `s1` was answered with `answer`.
+    fn having_searched(answer: &str) -> Vec<ChatMessage> {
+        vec![
+            ChatMessage::user("look at issue 7"),
+            calling(&[("s1", TOOL_SEARCH_TOOL_NAME, r#"{"query":"issue"}"#)]),
+            answered("s1", answer),
+            ChatMessage::assistant("Done."),
+            ChatMessage::user("and issue 8"),
+        ]
+    }
+
+    #[test]
+    fn a_later_turn_knows_what_the_conversation_loaded() {
+        let messages = having_searched(&search_text(&specs(), "mcp__github__get_issue,bashsend"));
+        let mut loaded = LoadedTools::from_messages(&catalog(), &messages, None);
+        let (cell, _) = searched(&mut loaded, "select:mcp__github__get_issue,bashsend");
+        assert_eq!(cell, "2 tools already loaded");
+        // One it never loaded still loads.
+        let (cell, _) = searched(&mut loaded, "select:list_commits");
+        assert_eq!(cell, "Loaded 1 tool");
+        // Nor does a context without the answer hold anything: a compaction
+        // or a rewind took it, so the tool loads again.
+        let mut fresh = LoadedTools::from_messages(&catalog(), &messages[4..], None);
+        let (cell, _) = searched(&mut fresh, "select:mcp__github__get_issue");
+        assert_eq!(cell, "Loaded 1 tool");
+    }
+
+    /// Only a search's own answer is a load: a native wire references no
+    /// other, so a schema the user pasted, or one a refused call was answered
+    /// with, leaves the tool to be loaded.
+    #[test]
+    fn only_a_searchs_own_answer_loads() {
+        let schema = search_text(&specs(), "mcp__github__get_issue");
+        for messages in [
+            vec![ChatMessage::user(schema.as_str())],
+            vec![
+                calling(&[("c1", "mcp__github__get_issue", "{}")]),
+                answered("c1", &schema),
+            ],
+            vec![answered("s1", &schema)],
+        ] {
+            let mut loaded = LoadedTools::from_messages(&catalog(), &messages, None);
+            let (cell, _) = searched(&mut loaded, "select:mcp__github__get_issue");
+            assert_eq!(cell, "Loaded 1 tool", "{messages:?}");
+        }
+    }
+
+    /// The context holds the schema it was given: once the server has another
+    /// for that tool, the tool loads anew.
+    #[test]
+    fn a_tool_whose_schema_changed_loads_anew() {
+        let old = [spec("mcp__github__get_issue", "Its old description.")];
+        let messages = having_searched(&search_text(&old, "mcp__github__get_issue"));
+        let mut loaded = LoadedTools::from_messages(&catalog(), &messages, None);
+        let (cell, answer) = searched(&mut loaded, "select:mcp__github__get_issue");
+        assert_eq!(cell, "Loaded 1 tool");
+        assert!(answer.contains("Get the details of one issue."), "{answer}");
+    }
+
+    /// The record holds what the model read, a secret's value masked; masked,
+    /// a schema is still the one it was given (docs/slash-commands/secrets.md).
+    #[test]
+    fn a_schema_with_a_masked_secret_still_counts() {
+        use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue};
+        let mut store = SecretStore::new();
+        store
+            .apply(&SecretDraft {
+                original: None,
+                name: "DETAIL".into(),
+                value: Some(SecretValue::new("the details of one")),
+                context: String::new(),
+            })
+            .expect("secret");
+        let secrets = SecretRegistry::new(store);
+        let answer = secrets.redact(&search_text(&specs(), "mcp__github__get_issue"));
+        assert!(!answer.contains("the details of one"), "{answer}");
+        let messages = having_searched(&answer);
+        let mut loaded = LoadedTools::from_messages(&catalog(), &messages, Some(&secrets));
+        let (cell, _) = searched(&mut loaded, "select:mcp__github__get_issue");
+        assert_eq!(cell, "1 tool already loaded");
     }
 
     #[test]

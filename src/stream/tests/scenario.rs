@@ -890,6 +890,13 @@ fn the_tool_search_demo_loads_deferred_tools_through_the_real_search() {
         result.contains("<function>") && result.contains("mcp__github__get_issue"),
         "{result}"
     );
+    assert!(
+        result.ends_with(
+            "These tools are now loaded and stay in context. Call them whenever you need \
+             them, in later turns too; do not load them again."
+        ),
+        "{result}"
+    );
 }
 
 #[test]

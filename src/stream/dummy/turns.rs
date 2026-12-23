@@ -1473,8 +1473,9 @@ const TOOL_SEARCH_REPLY: &str = concat!(
     "Two tools loaded, out of six. Their full schemas came back in the \
      search's result, and **ctrl+d** shows them, so I could call \
      `create_issue` next through `toolcall`; its cell would read like any \
-     MCP call. The other four stay names in my reminder until a turn needs \
-     them. This demo has no server to call, so I'll stop here.\n\n",
+     MCP call. Both stay loaded, so a later turn needs no second search. The \
+     other four stay names in my reminder until a turn needs them. This demo \
+     has no server to call, so I'll stop here.\n\n",
     handoff!()
 );
 
@@ -1510,7 +1511,7 @@ const TOOL_SEARCH_CATALOG: [(&str, &str); 6] = [
 /// and the header is the live loop's summary of the call.
 pub(in crate::stream) fn tool_search_turn(cue: &Cue) -> Vec<StreamEvent> {
     use crate::llm::tool_search::{
-        Catalog, TOOL_SEARCH_TOOL_DISPLAY, TOOL_SEARCH_TOOL_NAME, run_tool_search,
+        Catalog, LoadedTools, TOOL_SEARCH_TOOL_DISPLAY, TOOL_SEARCH_TOOL_NAME, run_tool_search,
     };
     let catalog = Catalog::new(TOOL_SEARCH_CATALOG.iter().map(|(name, description)| {
         crate::llm::tools::function_spec(
@@ -1526,7 +1527,7 @@ pub(in crate::stream) fn tool_search_turn(cue: &Cue) -> Vec<StreamEvent> {
         name: TOOL_SEARCH_TOOL_NAME.to_string(),
         arguments: serde_json::json!({"query": "github issue", "max_results": 2}).to_string(),
     };
-    let outcome = run_tool_search(&catalog, &call);
+    let outcome = run_tool_search(&catalog, &mut LoadedTools::default(), &call);
     let (first, second) = reply_parts(TOOL_SEARCH_REPLY);
     let mut events = opening(cue);
     events.extend(say(&first));

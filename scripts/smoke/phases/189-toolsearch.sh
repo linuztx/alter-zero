@@ -9,7 +9,8 @@ smoke_begin
 # Linear server, answered by the real search (docs/tools/tool-search.md *On
 # screen*). As with the skill cell (Phase 76), the cell is the whole visible
 # surface — `● ToolSearch(github issue)` over `⎿  Loaded 2 tools`, the count
-# and no names — while the model reads the two tools' full schemas:
+# and no names — while the model reads the two tools' full schemas, closed by
+# a line saying they stay loaded:
 #   - the schemas never reach the inline conversation;
 #   - Ctrl+D shows them, because they are what the model was sent;
 #   - Ctrl+O keeps the cell and not the schemas, and the composer comes back.
@@ -31,6 +32,7 @@ context="$(wait_pane 5 "$S189" -F "mcp__github__get_issue")" || fail "Ctrl+D doe
 dump "Ctrl+D" "$context"
 expect_has "$context" -F "Call them through toolcall" "Ctrl+D lacks what the search told the model"
 expect_has "$context" -F "mcp__github__create_issue" "Ctrl+D lacks the first loaded tool's schema"
+expect_has "$context" -F "These tools are now loaded and stay in context." "Ctrl+D lacks the line saying the load lasts"
 keys "$S189" q
 wait_for 5 "$S189" -F "dummy_model_name" || fail "the composer did not come back after Ctrl+D"
 

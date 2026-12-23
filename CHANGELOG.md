@@ -154,6 +154,13 @@ release heading when a version is cut.
   them without calling the Skill tool a second time.
   [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
 
+- **Models stop reloading an MCP tool they already have.** Under **Tool
+  search**, the search that loads a tool now tells the model that it stays
+  loaded, so a later question about the same thing uses it without loading it
+  again. A model that searches for it anyway is told it is already loaded,
+  and its schema isn't sent a second time.
+  [Tool search](docs/tools/tool-search.md#loaded-once)
+
 ## [0.24.0] - 2026-12-18
 
 ### Added
