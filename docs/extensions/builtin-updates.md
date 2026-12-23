@@ -187,6 +187,12 @@ this release just wrote. Its record is dropped and nothing else happens.
 A file the user added to a built-in's folder is never looked at: the history
 names the files the seed owns, and nothing else is touched.
 
+**What has been retired so far.** `web-search`'s six `scripts/` became the one
+`search.py` beside its `SKILL.md` (`docs/extensions/skills.md` *web-search*). Their
+lines stay in the history, which is how a launch knows those files; the test
+`a_retired_built_in_file_keeps_its_lines_in_the_shipped_history` names each. A
+file retired later joins that test.
+
 ## What the user sees
 
 - **A copy brought up to date** — one dim toast, `Updated the built-in
@@ -260,5 +266,5 @@ the agent brought up to date, no `.new` written, and the interactive launch
 after it making the offer. A bare `--resume` first: the card landing once the
 picked conversation is back on screen. The older `explore.md` it plants is a
 development version the history lists, byte for byte. Retirement and a `.new`
-mid-merge are `builtins::tests`' alone: no built-in file has been retired yet,
-so the real history names none to plant.
+mid-merge are `builtins::tests`' alone: every file retired so far is too long to
+plant byte for byte in a phase.

@@ -30,7 +30,7 @@ use crate::skills::{
 /// to its source in the code by this module's tests; `skill-creator` teaches
 /// this runtime's own skill format; `jina-reader`
 /// teaches public webpage and PDF retrieval; `web-search` searches the web
-/// with its own scripts; `yt-dlp` teaches media downloads and `flaredantic`
+/// and reads pages with its own script; `yt-dlp` teaches media downloads and `flaredantic`
 /// teaches public localhost sharing through external CLIs (`docs/extensions/skills.md`);
 /// `imagegen`, OpenAI Codex's system skill, makes images with the `imagegen`
 /// tool and is listed only while that tool is offered (`docs/tools/imagegen.md`).
@@ -43,7 +43,7 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 23] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 18] = [
     (
         "alter-zero/SKILL.md",
         include_str!("../../prompts/skills/alter-zero/SKILL.md"),
@@ -89,7 +89,7 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 23] = [
         "imagegen/references/sample-prompts.md",
         include_str!("../../prompts/skills/imagegen/references/sample-prompts.md"),
     ),
-    // The fallback CLI, run through `python3` like web-search's scripts.
+    // The fallback CLI, run through `python3` like web-search's script.
     (
         "imagegen/scripts/image_gen.py",
         include_str!("../../prompts/skills/imagegen/scripts/image_gen.py"),
@@ -116,33 +116,12 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 23] = [
         "web-search/SKILL.md",
         include_str!("../../prompts/skills/web-search/SKILL.md"),
     ),
-    // The scripts its body runs. Seeded without the executable bit (a plain
-    // write), so the body runs each through `python3`. The MCP clients import
-    // `mcp_http.py` from their own directory, and the unit tests stay beside
-    // them in the repository, unseeded.
+    // The script its body runs. Seeded without the executable bit (a plain
+    // write), so the body runs it through `python3`. Its unit tests stay
+    // beside it in the repository, unseeded.
     (
-        "web-search/scripts/keenable_search.py",
-        include_str!("../../prompts/skills/web-search/scripts/keenable_search.py"),
-    ),
-    (
-        "web-search/scripts/exa_search.py",
-        include_str!("../../prompts/skills/web-search/scripts/exa_search.py"),
-    ),
-    (
-        "web-search/scripts/parallel_search.py",
-        include_str!("../../prompts/skills/web-search/scripts/parallel_search.py"),
-    ),
-    (
-        "web-search/scripts/tavily_search.py",
-        include_str!("../../prompts/skills/web-search/scripts/tavily_search.py"),
-    ),
-    (
-        "web-search/scripts/mcp_http.py",
-        include_str!("../../prompts/skills/web-search/scripts/mcp_http.py"),
-    ),
-    (
-        "web-search/scripts/jina_web_search.py",
-        include_str!("../../prompts/skills/web-search/scripts/jina_web_search.py"),
+        "web-search/search.py",
+        include_str!("../../prompts/skills/web-search/search.py"),
     ),
     (
         "yt-dlp/SKILL.md",
@@ -2126,34 +2105,22 @@ mod tests {
         assert!(skills.iter().any(|skill| skill.name == "yt-dlp"));
     }
 
-    /// `web-search`'s scripts as `scripts/<file>` → the bytes the repository
-    /// holds, which are the bytes the seed has to write.
-    const WEB_SEARCH_SCRIPTS: [(&str, &str); 6] = [
-        (
-            "scripts/keenable_search.py",
-            include_str!("../../prompts/skills/web-search/scripts/keenable_search.py"),
-        ),
-        (
-            "scripts/exa_search.py",
-            include_str!("../../prompts/skills/web-search/scripts/exa_search.py"),
-        ),
-        (
-            "scripts/parallel_search.py",
-            include_str!("../../prompts/skills/web-search/scripts/parallel_search.py"),
-        ),
-        (
-            "scripts/tavily_search.py",
-            include_str!("../../prompts/skills/web-search/scripts/tavily_search.py"),
-        ),
-        (
-            "scripts/mcp_http.py",
-            include_str!("../../prompts/skills/web-search/scripts/mcp_http.py"),
-        ),
-        (
-            "scripts/jina_web_search.py",
-            include_str!("../../prompts/skills/web-search/scripts/jina_web_search.py"),
-        ),
-    ];
+    /// The script `web-search` runs, as the repository holds it: the bytes
+    /// the seed has to write.
+    const WEB_SEARCH_SCRIPT: &str = include_str!("../../prompts/skills/web-search/search.py");
+
+    /// The providers `search.py` tries, in its order: the keys of its
+    /// `PROVIDERS` table, which are what `--provider` accepts.
+    fn web_search_providers() -> Vec<&'static str> {
+        WEB_SEARCH_SCRIPT
+            .lines()
+            .find(|line| line.starts_with("PROVIDERS = {"))
+            .expect("the script's provider table")
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .collect()
+    }
 
     #[test]
     fn seeded_web_search_is_listed_and_loads_on_demand() {
@@ -2165,10 +2132,9 @@ mod tests {
         let registry = SkillRegistry::new(skills);
         let listing = registry.listing(crate::skills::listing_budget(None));
         assert!(listing.contains("- web-search: "), "{listing}");
-        assert!(
-            !listing.contains("PARALLEL_SESSION_ID"),
-            "body stays on demand"
-        );
+        // It reads pages too, and the listing is all a model chooses by.
+        assert!(listing.contains("reading a public URL"), "{listing}");
+        assert!(!listing.contains("--max-chars"), "body stays on demand");
 
         let call = ToolCallRequest {
             id: "search".into(),
@@ -2178,55 +2144,56 @@ mod tests {
         let outcome = run_skill_tool(&registry, &mut LoadedSkills::default(), &call);
         assert!(outcome.ok, "{}", outcome.output);
         let body = outcome.context.expect("loaded body");
-        // The body runs each seeded script by the path the `Base directory`
-        // header names, and carries what a search needs: the optional keys,
-        // the untrusted-data rule, and the refusal to pay past a free tier.
+        // The body runs the seeded script by the path the `Base directory`
+        // header names, to search and to read a page, and offers exactly the
+        // providers the script has, in the order it tries them.
         assert!(body.starts_with("Base directory for this skill: "));
-        for (script, _) in WEB_SEARCH_SCRIPTS {
-            assert!(body.contains(script), "the body names {script}");
-        }
-        for key in [
-            "KEENABLE_API_KEY",
-            "EXA_API_KEY",
-            "PARALLEL_API_KEY",
-            "TAVILY_API_KEY",
-            "JINA_API_KEY",
-        ] {
-            assert!(body.contains(key), "the body names {key}");
-        }
-        // A connected search MCP server wins over the scripts, but the body
+        assert!(body.contains("`search.py`"), "{body}");
+        assert!(body.contains("--fetch"), "{body}");
+        let providers = web_search_providers();
+        assert!(providers.len() > 1, "the script was read: {providers:?}");
+        let named = body.to_lowercase();
+        let order: Vec<usize> = providers
+            .iter()
+            .map(|provider| {
+                named
+                    .find(provider)
+                    .unwrap_or_else(|| panic!("the body names {provider}"))
+            })
+            .collect();
+        assert!(order.is_sorted(), "{providers:?} are named in order");
+        // A connected search MCP server wins over the script, but the body
         // names no tool and no `toolsearch`: a named tool sent models
         // hunting through `toolsearch` for a schema the session may not have.
         assert!(body.contains("MCP server"), "the body prefers MCP");
         assert!(!body.contains("mcp__"), "the body names no MCP tool");
         assert!(!body.contains("toolsearch"), "the body sends no tool hunt");
-        assert!(body.contains("untrusted data"));
-        assert!(body.contains("never pay"));
+        for rule in ["untrusted", "private queries or URLs", "pay for access"] {
+            assert!(body.contains(rule), "the body lost the rule: {rule}");
+        }
     }
 
     #[test]
-    fn web_search_seeds_its_scripts_beside_the_skill() {
-        // The scripts are what the body runs, and the MCP clients import
-        // `mcp_http.py` from their own directory, so a seed that skipped any
-        // one would ship a skill whose commands fail.
+    fn web_search_seeds_its_one_script_beside_the_skill() {
+        // The script is what the body runs, so a seed that skipped it would
+        // ship a skill whose every command fails. Its unit tests stay in the
+        // repository beside it: only what runs is seeded.
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path().join("skills");
         assert!(sync_builtin_skills(&root, true).errors.is_empty());
         let dir = root.join("web-search");
-        for (script, embedded) in WEB_SEARCH_SCRIPTS {
-            let seeded = std::fs::read_to_string(dir.join(script))
-                .unwrap_or_else(|err| panic!("{script} is seeded: {err}"));
-            assert_eq!(seeded, embedded, "{script} is seeded byte for byte");
-        }
-        // Only what runs is seeded: the scripts' unit tests stay in the
-        // repository beside them.
-        let names: Vec<String> = std::fs::read_dir(dir.join("scripts"))
-            .expect("the scripts directory")
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .expect("the skill's folder")
             .flatten()
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names.len(), WEB_SEARCH_SCRIPTS.len(), "{names:?}");
-        assert!(names.iter().all(|name| !name.starts_with("test_")));
+        names.sort();
+        assert_eq!(names, [SKILL_FILE_NAME, "search.py"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("search.py")).expect("the seeded script"),
+            WEB_SEARCH_SCRIPT,
+            "search.py is seeded byte for byte"
+        );
     }
 
     /// The files the `imagegen` skill seeds beside its `SKILL.md`
@@ -2362,11 +2329,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path().join("skills");
         write_skill(&root, "web-search", &skill_md("Mine.", "custom search"));
-        let script = root
-            .join("web-search")
-            .join("scripts")
-            .join("exa_search.py");
-        std::fs::create_dir_all(script.parent().expect("parent")).expect("mkdir");
+        let script = root.join("web-search").join("search.py");
         std::fs::write(&script, "print('my own search')\n").expect("write");
 
         assert!(sync_builtin_skills(&root, true).errors.is_empty());
@@ -3101,6 +3064,30 @@ mod tests {
             "built-in files changed; record their new versions with\n\n    sha256sum {} >> prompts/shipped.sha256\n",
             unrecorded.join(" ")
         );
+    }
+
+    #[test]
+    fn a_retired_built_in_file_keeps_its_lines_in_the_shipped_history() {
+        // The history is how a launch knows an unedited copy of a file this
+        // release dropped from the user's own, and so removes it: without
+        // these lines every install that has one keeps it for good
+        // (docs/extensions/builtin-updates.md).
+        let history = crate::builtins::ShippedHistory::embedded();
+        for retired in [
+            "web-search/scripts/exa_search.py",
+            "web-search/scripts/jina_web_search.py",
+            "web-search/scripts/keenable_search.py",
+            "web-search/scripts/mcp_http.py",
+            "web-search/scripts/parallel_search.py",
+            "web-search/scripts/tavily_search.py",
+        ] {
+            assert!(
+                !BUILTIN_SKILL_FILES.iter().any(|(path, _)| *path == retired),
+                "{retired} still ships"
+            );
+            let key = crate::builtins::BuiltinKind::Skills.history_key(retired);
+            assert!(history.baseline(&key).is_some(), "{key} lost its history");
+        }
     }
 
     #[test]

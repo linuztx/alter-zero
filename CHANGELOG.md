@@ -88,6 +88,13 @@ release heading when a version is cut.
   where the `/` menu's do, so the column no longer shifts as you scroll.
   [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
 
+- **`web-search` moves on by itself when a provider fails.** Its six scripts are
+  now one, which asks Keenable, Exa, Parallel, Tavily and Jina Reader in turn
+  until one answers, where the agent used to pick the next script itself. It
+  reads PDFs, says when it cut a page short and how long the page was, and never
+  sends a private address such as `localhost` to a provider. The old scripts'
+  own options are gone: for `--site`, put `site:docs.python.org` in the query.
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the
