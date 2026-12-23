@@ -962,20 +962,7 @@ pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
             format!("No tool loaded.{hint}"),
         )
     } else {
-        let shorts: Vec<&str> = search
-            .loaded
-            .iter()
-            .map(|name| {
-                catalog
-                    .get(name)
-                    .map_or(name.as_str(), |tool| tool.short.as_str())
-            })
-            .collect();
-        let display = format!(
-            "Loaded {count} {}: {}",
-            tools_noun(count),
-            shorts.join(", ")
-        );
+        let display = format!("Loaded {count} {}", tools_noun(count));
         let mut context = if count == 1 {
             format!(
                 "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
@@ -2026,7 +2013,7 @@ mod tests {
         let catalog = catalog();
         let search = catalog.search("select:mcp__github__get_issue", 5);
         let (display, context) = result_text(&catalog, &search);
-        assert_eq!(display, "Loaded 1 tool: get_issue");
+        assert_eq!(display, "Loaded 1 tool");
         let spec = &catalog.get("mcp__github__get_issue").expect("listed").spec["function"];
         assert_eq!(
             context,
@@ -2241,17 +2228,22 @@ mod tests {
             &catalog(),
             &search_call(r#"{"query": "issue", "max_results": 1}"#),
         );
-        assert_eq!(
-            outcome.output.matches(", ").count(),
-            0,
-            "{}",
-            outcome.output
-        );
-        assert!(
-            outcome.output.starts_with("Loaded 1 tool: "),
-            "{}",
-            outcome.output
-        );
+        assert_eq!(outcome.output, "Loaded 1 tool");
+        assert_eq!(answered_names(outcome.context_text()).len(), 1);
+    }
+
+    #[test]
+    fn a_selection_shows_only_the_count_and_returns_both_definitions() {
+        let names = [
+            "mcp__vercel__get_domain_availability",
+            "mcp__vercel__get_domain_price",
+        ];
+        let catalog = Catalog::new(names.map(|name| spec(name, "")));
+        let query = format!("select:{}", names.join(","));
+        let call = search_call(&json!({ "query": query }).to_string());
+        let outcome = run_tool_search(&catalog, &call);
+        assert_eq!(outcome.output, "Loaded 2 tools");
+        assert_eq!(answered_names(outcome.context_text()), names);
     }
 
     #[test]

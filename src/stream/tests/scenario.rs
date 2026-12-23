@@ -885,7 +885,7 @@ fn the_tool_search_demo_loads_deferred_tools_through_the_real_search() {
             _ => None,
         })
         .expect("the search is answered");
-    assert_eq!(display, "Loaded 2 tools: create_issue, get_issue");
+    assert_eq!(display, "Loaded 2 tools");
     assert!(
         result.contains("<function>") && result.contains("mcp__github__get_issue"),
         "{result}"

@@ -83,6 +83,9 @@ release heading when a version is cut.
 
 ### Changed
 
+- **ToolSearch shows the count below the query**, such as `Loaded 2 tools`,
+  both inline and in Ctrl+O. Ctrl+D still shows the full definitions.
+
 - **Compare models before switching.** `/model` aligns provider tags beside
   the visible model ids. Search accepts both `chatgpt-codex` and
   `chatgpt_codex`. The highlighted model’s context window and capabilities

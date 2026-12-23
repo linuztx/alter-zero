@@ -617,8 +617,9 @@ unless what they are built from does, and what is new goes at the frontier.
 
 - **A `toolsearch` cell** is built from the `skill` cell, its sibling:
   `● ToolSearch(github pull request)` over
-  `⎿  Loaded 2 tools: create_pull_request, get_pull_request`, while the
-  schemas it loaded reach only the model and Ctrl+D. It stands on its own in
+  `⎿  Loaded 2 tools`. The header keeps the query, including any
+  `select:` names. The result shows only the count, even in Ctrl+O.
+  The schemas reach only the model and Ctrl+D. It stands on its own in
   every view, as the `skill` cell does; folding it into its group's line as
   `loaded 2 tools`, without **Verbose output**, is not built yet
   (`docs/tools/tool-groups.md`).
@@ -716,7 +717,7 @@ unless what they are built from does, and what is new goes at the frontier.
 - **The offline demo**: the `tool-search` scenario searches six
   deferred tools through the real `run_tool_search` and loads two
   (`docs/testing/dummy-backend.md`), and `smoke.sh` Phase 189 checks that
-  the cell shows the loaded names while the schemas reach only Ctrl+D. It
+  the cell shows the count while the schemas reach only Ctrl+D. It
   calls neither: the demo has no server to answer.
 - **Live tests, `#[ignore]`d, not built yet:** one per open question below,
   each a request against the real API.

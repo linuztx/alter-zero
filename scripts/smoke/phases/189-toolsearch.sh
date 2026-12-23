@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 189 — a tool search shows the tools it loaded, its schemas only in Ctrl+D
+# Phase 189 — a tool search shows a count, with definitions only in Ctrl+D
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -8,9 +8,8 @@ smoke_begin
 # plays one `toolsearch` call over six deferred tools of a GitHub and a
 # Linear server, answered by the real search (docs/tools/tool-search.md *On
 # screen*). As with the skill cell (Phase 76), the cell is the whole visible
-# surface — `● ToolSearch(github issue)` over `⎿  Loaded 2 tools:
-# create_issue, get_issue` — while the model reads the two tools' full
-# schemas:
+# surface — `● ToolSearch(github issue)` over `⎿  Loaded 2 tools` —
+# while the model reads both definitions.
 #   - the schemas never reach the inline conversation;
 #   - Ctrl+D shows them, because they are what the model was sent;
 #   - Ctrl+O keeps the cell and not the schemas, and the composer comes back.
@@ -20,7 +19,7 @@ submit "$S189" "show me tool search"
 turn="$(wait_settled 24 "$S189" -S -80 -- -F "$SETTLED_REPLY")" || fail "the tool search demo never settled"
 dump "the search cell" "$turn"
 expect_has "$turn" -F "● ToolSearch(github issue)" "no '● ToolSearch(github issue)' cell header"
-expect_has "$turn" -F "⎿  Loaded 2 tools: create_issue, get_issue" "the cell is missing its 'Loaded 2 tools' row"
+expect_has "$turn" -E '⎿  Loaded 2 tools *$' "the result should show only the count"
 expect_lacks "$turn" -F "<function>" "the loaded schemas leaked into the inline conversation"
 expect_lacks "$turn" -F "mcp__github__" "a loaded tool's full name leaked into the inline conversation"
 
@@ -40,7 +39,7 @@ wait_for 5 "$S189" -F "dummy_model_name" || fail "the composer did not come back
 keys "$S189" C-o
 transcript="$(wait_pane 5 "$S189" -F "● ToolSearch(github issue)")" || fail "the transcript lost the search cell"
 dump "Ctrl+O" "$transcript"
-expect_has "$transcript" -F "Loaded 2 tools: create_issue, get_issue" "the transcript lost the cell's row"
+expect_has "$transcript" -E '⎿  Loaded 2 tools *$' "the transcript should show only the count"
 expect_lacks "$transcript" -F "<function>" "the transcript dumped the schemas (they belong to ctrl+d)"
 keys "$S189" q
 wait_for 5 "$S189" -F "dummy_model_name" || fail "the composer did not come back after Ctrl+O"

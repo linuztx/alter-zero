@@ -380,9 +380,8 @@ it.
 
 ## The transcript
 
-History is a sequence of **cells**, one blank row after each (a `!` command
-sits flush on its output), each opening on its bullet's two columns and
-wrapping under it (`INDENT`, `BULLET_WIDTH`).
+**Cells** wrap under a two-column bullet (`INDENT`, `BULLET_WIDTH`).
+Leave one blank row after each. A `!` command sits flush on its output.
 
 - **Messages** (`ui::message_lines`): the user's words as typed on the muted
   bubble behind `❯`; the reply's markdown behind `●`, a quote in it behind
@@ -399,10 +398,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   recap's words are dim italic, its `Next:` in the accent
   (`docs/slash-commands/recap.md`).
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
-  `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while
-  running, then turns green or red. Cap headers at `TOOL_HEADER_MAX_ROWS`
-  with `…`. Follow `docs/tools/tools.md` for paths. With **Verbose output** off,
-  wait for the path so scratchpad writes join their group directly.
+  `⎿` results. Bullets wait dim, blink grey, finish green or red. Cap headers
+  at `TOOL_HEADER_MAX_ROWS` with `…`. Paths follow `docs/tools/tools.md`.
+  With **Verbose output** off, wait for paths to group scratchpad writes.
+  `● ToolSearch(query)` shows only a count below (`⎿  Loaded 2 tools`),
+  even in Ctrl+O. Ctrl+D shows schemas.
 - **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
   `… +N lines (ctrl+o to expand)` or show a lone extra row whole. Files
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.

@@ -1719,11 +1719,12 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (stamped when it finishes). `shell` marks a `!` command's headerless exec
   cell, `truncated` a `!` output cut at the in-memory cap (a dim `…` appended
   in the expanded view) — `docs/input/shell-command.md`. `context_output` is the
-  **model-facing** result when it differs from the displayed `output` — set
-  only by a permission rejection, whose cell is short while the model reads the
-  full stop-and-wait instruction with Tab's amend feedback appended; the
-  derived context replays it via `ToolCall::context_text()` so a later turn
-  carries what was really sent (`docs/tools/permissions.md`). `approval_note` is the
+  **model-facing** result when it differs from the displayed `output`.
+  A permission rejection keeps the full stop-and-wait instruction with Tab's
+  feedback (`docs/tools/permissions.md`). A `ToolSearch` cell shows the query
+  and a count while the model gets the schemas (`docs/tools/tool-search.md`).
+  The derived context replays these results via `ToolCall::context_text()`.
+  `approval_note` is the
   provenance of a call that ran without a human — the auto mode classifier's
   `Allowed by auto mode classifier`, or the scratchpad's `Allowed in the
   session scratchpad` (`docs/tools/scratchpad.md`) — a
