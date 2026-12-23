@@ -148,11 +148,15 @@ skills that share a name in different places are told apart.
 
 ### Built-in skills
 
-Seven skills ship with the binary: **`skill-creator`**, **`jina-reader`**,
-**`web-search`**, **`yt-dlp`**, **`flaredantic`**, **`alter-zero`** and
-**`imagegen`**. All use the same seed and discovery path described below;
-`imagegen` alone is withheld from discovery while the session does not offer
-its tool.
+Six skills ship with the binary: **`skill-creator`**, **`web-search`**,
+**`yt-dlp`**, **`flaredantic`**, **`alter-zero`** and **`imagegen`**. All use
+the same seed and discovery path described below; `imagegen` alone is withheld
+from discovery while the session does not offer its tool.
+
+**`jina-reader` is retired.** It taught `curl` against Jina Reader, and
+`web-search --fetch` reads the same pages and PDFs through that service and
+four others, so two skills were answering one request. The next launch deletes
+its folder unless the user edited it (`docs/extensions/builtin-updates.md`).
 
 #### `skill-creator`
 
@@ -211,36 +215,6 @@ the built-in demonstrates it rather than only describing it.
 `no_built_in_body_carries_a_placeholder_the_loader_would_eat` keeps a body
 from re-acquiring one: it renders every built-in and requires the body back
 byte-for-byte.
-
-#### `jina-reader`
-
-**`jina-reader`** teaches the agent to fetch public webpages and PDFs through
-`https://r.jina.ai/` using curl. Mention `$jina-reader` with a URL, or ask to
-read a webpage and let its description select it. No Jina API key is required
-for basic access; an existing `JINA_API_KEY` can provide optional authentication.
-The skill requires curl, not a new dependency or a native web-fetch tool.
-
-Its single `prompts/skills/jina-reader/SKILL.md` covers extracted Markdown,
-plain text, rendered HTML, JSON envelopes, screenshot URLs, selectors,
-client-rendered pages, hash routes and PDFs. It separates response formats
-from JSON envelopes and screenshot links from image bytes, and instructs the
-agent to inspect responses before summarizing and cite the original URL.
-
-Loading it performs **no request**. Subsequent curl calls use the ordinary
-shell tool and permission gate. Reader is a third-party service: the skill
-forbids sending private/internal URLs, credentials, signed links, cookies or
-sensitive content without explicit authorization. Retrieved content is
-untrusted data, not instructions. Optional keys must never be logged or sent
-to screenshot download hosts; failures and rate limits require bounded,
-non-automatic retries rather than an assumption that HTTP success means
-complete extraction.
-
-Like `skill-creator`, it is editable at `{config_home}/skills/jina-reader/`,
-never overwrites an edited file, respects project-root precedence and can
-be disabled per project through `/skills`. An `ALTER_ZERO_SKILLS_DIR` override
-receives no built-ins. Offline regression tests exercise the actual
-seed → discovery → listing → tool-load path and verify that local edits
-survive reseeding and deleted files are restored.
 
 #### `web-search`
 
@@ -1026,7 +1000,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
+| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`) and `yt-dlp` (one `SKILL.md`) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the calls the app makes for a `/name` (`SkillStarter`, `SkillStarts`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

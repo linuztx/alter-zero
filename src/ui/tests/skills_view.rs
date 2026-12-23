@@ -172,7 +172,7 @@ fn seven_app() -> App {
     app.open_skills_menu(
         vec![
             meta("flaredantic", "Share a local port on a public URL"),
-            meta("jina-reader", "Read public webpages and PDFs"),
+            meta("imagegen", "Make and edit images"),
             meta("skill-creator", "Write or update a skill"),
             meta("web-search", "Search the web"),
             meta("yt-dlp", "Download media you are allowed to"),
@@ -199,7 +199,7 @@ fn the_whole_page_lists_five_skills_under_the_search_prompt() {
             "  ❯ Search by name or description",
             "",
             "  → flaredantic     ✔ enabled     /flaredantic",
-            "    jina-reader     ✔ enabled     Share a local port on a public URL",
+            "    imagegen        ✔ enabled     Share a local port on a public URL",
             "    skill-creator   ✔ enabled",
             "    web-search      ✔ enabled",
             "    yt-dlp          ✔ enabled",
@@ -703,7 +703,7 @@ fn many_app() -> App {
         "commit-message-helper",
         "dataviz",
         "haiku-writer",
-        "jina-reader",
+        "log-reader",
         "pdf",
         "skill-creator",
         "web-search",
@@ -933,11 +933,11 @@ fn a_terminal_too_short_for_the_header_drops_it_too() {
 #[test]
 fn the_compact_window_keeps_the_selection_in_its_middle() {
     let mut app = many_app();
-    select(&mut app, 3); // jina-reader: one row either side, the rest named
+    select(&mut app, 3); // log-reader: one row either side, the rest named
     let middle = page_at(&app, 78, SHORT);
     assert_eq!(middle[5], "  ↑ 2 more above", "{middle:#?}");
     assert!(middle[6].starts_with("    haiku-writer"), "{middle:#?}");
-    assert!(middle[7].starts_with("  → jina-reader"), "{middle:#?}");
+    assert!(middle[7].starts_with("  → log-reader"), "{middle:#?}");
     assert!(middle[8].starts_with("    pdf"), "{middle:#?}");
     assert_eq!(middle[9], "  ↓ 3 more below", "{middle:#?}");
     select(&mut app, 7); // yt-dlp: the window pinned to the end

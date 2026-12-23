@@ -34,7 +34,7 @@ skillseed_menu="$(wait_pane 10 "$S102" -F "enabled")" ||
 echo "==== Phase 102: /skills on the first launch ===="
 printf '%s\n' "$skillseed_menu"
 # The page counts every built-in but imagegen, which is listed only while its
-# tool is offered, and its window shows the first five.
+# tool is offered, and its window shows five.
 sk_builtins=$(($(find "$SMOKE_ROOT/prompts/skills" -mindepth 1 -maxdepth 1 -type d | wc -l) - 1))
 expect_has "$skillseed_menu" -F "$sk_builtins skills · $sk_builtins enabled" \
 	"the first launch's /skills does not count all $sk_builtins built-in skills"
@@ -42,7 +42,7 @@ expect_has "$skillseed_menu" -F "alter-zero" "the first launch's /skills does no
 expect_has "$skillseed_menu" -F "flaredantic" "the first launch's /skills does not list flaredantic"
 expect_has "$skillseed_menu" -F "skill-creator" "the first launch's /skills does not list skill-creator"
 expect_has "$skillseed_menu" -F "web-search" "the first launch's /skills does not list web-search"
-# yt-dlp sorts below the window; searching brings it up, highlighted.
+# yt-dlp sorts last; searching highlights it.
 type_text "$S102" "yt-dlp"
 skillseed_search="$(wait_pane 10 "$S102" -E '→ +yt-dlp')" ||
 	fail "the first launch's /skills does not list yt-dlp"

@@ -132,6 +132,7 @@ launch:
   **Edited built-ins** box lists them, so you can merge what you want. Delete
   your copy instead, and the next launch writes the new version.
 - A built-in you deleted comes back.
+- A built-in the new version no longer has is removed, unless you edited it.
 
 ## Stay on a version, or go back
 

@@ -968,8 +968,9 @@ fn prune_empty_parents(root: &Path, relative: &str) {
     }
 }
 
-/// The toast for built-ins a sync brought up to date or removed, `None` when
-/// none was.
+/// The toast for built-ins a sync removed or brought up to date, `None` when
+/// none was. A removal comes first: the toast is one row, and what a release
+/// took away must not be past its cut.
 #[must_use]
 pub fn updated_notice(reports: &[&SyncReport]) -> Option<String> {
     let named = |pick: fn(&SyncReport) -> &Vec<String>| -> Vec<String> {
@@ -983,19 +984,19 @@ pub fn updated_notice(reports: &[&SyncReport]) -> Option<String> {
             })
             .collect()
     };
-    let updated = named(|report| &report.updated);
     let removed = named(|report| &report.removed);
+    let updated = named(|report| &report.updated);
     let mut clauses = Vec::new();
-    if !updated.is_empty() {
-        clauses.push(format!("updated the built-in {}", join_names(&updated)));
-    }
     if !removed.is_empty() {
-        // "the built-in" once, in whichever clause comes first.
-        let built_in = if clauses.is_empty() { "built-in " } else { "" };
         clauses.push(format!(
-            "removed the {built_in}{} this release no longer ships",
+            "removed the built-in {} this release no longer ships",
             join_names(&removed)
         ));
+    }
+    if !updated.is_empty() {
+        // "the built-in" once, in whichever clause comes first.
+        let built_in = if clauses.is_empty() { "built-in " } else { "" };
+        clauses.push(format!("updated the {built_in}{}", join_names(&updated)));
     }
     let sentence = clauses.join("; ");
     let mut chars = sentence.chars();
@@ -2442,11 +2443,28 @@ mod tests {
             updated_notice(&[&one, &agent]).as_deref(),
             Some("Updated the built-in web-search skill and explore agent")
         );
+        let quiet = report(BuiltinKind::Skills, &[], &[]);
+        assert_eq!(updated_notice(&[&quiet]), None);
+        assert_eq!(updated_notice(&[]), None);
+    }
+
+    #[test]
+    fn the_toast_says_a_removal_first() {
+        // The toast is one row, cut at the terminal's width: after the names
+        // of every skill a release changed, the one it took away was past the
+        // cut, and that is the change a user would miss.
         let dropped = report(BuiltinKind::Skills, &["web-search"], &["yt-dlp"]);
         assert_eq!(
             updated_notice(&[&dropped]).as_deref(),
             Some(
-                "Updated the built-in web-search skill; removed the yt-dlp skill this release no longer ships"
+                "Removed the built-in yt-dlp skill this release no longer ships; updated the web-search skill"
+            )
+        );
+        let agent = report(BuiltinKind::Agents, &["explore"], &[]);
+        assert_eq!(
+            updated_notice(&[&dropped, &agent]).as_deref(),
+            Some(
+                "Removed the built-in yt-dlp skill this release no longer ships; updated the web-search skill and explore agent"
             )
         );
         let only_dropped = report(BuiltinKind::Agents, &[], &["old"]);
@@ -2454,9 +2472,6 @@ mod tests {
             updated_notice(&[&only_dropped]).as_deref(),
             Some("Removed the built-in old agent this release no longer ships")
         );
-        let quiet = report(BuiltinKind::Skills, &[], &[]);
-        assert_eq!(updated_notice(&[&quiet]), None);
-        assert_eq!(updated_notice(&[]), None);
     }
 
     #[test]

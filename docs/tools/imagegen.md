@@ -12,7 +12,7 @@ There are two halves, ported from OpenAI Codex:
 
 - **The `imagegen` tool**: native, offered while ChatGPT Codex is signed in.
   It is Codex's built-in `image_gen.imagegen`, which runs on the client side.
-- **The `imagegen` skill**: Codex's system skill, the sixth built-in here
+- **The `imagegen` skill**: Codex's system skill, a built-in here
   (`docs/extensions/skills.md`). It covers when to make a bitmap and when to write
   SVG/CSS, how to shape the prompt, and where the result belongs. It also
   carries Codex's fallback CLI (`scripts/image_gen.py`, which needs

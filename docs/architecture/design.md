@@ -719,13 +719,13 @@ release before replacing the running copy and its short name in place
   marketplace. Not ported: Codex's six-level skill walk, `agents/openai.yaml`,
   and the read-only `.agents` its sandbox keeps.
 - **Built-in skills are editable defaults** (`docs/extensions/skills.md`): `skill-creator`,
-  `jina-reader`, `web-search`, `yt-dlp`, `flaredantic`, `alter-zero` and `imagegen` ship embedded and seed absent files
+  `web-search`, `yt-dlp`, `flaredantic`, `alter-zero` and `imagegen` ship embedded and seed absent files
   in the personal root before discovery. An edited file is never overwritten,
-  an unedited one an older release wrote is replaced with this release's. The shipped history
+  an unedited one an older release wrote is replaced with this release's, and
+  one a release stopped shipping (`jina-reader`) is removed. The shipped history
   (`prompts/shipped.sha256`) is how a copy nobody edited is told from an edit
   (`docs/extensions/builtin-updates.md`). Project skills keep precedence, and
   `ALTER_ZERO_SKILLS_DIR` is never seeded.
-  Jina Reader adds curl-based public web/PDF retrieval instructions;
   `web-search` uses a connected search MCP server's tools, otherwise it runs
   one standard-library Python script that searches or reads a page through the
   first provider that answers: Keenable's, Exa's, Parallel's and Tavily's
@@ -737,7 +737,7 @@ release before replacing the running copy and its short name in place
   and cleanup; `alter-zero` is the app's knowledge of itself (its maintainer,
   repository and docs, its commands and options, and how to report a bug,
   drafted for the user's approval and never filed unasked), each fact held
-  to its source in the code by `llm::skill`'s tests. None of those six adds a
+  to its source in the code by `llm::skill`'s tests. None of those five adds a
   native tool/dependency or runs on load; shell permissions and
   public-exposure/privacy checks still apply. `imagegen`,
   OpenAI Codex's image skill, drives the native `imagegen` tool and is

@@ -104,6 +104,12 @@ release heading when a version is cut.
   `/login` lists drop whole clauses from their key hint instead of cutting it
   off, so `esc close` or `esc back` stays visible.
 
+### Removed
+
+- **The `jina-reader` skill.** `web-search` reads web pages and PDFs, through
+  Jina Reader when the other providers can't. The first launch removes
+  `~/.alter-zero/skills/jina-reader` unless you edited it, and says so.
+
 ### Fixed
 
 - **Codex models load a skill on the first try.** The Skill tool now takes the
