@@ -724,7 +724,8 @@ release before replacing the running copy and its short name in place
   an unedited one an older release wrote is replaced with this release's — the
   shipped history (`prompts/shipped.sha256`) is how a copy nobody edited is
   told from an edit, `docs/extensions/builtin-updates.md` — project skills keep
-  precedence, and `ALTER_ZERO_SKILLS_DIR` is never seeded.
+  precedence, and `ALTER_ZERO_SKILLS_DIR` is never seeded. Each prompt is short:
+  what to do, the rules that are easy to get wrong, and detail in a file beside it.
   `web-search` prefers a search MCP server when one is connected, otherwise it
   runs one standard-library Python script that searches or reads a page, asking
   Keenable, Exa, Parallel, Tavily and Jina Reader in turn, with no key, until one

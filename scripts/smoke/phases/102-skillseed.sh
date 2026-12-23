@@ -70,12 +70,10 @@ fi
 if ! grep -q "^name: yt-dlp" "$SK_CFG/skills/yt-dlp/SKILL.md" 2>/dev/null; then
 	fail "the first launch did not seed yt-dlp/SKILL.md"
 fi
-for seeded in SKILL.md reference.md; do
-	if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/$seeded" "$SK_CFG/skills/flaredantic/$seeded"; then
-		fail "the first launch did not seed the authored flaredantic/$seeded"
-	fi
-	if ! cmp -s "$SMOKE_ROOT/prompts/skills/alter-zero/$seeded" "$SK_CFG/skills/alter-zero/$seeded"; then
-		fail "the first launch did not seed the authored alter-zero/$seeded"
+for seeded in flaredantic/SKILL.md flaredantic/reference.md \
+	alter-zero/SKILL.md alter-zero/reference.md alter-zero/reporting.md; do
+	if ! cmp -s "$SMOKE_ROOT/prompts/skills/$seeded" "$SK_CFG/skills/$seeded"; then
+		fail "the first launch did not seed the authored $seeded"
 	fi
 done
 # web-search's body runs the script seeded beside it, so it has to land too,

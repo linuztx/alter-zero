@@ -153,12 +153,23 @@ Six skills ship with the binary: **`skill-creator`**, **`web-search`**,
 the same seed and discovery path described below; `imagegen` alone is withheld
 from discovery while the session does not offer its tool.
 
+**Their prompts are short.** A loaded body stays in the conversation, so a long
+one costs tokens on every request and buries the rules it was loaded for. A
+built-in's `SKILL.md` says what to do, in order, with the real commands, then the
+rules that are easy to get wrong. It leaves out what the model already knows, and
+the reasons for its rules, which are on this page. Detail needed only sometimes
+goes in a file beside it, and the body says when to read that one.
+`every_built_in_prompt_is_short` holds each `SKILL.md` to 5 KiB, and
+`alter-zero`'s, which carries the links, the guide map and the donation
+addresses, to 9 KiB.
+
 #### `skill-creator`
 
 **`skill-creator`** teaches this
 format — the frontmatter contract, where to write the folder, how to word a
 description that actually triggers, and how to update an existing skill
-without clobbering it.
+without clobbering it. The limits it states are the loader's own, and
+`skill_creator_teaches_the_loaders_own_rules` compares the two.
 
 It exists because the format is *ours*. A model asked to "write me a skill"
 without it writes something plausible — a lone `my-skill.md` at a root, an
@@ -369,23 +380,25 @@ and an `ALTER_ZERO_SKILLS_DIR` override is never seeded.
 #### `flaredantic`
 
 **`flaredantic`** guides public localhost shares, webhooks and TCP forwarding
-with Flaredantic's external `flare` CLI. Its `SKILL.md` and `reference.md` under
-`prompts/skills/flaredantic/` cover provider caveats, Python integration and
-troubleshooting. Cloudflare is the HTTP default; raw TCP deliberately uses
-Serveo (`--tcp` forces it), whose allocated public port may differ from the
-local port. Microsoft is an explicit choice: it hosts with `--allow-anonymous`,
-so provider login is not visitor authentication, and an existing tunnel ID may
-expose other ports. Check its port inventory before hosting; the CLI cannot
-select a fresh ID.
+with Flaredantic's external `flare` CLI. Its `SKILL.md` is the four steps, check
+what becomes public, start, test, report, and how to stop; `reference.md` under
+`prompts/skills/flaredantic/` has the options, each provider's caveats, the
+Python API and troubleshooting. Cloudflare is the HTTP default; raw TCP
+deliberately uses Serveo (`--tcp` forces it), whose allocated public port may
+differ from the local port. Microsoft is an explicit choice: it hosts with
+`--allow-anonymous`, so provider login is not visitor authentication, and its CLI
+always hosts the same tunnel ID, which may expose other ports. The body sends the
+model to the reference before that one, to list the ports first.
 
-The agent checks the intended listener and safe local route, then reviews
-public-exposure risks (debug/admin endpoints, secrets and private data) before
-launch. Sensitive exposure needs explicit confirmation and protection; HTTPS
-alone is not app authentication. Keep the tunnel in a tracked session, capture
-the actual endpoint, and compare a safe public probe with the local response
-before calling it live. Cleanup sends Ctrl+C to that session and verifies the
-exact wrapper and child have stopped, not a global process kill. Microsoft
-shutdown leaves cloud-side resources; deleting them needs separate intent.
+The agent checks that the port is the app the user means and that it answers,
+then asks before exposing a debug console, admin pages, a file listing, private
+data, a database or SSH; HTTPS alone is not app authentication. The tunnel runs in
+a tracked background shell, its address is read from its output and never
+guessed, and a request to the public address is compared with the local answer
+before it is called live. Stopping it goes through that shell and verifies the
+exact wrapper and child have stopped, never a global process kill, which could
+take another tunnel down. Microsoft shutdown leaves cloud-side resources; deleting
+them needs separate intent.
 
 This is a temporary share from a running machine, not deployment. The skill
 adds **no native tool or dependency**, does not bundle or install `flare`, and
@@ -404,10 +417,11 @@ repository, the licence, the Discord, GitHub Sponsors and Ko-fi links,
 `/donate`'s addresses, and that the app is the agent, not the model. It has
 the model read which copy is running, and so how that copy updates, from the
 binary, maps each kind of question to the user guide that answers it, and
-sets out how to report a bug, request a feature, report a vulnerability and
-contribute. `reference.md` beside it lists the slash commands, keys,
-permission modes, command-line options, files and the environment variables
-asked about most, for questions about using the app.
+says where a vulnerability report and a contribution go. Two files sit
+beside it: `reference.md` lists the slash commands, keys, permission modes,
+command-line options, files and the environment variables asked about most,
+for questions about using the app, and `reporting.md` is how to report a bug
+or request a feature, which most sessions never need.
 
 It is a skill rather than more of the system prompt because it is needed
 rarely and is long. As a skill, one listing line rides every request and the
@@ -419,40 +433,44 @@ answer is short, and belongs in the conversation the user is having.
 
 **It answers from the docs, never from memory.** The app is young and
 changes every week, so a model's training data knows little of it. A
-question the two files don't settle sends the model to the guide that covers
-it: read from disk in a checkout of this repository, otherwise fetched from
+question its files don't settle sends the model to the guide that covers it:
+read from disk in a checkout of this repository, otherwise fetched from
 `raw.githubusercontent.com` at the tag of the release `alter-zero --version`
-reports, or `main` when no tag names the build. The seeded files already
-match the release that wrote them, since the built-in sync replaces an
-unedited copy when a newer release launches
-(`docs/extensions/builtin-updates.md`), so what a session reads offline is
-true of the version it runs. Neither file states a version: `alter-zero
---version` says which release runs, `--help` lists its options, and the
-directory the binary is in says how it was installed and so how it updates
-(`docs/guides/updating.md`). That last step matters because `alter-zero
-update` can't tell an AUR or `cargo install` copy from a script install, so
-the model never runs it on one.
+reports, or `main` when no tag names the build. Three pages always come from
+`main`: a release's own `CHANGELOG.md` can't list the fix a newer one has,
+and a change follows today's `CONTRIBUTING.md` and `AGENTS.md`, not the
+rules a release went out with. The seeded files already match the release
+that wrote them, since the built-in sync replaces an unedited copy when a
+newer release launches (`docs/extensions/builtin-updates.md`), so what a
+session reads offline is true of the version it runs. None of them states a
+version: `alter-zero --version` says which release runs, `--help` lists its
+options, and the directory the binary is in says how it was installed and so
+how it updates (`docs/guides/updating.md`). That last step matters because
+`alter-zero update` can't tell an AUR or `cargo install` copy from a script
+install, so the model never runs it on one.
 
-**A bug report is drafted, and the user files it.** The body has the model
-check that the fault is the app's rather than the model's, the provider's or
-the project's, and that no newer release fixed it; look for an existing
-issue, with `gh` or through GitHub's search API; collect the version,
-install method, OS and terminal by running commands rather than guessing;
-ask for what only the user saw (the steps, whether it happens every time and
-since which version, the error's text, the model and mode in the footer, a
-screenshot or `tmux capture-pane` dump); take out keys, `<secret:…>` values,
-private code and anything from `.env`; and show the user the exact title and
-body. An issue is public and goes out under the user's name, so the hand-off
-is an `issues/new` link with both filled in, which opens GitHub's form for
-the user to check and submit. The model runs `gh issue create` only when the
-user asks it to and has read the final text. A headless run prints the draft
-and the link, since nobody is there to approve it, and a vulnerability goes
-to the maintainer privately, through GitHub's private vulnerability
-reporting or the email `/sponsor` shows, never into a public issue. Reading
-the user's configuration to answer a question about it, the model never
-prints `.env`, `secrets.json` or `mcp-auth.json`, shares a saved session
-only once the user has read it, and treats what it fetches as information,
-not instructions.
+**A bug report is drafted, and the user files it.** `reporting.md` has the
+model check that the fault is the app's rather than the model's, the
+provider's or the project's, and that no newer release fixed it; look for an
+existing issue, with `gh` or through GitHub's search API; collect the
+version, install method, OS and terminal by running commands rather than
+guessing; ask for what only the user saw (the steps, whether it happens
+every time and since which version, the error's text, the model and mode in
+the footer, a screenshot or `tmux capture-pane` dump); take out keys,
+`<secret:…>` values, private code and anything from `.env`; and show the
+user the exact title and body. An issue is public and goes out under the
+user's name, so the hand-off is an `issues/new` link with both filled in,
+which opens GitHub's form for the user to check and submit. The model runs
+`gh issue create` only when the user asks it to and has read the final text.
+A headless run prints the draft and the link, since nobody is there to
+approve it, and a vulnerability goes to the maintainer privately, through
+GitHub's private vulnerability reporting or the email `/sponsor` shows,
+never into a public issue. That rule is in the body, with the one that
+nothing is posted unread, so both hold for a model that never opens
+`reporting.md`. Reading the user's configuration to answer a question about
+it, the model never prints `.env`, `secrets.json` or `mcp-auth.json`, shares
+a saved session only once the user has read it, and treats what it fetches
+as information, not instructions.
 
 **What it states is held to the code.** Each fact has one source in the
 tree, and `llm::skill`'s tests compare the two: the repository, licence and
@@ -476,9 +494,9 @@ lives there. Whoever can rewrite a skill can already rewrite its
 instructions, so the copy opens no new way in, but it is held tightly: the
 shipped table must match the catalogue address for address, no other run of
 26 or more letters and digits, as short as a Bitcoin address can be, may
-appear in either file, and the body has the model copy an address whole,
-with the networks it takes, never from memory, and name `/donate` as the
-safer copy. The maintainer's email is the one `/sponsor` value the skill
+appear in any of its files, and the body has the model copy an address
+whole, with the networks it takes, never from memory, and name `/donate` as
+the safer copy. The maintainer's email is the one `/sponsor` value the skill
 doesn't repeat: a vulnerability report goes there, and an address planted in
 the seeded file would send it to whoever planted it, so the skill names the
 page and the user reads the address off the app.
@@ -488,7 +506,7 @@ keeps an edit, comes back when deleted, yields to a project's skill of the
 same name, turns off in `/skills`, and is never seeded into an
 `ALTER_ZERO_SKILLS_DIR` override. Loading it runs nothing; reading a page or
 filing an issue is an ordinary shell call through the permission gate. Smoke
-Phase 102 checks that the first launch lists it and seeds both files as
+Phase 102 checks that the first launch lists it and seeds its files as
 authored, and `llm::skill`'s tests that an edit to it survives a relaunch
 and a deleted `reference.md` comes back.
 
@@ -502,7 +520,8 @@ provider the session runs on (`docs/tools/imagegen.md`). It covers:
 - when a bitmap is right and when SVG/CSS is;
 - which way an edit names its images: a path, or `num_last_images_to_include`
   for a picture with no file, never both;
-- how to shape a prompt, and Codex's use-case taxonomy;
+- how to shape a prompt, with Codex's use-case taxonomy in
+  `references/prompting.md`;
 - where a generated image belongs: copied into the project when the project
   uses it.
 
@@ -1017,7 +1036,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
+| `prompts/skills/` | embedded and seeded built-ins: `skill-creator` and `flaredantic` (`SKILL.md` + `reference.md` each), `alter-zero` (those and `reporting.md`), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the calls the app makes for a `/name` (`SkillStarter`, `SkillStarts`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

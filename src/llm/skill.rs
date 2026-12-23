@@ -42,7 +42,7 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 17] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 18] = [
     (
         "alter-zero/SKILL.md",
         include_str!("../../prompts/skills/alter-zero/SKILL.md"),
@@ -52,6 +52,11 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 17] = [
     (
         "alter-zero/reference.md",
         include_str!("../../prompts/skills/alter-zero/reference.md"),
+    ),
+    // How to report a bug or request a feature, read when a user wants to.
+    (
+        "alter-zero/reporting.md",
+        include_str!("../../prompts/skills/alter-zero/reporting.md"),
     ),
     (
         "flaredantic/SKILL.md",
@@ -2208,6 +2213,10 @@ mod tests {
             body.contains("`referenced_image_paths`"),
             "how an edit names its images"
         );
+        assert!(
+            body.contains("`transparent_background`"),
+            "how a cutout is asked for"
+        );
         // …and the other way, for a picture with no file, never both.
         assert!(
             body.contains("`num_last_images_to_include`"),
@@ -2326,7 +2335,11 @@ mod tests {
 
     /// The `alter-zero` skill's files, for the checks every one of them
     /// passes.
-    const ALTER_ZERO_FILES: [&str; 2] = ["alter-zero/SKILL.md", "alter-zero/reference.md"];
+    const ALTER_ZERO_FILES: [&str; 3] = [
+        "alter-zero/SKILL.md",
+        "alter-zero/reference.md",
+        "alter-zero/reporting.md",
+    ];
 
     /// Whether `text` names `word` whole: not as the start of a longer
     /// option or name (`--system-prompt` inside `--system-prompt-file`).
@@ -2341,8 +2354,8 @@ mod tests {
 
     /// Every repository file `text` names: a `docs/…` page, or a top-level
     /// doc named in capitals such as `CONTRIBUTING.md` — bare, or as a link
-    /// into the repository on GitHub. The skill's own files (`SKILL.md`,
-    /// `reference.md`) are its directory's, and a file a user's project may
+    /// into the repository on GitHub. The skill's own files (`SKILL.md` and
+    /// those beside it) are its directory's, and a file a user's project may
     /// hold (`AGENTS.override.md`) is that project's, not the repository's.
     fn cited_repository_files(text: &str) -> Vec<&str> {
         text.split(|c: char| c.is_whitespace() || "`()[]<>\"'|,=".contains(c))
@@ -2386,7 +2399,7 @@ mod tests {
         for trigger in [crate::APP_NAME, "report a bug", "request a feature"] {
             assert!(listing.contains(trigger), "{trigger}: {listing}");
         }
-        assert!(!listing.contains("gh issue create"), "body stays on demand");
+        assert!(!listing.contains("githubusercontent"), "body on demand");
 
         let outcome = run_skill_tool(
             &registry,
@@ -2399,15 +2412,16 @@ mod tests {
             "Base directory for this skill: {}",
             root.join("alter-zero").display()
         )));
-        assert!(
-            body.contains("`reference.md`"),
-            "the body sends the model there"
-        );
-        assert_eq!(
-            std::fs::read_to_string(root.join("alter-zero/reference.md"))
-                .expect("the seeded reference"),
-            built_in_file("alter-zero/reference.md"),
-        );
+        assert!(body.contains("githubusercontent"), "{body}");
+        // The files beside it, which the body has to send the model to.
+        for file in ["reference.md", "reporting.md"] {
+            assert!(body.contains(&format!("`{file}`")), "the body names {file}");
+            assert_eq!(
+                std::fs::read_to_string(root.join("alter-zero").join(file))
+                    .unwrap_or_else(|err| panic!("{file} is seeded: {err}")),
+                built_in_file(&format!("alter-zero/{file}")),
+            );
+        }
     }
 
     #[test]
@@ -2419,16 +2433,11 @@ mod tests {
         // stay out of a report, a fetched issue can't steer the agent, an
         // update never overwrites a copy a package manager owns, and the
         // agent is not the model, which a user asking "who made you"
-        // deserves to hear straight. Wrapping a paragraph anew moves no rule.
-        let body = built_in_file("alter-zero/SKILL.md")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        for rule in [
-            "Show the user the exact title and body",
-            "opens GitHub's form filled in",
-            "only when the user asks you to and has read the final text",
-            "print the draft and the link instead of filing it",
+        // deserves to hear straight. The body holds what a session has to
+        // know whether or not it opens `reporting.md`, and sends every
+        // report there. Wrapping a paragraph anew moves no rule.
+        let body = [
+            "Read `reporting.md` in this skill's directory",
             "never in a public issue",
             "Post nothing, anywhere, that the user hasn't asked for and read",
             "Never print or quote `.env`",
@@ -2438,8 +2447,44 @@ mod tests {
             "never run it on one",
             "copying it whole from this table",
             "Alter Zero is the agent, not the model",
+            // CONTRIBUTING.md asks for no issue first.
+            "Pull requests are welcome without an issue first",
+        ];
+        let reporting = [
+            "A vulnerability is never reported here",
+            "Take out what must not be public",
+            "Show the user the exact title and body",
+            "opens GitHub's form filled in",
+            "only when the user asks you to and has read the final text",
+            "print the draft and the link instead of filing it",
+        ];
+        for (file, rules) in [
+            ("alter-zero/SKILL.md", &body[..]),
+            ("alter-zero/reporting.md", &reporting[..]),
         ] {
-            assert!(body.contains(rule), "SKILL.md lost the rule: {rule}");
+            let text = built_in_file(file)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            for rule in rules {
+                assert!(text.contains(rule), "{file} lost the rule: {rule}");
+            }
+        }
+    }
+
+    #[test]
+    fn alter_zero_reads_what_a_release_cannot_know_from_main() {
+        // A page is fetched for the release the user runs, but that release's
+        // changelog can't list a fix a newer one has, and a change is made
+        // under the rules on `main`, not the ones a release went out with:
+        // sent to the release's copy, a model turned a contributor away with
+        // a rule `main` had dropped.
+        let line = built_in_file("alter-zero/SKILL.md")
+            .lines()
+            .find(|line| line.contains("from `main`"))
+            .expect("SKILL.md says which pages to read from `main`");
+        for page in ["`CHANGELOG.md`", "`CONTRIBUTING.md`", "`AGENTS.md`"] {
+            assert!(line.contains(page), "{page} is read from `main`: {line}");
         }
     }
 
@@ -2803,6 +2848,53 @@ mod tests {
             );
         }
         assert!(skills > 0, "the binary carries at least one built-in skill");
+    }
+
+    #[test]
+    fn every_built_in_prompt_is_short() {
+        // A body stays in the conversation from the load on, and a long one
+        // buries the rules it was loaded for. `alter-zero` carries the
+        // links, the guide map and the donation addresses, so it has more
+        // room (docs/extensions/skills.md *Built-in skills*).
+        for (path, contents) in BUILTIN_SKILL_FILES {
+            let Some(skill) = path.strip_suffix("/SKILL.md") else {
+                continue;
+            };
+            let most = if skill == "alter-zero" { 9 } else { 5 } * 1024;
+            assert!(
+                contents.len() <= most,
+                "{path} is {} bytes, past its {most}: cut what the model already \
+                 knows, or move detail to a file beside it",
+                contents.len()
+            );
+        }
+    }
+
+    #[test]
+    fn skill_creator_teaches_the_loaders_own_rules() {
+        // A skill written to rules the loader doesn't have is refused, cut
+        // or never listed, and the model that wrote it is told nothing.
+        let body = built_in_file("skill-creator/SKILL.md");
+        for rule in [
+            format!("{} characters", crate::skills::MAX_SKILL_NAME_LEN),
+            format!("{} characters", crate::skills::MAX_LISTING_DESC_CHARS),
+            "underscores".to_string(),
+            "`disable-model-invocation: true`".to_string(),
+            "`user-invocable: false`".to_string(),
+            "`when_to_use`".to_string(),
+            ".alter-zero-builtins.json".to_string(),
+        ] {
+            assert!(body.contains(&rule), "SKILL.md does not say {rule}");
+        }
+        assert!(crate::skills::validate_skill_name("release_notes-2").is_ok());
+        let reference = built_in_file("skill-creator/reference.md");
+        for limit in [
+            format!("{} KiB", crate::skills::SKILL_BODY_MAX_BYTES / 1024),
+            "`${ALTER_ZERO_SKILL_DIR}`".to_string(),
+            "`${CLAUDE_SKILL_DIR}`".to_string(),
+        ] {
+            assert!(reference.contains(&limit), "reference.md lacks {limit}");
+        }
     }
 
     #[test]

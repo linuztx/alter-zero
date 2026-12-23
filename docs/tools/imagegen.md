@@ -12,7 +12,7 @@ There are two halves, ported from OpenAI Codex:
 
 - **The `imagegen` tool**: native, offered while ChatGPT Codex is signed in.
   It is Codex's built-in `image_gen.imagegen`, which runs on the client side.
-- **The `imagegen` skill**: Codex's system skill, the sixth built-in here
+- **The `imagegen` skill**: Codex's system skill, one of the built-ins here
   (`docs/extensions/skills.md`). It covers when to make a bitmap and when to write
   SVG/CSS, how to shape the prompt, and where the result belongs. It also
   carries Codex's fallback CLI (`scripts/image_gen.py`, which needs
@@ -383,23 +383,25 @@ unless another ChatGPT sign-in still resolves.
 
 `prompts/skills/imagegen/` is Codex's
 `codex-rs/skills/src/assets/samples/imagegen/`. It is Apache-2.0, like this
-repository, and its `LICENSE.txt` is seeded beside it. It is adapted to this
-app:
+repository, and its `LICENSE.txt` is seeded beside it. It is shortened, and
+adapted to this app. `SKILL.md` has the steps, the prompt's shape and where a
+result goes; what each kind of image needs is in `references/prompting.md`,
+example prompts in `references/sample-prompts.md`, and the fallback CLI in
+`references/cli.md` and `references/image-api.md`.
 
 - `image_gen` becomes `imagegen`. Edits use `referenced_image_paths`, where
   Codex's stale text says to load the image with `view_image` first.
 - `$CODEX_HOME/generated_images` becomes the folder the tool result names.
 - The fallback CLI is run as `python3 <base directory>/scripts/image_gen.py`.
-  The path is built from the `Base directory` header, as `web-search` does;
+  The path is built from the `Base directory` header, as `web-search`'s is;
   the scripts are seeded without the executable bit (`docs/extensions/skills.md`).
   `image_gen.py` and `remove_chroma_key.py` are Codex's own, unmodified.
 - `references/codex-network.md` is not ported. It explains Codex's sandbox
   and approval config. Here the CLI's network call is an ordinary `bash`
-  command under the permission mode, and one sentence in `SKILL.md` says so.
+  command under the permission mode, and one line in `references/cli.md` says so.
 - `agents/openai.yaml` and the icons are Codex's UI metadata and are not
   ported. The built-in seed carries text files only.
-- *Built-in edit semantics* in `SKILL.md` teaches which way to name the
-  images: a path, or
+- *Make an image* in `SKILL.md` teaches which way to name the images: a path, or
   `num_last_images_to_include` only for a picture with no file, the smallest
   count that holds every target, never both.
 

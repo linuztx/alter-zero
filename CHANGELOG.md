@@ -88,6 +88,12 @@ release heading when a version is cut.
   where the `/` menu's do, so the column no longer shifts as you scroll.
   [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
 
+- **Built-in skills are shorter and more direct.** Each says what to do and the
+  rules that matter, and leaves the detail in files the agent reads only when it
+  needs them. The six prompts went from 69 KB to 23 KB, so a loaded skill takes
+  up less of your context window.
+  [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
+
 - **`web-search` moves on by itself when a provider fails.** Its six scripts are
   now one, which asks Keenable, Exa, Parallel, Tavily and Jina Reader in turn
   until one answers, where the agent used to pick the next script itself. It
