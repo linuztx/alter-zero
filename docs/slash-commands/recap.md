@@ -214,7 +214,7 @@ keep the old wording
 [Failed before it was done: HTTP 429: usage limit reached]
 </conversation>
 
-Answer with the JSON object alone.
+Answer with the JSON object alone, in the language the user writes in.
 ```
 
 - Only what was **said** is read: messages and replies, and a goal's
@@ -266,7 +266,10 @@ The system prompt is `prompts/recap.md` (`RECAP_SYSTEM_PROMPT`). It asks for
 40 to 60 words in the user's own language, for the whole task rather than its
 last step, for what is proposed, written, tested and released to be kept
 apart, for every open caveat to be kept, and for a next step only when the
-conversation names one.
+conversation names one. It gives no example: models of 1.5 and 4 billion
+parameters took one for the answer, and put its next step, about somebody's
+sign-in, under a recap of a search box. The answer's form is there with nothing
+filled in, because without it the smaller one mostly answered in prose.
 
 **The answer** is `{"summary": "…", "next_action": "…"}`, `next_action` null
 when there is none. `parse_recap` reads its form leniently, and not its
@@ -282,8 +285,7 @@ content:
 - a label of the model's own before either text, `Recap:` or `Next step:`, is
   dropped, since the cell writes its own;
 - a reply with no such object is no recap, even a line that reads like one,
-  because a refusal must never be shown as where the work stands. Nor is one
-  that only repeats the prompt's example, which tells somebody else's work.
+  because a refusal must never be shown as where the work stands.
 
 Each text is cleaned to one plain line as a title is, with control characters
 and bidi overrides dropped, and cut at 700 and 200 characters.

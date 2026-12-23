@@ -89,9 +89,11 @@ const TEXT_GAP: &str = "\n\n";
 /// it would be left.
 const MIN_EXCERPT: usize = 64;
 
-/// The line that closes every request's user message, restating the answer's
-/// shape where the model reads it last.
-const ANSWER_REMINDER: &str = "Answer with the JSON object alone.";
+/// The line that closes every request's user message, where the model reads
+/// it last: the answer's shape, and the language, which small models lose
+/// when the conversation is not in the instructions' own.
+const ANSWER_REMINDER: &str =
+    "Answer with the JSON object alone, in the language the user writes in.";
 
 /// A recap: where the work stands, and what to do next when the
 /// conversation says so. Display only — it never enters the model's context.
@@ -648,8 +650,7 @@ struct WireRecap {
 pub fn parse_recap(reply: &str) -> Option<Recap> {
     let (summary, next) = json_objects::<WireRecap>(reply).rev().find_map(|wire| {
         let summary = unlabelled(&plain_line(&wire.summary), &["recap", "summary"]);
-        let told = says_something(&summary) && !is_the_prompts(&summary);
-        told.then_some((summary, wire.next_action))
+        says_something(&summary).then_some((summary, wire.next_action))
     })?;
     let next = next
         .and_then(|next| serde_json::from_str::<String>(next.get()).ok())
@@ -670,12 +671,6 @@ fn unlabelled(text: &str, labels: &[&str]) -> String {
         Some((label, rest)) if is_one(label) => rest.trim_start().to_string(),
         _ => text.to_string(),
     }
-}
-
-/// Whether `summary` is the one the prompt's example has: a model that only
-/// repeats it has told nothing of this conversation.
-fn is_the_prompts(summary: &str) -> bool {
-    RECAP_SYSTEM_PROMPT.contains(&format!("\"{summary}\""))
 }
 
 /// Whether `text` holds a word, in any script: an ellipsis is a form left
@@ -1564,7 +1559,7 @@ mod tests {
             prompt,
             "<conversation>\n<user>\nfix CI\n</user>\n<agent>\nFixed.\n</agent>\n\
              <user>\nship it\n</user>\n[Not answered yet]\n</conversation>\n\n\
-             Answer with the JSON object alone."
+             Answer with the JSON object alone, in the language the user writes in."
         );
     }
 
@@ -1834,14 +1829,15 @@ mod tests {
     }
 
     #[test]
-    fn the_prompts_own_example_is_no_recap() {
-        // The form the prompt teaches is the form the app reads…
-        let told = RECAP_SYSTEM_PROMPT.replace("OAuth", "passkeys");
-        let example = parse_recap(&told).expect("the prompt shows an answer");
-        assert!(example.next_action.is_some(), "{example:?}");
-        // …but a model that only repeats it has said nothing of this
-        // conversation.
+    fn the_prompt_shows_the_form_that_is_read_and_leaves_it_empty() {
+        // Small models take an example for the answer. One about somebody's
+        // sign-in put its next step under recaps of a search box and a test.
         assert_eq!(parse_recap(RECAP_SYSTEM_PROMPT), None);
+        let filled = RECAP_SYSTEM_PROMPT.replace('…', "CI is green");
+        assert_eq!(
+            parse_recap(&filled),
+            recap("CI is green", Some("CI is green"))
+        );
     }
 
     // ===== the wait =====
