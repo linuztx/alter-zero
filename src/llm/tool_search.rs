@@ -7,6 +7,7 @@
 //! network; the backend hands it specs and gets back text and names.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -58,8 +59,9 @@ const WINDOW_SHARE_PERCENT: usize = 5;
 
 /// The listing's opening sentences, which `/context` finds the section by
 /// (`docs/context/context-usage.md`).
-pub const LISTING_HEADER: &str = "The following tools are deferred: their schemas are not loaded. \
-     Call toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before calling it.";
+pub const LISTING_HEADER: &str = "The following tools are deferred by default. Use toolsearch with \
+     \"select:<name>[,<name>…]\" or keywords only for missing definitions. \
+     Reuse tools already in context across turns without searching again.";
 
 /// The sentence the listing adds when it names an MCP tool.
 const LISTING_MCP_NAMES: &str = "An MCP tool's full name is mcp__<server>__<tool>.";
@@ -739,26 +741,71 @@ pub fn defer_companions(specs: Vec<Value>, mode: ToolSearchMode) -> (Vec<Value>,
 /// as a string is read too, and anything else unreadable is the default.
 #[must_use]
 pub fn run_tool_search(catalog: &Catalog, call: &ToolCallRequest) -> ToolOutcome {
-    let arguments: Value = serde_json::from_str(call.arguments.trim()).unwrap_or(Value::Null);
-    let Some(query) = arguments
-        .get("query")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|query| !query.is_empty())
-    else {
-        return ToolOutcome::error(SEARCH_NEEDS_QUERY);
-    };
-    let max_results = arguments
-        .get("max_results")
-        .and_then(|value| {
-            value
-                .as_u64()
-                .or_else(|| value.as_str()?.trim().parse().ok())
-        })
-        .map_or(0, |asked| usize::try_from(asked).unwrap_or(usize::MAX));
-    let search = catalog.search(query, max_results);
-    let (display, context) = result_text(catalog, &search);
-    ToolOutcome::ok(display).with_context(context)
+    SearchRound::new(catalog).run(call)
+}
+
+/// Searches in one batch share the definitions available to this agent.
+/// The round closure seeds the set, and the executor adds each successful
+/// match so two calls in the same batch can't return the same schema.
+pub(super) struct SearchRound<'a> {
+    catalog: &'a Catalog,
+    loaded: RefCell<HashSet<String>>,
+}
+
+impl<'a> SearchRound<'a> {
+    pub(super) fn new(catalog: &'a Catalog) -> Self {
+        Self {
+            catalog,
+            loaded: RefCell::default(),
+        }
+    }
+
+    /// Only walk the conversation when the model actually requested a
+    /// search. Rebuilding from this request also handles a compaction or
+    /// rewind and keeps a fresh agent independent of its parent.
+    pub(super) fn prepare(&self, messages: &[ChatMessage], outcome: &super::agent::RoundOutcome) {
+        if let super::agent::RoundOutcome::ToolCalls { calls, .. } = outcome
+            && calls.iter().any(|call| call.name == TOOL_SEARCH_TOOL_NAME)
+        {
+            *self.loaded.borrow_mut() = native_loads(messages, self.catalog, true)
+                .into_values()
+                .flat_map(|load| match load {
+                    Load::Search(names) | Load::Companions(names) => names,
+                })
+                .collect();
+        }
+    }
+
+    pub(super) fn run(&self, call: &ToolCallRequest) -> ToolOutcome {
+        let arguments: Value = serde_json::from_str(call.arguments.trim()).unwrap_or(Value::Null);
+        let Some(query) = arguments
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|query| !query.is_empty())
+        else {
+            return ToolOutcome::error(SEARCH_NEEDS_QUERY);
+        };
+        let max_results = arguments
+            .get("max_results")
+            .and_then(|value| {
+                value
+                    .as_u64()
+                    .or_else(|| value.as_str()?.trim().parse().ok())
+            })
+            .map_or(0, |asked| usize::try_from(asked).unwrap_or(usize::MAX));
+        // Rank before removing repeats: max_results=1 must still find the
+        // best match, even if that tool was loaded on an earlier turn.
+        let mut search = self.catalog.search(query, max_results);
+        let mut loaded = self.loaded.borrow_mut();
+        let (new, reused): (Vec<_>, Vec<_>) = search
+            .loaded
+            .into_iter()
+            .partition(|name| loaded.insert(name.clone()));
+        search.loaded = new;
+        let (display, context) = search_result(self.catalog, &search, &reused);
+        ToolOutcome::ok(display).with_context(context)
+    }
 }
 
 /// The `toolsearch` tool's Chat Completions spec.
@@ -766,7 +813,8 @@ pub fn run_tool_search(catalog: &Catalog, call: &ToolCallRequest) -> ToolOutcome
 pub fn tool_search_spec() -> Value {
     function_spec(
         TOOL_SEARCH_TOOL_NAME,
-        "Load deferred tools, which the system reminder lists by name, so they can be called.",
+        "Load missing tool definitions. Call the relevant tool to perform the task. \
+         Skip this search for tools already in context, including on later turns.",
         json!({
             "type": "object",
             "properties": {
@@ -950,8 +998,18 @@ fn direct_line(names: &[&str]) -> String {
 /// couldn't resolve are said after what it loaded.
 #[must_use]
 pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
+    search_result(catalog, search, &[])
+}
+
+fn search_result(catalog: &Catalog, search: &Search, reused: &[String]) -> (String, String) {
     let count = search.loaded.len();
-    let (display, mut context) = if count == 0 {
+    let (display, mut context) = if count == 0 && !reused.is_empty() {
+        let count = reused.len();
+        (
+            format!("{count} {} already loaded", tools_noun(count)),
+            String::new(),
+        )
+    } else if count == 0 {
         let hint = if search.unknown.is_empty() && search.ambiguous.is_empty() {
             " The deferred tools are listed by name in the system reminder."
         } else {
@@ -965,13 +1023,13 @@ pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
         let display = format!("Loaded {count} {}", tools_noun(count));
         let mut context = if count == 1 {
             format!(
-                "Loaded 1 tool. Call it through {TOOL_CALL_TOOL_NAME}, with its full name \
-                 and arguments that match its schema."
+                "{display}. Call it through {TOOL_CALL_TOOL_NAME} with its full name and arguments. \
+                 Reuse it on later turns without searching again while its definition is in context."
             )
         } else {
             format!(
-                "Loaded {count} tools. Call them through {TOOL_CALL_TOOL_NAME}, with their \
-                 full names and arguments that match their schemas."
+                "{display}. Call them through {TOOL_CALL_TOOL_NAME} with their full names and arguments. \
+                 Reuse them on later turns without searching again while their definitions are in context."
             )
         };
         context.push('\n');
@@ -980,6 +1038,15 @@ pub fn result_text(catalog: &Catalog, search: &Search) -> (String, String) {
         ));
         (display, context)
     };
+    if !reused.is_empty() {
+        if !context.is_empty() {
+            context.push('\n');
+        }
+        context.push_str(&format!(
+            "Tools already loaded: {}. Use their existing definitions without searching again.",
+            reused.join(", ")
+        ));
+    }
     for (asked, names) in &search.ambiguous {
         context.push_str(&format!(
             "\n\"{asked}\" names more than one tool: {}. Select one by its full name.",
@@ -1762,9 +1829,10 @@ mod tests {
     fn the_listing_names_the_builtins_first_then_each_server_in_name_order() {
         assert_eq!(
             listing(&catalog(), 4_000),
-            "The following tools are deferred: their schemas are not loaded. Call \
-             toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
-             calling it. An MCP tool's full name is mcp__<server>__<tool>.\n\
+            "The following tools are deferred by default. Use toolsearch with \
+             \"select:<name>[,<name>…]\" or keywords only for missing definitions. \
+             Reuse tools already in context across turns without searching again. \
+             An MCP tool's full name is mcp__<server>__<tool>.\n\
              \n\
              builtin: bashsend\n\
              github: create_issue, create_pull_request, get_issue, list_commits\n\
@@ -1777,9 +1845,9 @@ mod tests {
         let only = Catalog::new([spec("bashsend", ""), spec("bashwait", "")]);
         assert_eq!(
             listing(&only, 4_000),
-            "The following tools are deferred: their schemas are not loaded. Call \
-             toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
-             calling it.\n\
+            "The following tools are deferred by default. Use toolsearch with \
+             \"select:<name>[,<name>…]\" or keywords only for missing definitions. \
+             Reuse tools already in context across turns without searching again.\n\
              \n\
              builtin: bashsend, bashwait"
         );
@@ -1907,6 +1975,8 @@ mod tests {
     fn the_two_specs_name_their_tools_and_require_their_arguments() {
         let search = tool_search_spec();
         assert_eq!(search["function"]["name"], TOOL_SEARCH_TOOL_NAME);
+        let description = search["function"]["description"].as_str().unwrap();
+        assert!(description.contains("already in context"), "{description}");
         assert_eq!(
             search["function"]["parameters"]["required"],
             json!(["query"])
@@ -2018,8 +2088,9 @@ mod tests {
         assert_eq!(
             context,
             format!(
-                "Loaded 1 tool. Call it through toolcall, with its full name and arguments \
-                 that match its schema.\n<functions>\n<function>{spec}</function>\n</functions>"
+                "Loaded 1 tool. Call it through toolcall with its full name and arguments. \
+                 Reuse it on later turns without searching again while its definition is in context.\n\
+                 <functions>\n<function>{spec}</function>\n</functions>"
             )
         );
     }

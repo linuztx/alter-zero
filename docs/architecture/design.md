@@ -1724,6 +1724,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   feedback (`docs/tools/permissions.md`). A `ToolSearch` cell shows the query
   and a count while the model gets the schemas (`docs/tools/tool-search.md`).
   The derived context replays these results via `ToolCall::context_text()`.
+  A later search skips definitions still in that agent's context. A reset,
+  backtrack or compaction that removes a definition makes it loadable again.
   `approval_note` is the
   provenance of a call that ran without a human — the auto mode classifier's
   `Allowed by auto mode classifier`, or the scratchpad's `Allowed in the

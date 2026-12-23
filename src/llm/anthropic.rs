@@ -321,7 +321,8 @@ fn blocks_of<'a>(
 ) -> (Vec<Block<'a>>, Vec<Message<'a>>) {
     let mut system: Vec<Block<'_>> = Vec::new();
     let mut out: Vec<Message<'_>> = Vec::new();
-    for message in messages {
+    let mut searched = false;
+    for (index, message) in messages.iter().enumerate() {
         match message.role.as_str() {
             "system" | "developer" => {
                 if let Some(text) = non_empty(flatten_text(&message.content)) {
@@ -340,6 +341,28 @@ fn blocks_of<'a>(
                     cache_control: None,
                 };
                 push_block("user", block, &mut out);
+                // A tool_result containing references cannot also contain
+                // text. Keep every result first, then add one fixed hint
+                // for the batch, including when this round is replayed.
+                searched |= matches!(load, Some(Load::Search(names)) if !names.is_empty());
+                if searched
+                    && messages
+                        .get(index + 1)
+                        .is_none_or(|next| next.role != "tool")
+                {
+                    push_block(
+                        "user",
+                        Block::Text {
+                            text: Cow::Borrowed(
+                                "[system] Tools loaded. Call the relevant tool directly. \
+                            Reuse loaded tools on later turns without searching again while their definitions are in context.",
+                            ),
+                            cache_control: None,
+                        },
+                        &mut out,
+                    );
+                    searched = false;
+                }
             }
             "assistant" => {
                 // The text the model wrote, then the calls it made — the
@@ -1540,6 +1563,40 @@ mod tests {
             payload["messages"][1]["content"][0]["content"],
             "Loaded 1 tool: bashsend. Call it directly."
         );
+    }
+
+    #[test]
+    fn the_search_hint_follows_all_results_in_the_batch_and_replays_once() {
+        let deferred = vec![spec("mcp__vercel__get_domain_price")];
+        let answer = search_answer(&deferred, "mcp__vercel__get_domain_price");
+        let messages = vec![
+            text("user", "What does example.com cost?"),
+            calls(&[
+                ("s1", "toolsearch", r#"{"query":"domain price"}"#),
+                ("b1", "bash", r#"{"command":"pwd"}"#),
+            ]),
+            tool_result("s1", &answer),
+            tool_result("b1", "/project"),
+            text("assistant", "Done."),
+            text("user", "And example.org?"),
+        ];
+        let render = native(&messages, deferred, NativeLevel::SearchOnly);
+        let payload = build_native_payload(&cfg(), &[], &messages, &render);
+        let batch = payload["messages"][2]["content"].as_array().unwrap();
+        assert_eq!(batch.len(), 3, "{batch:?}");
+        assert_eq!(
+            batch[0]["content"],
+            json!([{
+                "type": "tool_reference", "tool_name": "mcp__vercel__get_domain_price"
+            }])
+        );
+        assert_eq!(batch[1]["tool_use_id"], "b1");
+        let hint = batch[2]["text"].as_str().unwrap();
+        assert!(
+            hint.contains("directly") && hint.contains("without searching again"),
+            "{hint}"
+        );
+        assert!(!hint.contains("toolcall"));
     }
 
     #[test]

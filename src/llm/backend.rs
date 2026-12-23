@@ -29,6 +29,7 @@ use super::recap::RecapWriter;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::skill::{SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
+use super::tool_search::SearchRound;
 use super::tools::{self, AgentArgs, ToolCallRequest};
 use super::{ChatMessage, ContentPart, LlmError, ToolCallSpec};
 use crate::agents::{AgentEvent, AgentRegistry};
@@ -1283,6 +1284,7 @@ impl ReplySource for LlmBackend {
             // request is known to the model within this same turn
             // (docs/tools/background.md). The round's `agent` calls go to the
             // subagent launcher instead (docs/agents/agent-tool.md).
+            let searches = SearchRound::new(&deferred);
             agent::run_agent(
                 &tx,
                 &cancel,
@@ -1337,6 +1339,7 @@ impl ReplySource for LlmBackend {
                     let sent = msgs.len();
                     let (outcome, usage) =
                         stream_round_measured(&client, msgs, &tx, &cancel, max_retries);
+                    searches.prepare(msgs, &outcome);
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
@@ -1394,7 +1397,7 @@ impl ReplySource for LlmBackend {
                             if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                                 && !deferred.is_empty()
                             {
-                                return super::tool_search::run_tool_search(&deferred, call);
+                                return searches.run(call);
                             }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
@@ -2768,6 +2771,7 @@ fn spawn_subagent_run(
         let mut start_summary =
             |input: Vec<ChatMessage>| spawn_agent_summary(&summary_client, input, max_retries);
         let mut pause = || thread::sleep(crate::compaction::POLL_INTERVAL);
+        let searches = SearchRound::new(&deferred);
         agent::run_agent(
             &tx2,
             &cancel,
@@ -2810,6 +2814,7 @@ fn spawn_subagent_run(
                 let sent = msgs.len();
                 let (outcome, usage) =
                     stream_round_measured(&client, msgs, &tx2, &cancel, max_retries);
+                searches.prepare(msgs, &outcome);
                 if let Some(usage) = usage {
                     meter.measured(usage.input, sent);
                 }
@@ -2875,7 +2880,7 @@ fn spawn_subagent_run(
                         if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                             && !deferred.is_empty()
                         {
-                            return super::tool_search::run_tool_search(&deferred, call);
+                            return searches.run(call);
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
@@ -6452,6 +6457,142 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "{}",
             requests[2]
         );
+    }
+
+    #[test]
+    fn a_repeat_search_through_the_bridge_reuses_only_definitions_still_present() {
+        use crate::llm::tool_search::{ToolSearchMode, answered_names};
+
+        let price = r#"{"query":"select:get_domain_price"}"#;
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", price),
+            calling(
+                "s2",
+                "toolsearch",
+                r#"{"query":"domain price","max_results":1}"#,
+            ),
+            calling(
+                "s3",
+                "toolsearch",
+                r#"{"query":"select:get_domain_price,get_domain_availability,missing"}"#,
+            ),
+            saying("Done."),
+            calling("s4", "toolsearch", price),
+            saying("Done."),
+        ]);
+        let backend = windowed_backend(port, None);
+        let names = [
+            "mcp__vercel__get_domain_price",
+            "mcp__vercel__get_domain_availability",
+        ];
+        let mcp =
+            names.map(|name| tools::function_spec(name, "", serde_json::json!({"type":"object"})));
+        let (specs, deferred) =
+            split_for_search(vec![], mcp.into(), None, ToolSearchMode::On, false);
+        backend
+            .tool_set
+            .set(ToolSet {
+                definitions: ToolDefinition::from_specs(&specs),
+                specs: specs.into(),
+                deferred: Arc::new(deferred),
+            })
+            .unwrap();
+        let events = turn_opening_on(&backend, &["How much does example.org cost?"]);
+        // A fresh context on the same backend has lost the earlier results.
+        turn_opening_on(&backend, &["How much does example.net cost?"]);
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 6);
+        assert_eq!(answered_names(&answered(&requests[1], "s1")), [names[0]]);
+        let repeat = answered(&requests[2], "s2");
+        assert!(!repeat.contains("<function>"), "{repeat}");
+        assert!(
+            repeat.contains("already loaded") && repeat.contains(names[0]),
+            "{repeat}"
+        );
+        let mixed = answered(&requests[3], "s3");
+        assert_eq!(answered_names(&mixed), [names[1]]);
+        assert!(
+            mixed.contains(names[0]) && mixed.contains("missing"),
+            "{mixed}"
+        );
+        let rows: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                StreamEvent::ToolAnswered { display, .. } => Some(display.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            ["Loaded 1 tool", "1 tool already loaded", "Loaded 1 tool"]
+        );
+        assert_eq!(answered_names(&answered(&requests[5], "s4")), [names[0]]);
+    }
+
+    /// Replay one real search answer on a follow-up. Even if the model
+    /// asks again, the Messages API should get a single definition, at
+    /// the original call, and the next tool call should still run.
+    #[test]
+    fn a_follow_up_reuses_the_first_search_result_on_the_messages_wire() {
+        let (manager, _events) = echo_server();
+        let query = r#"{"query":"select:mcp__fix__echo"}"#;
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", query),
+            messages_text("Ready."),
+            messages_call("s2", "toolsearch", query),
+            messages_call("c2", "mcp__fix__echo", r#"{"text":"again"}"#),
+            messages_text("Echoed."),
+        ]);
+        let backend = native_backend(port).with_mcp(manager);
+        let first = turn_opening_on(&backend, &["echo hi"]);
+        let result = first
+            .iter()
+            .find_map(|event| match event {
+                StreamEvent::ToolAnswered { result, .. } => Some(result),
+                _ => None,
+            })
+            .expect("the first search returned a definition");
+        let context = vec![
+            ContextMessage::new(ContextRole::User, "echo hi"),
+            ContextMessage::assistant_tool_calls(
+                "",
+                vec![ContextToolCall::new("s1", "toolsearch", query)],
+            ),
+            ContextMessage::tool_result("s1", result.as_str()),
+            ContextMessage::new(ContextRole::Assistant, "Ready."),
+            ContextMessage::new(ContextRole::User, "echo again"),
+        ];
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo again".into(),
+                Vec::new(),
+                context,
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the follow-up");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 5);
+        let first = &requests[1];
+        let last = &requests[4];
+        assert_eq!(first["tools"], last["tools"]);
+        assert_eq!(messages_result(first, "s1"), messages_result(last, "s1"));
+        assert_eq!(last.to_string().matches("\"tool_reference\"").count(), 1);
+        let repeat = messages_result(last, "s2");
+        assert!(
+            repeat.as_str().unwrap().contains("already loaded"),
+            "{repeat}"
+        );
+        assert!(!repeat.to_string().contains("toolcall"));
+        assert!(messages_result(last, "c2").to_string().contains("echoed"));
     }
 
     /// A fork sends the lead's deferred tools to load, and a fresh agent its

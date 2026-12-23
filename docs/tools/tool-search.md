@@ -96,9 +96,10 @@ section re-renders into the prompt cache. The section is a header, then one
 line per group: `builtin` first, then each server in name order.
 
 ```
-The following tools are deferred: their schemas are not loaded. Call
-toolsearch with "select:<name>[,<name>…]" or keywords to load one before
-calling it. An MCP tool's full name is mcp__<server>__<tool>.
+The following tools are deferred by default. Use toolsearch with
+"select:<name>[,<name>…]" or keywords only for missing definitions.
+Reuse tools already in context across turns without searching again.
+An MCP tool's full name is mcp__<server>__<tool>.
 
 builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
 github: add_issue_comment, create_issue, create_pull_request, get_file_contents, …
@@ -153,8 +154,13 @@ linear: create_issue, list_issues, update_issue, …
 
 **The result:**
 
-- It loads what it names, by the wire's own mechanism (*Per wire*), and says
-  in one line what it loaded.
+- Search makes tools callable. The agent still needs to call the relevant
+  tool to get a result such as a domain price. On a follow-up it should
+  use the same definition with the new arguments.
+- Rank and limit matches first. Return definitions only for the tools that
+  are new to this context. If all matches were loaded before, report
+  `1 tool already loaded` or `N tools already loaded` in the cell. Name
+  the earlier matches for the model so it can act on a keyword search.
 - A name `select:` doesn't know is answered with the nearest names, the
   tools its words rank highest; a keyword search that loads nothing points
   back at the listing. On Anthropic a note beside a load is dropped
@@ -211,6 +217,9 @@ error, so the schema's `required` list would refuse calls that run.
     wire keeps `anthropic-version: 2023-06-01` (`providers.toml`); a version
     that refused it would step down (*When a wire refuses*).
   - A search's result is its references alone, the shape the docs show.
+    A short instruction to call the tools directly and reuse them on later
+    turns follows the batch as a separate text block. All the tool results
+    must come first, and the API refuses text mixed into the references.
     When it loads nothing here, it is its answer in this wire's words
     (*A search's answer, natively*). So a note on a name it missed reaches
     the model here only when nothing loaded.
@@ -579,6 +588,12 @@ unless what they are built from does, and what is new goes at the frontier.
   names, once. What the context drops, the model no longer has loaded, so
   the derivation agrees with the provider by construction, and a session
   moved to another wire by `/model` renders the same record that wire's way.
+- **A repeated search reuses the first result.** When a round requests a
+  search, the executor derives what this agent already has from the same
+  messages. Searches in the batch see what earlier searches just loaded.
+  A quoted definition, a failed search or an already-loaded notice alone
+  establishes no load. The first definition stays in its original position,
+  keeping the request prefix stable.
 - **Compaction drops the loads** with the tool rounds it summarizes, as codex
   does.
   - The rebuilt prefix carries the whole listing again, and the model loads
@@ -647,7 +662,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | --- | --- |
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` |
 | the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`) |
-| routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`) |
+| routing a `toolsearch` call | `tool_search::SearchRound::prepare` reads the messages when the model asks for a search. `SearchRound::run` answers it in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`). The demo's `run_tool_search` starts with nothing loaded. |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
 | answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` |
@@ -708,6 +723,10 @@ unless what they are built from does, and what is new goes at the frontier.
   references and replays what a search loaded; a refusal steps one level
   down and the next request starts there; the lead, a fork and a fresh agent
   each send their own deferred tools to load and offer no `toolcall`.
+- **Repeat searches** (`llm::backend`): a follow-up on Messages replays one
+  reference and calls the tool. A generic search for a domain price followed
+  by a mixed selection adds only the missing definition. A fresh context
+  gets the full definition again.
 - **Wire tests, not built yet** (`tests/wire_history.rs`, the loopback
   stand-in), on each wire:
   - a deferred MCP tool is searched, loaded and called;

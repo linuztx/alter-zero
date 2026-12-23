@@ -107,6 +107,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Reuse tools on follow-up requests.** The agent is told to call tools
+  it already loaded. Repeated searches skip definitions still in context,
+  so asking for another domain's price can reuse the same tool.
+
 - **Codex models load a skill on the first try.** The Skill tool now takes the
   skill as `name`, the key they send, instead of `skill`, so the first call no
   longer fails with a missing field. Calls that still send `skill` keep

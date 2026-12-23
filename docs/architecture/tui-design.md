@@ -401,7 +401,7 @@ Leave one blank row after each. A `!` command sits flush on its output.
   `⎿` results. Bullets wait dim, blink grey, finish green or red. Cap headers
   at `TOOL_HEADER_MAX_ROWS` with `…`. Paths follow `docs/tools/tools.md`.
   With **Verbose output** off, wait for paths to group scratchpad writes.
-  `● ToolSearch(query)` shows only a count below (`⎿  Loaded 2 tools`),
+  `● ToolSearch(query)` over `⎿  Loaded 2 tools` or `⎿  1 tool already loaded`,
   even in Ctrl+O. Ctrl+D shows schemas.
 - **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
   `… +N lines (ctrl+o to expand)` or show a lone extra row whole. Files
