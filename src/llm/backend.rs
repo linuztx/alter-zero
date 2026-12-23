@@ -7220,6 +7220,60 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
     }
 
+    #[test]
+    fn a_recap_that_was_whole_before_its_answer_ran_on_lands() {
+        // A model that writes it and then loops has done what was asked,
+        // whoever hangs up on the rest.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() + 1;
+        let mut frames = vec![delta_frame("content", r#"{"summary": "CI is green."}"#)];
+        frames.extend(vec![delta_frame("content", &page); pages]);
+        let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+        let recap = recapped(&titling_backend(port)).recap.expect("a recap");
+        assert_eq!(recap.summary, "CI is green.");
+    }
+
+    #[test]
+    fn a_tool_call_in_place_of_a_recap_is_stopped_when_it_runs_on() {
+        // A recap offers no tools, and a model may write a call all the same.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() + 1;
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "c1", "function": {"name": "recap", "arguments": page}}
+        ]}}]});
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![call.to_string(); pages],
+            cut: false,
+        }]);
+        let none = recapped(&titling_backend(port))
+            .recap
+            .expect_err("no recap");
+        assert_eq!(none.reason, "the answer ran too long");
+    }
+
+    #[test]
+    fn a_recap_nobody_asked_for_is_hung_up_on_when_its_time_is_over() {
+        let answered = |trigger, limit: Option<std::time::Duration>| {
+            let port = sse_server(vec![SseAnswer {
+                frames: vec![delta_frame("content", "Well, let me"); 3],
+                cut: false,
+            }]);
+            let backend = titling_backend(port);
+            let mut writer = RecapWriter::new(backend.client.config(), trigger, 0);
+            if let Some(limit) = limit {
+                writer.limit = limit;
+            }
+            let answer = writer.answer(&recap_request(7), &CancelToken::new());
+            answer.recap.expect_err("no recap").reason
+        };
+        // In time, it is read to its end and holds none.
+        for trigger in [RecapTrigger::Away, RecapTrigger::Command] {
+            assert_eq!(answered(trigger, None), crate::llm::recap::NO_RECAP);
+        }
+        let late = answered(RecapTrigger::Away, Some(std::time::Duration::ZERO));
+        assert_eq!(late, "the answer ran too long");
+    }
+
     /// A chat-completions frame whose delta carries `text` under `field`.
     fn delta_frame(field: &str, text: &str) -> String {
         serde_json::json!({"choices": [{"index": 0, "delta": {field: text}}]}).to_string()

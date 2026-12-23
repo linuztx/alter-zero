@@ -201,7 +201,7 @@ fn refused(error: &LlmError, signed_in: bool) -> bool {
 pub struct RecapWriter {
     client: OpenAiClient,
     /// How long one answer may take.
-    limit: Duration,
+    pub(super) limit: Duration,
     max_retries: u32,
 }
 
@@ -262,28 +262,37 @@ impl RecapWriter {
         streamed > RECAP_ANSWER_MAX_BYTES || elapsed > self.limit
     }
 
-    /// One request. An answer that [runs on](Self::runs_on) is hung up on and
-    /// is one cut at a limit, with nothing in it. One that says nothing at all
-    /// is the client's to give up on.
+    /// One request. An answer that [runs on](Self::runs_on) is hung up on, and
+    /// is one cut at a limit: a recap that was whole by then is one. The time
+    /// is looked at as an answer arrives. A server that sends nothing is the
+    /// client's to give up on, and one that only keeps the line open costs
+    /// nothing to wait for.
     fn send(
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
     ) -> super::Result<StreamOutcome> {
         let started = Instant::now();
-        let (mut streamed, mut cut) = (0, false);
+        let (mut said, mut streamed, mut cut) = (String::new(), 0, false);
         let outcome = self.client.stream_chat(messages, cancel, |delta| {
+            said.push_str(&delta.response);
             streamed += delta.response.len() + delta.reasoning.len();
+            // A recap offers no tools, and a model may write a call anyway.
+            for call in &delta.tool_calls {
+                streamed += call.name.len() + call.arguments.len();
+            }
             if self.runs_on(streamed, started.elapsed()) {
                 cut = true;
                 cancel.cancel();
             }
         });
         if cut {
-            return Ok(StreamOutcome {
+            let mut outcome = StreamOutcome {
                 finish_reason: Some("length".to_string()),
                 ..StreamOutcome::default()
-            });
+            };
+            outcome.text.response = said;
+            return Ok(outcome);
         }
         outcome
     }

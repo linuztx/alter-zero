@@ -107,8 +107,10 @@ or another turn has run.
 An answer still being written after **10 minutes** is hung up on, and not asked
 for again (`RECAP_UNASKED_LIMIT` in `src/llm/recap.rs`). A slow machine that
 runs its own model needs minutes for one. A model caught in a loop would keep
-that machine busy for hours, with nobody there to press Esc. A `/recap` has no
-such limit, since its user sees the row and can.
+that machine busy for hours, with nobody there to press Esc. The time is looked
+at as the answer arrives, so a server that only keeps the line open is still
+waited for, which costs nothing. A `/recap` has no such limit, since its user
+sees the row and can press Esc.
 
 ### Knowing that the user left
 
@@ -302,10 +304,10 @@ and bidi overrides dropped, and cut at 700 and 200 characters.
 **Failures.** A failed request is asked again on the session's **Error retry**
 budget, by the classifier's rule (`classifier::request_with_retries`): only a
 failure asking again can fix, only within its 30 seconds, and never a host
-that cannot be reached. An answer past 128 KiB, thinking included, is hung up
-on (`RECAP_ANSWER_MAX_BYTES`), so a model caught in a loop is neither paid for
-nor held in memory. There is no repair turn: whoever wants a recap asks for
-another.
+that cannot be reached. An answer past 128 KiB is hung up on
+(`RECAP_ANSWER_MAX_BYTES`), counting what the model thinks and a tool call
+nobody offered it, so one caught in a loop is neither paid for nor held in
+memory. There is no repair turn: whoever wants a recap asks for another.
 
 The reason is for a toast, which has one line:
 
@@ -318,7 +320,8 @@ The reason is for a toast, which has one line:
 | `the model gave no recap` | the answer ended as it should and holds none |
 | anything else | the request's own error, as a turn would show it |
 
-An answer that was cut after its recap was whole is a recap like any other.
+An answer that was cut after its recap was whole is a recap like any other,
+whether the provider cut it or the app did.
 
 **The bill.** A recap is a small request of its own. GitHub Copilot counts a
 `/recap` as the user's, as it does a `/compact`, since they typed it. One
