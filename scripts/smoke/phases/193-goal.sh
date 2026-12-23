@@ -44,7 +44,10 @@ expect_lacks "$started" -F '❯ inspect the release notes' "the goal also appear
 expect_lacks "$started" -F 'No goal is set.' "the old refusal contradicts the new goal"
 keys "$S193" '?'
 wait_for 5 "$S193" -F 'ctrl+c to interrupt' || fail "shortcut help offered to quit during goal work"
+# An Esc and a letter that land in one read are Alt and that letter: whatever
+# is typed after an Esc waits for what it closed to go.
 keys "$S193" Escape
+poll 5 eval '! pane_has "$S193" -F "ctrl+c to interrupt"' || fail "Esc did not close the shortcut help"
 type_text "$S193" '/goal P'
 filtered="$(wait_pane 5 "$S193" -E '^→ pause$')" || fail "no filtered pause suggestion mid-turn"
 dump "filtered pause suggestion" "$filtered"
