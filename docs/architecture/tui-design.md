@@ -410,10 +410,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less
   `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
   `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
-  Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping the
-  conversation…` the recap. End turns with the finish time, `Hatched for 12s
-  · 11:14 PM` (`docs/rendering/thinking-stream.md`,
-  `docs/tools/tool-groups.md`).
+  Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
+  End turns with the finish time, `Hatched for 12s · 11:14 PM`
+  (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or

@@ -20,7 +20,7 @@ RC="${S}_recapasked" # no name the start of another: tmux takes a prefix for one
 RCQ="${S}_recapquit"
 RCV="${S}_recapview"
 RC_GO="$SMOKE_TMP/recap.go"
-RC_LIVE="Recapping the conversation… (esc to interrupt)"
+RC_LIVE="● Recapping…"
 RC_CWD="$(work_dir app)"
 
 # rc_start SESSION [ENV…] — the app under ENV, its bytes recorded from the

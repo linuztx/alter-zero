@@ -1,37 +1,14 @@
-//! The recap's rows in the conversation (`docs/slash-commands/recap.md`):
-//! `● Recapping the conversation…` in the strip while one is written, and the
-//! `● Recap` cell it leaves. The live row is a loading prompt's
-//! ([`prompt_cell`](super::prompt_cell)) with the status line's Esc hint; the
-//! cell is the goal cell's ([`message`](super::message)) — a bold heading
-//! over a body in the `⎿` gutter — with the next action on a row of its own.
+//! The recap's cell in the conversation (`docs/slash-commands/recap.md`),
+//! which `● Recapping…` in the strip leaves. That row is a loading prompt's
+//! ([`prompt_cell`](super::prompt_cell)); the cell is the goal cell's
+//! ([`message`](super::message)) — a bold heading over a body in the `⎿`
+//! gutter — with the next action on a row of its own.
 
 use super::file_cell::gutter_row_spans;
 use super::theme::*;
-use super::tool::{bullet_span, tool_status_color};
-use super::wrap::{cols, ellipsize};
+use super::wrap::cols;
 use super::*;
 use crate::recap::Recap;
-
-/// The strip's row for a recap still being written, its bullet blinking like
-/// a running call's. There is no status line beside it to name the key that
-/// stops it, so the row does — whole, or not at all where it does not fit.
-pub(super) fn recapping_line(pulse: Duration, width: u16) -> Line<'static> {
-    let room = usize::from(width).saturating_sub(cols(TOOL_BULLET)).max(1);
-    let hint = format!(" ({STATUS_INTERRUPT_HINT})");
-    let mut spans = vec![
-        bullet_span(tool_status_color(ToolStatus::Running), Some(pulse)),
-        Span::styled(
-            ellipsize(RECAP_LIVE, room),
-            Style::new()
-                .fg(tool_name_color())
-                .add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if cols(RECAP_LIVE) + cols(&hint) <= room {
-        spans.push(Span::styled(hint, Style::new().fg(tool_dim_color())));
-    }
-    Line::from(spans)
-}
 
 /// A finished recap's cell: `● Recap`, the summary hanging under it, and
 /// `Next: …` when the conversation says what to do.

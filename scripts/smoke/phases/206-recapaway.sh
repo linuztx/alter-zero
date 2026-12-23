@@ -46,7 +46,7 @@ away_focus() { tmux send-keys -t "$1" -H "${@:2}"; }
 away_count() { cat "$SMOKE_TMP/$1.sessions"/*/*/*/rollout-*.jsonl 2>/dev/null | grep -cF '"type":"recap"'; }
 away_counts() { [ "$(away_count "$1")" = "$2" ]; }
 # Whether SESSION's strip says that a recap is being written.
-away_row() { wait_for 5 "$1" -F "Recapping the conversation… (esc to interrupt)"; }
+away_row() { wait_for 5 "$1" -F "● Recapping…"; }
 away_no_row() { ! pane_has "$1" -F "Recapping"; }
 # How many turns SESSION's file holds to their end.
 away_turns() { [ "$(cat "$SMOKE_TMP/$1.sessions"/*/*/*/rollout-*.jsonl | grep -cF '"type":"summary"')" = "$2" ]; }

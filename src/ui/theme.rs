@@ -261,7 +261,7 @@ pub(super) const MCP_PROMPT_LOADED: &str = "Loaded prompt";
 /// The recap's cell (`docs/slash-commands/recap.md`): `● Recap` over the
 /// summary in the `⎿` gutter, and what leads the next action's own row — and
 /// the strip's row while one the user asked for is being written.
-pub(super) const RECAP_LIVE: &str = "Recapping the conversation…";
+pub(super) const RECAP_LIVE: &str = "Recapping…";
 pub(super) const RECAP_HEADING: &str = "Recap";
 pub(super) const RECAP_NEXT_LABEL: &str = "Next:";
 

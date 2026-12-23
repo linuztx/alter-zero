@@ -4,8 +4,7 @@ use super::*;
 use crate::recap::Recap;
 use crate::ui::live::preview_lines;
 use crate::ui::theme::{
-    STATUS_INTERRUPT_HINT, TOOL_PULSE_PERIOD, system_color, tool_dim_color, tool_name_color,
-    tool_output_color,
+    TOOL_PULSE_PERIOD, system_color, tool_dim_color, tool_name_color, tool_output_color,
 };
 use crate::ui::wrap::cols;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -144,14 +143,11 @@ fn a_recap_being_written_has_a_row_in_the_strip() {
     let lines = strip(&app, 60);
     assert_eq!(
         lines.iter().map(plain).collect::<Vec<_>>(),
-        ["● Recapping the conversation… (esc to interrupt)"]
+        ["● Recapping…"]
     );
-    let [_, label, hint] = lines[0].spans.as_slice() else {
-        panic!("a bullet, a label and its hint: {:?}", lines[0]);
-    };
+    let label = &lines[0].spans[1];
     assert_eq!(label.style.fg, Some(tool_name_color()));
     assert!(label.style.add_modifier.contains(Modifier::BOLD));
-    assert_eq!(hint.style.fg, Some(tool_dim_color()));
     // It is at work, so its bullet blinks like a running call's.
     let bullet = |app: &App| strip(app, 60)[0].spans[0].clone();
     let lit = bullet(&app);
@@ -164,20 +160,16 @@ fn a_recap_being_written_has_a_row_in_the_strip() {
 }
 
 #[test]
-fn a_narrow_row_gives_up_its_hint_whole_before_its_label() {
+fn a_narrow_row_is_cut_rather_than_wrapped() {
     let app = recapping();
     for width in 1..=60 {
         let lines = strip(&app, width);
         assert_eq!(lines.len(), 1);
         let row = plain(&lines[0]);
         assert!(cols(&row) <= usize::from(width.max(3)), "{width}: {row}");
-        assert!(
-            !row.contains('(') || row.ends_with(&format!("({STATUS_INTERRUPT_HINT})")),
-            "{width}: {row}"
-        );
     }
-    assert_eq!(plain(&strip(&app, 40)[0]), "● Recapping the conversation…");
-    assert_eq!(plain(&strip(&app, 14)[0]), "● Recapping t…");
+    assert_eq!(plain(&strip(&app, 12)[0]), "● Recapping…");
+    assert_eq!(plain(&strip(&app, 8)[0]), "● Recap…");
 }
 
 #[test]
@@ -207,7 +199,8 @@ fn an_agents_session_view_keeps_its_own_strip() {
 
 #[test]
 fn the_shortcuts_say_esc_interrupts_a_recap() {
-    // The band names what the key does now, and a recap takes it first.
+    // The strip's row is only its name, so the band is where the key that
+    // stops it is told.
     let mut app = recapping();
     app.shortcuts_open = true;
     let shown = |app: &App| {
@@ -215,8 +208,7 @@ fn the_shortcuts_say_esc_interrupts_a_recap() {
         render_live(buf.area, &mut buf, app);
         (0..30).map(|y| row(&buf, y, 100)).collect::<String>()
     };
-    // The strip's row says it too, so the band's own is the second.
-    assert_eq!(shown(&app).matches("esc to interrupt").count(), 2);
+    assert_eq!(shown(&app).matches("esc to interrupt").count(), 1);
     app.drop_recap();
     assert!(!shown(&app).contains("esc to interrupt"));
 }

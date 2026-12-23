@@ -30,7 +30,7 @@ the conversation's place in its context (`docs/context/compact.md`).
 shows that it is being written, and the composer stays free meanwhile:
 
 ```
-● Recapping the conversation… (esc to interrupt)
+● Recapping…
 
 ──────────────────────────────────────────────────
 ❯ a draft typed while it is written
@@ -47,8 +47,9 @@ What the user does next always wins over a recap being written. **Esc** lets
 go of it, in the place in Esc's order where it would interrupt a turn
 (`docs/input/interrupt.md`): after it has closed an open band or an empty
 shell mode, and before it primes the Esc-Esc rewind or quits, so the Esc that
-stops a recap does neither as well. `/clear`, `/archive`, `/resume` and a
-rewind let go of it too, whose conversation is another one, and so does
+stops a recap does neither as well. The row is only its name, so it is the `?`
+list that says `esc to interrupt` meanwhile. `/clear`, `/archive`, `/resume`
+and a rewind let go of it too, whose conversation is another one, and so does
 `/worktree`, whose session is. Nothing is recorded, and nothing is said about
 one let go of like this.
 

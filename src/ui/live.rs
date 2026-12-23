@@ -13,9 +13,8 @@ use super::layout::{
     fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
     strip_other_rows, view_split,
 };
-use super::prompt_cell::loading_prompt_line;
+use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
-use super::recap_cell::recapping_line;
 use super::theme::*;
 use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, running_command_lines, shell_running_line,
@@ -226,7 +225,7 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
         return Some(vec![loading_prompt_line(server, app.pulse(), width)]);
     }
     if app.recapping() {
-        return Some(vec![recapping_line(app.pulse(), width)]);
+        return Some(vec![under_way_line(RECAP_LIVE, app.pulse(), width)]);
     }
     strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
 }

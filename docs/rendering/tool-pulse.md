@@ -125,8 +125,8 @@ Every live `●` that means "running", through the one `bullet_span`:
   (`docs/agents/agent-tool.md`), in the main strip and in an agent session view's;
 - the `● Thinking…` header of an open reasoning phase
   (`docs/rendering/thinking-stream.md`);
-- the `● Recapping the conversation…` row while a `/recap` is written, between
-  turns (`docs/slash-commands/recap.md`).
+- the `● Recapping…` row while a `/recap` is written, between turns
+  (`docs/slash-commands/recap.md`).
 
 Only `Running` ever animates. A `⎿ Waiting…` sibling in a parallel batch, the
 call a permission prompt is asking about (it waits on *you*), and every

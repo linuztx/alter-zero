@@ -13,18 +13,24 @@ use super::tool::{bullet_span, tool_status_color};
 use super::wrap::{cols, ellipsize, wrap_output};
 use super::*;
 
-/// The strip's row for a prompt still on its way, its bullet blinking like a
-/// running call's.
+/// The strip's row for a prompt still on its way.
 pub(super) fn loading_prompt_line(server: &str, pulse: Duration, width: u16) -> Line<'static> {
     let label = format!(
         "{MCP_PROMPT_LOADING_PREFIX}{}{MCP_CALLING_SUFFIX}",
         crate::mcp::capitalize_server(server)
     );
+    under_way_line(&label, pulse, width)
+}
+
+/// The strip's row for something under way that shows nothing but its name —
+/// a prompt on its way, a recap being written — its bullet blinking like a
+/// running call's.
+pub(super) fn under_way_line(label: &str, pulse: Duration, width: u16) -> Line<'static> {
     let room = usize::from(width).saturating_sub(cols(TOOL_BULLET)).max(1);
     Line::from(vec![
         bullet_span(tool_status_color(ToolStatus::Running), Some(pulse)),
         Span::styled(
-            ellipsize(&label, room),
+            ellipsize(label, room),
             Style::new()
                 .fg(tool_name_color())
                 .add_modifier(Modifier::BOLD),
