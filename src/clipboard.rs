@@ -248,8 +248,7 @@ pub const PASTE_FAILED: &str = "Failed to paste image:";
 /// On any failure — no clipboard server (headless / unsupported), nothing
 /// image-shaped on the clipboard, or an encode/write error — returns a short
 /// human-readable message for the red `Failed to paste image: {msg}` notice the
-/// loop commits ([`PASTE_FAILED`], codex's `new_error_event`), and leaves
-/// nothing in the folder.
+/// loop commits (codex's `new_error_event`), and leaves nothing in the folder.
 /// On Linux a session naming **no display at all** is refused first, before
 /// anything is probed (`require_display`): that is every container and SSH
 /// login, where the old answer was whatever arboard's X11 probe ran into.
