@@ -25,6 +25,7 @@ use super::message::{
 };
 use super::prompt_cell::loaded_prompt_full_lines;
 use super::reasoning::{reasoning_full_lines, reasoning_live_full_lines};
+use super::recap_cell::recap_cell;
 use super::stream_render::StreamRender;
 use super::theme::*;
 use super::tool::tool_full_cell;
@@ -381,6 +382,11 @@ fn transcript_item_into<R: RowSink>(
         HistoryItem::Reasoning(r) => {
             page.push_rows(reasoning_full_lines(r, width));
             ItemCells::One { header: 1 }
+        }
+        HistoryItem::Recap(r) => {
+            let (cell, header) = recap_cell(r, width);
+            page.push_rows(cell);
+            ItemCells::One { header }
         }
         // What the hooks said, expanded — each hook that ran and what it
         // said (docs/extensions/hooks.md *The hook-run cell*); a note without a report

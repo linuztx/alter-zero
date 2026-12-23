@@ -524,9 +524,10 @@ fn a_finished_wait_wears_the_turns_own_verb_again() {
 }
 
 #[test]
-fn a_background_summarys_usage_counts_since_launch_and_nowhere_else() {
-    // It was billed, so the launch's ledger has it; the summarizer's request
-    // is not the conversation's, so the last request and the gauge do not.
+fn a_request_beside_the_conversation_counts_since_launch_and_nowhere_else() {
+    // A background summary's, a recap's. It was billed, so the launch's
+    // ledger has it; it is not the conversation's own, so the last request
+    // and the gauge do not.
     let mut app = App::new();
     app.record_user_message("port the payments module");
     let frame = crate::stream::TokenUsage {
@@ -535,7 +536,7 @@ fn a_background_summarys_usage_counts_since_launch_and_nowhere_else() {
         ..crate::stream::TokenUsage::default()
     };
     let used = app.context_used();
-    app.record_compaction_usage(&frame);
+    app.record_side_usage(&frame);
     let ledger = app.usage_since_launch();
     assert_eq!(
         (ledger.requests, ledger.input, ledger.output),

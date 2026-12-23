@@ -144,7 +144,7 @@ the same thing in the same place on every one (`model_view`'s
   → Hide thinking        false               the window: `→` under the `❯`
     Verbose output       false
     …                                        (five rows; /model 7, /theme 10)
-    (1/21)                                   the counter, under the names
+    (1/26)                                   the counter, under the names
                                              gap
     Hide the model's chain-of-thought …      the highlighted row's detail
                                              gap

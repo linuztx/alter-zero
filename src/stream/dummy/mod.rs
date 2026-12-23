@@ -14,6 +14,8 @@
 //!   a real backend's tool thread does (`docs/tools/permissions.md`).
 //! - `title` — the conversation's title, picked from the latest message
 //!   (`docs/screen/thread-title.md`).
+//! - `recap` — where the conversation stands, for `/recap`
+//!   (`docs/slash-commands/recap.md`).
 //!
 //! This module holds only the driver: select the scenario for the prompt, then
 //! either play its script back with the delays that make streaming visible, or
@@ -26,8 +28,10 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
+use crate::llm::recap::NO_RECAP;
 use crate::llm::secret_exec::run_with_secrets;
 use crate::llm::skill::{LoadedSkills, SkillStarter, run_skill_tool};
+use crate::recap::{NoRecap, RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use self::scenario::{Cue, Play, Stage, StartedSkill};
@@ -35,6 +39,7 @@ use super::{CancelToken, ReplySource, StreamEvent};
 
 pub(super) mod agent;
 mod gated;
+pub(super) mod recap;
 pub(super) mod scenario;
 pub(super) mod script;
 pub(super) mod title;
@@ -393,6 +398,28 @@ impl ReplySource for DummyAi {
             let _ = tx.send(TitleAnswer {
                 round: request.round(),
                 title: title::demo_title(&request),
+            });
+        }))
+    }
+
+    /// Recaps the demo's conversation `recap::DEMO_RECAP_DELAY` after it is
+    /// asked (`recap::demo_recap`).
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let pace = self.pace;
+        Some(thread::spawn(move || {
+            pace.nap(recap::DEMO_RECAP_DELAY, &cancel);
+            let _ = tx.send(RecapAnswer {
+                round: request.round(),
+                recap: recap::demo_recap(&request).ok_or_else(|| NoRecap {
+                    reason: NO_RECAP.to_string(),
+                    try_again: false,
+                }),
+                usage: None,
             });
         }))
     }

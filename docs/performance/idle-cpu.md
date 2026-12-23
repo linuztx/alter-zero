@@ -32,7 +32,7 @@ the window, through `tmux pipe-pane`: a still screen writes none. `strace -tt
 -p PID` shows what one wakeup is, which is how the timer-wheel steps below
 were found.
 
-**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: ten
+**Phase 179** (`scripts/smoke/phases/179-idlecpu.sh`) is the gate: eleven
 sessions left in the states below, one window over all of them. The window
 opens once every still screen has gone a second without writing, so the last
 frames a state's own arrival draws are waited out however long a loaded
@@ -330,6 +330,12 @@ running and checks that the command also exits (`vendor/README.md`).
   second level and wakes at the slot's start to move it down a level, then at
   the deadline. Every deadline past 64 ms takes those two steps, which is
   why a toast's one frame costs three wakeups.
+- **The wait for a recap**: with a conversation worth one and a terminal
+  that lost the focus, or never says, a single deadline half an hour away
+  (`docs/slash-commands/recap.md`). It draws nothing and polls nothing. The
+  timer wheel moves it down a level at a time, as it does a countdown's, so
+  the whole half hour costs a handful of wakeups, and phase 179 sees none of
+  them in its window.
 - **The pages that keep a clock of their own**, each only while it is open:
   the `/login` device page's frame a second for its `mm:ss` countdown
   (`docs/providers/copilot.md`), the `/plugins` page's second-by-second

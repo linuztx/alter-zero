@@ -13,7 +13,7 @@ use super::layout::{
     fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
     strip_other_rows, view_split,
 };
-use super::prompt_cell::loading_prompt_line;
+use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
 use super::theme::*;
 use super::tool::{
@@ -193,7 +193,10 @@ pub(super) fn preview_lines(
 ///   resolved, the model writing its next call — it stays up, its bullet
 ///   still blinking, and it holds the slot through a thought too, which
 ///   opens no block while the group is up (docs/tools/tool-groups.md *Thoughts*);
-/// - an open thinking phase's live block (docs/rendering/thinking-stream.md).
+/// - an open thinking phase's live block (docs/rendering/thinking-stream.md);
+/// - one row for an MCP prompt still being fetched
+///   (docs/extensions/mcp-prompts.md), or for a recap being written
+///   (docs/slash-commands/recap.md).
 ///
 /// The one walk `preview_rows` sizes by and [`preview_lines`] draws, **built
 /// once a frame** ([`frame_memo`](super::frame_memo)): a frame asks for the
@@ -220,6 +223,9 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     }
     if let Some(server) = app.loading_prompt() {
         return Some(vec![loading_prompt_line(server, app.pulse(), width)]);
+    }
+    if app.recapping() {
+        return Some(vec![under_way_line(RECAP_LIVE, app.pulse(), width)]);
     }
     strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
 }
@@ -633,8 +639,8 @@ pub(super) fn strip_content_preview_rows(app: &App, width: u16, term_height: u16
 /// call, a live agent group, or an open thinking phase — rather than a
 /// streaming reply's frontier. What [`strip_content_preview_rows`] branches
 /// on; mirrors [`preview_rows`]' own branch order. An MCP prompt's one loading
-/// row is not among them: gone in a moment, it is squeezed out of a short
-/// terminal rather than flowed into its scrollback.
+/// row is not among them, nor a recap's: gone in a moment, either is squeezed
+/// out of a short terminal rather than flowed into its scrollback.
 fn strip_preview_is_live_cells(app: &App) -> bool {
     if let Some(run) = app.viewed_agent() {
         return !run.tool_queue.is_empty()

@@ -71,7 +71,9 @@ use ratatui::backend::{Backend, ClearType, CrosstermBackend};
 use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::crossterm::cursor::{Hide, MoveTo, Show};
 #[cfg(unix)]
-use ratatui::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
+};
 use ratatui::crossterm::event::{
     Event, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
@@ -349,7 +351,7 @@ impl InlineViewport {
                 let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
             }
             #[cfg(unix)]
-            let _ = execute!(io::stdout(), DisableBracketedPaste);
+            let _ = execute!(io::stdout(), DisableFocusChange, DisableBracketedPaste);
             let _ = disable_raw_mode();
             let _ = execute!(io::stdout(), Show);
         })
@@ -403,6 +405,13 @@ impl InlineViewport {
         // event source does not parse paste brackets.
         #[cfg(unix)]
         let _ = execute!(backend, EnableBracketedPaste);
+        // …and focus reporting, so the app hears the user step away and come
+        // back (docs/slash-commands/recap.md): a mode-set with no reply too —
+        // tmux answers it with where the focus is now, which arrives as an
+        // ordinary event. A terminal without it ignores the sequence, and the
+        // Windows console reports focus unasked.
+        #[cfg(unix)]
+        let _ = execute!(backend, EnableFocusChange);
         // Push the kitty keyboard-enhancement flags *after* the cursor query (a
         // push gets no reply, so it adds no stdin reader — invariant 1 holds) and
         // before the EventStream exists. DISAMBIGUATE_ESCAPE_CODES is what makes a
@@ -1538,6 +1547,17 @@ impl InlineViewport {
         painted
     }
 
+    /// Stop the focus reports, ahead of everything else a quit does. Nothing
+    /// reads the terminal once it has begun, and a `SessionEnd` hook can hold
+    /// it for two seconds: the report of a window switched to meanwhile would
+    /// be typed into the shell (`docs/slash-commands/recap.md`).
+    /// [`restore`](Self::restore) stops them too, for an exit that never came
+    /// through here.
+    pub fn stop_focus_reports(&mut self) {
+        #[cfg(unix)]
+        let _ = execute!(self.backend, DisableFocusChange);
+    }
+
     /// Leave raw mode and drop the cursor just below the live region so the shell
     /// prompt returns directly under it (not at the screen bottom, which would
     /// leave a blank gap when the box is anchored near the top), with the
@@ -1587,10 +1607,10 @@ impl InlineViewport {
         if self.keyboard_enhanced {
             let _ = execute!(self.backend, PopKeyboardEnhancementFlags);
         }
-        // Turn bracketed paste back off (while still in raw mode) so the parent
-        // shell doesn't inherit it.
+        // Turn focus reporting and bracketed paste back off (while still in
+        // raw mode) so the parent shell doesn't inherit them.
         #[cfg(unix)]
-        let _ = execute!(self.backend, DisableBracketedPaste);
+        let _ = execute!(self.backend, DisableFocusChange, DisableBracketedPaste);
         match ui::restore_cursor_row(self.view.y, self.view.height, self.screen.height) {
             // Room below the box: land there and wipe anything beneath it (there
             // shouldn't be any — the box is the bottom-most content) so the prompt
@@ -1977,10 +1997,11 @@ static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Chain a hook that leaves raw mode and shows the cursor before the default
 /// panic handler runs, so a panic doesn't strand the terminal in raw mode. It
 /// first leaves the alternate screen when the Ctrl+O overlay is up
-/// ([`OVERLAY_ACTIVE`]), also turns bracketed paste back off, and — when
-/// `keyboard_enhanced` (i.e. [`init`] pushed the flags) — pops the
-/// keyboard-enhancement stack, so a panic can't leave the shell swapped to the
-/// alt screen, with enhanced key reporting, or with paste bracketing.
+/// ([`OVERLAY_ACTIVE`]), also turns focus reporting and bracketed paste back
+/// off, and — when `keyboard_enhanced` (i.e. [`init`] pushed the flags) — pops
+/// the keyboard-enhancement stack, so a panic can't leave the shell swapped to
+/// the alt screen, with enhanced key reporting, focus reports, or paste
+/// bracketing.
 ///
 /// [`init`]: InlineViewport::init
 fn install_panic_hook(keyboard_enhanced: bool) {
@@ -1997,7 +2018,7 @@ fn install_panic_hook(keyboard_enhanced: bool) {
             let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
         }
         #[cfg(unix)]
-        let _ = execute!(io::stdout(), DisableBracketedPaste);
+        let _ = execute!(io::stdout(), DisableFocusChange, DisableBracketedPaste);
         let _ = disable_raw_mode();
         let _ = execute!(io::stdout(), Show);
         previous(info);
@@ -2229,6 +2250,14 @@ mod tests {
     /// Everything written into `capture` since the last call.
     fn written(capture: &Capture) -> Vec<u8> {
         std::mem::take(&mut *capture.lock().expect("the capture's lock"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_reports_stop_when_told_to_and_not_only_at_the_restore() {
+        let (mut term, capture) = captured(80, 24);
+        term.stop_focus_reports();
+        assert_eq!(written(&capture), b"\x1b[?1004l");
     }
 
     #[test]

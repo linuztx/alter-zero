@@ -6,8 +6,7 @@ Read it before changing `src/ui/`, a page's keys in `src/app/`, or what
 
 ## Build from the sibling
 
-Nothing on screen is designed twice; that is why the app looks like one
-thing. Before you build a page, a cell or a band:
+Nothing on screen is designed twice. Before building a page, cell or band:
 
 1. **Find its family and closest sibling** in *Every page* (cells and bands:
    *The transcript*, *The live region*).
@@ -119,8 +118,8 @@ Reach for the role, then for the accessor a sibling already uses.
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
   characters a filter matched, the task in progress, the working
   directory's name, markdown's strong;
-  italic for a thought, a reply's quote and markdown's emphasis, which
-  stands upright in italic text so it still shows; underline for exactly a
+  italic for a thought, a recap, a reply's quote and markdown's emphasis,
+  which stands upright in italic text so it still shows; underline for exactly a
   link's clickable run; reverse for the Ctrl+R match
   (`SEARCH_HIGHLIGHT`); strike for a completed task.
 - **A page title wears the title dress**: bold, washed `accent` → `link`
@@ -202,7 +201,7 @@ page — is drawn in the composer's place.
 
   → Hide thinking        false                 the window: `→` under the `❯`
     Verbose output       false
-    (1/25)                                     the counter, under the names
+    (1/26)                                     the counter, under the names
 
     Hide the model's chain-of-thought …        the highlighted row's detail
 
@@ -240,8 +239,6 @@ page — is drawn in the composer's place.
   (`model_view::view_prompt_row`), never a constant.
 
 ### The kit
-
-Reach for these before writing a builder.
 
 | need | helper |
 | --- | --- |
@@ -398,7 +395,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and shows the `goal_update` block verbatim
-  under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's.
+  under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's. A
+  recap's words are dim italic, its `Next:` in the accent
+  (`docs/slash-commands/recap.md`).
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
   `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while
   running, then turns green or red. Cap headers at `TOOL_HEADER_MAX_ROWS`
@@ -410,10 +409,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Live cells settle into facts**. With **Verbose output** off, show the thinking
   block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less
   `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
-  `Read 2 files (ctrl+o to expand)`, and an MCP prompt's `● Loading prompt
-  from Notes…` becomes `Loaded prompt · 12 lines`. End turns with the finish
-  time, `Hatched for 12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
-  `docs/tools/tool-groups.md`).
+  `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
+  Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
+  End turns with the finish time, `Hatched for 12s · 11:14 PM`
+  (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or
@@ -529,8 +528,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## Every page
 
-The sibling each page was built from, the hint it writes and the page that
-says why. A new page adds its row in the same commit.
+Each page's sibling, hint and doc page. A new page adds its row in the same
+commit.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |

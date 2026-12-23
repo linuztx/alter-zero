@@ -45,6 +45,12 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
+| `/recap` with nothing said yet | `Nothing to recap` | info |
+| `/recap` while one is being written | `A recap is already being written` | info |
+| `/recap` in an agent's session view | `/recap works in the main conversation` | info |
+| `/recap` that failed | `Recap failed: {reason}` (`docs/slash-commands/recap.md`) | error |
+| `/recap` stopped by a message, a `!` command, `/compact` or a turn that started by itself | `Recap stopped: the conversation has moved on`, unless the same step raised another | info |
 | An MCP prompt without a required argument | `Missing argument: {name}` | info |
 | An MCP prompt that can't run now | the server's state (`{server} is still connecting`), a running turn, an agent's view (`docs/extensions/mcp-prompts.md`) | info |
 
@@ -114,10 +120,11 @@ after the wipe, so that toast is the one its new slate shows
 (`docs/sessions/archive.md`).
 
 The slash-command dispatch returns `Action::Toast(String)` for the palette's
-soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`)
-and the commands that find nothing to act on yet: `/compact`'s
-`Nothing to compact`, `/export`'s `Nothing to export`, `/archive`'s
-`Nothing to archive` and `/copy`'s `No agent response to copy`. The boundary shows every `Action::Toast` as an
+soft rejections — the mid-turn busy notices (`/resume`, `/init`, `/compact`,
+`/recap`) and the commands that find nothing to act on yet: `/compact`'s
+`Nothing to compact`, `/recap`'s `Nothing to recap`, `/export`'s
+`Nothing to export`, `/archive`'s `Nothing to archive` and `/copy`'s
+`No agent response to copy`. The boundary shows every `Action::Toast` as an
 info toast, so a pure-core rejection can never come out red. Every other
 toast is raised by the boundary directly (it already owns the clipboard /
 backend / `.env` I/O those confirm).
@@ -176,10 +183,10 @@ kind stays nearly as quiet while still saying *failure* at a glance.
 - **Info**: confirmations, and the soft rejections where nothing failed — a
   command that is disabled mid-turn or unavailable in this session, or one
   with nothing to act on yet (`No agent response to copy`, `Nothing to
-  export`, `Nothing to archive`, `Nothing to compact`).
+  export`, `Nothing to archive`, `Nothing to compact`, `Nothing to recap`).
 - **Error**: something the user asked for failed, or will not work the way
   they expect — a clipboard or file write, a key save, a sign-in, a refused
-  model switch, resume or archive, a message an agent cannot take, an image pasted for
+  model switch, resume or archive, a recap, a message an agent cannot take, an image pasted for
   a model that cannot see it, or a config file that would not parse
   (`hooks.json`, `trust.json`, `mcp.json`, a `SKILL.md`, an agent file).
   `docs/extensions/hooks.md` and `docs/config/project-config.md` make the config ones loud on

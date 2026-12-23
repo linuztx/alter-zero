@@ -31,6 +31,7 @@ come last.
 | `/usage` | Show your subscriptions' usage limits | [Connect a model](connecting-models.md#see-how-much-of-your-plan-is-left) |
 | `/archive` | Archive the conversation and start a new one; the old one is listed under **Archived** in `/resume`. It asks first, and mid-turn it stops the turn | [Sessions](saving-and-resuming.md#archive-the-conversation) |
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
+| `/recap` | Say where the work stands and what comes next. Not while a turn runs | [Everyday use](everyday-use.md#catch-up-after-a-break) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
@@ -99,7 +100,7 @@ come last.
 2. Leaves shell mode, on an empty `!` line.
 3. Returns from a subagent's view to the main conversation, on an empty
    composer.
-4. Interrupts the running turn.
+4. Interrupts the running turn, or stops a `/recap` being written.
 5. On an empty composer with earlier messages, starts a rewind: the first
    press shows `esc again to edit previous message`, the second opens it.
 6. With a draft typed, does nothing, so it never throws text away.

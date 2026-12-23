@@ -9,6 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use super::{CancelToken, StreamEvent};
@@ -195,6 +196,23 @@ pub trait ReplySource {
         &self,
         request: TitleRequest,
         tx: UnboundedSender<TitleAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let _ = (request, tx, cancel);
+        None
+    }
+
+    /// Ask where the conversation stands (`docs/slash-commands/recap.md`) on
+    /// a thread of its own, between turns, and send the one answer on `tx` —
+    /// a channel of its own, as the title's is. It is one answer whatever
+    /// came of it: a request the loop let go of is told apart by its round,
+    /// and `cancel`, which is this request's alone, only ends it sooner.
+    /// Returns the thread's handle, or `None` from a backend that cannot
+    /// write one — the default.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let _ = (request, tx, cancel);

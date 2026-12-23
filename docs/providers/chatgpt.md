@@ -489,6 +489,7 @@ identically whichever format is in flight.
 | --- | --- |
 | `response.output_text.delta` | reply text |
 | `response.reasoning_summary_text.delta`, `response.reasoning_text.delta` | reasoning |
+| `response.refusal.delta`, `response.refusal.done` | what the model said as it declined, which is no reply text (`docs/llm/unfinished-replies.md` *A model that declines*) |
 | `response.output_item.added` (a `function_call` item) | a `ToolCallFragment` naming the call |
 | `response.function_call_arguments.delta` | a `ToolCallFragment` of its arguments — counted, and previewed for a `write` |
 | `response.output_item.done` (a `function_call` item) | a whole `ToolCallRequest`, plus a fragment of whatever of it no earlier frame carried |

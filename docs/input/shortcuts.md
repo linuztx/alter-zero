@@ -231,10 +231,11 @@ no entry of its own: Tab is discovered on the view's own hint row,
 `docs/tools/permissions.md`.
 
 The Esc entry is three-way context-sensitive (codex's quit entry): `esc to
-interrupt` (`SHORTCUTS_INTERRUPT`) while a turn is in flight, `esc esc to
-edit previous` (`SHORTCUTS_BACKTRACK`) when idle with a previous user message
-to edit (`docs/input/backtrack.md`), and `esc to quit` only with nothing to
-backtrack to.
+interrupt` (`SHORTCUTS_INTERRUPT`) while a turn is in flight or a `/recap` is
+being written (`docs/slash-commands/recap.md`), `esc esc to edit previous`
+(`SHORTCUTS_BACKTRACK`) when idle with a previous user message to edit
+(`docs/input/backtrack.md`), and `esc to quit` only with nothing to backtrack
+to.
 
 ### Known divergences
 

@@ -335,6 +335,13 @@ impl App {
                 Action::LeaveAgentView
             }
             KeyCode::Esc if self.turn_active() && self.agent_view.is_none() => Action::Interrupt,
+            // …and a recap the user asked for, the one thing Esc can stop
+            // with no turn running. The boundary stops its request once it
+            // stands no more (docs/slash-commands/recap.md).
+            KeyCode::Esc if self.recapping() && self.agent_view.is_none() => {
+                self.drop_recap();
+                Action::None
+            }
             // Esc-Esc backtrack (docs/input/backtrack.md): a primed second Esc opens
             // the transcript overlay previewing the newest user message; the
             // first Esc primes when the composer is empty and a previous user
