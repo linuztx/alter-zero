@@ -84,8 +84,10 @@ for confirmation, edits by `referenced_image_paths` after looking with `read`
 There is no code mode.
 
 The tool takes no size, quality or count parameter, because Codex's sends
-`size: "auto"` and `quality: "auto"` and lets the backend choose. A model
-that needs those controls is pointed at the skill's CLI by the skill.
+`size: "auto"` and `quality: "auto"` and lets the backend choose. The skill has
+the model ask for a wide, square or tall image in the prompt, then resize or
+convert the saved file. Its CLI has the real controls, but bills the user's own
+key, so it is for a user who asks for it or agrees to it.
 
 An unknown argument is refused, with the list of accepted ones. That is
 Codex's `deny_unknown_fields`. A model that passes `size` learns at once that

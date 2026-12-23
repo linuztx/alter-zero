@@ -2242,6 +2242,23 @@ mod tests {
     }
 
     #[test]
+    fn imagegen_says_how_to_get_a_size_its_tool_does_not_take() {
+        // The CLI that takes one bills the user's own key and is not for an
+        // ordinary wish about size, so the body says what is.
+        let spec = crate::llm::imagegen::imagegen_spec();
+        let taken = &spec["function"]["parameters"]["properties"];
+        for absent in ["size", "quality", "format"] {
+            assert!(
+                taken["prompt"].is_object() && taken[absent].is_null(),
+                "{absent}"
+            );
+        }
+        let body = include_str!("../../prompts/skills/imagegen/SKILL.md");
+        assert!(body.contains("The tool takes no size, quality or format"));
+        assert!(body.contains("resize or convert the saved file"));
+    }
+
+    #[test]
     fn the_seeded_imagegen_is_withheld_while_its_tool_is_not_offered() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path().join("skills");

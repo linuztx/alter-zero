@@ -38,6 +38,7 @@ Constraints: no logos, no watermark
 - Tidy a detailed request into these lines and add nothing. To a vague one, add only framing, lighting and polish that serve it, never new people, objects, brands, slogans or story.
 - For an edit, say `change only X; keep Y unchanged`, every time.
 - Quote text exactly, say how it is set, and spell unusual words letter by letter.
+- The tool takes no size, quality or format. Ask for a wide, square or tall image in the prompt, then resize or convert the saved file when it has to be exact.
 
 `references/prompting.md` has advice for each kind of image and `references/sample-prompts.md` has full examples. Read one when the image is demanding or the first result misses.
 
