@@ -41,9 +41,7 @@ shows that it is being written, and the composer stays free meanwhile:
 | `/recap is disabled while a task is in progress` | what it would tell is still being written |
 | `A recap is already being written` | one at a time |
 | `Nothing to recap` | the user has said nothing to the agent yet |
-
-An agent's session view does not list it: a recap tells the main conversation
-and lands there.
+| `/recap works in the main conversation` | an agent's session view is open: a recap tells the main conversation and lands there |
 
 What the user does next always wins over a recap being written. **Esc** lets
 go of it, in the place in Esc's order where it would interrupt a turn
@@ -51,8 +49,9 @@ go of it, in the place in Esc's order where it would interrupt a turn
 shell mode, and before it primes the Esc-Esc rewind or quits, so the Esc that
 stops a recap does neither as well. A message, a `!` command or `/compact`
 lets go of it too, since it would tell a conversation that has moved on, and
-so do `/clear`, `/resume` and a rewind, whose conversation is another one.
-Nothing is recorded and nothing is said about one let go of.
+so do `/clear`, `/archive`, `/resume` and a rewind, whose conversation is
+another one, and `/worktree`, whose session is. Nothing is recorded and
+nothing is said about one let go of.
 
 A turn that starts by itself, as when a background agent finishes, stops one
 as well. The user did nothing then and is still waiting for it, so a toast
@@ -374,12 +373,12 @@ there while one nobody asked for is being written drops that one.
   unchanged by one, the record's round trip, and `-p` leaving it out.
 - `tui::recorder::tests` — the file's time left alone by one nobody asked for.
 - `ui::tests::recap_cell`, `ui::tests::animation` — the cell at every width,
-  the strip's row and its hint, and the row in no agent's session.
+  the strip's row and its hint, and no such row in an agent's session.
 - `stream::tests::recap` — the demo's.
 - `tests/recap_memory.rs` — the budget above.
 - `scripts/smoke.sh 205` — `/recap` in the running app: the row it shows, one
-  that lands under Ctrl+O, one Esc and one a message stops, `--continue`, and a
-  quit that a hook holds up.
+  that lands under Ctrl+O, one Esc and one a message stops, `--continue`, a
+  quit that a hook holds up, and the refusal in an agent's session.
 - `scripts/smoke.sh 206` — the one nobody asked for: a terminal that has the
   focus, one that lost it, whose session file is no newer for its recap, and
   one that never says; a user who comes back while it is written and one who

@@ -182,11 +182,18 @@ fn one_recap_is_written_at_a_time() {
 }
 
 #[test]
-fn an_agents_session_has_no_recap() {
-    // It tells the main conversation, which that view does not show.
+fn recap_in_an_agents_session_is_rejected_with_a_toast() {
+    // It tells the main conversation and lands there, which that view does
+    // not show. Only leaving it out of the list would send what was typed to
+    // the agent, as a message.
     let mut app = worked();
     app.open_agent_view("a1");
-    assert!(app.commands().iter().all(|c| c.name != "recap"));
+    let elsewhere = Action::Toast("/recap works in the main conversation".to_string());
+    assert_eq!(refused(&mut app), elsewhere);
+    assert!(!app.recapping());
+    // The lead being at work is not what stands in the way.
+    app.begin_stream();
+    assert_eq!(refused(&mut app), elsewhere);
 }
 
 #[test]

@@ -48,6 +48,7 @@ there" and fades it after a few seconds.
 | `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
 | `/recap` with nothing said yet | `Nothing to recap` | info |
 | `/recap` while one is being written | `A recap is already being written` | info |
+| `/recap` in an agent's session view | `/recap works in the main conversation` | info |
 | `/recap` that failed | `Recap failed: {reason}` (`docs/slash-commands/recap.md`) | error |
 | `/recap` stopped by a turn that started by itself | `Recap stopped: the agent is back at work` | info |
 | An MCP prompt without a required argument | `Missing argument: {name}` | info |

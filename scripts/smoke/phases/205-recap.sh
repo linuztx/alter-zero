@@ -7,15 +7,18 @@ smoke_begin
 # the conversation recap a user asks for (docs/slash-commands/recap.md): a few
 # sentences on where the work stands, written beside the composer. The offline
 # demo writes one 1.2 s after it is asked. Phase 206 covers the one nobody
-# asked for. Two sessions side by side:
+# asked for. Three sessions side by side:
 #   RC   asks: the refusal, the strip's row and the cell in its place, one that
 #        lands under Ctrl+O, one Esc stops and one the next message does, the
 #        session file and --continue. The suite has the Auto recap row at never
 #        (lib.sh), so what it asked for is all it may ever hold;
 #   RCQ  only quits, past a SessionEnd hook that holds it up. The demo runs no
-#        hooks, so this one has a provider, which it never asks anything.
+#        hooks, so this one has a provider, which it never asks anything;
+#   RCV  asks in an agent's session view, which is not the conversation a
+#        recap tells.
 RC="${S}_recapasked" # no name the start of another: tmux takes a prefix for one
 RCQ="${S}_recapquit"
+RCV="${S}_recapview"
 RC_GO="$SMOKE_TMP/recap.go"
 RC_LIVE="Recapping the conversation… (esc to interrupt)"
 RC_CWD="$(work_dir app)"
@@ -50,6 +53,8 @@ printf '[providers.stub]\nname = "Stub"\n\n[providers.stub.kwargs]\napi_base = "
 	>"$SMOKE_TMP/rc.providers.toml"
 rc_start "$RCQ" "ALTER_ZERO_HOOKS=1 ALTER_ZERO_HOOKS_FILE=$SMOKE_TMP/rc.hooks.json ALTER_ZERO_PROVIDERS_FILE=$SMOKE_TMP/rc.providers.toml ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
 trust_hooks "$RCQ"
+rc_launch "$RCV" "$BIN_ABS"
+submit "$RCV" "launch a subagent that streams a table"
 
 # 1. Before anything is said there is nothing to tell.
 submit "$RC" "/recap"
@@ -139,3 +144,17 @@ submit "$RC" "/recap"
 wait_for 5 "$RC" -F "$RC_LIVE" || fail "/recap showed no row after --continue"
 submit "$RC" "/quit"
 wait_gone 2 "$RC" || fail "/quit waited for the recap being written"
+
+# 8. In an agent's session view /recap says where it works, and what was
+#    typed never reaches the agent as a message.
+wait_for 20 "$RCV" -F "Stream a comparison table" || fail "no agent was launched"
+for rc_key in Down Down Enter; do
+	keys "$RCV" "$rc_key"
+	sleep 0.2
+done
+wait_for 10 "$RCV" -F "Compare four languages" || fail "the agent's session view did not open"
+submit "$RCV" "/recap"
+rc_view="$(wait_pane 5 "$RCV" -F "/recap works in the main conversation")" || fail "/recap in an agent's session did not say where it works"
+dump "in an agent's session" "$rc_view"
+expect_lacks "$rc_view" -E '^❯ /recap' "/recap was sent to the agent as a message"
+expect_lacks "$rc_view" -F "Recapping" "/recap in an agent's session was asked for all the same"

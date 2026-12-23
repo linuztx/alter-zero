@@ -12,6 +12,12 @@ use crate::recap::{Recap, RecapAnswer, RecapRequest, RecapTrigger, worth_recappi
 /// what it would tell is still being written.
 pub const RECAP_BUSY_NOTICE: &str = "/recap is disabled while a task is in progress";
 
+/// The toast `/recap` raises in an agent's session view: what it would tell,
+/// and where it would land, is the conversation that view covers. The row is
+/// listed there all the same, since the text of one that is not is sent to the
+/// agent.
+pub const RECAP_AGENT_VIEW_NOTICE: &str = "/recap works in the main conversation";
+
 /// The toast `/recap` raises before the user has said anything to the agent.
 pub const RECAP_EMPTY_NOTICE: &str = "Nothing to recap";
 
@@ -91,7 +97,9 @@ impl App {
     /// `/recap`: ask for one now, however short the conversation — or say why
     /// not.
     pub(super) fn run_recap(&mut self) -> Action {
-        let refusal = if self.turn_active() {
+        let refusal = if self.agent_view.is_some() {
+            RECAP_AGENT_VIEW_NOTICE
+        } else if self.turn_active() {
             RECAP_BUSY_NOTICE
         } else if self.recapping() {
             RECAP_RUNNING_NOTICE
