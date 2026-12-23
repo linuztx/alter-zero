@@ -279,6 +279,46 @@ not bill as a premium request. Turn titles off with
 with `ALTER_ZERO_THREAD_TITLE_MODEL`. While titles are off, `/resume` lists
 conversations by their first message.
 
+## Catch up after a break
+
+`/recap` asks the model where the work stands and puts the answer in the
+conversation:
+
+```
+● Recap
+  ⎿  You are moving the login flow to OAuth. The callback route and the token refresh are written and their
+     unit tests pass, but nothing has run against the real provider yet.
+     Next: Decide whether existing sessions are signed out when this ships.
+```
+
+It covers what you set out to do, what is finished, what is still open, and
+the next step when the conversation names one. You can keep typing while it is
+written. **Esc** stops it, and so does sending a message.
+
+You also get one without asking. When you have been away for half an hour and
+the agent has nothing left to do, a recap is written for you to find when you
+come back. A shell in the background, such as a dev server, does not hold it
+off; an agent still working there does. It needs at least three finished
+turns, and two more before the next one. Come back sooner and none is
+written.
+
+- You are away once the terminal has lost the focus. Some terminals don't say
+  that they did, and there it is half an hour without a key, so you may get
+  one while you read. tmux is one of them until you add
+  `set -g focus-events on` to `~/.tmux.conf`, reload it with
+  `tmux source-file ~/.tmux.conf`, then detach and attach again.
+- The recap is for you. The model never reads it, so it changes nothing about
+  what the agent does next. It is saved with the conversation, and `/resume`
+  brings it back.
+- Each one is a small extra request to the model you are using, at that
+  model's default thinking effort, or without thinking if you have turned it
+  off. A web search you switched on in your provider's settings is left out of
+  it where the app knows the setting by its name. GitHub Copilot counts a
+  `/recap` like a message you send, and doesn't count the ones you didn't ask
+  for.
+- **Auto recap** in `/settings` changes the half hour, from 5 minutes to an
+  hour. `never` stops the ones you didn't ask for; `/recap` still works.
+
 ## Review and share the work
 
 - `/diff` opens your Git changes, staged, unstaged and untracked, in a

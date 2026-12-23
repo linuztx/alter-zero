@@ -481,6 +481,12 @@ pub enum ResponseEvent {
     Text(String),
     /// Reasoning summary text (the model's own summary of its thinking).
     Reasoning(String),
+    /// What a model that declines says of it, apart from the reply: the next
+    /// piece…
+    Refusal(String),
+    /// …and the whole of it at the end, which is all that a server sends that
+    /// streams no pieces.
+    Refused(String),
     /// A `function_call` item **opened** — the first moment its name is
     /// known, so a call being generated can be named and previewed while its
     /// arguments stream (`docs/tools/write-streaming.md`). `slot` is the item's
@@ -522,13 +528,14 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let delta = || {
+    let said = |field: &str| {
         value
-            .get("delta")
+            .get(field)
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string()
     };
+    let delta = || said("delta");
     // The item's slot in the response's output, which every frame about it
     // repeats — `None` when a frame leaves it out, which the drain's
     // `ToolStreams` keys by the stream's order instead.
@@ -545,6 +552,8 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
             ResponseEvent::Reasoning(delta())
         }
+        "response.refusal.delta" => ResponseEvent::Refusal(delta()),
+        "response.refusal.done" => ResponseEvent::Refused(said("refusal")),
         "response.function_call_arguments.delta" => ResponseEvent::ToolFragment {
             slot: slot(),
             delta: delta(),
@@ -1602,6 +1611,22 @@ mod tests {
                 ResponseEvent::Reasoning("why".to_string()),
                 "{kind}"
             );
+        }
+    }
+
+    #[test]
+    fn what_a_model_says_as_it_declines_is_no_reply_text() {
+        for (frame, said) in [
+            (
+                r#"{"type":"response.refusal.delta","delta":"I can"}"#,
+                ResponseEvent::Refusal("I can".to_string()),
+            ),
+            (
+                r#"{"type":"response.refusal.done","refusal":"I can't."}"#,
+                ResponseEvent::Refused("I can't.".to_string()),
+            ),
+        ] {
+            assert_eq!(parse_event(frame), said, "{frame}");
         }
     }
 

@@ -46,6 +46,7 @@ mod permission;
 mod plugins_menu;
 mod queue;
 mod reasoning;
+mod recap;
 mod resume;
 mod secrets;
 mod settings;

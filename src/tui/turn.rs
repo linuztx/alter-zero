@@ -43,6 +43,7 @@ use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
+use alter_zero::goal::GOAL_CONTINUATION_LABEL;
 use alter_zero::mcp::McpPromptCommand;
 use alter_zero::paste;
 use alter_zero::project_doc;
@@ -412,7 +413,7 @@ impl Session<'_> {
         };
         self.refresh_project();
         self.app
-            .record_hook_note("Goal continuation", &prompt, None);
+            .record_hook_note(GOAL_CONTINUATION_LABEL, &prompt, None);
         self.start_synthetic_turn(prompt);
     }
 

@@ -43,7 +43,9 @@ terminal identity replies. On Windows the console API gives the cursor before
 content-anchored viewport paint to a VT-enabled console through Rust's Unicode
 stdout, without relying on the console code page. Without a graphics capability
 from the environment, images use half blocks. The native input reader does not
-negotiate kitty keys or bracketed paste.
+negotiate kitty keys or bracketed paste. The console reports a change of focus
+without being asked, so the mode a Unix terminal needs for it is not turned on
+either (`docs/slash-commands/recap.md`).
 
 Headless runs never enter console modes. Redirected files and pipes are read
 through EOF; Windows reports pipes and sockets as the same handle type, so the

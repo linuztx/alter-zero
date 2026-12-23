@@ -317,6 +317,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/usage` | See your subscriptions' usage limits: each window's share used and when it resets |
 | `/archive` | Archive the current chat and start a new one; `/resume` lists it under **Archived** |
 | `/resume` | Resume a saved chat |
+| `/recap` | [See where the work stands](docs/guides/everyday-use.md#catch-up-after-a-break) and what comes next, in a few sentences |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |

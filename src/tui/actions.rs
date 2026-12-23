@@ -39,9 +39,16 @@ pub(crate) enum Flow {
 
 impl Session<'_> {
     /// Handle one terminal event: a key press (through `App::on_key` and the
-    /// action it returns), a resize, or a bracketed paste. Anything else — key
-    /// releases, focus, mouse — is ignored.
+    /// action it returns), a resize, a bracketed paste, or a change of focus.
+    /// Anything else — key releases, mouse — is ignored.
     pub(crate) fn on_terminal_event(&mut self, event: Event) -> std::io::Result<Flow> {
+        // Out of focus is how a user steps away. Nothing on screen moves by
+        // it; the wait for a recap does, at the loop bottom
+        // (docs/slash-commands/recap.md).
+        if matches!(event, Event::FocusGained | Event::FocusLost) {
+            self.recap_timer.focus(event == Event::FocusGained);
+            return Ok(Flow::Continue);
+        }
         // ↑, Ctrl+R and a send read or add to the input history: no event
         // meets it before it is seeded.
         self.settle_input_history();
@@ -171,6 +178,7 @@ impl Session<'_> {
                 // it like any other turn.
                 self.start_compact_turn();
             }
+            Action::Recap(request) => self.start_recap(request),
             Action::Clear => self.clear_conversation()?,
             Action::KillBackground(id) => self.kill_background(&id),
             Action::MoveToBackground => self.move_to_background(),

@@ -81,6 +81,7 @@ mod permission_view;
 mod plugins_view;
 mod prompt_cell;
 mod reasoning;
+mod recap_cell;
 mod resume_view;
 mod secrets_view;
 mod settings_view;
@@ -169,6 +170,7 @@ pub use self::permission_view::{permission_lines, permission_remember_label, ren
 pub use self::plugins_view::{plugins_menu_height, plugins_view_lines, render_plugins_menu};
 pub use self::prompt_cell::loaded_prompt_line;
 pub use self::reasoning::reasoning_lines;
+pub use self::recap_cell::recap_lines;
 pub use self::resume_view::{
     render_resume_picker, resume_page, resume_preview_max_scroll, resume_preview_width,
 };

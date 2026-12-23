@@ -35,6 +35,7 @@ impl App {
     pub fn begin_compact(&mut self, auto: bool) {
         self.streaming = Some(String::new());
         self.compact_buffer = Some(String::new());
+        self.overtake_recap();
         // A reply attempt an Esc cut short marks no floor in this turn
         // (`begin_stream`'s rule, docs/llm/offline.md).
         self.attempt_floor = None;
@@ -415,10 +416,11 @@ impl App {
         }
     }
 
-    /// A background summary's usage frame: billed, so it joins the
-    /// since-launch ledger (`docs/context/context-usage.md`) — and only that, its
-    /// request being the summarizer's rather than the conversation's.
-    pub fn record_compaction_usage(&mut self, usage: &crate::stream::TokenUsage) {
+    /// The usage frame of a request asked beside the conversation, a
+    /// background summary's or a recap's: billed, so it joins the since-launch
+    /// ledger (`docs/context/context-usage.md`) — and only that, the request
+    /// not being the conversation's own.
+    pub fn record_side_usage(&mut self, usage: &crate::stream::TokenUsage) {
         self.usage_since_launch.record(usage);
     }
 

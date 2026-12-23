@@ -112,6 +112,11 @@ pub enum HistoryItem {
     /// [`crate::context::context_messages`] replays a non-empty `text`
     /// verbatim as the user-role message the model actually read.
     HookNote(HookNote),
+    /// Where the work stood when the user came back to it
+    /// (`docs/slash-commands/recap.md`) — written by a model, for the user
+    /// alone: it repaints and resumes with the conversation, and no request
+    /// ever carries it.
+    Recap(crate::recap::Recap),
 }
 
 /// One hook-injected conversation entry — see

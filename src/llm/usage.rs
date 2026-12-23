@@ -1273,7 +1273,7 @@ pub fn usage_advice(status: u16, body: &str) -> String {
 /// `error_description`, `detail` or `error` (itself a string or an object
 /// with a `message`), or a body that is plain text. An HTML page — an
 /// intercepting proxy's — says nothing showable.
-fn provider_said(body: &str) -> Option<String> {
+pub(super) fn provider_said(body: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Said<'a> {
         #[serde(default, borrow)]
@@ -1292,6 +1292,11 @@ fn provider_said(body: &str) -> Option<String> {
     }
     const MAX_CHARS: usize = 160;
     let text = body.trim();
+    // Google's OpenAI-compatible endpoint puts its error in a list of one.
+    let text = match serde_json::from_str::<Vec<&RawValue>>(text).as_deref() {
+        Ok([first, ..]) => first.get(),
+        _ => text,
+    };
     let said = if text.starts_with('{') {
         let said: Said<'_> = serde_json::from_str(text).ok()?;
         [
@@ -1615,6 +1620,12 @@ mod tests {
         assert_eq!(usage_advice(418, r#"{"error":"teapot"}"#), "teapot");
         assert!(usage_advice(404, r#"{"error":{"message":"nope"}}"#).contains("nope"));
         assert!(usage_advice(403, r#"{"detail":"Forbidden"}"#).contains("Forbidden"));
+        // Google's OpenAI-compatible endpoint puts its error in a list.
+        assert_eq!(
+            usage_advice(418, r#"[{"error":{"code":418,"message":"teapot"}}]"#),
+            "teapot"
+        );
+        assert_eq!(usage_advice(418, "[E418] teapot"), "[E418] teapot");
     }
 
     #[test]

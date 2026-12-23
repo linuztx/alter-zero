@@ -25,6 +25,7 @@ use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
+use super::recap::RecapWriter;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::skill::{SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
@@ -37,6 +38,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
 use crate::stream::{
     AgentCallDone, AgentChatDelivery, AgentSpec, CancelToken, ReplySource, StreamEvent,
@@ -1653,6 +1655,22 @@ impl ReplySource for LlmBackend {
                 round: request.round(),
                 title,
             });
+        }))
+    }
+
+    /// Ask the session's own model where the conversation stands on a thread
+    /// of its own (`docs/slash-commands/recap.md`). Its client is built here
+    /// and goes with the thread, so a session that is never recapped holds
+    /// nothing for it.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let writer = RecapWriter::new(self.client.config(), request.trigger(), self.max_retries);
+        Some(thread::spawn(move || {
+            let _ = tx.send(writer.answer(&request, &cancel));
         }))
     }
 
@@ -3346,7 +3364,7 @@ fn estimate_wire(messages: &[ChatMessage]) -> u64 {
 
 /// What ends a turn whose reply a content filter stopped — the provider
 /// omitted the rest, and asking again would only meet the same filter.
-const CONTENT_FILTER_NOTICE: &str = "the provider's content filter stopped the reply";
+pub(super) const CONTENT_FILTER_NOTICE: &str = "the provider's content filter stopped the reply";
 
 /// What ends a turn whose reply filled the model's context window — a
 /// continuation could not fit either, and compacting is what makes room.
@@ -3391,7 +3409,9 @@ fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
             text: outcome.text.response,
             call: outcome.unfinished_call,
         },
-        StopReason::Finished => RoundOutcome::Complete {
+        // A model that declines part-way has said what it had to say; one
+        // that declines at once failed on the wire.
+        StopReason::Finished | StopReason::Refused => RoundOutcome::Complete {
             text: outcome.text.response,
         },
     }
@@ -3430,6 +3450,7 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
+    use crate::recap::{NoRecap, RecapTrigger};
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -7336,6 +7357,193 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(answers.try_recv().is_err(), "nothing sent once cancelled");
     }
 
+    // --- the recap (docs/slash-commands/recap.md) ------------------------------
+
+    /// A conversation of one answered message, asked about in `round`.
+    fn recap_request(round: u64) -> RecapRequest {
+        let message = |role, text: &str| {
+            crate::app::HistoryItem::Message(crate::app::Message {
+                role,
+                text: text.to_string(),
+                timestamp: String::new(),
+                images: Vec::new(),
+            })
+        };
+        let history = [
+            message(crate::app::Role::User, "fix CI"),
+            message(
+                crate::app::Role::Assistant,
+                "Fixed: the cache key was stale.",
+            ),
+        ];
+        RecapRequest::new(round, RecapTrigger::Command, &history, None).expect("a request")
+    }
+
+    /// The answer `backend` gives a recap asked in round 7.
+    fn recapped(backend: &LlmBackend) -> RecapAnswer {
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_recap(recap_request(7), tx, CancelToken::new())
+            .expect("a real backend recaps its conversations")
+            .join()
+            .expect("the recap thread");
+        let answer = answers.try_recv().expect("an answer");
+        assert!(answers.try_recv().is_err(), "one answer per request");
+        assert_eq!(answer.round, 7);
+        answer
+    }
+
+    #[test]
+    fn a_conversation_is_recapped_on_a_thread_and_a_channel_of_its_own() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"summary": "CI is green again.", "next_action": null}"#,
+            )],
+            cut: false,
+        }]);
+        let recap = recapped(&titling_backend(port)).recap.expect("a recap");
+        assert_eq!(recap.summary, "CI is green again.");
+        assert_eq!(recap.next_action, None);
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::recap::RECAP_SYSTEM_PROMPT.trim(),
+            "the recap's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1]).contains("Fixed: the cache key was stale."),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_recaps_answer_says_what_it_was_billed() {
+        // Whether or not a recap came of it: the provider bills an answer
+        // nobody can read as well.
+        let billed = serde_json::json!({"choices": [], "usage":
+            {"prompt_tokens": 5_000, "completion_tokens": 340}})
+        .to_string();
+        for (said, lands) in [
+            (r#"{"summary": "CI is green again."}"#, true),
+            ("I cannot help with that.", false),
+        ] {
+            let port = sse_server(vec![SseAnswer {
+                frames: vec![delta_frame("content", said), billed.clone()],
+                cut: false,
+            }]);
+            let answer = recapped(&titling_backend(port));
+            assert_eq!(answer.recap.is_ok(), lands, "{answer:?}");
+            let usage = answer.usage.expect("what the provider reported");
+            assert_eq!((usage.input, usage.output), (5_000, 340), "{said}");
+        }
+        // A provider that reports nothing leaves nothing to count.
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Done."}"#)],
+            cut: false,
+        }]);
+        assert_eq!(recapped(&titling_backend(port)).usage, None);
+    }
+
+    #[test]
+    fn a_recap_retries_on_the_sessions_own_budget() {
+        // The `/settings` **Error retry** row at none: the first failure is
+        // the answer, and the server, which has a recap for a second
+        // request, is never asked for it.
+        let cut = SseAnswer {
+            frames: Vec::new(),
+            cut: true,
+        };
+        let recap = SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Asked twice."}"#)],
+            cut: false,
+        };
+        let port = sse_server(vec![cut, recap]);
+        let backend = titling_backend(port).with_max_retries(0);
+        let none = recapped(&backend).recap.expect_err("one request, no recap");
+        assert!(!none.reason.is_empty(), "it says why");
+    }
+
+    #[test]
+    fn an_answer_that_runs_on_is_stopped_and_is_no_recap() {
+        // A model caught in a loop would write to its ceiling, for a request
+        // nobody may have asked for. What it thinks counts with what it
+        // writes: here neither alone is too much. The recap after it all is
+        // never read.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() * 2 / 3;
+        let mut frames = vec![delta_frame("reasoning_content", &page); pages];
+        frames.extend(vec![delta_frame("content", &page); pages]);
+        frames.push(delta_frame("content", r#"{"summary": "Too late."}"#));
+        let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+        assert_eq!(
+            recapped(&titling_backend(port)).recap,
+            Err(NoRecap {
+                reason: "the answer ran too long".to_string(),
+                // It would run on as long again.
+                try_again: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_recap_that_was_whole_before_its_answer_ran_on_lands() {
+        // A model that writes it and then loops has done what was asked,
+        // whoever hangs up on the rest.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() + 1;
+        let mut frames = vec![delta_frame("content", r#"{"summary": "CI is green."}"#)];
+        frames.extend(vec![delta_frame("content", &page); pages]);
+        let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+        let recap = recapped(&titling_backend(port)).recap.expect("a recap");
+        assert_eq!(recap.summary, "CI is green.");
+    }
+
+    #[test]
+    fn a_tool_call_in_place_of_a_recap_is_stopped_when_it_runs_on() {
+        // A recap offers no tools, and a model may write a call all the same.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() + 1;
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "c1", "function": {"name": "recap", "arguments": page}}
+        ]}}]});
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![call.to_string(); pages],
+            cut: false,
+        }]);
+        let none = recapped(&titling_backend(port))
+            .recap
+            .expect_err("no recap");
+        assert_eq!(none.reason, "the answer ran too long");
+    }
+
+    #[test]
+    fn a_recap_nobody_asked_for_is_hung_up_on_when_its_time_is_over() {
+        let answered = |trigger, limit: Option<std::time::Duration>| {
+            let port = sse_server(vec![SseAnswer {
+                frames: vec![delta_frame("content", "Well, let me"); 3],
+                cut: false,
+            }]);
+            let backend = titling_backend(port);
+            let mut writer = RecapWriter::new(backend.client.config(), trigger, 0);
+            if let Some(limit) = limit {
+                writer.limit = limit;
+            }
+            let answer = writer.answer(&recap_request(7), &CancelToken::new());
+            answer.recap.expect_err("no recap").reason
+        };
+        // In time, it is read to its end and holds none.
+        for trigger in [RecapTrigger::Away, RecapTrigger::Command] {
+            assert_eq!(answered(trigger, None), crate::llm::recap::NO_RECAP);
+        }
+        let late = answered(RecapTrigger::Away, Some(std::time::Duration::ZERO));
+        assert_eq!(late, "the answer ran too long");
+    }
+
     /// A chat-completions frame whose delta carries `text` under `field`.
     fn delta_frame(field: &str, text: &str) -> String {
         serde_json::json!({"choices": [{"index": 0, "delta": {field: text}}]}).to_string()
@@ -7473,6 +7681,13 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             };
             assert_eq!(text, reply);
         }
+        // So is what it said before it declined to go on.
+        let RoundOutcome::Complete { text } =
+            round_outcome(ended_stream("So far, so good.", "", "refusal"))
+        else {
+            panic!("what it said stands");
+        };
+        assert_eq!(text, "So far, so good.");
         // No reason at all — a shim that never sends one — is a finish too.
         let mut outcome = ended_stream("Hi", "", "stop");
         outcome.finish_reason = None;

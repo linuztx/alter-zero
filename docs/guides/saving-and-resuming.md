@@ -113,6 +113,9 @@ What a resumed conversation brings back:
   [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
   first.
 
+Not sure where you left off? `/recap` says where the work stands and what
+comes next ([Everyday use](everyday-use.md#catch-up-after-a-break)).
+
 Resuming doesn't change directory. Start Alter Zero in the project the
 conversation belongs to.
 

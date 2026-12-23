@@ -184,8 +184,8 @@ anything runs.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — 2,207 patterns in the v0 profile — then `[a first run]`,
-the 32 only the offline demo adds, then `[with plugins]`, the 287 a session
+session]` first — 2,214 patterns in the v0 profile — then `[a first run]`,
+the 33 only the offline demo adds, then `[with plugins]`, the 293 a session
 with a plugin on adds. The aim is for a configured session to touch the
 first group, and one with plugins the first and the last. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario

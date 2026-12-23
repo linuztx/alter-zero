@@ -113,7 +113,8 @@ patches the shipped one key by key (`docs/providers/user-providers.md`), so
 `character_slug` under `[providers.venice.kwargs.venice_parameters]` lands
 beside the shipped `include_venice_system_prompt = false`, and the table
 round-trips into the body untouched — the mode's `disable_thinking` sync
-preserves the other keys.
+preserves the other keys. A recap alone goes without the web search
+(`docs/slash-commands/recap.md`).
 
 ## Testing
 

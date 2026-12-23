@@ -267,7 +267,8 @@ Three things it gets right that are easy to get wrong:
   whole-prompt `input` to the remainder on the receipt and the gauge.
 - **A refusal is an HTTP 200.** `stop_reason: "refusal"` with nothing streamed
   fails the turn with a reason; after text has streamed the partial *is* the
-  answer and the turn ends normally.
+  answer and the turn ends normally. A recap is none either way
+  (`docs/slash-commands/recap.md`).
 
 ## Model metadata
 

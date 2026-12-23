@@ -1160,6 +1160,98 @@ fn a_cycled_thread_title_row_is_what_the_directory_records() {
     );
 }
 
+// ===== the Auto recap row (docs/slash-commands/recap.md) =====
+
+#[test]
+fn a_conversation_is_recapped_half_an_hour_into_an_absence_by_default() {
+    // One request once its user has been gone a while, so how long that is
+    // is theirs to say, with never at the far end as Ask timeout has it. The
+    // row needs nothing from the host and is off the wire until it changes.
+    // It sits by the other thing done to a conversation unasked.
+    let s = SessionSettings::default();
+    assert_eq!(s.auto_recap(), Some(crate::recap::DEFAULT_AUTO_RECAP));
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(at(SettingKey::AutoRecap), at(SettingKey::AutoCompact) + 1);
+    assert_eq!(SettingKey::AutoRecap.label(), "Auto recap");
+    assert!(s.is_available(SettingKey::AutoRecap, None));
+    assert_eq!(s.to_json().trim(), "{}");
+    let seen = cycle_values(s, SettingKey::AutoRecap, AUTO_RECAP_CHOICES.len());
+    assert_eq!(seen, ["30m", "1h", "never", "5m", "10m", "30m"]);
+}
+
+#[test]
+fn an_auto_recap_of_never_waits_for_nothing() {
+    let s = SessionSettings {
+        auto_recap_secs: 0,
+        ..SessionSettings::default()
+    };
+    assert_eq!(s.auto_recap(), None, "no wait runs at all");
+    assert_eq!(s.value_text(SettingKey::AutoRecap, MANUAL), "never");
+    let json = s.to_json();
+    assert!(json.contains("\"auto_recap_secs\": 0"), "{json}");
+    assert_eq!(SessionSettings::parse(&json), s);
+}
+
+#[test]
+fn an_auto_recap_the_menu_does_not_offer_reads_whole_and_cycles_back_in() {
+    // `ALTER_ZERO_AUTO_RECAP_SECS=90`, as the smoke suite sits a second out.
+    let mut s = SessionSettings {
+        auto_recap_secs: 90,
+        ..SessionSettings::default()
+    };
+    assert_eq!(s.auto_recap(), Some(std::time::Duration::from_secs(90)));
+    assert_eq!(s.value_text(SettingKey::AutoRecap, MANUAL), "1m 30s");
+    assert!(s.cycle(SettingKey::AutoRecap));
+    assert_eq!(s.auto_recap_secs, AUTO_RECAP_CHOICES[0]);
+}
+
+#[test]
+fn the_auto_recap_description_says_what_it_waits_for() {
+    let description = SettingKey::AutoRecap.description().to_lowercase();
+    for word in ["recap", "conversation", "away", "any key"] {
+        assert!(description.contains(word), "{word:?} in {description:?}");
+    }
+    // The search matches descriptions, so it keeps clear of the words other
+    // rows are found by.
+    for taken in [
+        "image",
+        "retry",
+        "hook",
+        "telem",
+        "update",
+        "tip",
+        "mcp",
+        "tool",
+        "skill",
+        "title",
+        "verbose",
+        "checkpoint",
+        "question",
+    ] {
+        assert!(!description.contains(taken), "{taken:?} in {description:?}");
+    }
+}
+
+#[test]
+fn a_cycled_auto_recap_row_is_what_the_directory_records() {
+    let mut file = SettingsFile::default();
+    let live = SessionSettings {
+        auto_recap_secs: 0,
+        ..SessionSettings::default()
+    };
+    file.record_value("/a", SettingKey::AutoRecap, &live);
+    assert_eq!(
+        file.settings_for("/a").auto_recap(),
+        None,
+        "the cycled key is saved"
+    );
+    assert_eq!(
+        file.settings_for("/b").auto_recap(),
+        Some(crate::recap::DEFAULT_AUTO_RECAP),
+        "another directory keeps the default"
+    );
+}
+
 // ===== the Terminal title row (docs/screen/terminal-title.md) =====
 
 #[test]

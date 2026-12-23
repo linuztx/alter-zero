@@ -842,6 +842,8 @@ impl<'t> Session<'t> {
             goal_clearance: None,
             reaping: Vec::new(),
             title_job: None,
+            recap_job: None,
+            recap_timer: alter_zero::recap::AwayTimer::default(),
             clipboard_lease: None,
             overlay_resized: false,
             flowed_view: None,
@@ -1323,6 +1325,10 @@ impl<'t> Session<'t> {
     /// when the run recorded a conversation — the exit hint `main` prints after
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
+        // First, since nothing reads the terminal from here on
+        // (docs/slash-commands/recap.md). A `/worktree` switch leaves them on
+        // for the session it hands the terminal to.
+        self.term.stop_focus_reports();
         // Claude Code's reason for an interactive quit is
         // `prompt_input_exit`; a headless run's end is `other`.
         self.wind_down(if self.headless {
@@ -1403,8 +1409,10 @@ impl<'t> Session<'t> {
         // …and the background summary, which nothing will read
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
-        // …and the thread title's request, likewise (docs/screen/thread-title.md).
+        // …and the thread title's request, likewise (docs/screen/thread-title.md),
+        // and a recap's (docs/slash-commands/recap.md).
         self.stop_title_job();
+        self.stop_recap_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
@@ -1461,6 +1469,10 @@ impl<'t> Session<'t> {
         // starts compacted — or one starts once the conversation is past the
         // start line. A running turn compacts at its own round tops.
         self.tick_background_compaction(/*idle_start=*/ true);
+        // The recap (docs/slash-commands/recap.md): one whose conversation
+        // moved on is let go, and the wait for the next follows whether the
+        // user is away with work behind them.
+        self.sync_recap();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();
