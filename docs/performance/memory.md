@@ -900,8 +900,8 @@ half an hour. Three things keep it out of the resident figure.
   made for one request and go with its answer. The HTTP client under them is
   the process's one (`llm::http_client`), which the first turn has already
   paid for.
-- **The answer is bounded.** A stream past 128 KiB is hung up on, so a model
-  caught in a loop is not buffered to its end.
+- **The answer is bounded.** A stream past 128 KiB is hung up on, or 4 KiB of a
+  refusal, so a model caught in a loop is not buffered to its end.
 
 `tests/recap_memory.rs` asks for twenty recaps of an 8 MB conversation from a
 stand-in on the loopback, after a warm-up turn has paid for the HTTP client.

@@ -113,6 +113,12 @@ pub enum StopReason {
     Refused,
 }
 
+/// The most of a refusal's words that is read, on either of OpenAI's wires. An
+/// error shows a few hundred characters of them, and nothing sees or counts
+/// the rest: a model caught in a loop would write on unseen, all of it paid
+/// for and held in memory.
+const REFUSAL_MAX_BYTES: usize = 4 * 1024;
+
 /// What to tell the user when the model declined.
 pub(super) const REFUSAL_NOTICE: &str = "the model declined this request";
 
@@ -1201,10 +1207,12 @@ fn drain_responses(
                 }
             }
             super::responses::ResponseEvent::Refusal(chunk) => {
-                refusal.get_or_insert_default().push_str(&chunk);
+                return take_refusal(&mut refusal, &chunk);
             }
             super::responses::ResponseEvent::Refused(words) => {
-                refusal.get_or_insert(words);
+                if refusal.is_none() {
+                    return take_refusal(&mut refusal, &words);
+                }
             }
             super::responses::ResponseEvent::ToolOpened { slot, name } => {
                 if let Some(piece) = streams.opened(slot, &name) {
@@ -1678,7 +1686,8 @@ impl ToolCallAccumulator {
 enum SseStep {
     /// Keep reading (a delta was emitted, or the line was skippable).
     Continue,
-    /// The `data: [DONE]` sentinel — the stream is complete.
+    /// The `data: [DONE]` sentinel — the stream is complete — or all that is
+    /// read of a refusal ([`take_refusal`]).
     Done,
     /// The provider reported a failure as an in-band `{"error": …}` frame
     /// (aggregators send these on an HTTP 200 stream, then close without
@@ -1767,13 +1776,11 @@ fn process_payload(
     if let Some(reason) = reason {
         *finish_reason = Some(reason);
     }
-    if let Some(words) = declined {
-        refusal.get_or_insert_default().push_str(&words);
-    }
+    let step = declined.map_or(SseStep::Continue, |words| take_refusal(refusal, &words));
     let (content, reasoning) = parse_sse_data(data);
     // Nothing to surface this frame (a keep-alive, or a finish_reason-only frame).
     if content.is_empty() && reasoning.is_empty() && pieces.is_empty() {
-        return SseStep::Continue;
+        return step;
     }
     let (resp_delta, reason_delta) = splitter.feed(&content, &reasoning);
     if !resp_delta.is_empty() || !reason_delta.is_empty() || !pieces.is_empty() {
@@ -1783,7 +1790,20 @@ fn process_payload(
             tool_calls: pieces,
         });
     }
-    SseStep::Continue
+    step
+}
+
+/// Take down what a model says as it declines, `Done` once
+/// [`REFUSAL_MAX_BYTES`] of it is read.
+fn take_refusal(refusal: &mut Option<String>, words: &str) -> SseStep {
+    let said = refusal.get_or_insert_default();
+    let room = REFUSAL_MAX_BYTES.saturating_sub(said.len());
+    said.push_str(&words[..words.floor_char_boundary(room)]);
+    if words.len() > room {
+        SseStep::Done
+    } else {
+        SseStep::Continue
+    }
 }
 
 /// The wire shape of an in-band error frame: `{"error": {"message", "code"?}}`.
@@ -3885,6 +3905,36 @@ data: {"type":"response.completed","response":{"status":"completed"}}
             let outcome = out.expect("what it said stands");
             assert_eq!(outcome.text.response, "The first half.");
             assert_eq!(outcome.stop_reason(), StopReason::Refused);
+        }
+    }
+
+    #[test]
+    fn a_refusal_that_runs_on_is_hung_up_on() {
+        // None of it reaches `on_delta`, so whoever counts an answer there, as
+        // a recap does, never sees one that has no end.
+        use serde_json::json;
+        // Three bytes a character: the limit falls inside one.
+        let page = "\u{2026}".repeat(1000);
+        let too_late = json!({"error": {"message": "read to the end"}});
+        let stream = |frame: serde_json::Value| {
+            let line = |frame: &serde_json::Value| Ok(format!("data: {frame}\n").into_bytes());
+            let mut lines: Vec<_> = (0..100).map(|_| line(&frame)).collect();
+            lines.push(line(&too_late));
+            lines
+        };
+        let chat = json!({"choices": [{"delta": {"refusal": page}}]});
+        let responses = json!({"type": "response.refusal.delta", "delta": page});
+        for (out, _) in [
+            drain_queued(stream(chat)),
+            drain_responses_queued(stream(responses)),
+        ] {
+            let Err(LlmError::Api { status: 0, body }) = out else {
+                panic!("a request that was declined has no reply: {out:?}");
+            };
+            let words = body
+                .strip_prefix("the model declined this request: ")
+                .unwrap_or_else(|| panic!("{} bytes were read: {body:.60}", body.len()));
+            assert_eq!(words, "\u{2026}".repeat(REFUSAL_MAX_BYTES / 3));
         }
     }
 

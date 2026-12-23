@@ -226,9 +226,11 @@ that one fails the turn and says so.
   declined request was an empty reply: the loop asked for one twice more, then
   said that the model had stopped without replying.
 
-Those words are never reply text (`StreamOutcome::or_declined`). A `/compact`
-that took them for one would leave the conversation an apology for a summary,
-and a title and a verdict are read out of a reply too.
+The model's words are never reply text (`StreamOutcome::or_declined`). A
+`/compact` that took them for one would leave the conversation an apology for a
+summary, and a title and a verdict are read out of a reply too. So nothing sees
+them until the stream is over, and a refusal that has no end is hung up on after
+4 KiB (`REFUSAL_MAX_BYTES`), far more than the error shows of it.
 
 ## What it looks like
 
@@ -292,7 +294,7 @@ carry (Ctrl+D).
   `stream_round` against a loopback stub that stops at its output cap.
 - `llm::openai::tests` / `llm::responses::tests` — every wire's spelling of
   a stop, the Responses API's `incomplete_details.reason`, and both of OpenAI's
-  wires declining at once and midway.
+  wires declining at once, midway and without end.
 - `tests/wire_history.rs` — end to end through a real backend: the request
   after an empty reply carries the prompt and nothing for the reply, the
   request after a cut-off one carries what was said and then the prompt, and

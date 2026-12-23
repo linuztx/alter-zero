@@ -322,7 +322,9 @@ failure asking again can fix, only within its 30 seconds, and never a host
 that cannot be reached. An answer past 128 KiB is hung up on
 (`RECAP_ANSWER_MAX_BYTES`), counting what the model thinks and a tool call
 nobody offered it, so one caught in a loop is neither paid for nor held in
-memory. There is no repair turn: whoever wants a recap asks for another.
+memory. A refusal is hung up on after 4 KiB, as any request's is
+(`docs/llm/unfinished-replies.md`). There is no repair turn: whoever wants a
+recap asks for another.
 
 The reason is for a toast, which has one line:
 
