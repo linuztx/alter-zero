@@ -200,7 +200,10 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
     goes with it, since OpenAI turns down a request that has only that;
   - **other words in the place of what is asked**, under any wire's name for it
     (`messages`, `instructions`, …): a setting goes over the request's own
-    field.
+    field;
+  - **what the provider would put before it**: a `prompt` kept there, or a
+    `conversation`, however it is named (`previous_response_id`,
+    `cached_content`, …). OpenAI would add the recap to that one too.
 
   A search or a `store` switched **off** stays off, since an account may have
   one on by default.

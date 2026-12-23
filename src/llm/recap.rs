@@ -64,7 +64,8 @@ pub fn recap_config(session: &ModelConfig) -> ModelConfig {
 /// Take out of a provider's settings (`docs/providers/user-providers.md`),
 /// which go over every request, what is for the session's turns alone:
 ///
-/// - other words in the place of what is asked;
+/// - other words in the place of what is asked, or put before it by the
+///   provider, which may keep a prompt or a whole conversation at its end;
 /// - what would have the provider look something up: its own tools and its web
 ///   search. A recap has the whole of what it tells, and a search for it would
 ///   carry the conversation's words to a search engine;
@@ -80,10 +81,13 @@ fn leave_to_the_turns(settings: &mut Map<String, Value>) {
         settings.remove("metadata");
     }
     settings.retain(|name, value| match name.as_str() {
-        // Where each wire puts what is asked.
-        "messages" | "system" | "instructions" | "input" | "contents" | "systemInstruction" => {
-            false
-        }
+        // Where each wire puts what is asked…
+        "messages" | "system" | "instructions" | "input" | "contents" | "systemInstruction"
+        | "system_instruction"
+        // …and what has the provider say more. OpenAI also adds a request to
+        // the conversation it names.
+        | "prompt" | "conversation" | "conversation_id" | "previous_response_id"
+        | "cachedContent" | "cached_content" => false,
         "store" | "background" => is_off(value),
         _ => !looks_things_up(name, value),
     });
@@ -731,6 +735,15 @@ mod tests {
             "input": "another task",
             "contents": "another task",
             "systemInstruction": "another task",
+            "system_instruction": "another task",
+            // What a provider keeps at its end and puts before what is asked:
+            // a prompt, a conversation, the response this one follows.
+            "prompt": {"id": "another task"},
+            "conversation": "another task",
+            "conversation_id": "another task",
+            "previous_response_id": "another task",
+            "cachedContent": "another task",
+            "cached_content": "another task",
         });
         for wire in [
             WireApi::Chat,
