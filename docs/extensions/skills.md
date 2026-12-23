@@ -331,23 +331,37 @@ script starts, and that a deleted one is restored.
 
 #### `yt-dlp`
 
-**`yt-dlp`** guides downloads of authorized online videos and playlists,
-subtitles/transcripts and audio extraction with the external `yt-dlp` CLI.
-Mention `$yt-dlp` or ask to save media; its listing covers format/quality
-selection and access troubleshooting. The single
-`prompts/skills/yt-dlp/SKILL.md` checks for `yt-dlp`, `ffmpeg` and `ffprobe`
-before promising conversions, defaults to a single item unless a playlist was
-requested, and inspects formats and subtitle languages when needed. Its recipes
-cover playlist archives, resolution ceilings, MP4 preferences, audio extraction
-and captions; the agent checks the actual output files before reporting success.
+**`yt-dlp`** saves video, audio, playlists and subtitles with the external
+`yt-dlp` CLI, from almost any site and not only YouTube. The version it was
+written against (2026.12.12) has 1,756 extractors, and a generic one that takes
+a page with a video in it, a direct file or stream link, or a podcast feed. The
+listing names a few (TikTok, X, Instagram, Vimeo, SoundCloud), because a model
+that takes the tool for a YouTube downloader never tries it elsewhere, and the
+body has it try a URL before calling a site unsupported. Mention `$yt-dlp`, or
+ask to save media, extract audio or get a transcript.
+
+One command saves one item at the best quality and prints its path. A table
+gives what each request adds to it: an MP4, a resolution ceiling, the audio,
+subtitles as files or in the video, a part of it, a whole playlist with an
+archive. Each row was run against the real CLI, which is where these came from:
+
+- the default file name fails on a long title, so the name is cut at 180 bytes;
+- `--print after_move:filepath` prints nothing with `--skip-download`, so a
+  subtitles-only run leaves it out;
+- a playlist entry may have no title until it is opened, so the preview falls
+  back to its address (`%(title,url)s`);
+- a subtitle language the media lacks still exits 0, so the agent checks the
+  file as well as the exit status;
+- YouTube's full list of formats needs a JavaScript runtime: `deno`, or `node`
+  through `--js-runtimes`.
 
 The skill **does not install or bundle** `yt-dlp`, `ffmpeg` or `ffprobe`, and
 loading it does not download anything. Later CLI calls use the ordinary shell
-and permission gate. Browser cookies require asking first; credentials must
-not be logged or copied into the download directory. It does not claim to
-bypass DRM or access controls. Like the other built-ins, its seeded copy is
-editable, project skills can shadow it, `/skills` can disable it, and an
-`ALTER_ZERO_SKILLS_DIR` override is never seeded.
+and permission gate. Browser cookies require asking first, cookies and signed
+URLs are never printed, and DRM, payment and access controls are reported as
+what is blocking, never worked around. Like the other built-ins, its seeded
+copy is editable, project skills can shadow it, `/skills` can disable it, and
+an `ALTER_ZERO_SKILLS_DIR` override is never seeded.
 
 #### `flaredantic`
 

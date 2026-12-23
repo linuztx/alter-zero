@@ -85,6 +85,11 @@ release heading when a version is cut.
   and picking the search engine behind Jina Reader.
   [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
 
+- **`$yt-dlp` is for more than YouTube.** The agent now reaches for it to save
+  video, audio, playlists or subtitles from TikTok, X, Instagram, Vimeo,
+  SoundCloud, podcasts and over a thousand other sites, and tries a link
+  before saying that a site isn't supported.
+
 - **Compare models before switching.** `/model` aligns provider tags beside
   the visible model ids. Search accepts both `chatgpt-codex` and
   `chatgpt_codex`. The highlighted model’s context window and capabilities

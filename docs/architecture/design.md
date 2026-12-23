@@ -730,7 +730,7 @@ release before replacing the running copy and its short name in place
   one standard-library Python script that searches or reads a page through the
   first provider that answers: Keenable's, Exa's, Parallel's and Tavily's
   hosted MCP servers without a key, then Jina Reader; `yt-dlp` guides the
-  external media CLI (not bundled); `flaredantic`
+  external media CLI (not bundled) on over a thousand sites; `flaredantic`
   guides public tunnels through the external `flare`
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification

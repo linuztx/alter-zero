@@ -2016,7 +2016,11 @@ mod tests {
         let registry = SkillRegistry::new(skills);
         let listing = registry.listing(crate::skills::listing_budget(None));
         assert!(listing.contains("yt-dlp"), "{listing}");
-        assert!(listing.contains("subtitles/captions"), "{listing}");
+        // What a user asks for by name, YouTube one site among many: a
+        // description that names only it is passed over for all the others.
+        for trigger in ["almost any site", "audio", "subtitles/captions"] {
+            assert!(listing.contains(trigger), "{trigger}: {listing}");
+        }
         assert!(!listing.contains("--no-playlist"), "body stays on demand");
 
         let call = ToolCallRequest {
@@ -2029,6 +2033,10 @@ mod tests {
         let body = outcome.context.expect("loaded body");
         assert!(body.contains("--no-playlist"));
         assert!(body.contains("--download-archive"));
+        // The saved file's own path, and the runtime YouTube needs: neither
+        // is guessable from a run that went wrong.
+        assert!(body.contains("--print after_move:filepath"));
+        assert!(body.contains("--js-runtimes"));
         assert!(body.contains("Ask before accessing browser cookies"));
         assert!(body.contains("Check the command's exit status"));
     }
