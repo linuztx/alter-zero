@@ -2025,7 +2025,7 @@ mod tests {
         // It downloads from over a thousand sites, and the listing is all a
         // model sees before choosing: one naming no site but YouTube, or no
         // site at all, isn't chosen for a TikTok or SoundCloud link.
-        for site in ["YouTube", "TikTok", "Instagram", "SoundCloud"] {
+        for site in ["YouTube", "TikTok", "Instagram", "SoundCloud", "podcasts"] {
             assert!(listing.contains(site), "{site}: {listing}");
         }
         assert!(!listing.contains("--no-playlist"), "body stays on demand");
@@ -2042,7 +2042,18 @@ mod tests {
         assert!(body.contains("--no-playlist"));
         assert!(body.contains("--download-archive"));
         assert!(body.contains("Ask before accessing browser cookies"));
+        // `--no-playlist` only keeps a video's URL from bringing its playlist
+        // along. A playlist's, a channel's or a podcast feed's own URL still
+        // downloads all of it, 355 episodes for one feed.
+        assert!(body.contains("still downloads everything in it, so add `-I 1`"));
+        // The preset keeps an MP3 the site has. `-x --audio-format mp3` takes
+        // the best audio, often in another format, and converts it.
+        assert!(body.contains("| `-t mp3` |"));
+        // `-t` is from 2025, and Ubuntu's and Debian's packages can be older.
+        assert!(body.contains("`no such option`"));
+        // A video without subtitles, and a part past the end of one, both do.
         assert!(body.contains("Check the command's exit status"));
+        assert!(body.contains("can exit 0 with an empty file or no subtitles"));
         // The plain package has no JavaScript runtime for YouTube, and can't
         // pass as a browser where TikTok and Vimeo want one.
         assert!(body.contains("pipx install 'yt-dlp[default,curl-cffi,deno]'"));

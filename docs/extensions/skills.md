@@ -383,7 +383,19 @@ sites, which settled a few of them:
   translates on request, which it answers with HTTP 429.
 - `--no-playlist` is in the base command: a watch link copied from a playlist
   carries the list's id, and without it one link downloads all of it. An option
-  given later wins, so the playlist row can turn it back on.
+  given later wins, so the playlist row can turn it back on. It does nothing for
+  a playlist's, channel's or podcast feed's own link, which has no one item to
+  keep to: a feed of 355 episodes listed all 355 with it. So the body adds `-I 1`
+  there unless the user asked for everything.
+- MP3 is `-t mp3`, not `-x --audio-format mp3`. The preset takes the MP3 a site
+  has, byte for byte, and converts only where there is none. The long form takes
+  the site's best audio, often in another format, and converts that.
+- The `-t` presets are from 2025. Ubuntu 24.04 packages yt-dlp 2024.04.09, which
+  answers `no such option: -t`, so the body names that error as a sign of an old
+  version.
+- A run can exit 0 and save nothing of use: a video without subtitles leaves no
+  file, and a part past the end of one leaves a file of 262 bytes with no length.
+  The body has the model check the files, not only the exit status.
 - YouTube needs a JavaScript runtime. Deno is the default and Node has to be
   named, with `--js-runtimes node`.
 - The install line asks for the `curl-cffi` and `deno` extras. The plain package
