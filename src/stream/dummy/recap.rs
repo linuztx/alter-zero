@@ -21,9 +21,9 @@ const QUOTE_MAX_CHARS: usize = 60;
 pub fn demo_recap(request: &RecapRequest) -> Option<Recap> {
     let last = request.exchanges().last()?;
     let quote = cut_chars(&plain_line(&last.asked), QUOTE_MAX_CHARS);
-    let stands = match last.ended {
+    let stands = match &last.ended {
         Some(Ending::Stopped) => "was stopped before its reply was done",
-        Some(Ending::Failed) => "failed before its reply was done",
+        Some(Ending::Failed(_)) => "failed before its reply was done",
         None if last.answered.is_empty() => "is still waiting for its reply",
         Some(Ending::Finished) | None => "has its reply",
     };

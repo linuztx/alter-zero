@@ -316,9 +316,10 @@ nothing typed where it doesn't report that) and the agent has nothing left to
 do, the app asks the model you have selected where the work stands, so the
 answer is there when you come back. A shell still running in
 the background does not hold it off. It sends the conversation's newest
-messages and replies, and its title when the older ones are left out: 32 KiB
-at most, and no tool output. If that fails it tries again, and then not until
-you have been back or another turn has run.
+messages and replies, the goal if it has one, the error a turn failed with,
+and the title when older messages are left out: 32 KiB at most, and no tool
+output. If that fails it tries again, and then not until you have been back or
+another turn has run.
 
 **Auto recap** in `/settings` changes the half hour, and `never` turns it off,
 for that directory; `ALTER_ZERO_AUTO_RECAP_SECS=0` does for one run. The

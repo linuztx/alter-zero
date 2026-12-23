@@ -108,8 +108,8 @@ impl App {
     /// anything to the agent.
     fn recap_request(&mut self, trigger: RecapTrigger) -> Option<RecapRequest> {
         let round = self.recap.rounds + 1;
-        let request =
-            RecapRequest::new(round, trigger, &self.history)?.titled(self.recorded_thread_title());
+        let request = RecapRequest::new(round, trigger, &self.history, self.goal())?
+            .titled(self.recorded_thread_title());
         self.recap.rounds = round;
         self.recap.asked = Some(Asked {
             round,

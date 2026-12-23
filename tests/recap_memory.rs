@@ -117,7 +117,7 @@ fn turn(backend: &LlmBackend) {
 /// Ask for one recap the way the app does, and wait for it.
 fn recap(backend: &LlmBackend, round: u64, history: &[HistoryItem]) {
     let request =
-        RecapRequest::new(round, RecapTrigger::Away, history).expect("something was said");
+        RecapRequest::new(round, RecapTrigger::Away, history, None).expect("something was said");
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let thread = backend
         .spawn_recap(request, tx, CancelToken::new())

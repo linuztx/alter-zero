@@ -7109,7 +7109,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 "Fixed: the cache key was stale.",
             ),
         ];
-        RecapRequest::new(round, RecapTrigger::Command, &history).expect("a request")
+        RecapRequest::new(round, RecapTrigger::Command, &history, None).expect("a request")
     }
 
     /// The answer `backend` gives a recap asked in round 7.

@@ -172,6 +172,9 @@ carries the newest eight, and a newer message with no answer to it rides along
 ```
 <conversation>
 [Earlier exchanges left out. The conversation's title: Port the parser to the new lexer]
+<goal status="usage limited">
+Move every parser to the new lexer and delete the old one
+</goal>
 <user>
 now its tests
 </user>
@@ -188,7 +191,7 @@ Rewriting them against the new spans.
 <user>
 keep the old wording
 </user>
-[Not answered yet]
+[Failed before it was done: HTTP 429: usage limit reached]
 </conversation>
 
 Answer with the JSON object alone.
@@ -196,13 +199,22 @@ Answer with the JSON object alone.
 
 - Only what was **said** is read: messages and replies, and a goal's
   objective each time one is set or edited. Tool calls and their output,
-  thoughts, notices, errors and `!` commands stay out. They are long, and the
-  reply already says what came of them; the prompt tells the model they exist.
+  thoughts, notices and `!` commands stay out. They are long, and the reply
+  already says what came of them; the prompt tells the model they exist.
 - **How a turn ended** is said where its last words don't say it (`Ending`).
   One the user stopped, or an error ended, reads as though the work went on,
   or were done, and a recap would tell it that way. One that finished without
-  a word reads as though it were still to be answered. What an error was
-  stays out: it is on the user's screen.
+  a word reads as though it were still to be answered.
+- **Why a turn failed** goes with it, since an expired key or a spent limit is
+  what stands in the way and no reply says so: the red line the user was
+  shown, on one line and cut at 200 characters. A picture that would not
+  paste leaves such a line too and ends no turn (`clipboard::PASTE_FAILED`).
+- **The goal** leads, when the conversation has one
+  (`docs/slash-commands/goal.md`), with how it stands: the message that set it
+  may be long out of the window, and nothing said since tells that it was
+  paused. It is cut at 2 KiB. A finished one stays the conversation's until it
+  is cleared or replaced, so the system prompt says that the user may have
+  moved on from it.
 - Where the beginning is left out, the conversation's **title** stands in for
   it (`docs/screen/thread-title.md`), so a recap of the last small steps can
   still say what they were steps of. It is the title the session file records,
@@ -216,7 +228,8 @@ Answer with the JSON object alone.
 - The budget is **shared fairly** (`fair_cap`): short texts stay whole and the
   long ones are cut to one length, in their middle, around `[… cut …]`. A
   pasted log cannot push the rest of the conversation out, and how a message
-  opens and how it ends both survive.
+  opens and how it ends both survive. The goal and the reasons are told first
+  and the messages share what they leave.
 - `&`, `<` and `>` are escaped, so nothing said can close its own tag and
   write the prompt's structure.
 - After a `/compact` the request still reads the messages themselves, which
@@ -348,9 +361,10 @@ there while one nobody asked for is being written drops that one.
 
 - `recap::tests` — the window, the budget and its fair share, a long message
   keeping its head and tail, the escaping; which turns are told as stopped or
-  failed, and the title; the lenient parse and the caps; when a conversation
-  is worth a recap; the wait with a terminal that reports its focus and with
-  one that never does, its one retry, and that it never fires twice.
+  failed and why, the goal and the title; the lenient parse and the caps; when
+  a conversation is worth a recap; the wait with a terminal that reports its
+  focus and with one that never does, its one retry, and that it never fires
+  twice.
 - `llm::recap::tests`, `llm::backend::tests` — the session's model at its
   default and standard speed, whose request each one is, the retries, a
   runaway answer hung up on.

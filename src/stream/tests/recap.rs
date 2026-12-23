@@ -22,8 +22,13 @@ fn message(role: Role, text: &str) -> HistoryItem {
 
 /// The request for a conversation of one message, not answered yet.
 pub(super) fn request(round: u64, asked: &str) -> RecapRequest {
-    RecapRequest::new(round, RecapTrigger::Command, &[message(Role::User, asked)])
-        .expect("a message to tell")
+    RecapRequest::new(
+        round,
+        RecapTrigger::Command,
+        &[message(Role::User, asked)],
+        None,
+    )
+    .expect("a message to tell")
 }
 
 #[test]
@@ -37,7 +42,7 @@ fn the_demo_recaps_the_conversation_it_was_asked_about() {
         message(Role::User, "now fix \"CI\"\non main"),
         message(Role::Assistant, "Done."),
     ];
-    let answered = RecapRequest::new(1, RecapTrigger::Command, &history).expect("a request");
+    let answered = RecapRequest::new(1, RecapTrigger::Command, &history, None).expect("a request");
     let recap = demo_recap(&answered).expect("a recap");
     assert!(recap.summary.contains("offline"), "{}", recap.summary);
     assert!(
@@ -76,7 +81,8 @@ fn the_demo_says_that_a_turn_was_stopped_or_failed() {
             message(Role::Assistant, "Looking at"),
             message(Role::Error, end),
         ];
-        let request = RecapRequest::new(1, RecapTrigger::Command, &history).expect("a request");
+        let request =
+            RecapRequest::new(1, RecapTrigger::Command, &history, None).expect("a request");
         let recap = demo_recap(&request).expect("a recap");
         assert!(recap.summary.contains(stands), "{}", recap.summary);
     }

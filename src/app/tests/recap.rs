@@ -4,7 +4,7 @@
 use super::*;
 use crate::recap::{
     DEFAULT_AUTO_RECAP, RECAP_MIN_TURNS, RECAP_TURNS_BETWEEN, RECAP_WINDOW, Recap, RecapAnswer,
-    RecapTrigger,
+    RecapRequest, RecapTrigger,
 };
 
 /// A conversation that moved on far enough to be recapped unasked.
@@ -43,13 +43,18 @@ fn wanted(app: &App) -> bool {
     app.recap_wait().is_some()
 }
 
-/// `/recap` typed and run: the round it asks in.
-fn asked(app: &mut App) -> u64 {
+/// `/recap` typed and run: what it asks.
+fn asked_for(app: &mut App) -> RecapRequest {
     type_str(app, "/recap");
     match app.on_key(key(KeyCode::Enter)) {
-        Action::Recap(request) => request.round(),
+        Action::Recap(request) => request,
         other => panic!("not a request: {other:?}"),
     }
+}
+
+/// …and the round it asks in.
+fn asked(app: &mut App) -> u64 {
+    asked_for(app).round()
 }
 
 /// What `/recap` says when it asks for nothing.
@@ -328,6 +333,21 @@ fn an_open_band_or_view_takes_esc_first() {
     app.open_agent_view("a1");
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::LeaveAgentView);
     assert!(app.recapping(), "it left the agent's session");
+}
+
+#[test]
+fn a_goal_is_told_with_how_it_stands() {
+    let mut app = worked();
+    assert!(!asked_for(&mut app).prompt().contains("<goal"));
+    app.drop_recap();
+    let mut goal = crate::goal::Goal::new("port every page".to_string());
+    goal.status = crate::goal::GoalStatus::Paused;
+    app.restore_goal(Some(goal), false);
+    let prompt = asked_for(&mut app).prompt();
+    assert!(
+        prompt.contains("<goal status=\"paused\">\nport every page\n</goal>"),
+        "{prompt}"
+    );
 }
 
 // ===== one nobody asked for =====
