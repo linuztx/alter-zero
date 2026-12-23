@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 
 use super::config::ModelConfig;
 use super::flatten_text;
-use super::openai::Delta;
+use super::openai::{Delta, REFUSAL_NOTICE};
 use super::reasoning::ThinkingMode;
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
@@ -871,9 +871,6 @@ fn block_index(value: &Value) -> u64 {
 fn block_slot(value: &Value) -> usize {
     usize::try_from(block_index(value)).unwrap_or(usize::MAX)
 }
-
-/// What to tell the user when the model declined.
-pub(super) const REFUSAL_NOTICE: &str = "the model declined this request";
 
 /// [`REFUSAL_NOTICE`] for a request that was declined outright, with what the
 /// provider says of it. The category is an open set, so it is quoted rather

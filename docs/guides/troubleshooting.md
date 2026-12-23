@@ -150,6 +150,7 @@ key avoids the browser altogether.
 | `Meta signed you in but refused to issue an API key for this account …` | The Meta account has no Muse subscription: check it at dev.meta.ai, or make an API key there and connect the **Meta** row instead |
 | `this account has reached its Anthropic spend limit — …` | Raise the limit in the Anthropic Console, or switch providers with `/model` |
 | `… is rate-limiting this account — …` | Wait for the limit to reset, or switch models |
+| `the model declined this request: …` | The model won't do this, for the reason that follows. Reword the message, or switch models with `/model` |
 
 ### A local model doesn't answer
 

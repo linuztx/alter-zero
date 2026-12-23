@@ -11,11 +11,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
-use super::anthropic::REFUSAL_NOTICE;
 use super::backend::CONTENT_FILTER_NOTICE;
 use super::classifier::{request_with_retries, verdict_config};
 use super::config::ModelConfig;
-use super::openai::{OpenAiClient, StopReason, StreamOutcome};
+use super::openai::{OpenAiClient, REFUSAL_NOTICE, StopReason, StreamOutcome};
 use super::reasoning::ThinkingMode;
 use super::retry;
 use super::usage::provider_said;

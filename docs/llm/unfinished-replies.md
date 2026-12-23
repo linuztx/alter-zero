@@ -209,6 +209,27 @@ happened, the same way on every wire:
 On screen, a dropped call's streaming cell goes when its round ends
 (`docs/tools/write-streaming.md`); a kept one becomes the red cell.
 
+## A model that declines
+
+Declining is an answer, and asking again gets the same one. A request the
+model declines at once has failed, for the reason the model gives. A reply it
+breaks off to decline ends there, `Refused`, and what it had said by then
+stands. A content filter that stopped the reply as well stays the reason, since
+that one fails the turn and says so.
+
+- **Anthropic** ends the stream for it, `stop_reason: "refusal"`, and may send
+  an explanation (`docs/providers/claude.md`).
+- **OpenAI** sends the model's words apart from the reply: a `refusal` beside
+  `content` on Chat Completions, which OpenRouter has too, and
+  `response.refusal.delta` and `response.refusal.done` on the Responses API.
+  The stream then ends as any other does, `stop` or `completed`. Left unread, a
+  declined request was an empty reply: the loop asked for one twice more, then
+  said that the model had stopped without replying.
+
+Those words are never reply text (`StreamOutcome::or_declined`). A `/compact`
+that took them for one would leave the conversation an apology for a summary,
+and a title and a verdict are read out of a reply too.
+
 ## What it looks like
 
 Inline, the empty round's `Thought for …` cell stays where it settled, and
@@ -270,7 +291,8 @@ carry (Ctrl+D).
 - `llm::backend::tests` — `round_outcome` for every stop reason, and
   `stream_round` against a loopback stub that stops at its output cap.
 - `llm::openai::tests` / `llm::responses::tests` — every wire's spelling of
-  a stop, and the Responses API's `incomplete_details.reason`.
+  a stop, the Responses API's `incomplete_details.reason`, and both of OpenAI's
+  wires declining at once and midway.
 - `tests/wire_history.rs` — end to end through a real backend: the request
   after an empty reply carries the prompt and nothing for the reply, the
   request after a cut-off one carries what was said and then the prompt, and

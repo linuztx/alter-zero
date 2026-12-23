@@ -107,12 +107,45 @@ pub enum StopReason {
     ContextWindow,
     /// A content filter stopped the reply (`content_filter`).
     ContentFilter,
-    /// The model declined, whatever it had said by then (Anthropic's
-    /// `refusal`).
+    /// The model declined, whatever it had said by then: Anthropic's
+    /// `refusal`, and the one OpenAI sends beside a reply
+    /// (`StreamOutcome::or_declined`).
     Refused,
 }
 
+/// What to tell the user when the model declined.
+pub(super) const REFUSAL_NOTICE: &str = "the model declined this request";
+
 impl StreamOutcome {
+    /// This stream's end, `refusal` being what its model said as it declined,
+    /// if it did: both of OpenAI's wires send that apart from the reply
+    /// (`docs/llm/unfinished-replies.md` *A model that declines*).
+    ///
+    /// Those words are no reply text, which a summary, a title and a verdict
+    /// are read out of. With nothing else said the request failed, and they
+    /// say why. What was said before them stands, and the stream ended for
+    /// it — as on Anthropic's wire, both times. A content filter that stopped
+    /// it all the same stays the reason: that one fails a turn, saying so.
+    ///
+    /// # Errors
+    /// The model declined at once.
+    fn or_declined(mut self, refusal: Option<String>) -> Result<Self> {
+        let Some(words) = refusal else {
+            return Ok(self);
+        };
+        if self.text.response.trim().is_empty() && self.tool_calls.is_empty() {
+            let body = match words.trim() {
+                "" => REFUSAL_NOTICE.to_string(),
+                words => format!("{REFUSAL_NOTICE}: {words}"),
+            };
+            return Err(LlmError::Api { status: 0, body });
+        }
+        if self.stop_reason() != StopReason::ContentFilter {
+            self.finish_reason = Some("refusal".to_string());
+        }
+        Ok(self)
+    }
+
     /// Why this stream ended ([`StopReason`]), read off its `finish_reason`
     /// case-insensitively — a shim may pass a provider's own `MAX_TOKENS`
     /// through. An unknown or absent reason is a finish.
@@ -1137,6 +1170,7 @@ fn drain_responses(
     // what decides how much a finished item still owes the preview and the
     // tally.
     let mut streams = super::responses::ToolStreams::default();
+    let mut refusal: Option<String> = None;
     pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(frame) = std::str::from_utf8(line) else {
             return SseStep::Continue;
@@ -1165,6 +1199,12 @@ fn drain_responses(
                         ..Delta::default()
                     });
                 }
+            }
+            super::responses::ResponseEvent::Refusal(chunk) => {
+                refusal.get_or_insert_default().push_str(&chunk);
+            }
+            super::responses::ResponseEvent::Refused(words) => {
+                refusal.get_or_insert(words);
             }
             super::responses::ResponseEvent::ToolOpened { slot, name } => {
                 if let Some(piece) = streams.opened(slot, &name) {
@@ -1221,7 +1261,7 @@ fn drain_responses(
         }
         SseStep::Continue
     })?;
-    Ok(StreamOutcome {
+    StreamOutcome {
         text: super::thinking::ChatStreamResult {
             response: text,
             reasoning,
@@ -1232,7 +1272,8 @@ fn drain_responses(
         // A call the output cap cut off never finished its item, so it is
         // in none of `tool_calls` (docs/llm/unfinished-replies.md).
         unfinished_call: streams.unfinished(),
-    })
+    }
+    .or_declined(refusal)
 }
 
 /// [`drain_stream`]'s Anthropic sibling, over the same [`pump_lines`] byte
@@ -1455,6 +1496,7 @@ fn drain_stream(
     let mut tools = ToolCallAccumulator::default();
     let mut finish_reason: Option<String> = None;
     let mut usage: Option<TokenUsage> = None;
+    let mut refusal: Option<String> = None;
     // A response that ignored `stream:true` has no SSE framing at all —
     // collect its raw lines (bounded) so EOF can fall back to parsing one
     // plain JSON completion instead of reporting a clean empty stream.
@@ -1476,6 +1518,7 @@ fn drain_stream(
             &mut tools,
             &mut finish_reason,
             &mut usage,
+            &mut refusal,
             &mut on_delta,
         )
     })?;
@@ -1494,6 +1537,7 @@ fn drain_stream(
                 &mut tools,
                 &mut finish_reason,
                 &mut usage,
+                &mut refusal,
                 &mut |d| {
                     yielded = true;
                     on_delta(d);
@@ -1501,7 +1545,7 @@ fn drain_stream(
             ) {
                 return Err(err);
             }
-            if !yielded && tools.is_empty() && finish_reason.is_none() {
+            if !yielded && tools.is_empty() && finish_reason.is_none() && refusal.is_none() {
                 return Err(LlmError::Decode(
                     "the 200 response was not an SSE stream and did not parse as a chat completion"
                         .to_string(),
@@ -1519,14 +1563,15 @@ fn drain_stream(
             tool_calls: Vec::new(),
         });
     }
-    Ok(StreamOutcome {
+    StreamOutcome {
         text: splitter.finish(),
         tool_calls: tools.finish(),
         finish_reason,
         usage,
         // A cut call stays in `tool_calls`, its arguments truncated.
         unfinished_call: None,
-    })
+    }
+    .or_declined(refusal)
 }
 
 /// Folds the streamed `tool_calls` deltas — each keyed by an `index`, its
@@ -1643,14 +1688,15 @@ enum SseStep {
 
 /// Parse and dispatch one SSE line's bytes: skip non-`data:` lines and empty
 /// deltas, feed text/reasoning through `splitter` (emitting via `on_delta`),
-/// fold any `tool_calls` fragments into `tools`, and record a `finish_reason`.
-/// Invalid UTF-8 is skipped, never fatal.
+/// fold any `tool_calls` fragments into `tools`, and record a `finish_reason`
+/// and what a `refusal` says. Invalid UTF-8 is skipped, never fatal.
 fn process_sse_line(
     line: &[u8],
     splitter: &mut ThinkingSplitter,
     tools: &mut ToolCallAccumulator,
     finish_reason: &mut Option<String>,
     usage: &mut Option<TokenUsage>,
+    refusal: &mut Option<String>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
     let Ok(text) = std::str::from_utf8(line) else {
@@ -1662,19 +1708,28 @@ fn process_sse_line(
     if data == "[DONE]" {
         return SseStep::Done;
     }
-    process_payload(data, splitter, tools, finish_reason, usage, on_delta)
+    process_payload(
+        data,
+        splitter,
+        tools,
+        finish_reason,
+        usage,
+        refusal,
+        on_delta,
+    )
 }
 
 /// Parse and dispatch one JSON payload (the body of a `data:` frame — or, at
 /// EOF, a whole non-SSE response body) through the same machinery: surface an
 /// in-band error, feed text/reasoning through `splitter`, fold `tool_calls`
-/// fragments into `tools`, record a `finish_reason`.
+/// fragments into `tools`, record a `finish_reason` and what a `refusal` says.
 fn process_payload(
     data: &str,
     splitter: &mut ThinkingSplitter,
     tools: &mut ToolCallAccumulator,
     finish_reason: &mut Option<String>,
     usage: &mut Option<TokenUsage>,
+    refusal: &mut Option<String>,
     on_delta: &mut impl FnMut(Delta),
 ) -> SseStep {
     if let Some(err) = parse_sse_error(data) {
@@ -1691,7 +1746,7 @@ fn process_payload(
     // piece is also surfaced, under the slot it folded into, so the caller
     // can count the model *generating* the call (docs/screen/status-indicator.md)
     // and preview it (docs/tools/write-streaming.md).
-    let (tool_deltas, reason) = parse_sse_tool_calls(data);
+    let (tool_deltas, reason, declined) = parse_sse_tool_calls(data);
     let mut pieces: Vec<ToolCallFragment> = Vec::new();
     for td in tool_deltas {
         let slot = tools.push(
@@ -1711,6 +1766,9 @@ fn process_payload(
     }
     if let Some(reason) = reason {
         *finish_reason = Some(reason);
+    }
+    if let Some(words) = declined {
+        refusal.get_or_insert_default().push_str(&words);
     }
     let (content, reasoning) = parse_sse_data(data);
     // Nothing to surface this frame (a keep-alive, or a finish_reason-only frame).
@@ -1838,6 +1896,11 @@ struct StreamDelta {
     reasoning: Option<String>,
     #[serde(default)]
     tool_calls: Option<Vec<ToolCallDelta>>,
+    /// What a model that declines says of it, apart from the reply. Any JSON
+    /// will do: a shim's own idea of the field must not cost the frame its
+    /// text.
+    #[serde(default)]
+    refusal: Option<serde_json::Value>,
 }
 
 /// One streamed `tool_calls[]` entry — the fragmented Chat Completions shape.
@@ -1869,20 +1932,27 @@ struct ToolCallDeltaParsed {
     arguments: Option<String>,
 }
 
-/// Extract the `tool_calls` fragments and the `finish_reason` from one SSE
-/// `data:` frame (a second parse of the same JSON as [`parse_sse_data`], which
-/// stays focused on content/reasoning). Unparseable frames yield nothing.
-fn parse_sse_tool_calls(data: &str) -> (Vec<ToolCallDeltaParsed>, Option<String>) {
+/// Extract the `tool_calls` fragments, the `finish_reason` and the `refusal`'s
+/// words from one SSE `data:` frame (a second parse of the same JSON as
+/// [`parse_sse_data`], which stays focused on content/reasoning). Unparseable
+/// frames yield nothing.
+fn parse_sse_tool_calls(data: &str) -> (Vec<ToolCallDeltaParsed>, Option<String>, Option<String>) {
     let Ok(payload) = serde_json::from_str::<StreamPayload>(data) else {
-        return (Vec::new(), None);
+        return (Vec::new(), None, None);
     };
     let mut calls = Vec::new();
     let mut finish = None;
+    let mut refusal: Option<String> = None;
     for choice in payload.choices {
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
             finish = Some(reason);
         }
         let delta = choice.delta.or(choice.message).unwrap_or_default();
+        if let Some(serde_json::Value::String(words)) = delta.refusal
+            && !words.is_empty()
+        {
+            refusal.get_or_insert_default().push_str(&words);
+        }
         if let Some(tool_calls) = delta.tool_calls {
             for tc in tool_calls {
                 let (name, arguments) = match tc.function {
@@ -1898,7 +1968,7 @@ fn parse_sse_tool_calls(data: &str) -> (Vec<ToolCallDeltaParsed>, Option<String>
             }
         }
     }
-    (calls, finish)
+    (calls, finish, refusal)
 }
 
 /// The `usage` block of a streamed frame (or a whole non-SSE completion) —
@@ -2971,6 +3041,7 @@ mod tests {
             &mut tools,
             &mut finish,
             &mut usage,
+            &mut None,
             &mut |d| out.push(d),
         );
         (step, out)
@@ -3079,6 +3150,7 @@ mod tests {
             &mut tools,
             &mut finish,
             &mut usage,
+            &mut None,
             &mut |_| {
                 emitted = true;
             },
@@ -3252,6 +3324,7 @@ data: [DONE]
                 &mut tools,
                 &mut finish,
                 &mut usage,
+                &mut None,
                 &mut |_| {},
             );
         }
@@ -3752,6 +3825,104 @@ data: {"type":"response.incomplete","response":{"status":"incomplete","incomplet
         assert_eq!(outcome.text.response, "");
         assert_eq!(outcome.finish_reason.as_deref(), Some("max_output_tokens"));
         assert_eq!(outcome.stop_reason(), StopReason::OutputCap);
+    }
+
+    /// Both of OpenAI's wires, ended for good, after `said` as reply text and
+    /// a refusal in the pieces it streams in.
+    fn declined_after(said: &str) -> [(Result<StreamOutcome>, Vec<Delta>); 2] {
+        use serde_json::json;
+        let stream = |frames: &[serde_json::Value]| {
+            let lines = frames.iter().map(|frame| format!("data: {frame}\n"));
+            vec![Ok(lines.collect::<String>().into_bytes())]
+        };
+        [
+            drain_queued(stream(&[
+                json!({"choices": [{"delta": {"content": said, "refusal": null}}]}),
+                json!({"choices": [{"delta": {"refusal": "I'm sorry, "}}]}),
+                json!({"choices": [{"delta": {"refusal": "I can't help."}}]}),
+                json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+            ])),
+            drain_responses_queued(stream(&[
+                json!({"type": "response.output_text.delta", "delta": said}),
+                json!({"type": "response.refusal.delta", "delta": "I'm sorry, "}),
+                json!({"type": "response.refusal.delta", "delta": "I can't help."}),
+                json!({"type": "response.refusal.done", "refusal": "I'm sorry, I can't help."}),
+                json!({"type": "response.completed", "response": {"status": "completed"}}),
+            ])),
+        ]
+    }
+
+    #[test]
+    fn a_model_that_declines_at_once_fails_the_stream_in_its_own_words() {
+        // They come apart from the reply, which is empty. Read as one, it had
+        // the turn ask twice more for an answer, then say that the model had
+        // stopped without replying (docs/llm/unfinished-replies.md).
+        let mut declined = Vec::from(declined_after(""));
+        // A shim that answers a stream with one plain body…
+        let body = br#"{"choices":[{"message":{"content":null,"refusal":"I'm sorry, I can't help."},"finish_reason":"stop"}]}"#;
+        declined.push(drain_queued(vec![Ok(body.to_vec())]));
+        // …and one that hands the words over only once they are whole.
+        let done = br#"data: {"type":"response.refusal.done","refusal":"I'm sorry, I can't help."}
+data: {"type":"response.completed","response":{"status":"completed"}}
+"#;
+        declined.push(drain_responses_queued(vec![Ok(done.to_vec())]));
+        for (out, deltas) in declined {
+            let Err(LlmError::Api { status: 0, body }) = out else {
+                panic!("a request that was declined has no reply: {out:?}");
+            };
+            assert_eq!(
+                body,
+                "the model declined this request: I'm sorry, I can't help."
+            );
+            // A summary, a title and a verdict are read out of the reply.
+            assert!(deltas.is_empty(), "no word of it is reply text: {deltas:?}");
+        }
+    }
+
+    #[test]
+    fn a_model_that_declines_midway_ends_for_it_and_keeps_what_it_said() {
+        for (out, _) in declined_after("The first half.") {
+            let outcome = out.expect("what it said stands");
+            assert_eq!(outcome.text.response, "The first half.");
+            assert_eq!(outcome.stop_reason(), StopReason::Refused);
+        }
+    }
+
+    #[test]
+    fn a_filter_that_stopped_a_reply_is_what_stopped_it() {
+        // A gateway may name both. A filtered reply fails its turn, saying
+        // so; one the model broke off is over, and says nothing.
+        let body = r#"data: {"choices":[{"delta":{"content":"The first half.","refusal":"I can't."},"finish_reason":"content_filter"}]}"#;
+        let (out, _) = drain_queued(vec![Ok(body.as_bytes().to_vec())]);
+        let outcome = out.expect("a stream with text in it");
+        assert_eq!(outcome.stop_reason(), StopReason::ContentFilter);
+    }
+
+    #[test]
+    fn a_refusal_that_closes_without_its_words_keeps_the_ones_that_came() {
+        let body = br#"data: {"type":"response.refusal.delta","delta":"I can't help."}
+data: {"type":"response.refusal.done"}
+data: {"type":"response.completed","response":{"status":"completed"}}
+"#;
+        let (out, _) = drain_responses_queued(vec![Ok(body.to_vec())]);
+        let Err(LlmError::Api { body, .. }) = out else {
+            panic!("a request that was declined has no reply: {out:?}");
+        };
+        assert_eq!(body, "the model declined this request: I can't help.");
+    }
+
+    #[test]
+    fn a_frame_is_read_whatever_a_shim_puts_in_its_refusal_field() {
+        // OpenAI has `null` there on every frame of a reply.
+        for nothing in ["null", r#""""#, "false", "[]", "{}"] {
+            let body = format!(
+                r#"data: {{"choices":[{{"delta":{{"content":"Hi","refusal":{nothing}}},"finish_reason":"stop"}}]}}"#
+            );
+            let (out, _) = drain_queued(vec![Ok(body.into_bytes())]);
+            let outcome = out.expect("a reply like any other");
+            assert_eq!(outcome.text.response, "Hi", "{nothing}");
+            assert_eq!(outcome.stop_reason(), StopReason::Finished, "{nothing}");
+        }
     }
 
     #[test]

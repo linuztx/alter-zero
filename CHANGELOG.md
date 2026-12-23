@@ -157,6 +157,12 @@ release heading when a version is cut.
   them without calling the Skill tool a second time.
   [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
 
+- **A message the model declines** is no longer sent two more times. Where a
+  model declined the way OpenAI's do, the turn took it for an empty reply,
+  asked again twice, and ended on the model having stopped without replying.
+  It now stops at once and shows what the model said.
+  [Messages from a provider](docs/guides/troubleshooting.md#messages-from-a-provider)
+
 - **An Esc that arrives together with the next key** no longer types part of
   that key into the composer. Over a slow connection, Esc and then ↑ could
   leave `[A` in your draft.
