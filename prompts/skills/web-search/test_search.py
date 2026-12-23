@@ -183,6 +183,16 @@ class Searching(unittest.TestCase):
                         self.assertGreater(len(result), bound - 100)
                         self.assertRegex(result, r"\[cut at \d+ of \d+ characters\]\n?$")
 
+    def test_a_search_brings_five_results_unless_told_otherwise(self):
+        for provider, name in (("keenable", "max_results"), ("exa", "numResults"), ("tavily", "max_results")):
+            with self.subTest(provider):
+                _, _, _, sent = run("--provider", provider, "q")
+                self.assertEqual(called(sent[provider])[1][name], 5)
+        # Parallel takes no number and sends ten.
+        many = [{"url": f"{PAGE}/{i}", "title": "A", "excerpts": ["text"]} for i in range(10)]
+        out = run("--provider", "parallel", "q", parallel=plain({"results": many}))[1]
+        self.assertEqual(out.count("URL: "), 5)
+
     def test_a_provider_that_sends_more_results_than_asked_is_cut_to_n(self):
         many = [{"url": f"{PAGE}/{i}", "title": "A", "excerpts": ["text"]} for i in range(10)]
         exa = "\n\n---\n\n".join([EXA] * 10)

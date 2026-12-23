@@ -2156,6 +2156,20 @@ mod tests {
     }
 
     #[test]
+    fn web_search_names_the_number_of_results_its_script_gives() {
+        // A model copies the example. With an `-n` in it, every search would
+        // ask for that number and the script's default would never count.
+        let body = built_in_file("web-search/SKILL.md");
+        assert!(!body.contains("search.py -n"), "{body}");
+        let default = WEB_SEARCH_SCRIPT
+            .split_once(r#""-n", type=int, default="#)
+            .and_then(|(_, rest)| rest.split_once(','))
+            .expect("the script's default for -n")
+            .0;
+        assert!(body.contains(&format!("gives {default} results")), "{body}");
+    }
+
+    #[test]
     fn web_search_seeds_its_one_script_beside_the_skill() {
         // The script is what the body runs, so a seed that skipped it would
         // ship a skill whose every command fails. Its unit tests stay in the

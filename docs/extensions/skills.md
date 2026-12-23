@@ -260,13 +260,16 @@ first four are hosted MCP servers, called with one bare JSON-RPC `tools/call`
 POST: none of them asks for a handshake or a transport session first.
 
 **The answer has one shape whoever gave it**: a title, a URL and a date where
-there is one, then the text, results separated by a rule. A search result is cut
-at 1200 characters and a page at 4000, and `--max-chars` moves either. A cut text
-says so on its last line, or a model takes the start of a page for all of it, and
-a page's line says what reads the rest: `[cut at 4000 of 65241 characters:
---max-chars reads more]`, or `another --provider reads more` where the provider
-stopped well short of the limit and has no more to send. A search result's line
-names neither, since its page is there to open.
+there is one, then the text, results separated by a rule. A search gives five
+results, or as many as `-n` says, up to ten. The body says so and its example
+passes no `-n`: a model copies the example, so a number there would be the real
+default. A search result is cut at 1200 characters and a page at 4000, and
+`--max-chars` moves either. A cut text says so on its last line, or a model takes
+the start of a page for all of it, and a page's line says what reads the rest:
+`[cut at 4000 of 65241 characters: --max-chars reads more]`, or `another
+--provider reads more` where the provider stopped well short of the limit and has
+no more to send. A search result's line names neither, since its page is there to
+open.
 
 **What each provider was seen to answer** is what the script handles and
 `test_search.py` holds it to:

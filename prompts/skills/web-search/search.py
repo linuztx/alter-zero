@@ -1,6 +1,6 @@
 """Search the public web, or read one public page, from the terminal.
 
-    python3 search.py -n 3 --objective 'Find the official docs for Path.glob' 'Python pathlib glob'
+    python3 search.py --objective 'Find the official docs for Path.glob' 'Python pathlib glob'
     python3 search.py --fetch 'https://docs.python.org/3/library/pathlib.html'
 
 Standard library only, and no API key needed. The providers are asked in turn
@@ -295,7 +295,7 @@ def main(argv=None):
     target.add_argument("query", nargs="?", help="what to search for, in quotes")
     target.add_argument("--fetch", metavar="URL", help="read this page instead of searching")
     parser.add_argument("--provider", choices=PROVIDERS, help="ask only this one")
-    parser.add_argument("-n", type=int, default=3, metavar="N", help="search results, 1 to 10 (default: 3)")
+    parser.add_argument("-n", type=int, default=5, metavar="N", help="search results, 1 to 10 (default: 5)")
     parser.add_argument("--objective", metavar="TEXT", help="for a search: what a useful result should say")
     parser.add_argument(
         "--max-chars",
