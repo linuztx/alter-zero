@@ -133,7 +133,7 @@ is for.
 | --- | --- |
 | `name` | the label; the id when unset |
 | `kwargs.api_base` | the chat base (required, unless `api_base_env` names a variable that supplies it) |
-| `kwargs.*` | anything else under `kwargs` is merged into every request body, nested tables included |
+| `kwargs.*` | anything else under `kwargs` is merged into every request body, nested tables included. Only a recap leaves some out, tools and a web search (`docs/slash-commands/recap.md`) |
 | `description` | one line saying what the provider is — `/login`'s key step, and its type-to-search |
 | `api_key_url` | where its keys are made, linked on that step |
 | `api_key_env` | the variable the key is read from; `<ID>_API_KEY` by default |

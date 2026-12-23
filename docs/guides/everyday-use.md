@@ -313,8 +313,9 @@ written.
 - Each one is a small extra request to the model you are using, at that
   model's default thinking effort, or without thinking if you have turned it
   off. A web search you switched on in your provider's settings is left out of
-  it. GitHub Copilot counts a `/recap` like a message you send, and doesn't
-  count the ones you didn't ask for.
+  it where the app knows the setting by its name. GitHub Copilot counts a
+  `/recap` like a message you send, and doesn't count the ones you didn't ask
+  for.
 - **Auto recap** in `/settings` changes the half hour, from 5 minutes to an
   hour. `never` stops the ones you didn't ask for; `/recap` still works.
 

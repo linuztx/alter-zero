@@ -318,9 +318,10 @@ answer is there when you come back. A shell still running in
 the background does not hold it off. It sends the conversation's newest
 messages and replies, the goal if it has one, the error a turn failed with,
 and the title when older messages are left out: 32 KiB at most, and no tool
-output. Tools and a web search that your provider's settings switch on are left
-out of it. A request that failed is tried again where that can help, and then
-not until you have been back or another turn has run.
+output. Tools and a web search that you switched on in your provider's settings
+are left out of it, where the app knows the setting by its name. A request that
+failed is tried again where that can help, and then not until you have been
+back or another turn has run.
 
 **Auto recap** in `/settings` changes the half hour, and `never` turns it off,
 for that directory; `ALTER_ZERO_AUTO_RECAP_SECS=0` does for one run. The

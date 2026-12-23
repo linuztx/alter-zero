@@ -65,25 +65,44 @@ pub fn recap_config(session: &ModelConfig) -> ModelConfig {
 /// what would have it look something up: its own tools and its web search. A
 /// recap has the whole of what it tells, and a search for it would carry the
 /// conversation's words to a search engine. Everything else stays, for the
-/// provider may ask for it.
+/// provider may ask for it — and so does a search switched **off**, since an
+/// account may have one on by default.
 fn drop_lookups(settings: &mut Map<String, Value>) {
-    settings.retain(|name, _| !looks_things_up(name));
-    // Venice keeps its settings in a table, OpenRouter in a list by id.
-    if let Some(Value::Object(venice)) = settings.get_mut("venice_parameters") {
-        venice.retain(|name, _| !looks_things_up(name));
+    settings.retain(|name, value| !looks_things_up(name, value));
+    // Venice and Open WebUI keep theirs in a table, OpenRouter in a list by
+    // id.
+    for table in ["venice_parameters", "features"] {
+        if let Some(Value::Object(table)) = settings.get_mut(table) {
+            table.retain(|name, value| !looks_things_up(name, value));
+        }
     }
     if let Some(Value::Array(plugins)) = settings.get_mut("plugins") {
-        plugins.retain(|plugin| plugin["id"] != "web");
+        plugins.retain(|plugin| plugin["id"] != "web" || is_off(plugin));
     }
 }
 
-/// Whether a setting is about tools or a search, by its name. Each provider
-/// has its own, and they all say one of these.
-fn looks_things_up(setting: &str) -> bool {
-    !setting.starts_with("disable_")
-        && ["tool", "function", "mcp", "search", "web_"]
+/// Whether a setting brings tools along or switches a search on, by its name:
+/// each provider has its own, and they all say one of these. A setting about
+/// tools counts whatever it says, for a request without any may be turned
+/// down for it.
+fn looks_things_up(name: &str, value: &Value) -> bool {
+    let name = name.to_ascii_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    let searches = says(&["search", "web_", "scraping", "linkup", "data_source"]);
+    !name.starts_with("disable")
+        && (says(&["tool", "function", "mcp"]) || searches && !is_off(value))
+}
+
+/// Whether a setting says no: `false`, `"off"`, or a table that does.
+fn is_off(value: &Value) -> bool {
+    match value {
+        Value::Bool(on) => !on,
+        Value::String(mode) => mode == "off",
+        Value::Object(table) => ["enabled", "enable", "mode"]
             .iter()
-            .any(|word| setting.contains(word))
+            .any(|key| table.get(*key).is_some_and(is_off)),
+        _ => false,
+    }
 }
 
 /// Reach one recap for the request whose user message is `prompt`
@@ -489,51 +508,82 @@ mod tests {
         assert_eq!(payload["reasoning"], json!({"enabled": false}));
     }
 
+    /// What of a provider's `settings` goes along with a recap.
+    fn kept(settings: serde_json::Value) -> serde_json::Value {
+        let serde_json::Value::Object(settings) = settings else {
+            panic!("a table")
+        };
+        let mut session = ModelConfig::fallback();
+        session.extra_body = settings;
+        serde_json::Value::Object(recap_config(&session).extra_body)
+    }
+
     #[test]
     fn a_recap_looks_nothing_up_whatever_the_providers_settings_say() {
         // They go with every request of the session, and a search of the
         // provider's own can be switched on there
         // (docs/providers/user-providers.md): a recap would take the
         // conversation's words along to it.
-        let settings = |value: serde_json::Value| match value {
-            serde_json::Value::Object(table) => table,
-            _ => panic!("a table"),
-        };
-        let mut session = ModelConfig::fallback();
-        session.extra_body = settings(json!({
-            "tools": [{"type": "web_search"}],
-            "tool_choice": "auto",
-            "parallel_tool_calls": false,
-            "functions": [],
-            "mcp_servers": [{"type": "url", "url": "https://mcp.example.com"}],
-            "web_search_options": {"search_context_size": "medium"},
-            "search_parameters": {"mode": "auto"},
-            "enable_search": true,
-            "plugins": [{"id": "web"}, {"id": "auto-router", "allowed_models": ["a/*"]}],
-            "venice_parameters": {
-                "include_venice_system_prompt": false,
-                "enable_web_search": "auto",
-                "enable_web_scraping": true,
-                "enable_x_search": true,
-            },
-            // The rest is what the provider takes, or what the user wants of it.
-            "disable_search": true,
-            "temperature": 0.2,
-            "max_tokens": 2048,
-            "provider": {"data_collection": "deny"},
-            "metadata": {"tool": "alter-zero"},
-        }));
         assert_eq!(
-            recap_config(&session).extra_body,
-            settings(json!({
-                "plugins": [{"id": "auto-router", "allowed_models": ["a/*"]}],
-                "venice_parameters": {"include_venice_system_prompt": false},
+            kept(json!({
+                "tools": [{"type": "web_search"}],
+                "functions": [],
+                "mcp_servers": [{"type": "url", "url": "https://mcp.example.com"}],
+                "web_search_options": {"search_context_size": "medium"},
+                "search_parameters": {"mode": "auto"},
+                "enable_search": true,
+                "webSearch": {"enabled": true},
+                "linkup": {"depth": "standard"},
+                "scraping": {"enabled": true},
+                "data_sources": [{"type": "azure_search"}],
+                "plugins": [{"id": "web"}, {"id": "auto-router", "allowed_models": ["a/*"]}],
+                "venice_parameters": {
+                    "include_venice_system_prompt": false,
+                    "enable_web_search": "auto",
+                    "enable_web_scraping": true,
+                    "enable_x_search": true,
+                },
+                "features": {"web_search": true, "image_generation": false},
+                // The rest is what the provider takes, or what the user wants
+                // of it.
                 "disable_search": true,
                 "temperature": 0.2,
                 "max_tokens": 2048,
                 "provider": {"data_collection": "deny"},
                 "metadata": {"tool": "alter-zero"},
-            }))
+            })),
+            json!({
+                "plugins": [{"id": "auto-router", "allowed_models": ["a/*"]}],
+                "venice_parameters": {"include_venice_system_prompt": false},
+                "features": {"image_generation": false},
+                "disable_search": true,
+                "temperature": 0.2,
+                "max_tokens": 2048,
+                "provider": {"data_collection": "deny"},
+                "metadata": {"tool": "alter-zero"},
+            })
+        );
+    }
+
+    #[test]
+    fn a_search_switched_off_stays_off_in_a_recap() {
+        // An account may have one on by default, and this is what says no to
+        // it.
+        let off = json!({
+            "plugins": [{"id": "web", "enabled": false}],
+            "enable_search": false,
+            "search_parameters": {"mode": "off"},
+            "web_search": {"enable": false},
+            "webSearch": {"enabled": false},
+            "venice_parameters": {"enable_web_search": "off", "enable_web_scraping": false},
+            "features": {"web_search": false},
+        });
+        assert_eq!(kept(off.clone()), off);
+        // A setting about tools goes either way: a recap offers none, and a
+        // provider may turn a request down that has the one without the other.
+        assert_eq!(
+            kept(json!({"tool_choice": "none", "parallel_tool_calls": false})),
+            json!({})
         );
     }
 

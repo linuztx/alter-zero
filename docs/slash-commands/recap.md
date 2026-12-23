@@ -172,17 +172,21 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
   is set to buys hard work, and sixty words are not hard work. On the wire
   that spells the level in the model id, the id is still the one the
   session's requests name;
-- **thinking switched off stays off.** Said nothing about it, a model that
-  thinks by default would think all the same, and a local one can take
-  minutes over it (`docs/providers/ollama.md`). Some models refuse to be told,
-  so nothing is said unless the session's own turns say it;
+- **thinking switched off stays off.** Not told so, a model that thinks by
+  default would think all the same, and a local one can take minutes over it
+  (`docs/providers/ollama.md`). Some models refuse to be told, so the request
+  says it only where the session's own turns do;
 - the **standard speed tier**, since a priority tier bills more for an answer
   nobody is timing;
 - the **provider's own settings**, less its tools and its web search
   (`llm::recap::drop_lookups`). Those are for the work: a recap is given all
   that it tells, and a search for it would hand the conversation's words to a
-  search engine. The rest goes along, since a gateway may turn down a request
-  without it (`docs/providers/user-providers.md`).
+  search engine. They are told by their names, which covers what OpenRouter,
+  Venice, NanoGPT, xAI, Qwen, Azure and Open WebUI call theirs. A search
+  switched **off** there stays off, since an account may have one on by
+  default. A model that searches by itself, such as an `:online` one, still
+  does: it is the one the user picked. The rest goes along, since a gateway may
+  turn down a request without it (`docs/providers/user-providers.md`).
 
 **The conversation's newest exchanges, and no more than 32 KiB** with the
 system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
