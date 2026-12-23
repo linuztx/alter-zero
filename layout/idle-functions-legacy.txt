@@ -290,7 +290,8 @@ _ZN10alter_zero3app5agent38_$LT$impl$u20$alter_zero..app..App$GT$24set_agent_con
 _ZN10alter_zero3app5agent38_$LT$impl$u20$alter_zero..app..App$GT$27clear_agent_command_elapsed17h*
 _ZN10alter_zero3app5agent38_$LT$impl$u20$alter_zero..app..App$GT$6agents17h*
 _ZN10alter_zero3app5login38_$LT$impl$u20$alter_zero..app..App$GT$19device_login_active17h*
-_ZN10alter_zero3app5recap38_$LT$impl$u20$alter_zero..app..App$GT$11wants_recap17h*
+_ZN10alter_zero3app5recap38_$LT$impl$u20$alter_zero..app..App$GT$10recap_wait17h*
+_ZN10alter_zero3app5recap38_$LT$impl$u20$alter_zero..app..App$GT$20take_overtaken_recap17h*
 _ZN10alter_zero3app5theme16parse_theme_file17h*
 _ZN10alter_zero3app5theme38_$LT$impl$u20$alter_zero..app..App$GT$5theme17h*
 _ZN10alter_zero3app5theme38_$LT$impl$u20$alter_zero..app..App$GT$9set_theme17h*
@@ -512,7 +513,6 @@ _ZN10alter_zero3tui6config10adopt_look17h*
 _ZN10alter_zero3tui6config10load_hooks17h*
 _ZN10alter_zero3tui6config10load_theme17h*
 _ZN10alter_zero3tui6config11config_home17h*
-_ZN10alter_zero3tui6config11recap_delay17h*
 _ZN10alter_zero3tui6config11resolve_env17h*
 _ZN10alter_zero3tui6config12dummy_forced17h*
 _ZN10alter_zero3tui6config12env_flag_set17h*
@@ -557,6 +557,7 @@ _ZN10alter_zero3tui6config23context_window_override17h*
 _ZN10alter_zero3tui6config28remove_retired_mcp_era_cache17h*
 _ZN10alter_zero3tui6config29update_check_forbidden_by_env17h*
 _ZN10alter_zero3tui6config8env_flag17h*
+_ZN10alter_zero3tui6config8env_secs17h*
 _ZN10alter_zero3tui6config8stall_ms17h*
 _ZN10alter_zero3tui6models12ModelSession18fire_session_start17h*
 _ZN10alter_zero3tui6models12ModelSession7resolve17h*
@@ -637,6 +638,7 @@ _ZN10alter_zero4term6anchor10row_buffer17h*
 _ZN10alter_zero4term6anchor11changed_row17h*
 _ZN10alter_zero4term6anchor12changed_rows28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero4term6anchor13changed_cells17h*
+_ZN10alter_zero4term6anchor6Anchor6paints17h*
 _ZN10alter_zero4term6anchor6Anchor7painted17h*
 _ZN10alter_zero4term6anchor6Anchor8take_due17h*
 _ZN10alter_zero4term6anchor9span_cols17h*
@@ -658,8 +660,8 @@ _ZN10alter_zero5links19hyperlinks_disabled17h*
 _ZN10alter_zero5links21detect_target_display17h*
 _ZN10alter_zero5links29answers_as_a_linking_terminal17h*
 _ZN10alter_zero5paste10PasteBurst3new17h*
+_ZN10alter_zero5recap15worth_recapping17h*
 _ZN10alter_zero5recap9AwayTimer3due17h*
-_ZN10alter_zero5recap9AwayTimer4sync17h*
 _ZN10alter_zero5steer10SteerQueue3new17h*
 _ZN10alter_zero5tasks12TaskRegistry3new17h*
 _ZN10alter_zero5trust12trusted_only17h*
@@ -817,7 +819,6 @@ _ZN11signal_hook8iterator7backend6Handle10add_signal17h*
 _ZN120_$LT$alloc..collections..btree..set..BTreeSet$LT$T$GT$$u20$as$u20$core..iter..traits..collect..FromIterator$LT$T$GT$$GT$9from_iter17h*
 _ZN121_$LT$winnow..combinator..impls..Map$LT$F$C$G$C$I$C$O$C$O2$C$E$GT$$u20$as$u20$winnow..parser..Parser$LT$I$C$O2$C$E$GT$$GT$10parse_next17h*
 _ZN126_$LT$std..thread..thread..thread_name_string..ThreadNameString$u20$as$u20$core..convert..From$LT$alloc..string..String$GT$$GT$4from17h*
-_ZN129_$LT$$u5b$core..mem..maybe_uninit..MaybeUninit$LT$T$GT$$u3b$$u20$N$u5d$$u20$as$u20$core..array..iter..iter_inner..PartialDrop$GT$12partial_drop17h*
 _ZN12ratatui_core4text4span4Span16styled_graphemes17h*
 _ZN12ratatui_core6buffer4cell4Cell10set_symbol17h*
 _ZN12ratatui_core6buffer4cell4Cell12merge_symbol17h*
@@ -927,6 +928,7 @@ _ZN3std3sys3pal4unix14stack_overflow3imp12drop_handler17h*
 _ZN3std3sys3pal4unix14stack_overflow3imp12make_handler17h*
 _ZN3std3sys3pal4unix4time8Timespec12sub_timespec17h*
 _ZN3std3sys3pal4unix4time8Timespec3now17h*
+_ZN3std3sys3pal4unix5futex10futex_wake17h*
 _ZN3std3sys4args4unix3imp15ARGV_INIT_ARRAY12init_wrapper17h*
 _ZN3std3sys4path4unix8absolute17h*
 _ZN3std3sys4sync4once5futex4Once4call17h*
@@ -957,6 +959,7 @@ _ZN3std4sync4mpmc4list16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN3std4sync4mpmc5array16Channel$LT$T$GT$4send17h*
+_ZN3std4sync4mpmc5waker5Waker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker6notify17h*
 _ZN3std4sync4mpmc5waker9SyncWaker8register17h*
 _ZN3std4sync4mpmc7context7Context3new17h*
@@ -1246,6 +1249,7 @@ _ZN5tokio4sync4mpsc4chan7channel17h*
 _ZN5tokio4sync4mpsc4list11Rx$LT$T$GT$3pop17h*
 _ZN5tokio4sync4mpsc4list11Tx$LT$T$GT$10find_block17h*
 _ZN5tokio4sync4mpsc4list11Tx$LT$T$GT$4push17h*
+_ZN5tokio4sync4mpsc9unbounded17unbounded_channel17h*
 _ZN5tokio4sync4mpsc9unbounded26UnboundedReceiver$LT$T$GT$4recv28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN5tokio4sync4mpsc9unbounded26UnboundedReceiver$LT$T$GT$8try_recv17h*
 _ZN5tokio4sync4task12atomic_waker11AtomicWaker15register_by_ref17h*
@@ -1402,6 +1406,7 @@ _ZN76_$LT$std..thread..spawnhook..SpawnHooks$u20$as$u20$core..ops..drop..Drop$GT
 _ZN77_$LT$alter_zero..subagents..AgentDefinition$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN77_$LT$tokio..task..coop..RestoreOnPending$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN78_$LT$chrono..offset..local..inner..Cache$u20$as$u20$core..default..Default$GT$7default17h*
+_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN79_$LT$indexmap..map..IndexMap$LT$K$C$V$C$S$GT$$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN79_$LT$ratatui_crossterm..CrosstermBackend$LT$W$GT$$u20$as$u20$std..io..Write$GT$5flush17h*
 _ZN79_$LT$std..env..SplitPaths$u20$as$u20$core..iter..traits..iterator..Iterator$GT$4next17h*
@@ -1677,8 +1682,6 @@ _ZN210_$LT$alter_zero..plugins..registry.._..$LT$impl$u20$serde_core..de..Deseri
 _ZN215_$LT$alter_zero..plugins..marketplace.._..$LT$impl$u20$serde_core..de..Deserialize$u20$for$u20$alter_zero..plugins..marketplace..RawMarketplace$GT$..deserialize..__FieldVisitor$u20$as$u20$serde_core..de..Visitor$GT$9visit_str17h*
 _ZN3std3sys2fs12canonicalize17h*
 _ZN3std3sys2fs4unix12canonicalize17h*
-_ZN3std3sys3pal4unix5futex10futex_wake17h*
-_ZN3std4sync4mpmc5waker5Waker6notify17h*
 _ZN4core3ptr144drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$$LP$alter_zero..hooks..verdict..HookRun$C$alter_zero..hooks..verdict..ParsedHook$RP$$GT$$GT$17h*
 _ZN4core3ptr145drop_in_place$LT$alloc..vec..into_iter..IntoIter$LT$$LP$serde_core..private..content..Content$C$serde_core..private..content..Content$RP$$GT$$GT$17h*
 _ZN4core3ptr57drop_in_place$LT$alter_zero..llm..hooks..CommandHooks$GT$17h*
@@ -1707,7 +1710,6 @@ _ZN75_$LT$alter_zero..llm..hooks..CommandHooks$u20$as$u20$core..clone..Clone$GT$
 _ZN77_$LT$$RF$serde_json..raw..RawValue$u20$as$u20$serde_core..de..Deserialize$GT$11deserialize17h*
 _ZN78_$LT$alter_zero..hooks..config..MatcherGroup$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN78_$LT$alter_zero..hooks..payload..HookContext$u20$as$u20$core..clone..Clone$GT$5clone17h*
-_ZN79_$LT$alloc..vec..drain..Drain$LT$T$C$A$GT$$u20$as$u20$core..ops..drop..Drop$GT$4drop17h*
 _ZN80_$LT$serde_json..de..SeqAccess$LT$R$GT$$u20$as$u20$serde_core..de..SeqAccess$GT$17next_element_seed16has_next_element17h*
 _ZN89_$LT$alter_zero..plugins..marketplace..MarketplaceEntry$u20$as$u20$core..clone..Clone$GT$5clone17h*
 _ZN91_$LT$core..slice..iter..Iter$LT$T$GT$$u20$as$u20$core..iter..traits..iterator..Iterator$GT$3any17h*
