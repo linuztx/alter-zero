@@ -61,13 +61,18 @@ def refused(error):
     return Failed(f"HTTP {error.code}: {reason or error.reason}")
 
 
+def key(provider):
+    """The key set for a provider, without the newline one read from a file keeps."""
+    return os.environ.get(f"{provider.upper()}_API_KEY", "").strip()
+
+
 def request(provider, url, headers, payload=None, timeout=20):
     """The content type and text of an answer. Every provider timing out in turn
     has to fit the two minutes a command gets."""
     data = json.dumps(payload).encode() if payload else None
     req = Request(url, data, {"User-Agent": f"{APP}-web-search", **headers})
-    if key := os.environ.get(f"{provider.upper()}_API_KEY"):
-        name, value = ("X-API-Key", key) if provider == "keenable" else ("Authorization", f"Bearer {key}")
+    if secret := key(provider):
+        name, value = ("X-API-Key", secret) if provider == "keenable" else ("Authorization", f"Bearer {secret}")
         # Unredirected: a redirect must not carry the key to another host.
         req.add_unredirected_header(name, value)
     try:
@@ -271,6 +276,11 @@ def public(url):
         return bool(site) and top[:1].isalpha() and top not in PRIVATE
 
 
+def printable(text):
+    """`text` without what a terminal would act on, such as a page's escape codes."""
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Search the public web, or read one public page.",
@@ -311,11 +321,13 @@ def main(argv=None):
             # Only the kind: the message can quote what was sent, a key included.
             answer, reason = "", f"unreadable answer ({type(error).__name__})"
         if answer:
-            print(answer)
+            print(printable(answer))
             return 0
+        if secret := key(provider):
+            reason = reason.replace(secret, "[key]")
         # Without the addresses: a long one fills the line and hides the reason.
         reason = re.sub(r"https?://\S+", "…", reason)
-        print(f"{provider}: {shorten(reason, 200, placeholder='…')}", file=sys.stderr)
+        print(f"{provider}: {shorten(printable(reason), 200, placeholder='…')}", file=sys.stderr)
     return 1
 
 

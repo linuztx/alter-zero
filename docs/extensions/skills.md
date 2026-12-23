@@ -318,9 +318,16 @@ add up to less than the two minutes a shell command gets.
 the body forbids private ones, and the script refuses to send an address that
 isn't public: `localhost`, a private or link-local IP, a name without a dot or
 under `.internal`, `.local` and their like, or a URL with a password in it. A key
-is read from its variable and sent to its own provider alone, as a header a
-redirect doesn't carry. Keenable and Parallel group calls by a session id:
-`KEENABLE_SESSION_ID` or `PARALLEL_SESSION_ID` when set, else a new one each run.
+is read from its variable, without the newline one kept in a file often ends on,
+which no header can hold. It is sent to its own provider alone, as a header a
+redirect doesn't carry, and shown as `[key]` where the provider's message repeats
+it. Keenable and Parallel group calls by a session id: `KEENABLE_SESSION_ID` or
+`PARALLEL_SESSION_ID` when set, else a new one each run.
+
+**What is printed** has no control characters but tabs and line breaks. A page is
+untrusted, and a terminal acts on the escape codes in one: the app takes them out
+of a command's output itself, but a person or another agent can run the script
+too.
 
 A connected Keenable, Exa, Parallel or Tavily MCP server wins over the script.
 The body names none of its tools and tells the model not to look for one: a named

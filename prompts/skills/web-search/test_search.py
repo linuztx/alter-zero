@@ -530,8 +530,8 @@ class FallingThrough(unittest.TestCase):
 
 class Decoding(unittest.TestCase):
     def test_line_separators_inside_the_json_survive(self):
-        # Legal unescaped in JSON, and line breaks to str.splitlines().
-        text = "one\u2028two\u0085three"
+        # Legal unescaped in JSON, and a line break to str.splitlines().
+        text = "one\u2028two"
         for provider, reply in (
             ("keenable", plain(keenable_results({**HIT, "snippet": text}))),
             ("exa", event(EXA + text)),
@@ -540,6 +540,15 @@ class Decoding(unittest.TestCase):
                 code, out, err, _ = run("--provider", provider, "q", **{provider: reply})
                 self.assertEqual((code, err), (0, ""))
                 self.assertIn(text, out)
+
+    def test_what_a_terminal_would_act_on_is_dropped(self):
+        # A page is untrusted. This one sets the window's title and clears the screen.
+        text = "one\x1b]0;x\x07\x1b[2J\x9b2J\x00 two\r\n\tthree"
+        reply = plain(keenable_results({**HIT, "title": "A\x1b[2J guide", "snippet": text}))
+        out = run("q", keenable=reply)[1]
+        self.assertEqual(out, f"Title: A[2J guide\nURL: {PAGE}\n\none]0;x[2J2J two\n\tthree\n")
+        err = run("--provider", "exa", "q", exa=event("Bad \x1b[2J\x9b2J page", isError=True))[2]
+        self.assertEqual(err, "exa: Bad [2J2J page\n")
 
     def test_a_pretty_printed_response_is_read(self):
         body = json.dumps(json.loads(rpc(KEENABLE)), indent=2)
@@ -586,17 +595,36 @@ class Keys(unittest.TestCase):
                 everything = f"{request.full_url} {request.headers} {request.unredirected_hdrs} {request.data}"
                 self.assertEqual(everything.count("secret-"), 1)
 
+    def test_a_key_with_a_newline_after_it_works(self):
+        # As a key read from a file often has. No header can hold one.
+        for provider, name, value in (
+            ("keenable", "X-api-key", "secret-1"),
+            ("exa", "Authorization", "Bearer secret-1"),
+        ):
+            with self.subTest(provider):
+                sent = run("--provider", provider, "q", env={f"{provider.upper()}_API_KEY": " secret-1\r\n"})[3]
+                self.assertEqual(sent[provider].unredirected_hdrs.get(name), value)
+
     def test_a_key_is_never_printed(self):
-        # What urllib says of a header it refuses to send quotes the header.
-        refused = ValueError("Invalid header value b'Bearer secret-keenable\\n'")
-        code, out, err, _ = run("q", env={"KEENABLE_API_KEY": "secret-keenable\n"}, keenable=refused)
-        self.assertNotIn("secret-", out + err)
-        self.assertEqual((code, err.splitlines()[0]), (1, "keenable: unreadable answer (ValueError)"))
+        for reply, reason in (
+            (status(401, '{"message": "Invalid API key: secret-1."}'), "HTTP 401: Invalid API key: [key]."),
+            # Gone before the line is cut to length, which would leave half of it.
+            (
+                status(401, json.dumps({"message": f"{'x' * 181} secret-1 is no key"})),
+                f"HTTP 401: {'x' * 181} [key]…",
+            ),
+            # What urllib says of a header it refuses to send quotes the header.
+            (ValueError("Invalid header value b'Bearer secret-1'"), "unreadable answer (ValueError)"),
+        ):
+            with self.subTest(reason):
+                code, out, err, _ = run("--provider", "exa", "q", env={"EXA_API_KEY": "secret-1"}, exa=reply)
+                self.assertEqual((code, out, err), (1, "", f"exa: {reason}\n"))
 
     def test_no_key_sends_no_header_for_one(self):
-        for provider, request in run("q")[3].items():
-            with self.subTest(provider):
-                self.assertFalse(request.has_header("Authorization") or request.has_header("X-api-key"))
+        for env in ({}, {name: "\n" for name in self.ENV}):
+            for provider, request in run("q", env=env)[3].items():
+                with self.subTest(provider, env=env):
+                    self.assertFalse(request.has_header("Authorization") or request.has_header("X-api-key"))
 
 
 class Sessions(unittest.TestCase):
