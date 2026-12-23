@@ -115,7 +115,7 @@ impl Session<'_> {
         }
         // Billed whatever became of it: the launch's ledger has it.
         for usage in &done.usage {
-            self.app.record_compaction_usage(usage);
+            self.app.record_side_usage(usage);
         }
         if self
             .app

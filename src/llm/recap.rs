@@ -14,8 +14,10 @@ use super::classifier::{request_with_retries, verdict_config};
 use super::config::ModelConfig;
 use super::openai::OpenAiClient;
 use super::retry;
-use crate::recap::{RECAP_SYSTEM_PROMPT, Recap, RecapRequest, RecapTrigger, parse_recap};
-use crate::stream::CancelToken;
+use crate::recap::{
+    RECAP_SYSTEM_PROMPT, Recap, RecapAnswer, RecapRequest, RecapTrigger, parse_recap,
+};
+use crate::stream::{CancelToken, TokenUsage};
 
 /// Why there is no recap when a model answered without one.
 pub const NO_RECAP: &str = "the model gave no recap";
@@ -97,28 +99,43 @@ impl RecapWriter {
         }
     }
 
-    /// Write the recap `request` asks for ([`reach_recap`]): a silent
-    /// streaming completion, nothing of it reaching the screen until the
-    /// answer. Blocking; polls `cancel` like every request — and trips it on
-    /// an answer that runs on, so the token is this request's alone.
-    ///
-    /// # Errors
-    /// There is no recap, for the reason given.
-    pub fn recap(&self, request: &RecapRequest, cancel: &CancelToken) -> Result<Recap, String> {
+    /// Answer `request` ([`reach_recap`]): a silent streaming completion,
+    /// nothing of it reaching the screen until the answer. Blocking; polls
+    /// `cancel` like every request — and trips it on an answer that runs on,
+    /// so the token is this request's alone.
+    #[must_use]
+    pub fn answer(&self, request: &RecapRequest, cancel: &CancelToken) -> RecapAnswer {
         let started = Instant::now();
-        reach_recap(
+        let mut usage = None;
+        let recap = reach_recap(
             request.prompt(),
             self.max_retries,
             cancel,
-            |messages| self.send(messages, cancel),
+            |messages| {
+                // A request that failed reported nothing, so the one that
+                // ends the retries is the only one with something to count.
+                let (reply, billed) = self.send(messages, cancel)?;
+                usage = billed;
+                Ok(reply)
+            },
             retry::sleep_cancellable,
             || started.elapsed(),
-        )
+        );
+        RecapAnswer {
+            round: request.round(),
+            recap,
+            usage,
+        }
     }
 
-    /// One request and its reply's text — none of it past
-    /// [`RECAP_ANSWER_MAX_BYTES`], where the stream is hung up on.
-    fn send(&self, messages: Vec<ChatMessage>, cancel: &CancelToken) -> super::Result<String> {
+    /// One request: its reply's text — none of it past
+    /// [`RECAP_ANSWER_MAX_BYTES`], where the stream is hung up on — and what
+    /// the provider says it cost.
+    fn send(
+        &self,
+        messages: Vec<ChatMessage>,
+        cancel: &CancelToken,
+    ) -> super::Result<(String, Option<TokenUsage>)> {
         let mut streamed = 0;
         let outcome = self.client.stream_chat(messages, cancel, |delta| {
             streamed += delta.response.len() + delta.reasoning.len();
@@ -127,9 +144,9 @@ impl RecapWriter {
             }
         });
         if streamed > RECAP_ANSWER_MAX_BYTES {
-            return Ok(String::new());
+            return Ok((String::new(), None));
         }
-        outcome.map(|outcome| outcome.text.response)
+        outcome.map(|outcome| (outcome.text.response, outcome.usage))
     }
 }
 

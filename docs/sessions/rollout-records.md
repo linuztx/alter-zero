@@ -232,8 +232,9 @@ each, so the line lands right after the items recorded before it.
   provider, but the classifier reports nothing back to the loop, so they are
   in no tally today: not the turn's, not `/context`'s, and not the rollout's.
 - **The requests for a title and for a recap** (`docs/screen/thread-title.md`,
-  `docs/slash-commands/recap.md`). They are asked beside the conversation and
-  are in no tally either. The recap itself is recorded, as a `recap` line.
+  `docs/slash-commands/recap.md`). They are asked beside the conversation. A
+  title's is in no tally either; a recap's is in `/context`'s **Since launch**
+  row alone. The recap itself is recorded, as a `recap` line.
 - **A subagent's own tool calls.** The rollout keeps a subagent as its
   `agent_group` entry, never its transcript (`docs/agents/agent-tool.md`), so its
   calls' exit codes and durations are not in the file. Its requests' usage

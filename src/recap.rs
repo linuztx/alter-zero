@@ -20,6 +20,7 @@ use serde_json::value::RawValue;
 use crate::app::{HistoryItem, INTERRUPT_NOTICE, Role};
 use crate::clipboard::PASTE_FAILED;
 use crate::goal::{Goal, GoalStatus, objective_in};
+use crate::stream::TokenUsage;
 use crate::thread_title::{TITLE_MAX_CHARS, cut_chars, escape, json_objects, plain_line};
 
 /// The system prompt every recap is asked under — authored in
@@ -164,13 +165,15 @@ pub struct RecapRequest {
     exchanges: Vec<Exchange>,
 }
 
-/// The answer to one request: the round it was asked in, and the recap — or
-/// why there is none, in words a user can read.
+/// The answer to one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecapAnswer {
     /// The round of the request it answers ([`RecapRequest::round`]).
     pub round: u64,
+    /// The recap, or why there is none, in words a user can read.
     pub recap: Result<Recap, String>,
+    /// What it was billed, where the provider said.
+    pub usage: Option<TokenUsage>,
 }
 
 impl RecapRequest {

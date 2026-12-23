@@ -85,6 +85,8 @@ class Stub(BaseHTTPRequestHandler):
             text = json.dumps({"summary": f"This is recap {number}.", "next_action": "Ask the stub again"})
         frames = [{"choices": [{"delta": {"content": text}}]},
                   {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
+        if kind == "recap":  # only these say what they cost
+            frames.append({"choices": [], "usage": {"prompt_tokens": 500, "completion_tokens": 40}})
         data = "".join("data: %s\n\n" % json.dumps(frame) for frame in frames)
         self.answer(200, (data + "data: [DONE]\n\n").encode(), "text/event-stream")
 
@@ -206,6 +208,13 @@ wait_file 10 "$AS/recap-3.json" -F "question 5" || fail "a key did not start the
 wait_for 5 "$RP" -F "This is recap 3." || fail "the recap after a key never landed"
 expect_lacks "$(pane "$RP" -S -500)" -F "This is recap 2." "a user at work was given the recap they had let go of"
 expect_eq "$(away_count "$RP")" 2 "the session file does not hold the two recaps that landed"
+# Both are in what the session has spent: /context says so.
+submit "$RP" "/context"
+away_spent="$(wait_pane 5 "$RP" -F "Since launch")" || fail "/context never opened"
+dump "what they cost" "$away_spent"
+expect_has "$away_spent" -E "Since launch +2 requests · 1k in · 80 out" "/context does not count the recaps' requests"
+keys "$RP" Escape
+poll 5 eval '! pane_has "$RP" -F "Since launch"' || fail "/context never closed"
 
 # 6. A recap that fails says why to a user who asked for it.
 touch "$AS/refuse"

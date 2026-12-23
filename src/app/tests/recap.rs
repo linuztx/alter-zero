@@ -28,6 +28,7 @@ fn written(round: u64) -> RecapAnswer {
             next_action: Some("Run the tests.".to_string()),
             timestamp: String::new(),
         }),
+        usage: None,
     }
 }
 
@@ -35,6 +36,7 @@ fn failed(round: u64) -> RecapAnswer {
     RecapAnswer {
         round,
         recap: Err("HTTP 500".to_string()),
+        usage: None,
     }
 }
 

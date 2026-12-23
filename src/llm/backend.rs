@@ -1654,10 +1654,7 @@ impl ReplySource for LlmBackend {
     ) -> Option<JoinHandle<()>> {
         let writer = RecapWriter::new(self.client.config(), request.trigger(), self.max_retries);
         Some(thread::spawn(move || {
-            let _ = tx.send(RecapAnswer {
-                round: request.round(),
-                recap: writer.recap(&request, &cancel),
-            });
+            let _ = tx.send(writer.answer(&request, &cancel));
         }))
     }
 
@@ -7152,6 +7149,34 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             body_text(&messages[1]).contains("Fixed: the cache key was stale."),
             "{body}"
         );
+    }
+
+    #[test]
+    fn a_recaps_answer_says_what_it_was_billed() {
+        // Whether or not a recap came of it: the provider bills an answer
+        // nobody can read as well.
+        let billed = serde_json::json!({"choices": [], "usage":
+            {"prompt_tokens": 5_000, "completion_tokens": 340}})
+        .to_string();
+        for (said, lands) in [
+            (r#"{"summary": "CI is green again."}"#, true),
+            ("I cannot help with that.", false),
+        ] {
+            let port = sse_server(vec![SseAnswer {
+                frames: vec![delta_frame("content", said), billed.clone()],
+                cut: false,
+            }]);
+            let answer = recapped(&titling_backend(port));
+            assert_eq!(answer.recap.is_ok(), lands, "{answer:?}");
+            let usage = answer.usage.expect("what the provider reported");
+            assert_eq!((usage.input, usage.output), (5_000, 340), "{said}");
+        }
+        // A provider that reports nothing leaves nothing to count.
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Done."}"#)],
+            cut: false,
+        }]);
+        assert_eq!(recapped(&titling_backend(port)).usage, None);
     }
 
     #[test]

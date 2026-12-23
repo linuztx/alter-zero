@@ -56,6 +56,7 @@ impl Session<'_> {
             self.on_recap(RecapAnswer {
                 round,
                 recap: Err(NO_WRITER.to_string()),
+                usage: None,
             });
         }
     }
@@ -74,6 +75,10 @@ impl Session<'_> {
     /// is tried once more after a while.
     pub(crate) fn on_recap(&mut self, answer: RecapAnswer) {
         self.stop_recap_job();
+        // Billed whatever becomes of it: the launch's ledger has it.
+        if let Some(usage) = &answer.usage {
+            self.app.record_side_usage(usage);
+        }
         match self.app.apply_recap(answer) {
             RecapOutcome::Stale => {}
             RecapOutcome::Landed(trigger, recap) => {

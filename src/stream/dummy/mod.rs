@@ -416,6 +416,7 @@ impl ReplySource for DummyAi {
             let _ = tx.send(RecapAnswer {
                 round: request.round(),
                 recap: recap::demo_recap(&request).ok_or_else(|| NO_RECAP.to_string()),
+                usage: None,
             });
         }))
     }

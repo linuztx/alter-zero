@@ -274,8 +274,12 @@ nor held in memory.
 `/recap` as the user's, as it does a `/compact`, since they typed it. One
 nobody asked for is the app's own idea: it goes as a side request
 (`OpenAiClient::as_side_request`) and costs no premium request
-(`docs/providers/copilot.md`). Either is left out of the conversation's token
-counts, as a title's is, since those are the turns'.
+(`docs/providers/copilot.md`). Once it is answered, with a recap or without
+one, either counts in the **Since launch** row of `/context` and nowhere else
+(`App::record_side_usage`): the request is not the conversation's, so the last
+request, the footer's gauge and the turn's own count are what they were. One
+let go of before that never says what it cost, as a turn stopped before its
+answer does not.
 
 ## Where it goes
 
@@ -368,8 +372,8 @@ there while one nobody asked for is being written drops that one.
   focus and with one that never does, its one retry, and that it never fires
   twice.
 - `llm::recap::tests`, `llm::backend::tests` — the session's model at its
-  default and standard speed, whose request each one is, the retries, a
-  runaway answer hung up on.
+  default and standard speed, whose request each one is and what it was
+  billed, the retries, a runaway answer hung up on.
 - `app::tests::recap` — each refusal, what lets go of a recap, whose answer
   lands, and every condition of the one nobody asked for.
 - `context::tests`, `session::tests`, `headless::tests` — the model's context
@@ -386,5 +390,6 @@ there while one nobody asked for is being written drops that one.
   focus, one that lost it, whose session file is no newer for its recap, and
   one that never says; a user who comes back while it is written and one who
   types; a page left open over the box, and leaving during `/worktree`. A stub
-  provider keeps the request to compare. Phase 179 holds the wait to no frames
-  and no wakeups, and phase 153 holds `-p` to no focus reports.
+  provider keeps the request to compare and says what each one cost, which
+  `/context` has to count. Phase 179 holds the wait to no frames and no
+  wakeups, and phase 153 holds `-p` to no focus reports.
