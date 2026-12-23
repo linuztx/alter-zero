@@ -1273,7 +1273,7 @@ pub fn usage_advice(status: u16, body: &str) -> String {
 /// `error_description`, `detail` or `error` (itself a string or an object
 /// with a `message`), or a body that is plain text. An HTML page — an
 /// intercepting proxy's — says nothing showable.
-fn provider_said(body: &str) -> Option<String> {
+pub(super) fn provider_said(body: &str) -> Option<String> {
     #[derive(Deserialize)]
     struct Said<'a> {
         #[serde(default, borrow)]

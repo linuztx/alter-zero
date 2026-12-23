@@ -64,6 +64,7 @@ pub fn reach_title(
     ];
     request_with_retries(&ask, &mut 0, max_retries, cancel, send, sleep, elapsed)
         .map(|reply| parse_title(&reply))
+        .map_err(|error| error.to_string())
 }
 
 /// Whether the newest turn's prompt cleared its opening hooks — the

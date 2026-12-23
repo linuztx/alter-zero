@@ -11,19 +11,28 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
-use super::ChatMessage;
+use super::backend::CONTENT_FILTER_NOTICE;
 use super::classifier::{request_with_retries, verdict_config};
 use super::config::ModelConfig;
-use super::openai::OpenAiClient;
+use super::openai::{OpenAiClient, StopReason, StreamOutcome};
 use super::reasoning::ThinkingMode;
 use super::retry;
+use super::usage::provider_said;
+use super::{ChatMessage, LlmError};
 use crate::recap::{
-    RECAP_SYSTEM_PROMPT, Recap, RecapAnswer, RecapRequest, RecapTrigger, parse_recap,
+    NoRecap, RECAP_SYSTEM_PROMPT, Recap, RecapAnswer, RecapRequest, RecapTrigger, parse_recap,
 };
-use crate::stream::{CancelToken, TokenUsage};
+use crate::stream::CancelToken;
 
 /// Why there is no recap when a model answered without one.
 pub const NO_RECAP: &str = "the model gave no recap";
+
+/// …when its answer was cut at the provider's limit or at
+/// [`RECAP_ANSWER_MAX_BYTES`].
+const ANSWER_TOO_LONG: &str = "the answer ran too long";
+
+/// …and when there was no room for one behind the conversation.
+const ANSWER_FILLED_THE_WINDOW: &str = "the answer filled the model's context window";
 
 /// The most one answer may stream, what the model thinks included, before it
 /// is stopped and read as no recap: far past what sixty words take, and far
@@ -90,16 +99,59 @@ pub fn reach_recap(
     prompt: String,
     max_retries: u32,
     cancel: &CancelToken,
-    send: impl FnMut(Vec<ChatMessage>) -> super::Result<String>,
+    send: impl FnMut(Vec<ChatMessage>) -> super::Result<StreamOutcome>,
     sleep: impl Fn(Duration, &CancelToken),
     elapsed: impl Fn() -> Duration,
-) -> Result<Recap, String> {
+) -> Result<Recap, NoRecap> {
     let ask = [
         ChatMessage::system(RECAP_SYSTEM_PROMPT.trim()),
         ChatMessage::user(prompt),
     ];
-    let reply = request_with_retries(&ask, &mut 0, max_retries, cancel, send, sleep, elapsed)?;
-    parse_recap(&reply).ok_or_else(|| NO_RECAP.to_string())
+    let answer = request_with_retries(&ask, &mut 0, max_retries, cancel, send, sleep, elapsed)
+        .map_err(|error| NoRecap {
+            reason: in_words(&error),
+            try_again: !refused(&error),
+        })?;
+    // An answer that was cut after its last brace is as good as any.
+    parse_recap(&answer.text.response).ok_or_else(|| {
+        let cut = match answer.stop_reason() {
+            StopReason::Finished => None,
+            StopReason::OutputCap => Some(ANSWER_TOO_LONG),
+            StopReason::ContextWindow => Some(ANSWER_FILLED_THE_WINDOW),
+            StopReason::ContentFilter => Some(CONTENT_FILTER_NOTICE),
+        };
+        NoRecap {
+            reason: cut.unwrap_or(NO_RECAP).to_string(),
+            // The same request would be cut the same way. A model that only
+            // lost its way may find it the next time.
+            try_again: cut.is_none(),
+        }
+    })
+}
+
+/// A failed request in the one line a toast has: what the provider said, and
+/// not the JSON around it.
+fn in_words(error: &LlmError) -> String {
+    match error {
+        // A failure reported inside a reply has no status, and is all words.
+        LlmError::Api { status, body } if *status != 0 => match provider_said(body) {
+            Some(said) => format!("HTTP {status}: {said}"),
+            None => format!("HTTP {status}"),
+        },
+        error => error.to_string(),
+    }
+}
+
+/// Whether the provider turned the request down for what it is — the key, the
+/// model, the length — and so would again.
+fn refused(error: &LlmError) -> bool {
+    matches!(
+        error,
+        LlmError::Api {
+            status: 400..=499,
+            ..
+        }
+    ) && !retry::is_retryable(error)
 }
 
 /// The recap's writer bound to one provider: a tools-free client on the
@@ -146,9 +198,9 @@ impl RecapWriter {
             |messages| {
                 // A request that failed reported nothing, so the one that
                 // ends the retries is the only one with something to count.
-                let (reply, billed) = self.send(messages, cancel)?;
-                usage = billed;
-                Ok(reply)
+                let outcome = self.send(messages, cancel)?;
+                usage = outcome.usage;
+                Ok(outcome)
             },
             retry::sleep_cancellable,
             || started.elapsed(),
@@ -160,14 +212,13 @@ impl RecapWriter {
         }
     }
 
-    /// One request: its reply's text — none of it past
-    /// [`RECAP_ANSWER_MAX_BYTES`], where the stream is hung up on — and what
-    /// the provider says it cost.
+    /// One request. An answer past [`RECAP_ANSWER_MAX_BYTES`] is hung up on
+    /// and is one cut at a limit, with nothing in it.
     fn send(
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
-    ) -> super::Result<(String, Option<TokenUsage>)> {
+    ) -> super::Result<StreamOutcome> {
         let mut streamed = 0;
         let outcome = self.client.stream_chat(messages, cancel, |delta| {
             streamed += delta.response.len() + delta.reasoning.len();
@@ -176,9 +227,12 @@ impl RecapWriter {
             }
         });
         if streamed > RECAP_ANSWER_MAX_BYTES {
-            return Ok((String::new(), None));
+            return Ok(StreamOutcome {
+                finish_reason: Some("length".to_string()),
+                ..StreamOutcome::default()
+            });
         }
-        outcome.map(|outcome| (outcome.text.response, outcome.usage))
+        outcome
     }
 }
 
@@ -189,9 +243,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::llm::MessageContent;
     use crate::llm::reasoning::ReasoningEffort;
     use crate::llm::retry::retry_backoff;
-    use crate::llm::{LlmError, MessageContent};
 
     const PROMPT: &str = "<conversation>\n<user>\nfix CI\n</user>\n</conversation>";
 
@@ -212,7 +266,7 @@ mod tests {
     }
 
     impl Script {
-        fn run(&self, replies: Vec<crate::llm::Result<String>>) -> Result<Recap, String> {
+        fn run(&self, replies: Vec<crate::llm::Result<StreamOutcome>>) -> Result<Recap, NoRecap> {
             let mut replies = replies.into_iter();
             reach_recap(
                 PROMPT.to_string(),
@@ -232,8 +286,33 @@ mod tests {
         }
     }
 
-    fn ok(reply: &str) -> crate::llm::Result<String> {
-        Ok(reply.to_string())
+    /// A reply that ended for `reason`, as a wire names it.
+    fn ended(reason: &str, reply: &str) -> crate::llm::Result<StreamOutcome> {
+        let mut outcome = StreamOutcome {
+            finish_reason: Some(reason.to_string()),
+            ..StreamOutcome::default()
+        };
+        outcome.text.response = reply.to_string();
+        Ok(outcome)
+    }
+
+    fn ok(reply: &str) -> crate::llm::Result<StreamOutcome> {
+        ended("stop", reply)
+    }
+
+    fn refused(status: u16, body: &str) -> crate::llm::Result<StreamOutcome> {
+        Err(LlmError::Api {
+            status,
+            body: body.to_string(),
+        })
+    }
+
+    /// Why there is no recap when the one reply is `reply`.
+    fn without_one(reply: crate::llm::Result<StreamOutcome>) -> NoRecap {
+        let script = Script::default();
+        let none = script.run(vec![reply]).expect_err("no recap");
+        assert_eq!(script.requests(), 1, "asked again: {none:?}");
+        none
     }
 
     #[test]
@@ -258,36 +337,110 @@ mod tests {
     #[test]
     fn an_answer_with_no_recap_in_it_is_said_in_words_and_not_asked_again() {
         for reply in ["I cannot help with that.", ""] {
-            let script = Script::default();
-            let reason = script.run(vec![ok(reply)]).expect_err("no recap");
-            assert_eq!(reason, "the model gave no recap");
-            assert_eq!(reason, NO_RECAP);
-            assert_eq!(script.requests(), 1);
+            let none = without_one(ok(reply));
+            assert_eq!(none.reason, "the model gave no recap");
+            assert_eq!(none.reason, NO_RECAP);
         }
+    }
+
+    #[test]
+    fn an_answer_that_was_cut_short_says_what_cut_it() {
+        let half = r#"{"summary": "CI is gre"#;
+        for (reason, said) in [
+            ("length", "the answer ran too long"),
+            (
+                "model_context_window_exceeded",
+                "the answer filled the model's context window",
+            ),
+            (
+                "content_filter",
+                "the provider's content filter stopped the reply",
+            ),
+        ] {
+            assert_eq!(without_one(ended(reason, half)).reason, said);
+            // One that was whole by then is a recap like any other.
+            let recap = Script::default()
+                .run(vec![ended(reason, r#"{"summary": "CI is green."}"#)])
+                .expect("a recap");
+            assert_eq!(recap.summary, "CI is green.");
+        }
+    }
+
+    #[test]
+    fn a_refused_request_is_said_in_the_providers_own_words() {
+        // It is told in a toast, which has one line: the sentence in the
+        // body, never the JSON around it, nor a proxy's page.
+        let said = |status, body| without_one(refused(status, body)).reason;
+        assert_eq!(
+            said(
+                401,
+                r#"{"error": {"message": "Incorrect API key provided", "param": null}}"#
+            ),
+            "HTTP 401: Incorrect API key provided"
+        );
+        assert_eq!(said(413, "<html><body>Too large</body></html>"), "HTTP 413");
+        assert_eq!(said(402, ""), "HTTP 402");
+        // An error reported inside the reply has no status to name.
+        assert_eq!(said(0, "The provider is down"), "The provider is down");
+        // What is no refusal has its own words already.
+        let garbled = without_one(Err(LlmError::Decode("expected value".to_string())));
+        assert_eq!(
+            garbled.reason,
+            "could not decode the response: expected value"
+        );
     }
 
     #[test]
     fn a_failed_request_is_asked_again_only_where_that_can_help() {
         // The title's and a verdict's own rule (`request_with_retries`).
         let script = Script::default();
-        let busy = LlmError::Api {
-            status: 429,
-            body: "Rate limited. Resets in 0s.".to_string(),
-        };
         script
-            .run(vec![Err(busy), ok(r#"{"summary": "CI is green."}"#)])
+            .run(vec![
+                refused(429, "Rate limited. Resets in 0s."),
+                ok(r#"{"summary": "CI is green."}"#),
+            ])
             .expect("a recap");
         assert_eq!(*script.slept.borrow(), vec![retry_backoff(1)]);
+        assert_eq!(
+            without_one(refused(401, "bad key")).reason,
+            "HTTP 401: bad key"
+        );
+    }
 
-        let script = Script::default();
-        let reason = script
-            .run(vec![Err(LlmError::Api {
-                status: 401,
-                body: "bad key".to_string(),
-            })])
-            .expect_err("a key no retry fixes");
-        assert_eq!(reason, "HTTP 401: bad key");
-        assert_eq!(script.requests(), 1);
+    #[test]
+    fn what_another_try_cannot_change_is_not_worth_one() {
+        // Nobody is there to read why, so the timer asks once more later —
+        // where the answer may come out otherwise by then.
+        let no_route = LlmError::Unreachable {
+            host: "api.example.com".to_string(),
+            message: "no route to host".to_string(),
+        };
+        for reply in [
+            Err(no_route),
+            refused(0, "Overloaded"),
+            ok("I cannot help with that."),
+        ] {
+            let none = without_one(reply);
+            assert!(none.try_again, "{none:?}");
+        }
+        for reply in [
+            refused(400, "unknown field"),
+            refused(401, "bad key"),
+            refused(402, "out of credit"),
+            refused(404, "no such model"),
+            ended("length", "{"),
+            ended("model_context_window_exceeded", "{"),
+            ended("content_filter", "{"),
+        ] {
+            let none = without_one(reply);
+            assert!(!none.try_again, "{none:?}");
+        }
+        // Still busy after every quick retry.
+        for status in [429, 503] {
+            let busy = (0..4).map(|_| refused(status, "busy")).collect();
+            let none = Script::default().run(busy).expect_err("no recap");
+            assert!(none.try_again, "{none:?}");
+        }
     }
 
     #[test]

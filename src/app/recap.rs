@@ -6,7 +6,7 @@
 //! terminal's focus are the boundary's. See `docs/slash-commands/recap.md`.
 
 use super::*;
-use crate::recap::{Recap, RecapAnswer, RecapRequest, RecapTrigger, worth_recapping};
+use crate::recap::{NoRecap, Recap, RecapAnswer, RecapRequest, RecapTrigger, worth_recapping};
 
 /// The toast `/recap` raises while a turn is active — the `/compact` rule:
 /// what it would tell is still being written.
@@ -39,7 +39,7 @@ pub enum RecapOutcome {
     Landed(RecapTrigger, Recap),
     /// There is no recap, for the reason given. Said only to a user who
     /// asked for one.
-    Failed(RecapTrigger, String),
+    Failed(RecapTrigger, NoRecap),
 }
 
 /// What [`App`] keeps of the recap: the one request whose answer may still
@@ -197,7 +197,7 @@ impl App {
                 self.history.push(HistoryItem::Recap(recap.clone()));
                 RecapOutcome::Landed(asked.trigger, recap)
             }
-            Err(reason) => RecapOutcome::Failed(asked.trigger, reason),
+            Err(none) => RecapOutcome::Failed(asked.trigger, none),
         }
     }
 }

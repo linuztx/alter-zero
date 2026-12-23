@@ -540,8 +540,8 @@ fn worth_retrying(error: &LlmError) -> bool {
 
 /// The answer to one side request — a verdict's, the thread title's
 /// (`llm::thread_title`), a recap's (`llm::recap`): `send` makes the request
-/// and returns the reply's text, `sleep` waits out a backoff, `elapsed` reads
-/// how long the asking has taken. A failure asking again can fix
+/// and returns the reply, `sleep` waits out a backoff, `elapsed` reads how
+/// long the asking has taken. A failure asking again can fix
 /// ([`worth_retrying`]) is retried on the turn's own backoff
 /// ([`retry::retry_backoff`]), up to `max_retries` times counting those
 /// already `retried`, and only inside the [`RETRY_WINDOW`]. Silently: no
@@ -549,27 +549,27 @@ fn worth_retrying(error: &LlmError) -> bool {
 ///
 /// # Errors
 /// The request failed for good, or was cancelled.
-pub(super) fn request_with_retries(
+pub(super) fn request_with_retries<Reply>(
     messages: &[ChatMessage],
     retried: &mut u32,
     max_retries: u32,
     cancel: &CancelToken,
-    mut send: impl FnMut(Vec<ChatMessage>) -> super::Result<String>,
+    mut send: impl FnMut(Vec<ChatMessage>) -> super::Result<Reply>,
     sleep: impl Fn(Duration, &CancelToken),
     elapsed: impl Fn() -> Duration,
-) -> Result<String, String> {
+) -> super::Result<Reply> {
     loop {
         let error = match send(messages.to_vec()) {
             Ok(reply) => return Ok(reply),
             Err(error) => error,
         };
         if *retried >= max_retries || !worth_retrying(&error) || elapsed() >= RETRY_WINDOW {
-            return Err(error.to_string());
+            return Err(error);
         }
         *retried += 1;
         sleep(retry::retry_backoff(*retried), cancel);
         if cancel.is_cancelled() {
-            return Err(LlmError::Cancelled.to_string());
+            return Err(LlmError::Cancelled);
         }
     }
 }
@@ -613,6 +613,7 @@ pub fn reach_verdict(
             &sleep,
             &elapsed,
         )
+        .map_err(|error| error.to_string())
     };
     let ask = vec![ChatMessage::system(system), ChatMessage::user(prompt)];
     let reply = request(&ask)?;

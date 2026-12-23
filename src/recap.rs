@@ -170,10 +170,19 @@ pub struct RecapRequest {
 pub struct RecapAnswer {
     /// The round of the request it answers ([`RecapRequest::round`]).
     pub round: u64,
-    /// The recap, or why there is none, in words a user can read.
-    pub recap: Result<Recap, String>,
+    pub recap: Result<Recap, NoRecap>,
     /// What it was billed, where the provider said.
     pub usage: Option<TokenUsage>,
+}
+
+/// Why a request brought no recap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoRecap {
+    /// In words a user can read.
+    pub reason: String,
+    /// Whether the same request may do better in a while: the network may be
+    /// back by then, and a model may answer otherwise. A refusal stays one.
+    pub try_again: bool,
 }
 
 impl RecapRequest {
@@ -781,14 +790,19 @@ impl AwayTimer {
         Self { stage, ..self }
     }
 
-    /// The request this timer fired came back without a recap: worth asking
-    /// once more, [`RECAP_RETRY_DELAY`] from `now` — a dropped connection is
-    /// back by then — and not a third time.
-    pub fn failed(&mut self, now: Instant) {
+    /// The request this timer fired came back without a recap. Where trying
+    /// again can help ([`NoRecap::try_again`]) it is asked once more,
+    /// [`RECAP_RETRY_DELAY`] from `now` — a dropped connection is back by
+    /// then — and not a third time.
+    pub fn failed(&mut self, now: Instant, try_again: bool) {
         if let Stage::Asked { again } = self.stage {
-            self.stage = match now.checked_add(RECAP_RETRY_DELAY) {
-                Some(at) if !again => Stage::Waiting { at, again: true },
-                _ => Stage::Spent,
+            self.stage = if try_again && !again {
+                Stage::Waiting {
+                    at: now + RECAP_RETRY_DELAY,
+                    again: true,
+                }
+            } else {
+                Stage::Spent
             };
         }
     }
@@ -1964,20 +1978,32 @@ mod tests {
         let mut timer = AwayTimer::default();
         timer.sync(|| WAIT, start);
         timer.fire();
-        timer.failed(after(start, 1_800));
+        timer.failed(after(start, 1_800), true);
         let again = Some(after(start, 1_800) + RECAP_RETRY_DELAY);
         assert_eq!(timer.due(), again);
         timer.sync(|| WAIT, after(start, 1_801));
         assert_eq!(timer.due(), again);
         timer.fire();
-        timer.failed(after(start, 1_830));
+        timer.failed(after(start, 1_830), true);
         assert_eq!(timer.due(), None, "twice is enough");
         // The next absence starts over.
         timer.touch();
         timer.sync(|| WAIT, after(start, 2_000));
         timer.fire();
-        timer.failed(after(start, 3_800));
+        timer.failed(after(start, 3_800), true);
         assert!(timer.due().is_some());
+    }
+
+    #[test]
+    fn a_failure_another_try_cannot_change_gets_none() {
+        let start = Instant::now();
+        let mut timer = AwayTimer::default();
+        timer.sync(|| WAIT, start);
+        timer.fire();
+        timer.failed(after(start, 1_800), false);
+        assert_eq!(timer.due(), None);
+        timer.sync(|| WAIT, after(start, 1_801));
+        assert_eq!(timer.due(), None);
     }
 
     #[test]
@@ -2004,12 +2030,12 @@ mod tests {
     fn a_failure_with_no_wait_behind_it_books_nothing() {
         // The user came back, or `/recap` failed: nobody is waiting.
         let mut timer = AwayTimer::default();
-        timer.failed(Instant::now());
+        timer.failed(Instant::now(), true);
         assert_eq!(timer.due(), None);
         timer.sync(|| WAIT, Instant::now());
         timer.fire();
         timer.focus(true);
-        timer.failed(Instant::now());
+        timer.failed(Instant::now(), true);
         assert_eq!(timer.due(), None);
     }
 

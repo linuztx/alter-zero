@@ -223,7 +223,8 @@ poll 5 eval '! pane_has "$RP" -F "Since launch"' || fail "/context never closed"
 
 # 6. One the user asked for shows its row. Esc stops it, and nothing else: the
 #    next Esc is the composer's again. A message sent meanwhile stops one too,
-#    and neither is ever told. One that fails says why.
+#    and neither is ever told. One that fails says why, in the provider's own
+#    words.
 touch "$AS/hold"
 submit "$RP" "/recap"
 away_row "$RP" || fail "/recap showed no row"
@@ -239,7 +240,7 @@ rm "$AS/hold"
 submit "$RP" "/recap"
 away_refused="$(wait_pane 10 "$RP" -F "Recap failed: ")" || fail "a failed /recap went unsaid"
 dump "refused" "$away_refused"
-expect_has "$away_refused" -F "No recaps today" "the toast does not say why"
+expect_has "$away_refused" -E "Recap failed: HTTP 400: No recaps today *$" "the toast does not say why in the provider's words alone"
 expect_lacks "$away_refused" -F "Recapping" "the row stayed after the recap failed"
 expect_eq "$(away_count "$RP")" 2 "a recap that was stopped was told all the same"
 rm "$AS/refuse"

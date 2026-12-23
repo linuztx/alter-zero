@@ -14,7 +14,7 @@ use ratatui::text::Line;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use alter_zero::app::{RecapOutcome, ToastKind};
-use alter_zero::recap::{Recap, RecapAnswer, RecapRequest, RecapTrigger};
+use alter_zero::recap::{NoRecap, Recap, RecapAnswer, RecapRequest, RecapTrigger};
 use alter_zero::stream::CancelToken;
 use alter_zero::ui;
 
@@ -55,7 +55,10 @@ impl Session<'_> {
         } else {
             self.on_recap(RecapAnswer {
                 round,
-                recap: Err(NO_WRITER.to_string()),
+                recap: Err(NoRecap {
+                    reason: NO_WRITER.to_string(),
+                    try_again: false,
+                }),
                 usage: None,
             });
         }
@@ -91,12 +94,12 @@ impl Session<'_> {
                 }
                 self.frame.schedule_frame();
             }
-            RecapOutcome::Failed(RecapTrigger::Command, reason) => {
-                self.toast(format!("Recap failed: {reason}"), ToastKind::Error);
+            RecapOutcome::Failed(RecapTrigger::Command, none) => {
+                self.toast(format!("Recap failed: {}", none.reason), ToastKind::Error);
                 self.frame.schedule_frame();
             }
-            RecapOutcome::Failed(RecapTrigger::Away, _) => {
-                self.recap_timer.failed(Instant::now());
+            RecapOutcome::Failed(RecapTrigger::Away, none) => {
+                self.recap_timer.failed(Instant::now(), none.try_again);
             }
         }
     }

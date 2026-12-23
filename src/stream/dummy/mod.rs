@@ -31,7 +31,7 @@ use crate::context::ContextMessage;
 use crate::llm::recap::NO_RECAP;
 use crate::llm::secret_exec::run_with_secrets;
 use crate::llm::skill::{LoadedSkills, SkillStarter, run_skill_tool};
-use crate::recap::{RecapAnswer, RecapRequest};
+use crate::recap::{NoRecap, RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
 use self::scenario::{Cue, Play, Stage, StartedSkill};
@@ -415,7 +415,10 @@ impl ReplySource for DummyAi {
             pace.nap(recap::DEMO_RECAP_DELAY, &cancel);
             let _ = tx.send(RecapAnswer {
                 round: request.round(),
-                recap: recap::demo_recap(&request).ok_or_else(|| NO_RECAP.to_string()),
+                recap: recap::demo_recap(&request).ok_or_else(|| NoRecap {
+                    reason: NO_RECAP.to_string(),
+                    try_again: false,
+                }),
                 usage: None,
             });
         }))

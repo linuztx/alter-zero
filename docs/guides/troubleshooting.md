@@ -352,6 +352,18 @@ One is written only when all of these hold:
 A terminal that still has the focus is taken to have you at it, however long
 you type nothing. `/recap` writes one at any time.
 
+One that fails while you are away says nothing. Run `/recap` to see why.
+
+### `Recap failed: …`
+
+| The line ends with | What to do |
+| --- | --- |
+| `HTTP 401: …`, `HTTP 402: …`, `HTTP 403: …` | Your provider turned the request down, in the words that follow, and would turn down a message too. Sign in again with `/login`, add credit, or switch providers with `/model` |
+| `the answer ran too long` | The model never got to the end. Run `/recap` again, turn thinking off with **Ctrl+T**, or pick another model with `/model` |
+| `the answer filled the model's context window` | Pick a model with a larger context window. For one on your own machine, load it with more context |
+| `the provider's content filter stopped the reply` | Something in the conversation trips your provider's filter. Switch providers with `/model` |
+| `the model gave no recap` | It answered with something else, as very small models do. Run `/recap` again, or pick a larger model |
+
 ## Still stuck?
 
 - **Ctrl+D** shows exactly what the model was sent, and `alter-zero -p

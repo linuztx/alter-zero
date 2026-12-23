@@ -3325,7 +3325,7 @@ fn estimate_wire(messages: &[ChatMessage]) -> u64 {
 
 /// What ends a turn whose reply a content filter stopped — the provider
 /// omitted the rest, and asking again would only meet the same filter.
-const CONTENT_FILTER_NOTICE: &str = "the provider's content filter stopped the reply";
+pub(super) const CONTENT_FILTER_NOTICE: &str = "the provider's content filter stopped the reply";
 
 /// What ends a turn whose reply filled the model's context window — a
 /// continuation could not fit either, and compacting is what makes room.
@@ -3409,7 +3409,7 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
-    use crate::recap::RecapTrigger;
+    use crate::recap::{NoRecap, RecapTrigger};
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -7194,8 +7194,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         };
         let port = sse_server(vec![cut, recap]);
         let backend = titling_backend(port).with_max_retries(0);
-        let reason = recapped(&backend).recap.expect_err("one request, no recap");
-        assert!(!reason.is_empty(), "it says why");
+        let none = recapped(&backend).recap.expect_err("one request, no recap");
+        assert!(!none.reason.is_empty(), "it says why");
     }
 
     #[test]
@@ -7212,7 +7212,11 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let port = sse_server(vec![SseAnswer { frames, cut: false }]);
         assert_eq!(
             recapped(&titling_backend(port)).recap,
-            Err(crate::llm::recap::NO_RECAP.to_string())
+            Err(NoRecap {
+                reason: "the answer ran too long".to_string(),
+                // It would run on as long again.
+                try_again: false,
+            })
         );
     }
 

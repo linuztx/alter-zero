@@ -58,7 +58,8 @@ as well. The user did nothing then and is still waiting for it, so a toast
 says what happened: `Recap stopped: the agent is back at work`
 (`App::overtake_recap`).
 
-A `/recap` that fails says why in a red toast, `Recap failed: {reason}`.
+A `/recap` that fails says why in a red toast, `Recap failed: {reason}`, with
+the reasons under *What is asked*.
 
 ### On its own
 
@@ -91,9 +92,12 @@ it would tell. The focus coming back does not: they came back to find out
 where they were, and it is about to say so. Switching past the window on the
 way to another one would otherwise throw it away and pay for a second.
 
-A failure is silent as well, and is tried once more 30 seconds later, when a
-dropped connection may be back. After that nothing is asked until the user
-has been back or another turn has run.
+A failure is silent as well. Where another try can help it gets one, 30
+seconds later: a dropped connection may be back by then, a busy provider free,
+and a model that answered without a recap may answer with one. A key that was
+refused, or an answer that ran too long, would only fail again
+(`recap::NoRecap`). After that nothing is asked until the user has been back
+or another turn has run.
 
 ### Knowing that the user left
 
@@ -281,11 +285,23 @@ and bidi overrides dropped, and cut at 700 and 200 characters.
 **Failures.** A failed request is asked again on the session's **Error retry**
 budget, by the classifier's rule (`classifier::request_with_retries`): only a
 failure asking again can fix, only within its 30 seconds, and never a host
-that cannot be reached. An answer with no recap in it fails with
-`the model gave no recap`, and there is no repair turn: whoever wants a recap
-asks for another. An answer past 128 KiB, thinking included, is hung up on
-(`RECAP_ANSWER_MAX_BYTES`), so a model caught in a loop is neither paid for
-nor held in memory.
+that cannot be reached. An answer past 128 KiB, thinking included, is hung up
+on (`RECAP_ANSWER_MAX_BYTES`), so a model caught in a loop is neither paid for
+nor held in memory. There is no repair turn: whoever wants a recap asks for
+another.
+
+The reason is for a toast, which has one line:
+
+| `Recap failed: …` | when |
+| --- | --- |
+| `HTTP 402: Insufficient credits` | the provider turned the request down. Its own sentence, out of the JSON it came in; the status alone where the body is a web page or empty |
+| `the answer ran too long` | it reached the provider's output limit, or the 128 KiB above |
+| `the answer filled the model's context window` | what the model wrote found no more room behind the conversation |
+| `the provider's content filter stopped the reply` | as it says |
+| `the model gave no recap` | the answer ended as it should and holds none |
+| anything else | the request's own error, as a turn would show it |
+
+An answer that was cut after its recap was whole is a recap like any other.
 
 **The bill.** A recap is a small request of its own. GitHub Copilot counts a
 `/recap` as the user's, as it does a `/compact`, since they typed it. One

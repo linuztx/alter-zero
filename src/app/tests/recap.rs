@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::recap::{
-    DEFAULT_AUTO_RECAP, RECAP_MIN_TURNS, RECAP_TURNS_BETWEEN, RECAP_WINDOW, Recap, RecapAnswer,
-    RecapRequest, RecapTrigger,
+    DEFAULT_AUTO_RECAP, NoRecap, RECAP_MIN_TURNS, RECAP_TURNS_BETWEEN, RECAP_WINDOW, Recap,
+    RecapAnswer, RecapRequest, RecapTrigger,
 };
 
 /// A conversation that moved on far enough to be recapped unasked.
@@ -32,10 +32,17 @@ fn written(round: u64) -> RecapAnswer {
     }
 }
 
+fn busy() -> NoRecap {
+    NoRecap {
+        reason: "HTTP 503".to_string(),
+        try_again: true,
+    }
+}
+
 fn failed(round: u64) -> RecapAnswer {
     RecapAnswer {
         round,
-        recap: Err("HTTP 500".to_string()),
+        recap: Err(busy()),
         usage: None,
     }
 }
@@ -251,14 +258,14 @@ fn a_failure_records_nothing_and_says_who_asked() {
     let before = app.history.len();
     assert_eq!(
         app.apply_recap(failed(round)),
-        RecapOutcome::Failed(RecapTrigger::Command, "HTTP 500".to_string())
+        RecapOutcome::Failed(RecapTrigger::Command, busy())
     );
     assert_eq!(app.history.len(), before);
     assert!(!app.recapping(), "and another can be asked for");
     let round = app.away_recap_request().expect("wanted").round();
     assert_eq!(
         app.apply_recap(failed(round)),
-        RecapOutcome::Failed(RecapTrigger::Away, "HTTP 500".to_string())
+        RecapOutcome::Failed(RecapTrigger::Away, busy())
     );
 }
 
