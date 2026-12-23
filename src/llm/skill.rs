@@ -2511,11 +2511,10 @@ mod tests {
             "never run it on one",
             "copying it whole from this table",
             "Alter Zero is the agent, not the model",
-            // CONTRIBUTING.md asks for no issue first.
-            "Pull requests are welcome without an issue first",
         ];
         let reporting = [
             "A vulnerability is never reported here",
+            "a refusal, a rate limit or an outage is usually the provider's",
             "Take out what must not be public",
             "Show the user the exact title and body",
             "opens GitHub's form filled in",
@@ -2550,6 +2549,23 @@ mod tests {
         for page in ["`CHANGELOG.md`", "`CONTRIBUTING.md`", "`AGENTS.md`"] {
             assert!(line.contains(page), "{page} is read from `main`: {line}");
         }
+    }
+
+    #[test]
+    fn alter_zero_asks_for_no_issue_the_contributing_guide_does_not() {
+        // It went on asking for a design to be agreed in an issue after the
+        // project had stopped.
+        let guide =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("CONTRIBUTING.md"))
+                .expect("CONTRIBUTING.md");
+        assert!(
+            guide.contains("No issue is required"),
+            "CONTRIBUTING.md changed what comes before a pull request: say it in SKILL.md too"
+        );
+        assert!(
+            built_in_file("alter-zero/SKILL.md")
+                .contains("Pull requests are welcome without an issue first")
+        );
     }
 
     #[test]

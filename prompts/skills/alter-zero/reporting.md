@@ -4,7 +4,7 @@ Issues are public: https://github.com/linuztx/alter-zero/issues. A vulnerability
 
 ## Report a bug
 
-1. **Check that it is Alter Zero's, and still there.** A wrong answer is the model's, a refusal or an outage is usually the provider's, and a failing build is the project's. Look an error up in `docs/guides/troubleshooting.md`. If `CHANGELOG.md` lists a fix in a newer release, the answer is to update.
+1. **Check that it is Alter Zero's, and still there.** A wrong answer is the model's, a refusal, a rate limit or an outage is usually the provider's, and a failing build is the project's. Look an error up in `docs/guides/troubleshooting.md`. If `CHANGELOG.md` lists a fix in a newer release, the answer is to update.
 2. **Look for an existing issue** with `gh issue list --repo linuztx/alter-zero --state all --search "<words>"`, or without `gh`, joining the words with `+`:
 
    ```bash
