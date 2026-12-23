@@ -126,7 +126,7 @@ widened for the split.
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
 | `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). |
-| `recap_cell.rs` | A recap's cell: `● Recap` over the summary, its next step in the accent (`docs/slash-commands/recap.md`). |
+| `recap_cell.rs` | A recap's cell: `● Recap` over the summary, dim and italic, and the next step behind an accent `Next:` (`docs/slash-commands/recap.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |

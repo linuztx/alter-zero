@@ -364,11 +364,12 @@ for is still wanted. `App` holds the round and the history epoch that decide
 it, as it does for a title.
 
 - **The cell** is the goal cell's (`ui::recap_lines`): the accent `●` and a
-  bold heading over a body in the `⎿` gutter. The next step has rows of its
-  own behind a bold `Next:`, all of it in the accent, since it is what its
-  reader acts on and would be lost in the summary's own colour. A recap that
-  lands under Ctrl+O, Ctrl+D or an agent's session view waits with the other
-  commits and is there on the way back (AGENTS.md invariant 4).
+  bold heading over a body in the `⎿` gutter. Its words are dim and italic as
+  a thought's are, so it reads as an aside on the conversation and not as a
+  reply. The next step has rows of its own behind `Next:`, the one word that
+  stands out, bold and in the accent. A recap that lands under Ctrl+O, Ctrl+D
+  or an agent's session view waits with the other commits and is there on the
+  way back (AGENTS.md invariant 4).
 - **The session file** holds it as a `recap` record
   (`docs/sessions/resume.md`), so `--continue`, `--resume`, `/resume` and
   `/fork` bring it back in its place, and a build from before it skips the

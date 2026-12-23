@@ -265,6 +265,10 @@ pub(super) const RECAP_LIVE: &str = "Recapping…";
 pub(super) const RECAP_HEADING: &str = "Recap";
 pub(super) const RECAP_NEXT_LABEL: &str = "Next:";
 
+/// Italic, over the dim role: a recap is an aside, set as a thought is
+/// ([`REASONING_TEXT_MODIFIER`]), so only `Next:` stands out in it.
+pub(super) const RECAP_TEXT_MODIFIER: Modifier = Modifier::ITALIC;
+
 /// The collapsed group's glyphs (`docs/tools/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).

@@ -118,8 +118,8 @@ Reach for the role, then for the accessor a sibling already uses.
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
   characters a filter matched, the task in progress, the working
   directory's name, markdown's strong;
-  italic for a thought, a reply's quote and markdown's emphasis, which
-  stands upright in italic text so it still shows; underline for exactly a
+  italic for a thought, a recap, a reply's quote and markdown's emphasis,
+  which stands upright in italic text so it still shows; underline for exactly a
   link's clickable run; reverse for the Ctrl+R match
   (`SEARCH_HIGHLIGHT`); strike for a completed task.
 - **A page title wears the title dress**: bold, washed `accent` → `link`
@@ -396,7 +396,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and shows the `goal_update` block verbatim
   under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's. A
-  recap wears the same dress, its next step in the accent
+  recap's words are dim italic, its `Next:` in the accent
   (`docs/slash-commands/recap.md`).
 - **Tool cells** (`ui::tool_header_lines`) show bold `● Name(args)` over
   `⎿` results. The bullet is dim for `⎿ Waiting…`, blinks grey while

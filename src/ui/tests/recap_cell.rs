@@ -3,9 +3,8 @@
 use super::*;
 use crate::recap::Recap;
 use crate::ui::live::preview_lines;
-use crate::ui::theme::{
-    TOOL_PULSE_PERIOD, system_color, tool_dim_color, tool_name_color, tool_output_color,
-};
+use crate::ui::recap_cell::recap_cell;
+use crate::ui::theme::{TOOL_PULSE_PERIOD, system_color, tool_dim_color, tool_name_color};
 use crate::ui::wrap::cols;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -77,36 +76,64 @@ fn a_recap_never_outgrows_its_width() {
     }
 }
 
+/// A row's text beside its gutter, with how each run of it is set.
+fn body(line: &Line<'static>) -> Vec<(String, Style)> {
+    line.spans[1..]
+        .iter()
+        .map(|span| (span.content.to_string(), span.style))
+        .collect()
+}
+
+/// How a recap's words are set, then how its `Next:` is.
+fn dress() -> (Style, Style) {
+    let words = Style::new()
+        .fg(tool_dim_color())
+        .add_modifier(Modifier::ITALIC);
+    let label = words.fg(system_color()).add_modifier(Modifier::BOLD);
+    (words, label)
+}
+
 #[test]
-fn a_recap_wears_the_notice_dress_and_its_next_step_stands_out() {
+fn a_recap_is_dim_and_italic_and_only_its_next_label_stands_out() {
     let whole = recap("Finished, all of it.", Some("Ship it before the weekend."));
     let lines = recap_lines(&whole, 28);
-    let bold = Modifier::BOLD;
     assert_eq!(lines[0].spans[0].style.fg, Some(system_color()));
     assert_eq!(lines[0].spans[1].content, "Recap");
-    assert!(lines[0].spans[1].style.add_modifier.contains(bold));
+    let heading = lines[0].spans[1].style;
+    assert!(heading.add_modifier.contains(Modifier::BOLD));
     assert_eq!(lines[1].spans[0].style.fg, Some(tool_dim_color()));
-    assert_eq!(lines[1].spans[1].style.fg, Some(tool_output_color()));
-    // The step is what its user acts on, so all of it is in the accent, the
-    // rows it wraps onto too, and its label is bold.
-    let [_, label, step] = lines[2].spans.as_slice() else {
-        panic!("a gutter, a label and the step: {:?}", lines[2]);
-    };
+    let (words, label) = dress();
     assert_eq!(
-        (&*label.content, &*step.content),
-        ("Next:", " Ship it before")
+        lines[1..].iter().map(body).collect::<Vec<_>>(),
+        [
+            vec![("Finished, all of it.".to_string(), words)],
+            vec![
+                ("Next:".to_string(), label),
+                (" Ship it before".to_string(), words),
+            ],
+            vec![("the weekend.".to_string(), words)],
+        ]
     );
-    assert_eq!(label.style.fg, Some(system_color()));
-    assert!(label.style.add_modifier.contains(bold));
-    let [_, rest] = lines[3].spans.as_slice() else {
-        panic!("a gutter and the rest of the step: {:?}", lines[3]);
-    };
-    assert_eq!(rest.content, "the weekend.");
-    for text in [step, rest] {
-        assert_eq!(text.style.fg, Some(system_color()));
-        assert!(!text.style.add_modifier.contains(bold));
+}
+
+#[test]
+fn a_next_label_keeps_its_dress_at_any_width() {
+    // A terminal too narrow for the word breaks it over two rows or more.
+    let whole = recap("Next: is a word it may use.", Some("Next in line: ship."));
+    let (words, label) = dress();
+    for width in 1..=60 {
+        let (lines, header) = recap_cell(&whole, width);
+        let runs: Vec<_> = lines[header..].iter().flat_map(body).collect();
+        assert!(runs.iter().all(|(text, _)| !text.is_empty()), "{width}");
+        let set_in = |dress: Style| -> String {
+            let runs = runs.iter().filter(|(_, style)| *style == dress);
+            let text: String = runs.map(|(text, _)| text.as_str()).collect();
+            text.split_whitespace().collect()
+        };
+        assert_eq!(set_in(label), "Next:", "{width}");
+        let rest = "Next:isaworditmayuse.Nextinline:ship.";
+        assert_eq!(set_in(words), rest, "{width}");
     }
-    assert_eq!(lines.len(), 4);
 }
 
 #[test]
