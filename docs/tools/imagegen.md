@@ -16,8 +16,8 @@ There are two halves, ported from OpenAI Codex:
   (`docs/extensions/skills.md`). It covers when to make a bitmap and when to write
   SVG/CSS, how to shape the prompt, and where the result belongs. It also
   carries Codex's fallback CLI (`scripts/image_gen.py`, which needs
-  `OPENAI_API_KEY`) for the controls the tool does not take. It is listed
-  only while the tool is offered.
+  `OPENAI_API_KEY`) for a user who asks for a control the tool does not take.
+  It is listed only while the tool is offered.
 
 ## What Codex does, and what was kept
 
@@ -84,8 +84,10 @@ for confirmation, edits by `referenced_image_paths` after looking with `read`
 There is no code mode.
 
 The tool takes no size, quality or count parameter, because Codex's sends
-`size: "auto"` and `quality: "auto"` and lets the backend choose. A model
-that needs those controls is pointed at the skill's CLI by the skill.
+`size: "auto"` and `quality: "auto"` and lets the backend choose. The skill
+says so, and has the model describe the shape in the prompt and resize or
+convert the saved file. The CLI has those controls, but it bills the user's own
+key, so an ordinary size or quality is no reason to reach for it.
 
 An unknown argument is refused, with the list of accepted ones. That is
 Codex's `deny_unknown_fields`. A model that passes `size` learns at once that
@@ -386,6 +388,11 @@ unless another ChatGPT sign-in still resolves.
 repository, and its `LICENSE.txt` is seeded beside it. It is adapted to this
 app:
 
+- Its text is cut down: `SKILL.md` is 4 KB where Codex's text took 20, and the
+  use cases, the CLI's options and the sample prompts are in `references/`
+  (`docs/extensions/skills.md` *Built-in skills*).
+- It names `transparent_background`, which the port first left out: without it
+  the request asks for an opaque picture, whatever the prompt says.
 - `image_gen` becomes `imagegen`. Edits use `referenced_image_paths`, where
   Codex's stale text says to load the image with `view_image` first.
 - `$CODEX_HOME/generated_images` becomes the folder the tool result names.
@@ -395,13 +402,13 @@ app:
   `image_gen.py` and `remove_chroma_key.py` are Codex's own, unmodified.
 - `references/codex-network.md` is not ported. It explains Codex's sandbox
   and approval config. Here the CLI's network call is an ordinary `bash`
-  command under the permission mode, and one sentence in `SKILL.md` says so.
+  command under the permission mode, and one sentence in `references/cli.md`
+  says so.
 - `agents/openai.yaml` and the icons are Codex's UI metadata and are not
   ported. The built-in seed carries text files only.
-- *Built-in edit semantics* in `SKILL.md` teaches which way to name the
-  images: a path, or
-  `num_last_images_to_include` only for a picture with no file, the smallest
-  count that holds every target, never both.
+- *Generate or edit* in `SKILL.md` teaches which way to name the images: a
+  path, or `num_last_images_to_include` only for a picture with no file, the
+  smallest count that holds every target, never both.
 
 **Gating.** The skill is always seeded, so the built-in sync never retires it
 while signed out and re-seeds it on sign-in (`docs/extensions/builtin-updates.md`).

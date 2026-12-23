@@ -90,6 +90,12 @@ release heading when a version is cut.
   SoundCloud, podcasts and over a thousand other sites, and tries a link
   before saying that a site isn't supported.
 
+- **The built-in skills use a third of the context they did.** Their
+  instructions went from 69 KB to 22 KB: what to do, the real commands and the
+  rules, with the details in files the agent reads only when it needs them.
+  `imagegen` now also says how to ask for a transparent background, and
+  `alter-zero` that a pull request needs no issue first.
+
 - **Compare models before switching.** `/model` aligns provider tags beside
   the visible model ids. Search accepts both `chatgpt-codex` and
   `chatgpt_codex`. The highlighted model’s context window and capabilities

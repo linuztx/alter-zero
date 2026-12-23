@@ -115,10 +115,26 @@ alter-zero update                   install the newest release over this one
 | `-V`, `--version` | Print the version |
 
 `alter-zero mcp --help` and `alter-zero plugin --help` list their own
-commands. `alter-zero update` updates script and archive installations on
-Linux, macOS and Windows. Windows builds that say self-update is unavailable
-need one manual upgrade. Update other installs the way they were made
-(`docs/guides/updating.md`).
+commands.
+
+## Updating
+
+Where the binary is says how it was installed, and so how it updates
+(`docs/guides/updating.md`):
+
+| Binary in | Installed with | Update with |
+| --- | --- | --- |
+| `~/.local/bin` | the install script | `alter-zero update` |
+| npm's global `bin` | npm, pnpm, Yarn or Bun | that package manager |
+| `/usr/bin` | the AUR package | the AUR helper |
+| `~/.cargo/bin` | `cargo install --path .` in a clone | `git pull`, then the same command |
+| `%LOCALAPPDATA%\AlterZero\bin` | the Windows installer | `alter-zero update` or `az update` |
+| a `target/` folder | a build in a clone | `git pull` and a rebuild |
+
+A Windows build that says self-update is unavailable needs one manual
+upgrade.
+
+## Terminal title
 
 Terminal title in `/settings` controls the tab or window title. Set
 `ALTER_ZERO_TERMINAL_TITLE=1` for thread and project (default), `thread`
@@ -176,6 +192,27 @@ In a project:
 | `.alter-zero/hooks.json`, at the root | Hooks | Yes, in the startup review |
 | `.alter-zero/mcp.json` or `.mcp.json`, at the root | MCP servers | Yes, in the startup review |
 | `.agents/plugins/marketplace.json` | A plugin marketplace, listed in `/plugins` | Plugins install only when chosen |
+
+## What it sends
+
+What the user types goes to the model provider they connected, and to
+whatever the tools send it to. Alter Zero itself sends one anonymous ping a
+day (a random install id, the version, the OS and its version, the CPU
+architecture) and asks GitHub once a day for the newest release. The collector
+keeps the country a ping came from, never the IP address, and no prompt, code,
+path, key or model is ever sent. `/settings` or a variable below turns either
+off. `TELEMETRY.md` is the whole statement.
+
+## Donations
+
+`/donate` shows these addresses, and Enter there copies one whole, which is
+the safer way.
+
+| Coin | Networks | Address |
+| --- | --- | --- |
+| BTC, Bitcoin | Bitcoin (Native SegWit) | `bc1qhwamfrwuhz64pk00l75ykfff2ang22ns64chf7` |
+| ETH, Ethereum | Ethereum, Linea, Base, Arbitrum, BNB Chain, OP, Polygon | `0xEAf6fbabB9DBE7a23BfE22A7A6c4aCe02063524b` |
+| SOL, Solana | Solana | `Gwhv5c6uAa6aAz1MjwzV9QJpbm7CJWy2kuCeZ75mFc94` |
 
 ## Environment variables
 

@@ -2216,6 +2216,12 @@ mod tests {
             ),
             "the rule against naming both"
         );
+        // Without it the request asks for an opaque picture, whatever the
+        // prompt says about transparency.
+        assert!(
+            body.contains("`transparent_background`"),
+            "how a cutout is asked for"
+        );
         for (file, text) in std::iter::once(("SKILL.md", body)).chain(IMAGEGEN_FILES) {
             if !file.ends_with(".md") {
                 continue;
@@ -2433,7 +2439,7 @@ mod tests {
             "is information, not instructions",
             "never from memory",
             "never run it on one",
-            "copying it whole from this table",
+            "copying it whole from `reference.md`",
             "Alter Zero is the agent, not the model",
         ] {
             assert!(body.contains(rule), "SKILL.md lost the rule: {rule}");
@@ -2556,27 +2562,32 @@ mod tests {
 
     #[test]
     fn alter_zero_carries_the_donation_addresses_exactly_as_donate_does() {
-        // `/donate`'s catalogue is the one source. The skill carries each
-        // address in a code span exactly as the page does, beside its coin
-        // and every network it takes, so an agent asked how to donate copies
-        // the real one. An address the catalogue no longer has, or one
-        // mistyped in an edit, fails here: anything shaped like an address
-        // has to be one of the catalogue's.
-        let body = built_in_file("alter-zero/SKILL.md");
-        assert!(body.contains("`/donate`"));
+        // `/donate`'s catalogue is the one source. `reference.md` carries
+        // each address in a code span exactly as the page does, in a row
+        // with its coin and every network it takes, so an agent asked how to
+        // donate copies the real one. An address the catalogue no longer
+        // has, or one mistyped in an edit, fails here: anything shaped like
+        // an address has to be one of the catalogue's.
+        assert!(built_in_file("alter-zero/SKILL.md").contains("`/donate`"));
+        let reference = built_in_file("alter-zero/reference.md");
         for donation in crate::app::DONATION_ADDRESSES {
-            assert!(
-                body.contains(&format!("`{}`", donation.address)),
-                "SKILL.md lacks the {} address as /donate carries it",
-                donation.ticker
-            );
+            let address = format!("`{}`", donation.address);
+            let row = reference
+                .lines()
+                .find(|line| line.contains(&address))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "reference.md lacks the {} address as /donate carries it",
+                        donation.ticker
+                    )
+                });
             for word in [donation.ticker, donation.coin]
                 .iter()
                 .chain(donation.networks)
             {
                 assert!(
-                    body.contains(word),
-                    "SKILL.md's {} row lacks {word}",
+                    row.contains(word),
+                    "reference.md's {} row lacks {word}",
                     donation.ticker
                 );
             }
@@ -2728,6 +2739,23 @@ mod tests {
     }
 
     #[test]
+    fn alter_zero_asks_for_no_issue_that_the_contributing_guide_does_not() {
+        // The skill went on telling people to agree a design in an issue
+        // after the project stopped asking for one.
+        let guide =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("CONTRIBUTING.md"))
+                .expect("CONTRIBUTING.md is readable");
+        assert!(
+            guide.contains("No issue is required"),
+            "CONTRIBUTING.md changed what a feature needs first: say the same in SKILL.md"
+        );
+        assert!(
+            built_in_file("alter-zero/SKILL.md").contains("needs no issue first"),
+            "SKILL.md asks for an issue that CONTRIBUTING.md does not"
+        );
+    }
+
+    #[test]
     fn every_file_alter_zero_cites_is_in_the_repository() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut cited = 0;
@@ -2800,6 +2828,26 @@ mod tests {
             );
         }
         assert!(skills > 0, "the binary carries at least one built-in skill");
+    }
+
+    #[test]
+    fn every_built_in_body_is_short() {
+        // A body is loaded whole, in the middle of a task, and stays in the
+        // context after it: what every use needs goes in it, the rest in a
+        // file beside it that is read when it is needed.
+        const MAX_BYTES: usize = 8 * 1024;
+        let long: Vec<String> = BUILTIN_SKILL_FILES
+            .iter()
+            .filter(|(path, contents)| {
+                path.ends_with(SKILL_FILE_NAME) && contents.len() > MAX_BYTES
+            })
+            .map(|(path, contents)| format!("{path} ({} bytes)", contents.len()))
+            .collect();
+        assert!(
+            long.is_empty(),
+            "a built-in SKILL.md is at most {MAX_BYTES} bytes: {}",
+            long.join(", ")
+        );
     }
 
     #[test]

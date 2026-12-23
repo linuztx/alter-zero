@@ -725,7 +725,8 @@ release before replacing the running copy and its short name in place
   one a release stopped shipping (`jina-reader`) is removed. The shipped history
   (`prompts/shipped.sha256`) is how a copy nobody edited is told from an edit
   (`docs/extensions/builtin-updates.md`). Project skills keep precedence, and
-  `ALTER_ZERO_SKILLS_DIR` is never seeded.
+  `ALTER_ZERO_SKILLS_DIR` is never seeded. Each `SKILL.md` is at most 8 KiB,
+  held by a test, since a loaded body rides in every request after it.
   `web-search` uses a connected search MCP server's tools, otherwise it runs
   one standard-library Python script that searches or reads a page through the
   first provider that answers: Keenable's, Exa's, Parallel's and Tavily's

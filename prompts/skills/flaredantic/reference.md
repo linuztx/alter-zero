@@ -1,80 +1,51 @@
-# Flaredantic implementation reference
+# Flaredantic reference
 
-Studied upstream commit `a25069806abbd1eb0bb9f47126fdbf2570b304c9` (2026-10-19). Local `flare --help` and `pipx list --short` verified CLI flags and installed version 0.1.5. Recheck installed behavior before relying on future versions.
+Checked against Flaredantic 0.1.5, https://github.com/linuztx/flaredantic. For a newer version, trust `flare --help`.
 
-Sources:
-- https://github.com/linuztx/flaredantic
-- https://github.com/linuztx/flaredantic/blob/a25069806abbd1eb0bb9f47126fdbf2570b304c9/flaredantic/cli.py
-- Provider implementations: `flaredantic/tunnel/{cloudflare,serveo,microsoft}/tunnel.py`
-- Configurations: `flaredantic/base/config.py` and provider `config.py` files
+## Options
 
-## Provider behavior and caveats
+`-p/--port` (required), `-t/--timeout` (seconds to wait for an address, 30 by default), `-v/--verbose`, `--tunnel` (`cloudflare`, `serveo` or `microsoft`) and `--tcp`, which always uses Serveo. There is none for a host, a domain, a password, the protocol or a tunnel ID.
 
-| Provider | Actual implementation | Operational consequence |
+## Providers
+
+| Provider | What it runs | What to know |
 | --- | --- | --- |
-| Cloudflare | Runs downloaded/cached `cloudflared tunnel --protocol quic --url http://localhost:PORT`; Termux uses `http2` | Quick HTTP tunnel; no CLI upstream-host/HTTPS-origin override. QUIC connectivity can fail even if a URL is announced. |
-| Serveo HTTP | Runs `ssh -T -R 80:localhost:PORT … serveo.net`; parses `https://….serveousercontent.com` | Requires local SSH client and provider availability. |
-| Serveo TCP | Runs SSH with `-R 0:localhost:PORT`; parses allocated port into `serveousercontent.com:PORT` | Remote port is allocated, not necessarily equal to the local port. |
-| Microsoft | Downloads `devtunnel`; checks login, creates/reuses tunnel and HTTP port, then runs `devtunnel host ID --allow-anonymous` | Provider login is not visitor authentication. Hosting an existing ID may expose its other ports too. |
+| Cloudflare | `cloudflared tunnel --protocol quic --url http://localhost:PORT` | A random `https://….trycloudflare.com` address, HTTP only. `cloudflared` is downloaded to `~/.flaredantic` on first use and never updated |
+| Serveo | `ssh -R 80:localhost:PORT serveo.net` | An `https://….serveousercontent.com` address. Needs an SSH client |
+| Serveo, `--tcp` | `ssh -R 0:localhost:PORT serveo.net` | `serveousercontent.com:PORT`, the port picked by Serveo. TCP gets no TLS |
+| Microsoft | `devtunnel host flaredantic --allow-anonymous` | The user signs in through GitHub's device login. Visitors never do |
 
-Cloudflare defaults to caching at `~/.flaredantic/cloudflared` (`cloudflared.exe` on Windows). The downloader uses GitHub's latest release when no cached file exists; it does not automatically update an existing binary or verify checksums. Microsoft also uses the configured binary directory. Do not silently remove cached binaries or switch versions during unrelated work.
+**Microsoft** hosts every port its tunnel ID holds, and the command line always uses the ID `flaredantic`. List them first with `~/.flaredantic/devtunnel port list flaredantic`: if there are ports that shouldn't be public, use a new ID through the Python API. Stopping leaves the tunnel in the user's account. Delete it only when asked.
 
-Serveo uses `StrictHostKeyChecking=accept-new` and its own configured known-hosts path. Never disable host-key checking or erase a changed key automatically. Verify a mismatch independently. Availability is not guaranteed for any provider, regardless of README claims.
+**Serveo** keeps its known hosts in `~/.flaredantic/ssh`. Never turn off host-key checking or remove a changed key without checking why it changed.
 
-Microsoft defaults to `tunnel_id="flaredantic"`, `device_login=True`. Login invokes GitHub device flow (`devtunnel user login -g -d`). Let the user complete the displayed login flow; do not guess codes or credentials. Before hosting an existing tunnel, use the installed `devtunnel` help to find and run its port-inventory command. If the ID contains unrelated ports, use a fresh, unique ID through the Python API instead of hosting all of them. The `flare` CLI cannot set an ID. Startup checks create resources if absent; host shutdown leaves those resources intact. Account logout and deletion need separate, intentional cleanup.
+## Python
 
-The URL-extraction thread stops reading provider output after finding an endpoint. Subsequent low-level logs may not appear, and an idle wrapper does not guarantee a healthy child. Verify routing independently; if long-running use fails, investigate the exact child process and pipe/log behavior rather than assuming a daemon health monitor exists.
-
-## Python integration
-
-Install Flaredantic in the app's own virtual environment. Start and verify the local app first. Keep the context alive for as long as the URL should work:
+Install Flaredantic in the app's own environment and start the app first. The tunnel lives as long as the `with` block:
 
 ```python
 import signal
+import sys
+import time
+
 from flaredantic import FlareConfig, FlareTunnel
 
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # a kill closes the tunnel too
 
-def stop(signum, frame):
-    raise SystemExit(0)
-
-
-signal.signal(signal.SIGINT, stop)
-signal.signal(signal.SIGTERM, stop)
-
-with FlareTunnel(FlareConfig(port=8080, timeout=60, verbose=True)) as tunnel:
+with FlareTunnel(FlareConfig(port=8080, timeout=60)) as tunnel:
     print(tunnel.tunnel_url, flush=True)
     while True:
-        signal.pause()  # Linux/main thread; no busy loop
+        time.sleep(1)
 ```
 
-Alternative classes exported at package root:
+`ServeoTunnel(ServeoConfig(port=2222, tcp=True))` and `MicrosoftTunnel(MicrosoftConfig(port=8080, tunnel_id="a-new-id"))` work the same way. Without `with`, `start()` returns the address and `stop()` closes it. Make a new tunnel object to start again. The async form blocks the event loop while it starts.
 
-```python
-from flaredantic import ServeoConfig, ServeoTunnel
-from flaredantic import MicrosoftConfig, MicrosoftTunnel
+## When it fails
 
-# Construct only the selected provider, and keep it in a live context.
-serveo_config = ServeoConfig(port=8080, timeout=60, verbose=True)
-tcp_config = ServeoConfig(port=2222, timeout=60, verbose=True, tcp=True)
-microsoft_config = MicrosoftConfig(
-    port=8080,
-    timeout=60,
-    verbose=True,
-    tunnel_id="replace-with-a-unique-task-id",
-    device_login=True,
-)
-```
-
-Shared config fields: `port` (required), `bin_dir` (`pathlib.Path`, default `~/.flaredantic`), `timeout` (30), `verbose` (False). Serveo adds `ssh_dir` (default `~/.flaredantic/ssh`) and `tcp` (False). Microsoft adds `tunnel_id` and `device_login`. These are dataclasses, not Pydantic models; validate port range and user input explicitly.
-
-`start()` returns the endpoint; `stop()` tears down the subprocess. Prefer context management, or `try/finally` around manual lifecycle. Construct a new tunnel object after stopping: provider stop events are not reset for restart. Async context methods exist but call synchronous start/stop, so they block the event loop; offload deliberately for asynchronous apps.
-
-## Failure checklist
-
-- **Connection refused / gateway error:** verify the app, port, safe local route, HTTP protocol, and local hostname resolution. These provider implementations forward to localhost HTTP; do not invent a `--host` flag.
-- **Timeout waiting for URL:** separate binary download, provider connection, URL parsing, and origin readiness. Raising `--timeout` only changes the extraction-thread wait. Downloads and Microsoft login are outside it.
-- **Cloudflare URL prints but fails:** inspect the exact provider process and network constraints. This version hardcodes QUIC outside Termux; there is no protocol switch in `flare`. Do not fake `TERMUX_VERSION` to change protocol. Explain the limit and offer an explicitly chosen supported alternative or deliberate source change.
-- **Serveo unavailable:** report it; offer Cloudflare for HTTP. Cloudflare HTTP is not an equivalent replacement for raw TCP.
-- **Microsoft waits for login:** show the requested user action privately and wait. Do not promise its timeout limits login.
-- **Process exited after printing URL:** inspect session output and child status. Verify exact-process cleanup before retrying to avoid orphaned tunnels.
-- **Custom domain, auth, persistent hosting:** unsupported by these CLI flags. Do not claim that a random quick-tunnel address is a durable cloud deployment.
+- **Connection refused, or a gateway error:** the app isn't answering HTTP on `localhost:PORT`.
+- **No address in time:** `--timeout` covers the wait for an address, not the first download or a Microsoft login.
+- **Cloudflare's address doesn't answer:** the network may block QUIC, and `flare` has no option for another protocol. Offer Serveo.
+- **Serveo is down:** offer Cloudflare for HTTP. Nothing here replaces it for TCP.
+- **It stopped working later:** `flare` stops reading the provider's log once it has the address, so it reports nothing. Request the address again to know.
+- **It exits on Windows as soon as the address is up:** `flare` waits with a call Windows doesn't have. Use the Python API.
+- **A custom domain, a visitor login or permanent hosting:** `flare` can't do it. Say so.

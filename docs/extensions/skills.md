@@ -153,6 +153,15 @@ Six skills ship with the binary: **`skill-creator`**, **`web-search`**,
 the same seed and discovery path described below; `imagegen` alone is withheld
 from discovery while the session does not offer its tool.
 
+**Each `SKILL.md` is short.** A loaded body rides in every request after it
+until the conversation is compacted, so it holds what to do, the real commands
+and the rules that are easy to get wrong, and nothing a model already knows.
+What only some tasks need sits in a file beside it (`flaredantic`'s Microsoft
+caveats, `imagegen`'s CLI, `alter-zero`'s tables), and the body says when to
+read it. The first versions were manuals: 69 KB over six skills that now take
+22 KB. `every_built_in_body_is_short` holds each one to 8 KiB, so a rule that
+is added has to earn its place or push another out.
+
 **`jina-reader` is retired.** It taught `curl` against Jina Reader, and
 `web-search --fetch` reads the same pages and PDFs through that service and
 four others, so two skills were answering one request. The next launch deletes
@@ -366,8 +375,9 @@ an `ALTER_ZERO_SKILLS_DIR` override is never seeded.
 #### `flaredantic`
 
 **`flaredantic`** guides public localhost shares, webhooks and TCP forwarding
-with Flaredantic's external `flare` CLI. Its `SKILL.md` and `reference.md` under
-`prompts/skills/flaredantic/` cover provider caveats, Python integration and
+with Flaredantic's external `flare` CLI. Its `SKILL.md` has the three commands
+and the steps from checking what will be public to stopping the tunnel, and
+`reference.md` beside it the Microsoft provider's caveats, the Python API and
 troubleshooting. Cloudflare is the HTTP default; raw TCP deliberately uses
 Serveo (`--tcp` forces it), whose allocated public port may differ from the
 local port. Microsoft is an explicit choice: it hosts with `--allow-anonymous`,
@@ -397,14 +407,14 @@ an `ALTER_ZERO_SKILLS_DIR` override receives no built-ins.
 it, which version is running, where a setting is kept or how to report a
 bug, or mention `$alter-zero`, and its description selects it. Its
 `SKILL.md` carries the facts a session must never guess: the maintainer, the
-repository, the licence, the Discord, GitHub Sponsors and Ko-fi links,
-`/donate`'s addresses, and that the app is the agent, not the model. It has
-the model read which copy is running, and so how that copy updates, from the
-binary, maps each kind of question to the user guide that answers it, and
-sets out how to report a bug, request a feature, report a vulnerability and
-contribute. `reference.md` beside it lists the slash commands, keys,
-permission modes, command-line options, files and the environment variables
-asked about most, for questions about using the app.
+repository, the licence, the Discord, GitHub Sponsors and Ko-fi links, and
+that the app is the agent, not the model. It has the model read which copy is
+running from the binary, maps each kind of question to the user guide that
+answers it, and sets out how to report a bug, request a feature, report a
+vulnerability and contribute. `reference.md` beside it is for looking things
+up: the slash commands, keys, permission modes, command-line options, files
+and the environment variables asked about most, how each kind of install
+updates, what is sent off the machine, and `/donate`'s addresses.
 
 It is a skill rather than more of the system prompt because it is needed
 rarely and is long. As a skill, one listing line rides every request and the
@@ -437,7 +447,7 @@ issue, with `gh` or through GitHub's search API; collect the version,
 install method, OS and terminal by running commands rather than guessing;
 ask for what only the user saw (the steps, whether it happens every time and
 since which version, the error's text, the model and mode in the footer, a
-screenshot or `tmux capture-pane` dump); take out keys, `<secret:…>` values,
+screenshot); take out keys, `<secret:…>` values,
 private code and anything from `.env`; and show the user the exact title and
 body. An issue is public and goes out under the user's name, so the hand-off
 is an `issues/new` link with both filled in, which opens GitHub's form for
@@ -458,7 +468,8 @@ author in `Cargo.toml`, `APP_NAME`, `app::DISCORD_INVITE`, the links of
 coin and networks, every slash command in `app::COMMANDS`, every option and
 command `alter-zero --help` lists, every page in `docs/guides/`, every file
 the two tables of `docs/guides/configuration.md` list, every repository file
-the skill cites, and every `ALTER_ZERO_*` variable it names. They also hold
+the skill cites, every `ALTER_ZERO_*` variable it names, and that a pull request
+needs no issue first, as `CONTRIBUTING.md` says. They also hold
 what it must not say: a slash command the app lacks (a speed tier's, such as
 `/fast`, comes from `ServiceTier`), a version, an address `/donate` doesn't
 show, and the rules that protect the user, such as never posting a draft
@@ -471,7 +482,7 @@ it, and then until the changed file's hash is recorded in
 home can redirect it (`docs/slash-commands/donate.md`), and a seeded skill
 lives there. Whoever can rewrite a skill can already rewrite its
 instructions, so the copy opens no new way in, but it is held tightly: the
-shipped table must match the catalogue address for address, no other run of
+table in `reference.md` must match the catalogue address for address, no other run of
 26 or more letters and digits, as short as a Bitcoin address can be, may
 appear in either file, and the body has the model copy an address whole,
 with the networks it takes, never from memory, and name `/donate` as the
@@ -499,14 +510,16 @@ provider the session runs on (`docs/tools/imagegen.md`). It covers:
 - when a bitmap is right and when SVG/CSS is;
 - which way an edit names its images: a path, or `num_last_images_to_include`
   for a picture with no file, never both;
-- how to shape a prompt, and Codex's use-case taxonomy;
+- how to shape a prompt, with Codex's use cases in `references/prompting.md`;
+- that a cutout needs the tool's `transparent_background`, since the request
+  asks for an opaque picture without it, whatever the prompt says;
 - where a generated image belongs: copied into the project when the project
   uses it.
 
 Its fallback CLI (`scripts/image_gen.py`, needing `OPENAI_API_KEY` and the
 `openai` package) is run through `python3` from the `Base directory` header,
 as `web-search`'s script is. Its scripts are Codex's own, unmodified; its
-prose is adapted to this app's tool names and paths.
+prose is cut down and adapted to this app's tool names and paths.
 
 It is the one built-in that is **gated**:
 - It is always seeded, so a signed-out launch never retires it.

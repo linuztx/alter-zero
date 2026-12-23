@@ -1,245 +1,70 @@
-<!-- Adapted from OpenAI Codex's imagegen skill (Apache-2.0, see ../LICENSE.txt): changed for Alter Zero's `imagegen` tool and paths. -->
+<!-- Adapted from OpenAI Codex's imagegen skill (Apache-2.0, see ../LICENSE.txt): changed and shortened for Alter Zero's `imagegen` tool and paths. -->
 
-# CLI reference (`scripts/image_gen.py`)
+# The fallback CLI (`scripts/image_gen.py`)
 
-This file is for the fallback CLI mode only. Read it when the user explicitly asks to use `scripts/image_gen.py` / CLI / API / model controls, or after the user explicitly confirms that a transparent-output request should use the `gpt-image-1.5` true-transparency fallback path.
+For when the user chose the CLI, the API or a control only they have. Everything else goes through the built-in `imagegen` tool.
 
-`generate-batch` is a CLI subcommand in this fallback path. It is not a top-level mode of the skill.
-The word `batch` in a user request is not CLI opt-in by itself.
+## Set up
 
-## What this CLI does
-- `generate`: generate a new image from a prompt
-- `edit`: edit one or more existing images
-- `generate-batch`: run many generation jobs from a JSONL file after the user explicitly chooses CLI/API/model controls
-
-Real API calls require **network access** + `OPENAI_API_KEY`. `--dry-run` does not.
-
-## Quick start (works from any repo)
-Set a stable path to the skill CLI. The `Base directory` line at the top of the loaded `imagegen` skill names its folder:
-
-```
-export IMAGE_GEN="<base directory>/scripts/image_gen.py"
-```
-
-The scripts are seeded without the executable bit, so run them through `python3`.
-
-Install dependencies into that environment with its package manager. In uv-managed environments, `uv pip install ...` remains the preferred path.
-
-## Quick start
-
-Dry-run (no API call; no network required; does not require the `openai` package):
+The `Base directory` line at the top of the loaded skill names its folder. The scripts are seeded without the executable bit, so run them through `python3`:
 
 ```bash
-python3 "$IMAGE_GEN" generate \
-  --prompt "Test" \
-  --out output/imagegen/test.png \
-  --dry-run
+export IMAGE_GEN="<base directory>/scripts/image_gen.py"
+uv pip install openai pillow   # pillow only to downscale or cut out a background
 ```
 
-Notes:
-- One-off dry-runs print the API payload and the computed output path(s).
-- Repo-local finals should live under `output/imagegen/`.
+Outside a uv-managed environment, install them with that environment's own package manager, such as `python3 -m pip install openai pillow`.
 
-Generate (requires `OPENAI_API_KEY` + network):
+A real call needs network access and `OPENAI_API_KEY`, and the permission mode may ask the user to approve it. Without a key, ask the user to create one at https://platform.openai.com/api-keys and set the variable themselves, never to paste it in the chat. `--dry-run` needs neither, and prints the request and the output paths.
+
+## Commands
+
+Generate:
 
 ```bash
 python3 "$IMAGE_GEN" generate \
   --prompt "A cozy alpine cabin at dawn" \
-  --size 1024x1024 \
+  --size 1536x1024 --quality high \
   --out output/imagegen/alpine-cabin.png
 ```
 
-Edit:
+Edit, with `--image` repeated for each input, in the order the prompt names them:
 
 ```bash
 python3 "$IMAGE_GEN" edit \
   --image input.png \
-  --prompt "Replace only the background with a warm sunset" \
+  --prompt "Replace only the background with a warm sunset; keep the subject unchanged" \
   --out output/imagegen/sunset-edit.png
 ```
 
-## Guardrails
-- Use the bundled CLI directly (`python3 "$IMAGE_GEN" ...`) after activating the correct environment.
-- Do **not** create one-off runners (for example `gen_images.py`) unless the user explicitly asks for a custom wrapper.
-- **Never modify** `scripts/image_gen.py`. If something is missing, ask the user before doing anything else.
-- Do not silently downgrade from CLI `gpt-image-2` or built-in `imagegen` to CLI `gpt-image-1.5`; ask first unless the user explicitly requested `gpt-image-1.5`.
-
-## Defaults
-- Model: `gpt-image-2`
-- Supported model family for this CLI: GPT Image models (`gpt-image-*`)
-- Size: `auto`
-- Quality: `medium`
-- Output format: `png`
-- Default one-off output path: `output/imagegen/output.png`
-- Background: unspecified unless `--background` is set
-
-## gpt-image-2 size and model guidance
-
-`gpt-image-2` is the default model for new CLI fallback work.
-
-- Use `--quality low` for fast drafts, thumbnails, and quick iterations.
-- Use `--quality medium`, `--quality high`, or `--quality auto` for final assets, dense text, diagrams, identity-sensitive edits, and high-resolution outputs.
-- Square images are typically fastest. Use `--size 1024x1024` for quick square drafts.
-- If the user asks for 4K-style output, use `--size 3840x2160` for landscape or `--size 2160x3840` for portrait.
-- Do not pass `--input-fidelity` with `gpt-image-2`; this model always uses high fidelity for image inputs.
-- Do not use `--background transparent` with CLI `gpt-image-2`; ask before using `gpt-image-1.5` unless the user explicitly requested that model.
-
-Popular `gpt-image-2` sizes:
-- `1024x1024`
-- `1536x1024`
-- `1024x1536`
-- `2048x2048`
-- `2048x1152`
-- `3840x2160`
-- `2160x3840`
-- `auto`
-
-`gpt-image-2` size constraints:
-- max edge `<= 3840px`
-- both edges multiples of `16px`
-- long edge to short edge ratio `<= 3:1`
-- total pixels between `655,360` and `8,294,400`
-- outputs above `2560x1440` total pixels are experimental
-
-Fast draft:
+Many different prompts at once, one JSON object a line, in a file in the session scratchpad:
 
 ```bash
-python3 "$IMAGE_GEN" generate \
-  --prompt "A product thumbnail of a matte ceramic mug on a stone surface" \
-  --quality low \
-  --size 1024x1024 \
-  --out output/imagegen/mug-draft.png
+jobs="<scratchpad>/prompts.jsonl"
+cat > "$jobs" <<'JSON'
+{"prompt":"Hangar interior with a compact shuttle","use_case":"stylized-concept","size":"1536x1024","out":"hangar.png"}
+{"prompt":"Gray wolf in profile in a snowy forest","use_case":"photorealistic-natural","out":"wolf.png"}
+JSON
+python3 "$IMAGE_GEN" generate-batch --input "$jobs" --out-dir output/imagegen/batch
 ```
 
-Final 2K landscape:
+A transparent background, once the user agreed to `gpt-image-1.5`:
 
 ```bash
 python3 "$IMAGE_GEN" generate \
-  --prompt "A polished landing-page hero image of a matte ceramic mug on a stone surface" \
-  --quality high \
-  --size 2048x1152 \
-  --out output/imagegen/mug-hero.png
-```
-
-4K landscape:
-
-```bash
-python3 "$IMAGE_GEN" generate \
-  --prompt "A detailed architectural visualization at golden hour" \
-  --size 3840x2160 \
-  --quality high \
-  --out output/imagegen/architecture-4k.png
-```
-
-True transparent fallback request:
-
-Ask for confirmation before using this command unless the user explicitly requested `gpt-image-1.5`.
-
-```bash
-python3 "$IMAGE_GEN" generate \
-  --model gpt-image-1.5 \
+  --model gpt-image-1.5 --background transparent --output-format png \
   --prompt "A clean product cutout on a transparent background" \
-  --background transparent \
-  --output-format png \
   --out output/imagegen/product-cutout.png
 ```
 
-Explain that CLI `gpt-image-2` does not support `background=transparent`, so transparent CLI output requires the confirmed `gpt-image-1.5` fallback.
+## Options
 
-## Quality, input fidelity, and masks (CLI fallback only)
-These are explicit CLI controls. They are not built-in `imagegen` tool arguments.
+- `--model` is `gpt-image-2` unless set, `--size` `auto`, `--quality` `medium` and `--output-format` `png`. Use `--quality low` for drafts, and `medium` or `high` for finals, dense text, diagrams and faces. `image-api.md` lists the sizes each model takes.
+- `--n` makes variants of one prompt. Different assets need their own prompts, through `generate-batch`.
+- `--out` names the file, or `--out-dir` the folder for `image_1.png`, `image_2.png`. Keep finals under `output/imagegen/`. Pick a name that isn't taken: an existing file is refused only after the image was made and billed, unless `--force` is given.
+- `--prompt-file`, `--output-compression`, `--moderation` and `--downscale-max-dim N` (a smaller copy, `-web` added to its name) work in every command.
+- `--use-case`, `--scene`, `--subject`, `--style`, `--composition`, `--lighting`, `--palette`, `--materials`, `--text`, `--constraints` and `--negative` add the prompt's labeled lines. `--no-augment` sends the prompt as it is.
+- `edit` alone takes one `--mask` and `--input-fidelity low|high`, which `gpt-image-2` refuses.
+- `generate-batch` needs `--out-dir`, and takes `--concurrency` (5 unless set), `--max-attempts` and `--fail-fast`. Each line can set its own `model`, `size`, `quality`, `background`, `output_format`, `n`, `out` and prompt lines.
 
-- `--quality` works for `generate`, `edit`, and `generate-batch`: `low|medium|high|auto`
-- `--input-fidelity` is **edit-only** and validated as `low|high`; it is not supported for `gpt-image-2`
-- `--mask` is **edit-only**
-
-Example:
-
-```bash
-python3 "$IMAGE_GEN" edit \
-  --model gpt-image-1.5 \
-  --image input.png \
-  --prompt "Change only the background" \
-  --quality high \
-  --input-fidelity high \
-  --out output/imagegen/background-edit.png
-```
-
-Mask notes:
-- For multi-image edits, pass repeated `--image` flags. Their order is meaningful, so describe each image by index and role in the prompt.
-- The CLI accepts a single `--mask`.
-- Image and mask must be the same size and format and each under 50MB.
-- Masks must include an alpha channel.
-- If multiple input images are provided, the mask applies to the first image.
-- Masking is prompt-guided; do not promise exact pixel-perfect mask boundaries.
-- Use a PNG mask when possible; the script treats mask handling as best-effort and does not perform full preflight validation beyond file checks/warnings.
-- In the edit prompt, repeat invariants (`change only the background; keep the subject unchanged`) to reduce drift.
-
-## Output handling
-- Use the session scratchpad (or `tmp/imagegen/` where there is none) for temporary JSONL inputs or scratch files.
-- Use `output/imagegen/` for final outputs.
-- Reruns fail if a target file already exists unless you pass `--force`.
-- `--out-dir` changes one-off naming to `image_1.<ext>`, `image_2.<ext>`, and so on.
-- Downscaled copies use the default suffix `-web` unless you override it.
-
-## Common recipes
-
-Generate with augmentation fields:
-
-```bash
-python3 "$IMAGE_GEN" generate \
-  --prompt "A minimal hero image of a ceramic coffee mug" \
-  --use-case "product-mockup" \
-  --style "clean product photography" \
-  --composition "wide product shot with usable negative space for page copy" \
-  --constraints "no logos, no text" \
-  --out output/imagegen/mug-hero.png
-```
-
-Generate + also write a downscaled copy for fast web loading:
-
-```bash
-python3 "$IMAGE_GEN" generate \
-  --prompt "A cozy alpine cabin at dawn" \
-  --size 1024x1024 \
-  --downscale-max-dim 1024 \
-  --out output/imagegen/alpine-cabin.png
-```
-
-Generate multiple prompts concurrently (async batch):
-
-```bash
-mkdir -p tmp/imagegen output/imagegen/batch
-cat > tmp/imagegen/prompts.jsonl << 'EOF'
-{"prompt":"Cavernous hangar interior with a compact shuttle parked near the center","use_case":"stylized-concept","composition":"wide-angle, low-angle","lighting":"volumetric light rays through drifting fog","constraints":"no logos or trademarks; no watermark","size":"1536x1024"}
-{"prompt":"Gray wolf in profile in a snowy forest","use_case":"photorealistic-natural","composition":"eye-level","constraints":"no logos or trademarks; no watermark","size":"1024x1024"}
-EOF
-
-python3 "$IMAGE_GEN" generate-batch \
-  --input tmp/imagegen/prompts.jsonl \
-  --out-dir output/imagegen/batch \
-  --concurrency 5
-
-rm -f tmp/imagegen/prompts.jsonl
-```
-
-Notes:
-- `generate-batch` requires `--out-dir`.
-- generate-batch requires --out-dir.
-- Use `--concurrency` to control parallelism (default `5`).
-- Per-job overrides are supported in JSONL (for example `size`, `quality`, `background`, `output_format`, `output_compression`, `moderation`, `n`, `model`, `out`, and prompt-augmentation fields).
-- `--n` generates multiple variants for a single prompt; `generate-batch` is for many different prompts.
-- In batch mode, per-job `out` is treated as a filename under `--out-dir`.
-- For many requested deliverable assets, provide one prompt/job per distinct asset and use semantic filenames when possible.
-
-## CLI notes
-- Supported sizes depend on the model. `gpt-image-2` supports flexible constrained sizes; older GPT Image models support `1024x1024`, `1536x1024`, `1024x1536`, or `auto`.
-- True transparent CLI outputs require `output_format` to be `png` or `webp` and are not supported by `gpt-image-2`.
-- `--prompt-file`, `--output-compression`, `--moderation`, `--max-attempts`, `--fail-fast`, `--force`, and `--no-augment` are supported.
-- This CLI is intended for GPT Image models. Do not assume older non-GPT image-model behavior applies here.
-
-## See also
-- API parameter quick reference for fallback CLI mode: `references/image-api.md`
-- Prompt examples shared across both top-level modes: `references/sample-prompts.md`
-- Network and permission notes for fallback CLI mode: `SKILL.md`, *Fallback CLI mode only*
-- Built-in-first transparent image workflow: `SKILL.md`
+Run the bundled script as it is: don't write another runner or change it. If it lacks something, ask the user.
