@@ -1234,14 +1234,10 @@ impl ReplySource for LlmBackend {
                     })
                     .unwrap_or_default(),
             );
-            // The deferred tools whose schemas the context holds, the same
-            // way (docs/tools/tool-search.md *Loaded once*).
-            let loaded_tools =
-                std::cell::RefCell::new(super::tool_search::LoadedTools::from_messages(
-                    &deferred,
-                    &messages,
-                    secrets.as_ref(),
-                ));
+            // The deferred tools whose schemas the context holds, read off
+            // the messages when a round searches
+            // (docs/tools/tool-search.md *Loaded once*).
+            let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
             // The context's size at each round top, for the compaction step:
             // the gauge until the first usage frame, then the provider's count
             // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -1323,12 +1319,6 @@ impl ReplySource for LlmBackend {
                                 skill_starts.borrow_mut().compacted(&loaded);
                                 *loaded_skills.borrow_mut() = loaded;
                             }
-                            *loaded_tools.borrow_mut() =
-                                super::tool_search::LoadedTools::from_messages(
-                                    &deferred,
-                                    &rebuilt,
-                                    secrets.as_ref(),
-                                );
                             meter.reset();
                             return agent::RoundOutcome::Compacted(rebuilt);
                         }
@@ -1349,6 +1339,13 @@ impl ReplySource for LlmBackend {
                     let sent = msgs.len();
                     let (outcome, usage) =
                         stream_round_measured(&client, msgs, &tx, &cancel, max_retries);
+                    if searches(&outcome) {
+                        *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
+                            &deferred,
+                            msgs,
+                            secrets.as_ref(),
+                        );
+                    }
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
@@ -2243,6 +2240,15 @@ fn fork_messages(parent: &[ChatMessage], note: &str, directive: &str) -> Vec<Cha
     messages
 }
 
+/// Whether a round's reply asks for a tool search, the one call that needs
+/// to know what the context has loaded.
+fn searches(outcome: &agent::RoundOutcome) -> bool {
+    matches!(outcome, agent::RoundOutcome::ToolCalls { calls, .. }
+        if calls
+            .iter()
+            .any(|call| call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME))
+}
+
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
 /// requests share the lead's cached prefix, but the user's attention, task
@@ -2764,11 +2770,7 @@ fn spawn_subagent_run(
                 })
                 .unwrap_or_default(),
         );
-        let loaded_tools = std::cell::RefCell::new(super::tool_search::LoadedTools::from_messages(
-            &deferred,
-            &messages,
-            secrets.as_ref(),
-        ));
+        let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
         // The context's size at each round top, and the agent's own
         // background compaction (docs/context/background-compaction.md *Subagents*).
         let mut meter = PromptMeter::from_gauge(0, tools_overhead);
@@ -2808,11 +2810,6 @@ fn spawn_subagent_run(
                             skill_starts.borrow_mut().compacted(&loaded);
                             *loaded_skills.borrow_mut() = loaded;
                         }
-                        *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
-                            &deferred,
-                            &rebuilt,
-                            secrets.as_ref(),
-                        );
                         meter.reset();
                         return agent::RoundOutcome::Compacted(rebuilt);
                     }
@@ -2823,6 +2820,13 @@ fn spawn_subagent_run(
                 let sent = msgs.len();
                 let (outcome, usage) =
                     stream_round_measured(&client, msgs, &tx2, &cancel, max_retries);
+                if searches(&outcome) {
+                    *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
+                        &deferred,
+                        msgs,
+                        secrets.as_ref(),
+                    );
+                }
                 if let Some(usage) = usage {
                     meter.measured(usage.input, sent);
                 }
@@ -6260,6 +6264,44 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             serde_json::json!([{"type": "tool_reference", "tool_name": "mcp__fix__echo"}])
         );
         assert_eq!(messages_result(&requests[2], "s2"), ECHO_IS_LOADED);
+    }
+
+    /// Nor does a search reference a companion that a result in the context
+    /// loaded: the reference would cost its schema again.
+    #[test]
+    fn a_native_search_leaves_out_a_companion_a_result_loaded() {
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", r#"{"query":"select:bashsend"}"#),
+            messages_text("I had it."),
+        ]);
+        let backend = native_backend(port);
+        let context = vec![
+            ContextMessage::new(ContextRole::User, "start the server"),
+            ContextMessage::assistant_tool_calls(
+                "",
+                vec![ContextToolCall::new(
+                    "b1",
+                    "bash",
+                    r#"{"command":"npm run dev"}"#,
+                )],
+            ),
+            ContextMessage::tool_result(
+                "b1",
+                "[Still running as session 7: bashsend types into it.]",
+            ),
+            ContextMessage::new(ContextRole::Assistant, "Started."),
+            ContextMessage::new(ContextRole::User, "restart it"),
+        ];
+        let requests = requests_of_turn(&backend, &bodies, context);
+        let loaded = messages_result(&requests[0], "b1").to_string();
+        assert!(
+            loaded.contains("tool_reference") && loaded.contains("bashsend"),
+            "{loaded}"
+        );
+        assert_eq!(
+            messages_result(&requests[1], "s1"),
+            "bashsend is already loaded. Call it; do not load it again."
+        );
     }
 
     /// A compaction swapped in mid-turn takes the schema out of the context,

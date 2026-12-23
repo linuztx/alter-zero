@@ -784,8 +784,8 @@ release before replacing the running copy and its short name in place
   a session-lifetime cache would outlive the instructions it was protecting.
 - **Deferred tools load once per agent context, the same way**
   (`docs/tools/tool-search.md` *Loaded once*): the listing and the answer that
-  loads both say that a loaded tool stays loaded, and `LoadedTools`, seeded
-  from the agent's own `toolsearch` results, answers a search for one the
+  loads both say that a loaded tool stays loaded, and `LoadedTools`, read
+  off the agent's own messages when it searches, answers a search for one the
   context holds without its schema.
 - **A large paste collapses to a placeholder** (codex's large-paste handling —
   see `docs/input/paste.md`): a bracketed paste (`Event::Paste`) longer than

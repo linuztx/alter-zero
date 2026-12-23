@@ -760,9 +760,9 @@ pub fn defer_companions(specs: Vec<Value>, mode: ToolSearchMode) -> (Vec<Value>,
 /// The deferred tools whose schemas one agent's context holds, so a search
 /// for one of them doesn't load it again (`docs/tools/tool-search.md` *Loaded
 /// once*): the `skill` tool's rule ([`LoadedSkills`]) for tools. Read off the
-/// agent's messages as its turn starts, and again once a compaction has
-/// swapped them, since the schemas may have gone with it; each search in
-/// between adds what it loads.
+/// messages of the request each round of searches answered, so a compaction
+/// or a rewind needs no word of its own; each search of the round adds what
+/// it loads.
 ///
 /// [`LoadedSkills`]: super::skill::LoadedSkills
 #[derive(Debug, Default)]
@@ -775,9 +775,10 @@ impl LoadedTools {
     /// as the catalog has it now, a `toolsearch` result in them carries. A
     /// tool its server changed since is not among them, so it loads anew.
     ///
-    /// Only a search's own result counts: a native wire references no other
-    /// (`native_loads`). `secrets` are the session's, whose values the
-    /// recorded result holds masked.
+    /// So does each companion a result in them named, which a native wire
+    /// loads with that result ([`native_loads`]), or sends whole once a
+    /// refusal stepped it down. No other result counts. `secrets` are the
+    /// session's, whose values the recorded result holds masked.
     #[must_use]
     pub fn from_messages(
         catalog: &Catalog,
@@ -818,6 +819,11 @@ impl LoadedTools {
                 {
                     names.insert(name);
                 }
+            }
+        }
+        for load in native_loads(messages, catalog, true).into_values() {
+            if let Load::Companions(companions) = load {
+                names.extend(companions);
             }
         }
         Self { names }
@@ -2726,6 +2732,27 @@ mod tests {
             let (cell, _) = searched(&mut loaded, "select:mcp__github__get_issue");
             assert_eq!(cell, "Loaded 1 tool", "{messages:?}");
         }
+    }
+
+    /// A native wire loads a companion with the result that names it, so a
+    /// search for one has nothing to add; without that result it still loads.
+    #[test]
+    fn a_companion_its_parents_result_loaded_counts() {
+        let messages = [
+            calling(&[("b1", "bash", r#"{"command":"npm run dev"}"#)]),
+            answered(
+                "b1",
+                "[Still running as session 7: bashsend types into it.]",
+            ),
+        ];
+        let mut loaded = LoadedTools::from_messages(&catalog(), &messages, None);
+        let (cell, answer) = searched(&mut loaded, "select:bashsend");
+        assert_eq!(cell, "1 tool already loaded");
+        assert!(answered_names(&answer).is_empty(), "{answer}");
+        let quiet = [messages[0].clone(), answered("b1", "Done.")];
+        let mut loaded = LoadedTools::from_messages(&catalog(), &quiet, None);
+        let (cell, _) = searched(&mut loaded, "select:bashsend");
+        assert_eq!(cell, "Loaded 1 tool");
     }
 
     /// The context holds the schema it was given: once the server has another

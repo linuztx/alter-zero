@@ -223,19 +223,22 @@ mcp__vercel__get_domain_price is already loaded. Call it; do not load it again.
 - **A mixed search loads what is missing** and names the rest on that line,
   after its schemas. On Messages the references say what loaded, and the
   line is dropped with the other notes beside a load.
-- **The set is the context's.** It is read off the messages as a turn starts
+- **The set is the context's.** When a round's reply asks for a search, it is
+  read off the messages of the request that round answered
   (`LoadedTools::from_messages`): the tools the `toolsearch` results in them
-  carry the schema of. Each search in the turn adds what it loads, so the
-  second of two searches in one round is caught too. It is read again when a
-  compaction swaps the context mid-turn, since the schema may have gone with
-  it. A resume, a rewind and `/clear` need nothing of their own. An agent's
-  set is its own context's, and a fork's starts from the lead's.
+  carry the schema of. Each search of the round adds what it loads, so the
+  second of two is caught too. A compaction, a resume, a rewind and `/clear`
+  need nothing of their own: a schema that left the messages loads again. An
+  agent's set is its own context's, and a fork's starts from the lead's.
 - **The schema must be the one the catalog has now.** A server that changed a
   tool since leaves the old one in the context, so that tool loads anew.
   A secret's value masked in the record still matches.
-- **Only a search's answer counts**, since it is all a native wire
-  references: not a schema a refused call was answered with, nor a companion
-  its parent's result loaded.
+- **A companion counts once a result has named it**, since a native wire
+  loads it with that result (*Built-in tools*). Searching for `bashsend`
+  after a command went to the background would reference it a second time. A
+  wire stepped down sends the companions whole, so there is nothing to load
+  there either.
+- **No other result counts**: not a schema a refused call was answered with.
 - **Keywords count the same tools.** A keyword search ranks and stops at
   `max_results` as ever, then loads what is missing of what it found. The same
   words a second time load nothing, rather than the next tools down.
@@ -756,7 +759,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` |
 | the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`) |
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`) |
-| loading a tool once | `tool_search::LoadedTools`, read off the messages beside `skill::LoadedSkills` as the lead's and a subagent's turn starts and after a compaction swap (`src/llm/backend.rs`), and handed to `run_tool_search` |
+| loading a tool once | `tool_search::LoadedTools`, read off a round's messages in the lead's and a subagent's round closures when its reply searches (`src/llm/backend.rs`), and handed to `run_tool_search` |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
 | answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` |
