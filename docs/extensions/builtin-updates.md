@@ -263,12 +263,12 @@ whoever runs the newest build must not rewrite it.
 
 `smoke.sh` Phase 166 plays an install an older build made against the real
 binary, once for each way a release can first be launched. Interactive: the
-unedited `explore.md` it seeded replaced and the toast saying so, an edited
-`skill-creator/SKILL.md` kept with its `.new` and the card, and a second
-launch — the `.new` deleted — quiet and writing nothing back. Headless first:
-the agent brought up to date, no `.new` written, and the interactive launch
-after it making the offer. A bare `--resume` first: the card landing once the
-picked conversation is back on screen. The older `explore.md` it plants is a
-development version the history lists, byte for byte. Retirement and a `.new`
-mid-merge are `builtins::tests`' alone: every file retired so far is too long to
-plant byte for byte in a phase.
+unedited `explore.md` it seeded replaced and the unedited `jina-reader` removed
+with its folder, the toast saying both, an edited `skill-creator/SKILL.md` kept
+with its `.new` and the card, and a second launch — the `.new` deleted — quiet
+and writing nothing back. Headless first: the agent brought up to date, the
+retired skill gone, no `.new` written, and the interactive launch after it making
+the offer. A bare `--resume` first: the card landing once the picked conversation
+is back on screen, and a `jina-reader` the user had edited still there. The older
+`explore.md` and the `jina-reader` it plants are versions the history lists, byte
+for byte. A `.new` mid-merge is `builtins::tests`' alone.
