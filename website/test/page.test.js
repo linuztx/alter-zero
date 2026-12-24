@@ -202,12 +202,17 @@ test('the fire has the app\'s permission modes, most careful first, and is lit f
 });
 
 test('the cron line is the one in the guide, and its flags are the app\'s', () => {
-  const line = words(page.querySelector('#night .listing'));
+  const listing = page.querySelector('#night .listing');
+  const line = words(listing);
   assert.ok(read('docs/guides/scripting-and-ci.md').includes(line), line);
   const cli = read('src/cli.rs');
   for (const [flag] of line.matchAll(/--[a-z-]+/g)) assert.ok(cli.includes(flag), flag);
   // It runs the tests, and with nobody there to ask, `edit` refuses every command
   assert.match(line, / --permission-mode auto /);
+  // However narrow the window, a flag isn't broken at its hyphens or torn from its value
+  const kept = [...listing.querySelectorAll('.keep')].map(words);
+  for (const [flag] of line.matchAll(/(?<= )--?[a-z][a-z-]*( [^-"\s]\S*)?/gi)) assert.ok(kept.includes(flag), `${flag} may break`);
+  assert.match(file('style.css'), /^\.keep \{ white-space: nowrap; \}$/m);
 });
 
 test('the slash commands and keys it mentions are the app\'s', () => {
