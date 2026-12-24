@@ -1067,7 +1067,7 @@ pub(super) const CLASSIFIER_VIEW_NOTE_OFF: &str =
 /// — three rows of an 80-column terminal, enough to read what a section is
 /// about. The overflowing line is cut and closed with `…`; the section's
 /// remaining lines fold into the counted row under it. Shown whole, the
-/// 3.6 KB rubric would push the live block the page exists for sixty rows
+/// 4 KB rubric would push the live block the page exists for sixty rows
 /// down (`docs/tools/permissions.md`).
 pub(super) const CLASSIFIER_PROMPT_PEEK_COLS: usize = 240;
 

@@ -108,6 +108,12 @@ release heading when a version is cut.
   prompt.
   [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
 
+- **The agent's own prompts are shorter.** The instructions behind auto mode's
+  safety check, recaps, conversation titles, subagents, forks and `/init` say
+  the same in about a fifth fewer words. The safety check now knows PowerShell
+  commands and that the history it reads spans the whole conversation, and
+  `/init` reads the repository before it writes `AGENTS.md`.
+
 - **`web-search` moves on by itself when a provider fails.** Its six scripts are
   now one, which asks Keenable, Exa, Parallel, Tavily and Jina Reader in turn
   until one answers, where the agent used to pick the next script itself. It

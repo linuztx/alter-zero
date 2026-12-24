@@ -29,7 +29,9 @@ can't start it while a task is running.
 
 The port mirrors that shape exactly; every piece rides existing machinery.
 
-- **`prompts/init.md`** — codex's `prompt_for_init_command.md`, verbatim.
+- **`prompts/init.md`** — codex's `prompt_for_init_command.md`, shortened: the
+  same guide, sections and word count, the same rule about an existing file,
+  and one more, to read the repository first and write only what it shows.
   Compiled in as `app::INIT_PROMPT` via `include_str!` (the
   `prompts/compact_prompt.md` seam — wording stays in maintainable
   markdown, not a Rust string).

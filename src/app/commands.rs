@@ -57,8 +57,8 @@ pub const FORK_BUSY_NOTICE: &str = "/fork is disabled while a task is in progres
 /// neither it nor its copy could be found again. See `docs/sessions/fork.md`.
 pub const FORK_EMPTY_NOTICE: &str = "Nothing to fork";
 
-/// Codex's `/init` prompt (`prompts/init.md`, its `prompt_for_init_command.md`
-/// verbatim): generate an `AGENTS.md` contributor guide — never overwriting an
+/// The `/init` prompt (`prompts/init.md`, codex's `prompt_for_init_command.md`
+/// shortened): generate an `AGENTS.md` contributor guide — never overwriting an
 /// existing one. Submitted as a **regular user turn** ([`Action::Submit`]), so
 /// the model's agentic tool loop does the exploring and writing; the prompt is
 /// the whole feature. See `docs/slash-commands/init.md`.

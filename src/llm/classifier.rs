@@ -966,6 +966,26 @@ mod tests {
     }
 
     #[test]
+    fn the_system_prompt_briefs_the_classifier_on_powershell() {
+        // A PowerShell request names its dialect (`shell_prompt`); the rubric
+        // must say the shell rules reach it, whatever the cmdlets are called.
+        assert!(
+            CLASSIFIER_SYSTEM_PROMPT.contains("PowerShell"),
+            "prompts/classifier.md never mentions PowerShell"
+        );
+    }
+
+    #[test]
+    fn the_system_prompt_says_the_context_spans_the_conversation() {
+        // Both halves of the context are rolling windows over the
+        // conversation; a prompt that calls them this turn's misdates them.
+        assert!(
+            !CLASSIFIER_SYSTEM_PROMPT.contains("this turn"),
+            "prompts/classifier.md says the task context is one turn's"
+        );
+    }
+
+    #[test]
     fn the_user_prompt_carries_command_description_and_cwd() {
         let prompt = classifier_user_prompt("ls -la", Some("List files"), "/home/user/proj");
         assert!(prompt.contains("Working directory: /home/user/proj"));
