@@ -80,7 +80,6 @@ _ZN10alter_zero10subprocess12find_on_path17h*
 _ZN10alter_zero10subprocess18is_executable_file17h*
 _ZN10alter_zero10subprocess30run_detached_exec_if_requested17h*
 _ZN10alter_zero11frontmatter14truncate_chars17h*
-_ZN10alter_zero11frontmatter4fold17h*
 _ZN10alter_zero11frontmatter5split17h*
 _ZN10alter_zero11frontmatter7scalars17h*
 _ZN10alter_zero11frontmatter7unquote17h*
@@ -638,7 +637,6 @@ _ZN10alter_zero4term6anchor10row_buffer17h*
 _ZN10alter_zero4term6anchor11changed_row17h*
 _ZN10alter_zero4term6anchor12changed_rows28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero4term6anchor13changed_cells17h*
-_ZN10alter_zero4term6anchor6Anchor6paints17h*
 _ZN10alter_zero4term6anchor6Anchor7painted17h*
 _ZN10alter_zero4term6anchor6Anchor8take_due17h*
 _ZN10alter_zero4term6anchor9span_cols17h*
@@ -740,6 +738,7 @@ _ZN10alter_zero8builtins1_90_$LT$impl$u20$serde_core..ser..Serialize$u20$for$u20
 _ZN10alter_zero8builtins4sync17h*
 _ZN10alter_zero8builtins8Manifest5parse17h*
 _ZN10alter_zero8builtins8Manifest6settle17h*
+_ZN10alter_zero8builtins8Manifest7restore17h*
 _ZN10alter_zero8builtins8Manifest7to_json17h*
 _ZN10alter_zero8builtins9plan_sync17h*
 _ZN10alter_zero8builtins9sync_with17h*
@@ -800,6 +799,7 @@ _ZN10serde_json2de8from_str17h*
 _ZN10serde_json3ser18format_escaped_str17h*
 _ZN10serde_json4read9SliceRead14skip_to_escape17h*
 _ZN10serde_json4read9SliceRead19skip_to_escape_slow17h*
+_ZN10serde_json5value2de82_$LT$impl$u20$serde_core..de..Deserialize$u20$for$u20$serde_json..value..Value$GT$11deserialize17h*
 _ZN10serde_json5value3ser81_$LT$impl$u20$serde_core..ser..Serialize$u20$for$u20$serde_json..value..Value$GT$9serialize17h*
 _ZN111_$LT$alloc..vec..Vec$LT$T$GT$$u20$as$u20$alloc..vec..spec_from_iter_nested..SpecFromIterNested$LT$T$C$I$GT$$GT$9from_iter17h*
 _ZN113_$LT$core..ops..try_trait..Wrapped$LT$T$C$A$C$F$GT$$u20$as$u20$core..ops..function..FnMut$LT$$LP$A$C$$RP$$GT$$GT$8call_mut17h*
@@ -819,6 +819,7 @@ _ZN11signal_hook8iterator7backend6Handle10add_signal17h*
 _ZN120_$LT$alloc..collections..btree..set..BTreeSet$LT$T$GT$$u20$as$u20$core..iter..traits..collect..FromIterator$LT$T$GT$$GT$9from_iter17h*
 _ZN121_$LT$winnow..combinator..impls..Map$LT$F$C$G$C$I$C$O$C$O2$C$E$GT$$u20$as$u20$winnow..parser..Parser$LT$I$C$O2$C$E$GT$$GT$10parse_next17h*
 _ZN126_$LT$std..thread..thread..thread_name_string..ThreadNameString$u20$as$u20$core..convert..From$LT$alloc..string..String$GT$$GT$4from17h*
+_ZN129_$LT$$u5b$core..mem..maybe_uninit..MaybeUninit$LT$T$GT$$u3b$$u20$N$u5d$$u20$as$u20$core..array..iter..iter_inner..PartialDrop$GT$12partial_drop17h*
 _ZN12ratatui_core4text4span4Span16styled_graphemes17h*
 _ZN12ratatui_core6buffer4cell4Cell10set_symbol17h*
 _ZN12ratatui_core6buffer4cell4Cell12merge_symbol17h*
@@ -1555,10 +1556,15 @@ _ZN9toml_edit6parser7strings12basic_string17h*
 _ZN9toml_edit6parser7strings6string17h*
 _ZN9toml_edit6parser7strings7escaped17h*
 _ZN9toml_edit6parser8document12parse_keyval17h*
+ceil
+ceilf
+floor
+floorf
 main
 round
 roundf
 trunc
+truncf
 [a first run]
 _ZN104_$LT$rustls..crypto..ring..tls12..GcmAlgorithm$u20$as$u20$rustls..crypto..cipher..Tls12AeadAlgorithm$GT$4fips17h*
 _ZN10alter_zero3app10tool_group12group_counts17h*
