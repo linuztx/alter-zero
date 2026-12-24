@@ -52,7 +52,7 @@ use and extending the agent. Every other folder here is design notes.
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr or herdr-core |
-| [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
+| [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the website, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
 | [testing/](testing/) | The smoke suite and the dummy backend |
 
@@ -113,7 +113,7 @@ For a whole area:
 | `scripts/idle_mem.py`, `scripts/test_idle_mem.py` | [performance/idle-cpu](performance/idle-cpu.md), [performance/memory](performance/memory.md) |
 | `scripts/active_cpu.py`, `scripts/test_active_cpu.py` | [performance/startup](performance/startup.md), [performance/input-latency](performance/input-latency.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md), [distribution/installer-hatching](distribution/installer-hatching.md) for what `install.sh` draws, [distribution/command-name](distribution/command-name.md), [architecture/windows](architecture/windows.md) for native Windows |
-| `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
+| `npm/`, `aur/`, `docker/`, `telemetry/`, `website/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md), [distribution/website](distribution/website.md) |
 | `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
 
@@ -346,6 +346,7 @@ message — is the page of that name below.
 | [using-subagents](guides/using-subagents.md) | guides |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |
+| [website](distribution/website.md) | distribution |
 | [windows](architecture/windows.md) | architecture |
 | [worktree](sessions/worktree.md) | sessions |
 | [write-streaming](tools/write-streaming.md) | tools |

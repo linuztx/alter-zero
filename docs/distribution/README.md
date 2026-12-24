@@ -2,8 +2,8 @@
 
 How a release is cut and reaches users, and what an install reports back: the
 release pipeline and the install scripts, the `az` command they add, the npm,
-AUR and Docker packages, the daily update check, and telemetry. These are the
-user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
+AUR and Docker packages, the website, the daily update check, and telemetry.
+These are the user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
 | [npm.md](npm.md) | The npm launcher package and its four platform packages | `npm/`, `scripts/release/npm.sh` |
 | [aur.md](aur.md) | The Arch User Repository recipes, source and binary | `aur/` |
 | [docker.md](docker.md) | The headless Kali container image and its launcher scripts | `docker/` |
+| [website.md](website.md) | The landing page: what each part of it says, how its facts are held to the repository, how it is drawn and hosted | `website/` |
 | [update.md](update.md) | The once-a-day release check and `alter-zero update` | `src/update.rs`, `src/tui/update.rs`, `src/tui/update_cli.rs` |
 | [telemetry.md](telemetry.md) | The anonymous daily usage ping and its collector | `src/telemetry.rs`, `src/tui/telemetry.rs`, `telemetry/` |
 
