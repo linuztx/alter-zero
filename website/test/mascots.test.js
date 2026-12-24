@@ -42,10 +42,23 @@ test('a cell is two dots wide and four tall, and a quadrant fills its quarter', 
   assert.deepEqual(blocks(['', '▀']), [[0, 4, 1, 2], [1, 4, 1, 2]]);
 });
 
-test('a sleeping eye is a line, not a hole', () => {
-  const eyes = blocks(['━']);
-  assert.equal(eyes.length, 1);
-  const [, top, wide, high] = eyes[0];
-  assert.deepEqual([wide, high], [2, 1]);
-  assert.ok(top > 0 && top < 4);
+/** Every dot that a piece of block art fills. */
+const dots = (art) => new Set(blocks(art).flatMap(([x, y, w, h]) =>
+  Array.from({ length: w * h }, (_, i) => `${x + (i % w)},${y + Math.floor(i / w)}`)));
+
+test('a sleeping eye is a thin line left open in his face, as the app cuts it', () => {
+  const lids = read('src/app/mascot_motion.rs').match(/MASCOT_LIDS: \[char; 2\] = \['(.)', '(.)'\]/).slice(1);
+  for (const lid of lids) {
+    const filled = dots([lid]);
+    const open = [...dots(['█'])].filter((dot) => !filled.has(dot)).map((dot) => dot.split(','));
+    assert.deepEqual(open.map(([x]) => x), ['0', '1'], `${lid} leaves more open than a line across the eye`);
+    assert.equal(open[0][1], open[1][1], `${lid} is not level`);
+  }
+});
+
+test('asleep, his face is whole but for his two closed eyes, where the open ones were', () => {
+  const [awake, asleep] = [dots(CREST.rest), dots(CREST.asleep)];
+  const open = [...dots(CREST.shut)].filter((dot) => !asleep.has(dot));
+  assert.deepEqual(open, ['4,5', '5,5', '12,5', '13,5']);
+  for (const dot of open) assert.ok(!awake.has(dot), dot);
 });
