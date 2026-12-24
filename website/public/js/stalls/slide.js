@@ -1,10 +1,11 @@
-// The helter-skelter down the right margin, and Crest in his ring beside
+// The helter-skelter down the right margin, and Crest in his duck beside
 // whatever is being read. See docs/distribution/website.md *The page*.
 import { lay } from '../page.js';
-import { FONT, GLASS, INK, RAMP, TINT } from '../paints.js';
-import { Pix, clamp, grain, ink, pickInk } from '../pixels.js';
+import { FONT, INK, RAMP } from '../paints.js';
+import { clamp, grain, ink, pickInk } from '../pixels.js';
 import { within } from '../stage.js';
 import { CREST } from '../mascots.js';
+import { duck } from './duck.js';
 
 /** Dots down the page from one turn of the slide to the next. */
 export const TURN = 64;
@@ -13,6 +14,9 @@ const TOWER = 13;
 const SLIDE = 21;
 /** CSS pixels to a dot, wherever there is room for the slide. */
 const U = 4;
+/** Where on his canvas the duck meets the slide, and how far across it he sits: the duck's head is in front of him. */
+const SEAT = [30, 44];
+const HIM = 26;
 
 /** Where the tower stands on a page of this size, in dots: its middle, its top and its foot. `null` where the margin is too thin. */
 export const mastFor = (width, height) => (width < 1000 ? null : {
@@ -23,41 +27,37 @@ export const mastFor = (width, height) => (width < 1000 ? null : {
 
 const turns = (y, mast) => (y / U - mast.top) / TURN;
 
-/** Whether the slide passes in front of the tower `y` pixels down the page. */
-export const inFront = (y, mast) => Math.cos(turns(y, mast) * 2 * Math.PI) > 0;
-
-/** He never waits behind the tower: a stop on the far side slides on to the next one in front. */
-export function parking(y, mast, first, last) {
-  const part = turns(y, mast) - Math.floor(turns(y, mast));
-  return clamp(part > 0.12 && part < 0.9 ? y + (0.9 - part) * TURN * U : y, first, last);
+/** Where the slide is `y` pixels down the page: how many dots from the tower's middle, and whether in front of it. */
+export function bend(y, mast) {
+  const angle = turns(y, mast) * 2 * Math.PI;
+  return { x: Math.round(Math.sin(angle) * (SLIDE - 3)), front: Math.cos(angle) > 0 };
 }
 
 /**
- * The ring he slides in. On the stripes his blue is no brighter than what is behind it,
- * so he sits in the dark, as he does in the claw machine.
+ * Where he waits for whoever is reading `y` pixels down the page. There is one place on each turn, in front of the
+ * tower: beside it, half of the duck would be off the page.
  */
-function ring() {
-  const P = new Pix(31, 21);
-  for (let j = 0; j < P.h; j += 1) {
-    for (let i = 0; i < P.w; i += 1) {
-      const [x, y] = [(i - 15) / 15.5, (j - 10) / 10.5];
-      const d = Math.hypot(x, y);
-      if (d > 1) continue;
-      // Light catches it along the top left, in two strokes
-      const glint = d > 0.72 && d < 0.84 && y < -0.35 && x > -0.75 && x < 0.1 && Math.abs(x + 0.22) > 0.08;
-      const tube = pickInk(GLASS, 0.75 + j / 9 + Math.abs(d - 0.74) * 3, i, j);
-      P.dot(i, j, d > 0.9 || d < 0.6 ? INK.K : glint ? INK.B : tube);
-    }
-  }
-  return P;
+export function stop(y, mast) {
+  const last = Math.floor((mast.base - 26 - mast.top) / TURN);
+  return (mast.top + clamp(Math.round(turns(y, mast)), 0, last) * TURN) * U;
+}
+
+/**
+ * How many pixels he slides in a frame, with `far` to go and `speed` pixels a frame behind him. He pushes off
+ * slowly and comes to rest slowly, and hurries when it is a long way. A `dt` of 1 is a frame of the usual length.
+ */
+export function glide(far, speed, dt) {
+  const left = Math.abs(far);
+  const push = Math.max(0, speed * Math.sign(far)) + (3 + left * 0.005) * dt;
+  return Math.sign(far) * Math.min(left * (1 - Math.exp(-0.17 * dt)), Math.min(push, 46 + left * 0.05) * dt);
 }
 
 export class Rider {
   constructor(fair, canvas) {
     this.fair = fair;
     this.canvas = canvas;
-    this.ring = ring();
-    /** How many frames in a row he has sat still. */
+    /** Pixels to a frame of the usual length, and how many frames in a row he has sat still. */
+    this.speed = 0;
     this.rest = 0;
     fair.stage.play(canvas, 26, (t, still) => this.draw(t, still), canvas.parentNode);
   }
@@ -72,14 +72,14 @@ export class Rider {
     const fast = Math.abs(v) > 5;
     this.rest = Math.abs(v) < 0.4 ? this.rest + 1 : 0;
 
-    const angle = turns(this.y, mast) * 2 * Math.PI;
-    const front = Math.cos(angle) > 0;
-    const left = Math.round(mast.x + Math.sin(angle) * (SLIDE - 3)) - 30;
+    const { x, front } = bend(this.y, mast);
+    const left = mast.x + x - SEAT[0];
     const { g, H, P } = fair.paper(canvas, U);
-    canvas.style.transform = `translate(${left * U}px, ${(Math.round(this.y / U) - 44) * U}px)`;
+    canvas.style.transform = `translate(${left * U}px, ${(Math.round(this.y / U) - SEAT[1]) * U}px)`;
 
-    P.paste(this.ring, 15, 26);
-    P.mascot(this.face(t, still, fast, up), 21, 31 + (up && t % 240 < 120 ? -1 : 0), 1, TINT.crest, INK.K);
+    // It bobs where it waits, and hops on its way back up
+    const lift = up ? (t % 240 < 120 ? 1 : 0) : still ? 0 : Math.round(Math.sin(t / 420) * 0.6);
+    duck(P, this.face(t, still, fast, up), HIM, SEAT[1] + 2 - lift, up);
     if (!front) P.rect(mast.x - TOWER - 1 - left, 0, TOWER * 2 + 3, H, 0);
     lay(g, P, U);
     if (!still && fast && !up && front) this.shout(g, t, v);
@@ -88,15 +88,12 @@ export class Rider {
   /** Slides towards whatever is being read, and returns how far that was. */
   move(t, still, mast) {
     const { reading } = this.fair;
-    const first = mast.top * U;
-    const last = (mast.base - 26) * U;
-    const at = clamp(reading < innerHeight * 0.52 ? first : reading, first, last);
-    const goal = still ? first : parking(at, mast, first, last);
+    const goal = stop(still || reading < innerHeight * 0.52 ? 0 : reading, mast);
     if (this.y === undefined || still) this.y = goal;
     const dt = clamp(t - (this.t ?? t), 0, 90) / 38;
-    const pace = (46 + Math.abs(goal - this.y) * 0.03) * dt;
-    const v = clamp((goal - this.y) * (1 - Math.exp(-0.17 * dt)), -pace, pace);
     this.t = t;
+    const v = glide(goal - this.y, this.speed, dt);
+    this.speed = dt ? v / dt : 0;
     this.y += v;
     return v;
   }
@@ -105,7 +102,7 @@ export class Rider {
     if (still) return CREST.arms;
     if (fast) return up ? CREST.wide : t % 260 < 130 ? CREST.arms : CREST.flare;
     const { pointer } = this.fair;
-    if (this.rest > 50 && pointer.t > 0) return within(this.canvas, pointer)[0] < 120 ? CREST.left : CREST.right;
+    if (this.rest > 50 && pointer.t > 0) return within(this.canvas, pointer)[0] < HIM * U ? CREST.left : CREST.right;
     return t % 4100 < 170 ? CREST.shut : CREST.rest;
   }
 
@@ -115,7 +112,7 @@ export class Rider {
     g.font = `600 24px ${FONT.sign}`;
     g.textAlign = 'center';
     [...word].forEach((c, i) => {
-      const x = 120 + (i - (word.length - 1) / 2) * 17;
+      const x = HIM * U + (i - (word.length - 1) / 2) * 17;
       const y = 96 - Math.abs(Math.sin(t / 90 + i)) * 8;
       g.fillStyle = '#3a1230';
       g.fillText(c, x + 3, y + 3);
@@ -161,8 +158,8 @@ function drum(P, cx, top, base) {
       P.dot(cx + x, y, c);
     }
   }
-  // A lit window on every other floor
-  for (let y = top + 44; y < base - 30; y += TURN) {
+  // A lit window on every other floor, clear of where he waits
+  for (let y = top + 18; y < base - 30; y += TURN) {
     P.rect(cx - 4, y - 1, 8, 11, INK.K);
     P.rect(cx - 3, y - 2, 6, 1, INK.K);
     for (let j = 0; j < 9; j += 1) {

@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { BLUES } from '../testkit/crest.js';
 import { BENCH } from '../public/js/facts.js';
+import { CREST } from '../public/js/mascots.js';
+import { INK, RAMP, TINT } from '../public/js/paints.js';
+import { Pix } from '../public/js/pixels.js';
 import { announcer, clockAt } from '../public/js/stalls/derby.js';
 import { climb } from '../public/js/stalls/striker.js';
-import { TURN, inFront, mastFor, parking } from '../public/js/stalls/slide.js';
+import { duck } from '../public/js/stalls/duck.js';
+import { TURN, bend, glide, mastFor, stop, tower } from '../public/js/stalls/slide.js';
 import { Pit } from '../public/js/stalls/bugs.js';
 import { Claw, PRIZES, spot } from '../public/js/stalls/claw.js';
 import { Sweeper } from '../public/js/stalls/night.js';
@@ -49,15 +54,69 @@ test('there is a slide only where the page has a margin for it', () => {
   assert.ok(mast.base * 4 < 8000);
 });
 
-test('he never stops behind the tower, and never slides back up to avoid it', () => {
-  const mast = mastFor(1440, 8000);
-  const [first, last] = [mast.top * 4, (mast.top + TURN * 20) * 4];
-  for (let y = first; y < last - TURN * 4; y += 1) {
-    const stop = parking(y, mast, first, last);
-    assert.ok(stop >= y && stop - y < TURN * 4, String(y));
-    assert.ok(inFront(stop, mast), `${y} stops at ${stop}`);
+test('he waits beside what is being read, always where the slide is in front of the tower', () => {
+  for (const height of [7800, 8000, 8190]) {
+    const mast = mastFor(1440, height);
+    const [first, foot] = [mast.top * 4, mast.base * 4];
+    let before = first;
+    for (let y = 0; y < height; y += 1) {
+      const at = stop(y, mast);
+      const { x, front } = bend(at, mast);
+      assert.ok(x === 0 && front, `${y} stops at ${at}`);
+      assert.ok(at >= before, `reading on to ${y} sent him back up`);
+      assert.ok(at >= first && at < foot - 100, `${at} is off the slide`);
+      if (y > first && y < foot - TURN * 4) assert.ok(Math.abs(at - y) <= TURN * 4, `${at} is not beside ${y}`);
+      before = at;
+    }
   }
-  assert.equal(parking(last, mast, first, last), last);
+});
+
+test('he pushes off slowly and comes to rest slowly, and a long way is no trouble', () => {
+  /** What he slides in each frame until he is there. */
+  const ride = (far, dt = 1) => {
+    const slid = [];
+    for (let left = far; Math.abs(left) > 2; left -= slid.at(-1)) {
+      slid.push(glide(left, (slid.at(-1) ?? 0) / dt, dt));
+      assert.ok(slid.at(-1) / left > 0 && slid.at(-1) / left <= 1, `${slid.at(-1)} of ${left}`);
+      assert.ok(slid.length < 200, 'he never gets there');
+    }
+    return slid;
+  };
+  for (const turn of [TURN * 4, -TURN * 4]) {
+    const slid = ride(turn).map(Math.abs);
+    assert.ok(slid[0] < 6 && slid.at(-1) < 6, `off at ${slid[0]}, there at ${slid.at(-1)}`);
+    assert.ok(slid.length > 22 && slid.length < 36, `once round takes ${slid.length} frames`);
+  }
+  assert.ok(ride(7000).length * 38 < 3000);
+  // On a slow machine there are fewer frames, and they are longer
+  assert.ok(Math.abs(ride(TURN * 4, 2).length * 2 - ride(TURN * 4).length) < 6);
+});
+
+test('the duck hides nothing of him, whichever way it looks', () => {
+  const blues = (P) => P.d.filter((dot) => BLUES.has(dot)).length;
+  for (const name of ['rest', 'shut', 'left', 'right', 'wide', 'arms', 'flare']) {
+    const alone = new Pix(60, 70);
+    alone.mascot(CREST[name], 17, 20, 1, TINT.crest, INK.K);
+    for (const left of [false, true]) {
+      const P = new Pix(60, 70);
+      duck(P, CREST[name], 26, 46, left);
+      assert.equal(blues(P), blues(alone), `${name}, looking ${left ? 'left' : 'right'}`);
+    }
+  }
+});
+
+test('nothing but the tower\'s stripes is behind his face where he waits', () => {
+  const mast = mastFor(1440, 8000);
+  const P = new Pix(mast.x + 30, mast.base + 1);
+  tower(P, mast);
+  const stripes = new Set([...RAMP.red, ...RAMP.cream]);
+  for (let foot = mast.top; foot < mast.base - 26; foot += TURN) {
+    for (let y = foot - 17; y < foot - 7; y += 1) {
+      for (let x = mast.x - 12; x < mast.x + 12; x += 1) {
+        assert.ok(stripes.has(P.d[y * P.w + x]), `something else is ${foot - y} dots over his feet at ${foot}`);
+      }
+    }
+  }
 });
 
 // The bug pit

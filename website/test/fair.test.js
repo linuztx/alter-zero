@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../testkit/browser.js';
-import { surrounds } from '../testkit/crest.js';
+import { BLUES, surrounds } from '../testkit/crest.js';
 import { AGENTS, COMMANDS } from '../public/js/facts.js';
+import { INK } from '../public/js/paints.js';
 
 // Where things are, near enough: left, top, width, height. The first line that fits an element counts.
 const WIDE = {
@@ -101,11 +102,11 @@ for (const [name, place] of [['a wide window', WIDE], ['a phone', PHONE]]) {
   test(`on ${name}, Crest stands out wherever he turns up`, async () => {
     const page = await visit({ place });
     /** Most of the time, that is: the tower or a barrier may be in front of him for a moment. */
-    const dark = async (selector, reach) => {
+    const dark = async (selector) => {
       const looks = [];
       for (let i = 0; i < 12; i += 1) {
         await page.advance(300);
-        const share = surrounds(page.sheet(page.find(selector)), reach);
+        const share = surrounds(page.sheet(page.find(selector)));
         if (share !== undefined) looks.push(share);
       }
       assert.ok(looks.length > 6, `he was hardly on ${selector}`);
@@ -119,7 +120,7 @@ for (const [name, place] of [['a wide window', WIDE], ['a phone', PHONE]]) {
     await dark('#derby canvas');
     await go(page, '#striker');
     await dark('#striker canvas');
-    if (place === WIDE) await dark('.rider', 3);
+    if (place === WIDE) await dark('.rider');
     await go(page, '#bugs');
     await page.press('.fix');
     await page.advance(1500);
@@ -145,6 +146,50 @@ for (const [name, place] of [['a wide window', WIDE], ['a phone', PHONE]]) {
     assert.deepEqual(page.errors, []);
   });
 }
+
+/** Where on the page the slide's own canvas has dots that `wanted` picks, in pixels across; nothing if it has none. */
+function across(page, wanted) {
+  const canvas = page.find('.rider');
+  const { data, width } = page.sheet(canvas);
+  const [, left] = canvas.style.transform.match(/^translate\((-?\d+)px/).map(Number);
+  const columns = [...new Uint32Array(data.buffer)].flatMap((dot, i) => (wanted(dot) ? [left + (i % width) * 4] : []));
+  return columns.length ? [Math.min(...columns), Math.max(...columns) + 4] : undefined;
+}
+const him = (dot) => BLUES.has(dot);
+const beak = (dot) => dot === INK.R;
+
+for (const width of [1000, 1440]) {
+  test(`${width} pixels wide, all of the duck is on the page wherever he waits`, async () => {
+    const places = [['.fair, .sky', [0, 0, width, 8000]], ...WIDE.places];
+    const page = await visit({ place: { size: [width, 900], places } });
+    for (let y = 0; y < 7100; y += 710) {
+      page.scrollTo(y);
+      await page.advance(3000);
+      assert.ok(across(page, him) && across(page, beak), `he is behind the tower at ${y}`);
+      assert.ok(across(page, Boolean)[1] <= width, `the duck is cut off at ${y}`);
+    }
+  });
+}
+
+test('the duck looks where he is going', async () => {
+  const page = await visit();
+  /** Which side of him its beak is, each time that both can be seen. */
+  const sides = async (ms) => {
+    const seen = new Set();
+    for (let i = 0; i < ms; i += 100) {
+      await page.advance(100);
+      const [face, bill] = [across(page, him), across(page, beak)];
+      if (face && bill) seen.add(bill[0] > face[0] ? 'right' : 'left');
+    }
+    return [...seen];
+  };
+  page.scrollTo(6000);
+  assert.deepEqual(await sides(3000), ['right']);
+  page.scrollTo(0);
+  assert.deepEqual(await sides(800), ['left']);
+  await page.advance(3000);
+  assert.deepEqual(await sides(300), ['right'], 'he should turn round again once he is up');
+});
 
 test('both tickets hand out the command', async () => {
   const page = await visit();

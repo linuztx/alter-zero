@@ -16,7 +16,9 @@ page.
 
 One section to an attraction, from sunset at the gate to lights out at the
 bottom (`sky.js`). On a wide window a helter-skelter runs down the right margin
-and Crest slides down it in a ring, beside whatever is being read (`slide.js`).
+and Crest comes down it in a rubber duck, beside whatever is being read
+(`slide.js`, `duck.js`). He stops once to a turn, in front of the tower: there
+the whole duck is on the page, and nothing is behind his face but the stripes.
 
 | Section | What it says | What there is to do | Drawn by |
 | --- | --- | --- | --- |
@@ -90,9 +92,9 @@ typefaces a 0, a 6 and an 8 look alike.
 
 Crest's blue is as bright as the sunset behind the slide and close to the cream
 of the tower's stripes, so on either he would be lost. He is drawn with a dark
-seam wherever he turns up (`mascot`'s `seam`), which fills his eyes too, and his
-ring is the claw machine's navy. A test finds him in the finished pictures and
-holds every scene to the claw machine: what is round him has to be dark.
+seam wherever he turns up (`mascot`'s `seam`), which fills his eyes too, and the
+duck is dark inside. A test finds him in the finished pictures and holds every
+scene to the claw machine: what is round him has to be dark.
 
 `stage.js` runs the scenes. One draws only while it is on screen, at its own
 rate, and all of them share one budget: past 30% of the main thread, everything
