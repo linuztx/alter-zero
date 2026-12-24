@@ -25,10 +25,10 @@ use crate::llm::tools::summarize_call;
 ///
 /// It is **two lines** on purpose: the thinking stream previews the last rows
 /// of the thought live and then collapses them into one `Thought for … · …
-/// tokens` cell (`docs/rendering/thinking-stream.md`), so a first run should meet a
-/// thought that actually moves rather than a single static line. With the
-/// display off (`ALTER_ZERO_SHOW_THINKING=0`) it is counted and dropped, as it
-/// always was.
+/// tokens` cell (`docs/rendering/thinking-stream.md`), so whoever turns the
+/// display on should meet a thought that actually moves rather than a single
+/// static line. With it off (`/settings` **Hide thinking**, the default) it is
+/// counted and dropped.
 const DUMMY_THINKING: &str = "Let me read the file first.\nThen edit it and run it.";
 
 /// The dummy's canned tool-call "generation" fragments, streamed as

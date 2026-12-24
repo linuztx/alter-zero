@@ -13,7 +13,7 @@ smoke_begin
 # must show the changed value — the file persisted it.
 S67="${S}_settings"
 SET_CFG="$(mktemp -d)"
-APP_SET="env ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CONFIG_DIR=$SET_CFG ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
+APP_SET="env -u ALTER_ZERO_SHOW_THINKING ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CONFIG_DIR=$SET_CFG ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 launch "$S67" 90 30 "$APP_SET"
 # The palette lists it (a bare `/set` token filters to it).
 tmux send-keys -t "$S67" -l "/set"
@@ -50,7 +50,7 @@ expect_has "$settings_tail" -F "Max tool calls" "a setting past the visible wind
 # Clear the query so the search assertions below start from the full list.
 for _ in $(seq 1 8); do tmux send-keys -t "$S67" BSpace; done
 sleep 0.4
-expect_has "$settings_open" -E "^  → Hide thinking +false" "the first row is not marked, under the search prompt, with its value in the value column"
+expect_has "$settings_open" -E "^  → Hide thinking +true" "the first row is not marked, under the search prompt, with its value in the value column"
 # The counter's SHAPE, not a hard-coded total: this phase is about the menu
 # chrome, and pinning the row count made every later feature that adds a knob
 # fail here instead of in its own phase (the Hooks row did exactly that).

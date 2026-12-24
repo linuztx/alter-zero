@@ -71,7 +71,7 @@ under `"projects"` in the files above.
 
 | Setting | Default | Other values | What it does |
 | --- | --- | --- | --- |
-| Hide thinking | `false` | `true` | Collapse the model's reasoning instead of streaming it |
+| Hide thinking | `true` | `false` | Leave out the model's reasoning. Set to `false`, it streams as it arrives, then collapses to a `Thought for …` line that **Ctrl+O** expands |
 | Verbose output | `false` | `true` | Give every read, search, command and scratchpad edit its own cell |
 | Show images | `true` | `false` | Draw pasted screenshots and image reads as pictures |
 | Image width | `120` | `60`, `80` | Widest picture, in columns |
@@ -111,9 +111,9 @@ directory's choices. Edit the top-level keys by hand to change the defaults:
 
 ```json
 {
-  "hide_thinking": true,
+  "hide_thinking": false,
   "projects": {
-    "/home/me/work/api": { "hide_thinking": true, "checkpoints": true }
+    "/home/me/work/api": { "hide_thinking": false, "checkpoints": true }
   }
 }
 ```
@@ -238,7 +238,7 @@ there when `/worktree` moves the session to another checkout.
 | --- | --- |
 | `ALTER_ZERO_PERMISSION_MODE` | Permission mode: `manual`, `edit`, `auto` or `master` |
 | `ALTER_ZERO_PERMISSIONS=0` | Turns permission checks off entirely |
-| `ALTER_ZERO_SHOW_THINKING=0` | Hide thinking |
+| `ALTER_ZERO_SHOW_THINKING` | Hide thinking, the other way round: `1` shows the model's reasoning |
 | `ALTER_ZERO_VERBOSE` | Verbose output |
 | `ALTER_ZERO_TOOLS` | Tools |
 | `ALTER_ZERO_CHECKPOINTS` | Checkpoints |

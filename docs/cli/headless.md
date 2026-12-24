@@ -434,7 +434,7 @@ codex's item stream, closed by the result:
 
 - **Items** are the history the run records, in its order, ids `item_N`
   counted per process: `user_message`, `agent_message`, `reasoning` (only
-  when the thinking display is on), `tool_call` (every tool — `bash`,
+  when **Hide thinking** is off, or `ALTER_ZERO_SHOW_THINKING=1`), `tool_call` (every tool — `bash`,
   `write`, `mcp__…`, the task tools — with the model's own `arguments`, the
   header's `summary`, the `output` the **model** read, and an approval
   `note`; `status` is `completed`, `failed`, `declined` — it never ran — or

@@ -65,7 +65,7 @@ fn the_rows_show_the_live_values() {
             .map(|r| r.value.clone())
             .unwrap()
     };
-    assert_eq!(value(SettingKey::HideThinking), "false");
+    assert_eq!(value(SettingKey::HideThinking), "true");
     assert_eq!(value(SettingKey::ErrorRetry), "3");
     assert_eq!(value(SettingKey::PermissionMode), "manual");
 
@@ -135,7 +135,7 @@ fn enter_and_space_both_cycle_the_highlighted_setting() {
             app.on_key(press),
             Action::SettingChanged(SettingKey::HideThinking)
         );
-        assert!(app.settings().hide_thinking, "the value moved");
+        assert!(!app.settings().hide_thinking, "the value moved");
         assert!(
             app.settings_picker.is_some(),
             "the menu stays open so several knobs can be set in one visit"

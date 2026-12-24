@@ -44,8 +44,6 @@ fn the_defaults_match_the_pre_feature_behaviour() {
     // is what the app did before the menu existed — with the deliberate
     // divergences pinned by their own tests below.
     let s = SessionSettings::default();
-    assert!(!s.hide_thinking, "thinking showed by default");
-    assert!(s.show_thinking());
     assert_eq!(s.error_retry, crate::llm::retry::MAX_RETRIES);
     assert!(s.tools, "tools were on by default");
     assert!(s.auto_compact);
@@ -54,6 +52,34 @@ fn the_defaults_match_the_pre_feature_behaviour() {
     // The app ships UNCAPPED where the library's backstop was 20 rounds —
     // see the dedicated test below and `docs/config/settings.md`.
     assert_eq!(s.max_tool_calls, 0);
+}
+
+#[test]
+fn thinking_is_hidden_until_a_directory_shows_it() {
+    // The deliberate divergence: the chain-of-thought used to stream unless
+    // it was turned off (docs/rendering/thinking-stream.md).
+    let s = SessionSettings::default();
+    assert!(s.hide_thinking);
+    assert!(!s.show_thinking());
+    assert_eq!(s.to_json().trim(), "{}", "the default stays off the wire");
+
+    // Showing it is what the directory's entry records, and it reads back.
+    let mut file = SettingsFile::default();
+    let live = SessionSettings {
+        hide_thinking: false,
+        ..SessionSettings::default()
+    };
+    file.record_value("/a", SettingKey::HideThinking, &live);
+    let json = file.to_json();
+    assert!(json.contains(r#""hide_thinking": false"#), "{json}");
+    let back = SettingsFile::parse(&json);
+    assert!(back.settings_for("/a").show_thinking());
+    assert!(!back.settings_for("/b").show_thinking());
+
+    // A file from when `true` was the value worth recording still hides it,
+    // and one that never named the row takes the new default.
+    assert!(!SessionSettings::parse(r#"{"hide_thinking":true}"#).show_thinking());
+    assert!(!SessionSettings::parse(r#"{"error_retry":5}"#).show_thinking());
 }
 
 #[test]
@@ -530,7 +556,7 @@ fn defaults_stay_off_the_wire_and_a_partial_file_still_loads() {
     );
 
     let one = SessionSettings {
-        hide_thinking: true,
+        hide_thinking: false,
         ..SessionSettings::default()
     };
     let json = one.to_json();
@@ -658,10 +684,10 @@ fn skills_are_not_offered_with_tools_off() {
 fn a_pre_directory_file_seeds_every_directory_that_has_no_entry() {
     // The old flat file is the new file's top level: what it says applies to
     // every directory until that directory changes something of its own.
-    let file = SettingsFile::parse(r#"{"error_retry": 5, "hide_thinking": true}"#);
+    let file = SettingsFile::parse(r#"{"error_retry": 5, "hide_thinking": false}"#);
     let a = file.settings_for("/a");
     assert_eq!(a.error_retry, 5);
-    assert!(a.hide_thinking);
+    assert!(!a.hide_thinking);
     assert!(a.tools, "the rest take their defaults");
     assert!(file.projects.is_empty());
     assert_eq!(file.seed, a);
@@ -692,34 +718,34 @@ fn record_value_moves_one_key_onto_the_directory_entry_seeded_from_the_file() {
     let mut file = SettingsFile::parse(r#"{"error_retry": 5}"#);
     let live = SessionSettings {
         error_retry: 5,
-        hide_thinking: true,
+        hide_thinking: false,
         tools: false, // an ALTER_ZERO_TOOLS=0 override, this run only
         ..SessionSettings::default()
     };
     file.record_value("/a", SettingKey::HideThinking, &live);
     let a = file.settings_for("/a");
-    assert!(a.hide_thinking, "the cycled key is saved");
+    assert!(!a.hide_thinking, "the cycled key is saved");
     assert_eq!(
         a.error_retry, 5,
         "the seed's value came along into the entry"
     );
     assert!(a.tools, "the env override did not stick");
     assert_eq!(file.seed.error_retry, 5);
-    assert!(!file.seed.hide_thinking, "the seed is never rewritten");
+    assert!(file.seed.hide_thinking, "the seed is never rewritten");
     assert!(
-        !file.settings_for("/b").hide_thinking,
+        file.settings_for("/b").hide_thinking,
         "another directory is untouched"
     );
     // A second cycle in the same directory builds on its own entry.
     let live = SessionSettings {
         error_retry: 10,
-        hide_thinking: true,
+        hide_thinking: false,
         ..SessionSettings::default()
     };
     file.record_value("/a", SettingKey::ErrorRetry, &live);
     let a = file.settings_for("/a");
     assert_eq!(a.error_retry, 10);
-    assert!(a.hide_thinking);
+    assert!(!a.hide_thinking);
 }
 
 #[test]

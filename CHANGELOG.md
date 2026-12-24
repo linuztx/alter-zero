@@ -83,6 +83,15 @@ release heading when a version is cut.
 
 ### Changed
 
+- **The model's thinking is hidden by default.** **Hide thinking** in
+  `/settings` now starts at `true`: the status line still says
+  `Thinking for 3s`, and the reasoning is left out of the conversation,
+  Ctrl+O and `-p --output-format stream-json`. Turn the row off to see it in
+  a folder, or set `ALTER_ZERO_SHOW_THINKING=1` for one run. Settings files
+  never recorded the old default, so a folder where you were seeing the
+  thinking hides it until you turn the row off there.
+  [Change settings](docs/guides/configuration.md#change-settings)
+
 - **Compare models before switching.** `/model` aligns provider tags beside
   the visible model ids. Search accepts both `chatgpt-codex` and
   `chatgpt_codex`. The highlighted model’s context window and capabilities

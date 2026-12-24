@@ -13,7 +13,7 @@ per change.
 ────────────────────────────────────────────────────────────────────────────
   ❯
 
-→ Hide thinking           false
+→ Hide thinking           true
   Verbose output          false
   Show images             true
   Image width             120
@@ -42,7 +42,7 @@ same thing on every row and the menu never needs an edit mode.
 
 | Setting | Values | What it changes |
 |---|---|---|
-| **Hide thinking** | `false` / `true` | Whether the model's chain-of-thought streams in the live `● Thinking…` cell and collapses into a `Thought for …` line (`docs/rendering/thinking-stream.md`). `true` restores the counted-and-dropped behaviour. Seeded from `ALTER_ZERO_SHOW_THINKING`. |
+| **Hide thinking** | **`true`** / `false` | Whether the model's chain-of-thought streams in the live `● Thinking…` cell and collapses into a `Thought for …` line (`docs/rendering/thinking-stream.md`). `true` counts the thought into the token tally and drops its text, so neither the conversation nor Ctrl+O shows it. **On by default** (*Thinking is hidden by default*, below). Seeded from `ALTER_ZERO_SHOW_THINKING`. |
 | **Verbose output** | **`false`** / `true` | Whether every read, search, listing, shell command, session step (`bashsend`, `bashwait`, `bashkill`, `bashlist`), MCP call and scratchpad edit keeps a cell of its own (`true`, the tool cells exactly as they always were) or a run of them folds into one collapsed line — `● Reading 2 files, listing 1 directory…` while it runs (a described command's own description, `● Run the test suite…`, while the row shows it), the dim `Ran 1 shell command, read 2 files, listed 1 directory (ctrl+o to expand)` once it is over, a `write`/`edit` in the session's scratchpad its own leading `made 1 scratchpad edit +55` clause (`docs/tools/tool-groups.md`). **Off by default**, Claude Code's non-verbose view; Ctrl+O shows every call whole either way. Cycling it purge-rebuilds, so the committed conversation changes shape at once. Seeded from `ALTER_ZERO_VERBOSE`. |
 | **Show images** | `true` / `false` | Whether a pasted screenshot and the `read` tool's image reads are drawn as pictures in the conversation (`docs/rendering/images.md`). `false (unavailable)` when the terminal can't draw one. Cycling it purge-rebuilds, so committed pictures appear or vanish at once. |
 | **Image width** | `60` / `80` / `120` | An inline picture's width **cap**, in columns — clamped to the terminal, and never used to blow a small picture up. Cycling it purge-rebuilds like **Show images**. |
@@ -178,7 +178,7 @@ page (`docs/architecture/view-flow.md` *A picker's page*):
 
   ❯
 
-  → Hide thinking        false
+  → Hide thinking        true
     Verbose output       false
     Show images          true
     Image width          120
@@ -395,7 +395,7 @@ from the defaults** — only what you actually changed is in it:
 {
   "projects": {
     "/home/user/work/api": {
-      "hide_thinking": true,
+      "hide_thinking": false,
       "error_retry": 5,
       "temperature": 0.7
     }
@@ -435,6 +435,20 @@ is written back. Writing the merged live blob instead would have quietly
 persisted an override set for one run: turn `Error retry` up in a shell that
 happens to export `ALTER_ZERO_TOOLS=0`, and every later session in that
 directory would have started with tools off.
+
+### Thinking is hidden by default
+
+**Hide thinking** started at `false`: every thought streamed over the box and
+left a `Thought for …` line behind. It is now `true`, so a new session shows
+the reply and the work, and the status line's `Thinking for Ns` clause is the
+sign that the model is thinking. A directory that wants the thoughts turns the
+row off with one cycle, recorded there as `"hide_thinking": false`; the same
+key at the top level of the file shows them in every directory without an
+entry, and `ALTER_ZERO_SHOW_THINKING=1` shows them for one run.
+
+A file saved under the old default holds no `false` (it was the value left
+out), so its directories take the new default. A saved `true` still reads, and
+is left out the next time that entry is written.
 
 ### Hooks and checkpoints default to off
 

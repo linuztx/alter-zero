@@ -6,7 +6,9 @@ peeled it out of the stream (`llm::thinking::ThinkingSplitter`), wrapped it in
 — counting its tokens so the tally kept ticking, and showing nothing but a
 `· Thinking for 12s` clause in the status line.
 
-Now it **streams live**, then **collapses**:
+With the `/settings` **Hide thinking** row set to `false` it **streams live**,
+then **collapses** (the row is `true` by default, which leaves only the
+count and the clause — *The flag*, below):
 
 ```
 ● Thinking…
@@ -63,9 +65,10 @@ directly above.
 The full text is never lost — it expands in the **Ctrl+O transcript** like a
 tool call's output, records into the rollout, and comes back on `/resume`.
 
-Gated by **`ALTER_ZERO_SHOW_THINKING`**: falsy (`0`/`false`/`no`/`off`) restores
+Gated by `/settings` **Hide thinking**, which is **on by default**: hidden is
 the old invisible behaviour exactly (the status clause and the token tally stay
-— only the live block and the committed cell go).
+— the live block and the committed cell go, and the text is not kept).
+**`ALTER_ZERO_SHOW_THINKING`** seeds the row for one run.
 
 ## Why it collapses instead of scrolling into scrollback
 
@@ -338,10 +341,14 @@ rather than each keeping a copy.
 
 ## The flag
 
-`tui::config::show_thinking()` reads `ALTER_ZERO_SHOW_THINKING` with the
-`ALTER_ZERO_PERMISSIONS` grammar — **on unless** the value is `0`, `false`,
-`no`, or `off` — and `Session` stores it once at bootstrap. The gate is
-entirely at the boundary: when it is off the `Thinking*` arms never open a
+The display follows `SessionSettings::show_thinking()`, the inverse of the
+`/settings` **Hide thinking** row (`docs/config/settings.md`), which is `true`
+until a directory turns it off. `ALTER_ZERO_SHOW_THINKING` seeds the row for
+one run (`tui::config::apply_setting_overrides`): `0`, `false`, `no` or `off`
+hides the thinking, any other value shows it, unset leaves the saved value or
+the default. `Session` reads the row as each phase starts, so a change takes
+effect on the next thought and brings back none that were hidden. The gate is
+entirely at the boundary: when the display is off the `Thinking*` arms never open a
 buffer, so `App` has nothing to preview and nothing to record, and every pure
 renderer below simply never sees a reasoning item. There is no second code path
 to keep in step.
@@ -360,8 +367,8 @@ the context skip (`context`).
 The boundary wiring is covered by `scripts/smoke.sh` **Phase 66**, which drives
 the real binary in tmux: the live block appears while the dummy "thinks", it is
 replaced by the collapsed cell, the chain-of-thought is **not** in scrollback,
-Ctrl+O expands it back — and the same turn under `ALTER_ZERO_SHOW_THINKING=0`
-shows neither while still settling to its `Done for Ns` summary.
+Ctrl+O expands it back — and the same turn at the default, and under
+`ALTER_ZERO_SHOW_THINKING=0`, shows neither while still settling to its `Done for Ns` summary.
 
 Two `#[ignore]`d live tests in `tests/live_openrouter.rs` pin the provider end
 (run with a real key):

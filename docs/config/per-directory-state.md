@@ -115,10 +115,10 @@ writing that model over the entry.
 
 ```json
 {
-  "hide_thinking": true,
+  "hide_thinking": false,
   "projects": {
-    "/home/user/work/api": { "hide_thinking": true, "error_retry": 5 },
-    "/home/user/work/huge-monorepo": { "hide_thinking": true, "checkpoints": true }
+    "/home/user/work/api": { "hide_thinking": false, "error_retry": 5 },
+    "/home/user/work/huge-monorepo": { "hide_thinking": false, "checkpoints": true }
   }
 }
 ```

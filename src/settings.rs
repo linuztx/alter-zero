@@ -376,8 +376,10 @@ type Mode = Option<PermissionMode>;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionSettings {
-    /// Hide the streamed chain-of-thought (default `false` — it shows).
-    #[serde(skip_serializing_if = "is_false")]
+    /// Hide the streamed chain-of-thought (default `true` — a directory
+    /// showing it is what its entry records,
+    /// `docs/rendering/thinking-stream.md`).
+    #[serde(skip_serializing_if = "is_true")]
     pub hide_thinking: bool,
     /// Show every tool call as its own cell (default `false` — a run of
     /// reads, searches, listings, shell commands, session steps and MCP calls
@@ -502,7 +504,7 @@ pub struct SessionSettings {
 impl Default for SessionSettings {
     fn default() -> Self {
         Self {
-            hide_thinking: false,
+            hide_thinking: true,
             verbose: false,
             show_images: true,
             image_width: DEFAULT_IMAGE_WIDTH,
@@ -833,9 +835,9 @@ impl SessionSettings {
 ///
 /// ```json
 /// {
-///   "hide_thinking": true,
+///   "hide_thinking": false,
 ///   "projects": {
-///     "/home/user/project": { "hide_thinking": true, "error_retry": 5 }
+///     "/home/user/project": { "hide_thinking": false, "error_retry": 5 }
 ///   }
 /// }
 /// ```
