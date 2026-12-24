@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Pix, clamp, ease, ink, mixInk, pickInk } from '../public/js/pixels.js';
+import { Pix, clamp, ease, ink, lerp, mixInk, pickInk } from '../public/js/pixels.js';
 import { DIGITS, figureWidth } from '../public/js/figures.js';
 import { CREST, blocks } from '../public/js/mascots.js';
 
@@ -90,12 +90,62 @@ test('one sheet pasted on another leaves its clear dots clear, and stays inside'
   assert.deepEqual([...sheet.d], [1, 9, 9, 9, 2, 1]);
 });
 
+test('a sheet pasted or typed at half a dot lands on a whole one, and either can face the other way', () => {
+  const sheet = new Pix(4, 1);
+  const patch = new Pix(2, 1);
+  patch.dot(0, 0, 1);
+  patch.dot(1, 0, 2);
+  sheet.paste(patch, 0.6, 0.4);
+  assert.deepEqual([...sheet.d], [0, 1, 2, 0]);
+  sheet.clear();
+  sheet.paste(patch, 1, 0, true);
+  assert.deepEqual([...sheet.d], [0, 2, 1, 0]);
+  sheet.clear();
+  sheet.art(['ab'], { a: 1, b: 2 }, 1.6, -0.4);
+  assert.deepEqual([...sheet.d], [0, 0, 1, 2]);
+});
+
+test('a dot can be read back, and there is nothing beyond the edge', () => {
+  const sheet = new Pix(2, 2);
+  sheet.dot(1, 1, 7);
+  assert.equal(sheet.at(1, 1), 7);
+  for (const [x, y] of [[0, 0], [2, 1], [1, 2], [-1, 1], [1, -1]]) assert.equal(sheet.at(x, y), 0);
+});
+
+test('a disc is round, the same on every side, and can be shaded by place', () => {
+  const sheet = new Pix(21, 21);
+  sheet.disc(10, 10, 8, 5);
+  const filled = sheet.d.filter((c) => c === 5).length;
+  assert.ok(Math.abs(filled - Math.PI * 64) < 12, String(filled));
+  for (let y = 0; y < 21; y += 1) {
+    for (let x = 0; x < 21; x += 1) {
+      assert.equal(sheet.at(x, y), sheet.at(20 - x, y));
+      assert.equal(sheet.at(x, y), sheet.at(y, x));
+    }
+  }
+  sheet.disc(10, 10, 8, (x) => (x < 10 ? 1 : 2));
+  assert.deepEqual([sheet.at(4, 10), sheet.at(16, 10)], [1, 2]);
+});
+
+test('a box has an edge all the way round and its light from above', () => {
+  const sheet = new Pix(6, 5);
+  sheet.box(0, 0, 6, 5, [1, 2, 3], 9);
+  assert.deepEqual([...sheet.d], [
+    9, 9, 9, 9, 9, 9,
+    9, 1, 1, 1, 1, 9,
+    9, 2, 2, 2, 3, 9,
+    9, 3, 3, 3, 3, 9,
+    9, 9, 9, 9, 9, 9,
+  ]);
+});
+
 test('clamp and ease stay inside their ends', () => {
   assert.equal(clamp(9, 0, 5), 5);
   assert.equal(clamp(-9, 0, 5), 0);
   assert.equal(ease(-1), 0);
   assert.equal(ease(0.5), 0.5);
   assert.equal(ease(2), 1);
+  assert.equal(lerp(10, 20, 0.25), 12.5);
 });
 
 test('the ten drawn digits are ten different shapes on one grid', () => {

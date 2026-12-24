@@ -7,6 +7,8 @@ export const clamp = (v, low, high) => (v < low ? low : v > high ? high : v);
 /** 0 to 1, slow at both ends. */
 export const ease = (k) => (k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k));
 
+export const lerp = (a, b, k) => a + (b - a) * k;
+
 /** The same "random" number for the same pair, so a painting comes out the same every time. */
 export const rnd = (a, b) => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -50,6 +52,12 @@ export class Pix {
     if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.d[y * this.w + x] = c;
   }
 
+  at(x, y) {
+    x |= 0;
+    y |= 0;
+    return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.d[y * this.w + x] : 0;
+  }
+
   rect(x, y, w, h, c) {
     x |= 0;
     y |= 0;
@@ -67,8 +75,28 @@ export class Pix {
     }
   }
 
+  /** A disc of one ink, or of whatever `c` gives for each place in it. */
+  disc(cx, cy, r, c) {
+    for (let y = Math.floor(cy - r); y <= cy + r; y += 1) {
+      for (let x = Math.floor(cx - r); x <= cx + r; x += 1) {
+        if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) this.dot(x, y, typeof c === 'function' ? c(x, y) : c);
+      }
+    }
+  }
+
+  /** A box with an edge, lit from above: `ramp` is its light, its own colour and its shade. */
+  box(x, y, w, h, [light, own, shade], edge) {
+    this.rect(x, y, w, h, edge);
+    this.rect(x + 1, y + 1, w - 2, h - 2, own);
+    this.rect(x + 1, y + 1, w - 2, 1, light);
+    this.rect(x + 1, y + h - 2, w - 2, 1, shade);
+    this.rect(x + w - 2, y + 2, 1, h - 3, shade);
+  }
+
   /** A sprite typed as rows of letters; a letter with no ink is left clear. */
   art(rows, inks, x, y, flipped = false) {
+    x = Math.round(x);
+    y = Math.round(y);
     rows.forEach((row, j) => {
       for (let i = 0; i < row.length; i += 1) {
         const c = inks[row[i]];
@@ -94,10 +122,12 @@ export class Pix {
   }
 
   /** Lays another sheet over this one; where that one is clear, this one shows. */
-  paste(sheet, x, y) {
+  paste(sheet, x, y, flipped = false) {
+    x = Math.round(x);
+    y = Math.round(y);
     for (let j = 0; j < sheet.h; j += 1) {
       for (let i = 0; i < sheet.w; i += 1) {
-        const c = sheet.d[j * sheet.w + i];
+        const c = sheet.d[j * sheet.w + (flipped ? sheet.w - 1 - i : i)];
         if (c) this.dot(x + i, y + j, c);
       }
     }

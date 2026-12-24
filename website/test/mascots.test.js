@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { read } from '../testkit/repo.js';
-import { CAST, CREST, blocks } from '../public/js/mascots.js';
+import { BLINK, CAST, CREST, STARTLED, WALK, blocks } from '../public/js/mascots.js';
 
 const literal = (art) => `&[${art.map((row) => `"${row}"`).join(', ')}]`;
 
@@ -14,21 +14,40 @@ test('the six mascots are the app\'s own', () => {
   }
 });
 
+/** A frame of `mascot`'s by the app's name for it. It may borrow a row from another: `&[SHUT[0], "▝▜━███━▛▘", SHUT[2]]` */
+function frame(mascot, name) {
+  if (name === 'REST') return CAST[mascot];
+  const own = read('src/app/mascot_motion.rs').split(`\nmod ${mascot} {\n`)[1].split('\n}\n')[0];
+  return own.match(new RegExp(`const ${name}: Art = &\\[(.*)\\];`))[1].split(', ').map((text) => {
+    const [, constant, i] = text.match(/^(\w+)\[(\d)\]$/) || [];
+    return constant ? frame(mascot, constant)[i] : JSON.parse(text);
+  });
+}
+
 test('Crest\'s faces are the app\'s own', () => {
-  const source = read('src/app/mascot_motion.rs');
   const names = { shut: 'SHUT', left: 'LOOK_LEFT', right: 'LOOK_RIGHT', wide: 'WIDE', flare: 'FLARE', arms: 'ARMS_HIGH', asleep: 'ASLEEP', squashed: 'ASLEEP_LOW' };
   assert.deepEqual(Object.keys(CREST), ['rest', ...Object.keys(names)]);
-  const row = (text) => {
-    const [, constant, i] = text.match(/^(\w+)\[(\d)\]$/) || [];
-    return constant ? frame(constant)[i] : JSON.parse(text);
-  };
-  // A frame may borrow a row from another: `&[SHUT[0], "▝▜━███━▛▘", SHUT[2]]`
-  const frame = (constant) => source.match(new RegExp(`const ${constant}: Art = &\\[(.*)\\];`))[1].split(', ').map(row);
-  for (const [face, constant] of Object.entries(names)) assert.deepEqual(CREST[face], frame(constant), constant);
+  for (const [face, name] of Object.entries(names)) assert.deepEqual(CREST[face], frame('crest', name), name);
+});
+
+test('the six blink and start as they do in the app, where Gem never blinks', () => {
+  const blinks = { crest: 'SHUT', bloom: 'SHUT', sprout: 'SHUT', twin: 'SHUT', skiter: 'SHUT', gem: 'REST' };
+  const starts = { crest: 'WIDE', bloom: 'WIDE', sprout: 'ARMS_UP', twin: 'WIDE', skiter: 'PUFFED', gem: 'FACET_TALL' };
+  for (const name of Object.keys(CAST)) {
+    assert.deepEqual(BLINK[name], frame(name, blinks[name]), name);
+    assert.deepEqual(STARTLED[name], frame(name, starts[name]), name);
+  }
+});
+
+test('Crest walks on the app\'s feet, looking where he is going', () => {
+  const steps = ['REST', 'PATTER_ONE', 'REST', 'PATTER_TWO'].map((name) => frame('crest', name)[2]);
+  for (const way of ['left', 'right']) {
+    assert.deepEqual(WALK[way], steps.map((feet) => [...CREST[way].slice(0, 2), feet]), way);
+  }
 });
 
 test('every frame is block art the painter can read, on the app\'s nine cells', () => {
-  for (const art of [...Object.values(CREST), ...Object.values(CAST)]) {
+  for (const art of [CREST, CAST, BLINK, STARTLED].flatMap(Object.values).concat(WALK.left, WALK.right)) {
     assert.equal(art.length, 3);
     for (const row of art) assert.ok([...row].length <= 10, row);
     assert.doesNotThrow(() => blocks(art), art.join('/'));
