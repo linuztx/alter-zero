@@ -51,7 +51,8 @@ The demo's turns are scripted, so they don't change your files.
 
 While it runs, notice how the work appears:
 
-- Thinking collapses to a line such as `Thought for 1s`.
+- The status line says `Thinking for 1s` while the model thinks. Its reasoning
+  is hidden unless you turn **Hide thinking** off in `/settings`.
 - Each tool call gets its own cell: `Read`, `Edit` with a diff of the change,
   `Bash` with the command's output.
 - Anything collapsed says `(ctrl+o to expand)`. **Ctrl+O** opens the full

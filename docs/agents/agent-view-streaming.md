@@ -137,7 +137,7 @@ another turn's clock would be a lie.
 - `reasoning: Option<String>` — the open phase's buffer. Opened by
   `AgentRun::begin_reasoning` (via `App::begin_agent_reasoning`), which the
   boundary calls **only when `/settings` **Hide thinking** is off** — so with
-  the display off no buffer is ever opened and `ThinkingChunk` only counts,
+  the display off (the default) no buffer is ever opened and `ThinkingChunk` only counts,
   exactly as before (the `ALTER_ZERO_SHOW_THINKING` posture,
   `docs/rendering/thinking-stream.md`).
 - `round_reasoning: Vec<usize>` — where this round's cells landed, so the

@@ -292,7 +292,7 @@ pub struct App {
     /// model's streamed chain-of-thought: the strip previews its tail live and
     /// [`finish_reasoning`](App::finish_reasoning) collapses it into the
     /// committed `Thought for …` cell. `None` between phases — and always,
-    /// when the display is off (`ALTER_ZERO_SHOW_THINKING=0`), because the
+    /// while `/settings` **Hide thinking** is on (the default), because the
     /// boundary then never opens one. See `docs/rendering/thinking-stream.md`.
     reasoning: Option<LiveThought>,
     /// Where this round's settled [`HistoryItem::Reasoning`] items landed in

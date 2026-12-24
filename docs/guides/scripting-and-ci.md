@@ -107,7 +107,8 @@ The `json` result looks like this:
 `item.completed` event for each message, tool call, reasoning block, subagent
 summary and compaction, a `turn.completed` or `turn.failed` per turn, and the
 `result` last. Nothing printed is ever taken back, so a consumer can act on
-each line as it arrives.
+each line as it arrives. Reasoning blocks are left out unless
+`ALTER_ZERO_SHOW_THINKING=1` is set or **Hide thinking** is off in `/settings`.
 
 `--verbose` adds a readable log of each step to stderr in any format, ending
 with a line such as `Done in 1m 12s · 5 model replies · 48k tokens (31k

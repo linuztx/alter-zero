@@ -199,7 +199,7 @@ page — is drawn in the composer's place.
                                                one blank row between blocks
   ❯                                            the search line, if it filters
 
-  → Hide thinking        false                 the window: `→` under the `❯`
+  → Hide thinking        true                  the window: `→` under the `❯`
     Verbose output       false
     (1/26)                                     the counter, under the names
 
@@ -406,9 +406,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
   `… +N lines (ctrl+o to expand)` or a lone extra row whole. Files
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
-- **Live cells settle into facts**. With **Verbose output** off, show the thinking
-  block and timer after 150 ms. `● Thinking…` becomes a dim, bullet-less
-  `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
+- **Live cells settle into facts**. With **Verbose output** off, the timer
+  and **Hide thinking**'s block wait 150 ms. `● Thinking…` becomes dim,
+  bullet-less `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
   `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
   Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
   End turns with the finish time, `Hatched for 12s · 11:14 PM`

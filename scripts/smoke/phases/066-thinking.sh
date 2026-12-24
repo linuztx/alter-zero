@@ -12,8 +12,9 @@ smoke_begin
 # itself never reaching scrollback (it expands in Ctrl+O instead). Driven
 # against the dummy's canned two-line reasoning: poll for the live block, then
 # for the settled cell, and assert the thought's text is nowhere in the
-# committed scrollback. Then the same turn with ALTER_ZERO_SHOW_THINKING=0
-# must show neither.
+# committed scrollback. The display is off by default, so the suite turns it
+# on (lib.sh); then the same turn at the default, and again with
+# ALTER_ZERO_SHOW_THINKING=0, must show neither.
 S66="${S}_thinking"
 launch "$S66" 80 24
 submit "$S66" "$USER_MSG"
@@ -79,6 +80,23 @@ fi
 tmux send-keys -t "$S66" C-o
 sleep 0.3
 tmux kill-session -t "$S66" 2>/dev/null
+
+# The default: same turn with nothing set — the thinking is hidden, and Ctrl+O
+# has no thought to expand.
+S66D="${S}_defaultthinking"
+APP66D="env ${CFG_ENV_NOHIST/ ALTER_ZERO_SHOW_THINKING=1/} ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
+case "$APP66D" in
+*ALTER_ZERO_SHOW_THINKING*) fail "the launch string still sets ALTER_ZERO_SHOW_THINKING: $APP66D" ;;
+esac
+launch "$S66D" 80 24 "env -u ALTER_ZERO_SHOW_THINKING ${APP66D#env }"
+submit "$S66D" "$USER_MSG"
+wait_for 10 "$S66D" -F "Thinking for" || fail "the status line never counted the hidden thought"
+bydefault="$(wait_pane 25 "$S66D" -S -80 -- -E "^$SUMMARY_RE")" # up to ~25s
+echo "==== Phase 66: captured pane (the default) ===="
+printf '%s\n' "$bydefault"
+expect_has "$bydefault" -E "^$SUMMARY_RE" "the turn never settled at the default"
+expect_lacks "$bydefault" -E "Thinking…|Thought for" "the model's thinking showed by default"
+tmux kill-session -t "$S66D" 2>/dev/null
 
 # The off switch: same turn, ALTER_ZERO_SHOW_THINKING=0 → neither the live
 # block nor the collapsed cell, and the turn still settles normally.

@@ -75,7 +75,7 @@ fn the_whole_page_is_titled_and_lists_its_rows_under_the_search_prompt() {
             "",
             "  ❯",
             "",
-            "  → Hide thinking        false",
+            "  → Hide thinking        true",
             "    Verbose output       false",
             "    Show images          true",
             "    Image width          120",
@@ -220,7 +220,7 @@ fn every_row_shows_its_label_and_value_and_the_first_is_marked() {
     // `❯`.
     let first = row(&buf, FIRST_ROW, 78);
     assert!(first.starts_with("  → Hide thinking"), "{first:?}");
-    assert!(first.contains("false"), "{first:?}");
+    assert!(first.contains("true"), "{first:?}");
     let second = row(&buf, FIRST_ROW + 1, 78);
     assert!(second.starts_with("    Verbose output"), "{second:?}");
     assert!(second.contains("false"), "{second:?}");
@@ -245,12 +245,12 @@ fn the_values_line_up_in_a_column() {
             .expect("the row has a value")
     };
     assert_eq!(
-        value_col(FIRST_ROW, 'f'),
+        value_col(FIRST_ROW + 1, 'f'),
         value_col(FIRST_ROW + 2, 't'),
         "the value column is shared"
     );
     assert_eq!(
-        value_col(FIRST_ROW, 'f'),
+        value_col(FIRST_ROW + 1, 'f'),
         // indent (2) + marker (2) + the widest label ("Auto-resize images",
         // 18) + the gap (3).
         2 + 2 + 18 + 3,
@@ -263,10 +263,10 @@ fn an_off_value_is_dimmed_and_an_on_value_is_not() {
     // A glance down the column should show what is actually doing something.
     let app = settings_app();
     let buf = render(&app, 78);
-    let line = row(&buf, FIRST_ROW, 78);
+    let line = row(&buf, FIRST_ROW + 1, 78);
     let at = u16::try_from(line.find("false").unwrap()).unwrap();
     assert_eq!(
-        buf[(at, FIRST_ROW)].fg,
+        buf[(at, FIRST_ROW + 1)].fg,
         settings_value_off_color(),
         "false is dim"
     );

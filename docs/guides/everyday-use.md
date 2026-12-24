@@ -195,9 +195,12 @@ With **Verbose output** off, a file preview waits for the file path.
 Scratchpad writes then join the tool group directly. If the model sends
 the contents first, press **Ctrl+O** to see them while the path arrives.
 
-A quick thought goes straight to its summary. With **Verbose output** off,
-the live thinking preview and its timer appear after 150 ms. **Ctrl+O**
-shows the thought from the start when **Hide thinking** is off.
+The model's reasoning is hidden: the status line says `Thinking for 3s` while
+it thinks. To see it, set **Hide thinking** to `false` in `/settings`. From
+the next thought on, it streams above the input box, then collapses to a
+`Thought for 3s` line that **Ctrl+O** expands. A quick thought goes straight
+to that line. With **Verbose output** off, the preview and the timer appear
+after 150 ms.
 
 When a long command ends in `…`, the preview can shorten a little more
 to keep the elapsed time and line count on the same row as output arrives.
@@ -209,7 +212,7 @@ to keep the elapsed time and line count on the same row as output arrives.
 - `/context` breaks down what fills the context window
   ([Sessions](saving-and-resuming.md#see-what-fills-the-context)).
 - **Verbose output** in `/settings` gives every call its own cell, and
-  **Hide thinking** collapses the model's reasoning.
+  turning **Hide thinking** off shows the model's reasoning.
 
 Finished output is part of your terminal's own scrollback, so scroll it with
 your terminal as usual.

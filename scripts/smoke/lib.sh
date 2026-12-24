@@ -177,6 +177,12 @@ smoke_sanitize_env() {
 	# spelled out in every launch string; Phases 146, 147, 177 and 178 turn it
 	# off for their own launches.
 	export ALTER_ZERO_VERBOSE=1
+	# The model's thinking is hidden unless Hide thinking is turned off
+	# (docs/rendering/thinking-stream.md) — and the thinking phases assert on
+	# the live block and the `Thought for` cell. Shown for the suite, exported
+	# and spelled out in every launch string; Phases 66 and 67 unset it to
+	# cover the default.
+	export ALTER_ZERO_SHOW_THINKING=1
 	# A session opens on a random status verb (docs/screen/status-indicator.md *The
 	# verb catalog*), and the phases tell a launch's turns apart by theirs
 	# (SUMMARY_TURN1…3, VERB_TURN1). Pinned to the table's first verb for the
@@ -310,9 +316,9 @@ smoke_begin() {
 	# directory. Only phases that run in a throwaway cwd re-enable them.
 	# Lifecycle hooks, the project config layer, the spinner tips, the
 	# banner mascot's animation, both titles and the recap of an absence are
-	# off for hermeticity too, and the permission mode is manual (the
-	# sanitizer's notes on them).
-	CFG_ENV="ALTER_ZERO_CONFIG_DIR=$SMOKE_CFG ALTER_ZERO_SESSIONS_DIR=$SMOKE_SESSIONS ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_TIPS=0 ALTER_ZERO_PERMISSION_MODE=manual ALTER_ZERO_VERBOSE=1 ALTER_ZERO_FIRST_VERB=$VERB_TURN1 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_THREAD_TITLE=0 ALTER_ZERO_TERMINAL_TITLE=0 ALTER_ZERO_AUTO_RECAP_SECS=0"
+	# off for hermeticity too, the permission mode is manual and the model's
+	# thinking is shown (the sanitizer's notes on them).
+	CFG_ENV="ALTER_ZERO_CONFIG_DIR=$SMOKE_CFG ALTER_ZERO_SESSIONS_DIR=$SMOKE_SESSIONS ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_TIPS=0 ALTER_ZERO_PERMISSION_MODE=manual ALTER_ZERO_VERBOSE=1 ALTER_ZERO_SHOW_THINKING=1 ALTER_ZERO_FIRST_VERB=$VERB_TURN1 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_THREAD_TITLE=0 ALTER_ZERO_TERMINAL_TITLE=0 ALTER_ZERO_AUTO_RECAP_SECS=0"
 	# Persistence seeds the input history from a file on startup; /dev/null
 	# gives every launch an EMPTY history so the ↑/↓ and Ctrl+R assertions are
 	# unaffected by earlier submissions.

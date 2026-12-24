@@ -141,7 +141,7 @@ the same thing in the same place on every one (`model_view`'s
                                              gap
   ❯                                          the search line
                                              gap
-  → Hide thinking        false               the window: `→` under the `❯`
+  → Hide thinking        true                the window: `→` under the `❯`
     Verbose output       false
     …                                        (five rows; /model 7, /theme 10)
     (1/26)                                   the counter, under the names

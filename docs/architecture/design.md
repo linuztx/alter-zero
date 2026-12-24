@@ -1766,7 +1766,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (in `stream/event.rs`) — what a backend sends to the loop (`ThinkingStart`/`ThinkingEnd`
   drive the live `Thinking for Ns`; the `ThinkingChunk` reasoning deltas between
   them are counted into the token tally and shown by the thinking stream, which
-  collapses each phase into a `Thought for …` cell (`docs/rendering/thinking-stream.md`);
+  collapses each phase into a `Thought for …` cell when `/settings` **Hide thinking**
+  is off (`docs/rendering/thinking-stream.md`);
   `ToolEnd`'s `truncated`
   flags a `!` output cut at the in-memory cap — a backend tool sends `false`).
 - `ReplySource` (trait, `stream/source.rs`) + `DummyAi` (impl, `stream/dummy/`) +
