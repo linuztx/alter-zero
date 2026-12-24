@@ -143,6 +143,8 @@ kbd {
   font-size: 16px;
   line-height: 1.55;
 }
+/* A flag stays in one piece, with its value */
+.keep { white-space: nowrap; }
 
 .intro { max-width: 700px; margin-top: 24px; }
 .small, .measured { color: var(--soft); font-size: 18px; }
