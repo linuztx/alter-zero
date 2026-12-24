@@ -5,8 +5,9 @@
 # and Windows too), the smoke suite over the real binary in tmux, the release tooling's
 # own fixture tests plus the version/changelog agreement, the shipped history
 # of built-in files against every version git has, and the npm launcher's
-# tests, the telemetry collector's pure-half tests, and the script the
-# built-in web-search skill seeds.
+# tests, the telemetry collector's pure-half tests, the website's tests,
+# which hold it to the README, and the script the built-in web-search skill
+# seeds.
 # The release workflow re-runs the gate and the tooling tests before it builds
 # anything. container.yml tests the optional local Kali archive builds,
 # and release.yml tests the Kali images made from the Linux artifacts.
@@ -258,6 +259,16 @@ jobs:
       - uses: actions/checkout@v7
       - run: node --test
         working-directory: telemetry
+
+  website:
+    # Its facts are the repository's (docs/distribution/website.md), so a change
+    # to the README's benchmark or to providers.toml can fail here too.
+    name: website tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test
+        working-directory: website
 
   skill-scripts:
     # The script a built-in skill seeds beside its SKILL.md (docs/extensions/skills.md).

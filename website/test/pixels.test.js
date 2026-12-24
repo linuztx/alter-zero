@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Pix, clamp, ease, ink, mixInk, pickInk } from '../public/js/pixels.js';
+import { DIGITS, figureWidth } from '../public/js/figures.js';
+
+const bytes = (colour) => [...new Uint8Array(new Uint32Array([colour]).buffer)];
+
+test('an ink is stored as the canvas wants it: red, green, blue, opaque', () => {
+  assert.deepEqual(bytes(ink('#12ab5c')), [0x12, 0xab, 0x5c, 255]);
+});
+
+test('mixing two inks meets both ends', () => {
+  const a = ink('#102030'), b = ink('#d0c0b0');
+  assert.equal(mixInk(a, b, 0), a);
+  assert.equal(mixInk(a, b, 1), b);
+  assert.deepEqual(bytes(mixInk(a, b, 0.5)), [0x70, 0x70, 0x70, 255]);
+});
+
+test('a shade is always one of the ramp\'s inks, however far off the ramp it is asked for', () => {
+  const ramp = [1, 2, 3];
+  for (let v = -4; v < 8; v += 0.1) {
+    for (let i = 0; i < 16; i += 1) assert.ok(ramp.includes(pickInk(ramp, v, i & 3, i >> 2)), String(v));
+  }
+});
+
+test('a shade between two inks is a weave of both, in proportion', () => {
+  const lighter = (v) => {
+    let n = 0;
+    for (let i = 0; i < 16; i += 1) n += pickInk([0, 1], v, i & 3, i >> 2);
+    return n;
+  };
+  assert.equal(lighter(0), 0);
+  assert.equal(lighter(0.25), 4);
+  assert.equal(lighter(0.5), 8);
+  assert.equal(lighter(0.75), 12);
+});
+
+test('drawing off the edge of a sheet is ignored, not wrapped to the next row', () => {
+  const sheet = new Pix(4, 3);
+  sheet.dot(-1, 1, 9);
+  sheet.dot(4, 1, 9);
+  sheet.dot(1, 3, 9);
+  assert.ok(sheet.d.every((c) => c === 0));
+  sheet.rect(-2, -2, 4, 4, 7);
+  assert.deepEqual([...sheet.d], [7, 7, 0, 0, 7, 7, 0, 0, 0, 0, 0, 0]);
+});
+
+test('a line reaches both of its ends', () => {
+  const sheet = new Pix(5, 5);
+  sheet.line(0, 4, 4, 0, 3);
+  assert.equal(sheet.d[4 * 5], 3);
+  assert.equal(sheet.d[4], 3);
+});
+
+test('sprites are typed as rows of letters, and can face the other way', () => {
+  const sheet = new Pix(3, 1);
+  sheet.art(['ab.'], { a: 1, b: 2 }, 0, 0);
+  assert.deepEqual([...sheet.d], [1, 2, 0]);
+  sheet.clear();
+  sheet.art(['ab.'], { a: 1, b: 2 }, 0, 0, true);
+  assert.deepEqual([...sheet.d], [0, 2, 1]);
+});
+
+test('one sheet pasted on another leaves its clear dots clear, and stays inside', () => {
+  const sheet = new Pix(3, 2);
+  sheet.rect(0, 0, 3, 2, 9);
+  const patch = new Pix(2, 2);
+  patch.dot(0, 0, 1);
+  patch.dot(1, 1, 2);
+  sheet.paste(patch, 0, 0);
+  assert.deepEqual([...sheet.d], [1, 9, 9, 9, 2, 9]);
+  sheet.paste(patch, 2, 1);
+  assert.deepEqual([...sheet.d], [1, 9, 9, 9, 2, 1]);
+});
+
+test('clamp and ease stay inside their ends', () => {
+  assert.equal(clamp(9, 0, 5), 5);
+  assert.equal(clamp(-9, 0, 5), 0);
+  assert.equal(ease(-1), 0);
+  assert.equal(ease(0.5), 0.5);
+  assert.equal(ease(2), 1);
+});
+
+test('the ten drawn digits are ten different shapes on one grid', () => {
+  const shapes = Object.values(DIGITS);
+  assert.equal(shapes.length, 10);
+  assert.equal(new Set(shapes.map(String)).size, 10);
+  for (const rows of shapes) {
+    assert.equal(rows.length, 7);
+    for (const row of rows) assert.match(row, /^[01]{5}$/);
+  }
+});
+
+test('a figure is as wide as its digits, five dots each and one between', () => {
+  assert.equal(figureWidth('1', 4), 5 * 4);
+  assert.equal(figureWidth('19', 4), 11 * 4);
+  assert.equal(figureWidth('0.5', 1), 5 + 1 + 1 + 1 + 5);
+});

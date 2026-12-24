@@ -1,0 +1,171 @@
+// A stand-in for a browser: a page of ours, a clock the test turns by hand, and
+// canvases that refuse what a real one would silently draw wrong. It judges no
+// looks. See docs/distribution/website.md *Working on it*.
+import { readFileSync } from 'node:fs';
+import { Element, parse } from './html.js';
+
+/** Everything a scene may ask of a canvas. Each number has to be one: a real canvas ignores NaN without a word. */
+class Context {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.marks = 0;
+    /** What has been written on it. */
+    this.words = new Set();
+  }
+
+  measureText(text) { return { width: text.length * (parseFloat(this.font?.match(/([\d.]+)px/)?.[1]) || 16) * 0.5 }; }
+  putImageData(image) {
+    if (image.data.length !== this.canvas.width * this.canvas.height * 4) throw new Error('the picture is not the canvas\'s size');
+  }
+  drawImage(image, ...numbers) {
+    if (!image.width || !image.height) throw new Error('an empty sheet was drawn');
+    this.mark('drawImage', numbers);
+  }
+  fillText(text, ...numbers) {
+    if (typeof text !== 'string' || /undefined|NaN|null$/.test(text)) throw new Error(`"${text}" was written on a canvas`);
+    this.words.add(text);
+    this.mark('fillText', numbers);
+  }
+  strokeText(text, ...numbers) { this.fillText(text, ...numbers); }
+  mark(what, numbers) {
+    if (!numbers.every(Number.isFinite)) throw new Error(`${what}(${numbers.join(', ')})`);
+    this.marks += 1;
+  }
+}
+for (const name of ['arc', 'clearRect', 'fillRect', 'moveTo', 'rect', 'setTransform']) {
+  Context.prototype[name] = function (...numbers) { this.mark(name, numbers); };
+}
+for (const name of ['beginPath', 'fill']) Context.prototype[name] = () => {};
+
+class Canvas extends Element {
+  getContext() { return (this.context ||= new Context(this)); }
+}
+
+/**
+ * Opens `file` from public/, or a page given as its markup. `layout` gives an element its place on the page as
+ * `[left, top, width, height]`, or nothing for a plain block; `positioned` says
+ * which elements the ones inside them are placed from. `fps` is how often the
+ * screen is refreshed.
+ */
+export function browser(file, {
+  width = 1440, height = 900, calm = false, host = 'localhost', platform = 'Linux x86_64', clipboard = true, fps = 60,
+  layout = () => undefined, positioned = '.nothing',
+} = {}) {
+  const FRAME = 1000 / fps;
+  const html = file.startsWith('<') ? file : readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
+  const make = (tag, attributes) => {
+    const element = tag === 'canvas' ? new Canvas(tag, attributes) : new Element(tag, attributes);
+    const box = () => layout(element) || [0, 0, 640, 48];
+    const base = () => element.parentNode?.closest(positioned) || null;
+    const from = (i) => box()[i] - ((base() && layout(base())?.[i]) || 0);
+    const read = {
+      clientWidth: () => box()[2], clientHeight: () => box()[3], offsetWidth: () => box()[2], offsetHeight: () => box()[3],
+      offsetLeft: () => from(0), offsetTop: () => from(1), offsetParent: base,
+    };
+    for (const [name, get] of Object.entries(read)) Object.defineProperty(element, name, { get });
+    element.getBoundingClientRect = () => {
+      const [left, top, w, h] = box();
+      return { left, top: top - page.scrollY, width: w, height: h, right: left + w, bottom: top - page.scrollY + h };
+    };
+    return element;
+  };
+  const document = parse(html, make);
+  document.documentElement = document.querySelector('html');
+  document.createElement = make;
+  document.fonts = { ready: Promise.resolve() };
+  document.createRange = () => ({ selectNodeContents(element) { this.element = element; } });
+
+  let now = 0, ids = 0;
+  let queue = [];
+  const wait = (run, at, frame) => { queue.push({ id: ++ids, run, at, frame }); return ids; };
+  const cancel = (id) => { queue = queue.filter((job) => job.id !== id); };
+  const motion = { matches: calm, listeners: [], addEventListener: (_, listener) => motion.listeners.push(listener) };
+  const watching = [];
+  const sized = [];
+  const listeners = {};
+
+  const page = {
+    document, scrollY: 0, copied: [], errors: [], selected: null,
+    find: (selector) => document.querySelector(selector) || missing(selector),
+    findAll: (selector) => document.querySelectorAll(selector),
+    /** Lets `ms` go by: timers and frames run in the order they are due. */
+    async advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        await Promise.resolve();
+        look();
+        const next = queue.filter((job) => job.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+        if (!next) break;
+        now = Math.max(now, next.at);
+        cancel(next.id);
+        next.run(now);
+      }
+      now = end;
+      await Promise.resolve();
+    },
+    async press(target) {
+      const element = typeof target === 'string' ? page.find(target) : target;
+      element.dispatch('click', { clientX: 1, clientY: 1, pointerType: 'mouse' });
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    },
+    move(x, y) { for (const listener of listeners.pointermove || []) listener({ clientX: x, clientY: y }); },
+    scrollTo(y) { page.scrollY = y; },
+    resize(w, h) { page.width = w; page.height = h; for (const observer of sized) observer.call(); },
+    setCalm(on) { motion.matches = on; for (const listener of motion.listeners) listener(); },
+    /** Is anything still booked? A page at rest has nothing. */
+    get idle() { return queue.length === 0; },
+    get frames() { return queue.filter((job) => job.frame).length; },
+    drawn: (canvas) => canvas.context?.marks ?? 0,
+    /** Everything written on the canvases so far. */
+    get words() { return new Set(document.querySelectorAll('canvas').flatMap((canvas) => [...(canvas.context?.words ?? [])])); },
+    width, height,
+  };
+  const missing = (selector) => { throw new Error(`the page has no ${selector}`); };
+
+  // What an IntersectionObserver would say, worked out from the layout
+  const look = () => {
+    for (const watch of watching) {
+      const { top, bottom } = watch.element.getBoundingClientRect();
+      const seen = bottom > -watch.margin && top < page.height + watch.margin;
+      if (seen !== watch.seen) { watch.seen = seen; watch.call([{ target: watch.element, isIntersecting: seen }]); }
+    }
+  };
+
+  const real = (element) => {
+    if (!(element instanceof Element)) throw new TypeError('there is no such element to observe');
+    return element;
+  };
+
+  const globals = {
+    document,
+    window: globalThis,
+    get innerWidth() { return page.width; },
+    get innerHeight() { return page.height; },
+    devicePixelRatio: 1,
+    location: { hostname: host },
+    navigator: { platform, clipboard: { writeText: async (text) => { if (!clipboard) throw new Error('refused'); page.copied.push(text); } } },
+    performance: { now: () => now },
+    matchMedia: () => motion,
+    getSelection: () => ({ removeAllRanges() { page.selected = null; }, addRange(range) { page.selected = range.element; } }),
+    addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); },
+    removeEventListener: () => {},
+    setTimeout: (run, ms = 0) => wait(run, now + ms, false),
+    clearTimeout: cancel,
+    requestAnimationFrame: (run) => wait(run, (Math.floor(now / FRAME + 1e-6) + 1) * FRAME, true),
+    cancelAnimationFrame: cancel,
+    ImageData: class { constructor(data, w, h) { Object.assign(this, { data, width: w, height: h }); } },
+    IntersectionObserver: class {
+      constructor(call, { rootMargin = '0px' } = {}) { this.call = call; this.margin = parseFloat(rootMargin); }
+      observe(element) { watching.push({ element: real(element), call: this.call, margin: this.margin, seen: undefined }); }
+    },
+    ResizeObserver: class {
+      constructor(call) { this.call = () => call([]); }
+      observe(element) { sized.push(real(element) && this); wait(() => this.call(), now, false); }
+    },
+  };
+  for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(globals))) {
+    Object.defineProperty(globalThis, name, { ...descriptor, configurable: true });
+  }
+  console.error = (...what) => { page.errors.push(what); };
+  return page;
+}
