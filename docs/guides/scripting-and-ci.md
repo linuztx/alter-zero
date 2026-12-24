@@ -231,12 +231,15 @@ sent from print mode, and no startup review appears.
 ## From cron
 
 ```text
-15 3 * * * $HOME/.local/bin/alter-zero -p -C $HOME/proj --permission-mode edit --max-turns 40 "Run the test suite and summarize the failures" < /dev/null > $HOME/reports/nightly.md 2> $HOME/reports/nightly.err
+15 3 * * * $HOME/.local/bin/alter-zero -p -C $HOME/proj --permission-mode auto --max-turns 40 "Run the test suite and summarize the failures" < /dev/null > $HOME/reports/nightly.md 2> $HOME/reports/nightly.err
 ```
 
 Cron runs with a minimal environment, so give the full path to `alter-zero`. A
 key saved with `/login` and the model chosen for that directory are picked up
 from `~/.alter-zero/`.
+
+This job runs the tests, so it needs `auto`. `edit` only lets it change files:
+with nobody there to approve a command, every one without a rule is refused.
 
 Starting the full app without a terminal fails and tells you to use print
 mode:
