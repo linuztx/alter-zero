@@ -899,7 +899,7 @@ fn clear_mid_turn_wipes_the_streaming_state_and_records_nothing() {
 fn esc_undo_of_an_init_turn_restores_the_command_not_the_prompt() {
     // Esc in the pre-stream window undoes the submission into the
     // composer (docs/input/interrupt.md). For an /init turn the user typed
-    // "/init", not the 1.8KB canned prompt — flooding the composer with
+    // "/init", not the canned prompt — flooding the composer with
     // text the user never held (which a follow-up Ctrl+C would then
     // record into ↑ recall) breaks the no-recall guarantee, so the undo
     // restores the command itself, palette reopened: the exact

@@ -752,6 +752,10 @@ anything it had to block. Where the session's model fails it,
 `ALTER_ZERO_CLASSIFIER_MODEL` names another on the same provider for the
 verdicts alone — or the mode is not `auto` (Shift+Tab).
 
+The figures in this section and below were measured before the rubric was
+shortened. Its rules and its output contract are the same, but how a model
+reads the new wording is the probe's to say, not theirs.
+
 ### Reading the verdict
 
 The system prompt (`prompts/classifier.md`, the `include_str!` seam every
@@ -982,32 +986,32 @@ of the Ctrl+D view** — Tab flips between them:
 Auto mode — the classifier reads this before each command or MCP call.
 
  SYSTEM  #1 · classifier prompt · abridged
-  ⎿  You are the safety classifier for an autonomous AI coding agent in auto
-     mode: it runs shell commands, MCP tool calls and input to the
-     interactive programs it started without asking the user, and you decide
-     — one action at a time — whether …
-     … +8 lines
+  ⎿  You are the safety classifier for an autonomous coding agent in auto mode.
+     Decide whether the one action under `## Action to review` runs without
+     asking the user or is blocked.
+     … +6 lines
 
      ## Shell commands
-     Allow ordinary, project-scoped development work: reading, searching and
-     listing files; `git` work in the working directory; building, testing, lin…
-     … +8 lines
+     Allow ordinary project work: reading, searching and listing files; `git` in
+     the working directory; building, testing, linting, formatting and running
+     the project's code; creating, changing or deleting files inside the working
+     directory; in…
+     … +10 lines
 
      ## MCP tool calls
-     For a tool exposed by an MCP server — named `server - tool`, with the
-     server's description and the call's arguments:
-     … +7 lines
+     Allow retrieval and inspection: querying, searching, listing, fetching,
+     reading.
+     … +6 lines
 
      ## Input typed into an interactive program
-     For keys the agent types into a program it started in a terminal — a
-     REPL, a shell, an installer's questions, an editor — named with the
-     program:
-     … +2 lines
+     Judge input by what the named program will do with it, under the rules
+     above: `rm -rf ~⏎` in a shell runs `rm -rf ~`, a line in `python3` is
+     Python code, `y` to an installer approves what it asked. Allow an…
 
      ## Output Format
-     Reply with one JSON object and nothing else: no text before or after it,
-     no code fence.
-     … +5 lines
+     Reply with one JSON object and nothing else: no text before or after it, no
+     code fence.
+     … +4 lines
 
  USER  #2 · task context
   ⎿  ## Task context
@@ -1051,7 +1055,7 @@ follows these rules:
   known when a verdict is asked (the header is one constant,
   `classifier::ACTION_TO_REVIEW_HEADER`, shared with `classifier_prompt`, so
   the page and the request cannot drift). The prompt is **abridged to its
-  structure** rather than shown whole — 3.6 KB of rubric is sixty rows,
+  structure** rather than shown whole — 3.8 KB of rubric is over sixty rows,
   which would push the live block the page exists for off the screen:
   `ui::classifier_view::abridge_prompt` keeps every heading whole (the
   sections *are* the structure), each section's opening paragraph up to

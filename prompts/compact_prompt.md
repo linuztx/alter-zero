@@ -1,9 +1,9 @@
-You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+You are performing a CONTEXT CHECKPOINT COMPACTION. Write a handoff summary for the LLM that will resume the task.
 
 Include:
-- Current progress and key decisions made
-- Important context, constraints, or user preferences
-- What remains to be done (clear next steps)
-- Any critical data, examples, or references needed to continue
+- Progress so far and key decisions
+- Context, constraints and user preferences that still apply
+- What remains, as clear next steps
+- Critical data, examples and references needed to continue
 
-Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+Be concise and structured.

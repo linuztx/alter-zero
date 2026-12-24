@@ -5119,6 +5119,18 @@ mod tests {
     // ===== compose_persona (docs/context/system-prompt.md) =====
 
     #[test]
+    fn the_built_in_persona_names_the_agent_and_its_rules() {
+        assert_eq!(
+            DEFAULT_SYSTEM_PROMPT.trim_end(),
+            "# System prompt\n\n\
+             You are Alter Zero an autonomous CLI agent\n\
+             Strictly use tools to verify task/question result\n\
+             Never claim unverified success\n\
+             Keep answers concise and formatted"
+        );
+    }
+
+    #[test]
     fn compose_persona_with_no_flags_is_the_built_in_persona_byte_for_byte() {
         assert_eq!(compose_persona(None, None), DEFAULT_SYSTEM_PROMPT);
         // A blank append is no append.

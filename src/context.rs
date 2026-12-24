@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use crate::app::{HistoryItem, Role, ToolCall};
 
 /// Codex's `/compact` summarization prompt (`prompts/compact_prompt.md`,
-/// verbatim): the user message the compact turn sends over the whole current
+/// shortened): the user message the compact turn sends over the whole current
 /// context. See `docs/context/compact.md`.
 pub const SUMMARIZATION_PROMPT: &str = include_str!("../prompts/compact_prompt.md");
 
@@ -32,7 +32,7 @@ pub const SUMMARIZATION_PROMPT: &str = include_str!("../prompts/compact_prompt.m
 /// (`docs/context/background-compaction.md` *What the summarizer reads*).
 pub const COMPACT_SYSTEM_PROMPT: &str = include_str!("../prompts/compact_system.md");
 
-/// Codex's summary prefix (`prompts/compact_summary_prefix.md`, verbatim — no
+/// Codex's summary prefix (`prompts/compact_summary_prefix.md`, shortened — no
 /// trailing newline): the compacted context's bridge message opens with it,
 /// followed by a newline and the marker's summary. See `docs/context/compact.md`.
 pub const SUMMARY_PREFIX: &str = include_str!("../prompts/compact_summary_prefix.md");
@@ -3380,7 +3380,7 @@ mod tests {
     }
 
     #[test]
-    fn the_summarization_prompt_and_prefix_carry_codexs_text() {
+    fn the_summarization_prompt_and_prefix_open_on_codexs_words() {
         assert!(
             SUMMARIZATION_PROMPT.starts_with("You are performing a CONTEXT CHECKPOINT COMPACTION")
         );
@@ -3388,6 +3388,12 @@ mod tests {
         assert!(
             !SUMMARY_PREFIX.ends_with('\n'),
             "the prefix has no trailing newline — the bridge adds the separator"
+        );
+        // The bridge outlives the moment it was written: the user edits files,
+        // a session is resumed, and a background compaction's agent works on.
+        assert!(
+            !SUMMARY_PREFIX.contains("in the state it left them"),
+            "the prefix must not say that nothing has changed since"
         );
     }
 

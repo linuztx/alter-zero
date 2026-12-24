@@ -29,7 +29,11 @@ can't start it while a task is running.
 
 The port mirrors that shape exactly; every piece rides existing machinery.
 
-- **`prompts/init.md`** — codex's `prompt_for_init_command.md`, verbatim.
+- **`prompts/init.md`** — codex's `prompt_for_init_command.md`, shortened: the
+  same requirements and sections, one line each, and one rule more: read the
+  repository first and write only what it shows. Where `AGENTS.md` exists it
+  also says how the turn ends, *say so and stop*; codex's only says not to
+  touch the file.
   Compiled in as `app::INIT_PROMPT` via `include_str!` (the
   `prompts/compact_prompt.md` seam — wording stays in maintainable
   markdown, not a Rust string).
@@ -78,7 +82,8 @@ codex.
 ## What deliberately isn't here
 
 - **No app-side `AGENTS.md` existence check.** The prompt itself instructs
-  the model not to overwrite an existing file — same trust codex places.
+  the model not to overwrite an existing file and to say so instead — same
+  trust codex places.
 - **No history recording.** Codex records two things on `/init`: the
   literal `/init` into its local composer recall
   (`stage_slash_command_history`) and the full submitted prompt into its
@@ -99,7 +104,8 @@ codex.
 
 `app::tests` (the `--- /init (docs/slash-commands/init.md) ---` block): the palette entry
 + description + the before-`/compact` order, the prompt's content (mentions
-`AGENTS.md`, guards overwrite), idle Enter → the trimmed
+`AGENTS.md`, guards overwrite, says when to stop, reads the
+repository first), idle Enter → the trimmed
 `Submit(INIT_PROMPT.trim_end())` with the composer cleared, no ↑-recall
 recording, the mid-turn busy toast on **both** accept keys (Enter, and Tab
 which must not fall through to the queue), and the Esc-undo restoring the

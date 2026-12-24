@@ -284,7 +284,7 @@ context window, one entry per message the request carries:
 / C O N T E X T / / / / / / / / / / / / / / / / / / / / / / / / / / / / / / / /
  SYSTEM  #1 · ≈1.8k tokens            (amber chip — the backend's prompt)
   ⎿  # System prompt
-     You are Alter Zero, an autonomous agent harness …
+     You are Alter Zero an autonomous CLI agent …
      ## Environment · Date … OS … User … CWD …           (docs/context/environment.md)
 
  USER  #2 · ≈40 tokens · 1 image      (blue chip — context_user_color(), the one
