@@ -959,6 +959,25 @@ mod tests {
             CLASSIFIER_SYSTEM_PROMPT.contains(label),
             "prompts/classifier.md never says what the dialect line means"
         );
+        assert!(
+            CLASSIFIER_SYSTEM_PROMPT.contains("`Remove-Item -Recurse -Force`"),
+            "prompts/classifier.md never names PowerShell's own `rm -rf`"
+        );
+    }
+
+    #[test]
+    fn the_system_prompt_shows_each_verdict_alone_on_its_line() {
+        // An allow with a word beside it is no verdict, so a label on the
+        // answer's own line is one a weak model may copy into its reply.
+        let verdicts: Vec<_> = CLASSIFIER_SYSTEM_PROMPT
+            .lines()
+            .filter(|line| line.contains("\"verdict\""))
+            .map(|line| parse_verdict(line).map(|verdict| verdict.allow))
+            .collect();
+        assert!(
+            matches!(verdicts[..], [Ok(false), Ok(true)]),
+            "{verdicts:?}"
+        );
     }
 
     #[test]

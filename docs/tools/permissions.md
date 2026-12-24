@@ -1011,7 +1011,7 @@ Auto mode — the classifier reads this before each command or MCP call.
      ## Output Format
      Reply with one JSON object and nothing else: no text before or after it, no
      code fence.
-     … +2 lines
+     … +4 lines
 
  USER  #2 · task context
   ⎿  ## Task context
