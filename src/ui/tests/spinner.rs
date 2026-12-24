@@ -223,10 +223,10 @@ fn each_style_loops_in_its_own_time_without_a_seam() {
     // into its first, and a turn that has run for days draws exactly the
     // frames its first seconds did.
     for (spinner, loop_ms) in [
-        (Spinner::Tide, 4_800),
-        (Spinner::Pulse, 4_600),
-        (Spinner::Helix, 5_600),
-        (Spinner::Wave, 2_560),
+        (Spinner::Tide, 3_400),
+        (Spinner::Pulse, 3_200),
+        (Spinner::Helix, 4_000),
+        (Spinner::Wave, 1_800),
         (Spinner::Gravity, 3_200),
         (Spinner::Cradle, 1_600),
         (Spinner::Sparkle, 1_440),
@@ -292,7 +292,8 @@ fn flashes_a_second(spinner: Spinner) -> f32 {
 fn the_list_runs_from_slow_to_fast() {
     // Every style used to loop inside about a second. Now each moves at the
     // speed of the thing it draws, and the list is in that order: a swell
-    // takes its time, a level meter does not.
+    // takes its time, a level meter does not. Slow is not stuck, though: a
+    // crest every five seconds dragged beside a ball that lands every 0.8.
     let speeds: Vec<(Spinner, f32)> = Spinner::ALL
         .into_iter()
         .map(|spinner| (spinner, flashes_a_second(spinner)))
@@ -302,8 +303,8 @@ fn the_list_runs_from_slow_to_fast() {
     }
     let (slowest, fastest) = (speeds[0].1, speeds[speeds.len() - 1].1);
     assert!(
-        slowest < 0.25,
-        "a swell takes over four seconds: {speeds:?}"
+        (0.25..0.33).contains(&slowest),
+        "a swell takes three to four seconds: {speeds:?}"
     );
     assert!(fastest > 1.5, "a beat takes well under one: {speeds:?}");
 }
@@ -315,7 +316,7 @@ fn the_tide_carries_one_swell_along_the_line() {
     let mut swell: Vec<char> = "▁▂▄▆▇▆▄▂".chars().collect();
     for eighth in 0..8 {
         assert_eq!(
-            frame(Spinner::Tide, eighth * 600),
+            frame(Spinner::Tide, eighth * 425),
             swell.iter().collect::<String>(),
             "an eighth of a roll carries it one cell on"
         );
@@ -331,7 +332,7 @@ fn the_tide_carries_one_swell_along_the_line() {
 
 #[test]
 fn the_pulse_swells_into_an_orb_and_settles() {
-    const BREATH: u64 = 4_600;
+    const BREATH: u64 = 3_200;
     assert_eq!(frame(Spinner::Pulse, 0), " ⠶ ", "breathed out");
     assert_eq!(frame(Spinner::Pulse, BREATH / 2), "⢾⣿⡷", "breathed in");
     let lit = |ms| {
@@ -369,7 +370,7 @@ fn the_pulse_swells_into_an_orb_and_settles() {
 
 #[test]
 fn the_helix_winds_two_strands_round_each_other() {
-    const TURN: u64 = 5_600;
+    const TURN: u64 = 4_000;
     assert_eq!(frame(Spinner::Helix, 0), "⠶⣉⣉⠶⠶⣉⣉⠶");
     for ms in clock(TURN) {
         for (col, dots) in dots(Spinner::Helix, ms).iter().enumerate() {
@@ -397,7 +398,7 @@ fn the_helix_winds_two_strands_round_each_other() {
 
 #[test]
 fn the_wave_rolls_one_way_down_the_track() {
-    const ROLL: u64 = 2_560;
+    const ROLL: u64 = 1_800;
     let row = |column: &[bool; 4]| {
         assert_eq!(column.iter().filter(|&&on| on).count(), 1, "one line");
         column.iter().position(|&on| on).expect("the line's dot")

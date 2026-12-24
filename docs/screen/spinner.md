@@ -16,10 +16,10 @@ and the list runs from the slowest to the fastest:
 
 | name | opens on | what moves | in time | pace |
 | --- | --- | --- | --- | --- |
-| `tide` | `▁▂▄▆▇▆▄▂` | a swell rolling along a line of bars | 4.8 s a crest | slow |
-| `pulse` | ` ⠶ ` | an orb breathing in to `⢾⣿⡷` and out again | 4.6 s a breath | slow |
-| `helix` | `⠶⣉⣉⠶⠶⣉⣉⠶` | two strands winding round each other | 5.6 s a turn | slow |
-| `wave` | `⠒⠉⠉⠒⠤⣀⣀⠤` | a line rolling down the track | 2.56 s a wavelength | steady |
+| `tide` | `▁▂▄▆▇▆▄▂` | a swell rolling along a line of bars | 3.4 s a crest | slow |
+| `pulse` | ` ⠶ ` | an orb breathing in to `⢾⣿⡷` and out again | 3.2 s a breath | slow |
+| `helix` | `⠶⣉⣉⠶⠶⣉⣉⠶` | two strands winding round each other | 4 s a turn | slow |
+| `wave` | `⠒⠉⠉⠒⠤⣀⣀⠤` | a line rolling down the track | 1.8 s a wavelength | steady |
 | `gravity` | `⣤⣀⣀⣀⣀⣀⣀⣀` | a ball hopping along a floor, wall to wall (**the default**) | 3.2 s there and back, 0.8 s a hop | steady |
 | `cradle` | `  ⣤⢠⡄⣤  ` | Newton's cradle, its ends swinging out in turn | 1.6 s for both ends | steady |
 | `sparkle` | `·` | a star opening from a point to `✽` and closing again | 1.44 s a twinkle, 120 ms a frame | steady |
@@ -43,11 +43,17 @@ how the line *felt*. A shape carries a speed with it. A swell that crosses in
 a second reads as a glitch, and a level meter that takes three reads as stuck.
 So each speed was chosen with its shape, and the list is a scale of them.
 
-`the_list_runs_from_slow_to_fast` holds it to that by measuring the rendered
-frames rather than trusting the constants: how many times a second one cell of
-the style lights up, over a minute of the app's own 32 ms frames. It runs from
-0.2 (`tide`, `pulse`) through 0.4 to 0.7 (`wave`, `gravity`, `cradle`,
-`sparkle`) to 1.8 (`bars`), and no style may come in under the one above it.
+Slow is not stuck, though. The four calmest first took 1.4 times as long
+(`tide` 4.8 s a crest, `wave` 2.56 s a wavelength) and dragged beside a ball
+that lands every 0.8 s. Even `tide` now lights the same cell again within four
+seconds.
+
+`the_list_runs_from_slow_to_fast` holds the list to both by measuring the
+rendered frames rather than trusting the constants: how many times a second one
+cell of the style lights up, over a minute of the app's own 32 ms frames. It
+runs from 0.3 (`tide`, `pulse`) through 0.5 to 0.7 (`helix`, `wave`, `gravity`,
+`cradle`, `sparkle`) to 1.8 (`bars`), and no style may come in under the one
+above it.
 
 A list can't show a speed on a still page, and a search can't see one, so each
 description says it in one of three words, `slow`, `steady` or `fast`, and
@@ -79,8 +85,7 @@ What makes each one work:
 - **`helix`** is a sine and its mirror, two dots in every column. They dim
   where they pass, and that is what puts one strand behind the other.
 - **`wave`** is that sine alone. A wavelength is the whole track, so the end
-  of the line meets its beginning, and it moves on one dot column every 160 ms,
-  exactly five frames, so it never stutters.
+  of the line meets its beginning.
 - **`gravity`** lays a floor along the bottom dot row and hops a ball of 2 × 2
   dots along it, at one speed from wall to wall and on a parabola above the
   floor. **Four hops a round trip**, so the ball lands exactly as it meets each

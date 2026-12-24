@@ -30,8 +30,8 @@ const SPINNER_PAGE: usize = TOOL_VIEW_PAGE;
 /// catalog is fixed; [`Spinner::ALL`] lists it in picker order.
 ///
 /// Each style is something that moves, drawn at the speed that thing moves
-/// at, so the catalog runs from a swell that takes five seconds to roll by
-/// to a level meter that never sits still (`docs/screen/spinner.md`).
+/// at, so the catalog runs from a swell that takes over three seconds to
+/// roll by to a level meter that never sits still (`docs/screen/spinner.md`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Spinner {
     /// A swell rolling along a line of bars, one crest at a time.

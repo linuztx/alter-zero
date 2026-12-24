@@ -3233,23 +3233,22 @@ pub(super) fn spinner_unlit_color() -> Color {
 pub(super) const SPINNER_REST_LIGHT: f32 = 0.3;
 
 /// `tide`: how long its one swell takes to roll the length of the track.
-pub(super) const SPINNER_TIDE_ROLL: Duration = Duration::from_millis(4_800);
+pub(super) const SPINNER_TIDE_ROLL: Duration = Duration::from_millis(3_400);
 
 /// `pulse`: the cells the orb has to swell in, one breath in and out, and its
 /// half-width and half-height in dots breathed out and in. Breathed in it
 /// fills all but the corners.
 pub(super) const SPINNER_PULSE_CELLS: usize = 3;
-pub(super) const SPINNER_PULSE_BREATH: Duration = Duration::from_millis(4_600);
+pub(super) const SPINNER_PULSE_BREATH: Duration = Duration::from_millis(3_200);
 pub(super) const SPINNER_PULSE_OUT: [f32; 2] = [1.0, 0.8];
 pub(super) const SPINNER_PULSE_IN: [f32; 2] = [3.45, 2.15];
 
 /// `helix`: one whole turn. The strands mirror each other, so the eye sees
 /// the pattern come round in half of it.
-pub(super) const SPINNER_HELIX_TURN: Duration = Duration::from_millis(5_600);
+pub(super) const SPINNER_HELIX_TURN: Duration = Duration::from_millis(4_000);
 
-/// `wave`: how long one wavelength, the whole track, takes to roll by. Five
-/// [`STATUS_FRAME_INTERVAL`]s a dot column, so it never stutters.
-pub(super) const SPINNER_WAVE_ROLL: Duration = Duration::from_millis(2_560);
+/// `wave`: how long one wavelength, the whole track, takes to roll by.
+pub(super) const SPINNER_WAVE_ROLL: Duration = Duration::from_millis(1_800);
 
 /// `gravity`: the ball's trip to the far wall and back, and one hop. Four
 /// hops a trip, so it lands exactly as it meets each wall.

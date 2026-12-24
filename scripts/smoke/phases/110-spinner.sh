@@ -108,7 +108,7 @@ if [ "$(braille_cells "$spin_wave_preview")" -ne 8 ] ||
 fi
 # The page is LIVE with no turn running: the preview line must have moved
 # between two captures 0.3 s apart. Measured on the wave, which steps on one
-# dot column every 160 ms and comes round in 2.56 s — so two captures that far
+# dot column every 112 ms and comes round in 1.8 s — so two captures that far
 # apart can never show the same frame (the ball can, at the instants its
 # ping-pong mirrors).
 spin_preview_a="$(printf '%s\n' "$spin_wave" | grep -F "${VERB_TURN1}…")"
