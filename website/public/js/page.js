@@ -89,10 +89,11 @@ export function kept() {
   };
 }
 
-/** Lays a sheet on a canvas, `s` pixels to the dot, with its corner at `x`, `y`. */
+/** Lays a sheet, or the canvas one was made into, on a canvas: `s` pixels to the dot, with its corner at `x`, `y`. */
 export function lay(g, sheet, s, x = 0, y = 0) {
+  const picture = sheet instanceof Pix ? sheet.canvas() : sheet;
   g.imageSmoothingEnabled = false;
-  g.drawImage(sheet.canvas(), x, y, sheet.w * s, sheet.h * s);
+  g.drawImage(picture, x, y, picture.width * s, picture.height * s);
 }
 
 /** Words that a screen reader announces are only written when they change. */

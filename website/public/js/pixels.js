@@ -137,8 +137,16 @@ export class Pix {
     this.d.fill(0);
   }
 
+  /** Begins again as another sheet of the same size. */
   copy(sheet) {
     this.d.set(sheet.d);
+  }
+
+  /** Mixes `k` of an ink into everything that is on the sheet. */
+  dim(c, k) {
+    this.d.forEach((own, i) => {
+      if (own) this.d[i] = mixInk(own, c, k);
+    });
   }
 
   /** The sheet as a canvas, ready to be drawn at any size. */

@@ -105,6 +105,19 @@ test('a sheet pasted or typed at half a dot lands on a whole one, and either can
   assert.deepEqual([...sheet.d], [0, 0, 1, 2]);
 });
 
+test('a sheet begins as a copy of what stands still, and can be dimmed where it isn\'t clear', () => {
+  const [red, night] = [ink('#ff0000'), ink('#0000ff')];
+  const ground = new Pix(3, 2);
+  ground.dot(1, 1, red);
+  const sheet = new Pix(3, 2);
+  sheet.rect(0, 0, 3, 2, night);
+  sheet.copy(ground);
+  assert.deepEqual([...sheet.d], [0, 0, 0, 0, red, 0]);
+  sheet.dim(night, 0.25);
+  assert.deepEqual([...sheet.d], [0, 0, 0, 0, mixInk(red, night, 0.25), 0]);
+  assert.equal(ground.at(1, 1), red, 'what it was copied from is left alone');
+});
+
 test('a dot can be read back, and there is nothing beyond the edge', () => {
   const sheet = new Pix(2, 2);
   sheet.dot(1, 1, 7);

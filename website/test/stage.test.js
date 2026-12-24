@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../testkit/browser.js';
 import { Stage, fit, interval, within } from '../public/js/stage.js';
-import { Page, kept } from '../public/js/page.js';
+import { Page, kept, lay } from '../public/js/page.js';
+import { Pix } from '../public/js/pixels.js';
 
 // Two canvases a screen and a half apart, on a page 900 high
 const open = (options) => {
@@ -163,4 +164,17 @@ test('what was painted once is kept until something it depends on changes', () =
   let painted = 0;
   const paint = () => { painted += 1; return painted; };
   assert.deepEqual([backdrop([4, 'a'], paint), backdrop([4, 'a'], paint), backdrop([5, 'a'], paint)], [1, 1, 2]);
+});
+
+test('a sheet can be laid as it is, or as the canvas it was made into', () => {
+  const { page } = open();
+  const sheet = new Pix(3, 2);
+  sheet.dot(1, 1, 7);
+  const made = sheet.canvas();
+  for (const what of [sheet, made]) {
+    const canvas = page.document.createElement('canvas', {});
+    lay(canvas.getContext('2d'), what, 4);
+    assert.equal(new Uint32Array(page.sheet(canvas).data.buffer)[4], 7);
+    assert.equal(page.drawn(canvas), 1);
+  }
 });
