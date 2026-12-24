@@ -40,8 +40,9 @@ const CELL = {
   '▀': [TL, TR], '▄': [BL, BR], '▌': [TL, BL], '▐': [TR, BR], '▞': [TR, BL], '▚': [TL, BR],
   '▛': [TL, TR, BL], '▜': [TL, TR, BR], '▙': [TL, BL, BR], '▟': [TR, BL, BR],
   '█': [[0, 0, 2, 4]],
-  // The slivers a face is drawn with are never thinner than a dot, or a shut eye would be a hole
-  '▁': [[0, 3, 2, 1]], '▂': [[0, 3, 2, 1]], '▆': [[0, 1, 2, 3]], '━': [[0, 2, 2, 1]],
+  '▂': [[0, 3, 2, 1]], '▆': [[0, 1, 2, 3]],
+  // A closed eye is cut out of a sleeper's face, as the app cuts it: all of the cell but a thin line
+  '▁': [[0, 0, 2, 3]], '━': [[0, 0, 2, 1], [0, 2, 2, 2]],
 };
 
 const cut = new Map();
