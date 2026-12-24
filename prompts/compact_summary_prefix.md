@@ -1,1 +1,1 @@
-Another language model started to solve this problem and left the summary below. The files and tools are in the state it left them. Build on its work and do not repeat it. Its summary:
+Another language model started to solve this problem and left the summary below. You also have access to the state of the tools it used. Build on its work and do not repeat it. Its summary:

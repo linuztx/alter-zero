@@ -69,7 +69,9 @@ emits, in place of everything before it:
    marker recorded before that). The prefix is
    `prompts/compact_summary_prefix.md`, codex's shortened ("Another language
    model started to solve this problem…"), since every request after a
-   compaction carries it;
+   compaction carries it. It says the tools' state can be read, not that
+   nothing changed: the user edits files, a session is resumed days later, and
+   a background compaction's agent works on while the summary is written;
 
 then derives the items *after* the marker normally. A **background**
 compaction's marker carries a count, `kept`: its summary leaves out the `kept`

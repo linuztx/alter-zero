@@ -3389,6 +3389,12 @@ mod tests {
             !SUMMARY_PREFIX.ends_with('\n'),
             "the prefix has no trailing newline — the bridge adds the separator"
         );
+        // The bridge outlives the moment it was written: the user edits files,
+        // a session is resumed, and a background compaction's agent works on.
+        assert!(
+            !SUMMARY_PREFIX.contains("in the state it left them"),
+            "the prefix must not say that nothing has changed since"
+        );
     }
 
     // --- AGENTS.md user instructions (docs/context/project-doc.md) ---
