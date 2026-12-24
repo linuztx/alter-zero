@@ -233,6 +233,11 @@ impl<W: Write> Write for CappedWriter<W> {
     }
 }
 
+/// How the red notice of a picture that would not paste opens; the reason
+/// follows. Ctrl+V works while a turn runs, so a red line that opens on this
+/// is no turn's end (`crate::recap`).
+pub const PASTE_FAILED: &str = "Failed to paste image:";
+
 /// Read an image from the system clipboard and save it into the paste folder
 /// `dir` — `{config_home}/image-cache/{session}`, [`paste_store_dir`],
 /// created here on first use — as the folder's next number, `{N}.{ext}`,

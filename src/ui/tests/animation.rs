@@ -484,3 +484,17 @@ fn a_list_dated_in_the_future_books_at_most_a_day_out() {
     app.set_model_picker_now(WALL);
     assert_eq!(animation_frame_in(&app), Some(Duration::from_secs(86_400)));
 }
+
+#[test]
+fn a_recap_being_written_books_its_bullets_next_blink() {
+    // No status line runs beside it, so the row costs two frames a second.
+    let mut app = super::recap_cell::recapping();
+    let period = crate::ui::theme::TOOL_PULSE_PERIOD;
+    assert_eq!(
+        booked(&mut app, &Clocks::pulse(ms(100))),
+        Some(period / 2 - ms(100))
+    );
+    // Over in an instant, and the screen is still again.
+    app.drop_recap();
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(100))), None);
+}

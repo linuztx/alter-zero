@@ -42,7 +42,7 @@ use and extending the agent. Every other folder here is design notes.
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, skills run by `/name`, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
-| [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
+| [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/recap`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: `/logout`, the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
@@ -100,6 +100,7 @@ For a whole area:
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
+| `src/recap.rs`, `src/llm/recap.rs`, `src/app/recap.rs`, `src/ui/recap_cell.rs`, `src/tui/recap.rs`, `src/stream/dummy/recap.rs` | [slash-commands/recap](slash-commands/recap.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
@@ -107,7 +108,7 @@ For a whole area:
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
-| `prompts/` (persona, environment, classifier, compaction, the thread title, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
+| `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/idle_mem.py`, `scripts/test_idle_mem.py` | [performance/idle-cpu](performance/idle-cpu.md), [performance/memory](performance/memory.md) |
 | `scripts/active_cpu.py`, `scripts/test_active_cpu.py` | [performance/startup](performance/startup.md), [performance/input-latency](performance/input-latency.md) |
@@ -129,6 +130,7 @@ For a whole area:
 | `/usage` | [slash-commands/usage](slash-commands/usage.md) |
 | `/archive` | [sessions/archive](sessions/archive.md) |
 | `/resume` | [sessions/resume](sessions/resume.md), [screen/thread-title](screen/thread-title.md) |
+| `/recap` | [slash-commands/recap](slash-commands/recap.md) |
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
@@ -155,6 +157,7 @@ For a whole area:
 | Key | Page |
 | --- | --- |
 | Esc while a turn runs | [input/interrupt](input/interrupt.md) |
+| Esc while a `/recap` is being written | [slash-commands/recap](slash-commands/recap.md) |
 | Esc Esc | [input/backtrack](input/backtrack.md) |
 | Enter or Tab while a turn runs | [input/queue](input/queue.md) |
 | ↑/↓ from an empty composer | [input/input-history](input/input-history.md) |
@@ -282,6 +285,7 @@ message — is the page of that name below.
 | [queue](input/queue.md) | input |
 | [quickstart](guides/quickstart.md) | guides |
 | [reasoning](llm/reasoning.md) | llm |
+| [recap](slash-commands/recap.md) | slash-commands |
 | [release](distribution/release.md) | distribution |
 | [resume](sessions/resume.md) | sessions |
 | [rollout-records](sessions/rollout-records.md) | sessions |

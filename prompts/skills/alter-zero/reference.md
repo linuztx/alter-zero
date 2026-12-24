@@ -16,6 +16,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
+| `/recap` | Tell where the work stands and what to do next, in a few sentences. With the user away for half an hour, the app does it by itself (**Auto recap** in `/settings`) |
 | `/model` | Search the connected providers' models and switch |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
@@ -171,6 +172,7 @@ Each applies to the run it is set for and is never saved;
 | `ALTER_ZERO_UPDATE_CHECK=0` | Skip the update check |
 | `ALTER_ZERO_THREAD_TITLE=0` | Don't name conversations |
 | `ALTER_ZERO_TERMINAL_TITLE` | The terminal's title: `1` for thread and project, `thread` for the thread alone, `0` to leave it alone |
+| `ALTER_ZERO_AUTO_RECAP_SECS` | How many seconds the user is away before a recap nobody asked for; `0` is never. **Auto recap** in `/settings` takes `5m`, `10m`, `30m`, `1h` or `never`, and `/recap` works either way. Away is the terminal out of focus, or nothing typed where it doesn't report that, as in tmux without `set -g focus-events on` |
 | `ALTER_ZERO_HERDR=0` | Register no launcher and send no titles or status in Herdr |
 | `ALTER_ZERO_IMAGE_PROTOCOL` | Force `kitty`, `iterm2`, `sixel` or `halfblocks` pictures |
 | `ALTER_ZERO_CA_FILE` | Trust extra certificate authorities, from a PEM file |

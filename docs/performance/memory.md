@@ -885,6 +885,39 @@ first only when another snapshot still shares it.
 [`MessageText`]: ../../src/llm/message_text.rs
 [`ToolArguments`]: ../../src/llm/tool_arguments.rs
 
+## A recap is a request and no more
+
+A recap (`docs/slash-commands/recap.md`) is written beside a conversation of
+any size, and usually in the state this page is about: an app left alone for
+half an hour. Three things keep it out of the resident figure.
+
+- **The conversation is read, never copied.** `RecapRequest::new` walks the
+  history from its end on borrowed text, stops at the newest exchanges it may
+  carry, and works out how much of each fits before it copies any. What it
+  copies is what it sends: 32 KiB at most with the system prompt, for an hour's
+  work and for a week's.
+- **Nothing is kept in between.** The client, the thread and the channel are
+  made for one request and go with its answer. The HTTP client under them is
+  the process's one (`llm::http_client`), which the first turn has already
+  paid for.
+- **The answer is bounded.** A stream past 128 KiB is hung up on, or 4 KiB of a
+  refusal, so a model caught in a loop is not buffered to its end.
+
+`tests/recap_memory.rs` asks for twenty recaps of an 8 MB conversation from a
+stand-in on the loopback, after a warm-up turn has paid for the HTTP client.
+They raise private memory by about 0.25 MB in all. That is the allocator
+settling under requests, not anything a recap holds: six thousand more take it
+to between 0.4 and 0.65 MB, and as many ordinary turns to between 0.4 and
+0.5 MB. Copying the conversation into the request instead raises the peak by
+8 MB, and fails the gate, which allows 1 MB of peak and 0.5 MB of private
+memory kept. What is kept is read from `RssAnon`, because the resident size
+also counts however much of the program's code the kernel has mapped, and that
+alone differs by a few hundred kilobytes from run to run.
+
+At rest a session with the feature holds the memory it held without it
+(`docs/performance/text-layout.md`): the wait before a recap nobody asked for
+is one deadline in the loop's `select!`.
+
 ## A read held the whole file
 
 The `read` tool took the window the model asked for — `offset`, `limit`, a

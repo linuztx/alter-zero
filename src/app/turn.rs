@@ -441,6 +441,8 @@ impl App {
     pub fn begin_stream(&mut self) {
         self.streaming = Some(String::new());
         self.begin_goal_turn();
+        // What a recap would tell is moving on (docs/slash-commands/recap.md).
+        self.overtake_recap();
         // A fresh turn has been handed nothing yet (docs/input/queue.md).
         self.steered_this_turn = false;
         // A round announced in the previous turn stamps nothing in this one.
@@ -508,6 +510,7 @@ impl App {
     pub fn begin_shell(&mut self, command: &str) {
         self.record_message(Role::Shell, command);
         self.streaming = Some(String::new());
+        self.overtake_recap();
         // A shell turn never receives usage (nor thinks), but the per-turn
         // accumulators reset with every turn machinery start all the same.
         self.turn_usage_tokens = 0;

@@ -427,6 +427,25 @@ impl SessionRecorder {
         self.append(fresh);
     }
 
+    /// [`sync`](Self::sync) for a write no use of the conversation brought
+    /// about: the recap of one its user has left
+    /// (`docs/slash-commands/recap.md`). The file keeps the time it had, for
+    /// that is when the conversation was last used: `--continue` and
+    /// `/resume` go by it (`docs/sessions/resume.md`), and must not take one
+    /// left open for the one worked in since.
+    pub(crate) fn sync_unasked(&mut self, history: &[HistoryItem], generation: u64) {
+        let used = self
+            .active_path()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .and_then(|meta| meta.modified().ok());
+        self.sync(history, generation);
+        if let (Some(used), Some(path)) = (used, self.active_path())
+            && let Ok(file) = std::fs::OpenOptions::new().append(true).open(path)
+        {
+            let _ = file.set_modified(used);
+        }
+    }
+
     /// `/clear` starts a fresh session (codex's `/new`): the next recorded
     /// item creates a new file; the old file keeps what it had, and its lock
     /// is let go. A fork of a conversation shown read-only starts the same
@@ -1734,6 +1753,52 @@ mod tests {
         resumed.start_new();
         resumed.sync(&[message("new")], 3);
         assert_eq!(read_back(resumed.active_path().expect("new")).goal, None);
+    }
+
+    /// A recap nobody asked for lands in a conversation its user has left
+    /// (`docs/slash-commands/recap.md`), and by then they may have worked in
+    /// another. That one must stay the newest: `--continue` and `/resume` go
+    /// by a file's time (`docs/sessions/resume.md`).
+    #[test]
+    fn a_recap_nobody_asked_for_leaves_its_conversation_as_old_as_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let modified = |path: &Path| {
+            std::fs::metadata(path)
+                .and_then(|meta| meta.modified())
+                .expect("a time")
+        };
+        let recap = || {
+            HistoryItem::Recap(alter_zero::recap::Recap {
+                summary: "The parser is done.".into(),
+                next_action: None,
+                timestamp: String::new(),
+            })
+        };
+        let mut recorder = recorder(dir.path());
+        let mut history = vec![message("port the parser")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("a file").to_path_buf();
+        let left = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(left))
+            .expect("the time its user left it");
+
+        history.push(recap());
+        recorder.sync_unasked(&history, 0);
+        assert_eq!(read_back(&path).items.last(), Some(&recap()), "it is kept");
+        assert_eq!(modified(&path), left);
+
+        // Whatever the user does next is a use like any other.
+        history.push(message("go on"));
+        recorder.sync(&history, 0);
+        assert!(modified(&path) > left);
+
+        // With nothing recorded there is no file to keep the time of.
+        let mut empty = self::recorder(dir.path());
+        empty.sync_unasked(&[], 0);
+        assert_eq!(empty.active_path(), None);
     }
 
     /// Read the rollout at `path` back as a resume would.

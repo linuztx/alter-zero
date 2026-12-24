@@ -47,16 +47,17 @@ Five things, each a stop the providers document:
 - **The context window.** Anthropic's `model_context_window_exceeded`: the
   reply filled the model's whole context before it finished.
 - **A content filter.** `finish_reason: "content_filter"` (and the Responses
-  API's `content_filter` reason): the provider omitted the rest of the reply.
+  API's `content_filter` reason), or `sensitive` on Z.ai's API: the provider
+  omitted the rest of the reply.
 
 ## Classified where the wire speaks, decided where the loop runs
 
 **The wire's half** is one question with one answer per spelling.
 `StreamOutcome::stop_reason` (`src/llm/openai.rs`) folds every wire's
 finish reason into the crate's own `StopReason` — `Finished`, `OutputCap`,
-`ContextWindow`, `ContentFilter` — case-insensitively, so a shim passing a
-provider's `MAX_TOKENS` through reads the same. The Responses drain now
-carries `incomplete_details.reason` as the finish reason (it used to keep
+`ContextWindow`, `ContentFilter`, `Refused` — case-insensitively, so a shim
+passing a provider's `MAX_TOKENS` through reads the same. The Responses drain
+now carries `incomplete_details.reason` as the finish reason (it used to keep
 only the bare status, `incomplete`, which said a response was unfinished but
 not why). No reason at all — a shim that never sends one — is a finish.
 
@@ -69,7 +70,7 @@ acts on, purely, so every branch is a unit test:
 | filled the context window | `Failed`: the conversation has no room for a continuation either, and the message points at `/compact` |
 | was stopped by a content filter | `Failed`, naming the filter: asking again meets the same filter |
 | hit the output cap | `CutOff { text, call }`, the reply so far kept, and the call it was writing when its wire dropped it |
-| anything else | `Complete { text }` — empty or not |
+| anything else, one the model broke off declining included | `Complete { text }` — empty or not |
 
 Whether an **empty** `Complete` may end the turn is deliberately not the
 wire's question: it is the same fact on every provider, and the loop is
@@ -209,6 +210,31 @@ happened, the same way on every wire:
 On screen, a dropped call's streaming cell goes when its round ends
 (`docs/tools/write-streaming.md`); a kept one becomes the red cell.
 
+## A model that declines
+
+Declining is an answer, and asking again gets the same one. A request the
+model declines at once has failed, for the reason the model gives. A reply it
+breaks off to decline ends there, `Refused`, and what it had said by then
+stands. A content filter that stopped the reply as well stays the reason, since
+that one fails the turn and says so.
+
+- **Anthropic** ends the stream for it, `stop_reason: "refusal"`, and may send
+  an explanation (`docs/providers/claude.md`).
+- **OpenAI** sends the model's words apart from the reply: a `refusal` beside
+  `content` on Chat Completions, which OpenRouter has too, and
+  `response.refusal.delta` and `response.refusal.done` on the Responses API.
+  The stream then ends as any other does, `stop` or `completed`. Left unread, a
+  declined request was an empty reply: the loop asked for one twice more, then
+  said that the model had stopped without replying.
+- **A gateway** in front of a Claude model may send no words at all, and only
+  end the stream for it: `finish_reason: "refusal"`.
+
+The model's words are never reply text (`StreamOutcome::or_declined`). A
+`/compact` that took them for one would leave the conversation an apology for a
+summary, and a title and a verdict are read out of a reply too. So nothing sees
+them until the stream is over, and a refusal that has no end is hung up on after
+4 KiB (`REFUSAL_MAX_BYTES`), far more than the error shows of it.
+
 ## What it looks like
 
 Inline, the empty round's `Thought for …` cell stays where it settled, and
@@ -270,7 +296,8 @@ carry (Ctrl+D).
 - `llm::backend::tests` — `round_outcome` for every stop reason, and
   `stream_round` against a loopback stub that stops at its output cap.
 - `llm::openai::tests` / `llm::responses::tests` — every wire's spelling of
-  a stop, and the Responses API's `incomplete_details.reason`.
+  a stop, the Responses API's `incomplete_details.reason`, and both of OpenAI's
+  wires declining at once, midway and without end.
 - `tests/wire_history.rs` — end to end through a real backend: the request
   after an empty reply carries the prompt and nothing for the reply, the
   request after a cut-off one carries what was said and then the prompt, and

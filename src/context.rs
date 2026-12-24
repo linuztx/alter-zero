@@ -616,6 +616,8 @@ pub fn derives_conversation(history: &[HistoryItem]) -> bool {
         HistoryItem::AgentGroup(group) => !group.agents.is_empty(),
         // TUI chrome / private chain-of-thought — never conversation.
         HistoryItem::Summary(_) | HistoryItem::Reasoning(_) => false,
+        // Written for the user, out of what the model already read.
+        HistoryItem::Recap(_) => false,
     })
 }
 
@@ -1173,6 +1175,8 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
             unreachable!("call-bearing items are derived a round at a time")
         }
         HistoryItem::Summary(_) => {} // TUI chrome, not conversation
+        // The user's own (docs/slash-commands/recap.md).
+        HistoryItem::Recap(_) => {}
         // Unreachable through `context_messages` (it splits at the last
         // marker), but the mapping stays total: a marker inside a plain
         // run contributes nothing itself.
@@ -1718,6 +1722,31 @@ mod tests {
         let expected = context_messages(&history);
         history.insert(1, message(Role::Local, "Goal: inspect"));
         assert_eq!(context_messages(&history), expected);
+    }
+
+    fn recap(summary: &str) -> HistoryItem {
+        HistoryItem::Recap(crate::recap::Recap {
+            summary: summary.to_string(),
+            next_action: Some("Run the tests.".to_string()),
+            timestamp: String::new(),
+        })
+    }
+
+    #[test]
+    fn a_recap_never_reaches_the_model() {
+        // It was written for the user, out of what the model already read
+        // (docs/slash-commands/recap.md): the conversation it stands in
+        // derives the same requests, byte for byte, as one without it.
+        let plain = [
+            message(Role::User, "port the parser"),
+            message(Role::Assistant, "Ported."),
+            message(Role::User, "and its tests"),
+            message(Role::Assistant, "Those too."),
+        ];
+        let mut recapped = plain.to_vec();
+        recapped.insert(2, recap("The parser is ported."));
+        recapped.push(recap("The parser and its tests are ported."));
+        assert_eq!(context_messages(&recapped), context_messages(&plain));
     }
 
     #[test]
@@ -2408,6 +2437,7 @@ mod tests {
                 })],
             ),
             ("compaction marker", vec![compaction("handoff")]),
+            ("recap", vec![recap("The parser is finished.")]),
             (
                 "hook note",
                 vec![HistoryItem::HookNote(crate::app::HookNote {

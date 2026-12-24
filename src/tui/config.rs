@@ -1040,6 +1040,13 @@ fn env_flag_set(name: &str) -> Option<bool> {
     })
 }
 
+/// A wait in whole seconds, as an `ALTER_ZERO_*` variable gives one — `0`
+/// meaning never, as the `/settings` rows it seeds have it — or `None` when
+/// the variable is absent or no number.
+fn env_secs(name: &str) -> Option<u64> {
+    std::env::var(name).ok()?.trim().parse().ok()
+}
+
 // ===== the `/settings` menu's persisted knobs (docs/config/settings.md) =====
 
 /// The `/settings` file path (`{config_home}/settings.json`) — its own file
@@ -1527,11 +1534,14 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // The Ask timeout row: `ALTER_ZERO_ASK_TIMEOUT_SECS` seeds it for the
     // run, `0` meaning never — a wait the menu doesn't list still reads whole
     // (`1m 30s`), which is how the smoke suite sits one out (docs/tools/ask.md).
-    if let Some(secs) = std::env::var("ALTER_ZERO_ASK_TIMEOUT_SECS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-    {
+    if let Some(secs) = env_secs("ALTER_ZERO_ASK_TIMEOUT_SECS") {
         settings.ask_timeout_secs = secs;
+    }
+    // …and the Auto recap row's wait, by `ALTER_ZERO_AUTO_RECAP_SECS` in the
+    // same way: the recap phase sits a second out, and every other one has it
+    // at never (docs/slash-commands/recap.md).
+    if let Some(secs) = env_secs("ALTER_ZERO_AUTO_RECAP_SECS") {
+        settings.auto_recap_secs = secs;
     }
     // The Telemetry row: `ALTER_ZERO_TELEMETRY` (and the cross-tool
     // `DO_NOT_TRACK`, which outranks it) seed it for the run over the value

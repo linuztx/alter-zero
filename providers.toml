@@ -16,7 +16,9 @@
 #     whatever host it is pointed at (LM Studio's, docs/providers/local-models.md).
 #   - Everything under `kwargs` is passed through to the client as-is, so nested
 #     tables (like `venice_parameters`) round-trip fine. `kwargs.api_base` is the
-#     chat-completions endpoint; other keys are forwarded in the request body.
+#     chat-completions endpoint; other keys are forwarded in the request body
+#     (a recap's goes without tools and a web search,
+#     docs/slash-commands/recap.md).
 #   - `description` (optional) is the one line saying what the provider is. A
 #     subscription's says what signing in means; a pasted-key provider's is shown
 #     on `/login`'s key step above the field. Either way it steers `/login`'s

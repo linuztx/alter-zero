@@ -258,6 +258,17 @@ pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 pub(super) const MCP_PROMPT_LOADING_PREFIX: &str = "Loading prompt from ";
 pub(super) const MCP_PROMPT_LOADED: &str = "Loaded prompt";
 
+/// The recap's cell (`docs/slash-commands/recap.md`): `● Recap` over the
+/// summary in the `⎿` gutter, and what leads the next action's own row — and
+/// the strip's row while one the user asked for is being written.
+pub(super) const RECAP_LIVE: &str = "Recapping…";
+pub(super) const RECAP_HEADING: &str = "Recap";
+pub(super) const RECAP_NEXT_LABEL: &str = "Next:";
+
+/// Italic, over the dim role: a recap is an aside, set as a thought is
+/// ([`REASONING_TEXT_MODIFIER`]), so only `Next:` stands out in it.
+pub(super) const RECAP_TEXT_MODIFIER: Modifier = Modifier::ITALIC;
+
 /// The collapsed group's glyphs (`docs/tools/tool-groups.md`): the `…`
 /// that closes an open group's `● Reading 2 files…` line, and the `$ ` its
 /// `⎿` hint row puts in front of a command (a read's hint is its path).
@@ -1715,7 +1726,8 @@ pub(super) fn settings_value_off_color() -> Color {
 }
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
-/// timeout** row's (no clock runs, `docs/tools/ask.md`).
+/// timeout** and **Auto recap** rows' (no clock runs, `docs/tools/ask.md`,
+/// `docs/slash-commands/recap.md`).
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
     "false",
     "default",

@@ -1156,11 +1156,11 @@ mod tests {
             [
                 (
                     "github · 2 tools deferred".to_string(),
-                    "github: create_issue, get_issue".len()
+                    "mcp__github__: create_issue, get_issue".len()
                 ),
                 (
                     "linear · 1 tool deferred".to_string(),
-                    "linear: list_issues".len()
+                    "mcp__linear__: list_issues".len()
                 ),
                 ("deepwiki · 1 tool".to_string(), 8),
             ]
@@ -1205,7 +1205,7 @@ mod tests {
             parts(&breakdown, Category::McpTools),
             [(
                 "github · 1 tool deferred".to_string(),
-                "github: get_issue".len()
+                "mcp__github__: get_issue".len()
             )]
         );
         assert_eq!(breakdown.slice(Category::McpTools).unwrap().items, 1);
@@ -1263,7 +1263,7 @@ mod tests {
             parts(&breakdown, Category::McpTools),
             [(
                 "github · 2 tools deferred".to_string(),
-                "github: create_issue, get_issue".len()
+                "mcp__github__: create_issue, get_issue".len()
             )]
         );
         // Every token is still attributed exactly once.
@@ -1279,7 +1279,7 @@ mod tests {
         let mcp = crate::mcp::instructions_section(&[(
             "linear".to_string(),
             format!(
-                "{}\n\nlinear: list_issues\nThen ask for an issue.",
+                "{}\n\nmcp__linear__: list_issues\nThen ask for an issue.",
                 crate::llm::tool_search::LISTING_HEADER
             ),
         )]);

@@ -98,19 +98,32 @@ line per group: `builtin` first, then each server in name order.
 ```
 The following tools are deferred: their schemas are not loaded. Call
 toolsearch with "select:<name>[,<name>…]" or keywords to load one before
-calling it. An MCP tool's full name is mcp__<server>__<tool>.
+calling it. A loaded tool stays loaded in later turns. An MCP tool's full
+name is its line's prefix, then its name.
 
 builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
-github: add_issue_comment, create_issue, create_pull_request, get_file_contents, …
-linear: create_issue, list_issues, update_issue, …
+mcp__github__: add_issue_comment, create_issue, create_pull_request, …
+mcp__linear__: create_issue, list_issues, update_issue, …
 ```
 
-- **Size.** About 4 tokens a name: 133 MCP tools list in 625 tokens.
+- **One spelling.** A server's line opens on the prefix its tools' names
+  share, so the listing spells a tool as a call does. It used to open on
+  the server's name (`github: create_issue, …`), with the header saying how
+  to build the full one. Once the header also said that a load lasts, the
+  model loaded the tools that go together in its first reply, and often
+  asked for them both ways: `select:mcp__vercel__get_domain_price,…`, then
+  `select:get_domain_price,…`. That was 26 of 60 first replies on Chat
+  Completions, and 1 of 60 with the prefix; on Messages with thinking off,
+  18 of 24 and then 5. Every name spelled in full costs twice the tokens and
+  had the model load one tool at a time: 33 of 40 third turns searched,
+  against 4 (*Loaded once* has the sessions).
+- **Size.** About 4 tokens a name, and 5 a server for its prefix: 133 MCP
+  tools of two servers list in about 650 tokens.
 - **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
   context window (Hermes's budget). When the names don't fit, the largest
   server shrinks to one line, its name, tool count and a search hint
-  (`github: 98 tools — toolsearch "+github …"`). Then the next largest
-  shrinks, and so on until the listing fits.
+  (`mcp__github__: 98 tools — toolsearch "+github …"`). Then the next
+  largest shrinks, and so on until the listing fits.
 - **Re-rendered with its siblings.** `Session::sync_listings` reads the
   section from the backend that left the tools out
   (`ReplySource::deferred_tool_listing`), so it names exactly what the
@@ -126,7 +139,7 @@ linear: create_issue, list_issues, update_issue, …
   one note to `history` at the frontier, wrapped in a `<system-reminder>`,
   the shape a hook's additional context already takes
   (`docs/extensions/hooks.md`). It reads
-  `Deferred tools now available: github: create_gist, …` or
+  `Deferred tools now available: mcp__github__: create_gist, …` or
   `No longer available: …`.
   - The summarizer never reads the note (`reminder::is_reminder`).
   - The next rebuild folds the change into the section.
@@ -154,7 +167,9 @@ linear: create_issue, list_issues, update_issue, …
 **The result:**
 
 - It loads what it names, by the wire's own mechanism (*Per wire*), and says
-  in one line what it loaded.
+  in one line how many tools that was.
+- It loads a tool once: one the context already holds is named instead, and
+  told to be called (*Loaded once*).
 - A name `select:` doesn't know is answered with the nearest names, the
   tools its words rank highest; a keyword search that loads nothing points
   back at the listing. On Anthropic a note beside a load is dropped
@@ -163,6 +178,96 @@ linear: create_issue, list_issues, update_issue, …
 
 The wire name is one lowercase word and the cell's name is CamelCase
 (`ToolSearch`), the task tools' convention.
+
+### Loaded once
+
+A loaded tool stays loaded for as long as its result is in the context, in
+later turns too. That holds on every wire: the Messages API "expands
+`tool_reference` blocks throughout the conversation history, so Claude can
+reuse discovered tools in later turns without re-searching", OpenAI's guide
+says of a client's search that "you don't need to load them again"
+(*Sources*), and on a generic wire the schema is text in the conversation.
+
+Nothing told the model so. The listing rides in every request, and it said of
+every tool that its schema was not loaded and that a search came before
+calling it. So a model asked for a domain's price, and a turn later for
+another one's price and availability, searched for both tools though it held
+the first. A repeat costs a round when that is all the search was for, and
+the schema again either way: a generic wire's text is appended a second time,
+and the Messages API expands every reference, a repeated one too (one
+500-token schema referenced twice counts twice).
+
+So the model is told, in the two places it reads, as the `skill` tool tells
+it (`docs/extensions/skills.md` *Load once while the instructions remain in
+context*). The answer that loads says so on a line after its schemas:
+
+```text
+This tool is now loaded and stays in context. Call it whenever you need it, in later turns too; do not load it again.
+```
+
+The line names no wire's way to call a tool, so Responses forwards it as it
+does a note (*A search's answer, natively*). Messages can't take it: the API
+refuses text inside a result that references tools (*Answered*), and text
+beside one, though accepted, is what Anthropic names first among the causes of
+an empty reply (`docs/llm/unfinished-replies.md`), so no search sends any. So
+the listing's header says it as well: `A loaded tool stays loaded in later
+turns.`
+
+And the executor holds it (`tool_search::LoadedTools`). A search for tools
+the context holds loads none of them, on any wire:
+
+```text
+mcp__vercel__get_domain_price is already loaded. Call it; do not load it again.
+```
+
+- **A mixed search loads what is missing** and names the rest on that line,
+  after its schemas. On Messages the references say what loaded, and the
+  line is dropped with the other notes beside a load.
+- **The set is the context's.** When a round's reply asks for a search, it is
+  read off the messages of the request that round answered
+  (`LoadedTools::from_messages`): the tools the `toolsearch` results in them
+  carry the schema of. Each search of the round adds what it loads, so the
+  second of two is caught too. A compaction, a resume, a rewind and `/clear`
+  need nothing of their own: a schema that left the messages loads again. An
+  agent's set is its own context's, and a fork's starts from the lead's.
+- **The schema must be the one the catalog has now.** A server that changed a
+  tool since leaves the old one in the context, so that tool loads anew.
+  A secret's value masked in the record still matches.
+- **A companion counts once a result has named it**, since a native wire
+  loads it with that result (*Built-in tools*). Searching for `bashsend`
+  after a command went to the background would reference it a second time. A
+  wire stepped down sends the companions whole, so there is nothing to load
+  there either.
+- **No other result counts**: not a schema a refused call was answered with.
+- **Keywords count the same tools.** A keyword search ranks and stops at
+  `max_results` as ever, then loads what is missing of what it found. The same
+  words a second time load nothing, rather than the next tools down.
+
+**Measured** with Haiku 5.5 on both wires it serves, 60 sessions of the
+unchanged binary against 60 of this one. A session is three turns: "use the
+vercel mcp to check the price of" one domain, then of another, then a third's
+availability and price.
+
+| in 60 sessions | Chat Completions, before | after | Messages, before | after |
+| --- | --- | --- | --- | --- |
+| a later turn searched for a tool it held | 20 | 0 | 8 | 1 |
+| a schema was sent a second time | 22 | 0 | 9 | 0 |
+| third turns that searched at all | 52 | 12 | 50 | 8 |
+| searches | 116 | 74 | 112 | 68 |
+| requests | 473 | 432 | 471 | 428 |
+
+What each part did, in 48 sessions an arm:
+
+- The closing line, without the header's sentence, already stopped every
+  repeat on Chat Completions.
+- The header's sentence has the model load the tools that go together at
+  once: third turns that searched fell from 44 to 27 on Chat Completions and
+  from 40 to 26 on Messages. The prefix on a server's line did the rest
+  (*The listing*).
+- Longer headers did no better, nor did a sentence in `toolsearch`'s own
+  description, so it has none.
+- Asked for the same tool again and nothing more, the model never searched
+  for it in a later turn, before the change or after it.
 
 ### `toolcall`
 
@@ -223,7 +328,8 @@ error, so the schema's `required` list would refuse calls that run.
     `tool_search_call` with a `tool_search_output` holding the loaded
     definitions.
   - That output has no text, so what our answer says beyond its load follows
-    it as a `developer` message (*A search's answer, natively*).
+    the round's last output, as a `developer` message (*A search's answer,
+    natively*).
   - A parent's companions arrive in an `additional_tools` item (role
     `developer`), placed after the parent's `function_call_output`. Its tools
     "become available only after that item appears in the input".
@@ -240,7 +346,8 @@ error, so the schema's `required` list would refuse calls that run.
 
 **A search's answer, natively.** The executor records the generic answer:
 what loaded, the bridge's advice to call it through `toolcall`, its
-schemas, then notes on the names it couldn't resolve (*Lifecycle*). A
+schemas, then notes: that the load lasts, the tools it didn't load again
+(*Loaded once*), the names it couldn't resolve (*Lifecycle*). A
 native wire loads the schemas its own way and offers no `toolcall`, so
 what it adds to its load is derived from that record
 (`tool_search::native_answer`):
@@ -587,6 +694,8 @@ unless what they are built from does, and what is new goes at the frontier.
     compaction: the listing names the companions under `builtin`.
   - Preloading the family of every live parent was considered and not taken:
     it would be a synthetic round the model never made.
+- **What a search needn't load again** is derived the same way, for the
+  executor (*Loaded once*).
 - **`/resume`** derives from the record, so a resumed session has what it
   had loaded.
 - **The Esc-Esc backtrack** truncates history, and the loads go with it.
@@ -616,9 +725,12 @@ unless what they are built from does, and what is new goes at the frontier.
 ## On screen
 
 - **A `toolsearch` cell** is built from the `skill` cell, its sibling:
-  `● ToolSearch(github pull request)` over
-  `⎿  Loaded 2 tools: create_pull_request, get_pull_request`, while the
-  schemas it loaded reach only the model and Ctrl+D. It stands on its own in
+  `● ToolSearch(github pull request)` over `⎿  Loaded 2 tools`. The row counts
+  the tools and never names them: a `select:` query above it already does,
+  and a server's names are long. The names and schemas reach only the model
+  and Ctrl+D. A search that loads nothing new reads `2 tools already loaded`,
+  one that loads part of what it found `Loaded 1 tool · 1 already loaded`,
+  and one that finds nothing `No matching tools`. The cell stands on its own in
   every view, as the `skill` cell does; folding it into its group's line as
   `loaded 2 tools`, without **Verbose output**, is not built yet
   (`docs/tools/tool-groups.md`).
@@ -647,6 +759,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` |
 | the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`) |
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`) |
+| loading a tool once | `tool_search::LoadedTools`, read off a round's messages in the lead's and a subagent's round closures when its reply searches (`src/llm/backend.rs`), and handed to `run_tool_search` |
 | unwrapping `toolcall` | `llm::agent::run_agent`, before `hooks.pre_tool_use` |
 | answering a call that can't run | the `precheck` the lead's and the subagent's `run_agent` calls pass (`Catalog::missing_arguments`, then `Catalog::unknown_tool`), asked by `llm::agent::run_agent` after the unwrap and before `hooks.pre_tool_use` (`src/llm/backend.rs`) |
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` |
@@ -664,7 +777,12 @@ unless what they are built from does, and what is new goes at the frontier.
 
 - **Unit tests, pure:**
   - BM25 ranking and `select:` resolution over a fixed catalog;
-  - each rung of the listing's budget;
+  - each rung of the listing's budget, and a listed name after its line's
+    prefix selecting its tool;
+  - a tool the context holds named and not loaded again, by `select:` and by
+    keywords, in the same round and in a later turn, for the lead and a
+    fresh agent, until a compaction drops it or its server changes it
+    (`llm::backend`'s tests too);
   - the split for each wire and each setting;
   - the unwrap's repair of stringified arguments, and the wrappers it
     refuses;
@@ -716,7 +834,7 @@ unless what they are built from does, and what is new goes at the frontier.
 - **The offline demo**: the `tool-search` scenario searches six
   deferred tools through the real `run_tool_search` and loads two
   (`docs/testing/dummy-backend.md`), and `smoke.sh` Phase 189 checks that
-  the cell shows the loaded names while the schemas reach only Ctrl+D. It
+  the cell counts what loaded while the schemas reach only Ctrl+D. It
   calls neither: the demo has no server to answer.
 - **Live tests, `#[ignore]`d, not built yet:** one per open question below,
   each a request against the real API.

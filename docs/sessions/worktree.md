@@ -194,6 +194,10 @@ A few things carry across instead of being rebuilt:
 - **The directory the run started in** (`Session::started_in`), which every
   per-directory file stays keyed on (*Per-directory state stays with the
   starting directory*, below).
+- **The wait for a recap** (`Session::recap_timer`), with what the terminal
+  has said of its focus. It reports losing it once, and whoever steps away
+  while git works is still owed their recap in the new session
+  (`docs/slash-commands/recap.md`).
 
 The startup work that is about the process and not the directory is skipped:
 the telemetry ping and the update check already ran.

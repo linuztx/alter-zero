@@ -260,7 +260,16 @@ impl Parser {
             match parse_event(&self.buffer, more) {
                 Ok(Some(ie)) => {
                     self.internal_events.push_back(ie);
+                    // alter-zero patch (`vendor/README.md`): of two escapes
+                    // read together the second opens the sequence behind it.
+                    // Dropped with the first, it left that sequence's tail to
+                    // be read as typed text.
+                    let opens_next = self.buffer == b"\x1B\x1B"
+                        && matches!(buffer.get(idx + 1), Some(b'[' | b'O'));
                     self.buffer.clear();
+                    if opens_next {
+                        self.buffer.push(b'\x1B');
+                    }
                 }
                 Ok(None) => {
                     // Event can't be parsed, because we don't have enough bytes for

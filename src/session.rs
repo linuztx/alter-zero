@@ -185,6 +185,11 @@ enum ItemRecord {
     /// back. Old builds skip the unknown record type (the forward-compatibility
     /// contract).
     Reasoning(ReasoningRecord),
+    /// A recap (`docs/slash-commands/recap.md`) — persists so a `/resume`
+    /// shows where the work stood. Old builds skip the unknown record type
+    /// (the forward-compatibility contract), which loses the model nothing:
+    /// it never reads one.
+    Recap(RecapRecord),
     /// A resolved task tool call (`docs/tools/task-tools.md`) — persists so a
     /// `/resume` restores the checklist from the last record's snapshot. Old
     /// builds skip the unknown record type (the forward-compatibility
@@ -773,6 +778,16 @@ struct SummaryRecord {
     finished_at: Option<i64>,
 }
 
+/// A [`Recap`](crate::recap::Recap) on disk. The next action is left out
+/// when the recap named none.
+#[derive(Serialize, Deserialize)]
+struct RecapRecord {
+    summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_action: Option<String>,
+    timestamp: String,
+}
+
 /// One serialized JSONL line for `item`, stamped `stamp`. Serializing these
 /// record types cannot fail (strings, bools, integers — no fallible impls, no
 /// non-string map keys), hence the `expect`.
@@ -1046,6 +1061,11 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             timestamp: notice.timestamp.clone(),
             user_messages: notice.user_messages.clone(),
             resumed: notice.resumed,
+        }),
+        HistoryItem::Recap(recap) => ItemRecord::Recap(RecapRecord {
+            summary: recap.summary.clone(),
+            next_action: recap.next_action.clone(),
+            timestamp: recap.timestamp.clone(),
         }),
         HistoryItem::Reasoning(reasoning) => ItemRecord::Reasoning(ReasoningRecord {
             text: reasoning.text.clone(),
@@ -1788,6 +1808,13 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 timestamp: reasoning.timestamp,
             }));
         }
+        ItemRecord::Recap(recap) => {
+            items.push(HistoryItem::Recap(crate::recap::Recap {
+                summary: recap.summary,
+                next_action: recap.next_action,
+                timestamp: recap.timestamp,
+            }));
+        }
         ItemRecord::TaskCall(record) => {
             let tasks: Vec<crate::tasks::Task> = record
                 .tasks
@@ -2286,6 +2313,39 @@ mod tests {
         assert_eq!(value["type"], "hook_report");
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item]);
+    }
+
+    /// A recap as the transcript records it.
+    fn recap(next_action: Option<&str>) -> HistoryItem {
+        HistoryItem::Recap(crate::recap::Recap {
+            summary: "The parser is finished and its tests pass.".into(),
+            next_action: next_action.map(str::to_string),
+            timestamp: "03:20 PM".into(),
+        })
+    }
+
+    #[test]
+    fn a_recap_round_trips_as_a_record_an_older_build_skips() {
+        // Its own record type (docs/slash-commands/recap.md): a `/resume`
+        // shows where the work stood, and a build from before it skips a
+        // line whose words the model never read anyway.
+        let item = recap(Some("Run the whole suite."));
+        assert_eq!(
+            item_line(&item, "t"),
+            r#"{"timestamp":"t","type":"recap","payload":{"summary":"The parser is finished and its tests pass.","next_action":"Run the whole suite.","timestamp":"03:20 PM"}}"#
+        );
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
+        assert_eq!(parsed, vec![item]);
+    }
+
+    #[test]
+    fn a_recap_with_nothing_to_do_next_leaves_the_key_out() {
+        let item = recap(None);
+        let line = item_line(&item, "t");
+        assert!(!line.contains("next_action"), "{line}");
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
+        assert_eq!(parsed, vec![item.clone()]);
+        assert_eq!(preview_of(&[item]), None, "it names no conversation");
     }
 
     #[test]
@@ -4617,6 +4677,8 @@ mod tests {
                 tokens: 1_500,
                 timestamp: "03:20 PM".into(),
             }),
+            recap(Some("Run the whole suite.")),
+            recap(None),
             HistoryItem::Background(crate::app::BackgroundNotice {
                 description: "Ping x.com 200 times".into(),
                 id: "bash_1".into(),

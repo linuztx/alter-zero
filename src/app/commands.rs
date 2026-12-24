@@ -126,6 +126,14 @@ pub enum CommandEffect {
     /// with an [`ARCHIVE_EMPTY_NOTICE`] toast before the user has said
     /// anything. See `docs/sessions/archive.md`.
     Archive,
+    /// Write where the work stands and what is next (`/recap`): one request
+    /// of its own beside the conversation, whose answer lands as a cell only
+    /// the user reads. Rejected with a [`RECAP_BUSY_NOTICE`] toast while a
+    /// turn is active, a [`RECAP_RUNNING_NOTICE`] one while a recap is being
+    /// written, a [`RECAP_EMPTY_NOTICE`] one before the user has said
+    /// anything, and a [`RECAP_AGENT_VIEW_NOTICE`] one in an agent's session.
+    /// See `docs/slash-commands/recap.md`.
+    Recap,
     /// Open the `/resume` session picker — or reject with a
     /// [`RESUME_BUSY_NOTICE`] toast while a turn is active (codex blocks it
     /// mid-task; it swaps the whole conversation). See `docs/sessions/resume.md`.
@@ -403,6 +411,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         CommandEffect::Archive,
     ),
     SlashCommand::builtin("resume", "Resume a saved chat", CommandEffect::Resume),
+    // …and the command that says where its work stands
+    // (docs/slash-commands/recap.md). Behind /resume, whose `/re` it shares.
+    SlashCommand::builtin(
+        "recap",
+        "Recap where the work stands and what is next",
+        CommandEffect::Recap,
+    ),
     // The active model's speed tiers list right after this row
     // (`App::commands`).
     SlashCommand::builtin("model", "Switch the active model", CommandEffect::Model),
@@ -975,6 +990,9 @@ impl App {
                     Action::OpenArchiveConfirm
                 }
             }
+            // Asked beside the conversation, never as a turn: its request is
+            // built here and the *loop* sends it (docs/slash-commands/recap.md).
+            CommandEffect::Recap => self.run_recap(),
             CommandEffect::Resume => {
                 // Codex blocks /resume while a task runs (it swaps the whole
                 // conversation, racing the stream); the rejection is a transient

@@ -261,7 +261,13 @@ fn items_of<'a>(
 ) -> (String, Vec<Item<'a>>) {
     let mut instructions: Vec<&str> = Vec::new();
     let mut input = Vec::new();
+    // What a round's searches say beyond their loads waits for the last of
+    // its outputs, so nothing comes between two outputs of one round.
+    let mut notes = Vec::new();
     for message in messages {
+        if message.role != "tool" {
+            input.append(&mut notes);
+        }
         match message.role.as_str() {
             "system" | "developer" => {
                 if let MessageContent::Text(text) = &message.content
@@ -283,11 +289,11 @@ fn items_of<'a>(
                             tools: declared(native, names, true),
                         });
                         // The output carries no text, so what the answer
-                        // says beyond what it loads follows it.
+                        // says beyond what it loads is a note of its own.
                         if let Some(text) =
                             tool_search::native_answer(flatten_text(&message.content), names)
                         {
-                            input.push(Item::Message {
+                            notes.push(Item::Message {
                                 role: "developer",
                                 content: vec![Part::InputText { text }],
                             });
@@ -328,6 +334,7 @@ fn items_of<'a>(
             }),
         }
     }
+    input.append(&mut notes);
     (instructions.join("\n\n"), input)
 }
 
@@ -474,6 +481,12 @@ pub enum ResponseEvent {
     Text(String),
     /// Reasoning summary text (the model's own summary of its thinking).
     Reasoning(String),
+    /// What a model that declines says of it, apart from the reply: the next
+    /// piece…
+    Refusal(String),
+    /// …and the whole of it at the end, which is all that a server sends that
+    /// streams no pieces.
+    Refused(String),
     /// A `function_call` item **opened** — the first moment its name is
     /// known, so a call being generated can be named and previewed while its
     /// arguments stream (`docs/tools/write-streaming.md`). `slot` is the item's
@@ -515,13 +528,14 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let delta = || {
+    let said = |field: &str| {
         value
-            .get("delta")
+            .get(field)
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string()
     };
+    let delta = || said("delta");
     // The item's slot in the response's output, which every frame about it
     // repeats — `None` when a frame leaves it out, which the drain's
     // `ToolStreams` keys by the stream's order instead.
@@ -538,6 +552,8 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
             ResponseEvent::Reasoning(delta())
         }
+        "response.refusal.delta" => ResponseEvent::Refusal(delta()),
+        "response.refusal.done" => ResponseEvent::Refused(said("refusal")),
         "response.function_call_arguments.delta" => ResponseEvent::ToolFragment {
             slot: slot(),
             delta: delta(),
@@ -1146,9 +1162,13 @@ mod tests {
             name: tool_search::TOOL_SEARCH_TOOL_NAME.to_string(),
             arguments: format!(r#"{{"query":"select:{names}"}}"#),
         };
-        tool_search::run_tool_search(&tool_search::Catalog::new(deferred.to_vec()), &call)
-            .context_text()
-            .to_string()
+        tool_search::run_tool_search(
+            &tool_search::Catalog::new(deferred.to_vec()),
+            &mut tool_search::LoadedTools::default(),
+            &call,
+        )
+        .context_text()
+        .to_string()
     }
 
     /// A deferred tool's definition as a load declares it.
@@ -1247,10 +1267,12 @@ mod tests {
                 "tools": [in_namespace(vec![definition("mcp__gh__list_issues", true)])],
             })
         );
+        // The output has no text, so that the load lasts is said after it.
+        assert_eq!(input[3], developer_note(STAYS_LOADED));
         // A loaded tool is called in the namespace its load declared it in;
         // an eager one as it always was.
         assert_eq!(
-            input[3],
+            input[4],
             json!({
                 "type": "function_call",
                 "call_id": "call_2",
@@ -1259,10 +1281,62 @@ mod tests {
                 "arguments": r#"{"repo":"a"}"#,
             })
         );
-        assert!(input[4].get("namespace").is_none(), "{}", input[4]);
-        assert_eq!(input[5]["type"], "function_call_output");
-        assert_eq!(input[5]["call_id"], "call_2");
+        assert!(input[5].get("namespace").is_none(), "{}", input[5]);
+        assert_eq!(input[6]["type"], "function_call_output");
+        assert_eq!(input[6]["call_id"], "call_2");
     }
+
+    /// A round's outputs stay together: what its searches say beyond their
+    /// loads waits for the last of them, so no message comes between two
+    /// outputs of one round.
+    #[test]
+    fn what_a_native_search_says_follows_its_rounds_last_output() {
+        let deferred = vec![spec("mcp__gh__list_issues")];
+        let answer = search_answer(&deferred, "mcp__gh__list_issues");
+        let messages = vec![
+            calls(&[
+                (
+                    "call_1",
+                    tool_search::TOOL_SEARCH_TOOL_NAME,
+                    r#"{"query":"select:mcp__gh__list_issues"}"#,
+                ),
+                ("call_2", "bash", r#"{"command":"ls"}"#),
+            ]),
+            result("call_1", &answer),
+            result("call_2", "a.txt"),
+            user("Go on."),
+        ];
+        let native = native(&messages, deferred, NativeLevel::Full);
+        let mut messages = messages;
+        let order = |messages: &[ChatMessage]| -> Vec<String> {
+            let payload = build_native_payload(&chatgpt(), &[], messages, &native);
+            let input = payload["input"].as_array().unwrap();
+            input
+                .iter()
+                .map(|item| match item["type"].as_str() {
+                    Some("message") => item["role"].as_str().unwrap_or("?").to_string(),
+                    kind => kind.unwrap_or("?").to_string(),
+                })
+                .collect()
+        };
+        let mut expected = vec![
+            "tool_search_call",
+            "function_call",
+            "tool_search_output",
+            "function_call_output",
+            "developer",
+            "user",
+        ];
+        assert_eq!(order(&messages), expected);
+        // The same when the round is the last thing the request carries.
+        messages.pop();
+        expected.pop();
+        assert_eq!(order(&messages), expected);
+    }
+
+    /// What closes the answer that loaded one tool.
+    const STAYS_LOADED: &str = "This tool is now loaded and stays in context. Call it whenever \
+                                you need it, in later turns too; do not load it again.";
 
     /// A developer message carrying `text`, as the wire reads one.
     fn developer_note(text: &str) -> Value {
@@ -1320,7 +1394,9 @@ mod tests {
         assert_eq!(input[1]["tools"], json!([]));
         assert_eq!(
             input[2],
-            developer_note("Loaded 1 tool: bashsend. Call it directly.")
+            developer_note(&format!(
+                "Loaded 1 tool: bashsend. Call it directly.\n{STAYS_LOADED}"
+            ))
         );
     }
 
@@ -1343,11 +1419,13 @@ mod tests {
             input[1]["tools"],
             json!([in_namespace(vec![definition("mcp__gh__list_issues", true)])])
         );
-        // Only the note: the schemas are the output's, and the bridge's
+        // Only the notes: the schemas are the output's, and the bridge's
         // advice to call through `toolcall` is not this wire's.
         let note = input[2]["content"][0]["text"].as_str().unwrap();
         assert!(
-            note.starts_with("No deferred tool is named \"mcp__gh__close_issue\"."),
+            note.starts_with(&format!(
+                "{STAYS_LOADED}\nNo deferred tool is named \"mcp__gh__close_issue\"."
+            )),
             "{note}"
         );
         assert!(!note.contains("<function"), "{note}");
@@ -1533,6 +1611,22 @@ mod tests {
                 ResponseEvent::Reasoning("why".to_string()),
                 "{kind}"
             );
+        }
+    }
+
+    #[test]
+    fn what_a_model_says_as_it_declines_is_no_reply_text() {
+        for (frame, said) in [
+            (
+                r#"{"type":"response.refusal.delta","delta":"I can"}"#,
+                ResponseEvent::Refusal("I can".to_string()),
+            ),
+            (
+                r#"{"type":"response.refusal.done","refusal":"I can't."}"#,
+                ResponseEvent::Refused("I can't.".to_string()),
+            ),
+        ] {
+            assert_eq!(parse_event(frame), said, "{frame}");
         }
     }
 

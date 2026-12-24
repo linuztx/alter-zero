@@ -34,9 +34,11 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
+| `src/recap.rs` | The conversation recap's pure core: the newest exchanges cut to one request's budget, the prompt, the lenient parse of `{"summary": …, "next_action": …}`, when a conversation is worth recapping unasked, and `AwayTimer`, how long its user has been away (`docs/slash-commands/recap.md`). |
 | `src/llm/meta.rs` | Meta's Muse subscription sign-in and key exchange, chat models, context windows, thinking levels and output limits (`docs/providers/meta.md`). |
 | `src/llm/thread_title.rs` | The thread title's model call — `ThreadTitler`, its config and retries beside the classifier's — and `PromptClearance`, the wait on a turn's opening hooks before its prompt may be titled (`docs/screen/thread-title.md`). |
-| `src/llm/tool_search.rs` | Tool search's pure core: the deferred tools' catalog, the `toolsearch` query (`select:`, keywords ranked by BM25, `+word`), the reminder's listing, its budget and its reading back for `/context` (`listed_groups`), the threshold past which MCP tools defer, the `toolsearch` and `toolcall` specs and the `toolcall` unwrap, and native loading's pure half: which wires load a deferred tool themselves (`native_wire`), the built-in companion families that defer there (`FAMILIES`, `defer_companions`), the level a refusal steps down to, and what each result loads, derived from the conversation at render time (`NativeRender`) (`docs/tools/tool-search.md`). |
+| `src/llm/recap.rs` | The recap's model call — `RecapWriter`, built for one request on the session's own model at its default thinking level, the retries it shares with the classifier, and the cap an answer that runs on is stopped at (`docs/slash-commands/recap.md`). |
+| `src/llm/tool_search.rs` | Tool search's pure core: the deferred tools' catalog, the `toolsearch` query (`select:`, keywords ranked by BM25, `+word`), the reminder's listing, its budget and its reading back for `/context` (`listed_groups`), the threshold past which MCP tools defer, the `toolsearch` and `toolcall` specs and the `toolcall` unwrap, the tools an agent's context already holds, which a search doesn't load again (`LoadedTools`), and native loading's pure half: which wires load a deferred tool themselves (`native_wire`), the built-in companion families that defer there (`FAMILIES`, `defer_companions`), the level a refusal steps down to, and what each result loads, derived from the conversation at render time (`NativeRender`) (`docs/tools/tool-search.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 | `src/worktree.rs` | `/worktree`'s pure core: the repository's checkouts as `git worktree list --porcelain` reports them (`docs/sessions/worktree.md`). |
 | `src/herdr.rs` | herdr's pure half and its socket worker: where the session reports (`host`: a herdr pane or a herdr-core terminal), what it is doing (`activity`), what herdr is told (`Tracker`), herdr-core's OSC 7501 status (`Escapes`), and the `Reporter` thread that writes the socket's requests (`docs/cli/herdr.md`). |
@@ -106,6 +108,7 @@ widened for the split.
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
 | `tips.rs` | The spinner tip's walk: the cursor the boundary seeds from `tips.json`, the draw `set_status_times` runs, and what hides the row (`docs/screen/tips.md`). The catalog and the file format are the top-level `crate::tips`. |
 | `thread_title.rs` | The conversation's title: the request after a message, the round and epoch an answer must match to apply, the recapitalized answer that keeps it, the withdrawal when a message is taken back, and the title a rollout records and a resume restores (`docs/screen/thread-title.md`). |
+| `recap.rs` | The conversation recap on `App`: the one request being written with its round and epoch, whether one nobody asked for is wanted, `/recap`'s refusals, and what lands (`docs/slash-commands/recap.md`). |
 
 ### `src/ui/` — pure rendering
 
@@ -123,6 +126,7 @@ widened for the split.
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
 | `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). |
+| `recap_cell.rs` | A recap's cell: `● Recap` over the summary, dim and italic, and the next step behind an accent `Next:` (`docs/slash-commands/recap.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |
@@ -194,6 +198,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `turn.rs` | Turn lifecycle including `start_turn`, `run_mcp_prompt`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
 | `terminal_title.rs` | Writing a changed title between frames and restoring the terminal title at shutdown (`docs/screen/terminal-title.md`). |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
+| `recap.rs` | The recap at the boundary: its request on a thread and a channel of its own, stopped once it may not land, the cell committed, a failure told to whoever asked, and the wait kept in step at the loop bottom (`docs/slash-commands/recap.md`). |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |
@@ -257,6 +262,7 @@ can drive). Reading the seam meant scrolling past canned `ping` output.
 | `dummy/mod.rs` | `DummyAi` — the `ReplySource` impl, `turn_events`, the playback pacing. |
 | `dummy/scenario.rs` | The scenario registry: which demo a prompt selects. |
 | `dummy/title.rs` | The demo's thread title: a few words of the latest message, kept while the conversation stays on them (`docs/screen/thread-title.md`). |
+| `dummy/recap.rs` | The demo's recap: what the demo is, the last message, and the way to a real model (`docs/slash-commands/recap.md`). |
 | `dummy/script.rs` | Canned replies and the streaming primitives. |
 | `dummy/turns.rs` | The **pure** scripted turns, one `Cue -> Vec<StreamEvent>` each. |
 | `dummy/gated.rs` | The turns that block on a gate: the permission demos and the `AskUserQuestion` round trip (`docs/tools/ask.md`). |

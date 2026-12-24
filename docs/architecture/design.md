@@ -318,7 +318,7 @@ release before replacing the running copy and its short name in place
   **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -396,9 +396,13 @@ release before replacing the running copy and its short name in place
   `OpenContextUsage` idle or mid-turn (the read-only page that breaks the
   window down by what fills it and reports the provider's tokens in/out and
   cache hit, kept live by the boundary — see `docs/context/context-usage.md`,
-  `smoke.sh` Phase 144). A `Notice` is recorded as
-  a `Role::System` message and committed to scrollback like any other. Adding a
-  command later is a one-line registry edit + an effect arm in
+  `smoke.sh` Phase 144), and `/recap` → `Recap(RecapRequest)` idle (a few
+  sentences on where the work stands, asked for beside the conversation and
+  committed as a cell the model never reads; a `Toast` mid-turn, with nothing
+  said yet or while one is being written — see
+  `docs/slash-commands/recap.md`, `smoke.sh` Phases 205 and 206). A `Notice` is
+  recorded as a `Role::System` message and committed to scrollback like any
+  other. Adding a command later is a one-line registry edit + an effect arm in
   `run_selected_command` — the palette, filtering, scrolling, and dispatch don't
   change.
   **Skills list under the commands** (`docs/input/slash-skills.md`): one row
@@ -781,6 +785,11 @@ release before replacing the running copy and its short name in place
   subagents remain independent and removing the body through compaction,
   `/clear` or backtracking permits reloading. Context is the source of truth;
   a session-lifetime cache would outlive the instructions it was protecting.
+- **Deferred tools load once per agent context, the same way**
+  (`docs/tools/tool-search.md` *Loaded once*): the listing and the answer that
+  loads both say that a loaded tool stays loaded, and `LoadedTools`, read
+  off the agent's own messages when it searches, answers a search for one the
+  context holds without its schema.
 - **A large paste collapses to a placeholder** (codex's large-paste handling —
   see `docs/input/paste.md`): a bracketed paste (`Event::Paste`) longer than
   `LARGE_PASTE_CHAR_THRESHOLD` (1000 chars) drops a compact
@@ -1509,11 +1518,12 @@ channel, **draw ticks** come from the frame scheduler, the **`@` file-search
 worker** answers on a fourth channel (`docs/input/file-search.md`), and each Ctrl+V
 **image-paste worker** delivers its saved file on a fifth
 (`docs/input/image-paste.md`) — and, since, a dozen more workers each on a channel
-of its own. Input is polled first and the draw tick second, so a key and the
-frame that shows it wait behind nothing; the other sources are chosen at
-random among themselves, so none of them can starve another
-(`docs/performance/input-latency.md`). The async-rewrite design lives in
-`docs/architecture/async-rewrite.md`.
+of its own, and one timer: the wait before a recap nobody asked for, armed
+only while one is wanted (`docs/slash-commands/recap.md`). Input is polled first
+and the draw tick second, so a key and the frame that shows it wait behind
+nothing; the other sources are chosen at random among themselves, so none of
+them can starve another (`docs/performance/input-latency.md`). The
+async-rewrite design lives in `docs/architecture/async-rewrite.md`.
 
 The `EventStream` is the **sole** stdin reader, created *after* `InlineViewport::init`
 has queried the cursor position over stdin once, synchronously — and any other
@@ -1660,7 +1670,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - `Role { User, Assistant, Error, System }` — drives bullet/colour (errors red,
   system notices cyan).
 - `Action { None, Submit(String), PasteImage, ToggleToolView, Notice(String),
-  Clear, Copy(String), RunShell(String), Interrupt, Quit }` — returned
+  Clear, Copy(String), RunShell(String), Interrupt, Recap(RecapRequest), Quit }` — returned
   by `App::on_key` (`PasteImage` sends the loop to the clipboard for a Ctrl+V
   image — `docs/input/image-paste.md`; `RunShell` carries an idle `!command` to run
   locally — `docs/input/shell-command.md`).
@@ -1668,8 +1678,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   (Ctrl+O toggles the transcript; `/resume` opens the picker —
   `docs/sessions/resume.md`).
 - `SlashCommand { name, description, effect }` + `CommandEffect { Clear, Copy,
-  Goal, Init, Compact, Resume, Model, Login, Logout, Quit, Skill, … }` + the `COMMANDS` registry
-  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/model`, `/login`, `/logout`,
+  Goal, Init, Compact, Resume, Recap, Model, Login, Logout, Quit, Skill, … }` + the `COMMANDS` registry
+  (`/clear`, `/copy`, `/goal`, `/init`, `/compact`, `/resume`, `/recap`, `/model`, `/login`, `/logout`,
   `/quit`, …) — the slash-command palette's data; adding a command is one
   registry entry (+ an effect arm).
 - `KeyOnboarding { providers, subscriptions, locals, step, selected, query,

@@ -150,6 +150,8 @@ key avoids the browser altogether.
 | `Meta signed you in but refused to issue an API key for this account …` | The Meta account has no Muse subscription: check it at dev.meta.ai, or make an API key there and connect the **Meta** row instead |
 | `this account has reached its Anthropic spend limit — …` | Raise the limit in the Anthropic Console, or switch providers with `/model` |
 | `… is rate-limiting this account — …` | Wait for the limit to reset, or switch models |
+| `the model declined this request` | The model won't do this. What it said of it follows, if anything. Reword the message, or switch models with `/model` |
+| `the provider's content filter stopped the reply` | Your provider's filter objects to the message or to the reply. Reword the message, or switch providers with `/model` |
 
 ### A local model doesn't answer
 
@@ -333,8 +335,37 @@ covers the common causes.
 
 ### `/resume is disabled while a task is in progress`
 
-`/resume`, `/compact` and `/init` work between turns. Wait for the turn to
-finish, or press **Esc** to stop it.
+`/resume`, `/compact`, `/recap` and `/init` work between turns. Wait for the
+turn to finish, or press **Esc** to stop it.
+
+### No recap is waiting when I come back
+
+One is written only when all of these hold:
+
+1. You were away for half an hour after the agent had finished, background
+   agents included, or for as long as **Auto recap** in `/settings` says. The
+   wait runs from when the terminal lost the focus, or from your last key if
+   it doesn't report that. On Linux and macOS the time the computer sleeps
+   does not count.
+2. The conversation has at least three finished turns, and two of them since
+   its last recap. A turn you stopped is not a finished one.
+3. **Auto recap** is not set to `never`.
+
+A terminal that still has the focus is taken to have you at it, however long
+you type nothing. `/recap` writes one at any time.
+
+One that fails while you are away says nothing. Run `/recap` to see why.
+
+### `Recap failed: …`
+
+| The line ends with | What to do |
+| --- | --- |
+| `HTTP 401: …`, `HTTP 402: …`, `HTTP 403: …` | Your provider turned the request down, in the words that follow, and would turn down a message too. Sign in again with `/login`, add credit, or switch providers with `/model` |
+| `the answer ran too long` | The model never got to the end. Run `/recap` again, turn thinking off with **Ctrl+T**, or pick another model with `/model` |
+| `the answer filled the model's context window` | Pick a model with a larger context window. For one on your own machine, load it with more context |
+| `the provider's content filter stopped the reply` | Something in the conversation trips your provider's filter. Switch providers with `/model` |
+| `the model declined this request` | The model won't take up something in the conversation. Pick another with `/model` |
+| `the model gave no recap` | It answered with something else, as very small models do. Run `/recap` again, or pick a larger model |
 
 ## Still stuck?
 

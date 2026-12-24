@@ -215,8 +215,11 @@ estimated (`docs/llm/prompt-caching.md` *Real or estimated*):
   (each omitted when zero). A provider that reports no cache accounting
   (Ollama) reads `0%`.
 - **Since launch** — every request this process has made, the subagents'
-  included: their count, input and output totals, and the share of all input
-  that was a cache read.
+  included, and a background compaction's and a recap's
+  (`App::record_side_usage`): their count, input and output totals, and the
+  share of all input that was a cache read. The requests for a title and Auto
+  mode's checks report nothing to count
+  (`docs/sessions/rollout-records.md` *What is not recorded*).
 
 Before the first frame (the offline dummy never sends one) the section is one
 dim row saying so. The last request describes the conversation it was sent

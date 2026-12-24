@@ -1035,7 +1035,7 @@ impl Session<'_> {
                 }
             }
             Err(reason) => {
-                let text = format!("Failed to paste image: {reason}");
+                let text = format!("{} {reason}", clipboard::PASTE_FAILED);
                 if self.commits_allowed() {
                     self.commit_error_notice(&text);
                 } else {

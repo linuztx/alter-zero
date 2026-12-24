@@ -12,12 +12,14 @@
 # for as long as it ran; an open /model picker redrew every ten seconds for
 # an age note that changes by the minute; and while a subagent's permission
 # prompt waited, the lead's thread polled its agents thirty times a second.
-# This phase leaves ten sessions in those states, set up side by side, and
+# This phase leaves eleven sessions in those states, set up side by side, and
 # watches all of them over one window:
-#   1. a still screen writes nothing to the terminal — after a turn, with
-#      finished agents on the roster, with a permission prompt waiting, with
-#      the /model picker open, with an empty spinner search or with a silent
-#      or noisy shell in the background (measured with `tmux pipe-pane`);
+#   1. a still screen writes nothing to the terminal — after a turn, out of
+#      focus with the half-hour wait for a recap running
+#      (docs/slash-commands/recap.md), with finished agents on the roster,
+#      with a permission prompt waiting, with the /model picker open, with an
+#      empty spinner search or with a silent or noisy shell in the background
+#      (measured with `tmux pipe-pane`);
 #   2. a screen that moves with the clock draws a frame each time it changes,
 #      no fewer and not many more — a question's countdown, the ↓ details
 #      page's Runtime, the live agent tree blinking over a subagent's prompt
@@ -47,6 +49,7 @@ S179G="${S}_idleagentperm"
 S179D="${S}_idledetails"
 S179N="${S}_noisy"
 S179F="${S}_filtered"
+S179R="${S}_idleaway"
 I179_WINDOW=4
 I179_SYNC=$'\e[?2026h' # one frame: a synchronized update
 
@@ -60,6 +63,7 @@ launch "$S179G" 100 40
 launch -c "$(work_dir)" "$S179D" 100 30 "$APP_ABS"
 launch -c "$(work_dir)" "$S179N" 100 30 "$APP_ABS"
 launch "$S179F" 100 30
+launch "$S179R" 100 30 "env $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=50 ALTER_ZERO_CHUNK_DELAY_MS=1 ALTER_ZERO_AUTO_RECAP_SECS=1800 $BIN"
 submit "$S179T" "$USER_MSG"
 submit "$S179A" "run some agents"
 submit "$S179P" "permission demo please"
@@ -75,6 +79,15 @@ type_text "$S179F" "zzzz"
 wait_for 5 "$S179F" -F "No matching spinners" || fail "the empty search still has a preview"
 
 wait_for 30 "$S179T" -E "^$SUMMARY_RE" || fail "the turn never settled"
+# A recap is wanted from the third turn on, and its wait runs from the moment
+# the terminal says it lost the focus (ESC [ O). Turns of a moment each: the
+# finished agents leave the roster half a minute after they settle, and the
+# window has to open before they do.
+for turn in 1 2 3; do
+	submit "$S179R" "show me table $turn"
+	wait_summaries 30 "$S179R" "$turn" -S -500 >/dev/null || fail "turn $turn before the wait for a recap never settled"
+done
+tmux send-keys -t "$S179R" -H 1b 5b 4f
 wait_for 30 "$S179P" -F "Do you want to create hello.py?" || fail "no permission prompt"
 wait_for 30 "$S179Q" -F "Timeout: " || fail "no question modal with its countdown"
 wait_for 10 "$S179M" -F "Select model" || fail "no /model picker"
@@ -120,7 +133,7 @@ i179_wakeups() {
 }
 
 declare -A I179_PID I179_BEFORE I179_FROM I179_SEEN
-I179_STILL=("$S179T" "$S179A" "$S179P" "$S179M" "$S179S" "$S179N" "$S179F")
+I179_STILL=("$S179T" "$S179R" "$S179A" "$S179P" "$S179M" "$S179S" "$S179N" "$S179F")
 I179_SESSIONS=("${I179_STILL[@]}" "$S179Q" "$S179G" "$S179D")
 for sess in "${I179_SESSIONS[@]}"; do
 	: >"$SMOKE_TMP/$sess.bytes"
@@ -200,6 +213,7 @@ i179_check() {
 }
 
 i179_check "after a turn" "$S179T" 2
+i179_check "out of focus, the wait for a recap running" "$S179R" 2
 i179_check "finished agents lingering on the roster" "$S179A" 2
 i179_check "a permission prompt waiting" "$S179P" 2
 i179_check "the /model picker open" "$S179M" 2

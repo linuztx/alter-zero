@@ -14,6 +14,14 @@ release heading when a version is cut.
 
 ### Added
 
+- **Catch up with `/recap`.** It says where the work stands and what comes
+  next, in a few sentences written by the model you are using. When you have
+  been away for half an hour and the agent has nothing left to do, one is
+  written without asking, so it is there when you come back. The agent never
+  reads it. **Auto recap** in `/settings` changes the half hour, or stops
+  them with `never`; `/recap` stays.
+  [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
+
 - **Run a skill with `/name`.** Open a message with a skill's name and say
   what you want: `/web-search what changed in the newest Postgres release?`.
   The skill is loaded before the agent reads the message, and loaded again
@@ -87,6 +95,11 @@ release heading when a version is cut.
   way your message will name it, `$web-search`, and its description starts
   where the `/` menu's do, so the column no longer shifts as you scroll.
   [Mention a skill](docs/guides/using-skills.md#mention-a-skill-in-a-sentence)
+
+- **A tool search shows how many tools it loaded, not their names.** Under
+  `ToolSearch(…)` you now read `Loaded 2 tools`. The search above it already
+  names them, and an MCP server's long names could fill the row.
+  [Tool search](docs/tools/tool-search.md#on-screen)
 
 - **Built-in skills are shorter and more direct.** Each says what to do and the
   rules that matter, and leaves the detail in files the agent reads only when it
@@ -168,6 +181,26 @@ release heading when a version is cut.
   not to load the skill again, so a follow-up request of the same kind uses
   them without calling the Skill tool a second time.
   [Skills](docs/extensions/skills.md#load-once-while-the-instructions-remain-in-context)
+
+- **Models stop reloading an MCP tool they already have.** Under **Tool
+  search**, the search that loads a tool now tells the model that it stays
+  loaded, so a later question about the same thing uses it without loading it
+  again. A model that searches for it anyway is told it is already loaded,
+  and its schema isn't sent a second time. The model also sees each tool
+  under the one name it calls it by, so it seldom searches for the same tools
+  twice in one reply.
+  [Tool search](docs/tools/tool-search.md#loaded-once)
+
+- **A message the model declines** is no longer sent two more times. On an
+  OpenAI-style API the turn took it for an empty reply, asked again twice, and
+  ended on the model having stopped without replying. It now stops at once and
+  shows what the model said. A reply that Z.ai's content filter stops no longer
+  looks finished either.
+  [Messages from a provider](docs/guides/troubleshooting.md#messages-from-a-provider)
+
+- **An Esc that arrives together with the next key** no longer types part of
+  that key into the composer. Over a slow connection, Esc and then ↑ could
+  leave `[A` in your draft.
 
 ### Removed
 

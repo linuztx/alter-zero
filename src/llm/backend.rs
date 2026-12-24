@@ -25,6 +25,7 @@ use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
+use super::recap::RecapWriter;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::skill::{SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
@@ -37,6 +38,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
 use crate::stream::{
     AgentCallDone, AgentChatDelivery, AgentSpec, CancelToken, ReplySource, StreamEvent,
@@ -1234,6 +1236,10 @@ impl ReplySource for LlmBackend {
                     })
                     .unwrap_or_default(),
             );
+            // The deferred tools whose schemas the context holds, read off
+            // the messages when a round searches
+            // (docs/tools/tool-search.md *Loaded once*).
+            let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
             // The context's size at each round top, for the compaction step:
             // the gauge until the first usage frame, then the provider's count
             // (docs/context/background-compaction.md *The lines on the gauge*).
@@ -1335,6 +1341,13 @@ impl ReplySource for LlmBackend {
                     let sent = msgs.len();
                     let (outcome, usage) =
                         stream_round_measured(&client, msgs, &tx, &cancel, max_retries);
+                    if searches(&outcome) {
+                        *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
+                            &deferred,
+                            msgs,
+                            secrets.as_ref(),
+                        );
+                    }
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
@@ -1387,12 +1400,17 @@ impl ReplySource for LlmBackend {
                             }
                             // A `toolsearch` call (docs/tools/tool-search.md):
                             // the deferred schemas it names come back as
-                            // text, for `toolcall` to call. Nothing runs, so
-                            // there is no gate to pass — the `skill` rule.
+                            // text, for `toolcall` to call, but for those the
+                            // context holds. Nothing runs, so there is no
+                            // gate to pass — the `skill` rule.
                             if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                                 && !deferred.is_empty()
                             {
-                                return super::tool_search::run_tool_search(&deferred, call);
+                                return super::tool_search::run_tool_search(
+                                    &deferred,
+                                    &mut loaded_tools.borrow_mut(),
+                                    call,
+                                );
                             }
                             // An `mcp__server__tool` call (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
@@ -1637,6 +1655,22 @@ impl ReplySource for LlmBackend {
                 round: request.round(),
                 title,
             });
+        }))
+    }
+
+    /// Ask the session's own model where the conversation stands on a thread
+    /// of its own (`docs/slash-commands/recap.md`). Its client is built here
+    /// and goes with the thread, so a session that is never recapped holds
+    /// nothing for it.
+    fn spawn_recap(
+        &self,
+        request: RecapRequest,
+        tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let writer = RecapWriter::new(self.client.config(), request.trigger(), self.max_retries);
+        Some(thread::spawn(move || {
+            let _ = tx.send(writer.answer(&request, &cancel));
         }))
     }
 
@@ -2224,6 +2258,15 @@ fn fork_messages(parent: &[ChatMessage], note: &str, directive: &str) -> Vec<Cha
     messages
 }
 
+/// Whether a round's reply asks for a tool search, the one call that needs
+/// to know what the context has loaded.
+fn searches(outcome: &agent::RoundOutcome) -> bool {
+    matches!(outcome, agent::RoundOutcome::ToolCalls { calls, .. }
+        if calls
+            .iter()
+            .any(|call| call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME))
+}
+
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
 /// requests share the lead's cached prefix, but the user's attention, task
@@ -2732,9 +2775,11 @@ fn spawn_subagent_run(
         let executor = executor;
         let inputs_registry = registry.clone();
         let inputs_id = id.clone();
-        // A cell rather than a plain local: the round closure re-seeds it
+        // Cells rather than plain locals: the round closure re-seeds them
         // after a splice, when the skills whose bodies left the list must be
-        // loadable again (docs/extensions/skills.md) — the lead's rule.
+        // loadable again (docs/extensions/skills.md), and the deferred tools
+        // whose schemas did (docs/tools/tool-search.md *Loaded once*) — the
+        // lead's rule.
         let loaded_skills = std::cell::RefCell::new(
             skills
                 .as_ref()
@@ -2743,6 +2788,7 @@ fn spawn_subagent_run(
                 })
                 .unwrap_or_default(),
         );
+        let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
         // The context's size at each round top, and the agent's own
         // background compaction (docs/context/background-compaction.md *Subagents*).
         let mut meter = PromptMeter::from_gauge(0, tools_overhead);
@@ -2792,6 +2838,13 @@ fn spawn_subagent_run(
                 let sent = msgs.len();
                 let (outcome, usage) =
                     stream_round_measured(&client, msgs, &tx2, &cancel, max_retries);
+                if searches(&outcome) {
+                    *loaded_tools.borrow_mut() = super::tool_search::LoadedTools::from_messages(
+                        &deferred,
+                        msgs,
+                        secrets.as_ref(),
+                    );
+                }
                 if let Some(usage) = usage {
                     meter.measured(usage.input, sent);
                 }
@@ -2857,7 +2910,11 @@ fn spawn_subagent_run(
                         if call.name == super::tool_search::TOOL_SEARCH_TOOL_NAME
                             && !deferred.is_empty()
                         {
-                            return super::tool_search::run_tool_search(&deferred, call);
+                            return super::tool_search::run_tool_search(
+                                &deferred,
+                                &mut loaded_tools.borrow_mut(),
+                                call,
+                            );
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
@@ -3307,7 +3364,7 @@ fn estimate_wire(messages: &[ChatMessage]) -> u64 {
 
 /// What ends a turn whose reply a content filter stopped — the provider
 /// omitted the rest, and asking again would only meet the same filter.
-const CONTENT_FILTER_NOTICE: &str = "the provider's content filter stopped the reply";
+pub(super) const CONTENT_FILTER_NOTICE: &str = "the provider's content filter stopped the reply";
 
 /// What ends a turn whose reply filled the model's context window — a
 /// continuation could not fit either, and compacting is what makes room.
@@ -3352,7 +3409,9 @@ fn round_outcome(outcome: super::openai::StreamOutcome) -> RoundOutcome {
             text: outcome.text.response,
             call: outcome.unfinished_call,
         },
-        StopReason::Finished => RoundOutcome::Complete {
+        // A model that declines part-way has said what it had to say; one
+        // that declines at once failed on the wire.
+        StopReason::Finished | StopReason::Refused => RoundOutcome::Complete {
             text: outcome.text.response,
         },
     }
@@ -3391,6 +3450,7 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
+    use crate::recap::{NoRecap, RecapTrigger};
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
     /// naming its file, so assertions can tell attachments apart.
@@ -6074,7 +6134,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             listing.starts_with("The following tools are deferred"),
             "{listing}"
         );
-        assert!(listing.ends_with("\n\nfix: echo"), "{listing}");
+        assert!(listing.ends_with("\n\nmcp__fix__: echo"), "{listing}");
         let roomy = windowed_backend(1, None).with_mcp(manager);
         assert_eq!(ReplySource::deferred_tool_listing(&roomy, 4_000), "");
     }
@@ -6147,6 +6207,181 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 tools::display_name("mcp__fix__echo")
             ]
         );
+    }
+
+    /// The query that loads the fixture server's one tool.
+    const LOAD_ECHO: &str = r#"{"query":"select:mcp__fix__echo"}"#;
+    /// What a second one is answered.
+    const ECHO_IS_LOADED: &str = "mcp__fix__echo is already loaded. Call it; do not load it again.";
+
+    /// What a turn over `context` sent, one body per request.
+    fn requests_of_turn(
+        backend: &LlmBackend,
+        bodies: &std::sync::mpsc::Receiver<String>,
+        context: Vec<ContextMessage>,
+    ) -> Vec<serde_json::Value> {
+        let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn(
+                "echo hi".into(),
+                Vec::new(),
+                context,
+                tx,
+                CancelToken::new(),
+            )
+            .join()
+            .expect("the turn");
+        bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect()
+    }
+
+    /// A tool stays loaded in later turns (docs/tools/tool-search.md *Loaded
+    /// once*): the turn reads what its context holds, so a search for a tool
+    /// an earlier turn loaded is answered without its schema.
+    #[test]
+    fn a_tool_an_earlier_turn_loaded_is_not_loaded_again() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", LOAD_ECHO),
+            saying("Loaded."),
+            calling("s2", "toolsearch", LOAD_ECHO),
+            saying("I had it."),
+        ]);
+        let backend = windowed_backend(port, Some(200)).with_mcp(manager);
+        let mut context = vec![ContextMessage::new(ContextRole::User, "load echo")];
+        let first = requests_of_turn(&backend, &bodies, context.clone());
+        let loaded = answered(&first[1], "s1");
+        assert!(loaded.contains("<function>"), "{loaded}");
+        context.extend([
+            ContextMessage::assistant_tool_calls(
+                "",
+                vec![ContextToolCall::new("s1", "toolsearch", LOAD_ECHO)],
+            ),
+            ContextMessage::tool_result("s1", loaded),
+            ContextMessage::new(ContextRole::Assistant, "Loaded."),
+            ContextMessage::new(ContextRole::User, "echo hi"),
+        ]);
+        let second = requests_of_turn(&backend, &bodies, context);
+        assert_eq!(answered(&second[1], "s2"), ECHO_IS_LOADED);
+    }
+
+    /// The same on a wire that loads tools itself, within one turn: the
+    /// second result references nothing, since each reference costs the
+    /// schema again.
+    #[test]
+    fn a_native_turn_references_a_loaded_tool_once() {
+        let (manager, _events) = echo_server();
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", LOAD_ECHO),
+            messages_call("s2", "toolsearch", LOAD_ECHO),
+            messages_text("I had it."),
+        ]);
+        let backend = native_backend(port).with_mcp(manager);
+        let requests = requests_of_turn(&backend, &bodies, Vec::new());
+        assert_eq!(
+            messages_result(&requests[2], "s1"),
+            serde_json::json!([{"type": "tool_reference", "tool_name": "mcp__fix__echo"}])
+        );
+        assert_eq!(messages_result(&requests[2], "s2"), ECHO_IS_LOADED);
+    }
+
+    /// Nor does a search reference a companion that a result in the context
+    /// loaded: the reference would cost its schema again.
+    #[test]
+    fn a_native_search_leaves_out_a_companion_a_result_loaded() {
+        // The platform's own shell and one of its companions.
+        let shell = tools::SHELL_TOOL;
+        let companion = format!("{shell}kill");
+        let search = serde_json::json!({ "query": format!("select:{companion}") }).to_string();
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", &search),
+            messages_text("I had it."),
+        ]);
+        let backend = native_backend(port);
+        let context = vec![
+            ContextMessage::new(ContextRole::User, "start the server"),
+            ContextMessage::assistant_tool_calls(
+                "",
+                vec![ContextToolCall::new(
+                    "b1",
+                    shell,
+                    r#"{"command":"npm run dev"}"#,
+                )],
+            ),
+            ContextMessage::tool_result(
+                "b1",
+                format!("[Still running as session 7: {companion} stops it.]"),
+            ),
+            ContextMessage::new(ContextRole::Assistant, "Started."),
+            ContextMessage::new(ContextRole::User, "restart it"),
+        ];
+        let requests = requests_of_turn(&backend, &bodies, context);
+        let loaded = messages_result(&requests[0], "b1").to_string();
+        assert!(
+            loaded.contains("tool_reference") && loaded.contains(&companion),
+            "{loaded}"
+        );
+        assert_eq!(
+            messages_result(&requests[1], "s1"),
+            format!("{companion} is already loaded. Call it; do not load it again.")
+        );
+    }
+
+    /// A compaction swapped in mid-turn takes the schema out of the context,
+    /// so the tool loads again.
+    #[test]
+    fn a_tool_loaded_before_the_context_was_compacted_loads_again() {
+        let (manager, _events) = echo_server();
+        let mut grown = calling("s1", "toolsearch", LOAD_ECHO);
+        grown.frames.push(
+            serde_json::json!({"choices": [], "usage":
+                {"prompt_tokens": 50_000, "completion_tokens": 5}})
+            .to_string(),
+        );
+        let (port, bodies) = sse_server_recording(vec![
+            grown,
+            calling("s2", "toolsearch", LOAD_ECHO),
+            saying("Loaded again."),
+        ]);
+        let slot = CompactionSlot::new();
+        slot.configure(Some(60_000));
+        let backend = windowed_backend(port, Some(200))
+            .with_mcp(manager)
+            .with_compaction(slot.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "echo hi".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        // The boundary's side of the swap: the summary is written at once,
+        // and the context goes on from it.
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::CompactionStart { id } => slot.ready(id),
+                StreamEvent::CompactionSwap { id } => slot.answer(
+                    id,
+                    Some(vec![ContextMessage::new(
+                        ContextRole::User,
+                        "echo hi\n\nThe echo tool was looked up.",
+                    )]),
+                ),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(answered(&requests[1], "s1"), "", "the swap took it");
+        let loaded = answered(&requests[2], "s2");
+        assert!(loaded.contains("<function>"), "{loaded}");
     }
 
     /// A gate that refuses every call it would ask about, as a headless run's
@@ -6770,7 +7005,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let briefing = body_text(&first["messages"][1]);
         assert!(
             briefing.contains("The following tools are deferred")
-                && briefing.contains("\n\nfix: echo"),
+                && briefing.contains("\n\nmcp__fix__: echo"),
             "{briefing}"
         );
         let loaded = answered(&requests[1], "s1");
@@ -6779,6 +7014,64 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "its own catalog answered: {loaded}"
         );
         assert!(answered(&requests[2], "c1").contains("echoed"));
+    }
+
+    /// An agent's loads are its own context's (docs/tools/tool-search.md
+    /// *Loaded once*): the first loads the tool whatever the lead holds, the
+    /// next is told it has it, and once a compaction took the schema, it
+    /// loads again.
+    #[test]
+    fn an_agent_loads_a_deferred_tool_once_until_its_context_is_compacted() {
+        let (manager, _events) = echo_server();
+        let mut grown = calling("s2", "toolsearch", LOAD_ECHO);
+        grown.frames.push(
+            serde_json::json!({"choices": [], "usage":
+                {"prompt_tokens": 50_000, "completion_tokens": 5}})
+            .to_string(),
+        );
+        let (port, bodies) = sse_server_recording(vec![
+            calling("s1", "toolsearch", LOAD_ECHO),
+            grown,
+            saying("The echo tool was looked up."),
+            calling("s3", "toolsearch", LOAD_ECHO),
+            saying("Done."),
+        ]);
+        let slot = CompactionSlot::new();
+        slot.configure(Some(60_000));
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, Some(200))
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(manager)
+            .with_compaction(slot);
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &[],
+            &[launch_call(
+                "a1",
+                "explore",
+                "Echo hi through the fix server.",
+            )],
+        );
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 5);
+        let loaded = answered(&requests[1], "s1");
+        assert!(loaded.contains("<function>"), "{loaded}");
+        assert!(
+            requests[2].to_string().contains(ECHO_IS_LOADED),
+            "the summary is of a context that held it: {}",
+            requests[2]
+        );
+        let again = answered(&requests[4], "s3");
+        assert!(again.contains("<function>"), "{again}");
     }
 
     /// What an agent view's `/context` counts is the split its launch makes:
@@ -7068,6 +7361,193 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert!(answers.try_recv().is_err(), "nothing sent once cancelled");
     }
 
+    // --- the recap (docs/slash-commands/recap.md) ------------------------------
+
+    /// A conversation of one answered message, asked about in `round`.
+    fn recap_request(round: u64) -> RecapRequest {
+        let message = |role, text: &str| {
+            crate::app::HistoryItem::Message(crate::app::Message {
+                role,
+                text: text.to_string(),
+                timestamp: String::new(),
+                images: Vec::new(),
+            })
+        };
+        let history = [
+            message(crate::app::Role::User, "fix CI"),
+            message(
+                crate::app::Role::Assistant,
+                "Fixed: the cache key was stale.",
+            ),
+        ];
+        RecapRequest::new(round, RecapTrigger::Command, &history, None).expect("a request")
+    }
+
+    /// The answer `backend` gives a recap asked in round 7.
+    fn recapped(backend: &LlmBackend) -> RecapAnswer {
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        backend
+            .spawn_recap(recap_request(7), tx, CancelToken::new())
+            .expect("a real backend recaps its conversations")
+            .join()
+            .expect("the recap thread");
+        let answer = answers.try_recv().expect("an answer");
+        assert!(answers.try_recv().is_err(), "one answer per request");
+        assert_eq!(answer.round, 7);
+        answer
+    }
+
+    #[test]
+    fn a_conversation_is_recapped_on_a_thread_and_a_channel_of_its_own() {
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![delta_frame(
+                "content",
+                r#"{"summary": "CI is green again.", "next_action": null}"#,
+            )],
+            cut: false,
+        }]);
+        let recap = recapped(&titling_backend(port)).recap.expect("a recap");
+        assert_eq!(recap.summary, "CI is green again.");
+        assert_eq!(recap.next_action, None);
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::recap::RECAP_SYSTEM_PROMPT.trim(),
+            "the recap's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1]).contains("Fixed: the cache key was stale."),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_recaps_answer_says_what_it_was_billed() {
+        // Whether or not a recap came of it: the provider bills an answer
+        // nobody can read as well.
+        let billed = serde_json::json!({"choices": [], "usage":
+            {"prompt_tokens": 5_000, "completion_tokens": 340}})
+        .to_string();
+        for (said, lands) in [
+            (r#"{"summary": "CI is green again."}"#, true),
+            ("I cannot help with that.", false),
+        ] {
+            let port = sse_server(vec![SseAnswer {
+                frames: vec![delta_frame("content", said), billed.clone()],
+                cut: false,
+            }]);
+            let answer = recapped(&titling_backend(port));
+            assert_eq!(answer.recap.is_ok(), lands, "{answer:?}");
+            let usage = answer.usage.expect("what the provider reported");
+            assert_eq!((usage.input, usage.output), (5_000, 340), "{said}");
+        }
+        // A provider that reports nothing leaves nothing to count.
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Done."}"#)],
+            cut: false,
+        }]);
+        assert_eq!(recapped(&titling_backend(port)).usage, None);
+    }
+
+    #[test]
+    fn a_recap_retries_on_the_sessions_own_budget() {
+        // The `/settings` **Error retry** row at none: the first failure is
+        // the answer, and the server, which has a recap for a second
+        // request, is never asked for it.
+        let cut = SseAnswer {
+            frames: Vec::new(),
+            cut: true,
+        };
+        let recap = SseAnswer {
+            frames: vec![delta_frame("content", r#"{"summary": "Asked twice."}"#)],
+            cut: false,
+        };
+        let port = sse_server(vec![cut, recap]);
+        let backend = titling_backend(port).with_max_retries(0);
+        let none = recapped(&backend).recap.expect_err("one request, no recap");
+        assert!(!none.reason.is_empty(), "it says why");
+    }
+
+    #[test]
+    fn an_answer_that_runs_on_is_stopped_and_is_no_recap() {
+        // A model caught in a loop would write to its ceiling, for a request
+        // nobody may have asked for. What it thinks counts with what it
+        // writes: here neither alone is too much. The recap after it all is
+        // never read.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() * 2 / 3;
+        let mut frames = vec![delta_frame("reasoning_content", &page); pages];
+        frames.extend(vec![delta_frame("content", &page); pages]);
+        frames.push(delta_frame("content", r#"{"summary": "Too late."}"#));
+        let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+        assert_eq!(
+            recapped(&titling_backend(port)).recap,
+            Err(NoRecap {
+                reason: "the answer ran too long".to_string(),
+                // It would run on as long again.
+                try_again: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_recap_that_was_whole_before_its_answer_ran_on_lands() {
+        // A model that writes it and then loops has done what was asked,
+        // whoever hangs up on the rest.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() + 1;
+        let mut frames = vec![delta_frame("content", r#"{"summary": "CI is green."}"#)];
+        frames.extend(vec![delta_frame("content", &page); pages]);
+        let port = sse_server(vec![SseAnswer { frames, cut: false }]);
+        let recap = recapped(&titling_backend(port)).recap.expect("a recap");
+        assert_eq!(recap.summary, "CI is green.");
+    }
+
+    #[test]
+    fn a_tool_call_in_place_of_a_recap_is_stopped_when_it_runs_on() {
+        // A recap offers no tools, and a model may write a call all the same.
+        let page = "word ".repeat(1024);
+        let pages = crate::llm::recap::RECAP_ANSWER_MAX_BYTES / page.len() + 1;
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "c1", "function": {"name": "recap", "arguments": page}}
+        ]}}]});
+        let port = sse_server(vec![SseAnswer {
+            frames: vec![call.to_string(); pages],
+            cut: false,
+        }]);
+        let none = recapped(&titling_backend(port))
+            .recap
+            .expect_err("no recap");
+        assert_eq!(none.reason, "the answer ran too long");
+    }
+
+    #[test]
+    fn a_recap_nobody_asked_for_is_hung_up_on_when_its_time_is_over() {
+        let answered = |trigger, limit: Option<std::time::Duration>| {
+            let port = sse_server(vec![SseAnswer {
+                frames: vec![delta_frame("content", "Well, let me"); 3],
+                cut: false,
+            }]);
+            let backend = titling_backend(port);
+            let mut writer = RecapWriter::new(backend.client.config(), trigger, 0);
+            if let Some(limit) = limit {
+                writer.limit = limit;
+            }
+            let answer = writer.answer(&recap_request(7), &CancelToken::new());
+            answer.recap.expect_err("no recap").reason
+        };
+        // In time, it is read to its end and holds none.
+        for trigger in [RecapTrigger::Away, RecapTrigger::Command] {
+            assert_eq!(answered(trigger, None), crate::llm::recap::NO_RECAP);
+        }
+        let late = answered(RecapTrigger::Away, Some(std::time::Duration::ZERO));
+        assert_eq!(late, "the answer ran too long");
+    }
+
     /// A chat-completions frame whose delta carries `text` under `field`.
     fn delta_frame(field: &str, text: &str) -> String {
         serde_json::json!({"choices": [{"index": 0, "delta": {field: text}}]}).to_string()
@@ -7205,6 +7685,13 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             };
             assert_eq!(text, reply);
         }
+        // So is what it said before it declined to go on.
+        let RoundOutcome::Complete { text } =
+            round_outcome(ended_stream("So far, so good.", "", "refusal"))
+        else {
+            panic!("what it said stands");
+        };
+        assert_eq!(text, "So far, so good.");
         // No reason at all — a shim that never sends one — is a finish too.
         let mut outcome = ended_stream("Hi", "", "stop");
         outcome.finish_reason = None;

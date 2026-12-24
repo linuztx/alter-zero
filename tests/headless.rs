@@ -2816,7 +2816,10 @@ fn tools_past_the_windows_budget_ride_as_their_names_in_the_reminder() {
     );
     let said = serde_json::to_string(&wire_messages(first)).expect("the messages");
     assert!(said.contains("The following tools are deferred"), "{said}");
-    assert!(said.contains("wide: lookup_00, lookup_01, "), "{said}");
+    assert!(
+        said.contains("mcp__wide__: lookup_00, lookup_01, "),
+        "{said}"
+    );
     let instructions = said
         .find("## wide\\nLook a record up by its key.")
         .expect("the server's instructions");
@@ -2980,7 +2983,7 @@ fn a_fresh_subagent_searches_its_own_catalog_and_runs_the_tool() {
         chats[1]
     );
     assert!(
-        user_says(&chats[1], "wide: lookup_00, lookup_01"),
+        user_says(&chats[1], "mcp__wide__: lookup_00, lookup_01"),
         "{}",
         chats[1]
     );

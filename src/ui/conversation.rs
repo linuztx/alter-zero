@@ -148,6 +148,7 @@ fn push_step(
         // Collapsed: only the `Thought for …` line reaches scrollback —
         // the chain-of-thought expands in Ctrl+O (docs/rendering/thinking-stream.md).
         HistoryItem::Reasoning(r) => lines.extend(reasoning_lines(r, width)),
+        HistoryItem::Recap(r) => lines.extend(recap_lines(r, width)),
     }
     // A picture the item carries — an image `read`'s result, a message's
     // Ctrl+V attachments — hangs below the cell, one blank row apart and

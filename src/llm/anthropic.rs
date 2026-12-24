@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 
 use super::config::ModelConfig;
 use super::flatten_text;
-use super::openai::Delta;
+use super::openai::{Delta, REFUSAL_NOTICE};
 use super::reasoning::ThinkingMode;
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
@@ -872,8 +872,9 @@ fn block_slot(value: &Value) -> usize {
     usize::try_from(block_index(value)).unwrap_or(usize::MAX)
 }
 
-/// What to tell the user when the model declined the request outright. The
-/// category is an open set, so it is quoted rather than mapped.
+/// [`REFUSAL_NOTICE`] for a request that was declined outright, with what the
+/// provider says of it. The category is an open set, so it is quoted rather
+/// than mapped.
 fn refusal_notice(delta: Option<&Value>) -> String {
     let details = delta.and_then(|d| d.get("stop_details"));
     let category = details
@@ -885,11 +886,9 @@ fn refusal_notice(delta: Option<&Value>) -> String {
         .and_then(Value::as_str)
         .filter(|e| !e.trim().is_empty());
     match (category, explanation) {
-        (_, Some(explanation)) => format!("the model declined this request: {explanation}"),
-        (Some(category), None) => {
-            format!("the model declined this request ({category})")
-        }
-        (None, None) => "the model declined this request".to_string(),
+        (_, Some(explanation)) => format!("{REFUSAL_NOTICE}: {explanation}"),
+        (Some(category), None) => format!("{REFUSAL_NOTICE} ({category})"),
+        (None, None) => REFUSAL_NOTICE.to_string(),
     }
 }
 
@@ -1436,9 +1435,13 @@ mod tests {
             name: tool_search::TOOL_SEARCH_TOOL_NAME.to_string(),
             arguments: format!(r#"{{"query":"select:{names}"}}"#),
         };
-        tool_search::run_tool_search(&tool_search::Catalog::new(deferred.to_vec()), &call)
-            .context_text()
-            .to_string()
+        tool_search::run_tool_search(
+            &tool_search::Catalog::new(deferred.to_vec()),
+            &mut tool_search::LoadedTools::default(),
+            &call,
+        )
+        .context_text()
+        .to_string()
     }
 
     fn tool_names(payload: &Value) -> Vec<&str> {
@@ -1539,7 +1542,9 @@ mod tests {
         let payload = build_native_payload(&cfg(), &[], &messages, &render);
         assert_eq!(
             payload["messages"][1]["content"][0]["content"],
-            "Loaded 1 tool: bashsend. Call it directly."
+            "Loaded 1 tool: bashsend. Call it directly.\n\
+             This tool is now loaded and stays in context. Call it whenever you need it, in \
+             later turns too; do not load it again."
         );
     }
 

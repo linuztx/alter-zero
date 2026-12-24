@@ -71,7 +71,7 @@ expect_has "$hl_pane" -F "Done in " "the run's log does not close on its footer"
 expect_has "$hl_pane" -F "/login" "the answer never reached the terminal"
 expect_lacks "$hl_pane" -F "────" "the headless run drew the TUI's input box"
 [ ! -e "$HL_DESKTOP/programs.json" ] && [ ! -e "$HL_DESKTOP/my-icons" ] || fail "print mode registered a desktop profile"
-for hl_esc in '[6n' '[?1049h' '[?25l' '[?2004h' '[?2026h' ']0;' ']7501;' '[22;0t' '[23;0t'; do
+for hl_esc in '[6n' '[?1049h' '[?25l' '[?1004h' '[?2004h' '[?2026h' ']0;' ']7501;' '[22;0t' '[23;0t'; do
 	if grep -qF "$(printf '\033')$hl_esc" "$HL_RAW"; then
 		fail "the headless run wrote the terminal escape ESC$hl_esc"
 	fi

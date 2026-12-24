@@ -105,6 +105,11 @@ pub enum Action {
     /// [`App::finish_compact`] appends the marker at `StreamDone`. See
     /// `docs/context/compact.md`.
     Compact,
+    /// `/recap` from an idle composer: ask the model where the work stands
+    /// (`docs/slash-commands/recap.md`). The request is already the one
+    /// [`App::recapping`] waits on; the loop sends it on a thread of its own,
+    /// hands the answer to [`App::apply_recap`] and commits what lands.
+    Recap(crate::recap::RecapRequest),
     /// `/resume` from an idle composer: open the session picker. The *loop*
     /// scans the sessions dir (the fs I/O stays at the boundary) and hands the
     /// result to [`App::open_resume_picker`]. See `docs/sessions/resume.md`.

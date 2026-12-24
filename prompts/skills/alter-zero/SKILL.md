@@ -18,7 +18,7 @@ Alter Zero changes every week, so answer from these pages, never from memory. `r
 | A first session, the offline demo | `docs/guides/quickstart.md` |
 | Providers, `/login`, `/model`, local models, thinking, `/usage` | `docs/guides/connecting-models.md` |
 | Settings, appearance, `AGENTS.md`, files, variables, telemetry | `docs/guides/configuration.md` |
-| Steering a turn, `/goal`, `@` files, `!` commands, images, background work, `/diff` | `docs/guides/everyday-use.md` |
+| Steering a turn, `/goal`, `/recap`, `@` files, `!` commands, images, background work, `/diff` | `docs/guides/everyday-use.md` |
 | Permission modes, approvals, checkpoints, `/secrets` | `docs/guides/permissions-and-safety.md` |
 | `/resume`, rewinding, `/fork`, `/worktree`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
 | `alter-zero -p`, scripts, CI | `docs/guides/scripting-and-ci.md` |
