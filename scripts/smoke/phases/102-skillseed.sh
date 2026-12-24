@@ -42,7 +42,7 @@ expect_has "$skillseed_menu" -F "alter-zero" "the first launch's /skills does no
 expect_has "$skillseed_menu" -F "flaredantic" "the first launch's /skills does not list flaredantic"
 expect_has "$skillseed_menu" -F "skill-creator" "the first launch's /skills does not list skill-creator"
 expect_has "$skillseed_menu" -F "web-search" "the first launch's /skills does not list web-search"
-# yt-dlp sorts below the window; searching brings it up, highlighted.
+# yt-dlp sorts last; searching brings it up, highlighted.
 type_text "$S102" "yt-dlp"
 skillseed_search="$(wait_pane 10 "$S102" -E '→ +yt-dlp')" ||
 	fail "the first launch's /skills does not list yt-dlp"
@@ -70,37 +70,28 @@ fi
 if ! grep -q "^name: yt-dlp" "$SK_CFG/skills/yt-dlp/SKILL.md" 2>/dev/null; then
 	fail "the first launch did not seed yt-dlp/SKILL.md"
 fi
-for seeded in SKILL.md reference.md; do
-	if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/$seeded" "$SK_CFG/skills/flaredantic/$seeded"; then
-		fail "the first launch did not seed the authored flaredantic/$seeded"
-	fi
-	if ! cmp -s "$SMOKE_ROOT/prompts/skills/alter-zero/$seeded" "$SK_CFG/skills/alter-zero/$seeded"; then
-		fail "the first launch did not seed the authored alter-zero/$seeded"
+for seeded in flaredantic/SKILL.md flaredantic/reference.md \
+	alter-zero/SKILL.md alter-zero/reference.md alter-zero/reporting.md; do
+	if ! cmp -s "$SMOKE_ROOT/prompts/skills/$seeded" "$SK_CFG/skills/$seeded"; then
+		fail "the first launch did not seed the authored $seeded"
 	fi
 done
-# web-search's body runs the scripts seeded beside it, so they have to land
-# too, and as programs that start from there: the MCP clients import
-# mcp_http.py from their own directory. `--help` touches no network.
+# web-search's body runs the script seeded beside it, so it has to land too,
+# and as a program that starts from there. `--help` touches no network.
 SK_WEB="$SK_CFG/skills/web-search"
 if ! grep -q "^name: web-search" "$SK_WEB/SKILL.md" 2>/dev/null; then
 	fail "the first launch did not seed web-search/SKILL.md"
 fi
-for seeded in keenable_search.py exa_search.py parallel_search.py tavily_search.py mcp_http.py jina_web_search.py; do
-	if [ ! -f "$SK_WEB/scripts/$seeded" ]; then
-		fail "the first launch did not seed web-search/scripts/$seeded"
-	fi
-done
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/web-search/search.py" "$SK_WEB/search.py"; then
+	fail "the first launch did not seed the authored web-search/search.py"
+fi
+if [ -e "$SK_WEB/test_search.py" ]; then
+	fail "the first launch seeded the script's unit tests"
+fi
 if command -v python3 >/dev/null 2>&1; then
-	# Run the way an agent would, bytecode writes allowed: importing
-	# mcp_http.py must not leave a __pycache__ folder in the user's skill.
-	for script in keenable_search.py exa_search.py parallel_search.py tavily_search.py jina_web_search.py; do
-		sk_help="$(env -u PYTHONDONTWRITEBYTECODE -u PYTHONPYCACHEPREFIX python3 "$SK_WEB/scripts/$script" --help 2>&1)" ||
-			fail "the seeded web-search/scripts/$script --help failed: $sk_help"
-		expect_has "$sk_help" -F "usage:" "the seeded web-search/scripts/$script --help printed no usage"
-	done
-	if [ -e "$SK_WEB/scripts/__pycache__" ]; then
-		fail "running the seeded web-search scripts left a __pycache__ folder in the skill"
-	fi
+	sk_help="$(python3 "$SK_WEB/search.py" --help 2>&1)" ||
+		fail "the seeded web-search/search.py --help failed: $sk_help"
+	expect_has "$sk_help" -F "usage:" "the seeded web-search/search.py --help printed no usage"
 fi
 # Edit one file, delete the other, relaunch: the edit survives and the deletion
 # is repaired — a seed that overwrote would discard the user's own copy on
@@ -110,7 +101,7 @@ printf '%s\n' "---" "name: yt-dlp" "description: MY-MEDIA-WORKFLOW." "---" >"$SK
 printf '%s\n' "---" "name: flaredantic" "description: MY-TUNNEL-WORKFLOW." "---" >"$SK_CFG/skills/flaredantic/SKILL.md"
 rm -f "$SK_CFG/skills/flaredantic/reference.md"
 rm -f "$SK_CFG/skills/skill-creator/reference.md"
-rm -f "$SK_WEB/scripts/mcp_http.py"
+rm -f "$SK_WEB/search.py"
 tmux new-session -d -s "$S102" -x 100 -y 24 "$APP_SK"
 sleep 1.2
 submit "$S102" "/quit"
@@ -131,8 +122,8 @@ fi
 if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/reference.md" "$SK_CFG/skills/flaredantic/reference.md"; then
 	fail "a deleted flaredantic/reference.md did not come back on the next launch"
 fi
-if [ ! -f "$SK_WEB/scripts/mcp_http.py" ]; then
-	fail "a deleted web-search script did not come back on the next launch"
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/web-search/search.py" "$SK_WEB/search.py"; then
+	fail "a deleted web-search/search.py did not come back on the next launch"
 fi
 # And the override is left alone: an explicit skills root is the user's set,
 # and every other phase in this suite runs against one that must stay empty.

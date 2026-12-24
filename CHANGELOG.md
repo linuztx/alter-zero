@@ -101,6 +101,26 @@ release heading when a version is cut.
   names them, and an MCP server's long names could fill the row.
   [Tool search](docs/tools/tool-search.md#on-screen)
 
+- **Built-in skills are shorter and more direct.** Each says what to do and the
+  rules that matter, and leaves the detail in files the agent reads only when it
+  needs them. Five of the six prompts went from 50 KB to 20 KB in all, so a
+  loaded skill takes up less of your context window. `imagegen` keeps its whole
+  prompt.
+  [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
+
+- **`web-search` moves on by itself when a provider fails.** Its six scripts are
+  now one, which asks Keenable, Exa, Parallel, Tavily and Jina Reader in turn
+  until one answers, where the agent used to pick the next script itself. It
+  reads PDFs, says when it cut a page short and what reads the rest, and never
+  sends a private address such as `localhost` to a provider. The old scripts'
+  own options are gone: for `--site`, put `site:docs.python.org` in the query.
+
+- **`yt-dlp` is for any site, not only YouTube.** The skill never said which
+  sites it covers. It now names TikTok, Instagram, X, SoundCloud and over a
+  thousand more, so the agent uses it for those links too, and it tries a link
+  before telling you a site isn't supported. From a playlist, a channel or a
+  podcast feed it takes one item, unless you ask for more.
+
 - Clock times drop their leading zero: the user message's stamp in the Ctrl+O
   transcript reads `3:20 AM`, like `/usage` and `/resume` already did.
 - On a narrow terminal, the `/archive` and `/goal` confirmations and the
@@ -181,6 +201,14 @@ release heading when a version is cut.
 - **An Esc that arrives together with the next key** no longer types part of
   that key into the composer. Over a slow connection, Esc and then ↑ could
   leave `[A` in your draft.
+
+### Removed
+
+- **The built-in `jina-reader` skill.** `web-search` reads web pages and PDFs
+  too, through Jina Reader among others, so use `/web-search` or `$web-search`
+  in its place. The next launch removes your copy, and `web-search`'s old
+  scripts, unless you edited them: an edited `jina-reader` stays as a skill of
+  your own.
 
 ## [0.24.0] - 2026-12-18
 

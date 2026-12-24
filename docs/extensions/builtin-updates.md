@@ -1,6 +1,6 @@
 # Built-in updates — a release reaches the skills and agent types it changed
 
-The seven built-in skills and the three built-in agent types are files on disk:
+The six built-in skills and the three built-in agent types are files on disk:
 a launch writes each one into `{config_home}/skills` or the agents directory
 when it is absent, so a default is something the user can read, edit and diff
 (`docs/extensions/skills.md`, `docs/agents/subagents.md`). Until now that write was the *only*
@@ -187,11 +187,21 @@ this release just wrote. Its record is dropped and nothing else happens.
 A file the user added to a built-in's folder is never looked at: the history
 names the files the seed owns, and nothing else is touched.
 
+**What has been retired so far.** `web-search`'s six `scripts/` became the one
+`search.py` beside its `SKILL.md`, and `jina-reader` went whole, since
+`web-search` reads pages too (`docs/extensions/skills.md` *web-search*). Their
+lines stay in the history, which is how a launch knows those files; the test
+`a_retired_built_in_file_keeps_its_lines_in_the_shipped_history` names each. A
+file retired later joins that test.
+
 ## What the user sees
 
 - **A copy brought up to date** — one dim toast, `Updated the built-in
   web-search skill`, raised before the startup's other reports so any error
-  among them covers it.
+  among them covers it. A built-in that went is said first, `Removed the
+  built-in jina-reader skill this release no longer ships; updated the …`: the
+  toast is one row cut at the terminal's width, and behind the names of six
+  updated skills the removal was past the cut.
 - **An edited copy kept** — an `Edited built-ins` card naming each `.new`
   written and the two ways on: merge from it, or delete the copy and the next
   launch writes the new version. It is committed under the banner after the
@@ -253,12 +263,12 @@ whoever runs the newest build must not rewrite it.
 
 `smoke.sh` Phase 166 plays an install an older build made against the real
 binary, once for each way a release can first be launched. Interactive: the
-unedited `explore.md` it seeded replaced and the toast saying so, an edited
-`skill-creator/SKILL.md` kept with its `.new` and the card, and a second
-launch — the `.new` deleted — quiet and writing nothing back. Headless first:
-the agent brought up to date, no `.new` written, and the interactive launch
-after it making the offer. A bare `--resume` first: the card landing once the
-picked conversation is back on screen. The older `explore.md` it plants is a
-development version the history lists, byte for byte. Retirement and a `.new`
-mid-merge are `builtins::tests`' alone: no built-in file has been retired yet,
-so the real history names none to plant.
+unedited `explore.md` it seeded replaced and the unedited `jina-reader` removed
+with its folder, the toast saying both, an edited `skill-creator/SKILL.md` kept
+with its `.new` and the card, and a second launch — the `.new` deleted — quiet
+and writing nothing back. Headless first: the agent brought up to date, the
+retired skill gone, no `.new` written, and the interactive launch after it making
+the offer. A bare `--resume` first: the card landing once the picked conversation
+is back on screen, and a `jina-reader` the user had edited still there. The older
+`explore.md` and the `jina-reader` it plants are versions the history lists, byte
+for byte. A `.new` mid-merge is `builtins::tests`' alone.

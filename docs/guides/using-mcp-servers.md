@@ -61,8 +61,8 @@ to a **project** file still need a restart and startup review.
 
 ### Use Keenable for web search
 
-The [`web-search` skill](using-skills.md) already includes a keyless Keenable
-client. To use the same service as native MCP tools instead, run:
+The [`web-search` skill](using-skills.md) already searches with Keenable, with no
+key. To use the same service as native MCP tools instead, run:
 
 ```bash
 az mcp add keenable --url https://api.keenable.ai/mcp --transport http
@@ -70,7 +70,7 @@ az mcp add keenable --url https://api.keenable.ai/mcp --transport http
 
 No key or sign-in is needed. Open `/mcp`, enable `keenable` and check that
 it connects. The skill then uses its search and page-read tools
-instead of the scripts, as it does for a connected Exa, Parallel or Tavily
+instead of its script, as it does for a connected Exa, Parallel or Tavily
 server; these go through your ordinary MCP permissions and don't need Python.
 
 ### Edit the file directly

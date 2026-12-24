@@ -148,18 +148,33 @@ skills that share a name in different places are told apart.
 
 ### Built-in skills
 
-Seven skills ship with the binary: **`skill-creator`**, **`jina-reader`**,
-**`web-search`**, **`yt-dlp`**, **`flaredantic`**, **`alter-zero`** and
-**`imagegen`**. All use the same seed and discovery path described below;
-`imagegen` alone is withheld from discovery while the session does not offer
-its tool.
+Six skills ship with the binary: **`skill-creator`**, **`web-search`**,
+**`yt-dlp`**, **`flaredantic`**, **`alter-zero`** and **`imagegen`**. All use
+the same seed and discovery path described below; `imagegen` alone is withheld
+from discovery while the session does not offer its tool.
+
+**Their prompts are short.** A loaded body stays in the conversation, so a long
+one costs tokens on every request and buries the rules it was loaded for. A
+built-in's `SKILL.md` says what to do, in order, with the real commands, then the
+rules that are easy to get wrong. It leaves out what the model already knows, and
+the reasons for its rules, which are on this page. Detail needed only sometimes
+goes in a file beside it, and the body says when to read that one.
+`every_built_in_prompt_is_short` holds each `SKILL.md` to 5 KiB. Two have more
+room: `alter-zero`'s (9 KiB) carries the links, the guide map and the donation
+addresses, and `imagegen`'s (20 KiB) is Codex's own, kept whole for the design
+guidance a prompt is written from (`docs/tools/imagegen.md` *The skill*).
 
 #### `skill-creator`
 
 **`skill-creator`** teaches this
 format — the frontmatter contract, where to write the folder, how to word a
 description that actually triggers, and how to update an existing skill
-without clobbering it.
+without clobbering it. It opens on one small skill shown whole, since a model
+copies a shape better than it follows a description of one. The limits, the
+example and the order of the folders are held to the loader's own by
+`skill_creator_teaches_the_loaders_own_rules`,
+`the_skill_that_skill_creator_shows_is_one_the_loader_takes` and
+`skill_creator_lists_the_folders_in_the_order_the_walk_reads_them`.
 
 It exists because the format is *ours*. A model asked to "write me a skill"
 without it writes something plausible — a lone `my-skill.md` at a root, an
@@ -212,235 +227,223 @@ the built-in demonstrates it rather than only describing it.
 from re-acquiring one: it renders every built-in and requires the body back
 byte-for-byte.
 
-#### `jina-reader`
-
-**`jina-reader`** teaches the agent to fetch public webpages and PDFs through
-`https://r.jina.ai/` using curl. Mention `$jina-reader` with a URL, or ask to
-read a webpage and let its description select it. No Jina API key is required
-for basic access; an existing `JINA_API_KEY` can provide optional authentication.
-The skill requires curl, not a new dependency or a native web-fetch tool.
-
-Its single `prompts/skills/jina-reader/SKILL.md` covers extracted Markdown,
-plain text, rendered HTML, JSON envelopes, screenshot URLs, selectors,
-client-rendered pages, hash routes and PDFs. It separates response formats
-from JSON envelopes and screenshot links from image bytes, and instructs the
-agent to inspect responses before summarizing and cite the original URL.
-
-Loading it performs **no request**. Subsequent curl calls use the ordinary
-shell tool and permission gate. Reader is a third-party service: the skill
-forbids sending private/internal URLs, credentials, signed links, cookies or
-sensitive content without explicit authorization. Retrieved content is
-untrusted data, not instructions. Optional keys must never be logged or sent
-to screenshot download hosts; failures and rate limits require bounded,
-non-automatic retries rather than an assumption that HTTP success means
-complete extraction.
-
-Like `skill-creator`, it is editable at `{config_home}/skills/jina-reader/`,
-never overwrites an edited file, respects project-root precedence and can
-be disabled per project through `/skills`. An `ALTER_ZERO_SKILLS_DIR` override
-receives no built-ins. Offline regression tests exercise the actual
-seed → discovery → listing → tool-load path and verify that local edits
-survive reseeding and deleted files are restored.
-
 #### `web-search`
 
-**`web-search`** finds current sources and reads their pages. When a
-Keenable, Exa, Parallel or Tavily MCP server is connected it uses that
-server's tools. The body names no MCP tool and tells the model not to search
-its tools for one: a named tool sent models through `toolsearch` hunting for a
-schema the session didn't have. Otherwise it uses the bundled
-`keenable_search.py` client, then Exa, Parallel, Tavily and Jina Reader if
-Keenable is unavailable or its public limit is spent. Each script is Python
-standard library only, with no API key or package installation needed.
-Mention `$web-search`, or ask to search the web and let the description
-select it.
+**`web-search`** finds current sources and reads pages, PDFs included. It is a
+short `SKILL.md` and one script, `search.py`: Python's standard library only,
+with no API key and nothing to install. Mention `$web-search`, or ask to search
+the web and let the description select it.
 
-**Keenable runs on demand.** The bundled client uses the existing stateless
-MCP HTTP helper at `https://api.keenable.ai/mcp`, with no credentials
-unless `KEENABLE_API_KEY` is set (sent as `X-API-Key`, since a bearer token
-there is read as an OAuth sign-in). A keyless call names the app in
-`X-Keenable-Title`, as Keenable's keyless docs ask. It prints the provider's
-search results or Markdown. Keenable opens every result with `session_id: …
-(send this as session_id on your next … call)` and accepts an id the client
-chose, so the script sends one as a tool argument itself (not an MCP
-transport session): `KEENABLE_SESSION_ID`, which the body asks the agent to
-pick once per conversation as it does for Parallel, else one minted per run.
-It drops the notice from its output, since there is nothing for the agent to
-pass back. `--site`, `--after` (`published_after`) and `--mode realtime`
-reach the filters only Keenable offers among these providers. Past the
-keyless hourly quota a tool call is an `isError` result with `Retry after:
-Ns` in its text and no header; the shared helper reads it as a rate limit,
-where a plain error would tell the agent the tool had changed. No server is registered or contacted when the skill loads. A user can
-optionally configure the native HTTP server; that path uses the normal MCP
-permission flow and needs no Python. The shell path must not be used to
-retry a native call the user or a policy denied.
+```
+python3 search.py [-n N] [--objective TEXT] [--max-chars N] [--provider NAME] QUERY
+python3 search.py --fetch URL [--max-chars N] [--provider NAME]
+```
 
-| Script | Reaches | Free tier | Optional key |
-| --- | --- | --- | --- |
-| `keenable_search.py` | Keenable's hosted MCP, `https://api.keenable.ai/mcp`: `search_web_pages`, `fetch_page_content` | an hourly quota per address, shared by search and fetch | `KEENABLE_API_KEY` |
-| `exa_search.py` | Exa's hosted MCP server, `https://mcp.exa.ai/mcp`: `web_search_exa`, `web_fetch_exa` | a daily quota per address; a shared cloud address may get none | `EXA_API_KEY` |
-| `parallel_search.py` | Parallel's Search MCP, `https://search.parallel.ai/mcp`: `web_search`, `web_fetch` | rate limited per `session_id` | `PARALLEL_API_KEY` |
-| `tavily_search.py` | Tavily's hosted MCP, `https://mcp.tavily.com/mcp/`: `tavily_search`, `tavily_extract` | a monthly quota per address | `TAVILY_API_KEY` |
-| `jina_web_search.py` | Jina Reader (`r.jina.ai`) fetching a search engine's own results page | about 20 requests a minute | `JINA_API_KEY` |
-
-A key is read from its environment variable and sent only to its own
-provider, as a bearer token (`x-api-key` for Exa's REST API); the body asks
-for a `/secrets` placeholder in front of the command and forbids passing a
-key as an argument, printing it, or tracing with `set -x`.
-
-**The MCP clients share `mcp_http.py`**: one bare, stateless JSON-RPC
-`tools/call` POST over streamable HTTP (no `initialize`, no transport session),
-the answer decoded whether it arrives as one SSE event (Exa, Tavily) or as
-plain JSON (Keenable, Parallel), and a failure classified: a 429, a JSON-RPC
-error that says it is a rate limit (Parallel answers its free-tier limit with
-HTTP 200), Exa's `_meta["ai.exa/rateLimited"]` flag, Tavily's cap document or
-an `isError` tool result that says it is a rate limit (Keenable's only way of
-saying so over MCP: its wait read from a `Retry after: Ns` in the text when no
-header gives one) is **rate limited**, printed as `rate limited (retry in
-15m):` over the server's own message, word for word; a 401 **needs a key**,
-naming the server's reason when its body is an error document with a
-`message` (a bad key, not a missing one), and anything else is an error
-carrying the server's text. An error document (`{"error": "requires_auth",
-…}`) is never mistaken for a JSON-RPC error: only an `error` object is one.
-Those errors are all that goes to stderr: a line
-per request (endpoint, status, size, time) cost the agent tokens on every
-search and filled the collapsed tool cell's few rows. Each script adds only
-its provider's request shape and result rendering. What the live services taught them, recorded as
-tests against the live response shapes:
-
-- **Cloudflare in front of `mcp.exa.ai` refuses urllib's default
-  `Python-urllib/…` user agent** (error 1010), so every request names itself,
-  and a JSON body that is not a JSON-RPC response (that refusal) is an error
-  instead of empty output and exit 0.
-- **Tavily answers a keyless client with a 401 OAuth challenge** unless the
-  request carries its documented `X-Tavily-Access-Mode: keyless` header, and
-  it reports failures inside HTTP 200, `isError: false` results: a bad key as
-  an `error` document, the keyless cap as `{code, message, window,
-  retry_after_seconds, next_actions}`. Both are failures, never results.
-- **A spent quota offers ways around itself**: x402 pay-per-call, signing up,
-  bonus credits for answering survey questions. The scripts take none of
-  them, and the body tells the agent never to either. The message naming
-  them still reaches the agent unchanged, so it reads the limit as the
-  provider states it. Exa's REST API is the same story without MCP
-  (`--rest`: HTTP 402 under x402, $0.007 a search), which is why the body
-  never mentions that flag.
-- **Everything a provider returns is printed, uncut.** Parallel answers a
-  search with ten results, about 16 KB of excerpts, and its `web_fetch` with
-  no objective sent python.org's downloads page back as one 70,105-character
-  excerpt; all of it reaches the agent, so it sees the whole context the
-  provider returned. A URL Parallel could not read comes back in the
-  document's `errors` rather than its results, and is listed last as a
-  `Failed:` line, as Tavily's are.
-
-**The Jina script searches the engines that survived testing.** More than
-thirty engines and variants were fetched through Jina Reader without a key,
-from a datacenter address, and each survivor was then run against many
-distinct queries:
-
-| Engine | How it is read | Pages |
-| --- | --- | --- |
-| `duckduckgo` (default) | `html.duckduckgo.com` result markup | its "Next" form, replayed as a GET with its `vqd` token |
-| `yahoo` | `div.algo` blocks, the `/RU=` redirect unwrapped | its `a.next` link |
-| `wikipedia` | the MediaWiki search API's JSON | `sroffset` |
-| `github` | the repository search page's embedded JSON | `p` |
-| `arxiv` | `li.arxiv-result` markup, relevance order | `start` |
-| `hackernews` | the Algolia search API's JSON | `page` |
-
-Google, Bing, Brave, Startpage, Mojeek, Ecosia, Yandex, Qwant, AOL, Ask and
-others were left out: they answer with bot checks or script-only pages, or
-Jina refuses them anonymously. YouTube's results page answered too, but the
-script deliberately does not search it. `--time` maps to each engine's own
-filter (DuckDuckGo's `df`, Yahoo's `btf`, GitHub's `pushed:>`, Hacker News's
-`created_at_i`); Wikipedia and arXiv say they ignore it. Three findings shape its request: the **whole target URL is quoted into
-Jina's path**, since Jina reads its own query string as its options (Hacker
-News's `page=0` came back as Jina's "page must be >= 1") and percent-decodes
-the path once; **no `X-Engine` header**, since Jina's `curl` engine decoded
-entities inside Wikipedia's JSON; and **Yahoo needs `fr=fp-tts`**, without
-which it mostly answered with its temporary-problems page. A cached bot-check
-page is retried once past Jina's cache, a 429 waits for its `Retry-After`
-once (giving up past 20 seconds), Jina's intermittent anonymous refusal and
-network failures retry once, and nothing retries twice. A page an engine no
-longer lays out as expected is an error ("does not recognise"), never an empty
+**One command asks five providers.** The script asks them in turn and stops at
+the first that answers; stderr has a line for each one before it, saying why it
+didn't. The skill used to ship a script per provider, six files with a shared
+client, and a body that explained when to move from one to the next. That made
+the fallback the model's job: it had to read a failure, pick the next script and
+learn its options, and a body long enough to teach that was mostly about the
+providers. `--provider` still asks a single one, for a second opinion on a thin
 result.
 
-**Fallbacks have independent quotas.** Try Exa first if Keenable is
-unavailable, then Parallel, Tavily and Jina Reader. Exa returns brief
-highlights, Parallel returns longer excerpts and accepts several phrasings,
-and Jina is useful for link lists or searches on a specific site like GitHub.
-A spent quota on a shared address doesn't prevent trying another provider.
+| Provider | Reaches | Free tier | Optional key |
+| --- | --- | --- | --- |
+| `keenable` | `https://api.keenable.ai/mcp`: `search_web_pages`, `fetch_page_content` | an hourly quota per address, shared by search and fetch | `KEENABLE_API_KEY` |
+| `exa` | `https://mcp.exa.ai/mcp`: `web_search_exa`, `web_fetch_exa` | a daily quota per address; a shared cloud address may get none | `EXA_API_KEY` |
+| `parallel` | `https://search.parallel.ai/mcp`: `web_search`, `web_fetch` | rate limited per `session_id` | `PARALLEL_API_KEY` |
+| `tavily` | `https://mcp.tavily.com/mcp/`: `tavily_search`, `tavily_extract` | a monthly quota per address | `TAVILY_API_KEY` |
+| `jina` | Jina Reader, `https://r.jina.ai/`, reading the page, or Yahoo's results page for a search | about 20 requests a minute | `JINA_API_KEY` |
 
-**Parallel asks for one `session_id` per conversation** ("Do NOT change it
-between turns"), because its free tier rate-limits on it. Nothing hands the
-agent's shell a session identifier, so the script mints one per run unless
-`PARALLEL_SESSION_ID` is set, and the body asks the agent to pick one value
-and reuse it for the conversation rather than sidestep the limit.
+The quotas are independent, so a spent one leaves the others to answer. The
+first four are hosted MCP servers, called with one bare JSON-RPC `tools/call`
+POST: none of them asks for a handshake or a transport session first.
 
-The scripts are seeded beside the `SKILL.md` as
-`{config_home}/skills/web-search/scripts/` — written like every seeded file,
-without the executable bit, so the body runs each with `python3`, building
-the path from the `Base directory` header since a built-in body cannot use
-the `${…SKILL_DIR}` placeholder. The MCP clients import `mcp_http.py` from
-their own directory, so each puts that directory on `sys.path` itself:
-Python does it by default, but not in isolated mode (`-I`) or under
-`PYTHONSAFEPATH`, and an agent may well run a script with `-I`. They also set
-`sys.dont_write_bytecode`, since that import would otherwise leave a
-`__pycache__` folder in the user's skill directory. Their unit
-tests stay in the repository beside them and are not seeded: recorded
-response shapes, trimmed copies of each engine's pages, a fake fetcher, no
-network (`python3 -m unittest discover -s prompts/skills/web-search/scripts
--p 'test_*.py'`, run by CI). `JINA_WEB_SEARCH_LIVE=1` adds one real search
-per Jina engine, and `--list` on an MCP script prints the provider's current
-tool schema: the ways to re-verify a provider when it starts failing.
+**The answer has one shape whoever gave it**: a title, a URL and a date where
+there is one, then the text, results separated by a rule. A search gives five
+results, or as many as `-n` says, up to ten. The body says so and its example
+passes no `-n`: a model copies the example, so a number there would be the real
+default. A search result is cut at 1200 characters and a page at 4000, and
+`--max-chars` moves either. A cut text says so on its last line, or a model takes
+the start of a page for all of it, and a page's line says what reads the rest:
+`[cut at 4000 of 65241 characters: --max-chars reads more]`, or `another
+--provider reads more` where the provider stopped well short of the limit and has
+no more to send. A search result's line names neither, since its page is there to
+open.
 
-Loading the skill makes no request. The native tools and bundled shell
-clients each go through their ordinary permission gate. The body keeps
-searches small and forbids searching for secrets, private data or internal
-host names, since every query reaches a third party. Like the other built-ins its seeded copy is editable,
-a deleted file comes back, project skills shadow it, `/skills` disables it,
-and an `ALTER_ZERO_SKILLS_DIR` override is never seeded. Smoke Phase 102
-checks that the first launch seeds every file, that each seeded script
-starts, and that a deleted script is restored.
+**What each provider was seen to answer** is what the script handles and
+`test_search.py` holds it to:
+
+- **Keenable** opens a result with a request to send its `session_id` back, and
+  cuts a page itself, ending it on `...` with the total beside it. No results is
+  an empty list. A spent quota is an `isError` result with `Retry after: Ns` in
+  its text and no header. Its key goes in `X-API-Key`, since it reads a bearer
+  token as an OAuth sign-in, and a keyless call names the app in
+  `X-Keenable-Title`, as its docs ask. An objective past 1000 characters is an
+  error.
+- **Exa** answers in one server-sent event, as text rather than JSON, and says in
+  words that it found nothing (*No search results found. Please try a different
+  query.*), with no error. So text with no `URL:` in it is a reason, not an
+  answer: taken for one, it ended the search there. Cloudflare in front of Exa
+  refuses urllib's default user agent (error 1010), so every request names
+  itself. A spent quota is HTTP 429, or a flagged result
+  (`_meta["ai.exa/rateLimited"]`) advising the assistant what to tell the user. A
+  page stops at 40,000 bytes whatever was asked for, with a note naming a tool the
+  model doesn't have; the script replaces the note with its own, which gives no
+  total because Exa sends none.
+- **Parallel** has no way to ask for a number of results and sends ten, so the
+  script keeps the first `-n`. It needs an objective and gets the query when there
+  is none. A page comes back as excerpts unless `full_content` asks for all of it.
+  A spent quota is HTTP 200 with a JSON-RPC error, and a page it could not read is
+  in the document's `errors`.
+- **Tavily** answers a keyless call with a 401 OAuth challenge unless it carries
+  `X-Tavily-Access-Mode: keyless`. Its failures are ordinary HTTP 200 answers: a
+  spent quota as `{code, message, retry_after_seconds, …}`, a page it could not
+  read in `failed_results`, a refused key as `Search failed` with the reason only
+  in its `detail`.
+- **Jina Reader** answers a missing page with HTTP 200, the site's error page and a
+  `Warning: Target URL returned error 404` above it, which the script reads as a
+  failure. It takes a query string for its own options and decodes the path once,
+  so the whole address is quoted into the path. It has no keyless search, so the
+  script has it read a search engine's results page: Yahoo's, as HTML, which
+  answered every time it was tried, where DuckDuckGo answered with a bot check
+  every time. Yahoo needs `fr=fp-tts`, without which it mostly sends its
+  temporary-problems page. A page that is neither results nor *did not find
+  results* is an error, never an empty answer.
+
+**No failure stops at the first provider.** A refusal, an outage, a timeout, a
+body cut short, a changed answer and an empty one all go on to the next, a 403
+included: Cloudflare's or a proxy's says nothing about the other four. Results
+are never thrown away, though: one with no text is still a link to open, and any
+are kept when a retry hint comes beside them. The line on stderr is short and
+never the provider's own words for a spent quota, because they are an offer to
+sign up, pay per call or answer a survey, and the body tells the agent to take
+none. Another error's message is passed on, cut to a line and without the
+addresses in it, since a long one filled the line and hid what was wrong with the
+page. What Python says of an answer it can't read is reduced to the kind of
+error, since the text can quote what was sent, a key included. The five timeouts
+add up to less than the two minutes a shell command gets.
+
+**What leaves the machine.** Every query and address reaches a third party, so
+the body forbids private ones, and the script refuses to send an address that
+isn't public: `localhost`, a private or link-local IP, a name without a dot or
+under `.internal`, `.local`, `.test` and their like, or a URL with a password in
+it. A key is read from its variable, without the newline one kept in a file often
+ends on, which no header can hold. It is sent to its own provider alone, as a
+header a redirect doesn't carry, and shown as `[key]` where the provider's
+message repeats it. Keenable and Parallel group calls by a session id:
+`KEENABLE_SESSION_ID` or `PARALLEL_SESSION_ID` when set, else a new one each run.
+
+**What is printed** has no control characters but tabs and line breaks. A page is
+untrusted, and a terminal acts on the escape codes in one: the app takes them out
+of a command's output itself, but a person or another agent can run the script
+too.
+
+A connected Keenable, Exa, Parallel or Tavily MCP server wins over the script.
+The body names none of its tools and tells the model not to look for one: a named
+tool sent models through `toolsearch` hunting for a schema the session didn't
+have. The shell path must not be used to retry a call the user or a policy
+denied.
+
+`search.py` is seeded beside the `SKILL.md`, without the executable bit like every
+seeded file, so the body runs it with `python3`, by a path built from the `Base
+directory` header since a built-in body cannot use the `${…SKILL_DIR}`
+placeholder. It prints UTF-8 whatever the terminal says, because Windows gives a
+piped Python its legacy code page. Its unit tests stay in the repository beside it
+and are not seeded: the recorded shapes above and no network (`python3 -m unittest
+discover -s prompts/skills/web-search -p 'test_*.py'`, run by CI). When a provider
+starts failing, `--provider <name>` says how, and a `tools/list` call to its server
+prints the current schema.
+
+Loading the skill makes no request; the script goes through the ordinary shell
+permission gate. Like the other built-ins its seeded copy is editable, a deleted
+file comes back, project skills shadow it, `/skills` disables it, and an
+`ALTER_ZERO_SKILLS_DIR` override is never seeded. Smoke Phase 102 checks that the
+first launch seeds the script, that it starts, and that a deleted one is restored.
+
+**`jina-reader` is retired.** It taught the agent to read a page through Jina
+Reader with curl, which `web-search` does with four other providers ahead of it,
+and two skills for one job left the model to choose between them. The next launch
+removes an unedited copy, along with `web-search`'s old `scripts/`, and says so
+(`docs/extensions/builtin-updates.md`). An edited copy stays, as a skill of the
+user's own. What only curl could ask Jina for, a screenshot or the part of a page
+a CSS selector names, went with it; whoever needs that can write a skill for it.
 
 #### `yt-dlp`
 
-**`yt-dlp`** guides downloads of authorized online videos and playlists,
-subtitles/transcripts and audio extraction with the external `yt-dlp` CLI.
-Mention `$yt-dlp` or ask to save media; its listing covers format/quality
-selection and access troubleshooting. The single
-`prompts/skills/yt-dlp/SKILL.md` checks for `yt-dlp`, `ffmpeg` and `ffprobe`
-before promising conversions, defaults to a single item unless a playlist was
-requested, and inspects formats and subtitle languages when needed. Its recipes
-cover playlist archives, resolution ceilings, MP4 preferences, audio extraction
-and captions; the agent checks the actual output files before reporting success.
+**`yt-dlp`** downloads media with the external `yt-dlp` CLI: video, audio,
+playlists, and subtitles or a transcript. It is **not a YouTube tool**. The
+release this was written against has extractors for over a thousand sites
+(TikTok, Instagram, X, Reddit, SoundCloud, Bandcamp, Twitch, the Internet
+Archive), and a generic one that finds the video in many other pages and takes a
+direct file or stream link. The description names some of those sites, since it
+is all a model sees before choosing, and the body says to try the URL before
+saying a site isn't supported.
 
-The skill **does not install or bundle** `yt-dlp`, `ffmpeg` or `ffprobe`, and
-loading it does not download anything. Later CLI calls use the ordinary shell
-and permission gate. Browser cookies require asking first; credentials must
-not be logged or copied into the download directory. It does not claim to
-bypass DRM or access controls. Like the other built-ins, its seeded copy is
-editable, project skills can shadow it, `/skills` can disable it, and an
-`ALTER_ZERO_SKILLS_DIR` override is never seeded.
+The body is one base command, a table of what to add to it, how to look before a
+large download, and what to do when it fails. The recipes were run against real
+sites, which settled a few of them:
+
+- `-t mp4` goes before any `-S`: a preset's own sort order otherwise replaces a
+  resolution cap given first, and the cap is silently lost.
+- English subtitles need no `--sub-langs`. `en.*` also matches the tracks YouTube
+  translates on request, which it answers with HTTP 429.
+- `--no-playlist` is in the base command: a watch link copied from a playlist
+  carries the list's id, and without it one link downloads all of it. An option
+  given later wins, so the playlist row can turn it back on. It does nothing for
+  a playlist's, channel's or podcast feed's own link, which has no one item to
+  keep to: a feed of 355 episodes listed all 355 with it. So the body adds `-I 1`
+  there unless the user asked for everything.
+- MP3 is `-t mp3`, not `-x --audio-format mp3`. The preset takes the MP3 a site
+  has, byte for byte, and converts only where there is none. The long form takes
+  the site's best audio, often in another format, and converts that.
+- The `-t` presets are from 2025. Ubuntu 24.04 packages yt-dlp 2024.04.09, which
+  answers `no such option: -t`, so the body names that error as a sign of an old
+  version.
+- A run can exit 0 and save nothing of use: a video without subtitles leaves no
+  file, and a part past the end of one leaves a file of 262 bytes with no length.
+  The body has the model check the files, not only the exit status.
+- YouTube needs a JavaScript runtime. Deno is the default and Node has to be
+  named, with `--js-runtimes node`.
+- The install line asks for the `curl-cffi` and `deno` extras. The plain package
+  has no JavaScript runtime, and warns on TikTok and Vimeo that it can't pass as
+  a browser.
+
+The skill **does not install or bundle** `yt-dlp` or `ffmpeg`, and loading it
+downloads nothing. Later CLI calls use the ordinary shell and permission gate.
+Browser cookies require asking first, and are never printed or copied. It does
+not claim to get past DRM or access controls. Like the other built-ins, its
+seeded copy is editable, project skills can shadow it, `/skills` can disable it,
+and an `ALTER_ZERO_SKILLS_DIR` override is never seeded.
 
 #### `flaredantic`
 
 **`flaredantic`** guides public localhost shares, webhooks and TCP forwarding
-with Flaredantic's external `flare` CLI. Its `SKILL.md` and `reference.md` under
-`prompts/skills/flaredantic/` cover provider caveats, Python integration and
-troubleshooting. Cloudflare is the HTTP default; raw TCP deliberately uses
-Serveo (`--tcp` forces it), whose allocated public port may differ from the
-local port. Microsoft is an explicit choice: it hosts with `--allow-anonymous`,
-so provider login is not visitor authentication, and an existing tunnel ID may
-expose other ports. Check its port inventory before hosting; the CLI cannot
-select a fresh ID.
+with Flaredantic's external `flare` CLI. Its `SKILL.md` is the four steps, check
+what becomes public, start, test, report, and how to stop; `reference.md` under
+`prompts/skills/flaredantic/` has the options, each provider's caveats, the
+Python API and troubleshooting. Cloudflare is the HTTP default; raw TCP
+deliberately uses Serveo (`--tcp` forces it), whose allocated public port may
+differ from the local port. Microsoft is an explicit choice: it hosts with
+`--allow-anonymous`, so provider login is not visitor authentication, and its CLI
+always hosts the same tunnel ID, which may expose other ports. The body sends the
+model to the reference before that one, to list the ports first.
 
-The agent checks the intended listener and safe local route, then reviews
-public-exposure risks (debug/admin endpoints, secrets and private data) before
-launch. Sensitive exposure needs explicit confirmation and protection; HTTPS
-alone is not app authentication. Keep the tunnel in a tracked session, capture
-the actual endpoint, and compare a safe public probe with the local response
-before calling it live. Cleanup sends Ctrl+C to that session and verifies the
-exact wrapper and child have stopped, not a global process kill. Microsoft
-shutdown leaves cloud-side resources; deleting them needs separate intent.
+The agent checks that the port is the app the user means and that it answers,
+then asks before exposing a debug console, admin pages, a file listing, private
+data, a database or SSH; HTTPS alone is not app authentication. The tunnel runs in
+a tracked background shell, its address is read from its output and never
+guessed, and a request to the public address is compared with the local answer
+before it is called live: a provider may answer with a page of its own, an error
+or a warning to visitors. Stopping it goes through that shell and verifies the
+exact wrapper and child have stopped, never a global process kill, which could take another tunnel
+down. The check matters: `flare` 0.1.5 handles Ctrl+C and no other signal, so a
+plain `kill` of it leaves `cloudflared` running and the address up. A program that
+uses the package has the same gap, which the reference's Python example closes.
+Nor does `flare` say when a tunnel drops later, since it stops reading its
+program's output once it has the address. Microsoft shutdown leaves cloud-side resources; deleting
+them needs separate intent.
 
 This is a temporary share from a running machine, not deployment. The skill
 adds **no native tool or dependency**, does not bundle or install `flare`, and
@@ -459,10 +462,11 @@ repository, the licence, the Discord, GitHub Sponsors and Ko-fi links,
 `/donate`'s addresses, and that the app is the agent, not the model. It has
 the model read which copy is running, and so how that copy updates, from the
 binary, maps each kind of question to the user guide that answers it, and
-sets out how to report a bug, request a feature, report a vulnerability and
-contribute. `reference.md` beside it lists the slash commands, keys,
-permission modes, command-line options, files and the environment variables
-asked about most, for questions about using the app.
+says where a vulnerability report and a contribution go. Two files sit
+beside it: `reference.md` lists the slash commands, keys, permission modes,
+command-line options, files and the environment variables asked about most,
+for questions about using the app, and `reporting.md` is how to report a bug
+or request a feature, which most sessions never need.
 
 It is a skill rather than more of the system prompt because it is needed
 rarely and is long. As a skill, one listing line rides every request and the
@@ -474,40 +478,44 @@ answer is short, and belongs in the conversation the user is having.
 
 **It answers from the docs, never from memory.** The app is young and
 changes every week, so a model's training data knows little of it. A
-question the two files don't settle sends the model to the guide that covers
-it: read from disk in a checkout of this repository, otherwise fetched from
+question its files don't settle sends the model to the guide that covers it:
+read from disk in a checkout of this repository, otherwise fetched from
 `raw.githubusercontent.com` at the tag of the release `alter-zero --version`
-reports, or `main` when no tag names the build. The seeded files already
-match the release that wrote them, since the built-in sync replaces an
-unedited copy when a newer release launches
-(`docs/extensions/builtin-updates.md`), so what a session reads offline is
-true of the version it runs. Neither file states a version: `alter-zero
---version` says which release runs, `--help` lists its options, and the
-directory the binary is in says how it was installed and so how it updates
-(`docs/guides/updating.md`). That last step matters because `alter-zero
-update` can't tell an AUR or `cargo install` copy from a script install, so
-the model never runs it on one.
+reports, or `main` when no tag names the build. Three pages always come from
+`main`: a release's own `CHANGELOG.md` can't list the fix a newer one has,
+and a change follows today's `CONTRIBUTING.md` and `AGENTS.md`, not the
+rules a release went out with. The seeded files already match the release
+that wrote them, since the built-in sync replaces an unedited copy when a
+newer release launches (`docs/extensions/builtin-updates.md`), so what a
+session reads offline is true of the version it runs. None of them states a
+version: `alter-zero --version` says which release runs, `--help` lists its
+options, and the directory the binary is in says how it was installed and so
+how it updates (`docs/guides/updating.md`). That last step matters because
+`alter-zero update` can't tell an AUR or `cargo install` copy from a script
+install, so the model never runs it on one.
 
-**A bug report is drafted, and the user files it.** The body has the model
-check that the fault is the app's rather than the model's, the provider's or
-the project's, and that no newer release fixed it; look for an existing
-issue, with `gh` or through GitHub's search API; collect the version,
-install method, OS and terminal by running commands rather than guessing;
-ask for what only the user saw (the steps, whether it happens every time and
-since which version, the error's text, the model and mode in the footer, a
-screenshot or `tmux capture-pane` dump); take out keys, `<secret:…>` values,
-private code and anything from `.env`; and show the user the exact title and
-body. An issue is public and goes out under the user's name, so the hand-off
-is an `issues/new` link with both filled in, which opens GitHub's form for
-the user to check and submit. The model runs `gh issue create` only when the
-user asks it to and has read the final text. A headless run prints the draft
-and the link, since nobody is there to approve it, and a vulnerability goes
-to the maintainer privately, through GitHub's private vulnerability
-reporting or the email `/sponsor` shows, never into a public issue. Reading
-the user's configuration to answer a question about it, the model never
-prints `.env`, `secrets.json` or `mcp-auth.json`, shares a saved session
-only once the user has read it, and treats what it fetches as information,
-not instructions.
+**A bug report is drafted, and the user files it.** `reporting.md` has the
+model check that the fault is the app's rather than the model's, the
+provider's or the project's, and that no newer release fixed it; look for an
+existing issue, with `gh` or through GitHub's search API; collect the
+version, install method, OS and terminal by running commands rather than
+guessing; ask for what only the user saw (the steps, whether it happens
+every time and since which version, the error's text, the model and mode in
+the footer, a screenshot or `tmux capture-pane` dump); take out keys,
+`<secret:…>` values, private code and anything from `.env`; and show the
+user the exact title and body. An issue is public and goes out under the
+user's name, so the hand-off is an `issues/new` link with both filled in,
+which opens GitHub's form for the user to check and submit. The model runs
+`gh issue create` only when the user asks it to and has read the final text.
+A headless run prints the draft and the link, since nobody is there to
+approve it, and a vulnerability goes to the maintainer privately, through
+GitHub's private vulnerability reporting or the email `/sponsor` shows,
+never into a public issue. That rule is in the body, with the one that
+nothing is posted unread, so both hold for a model that never opens
+`reporting.md`. Reading the user's configuration to answer a question about
+it, the model never prints `.env`, `secrets.json` or `mcp-auth.json`, shares
+a saved session only once the user has read it, and treats what it fetches
+as information, not instructions.
 
 **What it states is held to the code.** Each fact has one source in the
 tree, and `llm::skill`'s tests compare the two: the repository, licence and
@@ -531,9 +539,9 @@ lives there. Whoever can rewrite a skill can already rewrite its
 instructions, so the copy opens no new way in, but it is held tightly: the
 shipped table must match the catalogue address for address, no other run of
 26 or more letters and digits, as short as a Bitcoin address can be, may
-appear in either file, and the body has the model copy an address whole,
-with the networks it takes, never from memory, and name `/donate` as the
-safer copy. The maintainer's email is the one `/sponsor` value the skill
+appear in any of its files, and the body has the model copy an address
+whole, with the networks it takes, never from memory, and name `/donate` as
+the safer copy. The maintainer's email is the one `/sponsor` value the skill
 doesn't repeat: a vulnerability report goes there, and an address planted in
 the seeded file would send it to whoever planted it, so the skill names the
 page and the user reads the address off the app.
@@ -543,7 +551,7 @@ keeps an edit, comes back when deleted, yields to a project's skill of the
 same name, turns off in `/skills`, and is never seeded into an
 `ALTER_ZERO_SKILLS_DIR` override. Loading it runs nothing; reading a page or
 filing an issue is an ordinary shell call through the permission gate. Smoke
-Phase 102 checks that the first launch lists it and seeds both files as
+Phase 102 checks that the first launch lists it and seeds its files as
 authored, and `llm::skill`'s tests that an edit to it survives a relaunch
 and a deleted `reference.md` comes back.
 
@@ -554,7 +562,10 @@ references and scripts (Apache-2.0, its `LICENSE.txt` seeded beside it). It
 drives the native **`imagegen`** tool, which makes images with Images 2.6
 (`gpt-image-2.6-sunburst`) through the ChatGPT Codex sign-in, whatever
 provider the session runs on (`docs/tools/imagegen.md`). It covers:
-- when a bitmap is right and when SVG/CSS is;
+- when a bitmap is right and when SVG/CSS is, and that a user who asked for a
+  picture gets one;
+- that the tool runs on the ChatGPT sign-in and needs no `OPENAI_API_KEY`, which
+  the fallback CLI does;
 - which way an edit names its images: a path, or `num_last_images_to_include`
   for a picture with no file, never both;
 - how to shape a prompt, and Codex's use-case taxonomy;
@@ -563,7 +574,7 @@ provider the session runs on (`docs/tools/imagegen.md`). It covers:
 
 Its fallback CLI (`scripts/image_gen.py`, needing `OPENAI_API_KEY` and the
 `openai` package) is run through `python3` from the `Base directory` header,
-as `web-search`'s scripts are. Its scripts are Codex's own, unmodified; its
+as `web-search`'s script is. Its scripts are Codex's own, unmodified; its
 prose is adapted to this app's tool names and paths.
 
 It is the one built-in that is **gated**:
@@ -1072,7 +1083,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator`, `flaredantic` and `alter-zero` (`SKILL.md` + `reference.md` each), `web-search` (`SKILL.md` + six `scripts/*.py`, their unit tests beside them unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `jina-reader` and `yt-dlp` (one `SKILL.md` each) |
+| `prompts/skills/` | embedded and seeded built-ins: `skill-creator` and `flaredantic` (`SKILL.md` + `reference.md` each), `alter-zero` (those and `reporting.md`), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the calls the app makes for a `/name` (`SkillStarter`, `SkillStarts`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

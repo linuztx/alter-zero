@@ -13,23 +13,21 @@ Codex.
 | --- | --- | --- |
 | `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
 | `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
-| `web-search` | Searches the web and reads pages through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3` for the bundled clients; no API key |
-| `jina-reader` | Reads web pages and PDFs as Markdown through Jina Reader | `curl` |
-| `yt-dlp` | Downloads videos, audio and subtitles | The `yt-dlp` command, and `ffmpeg` for some formats |
+| `web-search` | Searches the web and reads pages and PDFs through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3`; no API key |
+| `yt-dlp` | Downloads video, audio, playlists and subtitles from YouTube, TikTok, Instagram, X, SoundCloud and over a thousand other sites | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
 
-`web-search` uses Keenable without a key. Its bundled client needs no MCP
-setup and connects only when a search or page read runs. To use Keenable's
+`web-search` asks Keenable first and moves on to the next provider when one is
+down, out of free requests or finds nothing. None of them needs a key, and
+nothing is contacted until a search or page read runs. Set `KEENABLE_API_KEY`,
+`EXA_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY` or `JINA_API_KEY` if you
+want to use your own account with one. To use Keenable's
 [native MCP tools](using-mcp-servers.md#use-keenable-for-web-search) instead,
 add the server once; those tools don't need Python.
 
-The fallback providers and `jina-reader` also work without a key. Set
-`KEENABLE_API_KEY`, `EXA_API_KEY`, `PARALLEL_API_KEY`, `TAVILY_API_KEY` or
-`JINA_API_KEY` for the corresponding provider if you want to use your own
-account. A skill that
-makes something public, such as `flaredantic`, does exactly that, so check
-what you expose.
+A skill that makes something public, such as `flaredantic`, does exactly that,
+so check what you expose.
 
 Ask the agent about Alter Zero itself, such as which key cycles the
 permission mode, how to update or how to report a bug, and `alter-zero`
@@ -83,7 +81,7 @@ of your own called `init` is not `/init`; mention that one with `$`.
 Type `$` anywhere in a message and pick a skill from the list:
 
 ```text
-❯ Read https://example.com/changelog with $jina-reader, then update our docs
+❯ Read https://example.com/changelog with $web-search, then update our docs
 ```
 
 The mention stays in your message, and the agent decides whether to load the
@@ -98,8 +96,8 @@ command.
 ## Turn skills on or off
 
 Open `/skills` and type part of a name or description. For example, search
-for `PDF` to find `jina-reader`. Use **↑** and **↓** to see each match's
-description and what to type to use it, such as `/jina-reader`. The preview sits
+for `PDF` to find `web-search`. Use **↑** and **↓** to see each match's
+description and what to type to use it, such as `/web-search`. The preview sits
 beside the list in a wide terminal and below it in a narrow one. In a short
 terminal, the preview gives way to the search field and highlighted skill.
 
@@ -190,7 +188,8 @@ them. Each launch brings an untouched built-in up to the version of the
 release you're running. A built-in you've edited is never overwritten; when a
 release changes it, the new version is saved beside yours as `SKILL.md.new` for
 you to merge. A deleted built-in comes back at the next launch, so to stop
-using one, turn it off in `/skills` instead.
+using one, turn it off in `/skills` instead. One that a release drops is removed,
+unless you've edited it.
 
 ## Skills from plugins
 

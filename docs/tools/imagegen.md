@@ -12,7 +12,7 @@ There are two halves, ported from OpenAI Codex:
 
 - **The `imagegen` tool**: native, offered while ChatGPT Codex is signed in.
   It is Codex's built-in `image_gen.imagegen`, which runs on the client side.
-- **The `imagegen` skill**: Codex's system skill, the sixth built-in here
+- **The `imagegen` skill**: Codex's system skill, one of the built-ins here
   (`docs/extensions/skills.md`). It covers when to make a bitmap and when to write
   SVG/CSS, how to shape the prompt, and where the result belongs. It also
   carries Codex's fallback CLI (`scripts/image_gen.py`, which needs
@@ -390,7 +390,7 @@ app:
   Codex's stale text says to load the image with `view_image` first.
 - `$CODEX_HOME/generated_images` becomes the folder the tool result names.
 - The fallback CLI is run as `python3 <base directory>/scripts/image_gen.py`.
-  The path is built from the `Base directory` header, as `web-search` does;
+  The path is built from the `Base directory` header, as `web-search`'s is;
   the scripts are seeded without the executable bit (`docs/extensions/skills.md`).
   `image_gen.py` and `remove_chroma_key.py` are Codex's own, unmodified.
 - `references/codex-network.md` is not ported. It explains Codex's sandbox
@@ -402,6 +402,11 @@ app:
   images: a path, or
   `num_last_images_to_include` only for a picture with no file, the smallest
   count that holds every target, never both.
+- `SKILL.md` stays whole, though it is longer than the other built-ins may be.
+  A short version left the use cases, the edit example and most of the prompting
+  advice to the references, and the pictures came out worse: a model writes its
+  prompt from what the body shows it.
+  `imagegen_keeps_its_design_guidance_in_the_body` holds it.
 
 **Gating.** The skill is always seeded, so the built-in sync never retires it
 while signed out and re-seeds it on sign-in (`docs/extensions/builtin-updates.md`).

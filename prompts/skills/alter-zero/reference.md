@@ -1,13 +1,9 @@
 # Alter Zero at a glance
 
-The commands, keys, modes, options and files of the release this skill
-shipped with. For more than a line about one of them, read the guide
-`SKILL.md` points to; `docs/guides/commands-and-keys.md` lists every key by
-context.
+The commands, keys, modes, options and files of the release this skill shipped
+with. For more than a line about one, read the guide `SKILL.md` names.
 
 ## Slash commands
-
-`/` in the composer lists them, then the skills, and typing filters the list.
 
 | Command | What it does |
 | --- | --- |
@@ -21,13 +17,13 @@ context.
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
 | `/recap` | Tell where the work stands and what to do next, in a few sentences. With the user away for half an hour, the app does it by itself (**Auto recap** in `/settings`) |
-| `/model` | Search by model or provider (hyphens or underscores), preview capabilities and switch models |
+| `/model` | Search the connected providers' models and switch |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
 | `/diff` | Review the git changes in a full-screen viewer |
-| `/goal` | Show the saved conversation goal. `/goal <objective>` sends the objective and its active status together. Ctrl+D shows the message sent to the model. Type a space after `/goal` for `clear`, `edit`, `pause` and `resume`. Tab completes and Enter submits the literal text. Ctrl+O shows the original objective under **Goal set** and each later change |
+| `/goal` | Show the conversation's goal. `/goal <objective>` sets one and starts on it, and `clear`, `edit`, `pause` or `resume` after it changes it |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/logout` | Remove a saved API key or OAuth sign-in |
 | `/settings` | Open the settings menu |
@@ -37,7 +33,7 @@ context.
 | `/hooks` | Browse hooks and trust or stop trusting each one |
 | `/skills` | Browse skills and turn each one on or off |
 | `/mcp` | Manage MCP servers |
-| `/server:prompt` | Run a prompt a connected MCP server offers, listed last as `/server:prompt (MCP)`. Arguments follow the name. The last takes the rest of the line, an earlier one with spaces needs quotes, and `name=value` sets one by name. The server's text goes to the model with the command; Ctrl+O shows it |
+| `/server:prompt` | Run a connected MCP server's prompt. Its arguments follow the name, in order or as `name=value` |
 | `/plugins` | Browse, install and manage plugins and marketplaces |
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
@@ -45,11 +41,9 @@ context.
 | `/secrets` | Store credentials the agent uses by placeholder without seeing them |
 | `/quit` | Exit |
 
-A message that opens with `/<name>` runs the skill of that name, and the words
-after it say what to do with it. A built-in command keeps its name over a
-skill's, and a skill over an MCP prompt's. Anywhere in a message, `$<name>`
-mentions a skill and `@` picks a file; a line that starts with `!` runs a shell
-command.
+`/<name>` at the start of a message runs the skill of that name. Anywhere in
+one, `$<name>` mentions a skill and `@` picks a file. A line that starts with
+`!` runs a shell command.
 
 ## Keys
 
@@ -71,12 +65,12 @@ command.
 | ↓ in an empty composer | Manage background shells and agents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
-| Ctrl+C | Clear the draft. With an empty composer, interrupt a running goal or otherwise quit |
+| Ctrl+C | Clear the draft; in an empty composer, interrupt a running goal, or quit |
 
 ## Permission modes
 
-The last word in the footer, after `⏵⏵` (`⏵⏵ auto`). Shift+Tab steps through
-them in this order, and `--permission-mode` sets one for a single run.
+The footer shows the mode after `⏵⏵`. Shift+Tab steps through them in this
+order, and `--permission-mode` sets one for a run.
 
 | Mode | File changes | Shell commands | MCP tool calls |
 | --- | --- | --- | --- |
@@ -115,31 +109,8 @@ alter-zero update                   install the newest release over this one
 | `-h`, `--help` | Print help |
 | `-V`, `--version` | Print the version |
 
-`alter-zero mcp --help` and `alter-zero plugin --help` list their own
-commands. `alter-zero update` updates script and archive installations on
-Linux, macOS and Windows. Windows builds that say self-update is unavailable
-need one manual upgrade. Update other installs the way they were made
-(`docs/guides/updating.md`).
-
-Terminal title in `/settings` controls the tab or window title. Set
-`ALTER_ZERO_TERMINAL_TITLE=1` for thread and project (default), `thread`
-for the thread alone or `0` to leave the terminal title alone.
-The terminal shows up to 48 characters of the thread and 24 of the project.
-`ALTER_ZERO_THREAD_TITLE=0` stops naming conversations. The default terminal
-title then shows only the project.
-
-Auto recap in `/settings` sets how long the user is away before a recap
-nobody asked for: `5m`, `10m`, `30m`, `1h` or `never`.
-`ALTER_ZERO_AUTO_RECAP_SECS` sets it in seconds for one run, `0` being never.
-`/recap` works either way. Away is the terminal out of focus, or nothing typed
-where it doesn't report that, as in tmux without `set -g focus-events on`.
-
-Herdr Desktop uses the terminal title alongside the agent's status. A local
-Desktop session adds the launcher, name and Crest SVG to its existing
-configuration. Classic Herdr panes can show the title in the optional
-`terminal_title` or `terminal_title_stripped` sidebar fields.
-`ALTER_ZERO_HERDR=0` disables registration, titles and status reporting
-in Herdr (`docs/guides/configuration.md`).
+`alter-zero mcp --help` and `alter-zero plugin --help` list their own commands.
+`alter-zero update` is for copies from the install script or an archive.
 
 ## Where things live
 
@@ -192,13 +163,17 @@ Each applies to the run it is set for and is never saved;
 | Variable | What it does |
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | Choose the provider and model before launch |
-| `META_API_KEY` | Use a [Meta Model API key](https://dev.meta.ai/api-keys) with provider `meta`. For a Muse subscription, choose Meta Muse under account sign-in in `/login` and use `meta_muse` instead |
+| `META_API_KEY` | The key for provider `meta`. A Muse subscription is `meta_muse`, signed in to with `/login` |
 | `ALTER_ZERO_CONFIG_DIR` | Use another configuration folder |
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |
 | `ALTER_ZERO_SYSTEM_PROMPT` | Replace the built-in system prompt |
 | `ALTER_ZERO_SKILLS=0` | Run without skills |
 | `ALTER_ZERO_TELEMETRY=0`, `DO_NOT_TRACK=1` | Send no telemetry ping |
 | `ALTER_ZERO_UPDATE_CHECK=0` | Skip the update check |
+| `ALTER_ZERO_THREAD_TITLE=0` | Don't name conversations |
+| `ALTER_ZERO_TERMINAL_TITLE` | The terminal's title: `1` for thread and project, `thread` for the thread alone, `0` to leave it alone |
+| `ALTER_ZERO_AUTO_RECAP_SECS` | How many seconds the user is away before a recap nobody asked for; `0` is never. **Auto recap** in `/settings` takes `5m`, `10m`, `30m`, `1h` or `never`, and `/recap` works either way. Away is the terminal out of focus, or nothing typed where it doesn't report that, as in tmux without `set -g focus-events on` |
+| `ALTER_ZERO_HERDR=0` | Register no launcher and send no titles or status in Herdr |
 | `ALTER_ZERO_IMAGE_PROTOCOL` | Force `kitty`, `iterm2`, `sixel` or `halfblocks` pictures |
 | `ALTER_ZERO_CA_FILE` | Trust extra certificate authorities, from a PEM file |
 | `ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT=1` | Stop asking the terminal to report Shift+Enter, when keys misbehave |
