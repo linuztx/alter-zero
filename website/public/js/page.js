@@ -11,13 +11,16 @@ export class Page {
   constructor(root, stage) {
     this.root = root;
     this.stage = stage;
-    /** Where in the window the pointer last moved, and when. */
+    /** Where in the window the pointer last was, and when. */
     this.pointer = { x: -9999, y: -9999, t: -Infinity };
     this.timers = new Map();
     this.sheets = new Map();
-    addEventListener('pointermove', (event) => {
-      this.pointer = { x: event.clientX, y: event.clientY, t: performance.now() };
-    }, { passive: true });
+    // A finger that taps has nothing to move
+    for (const type of ['pointermove', 'pointerdown']) {
+      addEventListener(type, (event) => {
+        this.pointer = { x: event.clientX, y: event.clientY, t: performance.now() };
+      }, { passive: true });
+    }
   }
 
   get width() { return this.root.clientWidth; }
