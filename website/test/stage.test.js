@@ -136,6 +136,15 @@ test('the pointer is read from the canvas\'s own corner, wherever the page is sc
   assert.deepEqual(within(far, { x: 40, y: 520 }), [40, 20]);
 });
 
+test('a tap counts as pointing there, since a finger has no pointer to move', () => {
+  const { page, stage } = open();
+  const root = new Page(page.document.documentElement, stage);
+  page.tap(120, 340);
+  assert.deepEqual([root.pointer.x, root.pointer.y], [120, 340]);
+  page.move(60, 70);
+  assert.deepEqual([root.pointer.x, root.pointer.y], [60, 70]);
+});
+
 test('a timer set again forgets the time it was set before', async () => {
   const { page, stage } = open();
   const root = new Page(page.document.documentElement, stage);

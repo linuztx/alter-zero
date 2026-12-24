@@ -113,6 +113,7 @@ export function browser(file, {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     },
     move(x, y) { for (const listener of listeners.pointermove || []) listener({ clientX: x, clientY: y }); },
+    tap(x, y) { for (const listener of listeners.pointerdown || []) listener({ clientX: x, clientY: y }); },
     scrollTo(y) { page.scrollY = y; },
     resize(w, h) { page.width = w; page.height = h; for (const observer of sized) observer.call(); },
     setCalm(on) { motion.matches = on; for (const listener of motion.listeners) listener(); },
