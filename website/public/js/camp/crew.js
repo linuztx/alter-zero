@@ -2,7 +2,7 @@
 // visiting. See docs/distribution/website.md *The page*.
 import { BLINK, CAST, CREST, STARTLED } from '../mascots.js';
 import { INK, SEAM, TINT } from '../paints.js';
-import { Pix, ease, mixInk } from '../pixels.js';
+import { ease, mixInk } from '../pixels.js';
 import { HAT, mule } from './props.js';
 
 /** The line-up as a sheet of this many dots: Crest, who is the bigger of the two in front, stands with his feet 6 dots above its foot. */
@@ -14,10 +14,21 @@ export const gap = (small) => (small ? 39 : 64);
 const PLEASED = 1700;
 const LANDED = 420;
 const VISITOR = INK.y;
+/** The visitor's shape without eyes or feet, and what is written on it. */
+const BOARD = BLINK.twin.slice(0, 2);
+const YOU = [
+  '##..##..####..##..##',
+  '##..##.##..##.##..##',
+  '##..##.##..##.##..##',
+  '##..##.##..##.##..##',
+  '.#####..####...#####',
+  '....##..............',
+  '#####...............',
+];
 
 /**
  * Lines them up on a sheet of `LINE` dots. `came` is how many ms ago the visitor
- * joined, if they did; until then there is only their outline. `pose` is what a
+ * joined, if they did; until then a board stands in for them. `pose` is what a
  * picture caught: `shut` eyes (one of them, or `all`), Crest `look`ing aside, a
  * `blur` or a `cheer`. While they are `still`, nobody blinks.
  */
@@ -45,9 +56,9 @@ export function lineUp(P, { small, came, t = 0, still = false, posing = false, p
 
   const top = ground - 23;
   const x = gap(small) - 18;
-  if (came === undefined) {
-    outline(P, x, top, still ? 0 : Math.floor(t / 160));
-  } else {
+  // They land in front of the board, which nobody needs after that
+  if (came === undefined || came < LANDED) standIn(P, x, top - 2);
+  if (came !== undefined) {
     const fall = came < LANDED ? Math.round((1 - ease(came / LANDED)) * 44) : 0;
     const art = shut('visitor') || (blinks(8) && !pleased) ? BLINK.twin : CAST.twin;
     P.mascot(art, x, top - (fall || hop(8)), 2, VISITOR, SEAM);
@@ -66,19 +77,18 @@ export function lineUp(P, { small, came, t = 0, still = false, posing = false, p
   stand('sprout', 76 + left * 1.1, ground + 2, 7);
 }
 
-/** The gap with a visitor's shape: see-through, with a dotted line round it that goes round. */
-function outline(P, x, y, step) {
-  const shape = new Pix(40, 30);
-  shape.mascot(CAST.twin, 2, 2, 2, INK.W);
-  for (let j = 0; j < shape.h; j += 1) {
-    for (let i = 0; i < shape.w; i += 1) {
-      if (!shape.at(i, j)) continue;
-      const rim = !shape.at(i - 1, j) || !shape.at(i + 1, j) || !shape.at(i, j - 1) || !shape.at(i, j + 1);
-      if (rim) {
-        if (((i + j + step) >> 1) % 3) P.dot(x + i - 2, y + j - 2, INK.K);
-      } else if ((i + j) % 2) {
-        P.dot(x + i - 2, y + j - 2, INK.W);
-      }
-    }
+/**
+ * Somebody has to keep the gap: a board cut to the visitor's shape, on a stake,
+ * with the word on it. It is painted like everybody else, solid and with a seam.
+ */
+function standIn(P, x, y) {
+  P.rect(x + 16, y + 14, 4, 13, SEAM);
+  P.rect(x + 17, y + 14, 2, 12, INK.b);
+  P.rect(x + 18, y + 14, 1, 12, INK.n);
+  // As thick as a dot: the same board again, behind it. Both seams come first, or one would lie on the other's wood
+  for (const seam of [SEAM, undefined]) {
+    P.mascot(BOARD, x + 1, y + 1, 2, INK.B, seam);
+    P.mascot(BOARD, x, y, 2, INK.W, seam);
   }
+  P.art(YOU, { '#': INK.K }, x + 8, y + 6);
 }

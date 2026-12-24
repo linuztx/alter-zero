@@ -170,7 +170,6 @@ for (const [name, place] of [['a wide window', WIDE], ['a phone', PHONE]]) {
 test('both boards hand out the command, and whoever takes one is in the picture', async () => {
   const page = await visit();
   await go(page, '.lineup');
-  assert.ok(page.words.has('you'));
   assert.equal(say(page, '#here .note'), 'Everybody is here but you. Copy the line and get in.');
   for (const board of page.findAll('[data-install]')) {
     await page.press(board.querySelector('button[data-os=windows]'));

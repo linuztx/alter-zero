@@ -105,15 +105,9 @@ export class Photo {
     const P = camp.sheet('line-up', wide, LINE.high);
     lineUp(P, { small, came, t, still, posing: age < COUNT });
     lay(g, P, s, x * s, y * s);
-    const middle = [(x + gap(small)) * s, (y + LINE.high - 28) * s];
-    this.place = [middle[0], middle[1] - 40];
+    this.place = [(x + gap(small)) * s, (y + LINE.high - 28) * s - 40];
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    if (this.came === undefined) {
-      g.font = `800 ${small ? 20 : 26}px ${FONT.text}`;
-      g.fillStyle = '#12211f';
-      g.fillText('you', ...middle);
-    }
     if (age < COUNT) countdown(g, age, (x + wide * (small ? 0.5 : 0.3)) * s, (y - (small ? 14 : 8)) * s, small ? 90 : 130);
     else if (this.print) this.hang(g, w, s, at, age);
     if (age >= COUNT && age < FLASHED) {

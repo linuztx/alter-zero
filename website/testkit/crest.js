@@ -7,7 +7,7 @@ const STEPS = 18 * 12;
 export const BLUES = new Set(Array.from({ length: STEPS }, (_, i) => TINT.crest(i / STEPS)));
 
 /** How bright an ink is, from 0 to 1, as WCAG counts it. */
-const luminance = (dot) => [0.2126, 0.7152, 0.0722].reduce((sum, share, i) => {
+export const luminance = (dot) => [0.2126, 0.7152, 0.0722].reduce((sum, share, i) => {
   const v = ((dot >> (i * 8)) & 255) / 255;
   return sum + share * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 }, 0);

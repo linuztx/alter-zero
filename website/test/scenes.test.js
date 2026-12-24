@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../testkit/browser.js';
-import { surrounds } from '../testkit/crest.js';
+import { luminance, surrounds } from '../testkit/crest.js';
 import { AGENTS, BENCH } from '../public/js/facts.js';
 import { CREST } from '../public/js/mascots.js';
 import { INK } from '../public/js/paints.js';
 import { Pix } from '../public/js/pixels.js';
 import { packedBy, squashedBy } from '../public/js/camp/bag.js';
 import { cutCliff } from '../public/js/camp/cliff.js';
+import { LINE, gap, lineUp } from '../public/js/camp/crew.js';
 import { CALM_AGAIN, TRAIN, blown, bundlesOf, caravan, windAt } from '../public/js/camp/mules.js';
 import { FIRES, verdict } from '../public/js/camp/fire.js';
 import { Blaze } from '../public/js/camp/blaze.js';
@@ -125,6 +126,29 @@ test('everything he packed is a picture of its own, whole on its sheet', () => {
     for (let x = 0; x < w; x += 1) for (const y of [0, h - 1]) assert.ok([0, INK.K, INK.t, INK.T].includes(P.at(x, y)), `${name} is cut off at ${x}, ${y}`);
   }
   assert.equal(seen.size, 14);
+});
+
+test('until the visitor comes, a board as solid as everybody else stands in for them', () => {
+  for (const small of [false, true]) {
+    const lined = (came) => {
+      const P = new Pix(small ? LINE.narrow : LINE.wide, LINE.high);
+      lineUp(P, { small, came, still: true });
+      return P;
+    };
+    /** The inks in the middle of the gap, from light to dark. Clear is 0, the darkest. */
+    const inks = (P) => {
+      const found = new Set();
+      for (let y = LINE.high - 34; y < LINE.high - 24; y += 1) for (let x = gap(small) - 11; x < gap(small) + 11; x += 1) found.add(P.at(x, y));
+      return [...found].sort((a, b) => luminance(b) - luminance(a));
+    };
+    const [board, word, ...rest] = inks(lined());
+    assert.ok(word && !rest.length, 'a board and the word on it, and nothing showing through');
+    assert.ok((luminance(board) + 0.05) / (luminance(word) + 0.05) > 7, 'the word can be read');
+
+    // Whoever comes lands right in front of it
+    assert.ok(lined(100).d.includes(board));
+    assert.ok(!inks(lined(600)).includes(board));
+  }
 });
 
 test('things go into the bag one after another, all of them do, and they come out the other way round', () => {

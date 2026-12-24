@@ -114,6 +114,11 @@ He is drawn with a dark seam wherever he turns up (`mascot`'s `seam`), which
 fills his eyes too. A test finds him in the finished pictures: what is round
 him has to be dark.
 
+The visitor's place in the group photo is kept by a board cut to their shape,
+as solid as everybody else and with "you" on it in the same fat pixels. It was
+a see-through weave with the word in smooth type, which looked like a picture
+that hadn't loaded.
+
 `stage.js` runs the scenes. One draws only while it is on screen, at its own
 rate, and all of them share one budget: past 30% of the main thread, everything
 slows down together rather than the page sticking. `page.js` is what a scene
