@@ -38,6 +38,16 @@ test('a system picked in one place is picked everywhere', async () => {
   assert.deepEqual(pressed(page), ['unix', 'unix']);
 });
 
+test('whatever else a page says about one system is only said to its visitors', async () => {
+  const page = browser(`<html><body>${PLACE}<p><span data-os="unix">rm</span><span data-os="windows" hidden>del</span></p></body></html>`, { platform: 'Win32' });
+  new Install(new Page(page.find('body')), () => {});
+  const said = () => page.findAll('span[data-os]').filter((span) => !span.hidden).map((span) => span.textContent);
+  assert.deepEqual(said(), ['del']);
+  await page.press('button[data-os=unix]');
+  assert.deepEqual(said(), ['rm']);
+  assert.ok(page.findAll('button').every((button) => !button.hidden));
+});
+
 test('only the site\'s own address hands out the short commands', async () => {
   const page = visit({ host: DOMAIN });
   assert.deepEqual(shown(page), [COMMANDS.domain.unix, COMMANDS.domain.unix]);

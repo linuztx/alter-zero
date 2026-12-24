@@ -9,7 +9,8 @@ const AGAIN = 2400;
 /**
  * Each place is an element with `data-install`. In it are a `code` for every
  * system and a button to pick one, all with `data-os`, and a `data-copy` button
- * with its label in a `span`.
+ * with its label in a `span`. Anything else on the page that has a `data-os` is
+ * for that system too.
  */
 export class Install {
   /** Calls `taken` when somebody has copied a command. */
@@ -17,8 +18,8 @@ export class Install {
     this.page = page;
     this.taken = taken;
     this.commands = commandsFor(location.hostname);
-    this.codes = page.root.querySelectorAll('[data-install] code');
-    for (const code of this.codes) say(code, this.commands[code.dataset.os]);
+    for (const code of page.root.querySelectorAll('[data-install] code')) say(code, this.commands[code.dataset.os]);
+    this.words = [...page.root.querySelectorAll('[data-os]')].filter((element) => element.tagName !== 'BUTTON');
     this.press = dial(page.root, 'os', (os) => this.pick(os));
     this.pick(/Win/.test(navigator.platform) ? 'windows' : 'unix');
     page.root.querySelectorAll('[data-install]').forEach((place, i) => {
@@ -30,7 +31,7 @@ export class Install {
   pick(os) {
     this.os = os;
     this.press(os);
-    for (const code of this.codes) code.hidden = code.dataset.os !== os;
+    for (const words of this.words) words.hidden = words.dataset.os !== os;
   }
 
   async copy(place, name) {
