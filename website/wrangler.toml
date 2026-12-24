@@ -1,0 +1,19 @@
+# The Alter Zero website (docs/distribution/website.md): static files on
+# Cloudflare Workers, with no code of its own. Deploy with `npx wrangler deploy`
+# from this directory.
+name = "alter-zero-website"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+not_found_handling = "404-page"
+
+# Once the domain is on the same Cloudflare account, uncomment this and deploy
+# again. The page hands out the short install command only at these addresses.
+# [[routes]]
+# pattern = "alterzero.dev"
+# custom_domain = true
+#
+# [[routes]]
+# pattern = "www.alterzero.dev"
+# custom_domain = true

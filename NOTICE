@@ -20,3 +20,15 @@ OpenAI Codex (https://github.com/openai/codex)
 The built-in imagegen skill incorporates scripts and adapted documentation
 from the Codex imagegen skill, licensed under the Apache License, Version 2.0.
 See prompts/skills/imagegen/LICENSE.txt for the full license text.
+
+Website typefaces
+The website (website/) serves these under the SIL Open Font License, Version
+1.1; the program does not include them. See the .txt file beside each font in
+website/public/fonts/ for the full license text.
+- Bitcount Prop Double (https://github.com/petrvanblokland/TYPETR-Bitcount)
+  Copyright 2024 The Bitcount Project Authors
+- Sometype Mono (https://github.com/googlefonts/sometype-mono)
+  Copyright 2018 The Sometype Mono Project Authors
+- Zilla Slab (https://github.com/mozilla/zilla-slab)
+  Copyright 2017, The Mozilla Foundation
+  Modified to offer its lining and tabular figures to every script.

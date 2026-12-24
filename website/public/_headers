@@ -1,0 +1,17 @@
+# The page may load the site's own files and nothing else, so an inline script,
+# an inline style or a tracker pasted in later doesn't run.
+# See docs/distribution/website.md *What it promises a visitor*.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), geolocation=(), microphone=()
+
+# These never change under the same name. Everything else is asked for again on
+# each visit, since a new version of a script keeps its name.
+/fonts/*.woff2
+  Cache-Control: public, max-age=31536000, immutable
+
+# The address before the domain, and every preview, stay out of search results.
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex

@@ -1,0 +1,4 @@
+# The short install addresses lead to the scripts on main, so a fix to one needs
+# no deploy. See docs/distribution/website.md *The install command*.
+/install.sh https://raw.githubusercontent.com/linuztx/alter-zero/main/install.sh 302
+/install.ps1 https://raw.githubusercontent.com/linuztx/alter-zero/main/install.ps1 302

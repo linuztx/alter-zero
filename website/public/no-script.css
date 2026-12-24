@@ -1,0 +1,21 @@
+/* For a browser with JavaScript off: what would have been painted or worked by
+   hand is taken away, and both install commands are shown.
+   See docs/distribution/website.md *How it is drawn*. */
+
+canvas, .stub, .systems, .go, .tabs, .controls, .line, .pit, .kiosk, .claw,
+#derby .intro, #striker .intro, #bugs .note, #closing .small { display: none; }
+
+.gate { padding-bottom: 72px; }
+.sign { margin-top: 24px; }
+figure { padding: 0; }
+.chart { padding-left: 0; }
+.closed { justify-content: center; }
+
+.commands code[hidden] { display: block; grid-row: 2; visibility: visible; }
+.commands code::before { display: block; margin-top: 8px; color: var(--brick); font: 600 18px/1.5 var(--body); }
+.commands code[data-os=unix]::before { content: 'Linux and macOS'; }
+.commands code[data-os=windows]::before { content: 'Windows PowerShell'; }
+
+.level, .coin { pointer-events: none; }
+.level[aria-pressed] .name { color: var(--brass); }
+.level[aria-pressed] .what { color: var(--cream); }

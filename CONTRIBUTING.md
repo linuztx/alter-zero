@@ -61,7 +61,7 @@ it, and the smoke suite drives it exclusively ([`docs/testing/dummy-backend.md`]
 | Tool | Needed for |
 | --- | --- |
 | `tmux` | `scripts/smoke.sh` — the only automated coverage of the terminal I/O boundary |
-| `node` | the telemetry collector's tests (`telemetry/`), the npm launcher's (`npm/`), and — with `npm` — the release selftest's npm cases |
+| `node` | the telemetry collector's tests (`telemetry/`), the website's (`website/`), the npm launcher's (`npm/`), and — with `npm` — the release selftest's npm cases |
 | `shellcheck` | `install.sh` and `scripts/release/*.sh`, which CI lints |
 | `python3` | the container tests, `scripts/build_timings.py`, `scripts/idle_mem.py`, `scripts/active_cpu.py` |
 | Docker or Podman | `docker/` — the headless Kali image |
@@ -158,7 +158,7 @@ helper it calls (the live-region geometry works this way: `term.rs` acts on
 | `tests/` | Integration tests, including the memory gates and the `#[ignore]`d live ones |
 | `scripts/smoke/phases/` | One file per smoke phase |
 | `prompts/` | The system prompt, the built-in agent definitions and the built-in skills |
-| `telemetry/`, `docker/` | The collector Worker and the headless Kali image, each with its own tests |
+| `telemetry/`, `website/`, `docker/` | The collector Worker, the landing page and the headless Kali image, each with its own tests |
 
 [`docs/architecture/module-layout.md`](docs/architecture/module-layout.md) is the full map.
 
@@ -203,6 +203,7 @@ red run is read for what it is.
 | Configured CLI benchmarks | `python3 -m unittest discover -s scripts -p 'test_*.py'` | you changed the [idle](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses) or [startup and editing](docs/performance/startup.md#startup-across-configured-coding-harnesses) probe. These tests run offline without launching the agents. |
 | Whole-session stress | `cargo build --release && python3 scripts/stress_mem.py target/release/alter-zero --turns 12` (`--massif DIR` for heap snapshots per stage), and `python3 scripts/mixed_mem.py target/release/alter-zero` for a session that ends on `/resume` | you want the end-to-end figure: a real binary, a loopback stand-in for the model, large outputs, reads, edits, writes, Ctrl+O, Ctrl+D, a resize, `/clear` and `/resume` (`docs/performance/memory.md`) |
 | Telemetry collector | `(cd telemetry && node --test)` | you changed `telemetry/` |
+| Website | `(cd website && node --test)` | you changed `website/`, or something it repeats: the README's install commands or benchmark, `providers.toml`, the permission modes, the mascots |
 | Release tooling | `scripts/release.sh selftest` and `scripts/release.sh check` | you changed `scripts/release/`, `install.sh` or `npm/` |
 | Native Windows installer | `scripts/release/test-install-windows.ps1 -Archive <Windows ZIP>` (needs Python and Rust on PATH) | you changed `install.ps1` or the Windows updater; use Windows PowerShell 5.1 and PowerShell 7 with the ZIP for your machine |
 | npm launcher | `(cd npm && node --test)` | you changed `npm/` |

@@ -101,7 +101,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | what a keystroke waits behind (`src/frame.rs`, the loop's order, per-frame work) | unit tests count the work; time it with `cargo run --release --example latency_probe -- --scenario <shape>` (`docs/performance/input-latency.md`) |
 | `scripts/smoke.sh`, `scripts/smoke/lib.sh` | `bash scripts/smoke/selftest.sh` (under a second) |
 | `scripts/smoke/phases/` | `cargo build && scripts/smoke.sh <ids>`, by id |
-| `scripts/`, `install.sh`, `npm/`, `telemetry/`, `docker/`, `aur/`, skill scripts | that subtree's own suite (`CONTRIBUTING.md` *Testing*), not `cargo test` |
+| `scripts/`, `install.sh`, `npm/`, `telemetry/`, `website/`, `docker/`, `aur/`, skill scripts | that subtree's own suite (`CONTRIBUTING.md` *Testing*), not `cargo test` |
 | `docs/architecture/tui-design.md`, `AGENTS.md` | `cargo test --lib -- ui::tests::tui_design project_doc::` (the guide's names, inventory and size; this file's size) |
 | any other `docs/` page, `CHANGELOG.md` | nothing; prose has no gate |
 
@@ -375,6 +375,7 @@ before changing anything a user sees. The rules that drift first:
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |
 | any `PKGBUILD` | regenerate its `.SRCINFO`: `makepkg --printsrcinfo > .SRCINFO` |
 | `docs/distribution/telemetry.md` | `TELEMETRY.md` with it |
+| the README's install commands or benchmark table, a provider in `providers.toml`, a permission mode, a mascot's art | the website, which says the same: `(cd website && node --test)` names what disagrees (`docs/distribution/website.md`) |
 | a page, cell, band or strip element a user sees | build it from its sibling (`docs/architecture/tui-design.md` *Every page*) and add or update its row there |
 | a `Palette` role, or a glyph, size, key, hint or wording pages share | every theme table and the role's accessor for a colour; the rule in `docs/architecture/tui-design.md` (and a colour's row in `docs/rendering/theme.md`) |
 | a new always-on behaviour that would perturb smoke phases | pin it off in `scripts/smoke/lib.sh`, as `ALTER_ZERO_TIPS=0` and `ALTER_ZERO_MASCOT_ANIMATION=0` are |

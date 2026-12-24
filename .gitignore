@@ -10,6 +10,11 @@
 !/telemetry/.dev.vars.example
 /telemetry/.wrangler/
 /telemetry/node_modules/
+# The website's own leftovers (docs/distribution/website.md): what `npm install`
+# and `wrangler dev` write.
+/website/.wrangler/
+/website/node_modules/
+/website/package-lock.json
 
 # scripts/release.sh build packages the release assets here (docs/distribution/release.md).
 /dist

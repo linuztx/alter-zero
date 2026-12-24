@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Crest, the default mascot at rest: block art washed with the banner's
+       sky-to-blue gradient (Catppuccin Mocha), on a transparent canvas. -->
+  <defs>
+    <linearGradient id="wash" gradientUnits="userSpaceOnUse" x1="16.5" y1="0" x2="239.5" y2="0">
+      <stop offset="0" stop-color="#89dceb"/>
+      <stop offset="1" stop-color="#89b4fa"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#wash)" shape-rendering="crispEdges">
+    <rect x="30" y="58" width="14" height="28"/>
+    <rect x="86" y="58" width="14" height="28"/>
+    <rect x="156" y="58" width="14" height="28"/>
+    <rect x="212" y="58" width="14" height="28"/>
+    <rect x="30" y="86" width="196" height="28"/>
+    <rect x="16" y="114" width="42" height="28"/>
+    <rect x="86" y="114" width="84" height="28"/>
+    <rect x="198" y="114" width="42" height="28"/>
+    <rect x="44" y="142" width="168" height="28"/>
+    <rect x="58" y="170" width="14" height="28"/>
+    <rect x="86" y="170" width="14" height="28"/>
+    <rect x="156" y="170" width="14" height="28"/>
+    <rect x="184" y="170" width="14" height="28"/>
+  </g>
+</svg>
