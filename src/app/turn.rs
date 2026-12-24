@@ -954,7 +954,7 @@ impl App {
             }
             let (text, pairs) = self.take_trailing_user_messages();
             // An /init turn's recorded message is the canned prompt, but the
-            // user typed "/init" — restoring 1.8KB of text the composer never
+            // user typed "/init" — restoring a page of text the composer never
             // held would flood it (and a follow-up Ctrl+C would record the
             // prompt into ↑ recall, breaking docs/slash-commands/init.md's no-recall
             // guarantee). Recall the command instead; refresh_command_menu

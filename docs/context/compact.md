@@ -67,8 +67,9 @@ emits, in place of everything before it:
    compaction that never gets one fails like any other, leaving the context
    as it was (`docs/llm/unfinished-replies.md`); the fallback still covers a
    marker recorded before that). The prefix is
-   codex's verbatim `prompts/compact_summary_prefix.md` ("Another language
-   model started to solve this problem…");
+   `prompts/compact_summary_prefix.md`, codex's shortened ("Another language
+   model started to solve this problem…"), since every request after a
+   compaction carries it;
 
 then derives the items *after* the marker normally. A **background**
 compaction's marker carries a count, `kept`: its summary leaves out the `kept`
@@ -116,7 +117,7 @@ no new user bubble:
   `context::conversation_messages` derives the history as the request would,
   minus every `<system-reminder>` — no leading one (AGENTS.md, the skill and
   agent listings) and no hook `additionalContext` note, which is stored
-  wrapped in one. Codex's verbatim summarization prompt
+  wrapped in one. Codex's summarization prompt, shortened
   (`prompts/compact_prompt.md`, "You are performing a CONTEXT CHECKPOINT
   COMPACTION…") is pushed onto it as a final user entry — necessary because
   the real backend ignores the bare `prompt` argument whenever the context is
@@ -255,8 +256,9 @@ fully streamed.
 ## Files
 
 - `prompts/compact_prompt.md` / `prompts/compact_summary_prefix.md` — codex's
-  prompt bytes verbatim (the prefix file has **no** trailing newline; the
-  bridge is `prefix + "\n" + summary`); `prompts/compact_system.md` — the
+  prompts, shortened. Each keeps its opening words, which the offline demo and
+  the smoke phases know it by, and the prefix file has **no** trailing newline
+  (the bridge is `prefix + "\n" + summary`); `prompts/compact_system.md` — the
   summarizer's own system prompt.
 - `src/context.rs` — the prompt consts, `approx_token_count`, the budget walk
   (`compacted_user_texts`), the bridge, the marker-aware

@@ -1,41 +1,17 @@
-Generate a file named AGENTS.md that serves as a contributor guide for this repository.
-Before writing, check whether AGENTS.md already exists in the current working directory. If it does, do not overwrite or modify it.
-Your goal is to produce a clear, concise, and well-structured document with descriptive headings and actionable explanations for each section.
-Follow the outline below, but adapt as needed — add sections if relevant, and omit those that do not apply to this project.
+Generate a file named AGENTS.md: a contributor guide for this repository.
+First check whether AGENTS.md already exists in the current working directory. If it does, do not overwrite or modify it: say so and stop.
 
-Document Requirements
+Document requirements
 
-- Title the document "Repository Guidelines".
-- Use Markdown headings (#, ##, etc.) for structure.
-- Keep the document concise. 200-400 words is optimal.
-- Keep explanations short, direct, and specific to this repository.
-- Provide examples where helpful (commands, directory paths, naming patterns).
-- Maintain a professional, instructional tone.
+- Title it "Repository Guidelines" and structure it with Markdown headings.
+- Keep it to 200-400 words: short, direct, professional and specific to this repository.
+- Give examples where they help: commands, directory paths, naming patterns.
 
-Recommended Sections
+Recommended sections (add or omit to fit the project)
 
-Project Structure & Module Organization
-
-- Outline the project structure, including where the source code, tests, and assets are located.
-
-Build, Test, and Development Commands
-
-- List key commands for building, testing, and running locally (e.g., npm test, make build).
-- Briefly explain what each command does.
-
-Coding Style & Naming Conventions
-
-- Specify indentation rules, language-specific style preferences, and naming patterns.
-- Include any formatting or linting tools used.
-
-Testing Guidelines
-
-- Identify testing frameworks and coverage requirements.
-- State test naming conventions and how to run tests.
-
-Commit & Pull Request Guidelines
-
-- Summarize commit message conventions found in the project’s Git history.
-- Outline pull request requirements (descriptions, linked issues, screenshots, etc.).
-
-(Optional) Add other sections if relevant, such as Security & Configuration Tips, Architecture Overview, or Agent-Specific Instructions.
+- Project Structure & Module Organization: where the source code, tests and assets are.
+- Build, Test, and Development Commands: the key commands and what each does.
+- Coding Style & Naming Conventions: indentation, language-specific style, naming patterns, and the formatting or linting tools used.
+- Testing Guidelines: frameworks, coverage requirements, test naming, and how to run the tests.
+- Commit & Pull Request Guidelines: the conventions in the Git history, and what a pull request needs (description, linked issues, screenshots).
+- Optional: Security & Configuration Tips, Architecture Overview, Agent-Specific Instructions.

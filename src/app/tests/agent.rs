@@ -3,14 +3,19 @@
 use super::*;
 
 #[test]
-fn the_init_prompt_is_codexs_agents_md_generator() {
+fn the_init_prompt_generates_agents_md_and_spares_an_existing_one() {
     // The canned prompt *is* the feature — everything after the submit is
-    // the normal turn machinery. Codex's prompt_for_init_command.md asks
-    // the model to generate AGENTS.md and to leave an existing one alone.
+    // the normal turn machinery. Like codex's prompt_for_init_command.md, it
+    // asks the model to generate AGENTS.md and to leave an existing one
+    // alone, and it adds what to do then: codex's leaves the model to guess.
     assert!(INIT_PROMPT.contains("AGENTS.md"));
     assert!(
         INIT_PROMPT.contains("do not overwrite"),
         "the prompt guards an existing AGENTS.md"
+    );
+    assert!(
+        INIT_PROMPT.contains("say so and stop"),
+        "the prompt says how the turn ends when there is nothing to write"
     );
 }
 
