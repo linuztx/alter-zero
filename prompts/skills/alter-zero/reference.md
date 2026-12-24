@@ -29,7 +29,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/settings` | Open the settings menu |
 | `/theme` | Choose the colour theme |
 | `/mascot` | Choose the banner mascot |
-| `/spinner` | Choose the status spinner |
+| `/spinner` | Preview and choose the status spinner for this directory. Search by name or pace (`slow`, `steady` or `fast`) |
 | `/hooks` | Browse hooks and trust or stop trusting each one |
 | `/skills` | Browse skills and turn each one on or off |
 | `/mcp` | Manage MCP servers |
