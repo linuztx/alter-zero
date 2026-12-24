@@ -110,7 +110,7 @@ export class Night {
     }
     const x = Math.round(sweeper.x);
     const y = floor - 12;
-    P.mascot(this.face(sweeper, at / s, now, t, still, watched), x, y, 1, TINT.crest);
+    P.mascot(this.face(sweeper, at / s, now, t, still, watched), x, y, 1, TINT.crest, INK.K);
     broom(P, x, y, floor, watched ? null : sweeper.resting || still ? 0 : Math.sin(t / 170));
     lantern(P, lamp, floor, still || Math.floor(t / 90) % 3);
     // The slide stands in front of him, as it does of everything

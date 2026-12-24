@@ -39,7 +39,7 @@ function fly(P, k, from, bed, floor, still, cry, say, puff) {
   const x = PIVOT + 16 + k * (bed - PIVOT - 3);
   const y = from - 16 + k * (floor + 2 - from) - 192 * k * (1 - k);
   const [X, Y] = [Math.round(x), Math.round(y)];
-  P.mascot(CREST.flare, X - 9, Y - 6, 1, TINT.crest);
+  P.mascot(CREST.flare, X - 9, Y - 6, 1, TINT.crest, INK.K);
   for (let i = 1; i < 9 && !still; i += 1) {
     puff('.+*o'[i % 4], x - i * 5, y + i * 4.4 * (1 - k * 2), (1 - i / 9) * 0.8, '#ffe27a');
   }
@@ -50,7 +50,7 @@ function fly(P, k, from, bed, floor, still, cry, say, puff) {
 function land(P, z, bed, floor, t, say, puff) {
   const face = z < 0.25 ? CREST.squashed : z < 1.6 ? CREST.wide : t % 3000 < 170 ? CREST.shut : CREST.rest;
   const bounce = z < 0.5 ? (Math.abs(Math.sin(z * 2 * Math.PI)) * 6) | 0 : 0;
-  P.mascot(face, bed + 4, floor - 20 - bounce, 1, TINT.crest);
+  P.mascot(face, bed + 4, floor - 20 - bounce, 1, TINT.crest, INK.K);
   for (let i = 0; i < 6 && z < 0.6; i += 1) {
     const turn = i * 1.05;
     puff('*', bed + 13 + Math.cos(turn) * (8 + z * 26), floor - 14 + Math.sin(turn) * (5 + z * 14), 1 - z / 0.6, '#fff1d0');
@@ -80,7 +80,7 @@ function barrel(P, from, kick, y) {
 
 /** Crest looks out over the edge while the fuse burns; `k` is how much of it has. */
 function wait(P, k, t, y, at) {
-  P.mascot(at % 1200 < 170 ? CREST.shut : CREST.wide, Math.round(PIVOT + DX * 27) - 9, Math.round(y + DY * 27) - 9, 1, TINT.crest);
+  P.mascot(at % 1200 < 170 ? CREST.shut : CREST.wide, PIVOT + DX * 27 - 9, y + DY * 27 - 9, 1, TINT.crest, INK.K);
   barrel(P, 16, 0, y);
   const fx = PIVOT - 13 - (1 - k) * 11;
   const fy = y - 3 + (1 - k) * 10;

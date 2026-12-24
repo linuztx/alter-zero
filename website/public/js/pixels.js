@@ -77,10 +77,14 @@ export class Pix {
     });
   }
 
-  /** One of the app's mascots, `u` dots to a quarter cell. `tint` is an ink, or gives one for how far across he is. */
-  mascot(art, x, y, u, tint) {
+  /**
+   * One of the app's mascots, `u` dots to a quarter cell. `tint` is an ink, or gives one for how far across he is.
+   * A `seam` goes round him and into his eyes, so that he stands out from whatever is behind.
+   */
+  mascot(art, x, y, u, tint, seam) {
     const left = Math.round(x);
     const top = Math.round(y);
+    if (seam) for (const [i, j] of [[-u, 0], [u, 0], [0, -u], [0, u]]) this.mascot(art, left + i, top + j, u, seam);
     for (const [bx, by, bw, bh] of blocks(art)) {
       for (let i = 0; i < bw * u; i += 1) {
         const c = typeof tint === 'function' ? tint((bx * u + i) / (18 * u)) : tint;

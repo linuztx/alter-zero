@@ -26,7 +26,7 @@ export function bumper({ P, a, t, floor, still, say }) {
     for (const [dx, dy] of [[0, -2], [-3, 1], [3, 1], [-5, 4], [5, 3]]) P.rect(x - 15 + dx, 8 + dy, 2, 1, INK.Y);
   }
   const face = at > 3200 && at < 5000 ? CREST.right : at > 5300 && at < 6400 ? CREST.arms : t % 3700 < 170 ? CREST.shut : CREST.rest;
-  P.mascot(face, x - 9, y - 24 - jog, 1, TINT.crest);
+  P.mascot(face, x - 9, y - 24 - jog, 1, TINT.crest, INK.K);
   car(P, x, y, jog);
   barrier(P, 92, floor - 16, at > 5000 ? ease((at - 5000) / 300) - ease((at - 7100) / 300) : 0);
   if (!still && at > 500 && at < 2300) say(EDITED[time], x + 2, y - 43, 0);

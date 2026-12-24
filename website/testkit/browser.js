@@ -11,14 +11,18 @@ class Context {
     this.marks = 0;
     /** What has been written on it. */
     this.words = new Set();
+    /** The last sheet of dots that was laid on it. */
+    this.sheet = null;
   }
 
   measureText(text) { return { width: text.length * (parseFloat(this.font?.match(/([\d.]+)px/)?.[1]) || 16) * 0.5 }; }
   putImageData(image) {
     if (image.data.length !== this.canvas.width * this.canvas.height * 4) throw new Error('the picture is not the canvas\'s size');
+    this.sheet = image;
   }
   drawImage(image, ...numbers) {
     if (!image.width || !image.height) throw new Error('an empty sheet was drawn');
+    this.sheet = image.context?.sheet ?? this.sheet;
     this.mark('drawImage', numbers);
   }
   fillText(text, ...numbers) {
@@ -116,6 +120,7 @@ export function browser(file, {
     get idle() { return queue.length === 0; },
     get frames() { return queue.filter((job) => job.frame).length; },
     drawn: (canvas) => canvas.context?.marks ?? 0,
+    sheet: (canvas) => canvas.context?.sheet,
     /** Everything written on the canvases so far. */
     get words() { return new Set(document.querySelectorAll('canvas').flatMap((canvas) => [...(canvas.context?.words ?? [])])); },
     width, height,

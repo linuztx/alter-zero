@@ -3,7 +3,7 @@
 import { awning } from '../dressing.js';
 import { CAST, CREST } from '../mascots.js';
 import { kept, lay, say } from '../page.js';
-import { INK, RAMP, TINT } from '../paints.js';
+import { GLASS, INK, RAMP, TINT } from '../paints.js';
 import { Pix, clamp, ease, ink, mixInk, pickInk, rnd } from '../pixels.js';
 import { within } from '../stage.js';
 
@@ -202,16 +202,15 @@ export class ClawMachine {
     }
   }
 
-  /** A soft toy: the mascot with a dark seam round it. The ones at the back are in the shade. */
+  /** A soft toy. The ones at the back are in the shade. */
   toy(P, who, x, y, art = CAST[who], back = false) {
     const name = `${who} ${art.join('/')} ${back}`;
     let sheet = this.toys.get(name);
     if (!sheet) {
       sheet = new Pix(20, 14);
-      for (const [i, j] of [[0, 1], [2, 1], [1, 0], [1, 2]]) sheet.mascot(art, i, j, 1, INK.K);
       const tint = TINT[who];
       const shaded = (k) => mixInk(typeof tint === 'function' ? tint(k) : tint, GLASS[2], 0.62);
-      sheet.mascot(art, 1, 1, 1, back ? shaded : tint);
+      sheet.mascot(art, 1, 1, 1, back ? shaded : tint, INK.K);
       this.toys.set(name, sheet);
     }
     P.paste(sheet, x - 1, y - 1);
@@ -226,7 +225,6 @@ function glare(P, right) {
   }
 }
 
-const GLASS = ['#2f63a8', '#234685', '#1b2c62', '#171b45'].map(ink);
 const BALLS = [INK.T, INK.P, INK.Y, INK.V, INK.B, INK.R, INK.W];
 
 /** The machine with nothing in it, and the paper balls that the prizes are buried in. */

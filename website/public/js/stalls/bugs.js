@@ -257,9 +257,9 @@ const pose = (down, t, still) => (down < 3600 || still ? CREST.arms : t % 3900 <
 
 /** Crest comes up out of the middle hole, `lift` dots so far. */
 function surface(P, [x, y], lift, art) {
-  const him = new Pix(18, lift);
-  him.mascot(art, 0, 0, 1, TINT.crest);
-  P.paste(him, x - 9, y - lift);
+  const him = new Pix(20, lift + 1);
+  him.mascot(art, 1, 1, 1, TINT.crest, INK.K);
+  P.paste(him, x - 10, y - lift - 1);
 }
 
 const TURF = ['#58c06e', '#379a5b', '#21744f', '#17594a'].map(ink);

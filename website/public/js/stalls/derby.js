@@ -134,7 +134,7 @@ export class Derby {
 
 /** Alter Zero: in before anybody has looked, pleased about it, then asleep. */
 function runner(P, x, floor, share, clock, since, t, still, { from, to }) {
-  P.mascot(pose(share, clock, since, t, still), x, floor - 11, 1, TINT.crest);
+  P.mascot(pose(share, clock, since, t, still), x, floor - 11, 1, TINT.crest, INK.K);
   if (still || since <= -200 || since >= 500) return;
   // All there was to see of the run
   const fade = since / 500;

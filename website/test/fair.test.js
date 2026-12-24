@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../testkit/browser.js';
+import { surrounds } from '../testkit/crest.js';
 import { AGENTS, COMMANDS } from '../public/js/facts.js';
 
 // Where things are, near enough: left, top, width, height. The first line that fits an element counts.
@@ -95,6 +96,41 @@ for (const [name, place] of [['a wide window', WIDE], ['a phone', PHONE]]) {
     for (const said of ['Deployed.', 'Fine. Off you go.', 'Edited app.rs.', 'May I run the tests?', 'Yes']) {
       assert.ok(page.words.has(said), `nobody said "${said}"`);
     }
+  });
+
+  test(`on ${name}, Crest stands out wherever he turns up`, async () => {
+    const page = await visit({ place });
+    /** Most of the time, that is: the tower or a barrier may be in front of him for a moment. */
+    const dark = async (selector, reach) => {
+      const looks = [];
+      for (let i = 0; i < 12; i += 1) {
+        await page.advance(300);
+        const share = surrounds(page.sheet(page.find(selector)), reach);
+        if (share !== undefined) looks.push(share);
+      }
+      assert.ok(looks.length > 6, `he was hardly on ${selector}`);
+      const usual = looks.sort((a, b) => a - b)[looks.length >> 1];
+      assert.ok(usual > 0.85, `${selector}: only ${Math.round(usual * 100)}% of what is round him is dark`);
+    };
+    // The claw machine is what the others are held to
+    await go(page, '#home');
+    await dark('.claw canvas');
+    await go(page, '#derby');
+    await dark('#derby canvas');
+    await go(page, '#striker');
+    await dark('#striker canvas');
+    if (place === WIDE) await dark('.rider', 3);
+    await go(page, '#bugs');
+    await page.press('.fix');
+    await page.advance(1500);
+    await dark('.pit canvas');
+    await go(page, '#rides');
+    for (const mode of ['master', 'auto', 'edit', 'manual']) {
+      await page.press(`[data-mode=${mode}]`);
+      await dark('.ride');
+    }
+    await go(page, '#closing');
+    await dark('.night');
   });
 
   test(`on ${name} with less motion, the page rests, and still answers every button`, async () => {

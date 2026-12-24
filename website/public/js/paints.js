@@ -30,6 +30,9 @@ export const RAMP = Object.fromEntries(Object.entries({
   red: 'RRrq', cream: 'WWwv', wood: 'Llmn', teal: 'TTtu', gold: 'YYyo', steel: 'Sszx', pink: 'PPpb', blue: 'BBDx',
 }).map(([name, letters]) => [name, [...letters].map((letter) => INK[letter])]));
 
+/** The claw machine's glass, light to dark, and the ring on the slide: Crest shows up best against a night blue. */
+export const GLASS = ['#2f63a8', '#234685', '#1b2c62', '#171b45'].map(ink);
+
 const SKY_BLUE = ink('#89dceb');
 const BLUE = ink('#89b4fa');
 

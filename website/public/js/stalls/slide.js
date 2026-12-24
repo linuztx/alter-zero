@@ -1,8 +1,8 @@
-// The helter-skelter down the right margin, and Crest on his mat beside
+// The helter-skelter down the right margin, and Crest in his ring beside
 // whatever is being read. See docs/distribution/website.md *The page*.
 import { lay } from '../page.js';
-import { FONT, INK, RAMP, TINT } from '../paints.js';
-import { clamp, grain, ink, pickInk } from '../pixels.js';
+import { FONT, GLASS, INK, RAMP, TINT } from '../paints.js';
+import { Pix, clamp, grain, ink, pickInk } from '../pixels.js';
 import { within } from '../stage.js';
 import { CREST } from '../mascots.js';
 
@@ -32,10 +32,31 @@ export function parking(y, mast, first, last) {
   return clamp(part > 0.12 && part < 0.9 ? y + (0.9 - part) * TURN * U : y, first, last);
 }
 
+/**
+ * The ring he slides in. On the stripes his blue is no brighter than what is behind it,
+ * so he sits in the dark, as he does in the claw machine.
+ */
+function ring() {
+  const P = new Pix(31, 21);
+  for (let j = 0; j < P.h; j += 1) {
+    for (let i = 0; i < P.w; i += 1) {
+      const [x, y] = [(i - 15) / 15.5, (j - 10) / 10.5];
+      const d = Math.hypot(x, y);
+      if (d > 1) continue;
+      // Light catches it along the top left, in two strokes
+      const glint = d > 0.72 && d < 0.84 && y < -0.35 && x > -0.75 && x < 0.1 && Math.abs(x + 0.22) > 0.08;
+      const tube = pickInk(GLASS, 0.75 + j / 9 + Math.abs(d - 0.74) * 3, i, j);
+      P.dot(i, j, d > 0.9 || d < 0.6 ? INK.K : glint ? INK.B : tube);
+    }
+  }
+  return P;
+}
+
 export class Rider {
   constructor(fair, canvas) {
     this.fair = fair;
     this.canvas = canvas;
+    this.ring = ring();
     /** How many frames in a row he has sat still. */
     this.rest = 0;
     fair.stage.play(canvas, 26, (t, still) => this.draw(t, still), canvas.parentNode);
@@ -57,11 +78,8 @@ export class Rider {
     const { g, H, P } = fair.paper(canvas, U);
     canvas.style.transform = `translate(${left * U}px, ${(Math.round(this.y / U) - 44) * U}px)`;
 
-    // The mat, its curled end leading the way round
-    P.rect(19, 43, 22, 2, INK.L);
-    P.rect(19, 45, 22, 1, INK.m);
-    P.rect(Math.sin(angle) > 0 ? 18 : 40, 41, 2, 4, INK.L);
-    P.mascot(this.face(t, still, fast, up), 21, 31 + (up && t % 240 < 120 ? -1 : 0), 1, TINT.crest);
+    P.paste(this.ring, 15, 26);
+    P.mascot(this.face(t, still, fast, up), 21, 31 + (up && t % 240 < 120 ? -1 : 0), 1, TINT.crest, INK.K);
     if (!front) P.rect(mast.x - TOWER - 1 - left, 0, TOWER * 2 + 3, H, 0);
     lay(g, P, U);
     if (!still && fast && !up && front) this.shout(g, t, v);
@@ -70,10 +88,10 @@ export class Rider {
   /** Slides towards whatever is being read, and returns how far that was. */
   move(t, still, mast) {
     const { reading } = this.fair;
-    const first = (mast.top - 12) * U;
+    const first = mast.top * U;
     const last = (mast.base - 26) * U;
     const at = clamp(reading < innerHeight * 0.52 ? first : reading, first, last);
-    const goal = still ? first + 40 : parking(at, mast, first, last);
+    const goal = still ? first : parking(at, mast, first, last);
     if (this.y === undefined || still) this.y = goal;
     const dt = clamp(t - (this.t ?? t), 0, 90) / 38;
     const pace = (46 + Math.abs(goal - this.y) * 0.03) * dt;

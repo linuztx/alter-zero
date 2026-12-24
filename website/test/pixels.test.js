@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Pix, clamp, ease, ink, mixInk, pickInk } from '../public/js/pixels.js';
 import { DIGITS, figureWidth } from '../public/js/figures.js';
+import { CREST, blocks } from '../public/js/mascots.js';
 
 const bytes = (colour) => [...new Uint8Array(new Uint32Array([colour]).buffer)];
 
@@ -59,6 +60,22 @@ test('sprites are typed as rows of letters, and can face the other way', () => {
   sheet.clear();
   sheet.art(['ab.'], { a: 1, b: 2 }, 0, 0, true);
   assert.deepEqual([...sheet.d], [0, 2, 1]);
+});
+
+test('a mascot with a seam has it all the way round him, and in his eyes', () => {
+  const [blue, seam] = [ink('#89b4fa'), ink('#1a0b1f')];
+  for (const u of [1, 2]) {
+    const P = new Pix(22 * u, 16 * u);
+    const at = (x, y) => P.d[y * P.w + x];
+    P.mascot(CREST.rest, 2 * u, 2 * u, u, blue, seam);
+    const him = [...P.d.keys()].filter((i) => P.d[i] === blue);
+    assert.equal(him.length, blocks(CREST.rest).reduce((n, [, , w, h]) => n + w * h, 0) * u * u);
+    for (const i of him) for (const next of [i - 1, i + 1, i - P.w, i + P.w]) assert.notEqual(P.d[next], 0);
+    // An eye is two dots by two, four and twelve dots across, on the second row of cells
+    for (const left of [4, 12]) {
+      for (let x = 0; x < 2 * u; x += 1) for (let y = 0; y < 2 * u; y += 1) assert.equal(at((2 + left) * u + x, (2 + 4) * u + y), seam);
+    }
+  }
 });
 
 test('one sheet pasted on another leaves its clear dots clear, and stays inside', () => {

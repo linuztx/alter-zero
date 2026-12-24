@@ -101,7 +101,7 @@ function train(P, rails, at, t, still) {
     const x = Math.round(rail[0]);
     const y = Math.round(rail[1]) - 3;
     const face = at > 2700 ? CREST.arms : !still && t % 3300 < 160 ? CREST.shut : CREST.right;
-    P.mascot(who === 'crest' ? face : CAST[who], x - 9, y - 15, 1, TINT[who]);
+    P.mascot(who === 'crest' ? face : CAST[who], x - 9, y - 15, 1, TINT[who], INK.K);
     for (let j = 0; j < 8; j += 1) {
       for (let e = -10; e <= 10; e += 1) {
         const c = pickInk(i % 2 ? RAMP.gold : RAMP.teal, 0.5 + j / 6, e + 40, j + 40);
@@ -125,7 +125,7 @@ function inspector(P, at, y, floor) {
   }
   P.rect(89, y + 12, 21, 3, INK.K);
   P.rect(90, y + 13, 19, 1, INK.y);
-  P.mascot(CAST.gem, 91, y, 1, TINT.gem);
+  P.mascot(CAST.gem, 91, y, 1, TINT.gem, INK.K);
   P.rect(95, y - 3, 11, 3, INK.K);
   P.rect(96, y - 5, 9, 3, INK.B);
   P.rect(94, y - 1, 13, 1, INK.K);

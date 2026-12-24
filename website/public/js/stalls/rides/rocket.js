@@ -19,7 +19,7 @@ export function rocket({ P, a, t, floor, still, say }) {
   body(P, x, y - lift, tilt);
   const cheering = at > 5400 || (going && t % 2100 < 700);
   const face = still ? CREST.right : cheering ? CREST.arms : at > 2400 ? CREST.right : CREST.rest;
-  P.mascot(face, x - 17, y - lift - 20 - Math.round(8 * tilt), 1, TINT.crest);
+  P.mascot(face, x - 17, y - lift - 20 - Math.round(8 * tilt), 1, TINT.crest, INK.K);
   box(P, x + 42, floor, going);
   if (!still && at > 4300 && at < 5400) {
     const k = (at - 4300) / 900;

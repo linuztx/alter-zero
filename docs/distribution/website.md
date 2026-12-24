@@ -16,7 +16,7 @@ page.
 
 One section to an attraction, from sunset at the gate to lights out at the
 bottom (`sky.js`). On a wide window a helter-skelter runs down the right margin
-and Crest slides beside whatever is being read (`slide.js`).
+and Crest slides down it in a ring, beside whatever is being read (`slide.js`).
 
 | Section | What it says | What there is to do | Drawn by |
 | --- | --- | --- | --- |
@@ -87,6 +87,12 @@ ordered dithering between a few inks (`pickInk`), and blown up without
 smoothing. The mascots are the app's block art, drawn a quarter cell to the
 dot, and the benchmark's figures are drawn too (`figures.js`), because in pixel
 typefaces a 0, a 6 and an 8 look alike.
+
+Crest's blue is as bright as the sunset behind the slide and close to the cream
+of the tower's stripes, so on either he would be lost. He is drawn with a dark
+seam wherever he turns up (`mascot`'s `seam`), which fills his eyes too, and his
+ring is the claw machine's navy. A test finds him in the finished pictures and
+holds every scene to the claw machine: what is round him has to be dark.
 
 `stage.js` runs the scenes. One draws only while it is on screen, at its own
 rate, and all of them share one budget: past 30% of the main thread, everything

@@ -157,11 +157,12 @@ function crest(P, { x, y, foot, age, small }, t, still) {
   const cheering = age > 200 && age < 1500;
   const calm = !still && t % 3900 < 170 ? CREST.shut : CREST.rest;
   if (small) {
-    P.mascot(cheering ? CREST.arms : calm, x - 9, y - 14, 1, TINT.crest);
+    P.mascot(cheering ? CREST.arms : calm, x - 9, y - 14, 1, TINT.crest, INK.K);
     return;
   }
   const left = x + 31;
-  P.mascot(cheering ? CREST.arms : swing ? CREST.left : calm, left, foot - 11 - (swing > 0 && swing < 1 ? 1 : 0), 1, TINT.crest);
+  const hop = swing > 0 && swing < 1 ? 1 : 0;
+  P.mascot(cheering ? CREST.arms : swing ? CREST.left : calm, left, foot - 11 - hop, 1, TINT.crest, INK.K);
   const head = swing > 0.55 ? foot - 7 : foot - 13;
   P.rect(left - 6, head + 2, 8, 1, INK.L);
   P.rect(left - 9, head, 4, 5, INK.K);
