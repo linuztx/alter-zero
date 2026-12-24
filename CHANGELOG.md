@@ -112,7 +112,8 @@ release heading when a version is cut.
   safety reviewer, `/recap`, conversation titles, `/init`, `/compact` and
   subagents say the same in fewer words, so each request costs fewer tokens.
   Auto mode's reviewer now knows a Windows PowerShell command when it reads
-  one, and `/init` says so and stops where an `AGENTS.md` already exists.
+  one. `/init` reads the repository before it writes, and says so and stops
+  where an `AGENTS.md` already exists.
 
 - **`web-search` moves on by itself when a provider fails.** Its six scripts are
   now one, which asks Keenable, Exa, Parallel, Tavily and Jina Reader in turn

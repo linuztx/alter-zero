@@ -17,6 +17,10 @@ fn the_init_prompt_generates_agents_md_and_spares_an_existing_one() {
         INIT_PROMPT.contains("say so and stop"),
         "the prompt says how the turn ends when there is nothing to write"
     );
+    assert!(
+        INIT_PROMPT.contains("Read the repository first"),
+        "the guide is written from what the repository shows"
+    );
 }
 
 #[test]

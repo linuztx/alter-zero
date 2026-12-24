@@ -1,5 +1,6 @@
 Generate a file named AGENTS.md: a contributor guide for this repository.
 First check whether AGENTS.md already exists in the current working directory. If it does, do not overwrite or modify it: say so and stop.
+Read the repository first, and write only what it shows: real paths, commands and conventions.
 
 Document requirements
 
