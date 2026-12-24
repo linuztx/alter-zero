@@ -48,8 +48,8 @@ chrome paints is one of these or derived from one:
 
 | role | what wears it |
 | --- | --- |
-| `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest, the comet's head |
-| `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the comet's mid-tail, the thinking header's shimmer floor |
+| `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest |
+| `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the thinking header's shimmer floor |
 | `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, a reply's table borders and the bar down a quote's left edge |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
@@ -63,7 +63,7 @@ chrome paints is one of these or derived from one:
 | `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
-| `pulse_dim` | the bottom of the `pulse` spinner style's breath |
+| `pulse_dim` | the ink a spinner style fades to (`spinner_unlit_color()`, `docs/screen/spinner.md` *Colour*): the floor under the `gravity` ball, the end of a comet's tail, a `pulse` breathed out |
 | `shine` | the light that crosses the banner mascot — its sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`, `docs/screen/mascot-animation.md` *Light*): white over a dark ground (Gruvbox's `fg0`, Solarized's `base3`, where the theme has a warm white of its own), `text` on Latte, the terminal's own foreground under ANSI. Never the reply text on a dark theme: that is about as bright as the cyan the mascot wears, and a lit cell stood 1.05:1 against it |
 | `code` | the `highlight::CodeTheme` the code blocks and file cells are coloured with |
 
@@ -74,13 +74,13 @@ view or the main conversation (`docs/screen/thread-title.md`), whose
 `agent_view_label_fg()` is `on_accent`,
 `header_gradient_start()`/`header_gradient_end()` are `accent` → `link`
 and `header_gradient_at(col, total)` the wash between them that the mascot,
-every page title and the status verb's resting colour
+every page title, every spinner style and the status verb's resting colour
 (`status_verb_color()`) all read, `status_thinking_color()` is `purple`,
 `footer_model_color()` is `accent`, `footer_cwd_color()` `link`,
 `footer_cwd_parent_color()` and `footer_branch_color()` `dim` (as
 `footer_color()` is),
 `shimmer_highlight()` is `text`, `mascot_shine_color()` is `shine`,
-`tool_pulse_bright()` is `dim`,
+`spinner_unlit_color()` is `pulse_dim`,
 `toast_error_color()` is `error` mixed a third of the way to `dim`
 (`docs/screen/toast.md`), and so
 on): the roles are what `theme.rs` has always named, the palette is what
@@ -121,9 +121,8 @@ their terminal:
   the one theme that makes a Solarized-terminal user's TUI Solarized
   without saying so. What sixteen colours cannot express goes without: the
   diff rows keep the terminal ground (only the marks tint, both on the
-  bright-black, so a row's sign says which), the gradient and the shimmer
-  **step** between their two ends instead of blending, and the `pulse`
-  spinner holds still, its breath's two ends being the same bright-black —
+  bright-black, so a row's sign says which), and the gradient, the shimmer
+  and a spinner's light **step** between their two ends instead of blending —
   while the running bullet blinks in that bright-black exactly as it does
   everywhere, a blink needing no second shade (`docs/rendering/tool-pulse.md`).
 
@@ -131,10 +130,9 @@ That stepping is the one generalisation the blends needed:
 `ui::wrap::lerp_color` and `blend_color` take `Color`s rather than RGB
 triples and mix when both ends are `Rgb`, else pick the nearer end
 (`the_gradient_and_the_blends_follow_the_palette`). Every consumer — the
-mascot gradient, the sparkle/blocks/gravity/wave spinners, the tool pulse,
-the status shimmer — is unchanged in shape. The error toast's softened red
-rides the same rule, so under `ansi` it keeps the terminal's own `Red`
-(`docs/screen/toast.md`).
+mascot gradient, the spinners, the status shimmer — is unchanged in shape.
+The error toast's softened red rides the same rule, so under `ansi` it keeps
+the terminal's own `Red` (`docs/screen/toast.md`).
 
 ## The ambient active theme
 
@@ -525,10 +523,10 @@ the saved theme.
   follows the *terminal's* theme, which for a user who has already themed
   their terminal is the only theme that matters. The cost was making the
   blends step for a non-RGB end, which is a few lines.
-- **Why aren't the spinner frames or the mascot art themed?** They are
-  glyphs, not colours; the theme colours them (the gradient and the pulse
-  come from the palette), and `/mascot` and `/spinner` remain the pickers
-  for the glyphs.
+- **Why aren't the spinner styles or the mascot art themed?** They are
+  shapes, not colours; the theme colours them (the gradient and the ink a
+  spinner fades to come from the palette), and `/mascot` and `/spinner` remain
+  the pickers for the shapes.
 - **Why do the page titles wear the banner's gradient?** Every titled
   composer-replacing page headlines in one dress, bold and washed accent →
   link across the title's own width (`ui::header::page_title_line`, over

@@ -602,35 +602,11 @@ pub(super) fn tool_running_color() -> Color {
     tool_dim_color()
 }
 
-// The running bullet's **cadence**, and the breath the `pulse` spinner style
-// still borrows (`docs/screen/spinner.md`). The bullet itself no longer blends
-// colours — it blinks (`tool::tool_pulse_visible`) — but the `pulse` spinner
-// keeps the raised-cosine dim→bright→dim breath these two ends describe, its
-// ends blended through `wrap::blend_color` (which steps rather than mixes when
-// a theme names a terminal-palette colour, `docs/rendering/theme.md`), in step with the
-// bullet off the same boundary-injected frame clock (`App::set_pulse`). See
-// `docs/rendering/tool-pulse.md`.
-
-/// The dim end of the `pulse` spinner's breath — where its cycle starts and
-/// ends. Well below the resting grey, so the dip carries the whole animation
-/// without the dot ever vanishing.
-pub(super) fn tool_pulse_dim() -> Color {
-    palette().pulse_dim
-}
-
-/// The bright end of that breath at the tool bullet's level —
-/// [`tool_dim_color`] exactly, the running bullet's own grey — which the
-/// `bars` spinner style takes for its lowest bar so even `▁` reads
-/// ([`spinner_bars_low`]); the `pulse` style crests past it to white.
-pub(super) fn tool_pulse_bright() -> Color {
-    tool_dim_color()
-}
-
-/// One full blink — shown for the first half, hidden for the second — and one
-/// full breath of the `pulse` spinner. Slow enough to read as a pulse rather
-/// than a flicker, brisk enough to say "something is happening" — and
-/// comfortably coarser than the [`STATUS_FRAME_INTERVAL`] the loop re-arms
-/// while a turn's status line is up.
+/// One full blink — shown for the first half, hidden for the second. Slow
+/// enough to read as a pulse rather than a flicker, brisk enough to say
+/// "something is happening" — and comfortably coarser than the
+/// [`STATUS_FRAME_INTERVAL`] the loop re-arms while a turn's status line is
+/// up.
 pub(super) const TOOL_PULSE_PERIOD: Duration = Duration::from_millis(1000);
 
 /// The frame cadence of the live region's **continuous** animation (~30 fps —
@@ -1839,8 +1815,8 @@ pub(super) const MASCOT_PREVIEW_MIN_COLS: usize = 43;
 // search line, the rows with the family's `→` and a name column that leaves
 // room for each row's live spinner, and the live status-line preview laid
 // BESIDE the list once the terminal has the room and stacked under it when
-// it doesn't. The styles' own frames and colours sit with the status
-// indicator's consts below (`SPINNER_*_FRAMES`). ---
+// it doesn't. The styles' own speeds, sizes and light sit with the status
+// indicator's consts below (*The spinner styles*). ---
 
 /// The page's title, in the pages' title dress.
 pub(super) const SPINNER_TITLE: &str = "Select spinner";
@@ -1857,7 +1833,7 @@ pub(super) const SPINNER_HINT: &str = THEME_HINT;
 pub(super) const SPINNER_NO_MATCH: &str = "No matching spinners";
 
 /// The cap on the picker's visible list rows — the settings window's size,
-/// so the nine-style catalog windows around the highlighted style, the
+/// so the eleven-style catalog windows around the highlighted style, the
 /// counter under it naming where it stands.
 pub(super) const SPINNER_MENU_MAX_ROWS: u16 = SETTINGS_MENU_MAX_ROWS;
 
@@ -3078,63 +3054,15 @@ pub(super) fn timestamp_color() -> Color {
 // between it and the box's top rule):
 // `⣤⣀⣀⣀⣀⣀⣀⣀ {verb}… ({elapsed} · {↓|↑} {n} tokens · Thinking for {m})`. The
 // line opens with the session's **spinner style** — by default `gravity`, a
-// ball hopping along a braille track (see [`spinner_spans`] and
-// docs/screen/spinner.md); before there was a catalog it was always the **comet**
-// (a Larson-scanner sweep: a white head dragging a fading grey tail back and
-// forth between dim walls, one frame per `SPINNER_INTERVAL`), which is still
-// what the `SPINNER_*` consts just below describe. The working verb is picked
-// per-turn (in `App`) and rests in the page titles' gradient
+// ball hopping along a braille track (see [`spinner_spans`],
+// docs/screen/spinner.md and *The spinner styles* below). The working verb is
+// picked per-turn (in `App`) and rests in the page titles' gradient
 // ([`status_verb_color`]) under a codex-style **shimmer**: a bright band
 // sweeps across it (see [`shimmer_spans`], ported from openai/codex
 // `tui/src/shimmer.rs`). The elapsed / thinking / done
 // times are humanized by [`format_elapsed`] (`45s`, `1m 30s`, `1h 1m`). On
 // finish a dim, bullet-less `{done verb} for {n}` summary commits to scrollback (a
 // `HistoryItem::Summary`). See docs/screen/status-indicator.md. ---
-
-/// White — the comet's head (matches the codex/Claude-Code white status text).
-pub(super) fn status_color() -> Color {
-    ai_color()
-}
-
-/// The comet-spinner animation frames (a Larson-scanner sweep, ten frames):
-/// the bright head (`●`) drags a two-cell fading tail (`•` then `·`) out to
-/// the right wall and back across to the **left wall** (flush against `(` —
-/// no wasted leading cell), the tail whipping around behind it at each
-/// bounce (a tail cell the head overlaps is hidden under it). Every frame is
-/// the same width, so the verb after it never jitters.
-pub(super) const SPINNER_FRAMES: &[&str] = &[
-    "(●•·   )",
-    "(•●    )",
-    "(·•●   )",
-    "( ·•●  )",
-    "(  ·•● )",
-    "(   ·•●)",
-    "(    ●•)",
-    "(   ●•·)",
-    "(  ●•· )",
-    "( ●•·  )",
-];
-
-/// How long each spinner frame shows (the classic cli-spinners 80 ms cadence —
-/// well under the loop's ~30 fps animation re-arm, so no frame is skipped).
-pub(super) const SPINNER_INTERVAL: Duration = Duration::from_millis(80);
-
-/// The comet's bright bold head in a [`SPINNER_FRAMES`] frame.
-pub(super) const SPINNER_HEAD: char = '●';
-
-/// The tail cell right behind the head; the `·` end (and everything else in
-/// the frame — walls, empty track) fades to [`status_detail_color`].
-pub(super) const SPINNER_TAIL_MID: char = '•';
-
-/// Mid grey — the `•` tail cell, between the white head and the dim tail end.
-pub(super) fn spinner_tail_color() -> Color {
-    model_id_color()
-}
-
-/// How many spans [`spinner_spans`] emits (one per frame cell: the left wall,
-/// six track cells, the right wall) — the verb's per-char spans start at this
-/// index in the status line.
-pub(super) const SPINNER_SPAN_COUNT: usize = 8;
 
 /// Dim grey — the parenthesised metrics (`elapsed · tokens · thinking`).
 pub(super) fn status_detail_color() -> Color {
@@ -3278,118 +3206,107 @@ pub(super) const SHIMMER_BAND_HALF_WIDTH: f32 = 5.0;
 /// The crest's blend toward the highlight (codex blends `t * 0.9`).
 pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 
-// --- The spinner **styles** (docs/screen/spinner.md). The comet above is one of
-// them; `/spinner` swaps the frames the status line opens with, and the
-// default is `gravity`, a track style drawn from the geometry below. The
-// catalog's *identity* — names, order, descriptions — is `app::Spinner`; its
-// *look* is here, beside every other styling decision, and `spinner_spans`
-// maps one to the other. Two rules every style keeps, pinned by
-// `ui::tests::status`: every frame of a style is the same width (so the verb
-// after it never jitters) and every glyph is single-width
-// (docs/rendering/table-streaming.md "Wide glyphs"). A one-cell style is drawn as one
-// span — the glyph plus the separator space — in the comet head's white bold
-// unless its own colour rule below says otherwise. The two **track** styles
-// (`gravity`, `wave`) have no frame table at all: they draw themselves on a
-// braille track from the geometry consts below. ---
+// --- The spinner styles (docs/screen/spinner.md). `/spinner` picks which one
+// opens the status line. The catalog's *identity* — names, order,
+// descriptions — is `app::Spinner`, `ui::spinner` draws them, and what sets
+// their size, their light and, slowest first, their speeds is here. ---
 
-/// The braille **track** the `gravity` and `wave` styles draw on: this many
-/// cells of 2 × 4 dots each — sixteen dot columns by four dot rows inside one
-/// text row, the resolution that lets a ball visibly hop and a wave visibly
-/// roll where a glyph table could only step. Eight, the comet's footprint,
-/// so the three wide styles share one width.
+/// The width of a full-length style, in cells: `tide`, `helix`, `wave`,
+/// `gravity`, `cradle` and `comet` all draw on a track this long, and no
+/// style is wider, so the `/spinner` list keeps its column.
 pub(super) const SPINNER_TRACK_CELLS: usize = 8;
 
-/// `gravity` — one round trip of the ball along the track (left wall → right
-/// wall → left) at constant speed, reversing hard at each wall.
-pub(super) const SPINNER_GRAVITY_SWEEP: Duration = Duration::from_millis(2400);
+/// The bars a cell can hold, lowest first. There is no full block: it would
+/// touch the row above.
+pub(super) const SPINNER_BARS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 
-/// One hop of the `gravity` ball, floor to floor — four per round trip, so it
-/// touches down exactly as it meets each wall.
-pub(super) const SPINNER_GRAVITY_HOP: Duration = Duration::from_millis(600);
-
-/// `wave` — one crawl of the wave down the track and back.
-pub(super) const SPINNER_WAVE_SWEEP: Duration = Duration::from_millis(3400);
-
-/// How many wavelengths the `wave` travels each way per sweep — a whole
-/// number, so the frame at the reversal is the frame it set out from.
-pub(super) const SPINNER_WAVE_TRAVEL: f32 = 3.0;
-
-/// The `wave`'s wavelength in dot columns — the whole track, so one crest and
-/// one trough are always in view.
-pub(super) const SPINNER_WAVE_LENGTH: f32 = 16.0;
-
-/// `sparkle` — a spark opening into a heavy star and closing again. Its
-/// colour walks the banner's [`header_gradient_start`] → [`header_gradient_end`]
-/// with the bloom (cyan at the spark, blue at the full star), so the theme's
-/// accent rides the status line.
-pub(super) const SPINNER_SPARKLE_FRAMES: &[&str] =
-    &["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
-
-/// How long each `sparkle` frame shows — a 1.2 s bloom-and-fade.
-pub(super) const SPINNER_SPARKLE_INTERVAL: Duration = Duration::from_millis(120);
-
-/// `dots` — the classic braille spinner (cli-spinners' `dots`), white bold.
-pub(super) const SPINNER_DOTS_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-/// How long each `dots` frame shows (the cli-spinners cadence).
-pub(super) const SPINNER_DOTS_INTERVAL: Duration = Duration::from_millis(80);
-
-/// `blocks` — the mascots' own three-quarter block glyphs (docs/screen/mascot.md),
-/// the missing quadrant walking clockwise, coloured along the banner's
-/// gradient as it turns: cyan on the first frame, blue on the last.
-pub(super) const SPINNER_BLOCKS_FRAMES: &[&str] = &["▙", "▛", "▜", "▟"];
-
-/// How long each `blocks` frame shows.
-pub(super) const SPINNER_BLOCKS_INTERVAL: Duration = Duration::from_millis(150);
-
-/// `pulse` — one still `●` whose colour breathes [`spinner_pulse_dim`] →
-/// [`spinner_pulse_bright`] → dim once per [`SPINNER_PULSE_PERIOD`]: a
-/// raised-cosine swell at the running tool bullet's cadence (that bullet
-/// itself blinks, docs/rendering/tool-pulse.md), taken up to white at the crest so it
-/// reads as a status line's head rather than a resting cell.
-pub(super) const SPINNER_PULSE_FRAMES: &[&str] = &["●"];
-
-/// The bottom of the `pulse` breath — the palette's `pulse_dim`.
-pub(super) fn spinner_pulse_dim() -> Color {
-    tool_pulse_dim()
+/// The ink a spinner's light goes down to: gravity's floor, the end of a
+/// comet's tail, a pulse breathed out. Lit all the way, a cell wears the
+/// banner's wash where it stands ([`header_gradient_at`]).
+pub(super) fn spinner_unlit_color() -> Color {
+    palette().pulse_dim
 }
 
-/// The crest of the `pulse` breath — the shimmer's white.
-pub(super) fn spinner_pulse_bright() -> Color {
-    shimmer_highlight()
-}
+/// How lit the low part of a moving shape stays, of 1: a trough, a strand
+/// passing the other, a ball waiting its turn. Under the crest by a good way,
+/// and still plainly there.
+pub(super) const SPINNER_REST_LIGHT: f32 = 0.3;
 
-/// One `pulse` breath — the tool bullet's blink period, so a pulsing status
-/// line and a running tool cell move in step.
-pub(super) const SPINNER_PULSE_PERIOD: Duration = TOOL_PULSE_PERIOD;
+/// `tide`: how long its one swell takes to roll the length of the track.
+pub(super) const SPINNER_TIDE_ROLL: Duration = Duration::from_millis(4_800);
 
-/// `bars` — a bar rising `▁` → `█` and falling back, brightening
-/// [`spinner_bars_low`] → [`spinner_bars_high`] with its height, like a
-/// level meter.
-pub(super) const SPINNER_BARS_FRAMES: &[&str] = &[
-    "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂",
+/// `pulse`: the cells the orb has to swell in, one breath in and out, and its
+/// half-width and half-height in dots breathed out and in. Breathed in it
+/// fills all but the corners.
+pub(super) const SPINNER_PULSE_CELLS: usize = 3;
+pub(super) const SPINNER_PULSE_BREATH: Duration = Duration::from_millis(4_600);
+pub(super) const SPINNER_PULSE_OUT: [f32; 2] = [1.0, 0.8];
+pub(super) const SPINNER_PULSE_IN: [f32; 2] = [3.45, 2.15];
+
+/// `helix`: one whole turn. The strands mirror each other, so the eye sees
+/// the pattern come round in half of it.
+pub(super) const SPINNER_HELIX_TURN: Duration = Duration::from_millis(5_600);
+
+/// `wave`: how long one wavelength, the whole track, takes to roll by. Five
+/// [`STATUS_FRAME_INTERVAL`]s a dot column, so it never stutters.
+pub(super) const SPINNER_WAVE_ROLL: Duration = Duration::from_millis(2_560);
+
+/// `gravity`: the ball's trip to the far wall and back, and one hop. Four
+/// hops a trip, so it lands exactly as it meets each wall.
+pub(super) const SPINNER_GRAVITY_SWEEP: Duration = Duration::from_millis(3_200);
+pub(super) const SPINNER_GRAVITY_HOP: Duration = Duration::from_millis(800);
+
+/// `cradle`: the left ball out and back, then the right one, and how far out
+/// an end ball is, of 1, once it is fully lit: soon after it leaves the
+/// others, not only at the top.
+pub(super) const SPINNER_CRADLE_SWING: Duration = Duration::from_millis(1_600);
+pub(super) const SPINNER_CRADLE_LIT: f32 = 0.33;
+
+/// `sparkle`: a star from a point to full bloom, and how long each size
+/// shows, on the way out and on the way back. The third is not `✳`, which
+/// would fit there: it is an emoji too, and some systems draw it as a
+/// coloured picture two columns wide.
+pub(super) const SPINNER_SPARKLE_STARS: [char; 6] = ['·', '✢', '✲', '✶', '✻', '✽'];
+pub(super) const SPINNER_SPARKLE_STEP: Duration = Duration::from_millis(120);
+
+/// `dots`: the cells three balls and the gaps between them take, one round,
+/// how long after each ball the next one jumps, and one hop. The round
+/// outlasts the hops by about as long as they last, so each reads as a beat
+/// with a rest after it.
+pub(super) const SPINNER_DOTS_CELLS: usize = 5;
+pub(super) const SPINNER_DOTS_ROUND: Duration = Duration::from_millis(1_200);
+pub(super) const SPINNER_DOTS_STAGGER: Duration = Duration::from_millis(150);
+pub(super) const SPINNER_DOTS_HOP: Duration = Duration::from_millis(420);
+
+/// `comet`: the head's time over one dot column, and, counted in those steps,
+/// how long after one head the next comes in, how long a column burns behind
+/// it, and for how many the head stays two dots deep. The next comes in
+/// before the last tail is gone, so the track is never empty.
+pub(super) const SPINNER_COMET_STEP: Duration = Duration::from_millis(48);
+pub(super) const SPINNER_COMET_APART: u128 = 22;
+pub(super) const SPINNER_COMET_TAIL: u128 = 10;
+pub(super) const SPINNER_COMET_HEAD: u128 = 3;
+
+/// `orbit`: the cells its ring takes, one lap, and the arc's length in dots,
+/// from the shorter to the longer and back over two laps.
+pub(super) const SPINNER_ORBIT_CELLS: usize = 2;
+pub(super) const SPINNER_ORBIT_LAP: Duration = Duration::from_millis(900);
+pub(super) const SPINNER_ORBIT_STRETCH: Duration = Duration::from_millis(1_800);
+pub(super) const SPINNER_ORBIT_ARC: (usize, usize) = (2, 6);
+
+/// `bars`: each bar's beat, and the slower swell that makes some beats louder
+/// than others. No two share a factor worth hearing, so they never fall into
+/// step. Then how long after one bar's swell the next one's starts, and how
+/// loud, of 1, a beat still is with its swell all the way out.
+pub(super) const SPINNER_BARS_BEATS: [(Duration, Duration); 5] = [
+    (Duration::from_millis(520), Duration::from_millis(1_390)),
+    (Duration::from_millis(690), Duration::from_millis(1_860)),
+    (Duration::from_millis(430), Duration::from_millis(1_170)),
+    (Duration::from_millis(610), Duration::from_millis(1_640)),
+    (Duration::from_millis(560), Duration::from_millis(1_510)),
 ];
-
-/// How long each `bars` frame shows — a 0.84 s rise and fall.
-pub(super) const SPINNER_BARS_INTERVAL: Duration = Duration::from_millis(60);
-
-/// The lowest bar's grey — the running tool bullet's own grey
-/// ([`tool_pulse_bright`]), so even `▁` reads.
-pub(super) fn spinner_bars_low() -> Color {
-    tool_pulse_bright()
-}
-
-/// The full bar's white.
-pub(super) fn spinner_bars_high() -> Color {
-    shimmer_highlight()
-}
-
-/// `line` — the classic ASCII spinner, for a font with none of the glyphs
-/// above; white bold.
-pub(super) const SPINNER_LINE_FRAMES: &[&str] = &["|", "/", "-", "\\"];
-
-/// How long each `line` frame shows.
-pub(super) const SPINNER_LINE_INTERVAL: Duration = Duration::from_millis(100);
+pub(super) const SPINNER_BARS_APART: Duration = Duration::from_millis(370);
+pub(super) const SPINNER_BARS_QUIET: f32 = 0.45;
 
 // --- Slash-command palette. A scrolling, single-line-per-command list pinned
 // **below the input box** (a third live-region band) whenever the input is a bare

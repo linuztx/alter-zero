@@ -124,7 +124,7 @@ directory's choices. Edit the top-level keys by hand to change the defaults:
 | --- | --- | --- |
 | `/theme` | The colour theme, previewed on a sample conversation | For you, everywhere |
 | `/mascot` | The banner's animated mascot | Per directory |
-| `/spinner` | The status line's spinner, each one animating in the list | Per directory |
+| `/spinner` | The status line's spinner, each one moving in the list at its own speed | Per directory |
 
 Each picker can be searched; **Enter** chooses and **Esc** cancels.
 
@@ -137,8 +137,11 @@ colours the interface and the code highlighting together.
 **Mascots:** `crest` (the default), `bloom`, `sprout`, `twin`, `skiter` and
 `gem`. Each makes its own entrance when Alter Zero opens (the crest rolls
 in as an egg and bursts out of it), and the `/mascot` preview plays it.
-**Spinners:** `gravity` (the default), `comet`, `wave`, `sparkle`, `dots`,
-`blocks`, `pulse`, `bars` and `line`.
+
+**Spinners**, from slowest to fastest: `tide`, `pulse`, `helix`, `wave`,
+`gravity` (the default), `cradle`, `sparkle`, `dots`, `comet`, `orbit` and
+`bars`. Type `slow`, `steady` or `fast` in the picker to see only the ones
+that move at that speed.
 
 `NO_COLOR` doesn't change the app's colours; it only affects `--help`. Choose
 the `ansi` theme to match your terminal instead.

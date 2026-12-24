@@ -130,8 +130,7 @@ fn one_dark_is_the_original_look_value_for_value() {
         assert_eq!(tool_diff_del_bg(), Color::Rgb(0x4A, 0x22, 0x1D));
         assert_eq!(tool_diff_add_mark_bg(), Color::Rgb(0x2E, 0x6F, 0x3E));
         assert_eq!(tool_diff_del_mark_bg(), Color::Rgb(0x8B, 0x2F, 0x27));
-        assert_eq!(tool_pulse_dim(), Color::Rgb(0x4A, 0x4A, 0x4A));
-        assert_eq!(tool_pulse_bright(), tool_dim_color());
+        assert_eq!(spinner_unlit_color(), Color::Rgb(0x4A, 0x4A, 0x4A));
         assert_eq!(header_gradient_start(), Color::Rgb(0x56, 0xB6, 0xC2));
         assert_eq!(header_gradient_end(), Color::Rgb(0x61, 0xAF, 0xEF));
         assert_eq!(palette().code, CodeTheme::OneDark);
@@ -204,7 +203,7 @@ fn the_light_theme_inverts_the_inks_and_the_tints() {
     );
     assert!(
         luma(p.pulse_dim) > luma(p.dim),
-        "on a light ground the *dim* end of the breath is the paler colour"
+        "on a light ground a spinner's unlit end is the paler colour"
     );
     for theme in Theme::ALL
         .iter()
@@ -221,14 +220,13 @@ fn the_light_theme_inverts_the_inks_and_the_tints() {
 #[test]
 fn the_gradient_and_the_blends_follow_the_palette() {
     // The banner gradient runs accent → link in every theme (the mascot,
-    // the sparkle, the blocks and the two braille tracks all walk it), and
-    // the shimmer crests at the text colour.
+    // the titles, the status verb and every spinner style wear it), and the
+    // shimmer crests at the text colour.
     for theme in Theme::ALL {
         with_theme(theme, || {
             assert_eq!(header_gradient_start(), menu_selected_color(), "{theme:?}");
             assert_eq!(header_gradient_end(), link_url_color(), "{theme:?}");
             assert_eq!(shimmer_highlight(), ai_color(), "{theme:?}");
-            assert_eq!(tool_pulse_bright(), tool_dim_color(), "{theme:?}");
         });
     }
     // RGB ends mix; the midpoint of black and white is mid-grey.

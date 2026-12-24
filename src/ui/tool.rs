@@ -32,7 +32,7 @@ pub(super) fn tool_status_color(status: ToolStatus) -> Color {
 /// rather than easing between two greys. Inside each half it holds; there is
 /// no in-between frame.
 ///
-/// Pure, like [`shimmer_spans`](super::status) and the comet spinner: the phase
+/// Pure, like [`shimmer_spans`](super::status) and the spinners: the phase
 /// derives entirely from the boundary-supplied `elapsed`
 /// ([`App::set_pulse`](crate::app::App::set_pulse)), and the frames the draw
 /// tick re-arms are what make it move — the status line's own while a turn's

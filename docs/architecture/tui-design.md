@@ -55,8 +55,8 @@ never repainted; only the live region at the bottom is redrawn.
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
-  it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
-  nothing of the turn.
+  it, squeezed first (`layout::view_split`), so one opened mid-turn hides
+  none of it.
 - At most one band sits below the box — the `/` palette (including goal
   controls), `@` files, `$` skills, `?` shortcuts — and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
@@ -101,7 +101,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
 | `diff_add_bg` / `diff_del_bg` | an added or removed row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the characters that actually changed |
-| `pulse_dim` | the low point of the `pulse` spinner's breath |
+| `pulse_dim` | the ink a spinner fades to (`spinner_unlit_color()`) |
 | `shine` | light on the banner mascot: a sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`) |
 | `code` | the syntax theme of code blocks and file cells |
 
@@ -119,8 +119,8 @@ Reach for the role, then for the accessor a sibling already uses.
   characters a filter matched, the task in progress, the working
   directory's name, markdown's strong;
   italic for a thought, a recap, a reply's quote and markdown's emphasis,
-  which stands upright in italic text so it still shows; underline for exactly a
-  link's clickable run; reverse for the Ctrl+R match
+  which stands upright in italic text; underline for exactly a link's
+  clickable run; reverse for the Ctrl+R match
   (`SEARCH_HIGHLIGHT`); strike for a completed task.
 - **A page title wears the title dress**: bold, washed `accent` → `link`
   across its width (`ui::header::page_title_line`), as the status verb does.
@@ -155,7 +155,8 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
 the ask chips' `☐ ☒`, the effort track's `●━◉─○`, `/resume`'s `›`, the agent
-tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
+tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`, the
+spinners' dots, bars and stars.
 
 ### Geometry
 
@@ -232,7 +233,7 @@ page — is drawn in the composer's place.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
   Never open an empty page: a command with nothing to show raises an info
-  toast and opens nothing (`Nothing to export`).
+  toast (`Nothing to export`).
 - **No text entry, no cursor**: the hardware cursor hides and its seat
   follows the highlighted row (`ui::cursor_visible`). A field brings the
   caret back, seated on the row found in the built page
@@ -343,8 +344,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 A page keeps one dialect on every screen. A hint names keys in the order a
 user reaches for them — move, act, leave — and says what each does *now*
 (`esc to edit prev` while Esc would backtrack), from the predicate the key
-arm uses. It never names a key the page doesn't take. A terse hint is placed
-with `model_view::terse_hint_row`.
+arm uses. It never names a key the page doesn't take.
 
 ### Keys
 
@@ -365,7 +365,7 @@ it.
   takes it as no. The ↓ manager's details page closes on Esc and goes back
   on ← (`docs/tools/background.md`).
 - Ctrl+C closes a page rather than quit; the permission prompt takes it as
-  Esc. Two quit: the startup review opened at startup, and the
+  Esc. Two quit: the startup review at startup, and the
   open-elsewhere notice.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
@@ -480,9 +480,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   placeholder or toast; a description or blurb of whole sentences ends on
   one. A confirmation's title is its question.
 - **Titles**: `Select {thing}` for a picker (`Select theme`), a noun for a
-  place (`Settings`, `Context usage`). The subtitle says what a choice
-  changes and how far it reaches (`The interface's colours — applies in
-  every directory`).
+  place (`Settings`, `Context usage`). A subtitle: `The interface's
+  colours — applies in every directory`.
 - **Tense follows state**: under way is the -ing form and `…` (`Running…`,
   `Loading models…`); settled is the past tense (`Ran 1 shell command`,
   `Thought for 3s`). A state that fills a row is capitalised; one trailing a
@@ -525,11 +524,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `scripts/smoke/lib.sh`, as `ALTER_ZERO_TIPS=0` is.
 - What moves at 32 ms is keyed on content, never rows (`FlowSign::Frozen`),
   and chrome reacts to *that* a key was taken, never to *which*.
+- **A spinner moves at the speed of what it draws**, in the banner's wash:
+  `/spinner` lists them slow to fast (`docs/screen/spinner.md`).
 
 ## Every page
 
-Each page's sibling, hint and doc page. A new page adds its row in the same
-commit.
+Each page's sibling, hint and doc page; a new page adds its row.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |

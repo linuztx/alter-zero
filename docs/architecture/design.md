@@ -58,7 +58,7 @@ release before replacing the running copy and its short name in place
   - and, **only while a turn is in flight**, a strip above the box: a **preview
     row** showing the in-progress AI line (or a running tool's pulsing-grey header), a
     blank **gap row**, a **status line** —
-    `(●•·   ) {verb}… ({elapsed}s · {↓|↑} {n} tokens · Thinking for {m}s · esc
+    `⣤⣀⣀⣀⣀⣀⣀⣀ {verb}… ({elapsed}s · {↓|↑} {n} tokens · Thinking for {m}s · esc
     to interrupt)`, a
     codex/Claude-Code-style indicator (see *Status indicator* below) — then
     another blank gap row so the status clears the box's top rule. Idle, that
@@ -75,9 +75,9 @@ release before replacing the running copy and its short name in place
   blank). A blank spacer is also committed after every user message.
 - **Status indicator.** While a turn is in flight, the strip's status line opens
   with the session's **spinner** — by default `gravity`, a ball hopping along
-  a braille track and bouncing off both walls; `/spinner` picks among nine
-  styles, the comet's Larson-scanner sweep among them (`docs/screen/spinner.md`,
-  `ui::spinner_spans`),
+  a braille track and bouncing off both walls; `/spinner` picks among eleven
+  styles, from a slow tide to a fast equaliser (`docs/screen/spinner.md`,
+  `ui::spinner::spinner_spans`),
   then a per-turn whimsical **verb** (`Hatching`, `Spelunking`, …, walked by
   a turn counter through a sixty-word catalog held to the rules in
   `docs/screen/status-indicator.md` *The verb catalog*, from a start the boundary
@@ -1954,14 +1954,11 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   and **never** any in the inline `conversation_lines`); the
   **status indicator** — `status_line` formats each phase (`(0s)` with the token
   clause dropped at 0; `↓`/`↑` arrows; `Thinking for Ns` only when set; the
-  session's spinner, `styled_status_line`'s `Spinner` argument — the default
-  `gravity` ball hopping along its braille track, or the comet's white bold
-  head with a fading grey tail between dim walls, which steps a frame per
-  interval, reverses at the right wall (the tail
-  whipping around behind it), and loops; dim metrics but for the purple
-  `Thinking for` clause; and a per-char bold shimmering verb resting in the
-  page titles' gradient, whose crest lifts its char toward the text colour
-  and moves as `elapsed` advances), `summary_lines`
+  session's spinner, `styled_status_line`'s `Spinner` argument, the default
+  being the `gravity` ball hopping along its braille track; dim metrics but
+  for the purple `Thinking for` clause; and a per-char bold shimmering verb
+  resting in the page titles' gradient, whose crest lifts its char toward the
+  text colour and moves as `elapsed` advances), `summary_lines`
   is one dim bullet-less `"{verb} for
   Ns"` line, `render_live` stacks preview / gap / status / gap in the streaming
   strip, and a committed `Summary` flows through `conversation_lines`/`transcript`

@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::{STATUS_VERBS, Spinner, Theme, VERB_ROTATION};
 use crate::ui::palette::palette_of;
+use crate::ui::spinner::spinner_spans;
 use crate::ui::spinner_view::{spinner_menu_rows, spinner_view_lines};
 use crate::ui::wrap::cols;
 
@@ -34,6 +35,19 @@ fn page_at(app: &App, width: u16, height: u16) -> Vec<String> {
 
 fn select(app: &mut App, i: usize) {
     app.spinner_picker.as_mut().expect("open").selected = i;
+}
+
+/// Highlight `spinner`'s row, which brings it into the five-row window.
+fn highlight(app: &mut App, spinner: Spinner) {
+    let at = Spinner::ALL.iter().position(|&s| s == spinner);
+    select(app, at.expect("in the catalog"));
+}
+
+/// What `spinner` draws `ms` after the page opened, as its row and the
+/// sample line both show it.
+fn drawn(spinner: Spinner, ms: u64) -> String {
+    let spans = spinner_spans(spinner, Duration::from_millis(ms));
+    plain(&Line::from(spans)).trim_end().to_string()
 }
 
 /// Whether `text` is the list row for `name`: past the indent and the `→`
@@ -82,13 +96,10 @@ fn is_beside(app: &App, width: u16) -> bool {
         .any(|t| Spinner::ALL.iter().any(|s| is_row_for(t, s.name())) && t.contains("Hatching…"))
 }
 
-/// The display column the row's glyph starts at, for the list row naming
-/// `name`.
-fn glyph_col(texts: &[String], name: &str) -> usize {
-    let row = row_for(texts, name);
-    let after = row.find(name).expect("the name") + name.len();
-    let glyph = row[after..].trim_start();
-    cols(row) - cols(glyph)
+/// The display column `spinner`'s own row starts drawing it at, the page
+/// just opened. Its whole frame is looked for: some open on a blank cell.
+fn spinner_col(texts: &[String], spinner: Spinner) -> usize {
+    col_of(row_for(texts, spinner.name()), &drawn(spinner, 0))
 }
 
 #[test]
@@ -114,11 +125,11 @@ fn the_page_is_titled_and_its_five_rows_wear_the_pickers_arrow() {
             .expect("the search line");
         assert_eq!(texts[search + 1], "", "a gap under it: {texts:#?}");
         let first = search + 2;
-        assert!(texts[first].starts_with("    comet "), "{texts:#?}");
-        assert!(texts[first + 1].starts_with("  → gravity "), "{texts:#?}");
-        assert!(texts[first + 4].starts_with("    dots "), "{texts:#?}");
+        assert!(texts[first].starts_with("    helix "), "{texts:#?}");
+        assert!(texts[first + 2].starts_with("  → gravity "), "{texts:#?}");
+        assert!(texts[first + 4].starts_with("    sparkle "), "{texts:#?}");
         assert!(
-            texts[first + 5].starts_with(&format!("    (2/{})", Spinner::ALL.len())),
+            texts[first + 5].starts_with(&format!("    (5/{})", Spinner::ALL.len())),
             "the counter closes the five rows: {texts:#?}"
         );
         assert_eq!(
@@ -150,7 +161,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             texts[4], "  ❯",
             "the ❯ search line under the header: {texts:#?}"
         );
-        for spinner in Spinner::ALL.iter().take(5) {
+        for spinner in &Spinner::ALL[2..7] {
             row_for(&texts, spinner.name());
         }
         assert!(
@@ -178,7 +189,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t.contains("(2/9)")),
+            texts.iter().any(|t| t.contains("(5/11)")),
             "the (n/total) counter says where the window stands: {texts:#?}"
         );
     }
@@ -190,7 +201,7 @@ fn rows_wear_the_pickers_marker_and_indent() {
     // the accent `→` and the bold name; every other row keeps the marker's
     // width blank, so the names line up under it.
     let mut app = open_app();
-    select(&mut app, 4); // dots
+    highlight(&mut app, Spinner::Dots);
     for width in [WIDE, NARROW] {
         let lines = spinner_view_lines(&app, width, TALL);
         let texts: Vec<String> = lines.iter().map(plain).collect();
@@ -198,7 +209,7 @@ fn rows_wear_the_pickers_marker_and_indent() {
             row_for(&texts, "dots").starts_with("  → dots"),
             "{texts:#?}"
         );
-        for name in ["wave", "sparkle", "blocks", "pulse"] {
+        for name in ["cradle", "sparkle", "comet", "orbit"] {
             assert!(
                 row_for(&texts, name).starts_with(&format!("    {name}")),
                 "{name} is indented under the marker: {texts:#?}"
@@ -225,42 +236,24 @@ fn rows_wear_the_pickers_marker_and_indent() {
 }
 
 #[test]
-fn every_row_carries_its_own_live_glyph() {
-    // The list is a live catalog: each row shows its style's spinner at the
-    // shared frame clock, so the styles compare at a glance. The window
+fn every_row_carries_its_own_live_spinner() {
+    // The list is a live catalog: each row draws its own style on the page's
+    // clock, so the shapes and the speeds compare at a glance. The window
     // shows five, so each style is highlighted to bring its row into view.
+    const LATER: u64 = 1_700; // none is back on its first frame then
+    let mut app = open_app();
     for width in [WIDE, NARROW] {
-        let mut app = open_app();
-        let mut row_of = |name: &str| {
-            let at = Spinner::ALL
-                .iter()
-                .position(|spinner| spinner.name() == name)
-                .expect("a style");
-            select(&mut app, at);
-            row_for(&texts(&app, width), name).clone()
-        };
-        let comet = row_of("comet");
-        assert!(comet.contains("(●•·   )"), "{comet:?}");
-        // The two braille tracks at the open: the ball on the floor at the
-        // left wall, and the wave's eight two-dot cells.
-        let gravity = row_of("gravity");
-        assert!(gravity.contains("⣤⣀⣀⣀⣀⣀⣀⣀"), "{gravity:?}");
-        let is_braille = |c: char| ('\u{2800}'..='\u{28FF}').contains(&c);
-        let wave = row_of("wave");
-        assert_eq!(
-            wave.chars().filter(|&c| is_braille(c)).count(),
-            8,
-            "the wave is eight braille cells: {wave:?}"
-        );
-        for (name, glyph) in [
-            ("dots", '⠋'),
-            ("blocks", '▙'),
-            ("pulse", '●'),
-            ("bars", '▁'),
-            ("line", '|'),
-        ] {
-            let row = row_of(name);
-            assert!(row.contains(glyph), "{name}: {row:?}");
+        for spinner in Spinner::ALL {
+            highlight(&mut app, spinner);
+            for ms in [0, LATER] {
+                app.set_pulse(Duration::from_millis(ms));
+                let row = row_for(&texts(&app, width), spinner.name()).clone();
+                assert!(
+                    row.contains(&drawn(spinner, ms)),
+                    "{spinner:?} at {ms} ms: {row:?}"
+                );
+            }
+            assert_ne!(drawn(spinner, 0), drawn(spinner, LATER), "and it moves");
         }
     }
 }
@@ -271,15 +264,15 @@ fn a_wide_terminal_lays_the_preview_beside_the_list() {
     // highlighted style's caption and sample status line on the right,
     // every preview row starting on one column.
     let texts = texts(&open_app(), WIDE);
-    let comet = row_for(&texts, "comet");
+    let first = row_for(&texts, "helix");
     assert!(
-        comet.contains("Gravity"),
+        first.contains("Gravity"),
         "the caption's title sits beside the first row: {texts:#?}"
     );
-    let column = col_of(comet, "Gravity");
+    let column = col_of(first, "Gravity");
     for (row, piece) in [
-        ("gravity", Spinner::Gravity.description()),
-        ("sparkle", "⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
+        ("wave", Spinner::Gravity.description()),
+        ("cradle", "⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
     ] {
         let text = row_for(&texts, row);
         assert!(text.contains(piece), "{piece:?} beside {row}: {texts:#?}");
@@ -289,10 +282,8 @@ fn a_wide_terminal_lays_the_preview_beside_the_list() {
             "{piece:?} on the preview column: {texts:#?}"
         );
     }
-    let wave = row_for(&texts, "wave");
-    assert_eq!(
-        cols(wave),
-        glyph_col(&texts, "wave") + 8,
+    assert!(
+        row_for(&texts, "gravity").ends_with(" ✓"),
         "a gap between the caption and the sample: {texts:#?}"
     );
 }
@@ -318,7 +309,7 @@ fn a_narrow_terminal_stacks_the_preview_under_the_list() {
     assert_eq!(texts[caption - 1], "", "a gap over the caption: {texts:#?}");
     assert_eq!(
         texts[caption - 2],
-        "    (2/9)",
+        "    (5/11)",
         "the list's counter just above the gap: {texts:#?}"
     );
     assert_eq!(texts[caption + 2], "", "a gap over the sample: {texts:#?}");
@@ -378,7 +369,7 @@ fn the_preview_column_holds_still_as_the_list_moves_and_filters() {
         select(&mut app, i);
         assert_eq!(column_of(&app), home, "selection {i} moved the preview");
     }
-    for query in ["co", "braille", "track", "a"] {
+    for query in ["co", "fast", "track", "a"] {
         let picker = app.spinner_picker.as_mut().expect("open");
         picker.query = query.to_string();
         picker.selected = 0;
@@ -387,20 +378,21 @@ fn the_preview_column_holds_still_as_the_list_moves_and_filters() {
 }
 
 #[test]
-fn the_glyph_column_holds_still_as_a_search_narrows_the_list() {
+fn the_spinner_column_holds_still_as_a_search_narrows_the_list() {
     // The name column is sized off the whole catalog too, so the live
     // spinners stay on one column whatever the search leaves listed.
     let mut app = open_app();
-    let home = glyph_col(&texts(&app, WIDE), "dots");
+    highlight(&mut app, Spinner::Dots);
+    let home = spinner_col(&texts(&app, WIDE), Spinner::Dots);
     // (Never the bare name: the search line `❯ dots` would read as its row.)
-    for query in ["dot", "braille", "classic"] {
+    for query in ["dot", "hop", "fast"] {
         let picker = app.spinner_picker.as_mut().expect("open");
         picker.query = query.to_string();
         picker.selected = 0;
         assert_eq!(
-            glyph_col(&texts(&app, WIDE), "dots"),
+            spinner_col(&texts(&app, WIDE), Spinner::Dots),
             home,
-            "query {query:?} moved the glyphs"
+            "query {query:?} moved the spinners"
         );
     }
 }
@@ -410,7 +402,7 @@ fn the_caption_is_a_bold_title_over_a_dim_description() {
     // /theme's caption: the highlighted style's name as a bold title, and
     // under it its description in the frame's dim.
     let mut app = open_app();
-    select(&mut app, 6); // pulse
+    highlight(&mut app, Spinner::Pulse);
     for width in [WIDE, NARROW] {
         let lines = spinner_view_lines(&app, width, TALL);
         let at = lines
@@ -517,52 +509,34 @@ fn every_verb_reads_whole_in_the_preview_on_a_standard_terminal() {
 
 #[test]
 fn the_rows_and_the_preview_tick_with_the_frame_clock() {
+    const MS: u64 = 3_120;
     let mut app = open_app();
-    app.set_pulse(Duration::from_millis(3_120)); // 3.12 s after the open
+    app.set_pulse(Duration::from_millis(MS));
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
-        assert!(
-            row_for(&texts, "sparkle").contains('✻'),
-            "sparkle 26 frames on (3120 / 120 = 26 ≡ 6 mod 10): {texts:?}"
-        );
-        assert!(
-            row_for(&texts, "comet").contains("( ●•·  )"),
-            "the comet 39 frames on (3120 / 80 = 39 ≡ 9 mod 10): {texts:?}"
-        );
-        let preview = preview(&texts);
-        assert!(
-            preview.contains("Hatching… (3s ·"),
-            "the preview's seconds count from the open: {preview:?}"
-        );
+        for spinner in [Spinner::Wave, Spinner::Gravity, Spinner::Cradle] {
+            assert_ne!(drawn(spinner, MS), drawn(spinner, 0), "{spinner:?}");
+            assert!(
+                row_for(&texts, spinner.name()).contains(&drawn(spinner, MS)),
+                "{spinner:?}'s row is on the open's own clock: {texts:#?}"
+            );
+        }
         // The preview wears the highlighted (default gravity) style on the
-        // same frame its own row does — read off that row rather than
-        // spelled out, so the pairing is what is pinned and not the track's
-        // 3.12 s frame.
-        let track: String = row_for(&texts, "gravity")
-            .chars()
-            .filter(|&c| ('\u{2800}'..='\u{28FF}').contains(&c))
-            .collect();
-        assert_eq!(
-            track.chars().count(),
-            8,
-            "the gravity row's track: {texts:?}"
-        );
-        assert!(
-            preview.contains(&format!("{track} Hatching…")),
-            "the preview's ball is on the same frame as its row ({track:?}): {preview:?}"
-        );
+        // same frame its own row does, and counts its seconds from the open.
+        let sample = format!("{} Hatching… (3s ·", drawn(Spinner::Gravity, MS));
+        assert!(preview(&texts).contains(&sample), "{sample:?}: {texts:#?}");
     }
 }
 
 #[test]
 fn the_preview_follows_the_selection() {
     let mut app = open_app();
-    select(&mut app, 4); // dots
+    highlight(&mut app, Spinner::Dots);
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
         let preview = preview(&texts);
         assert!(
-            preview.contains("⠋ Hatching…"),
+            preview.contains("⣤ ⣤ ⣤ Hatching…"),
             "the dots style previews: {preview:?}"
         );
         assert!(
@@ -582,8 +556,8 @@ fn the_preview_follows_the_selection() {
 
 #[test]
 fn the_page_height_is_stable_across_selections_and_ticks() {
-    // Styles differ in width (the comet is eight cells, the rest one) but
-    // never in height: moving the selection or advancing the clock must not
+    // Styles differ in width (from two cells to eight) but never in height:
+    // moving the selection or advancing the clock must not
     // move the frame (the /settings always-emit rule), beside the list or
     // under it.
     let mut app = open_app();
@@ -612,13 +586,13 @@ fn the_page_height_is_stable_across_selections_and_ticks() {
 #[test]
 fn the_active_style_wears_the_check_and_the_open_seats_on_it() {
     let mut app = with_session();
-    app.set_spinner(Spinner::Blocks);
+    app.set_spinner(Spinner::Orbit);
     app.open_spinner_picker();
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
         assert!(
-            row_for(&texts, "blocks").contains('✓'),
-            "blocks carries the ✓: {texts:?}"
+            row_for(&texts, "orbit").contains('✓'),
+            "orbit carries the ✓: {texts:?}"
         );
         assert_eq!(
             texts.iter().filter(|t| t.contains('✓')).count(),
@@ -626,7 +600,7 @@ fn the_active_style_wears_the_check_and_the_open_seats_on_it() {
             "only the active row is marked: {texts:?}"
         );
         assert!(
-            row_for(&texts, "blocks").starts_with("  → blocks"),
+            row_for(&texts, "orbit").starts_with("  → orbit"),
             "the highlight seats on the active style: {texts:?}"
         );
     }
@@ -781,14 +755,14 @@ fn a_short_terminal_keeps_the_spinner_choices_on_screen() {
         assert!(is_rule(&texts[0]), "{texts:#?}");
         assert_eq!(texts[1], "  Select spinner", "the header: {texts:#?}");
         assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
-        assert_eq!(texts[5], "", "nothing above comet: {texts:#?}");
-        assert!(texts[6].starts_with("    comet"), "{texts:#?}");
+        assert_eq!(texts[5], "  ↑ 3 more above", "{texts:#?}");
+        assert!(texts[6].starts_with("    wave"), "{texts:#?}");
         assert!(
             texts[7].starts_with("  → gravity"),
             "the open seats on it: {texts:#?}"
         );
-        assert!(texts[8].starts_with("    wave"), "{texts:#?}");
-        assert_eq!(texts[9], "  ↓ 6 more below", "{texts:#?}");
+        assert!(texts[8].starts_with("    cradle"), "{texts:#?}");
+        assert_eq!(texts[9], "  ↓ 5 more below", "{texts:#?}");
         assert!(texts[10].contains("Enter to choose"), "{texts:#?}");
         assert!(is_rule(&texts[11]), "{texts:#?}");
         assert!(
@@ -804,26 +778,30 @@ fn a_short_terminal_keeps_the_spinner_choices_on_screen() {
 
 #[test]
 fn the_compact_spinner_window_rides_the_selection_and_holds_still() {
-    // The glyph column is sized off the whole catalog, so it holds still as
-    // the three rows in view change.
+    // The spinner column is sized off the whole catalog, so it holds still
+    // as the three rows in view change.
     let mut app = open_app();
-    let col = glyph_col(&page_at(&app, 80, 12), "gravity");
-    for i in 0..Spinner::ALL.len() {
-        select(&mut app, i);
+    let col = spinner_col(&page_at(&app, 80, 12), Spinner::Gravity);
+    for spinner in Spinner::ALL {
+        highlight(&mut app, spinner);
         let texts = page_at(&app, 80, 12);
-        assert_eq!(texts.len(), 12, "selection {i} moved the frame");
-        let name = Spinner::ALL[i].name();
+        assert_eq!(texts.len(), 12, "{spinner:?} moved the frame");
         assert_eq!(
-            glyph_col(&texts, name),
+            spinner_col(&texts, spinner),
             col,
-            "selection {i} moved the glyphs: {texts:#?}"
+            "{spinner:?} moved the spinners: {texts:#?}"
         );
     }
-    select(&mut app, 5); // blocks
+    highlight(&mut app, Spinner::Tide);
+    let texts = page_at(&app, 80, 12);
+    assert_eq!(texts[5], "", "nothing above the first: {texts:#?}");
+    assert!(texts[6].starts_with("  → tide"), "{texts:#?}");
+    assert_eq!(texts[9], "  ↓ 8 more below", "{texts:#?}");
+    highlight(&mut app, Spinner::Cradle);
     let texts = page_at(&app, 80, 12);
     assert_eq!(texts[5], "  ↑ 4 more above", "{texts:#?}");
-    assert!(texts[7].starts_with("  → blocks"), "{texts:#?}");
-    assert_eq!(texts[9], "  ↓ 2 more below", "{texts:#?}");
+    assert!(texts[7].starts_with("  → cradle"), "{texts:#?}");
+    assert_eq!(texts[9], "  ↓ 4 more below", "{texts:#?}");
 }
 
 #[test]

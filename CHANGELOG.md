@@ -12,6 +12,19 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Changed
+
+- **The spinners are redrawn, and each moves at a speed of its own.**
+  `/spinner` now lists eleven, from the slowest to the fastest: `tide`,
+  `pulse` and `helix` are slow, `wave`, `gravity`, `cradle` and `sparkle` are
+  steady, and `dots`, `comet`, `orbit` and `bars` are fast. Type one of those
+  three words to see only the spinners at that speed. They all take their
+  colours from your theme. `gravity`, still the default, hops at a gentler
+  pace and now reaches both walls, and `sparkle` is the star that Claude Code
+  users know. `blocks` and `line` are gone: a folder that used one starts from
+  the last spinner you chose anywhere, or from `gravity`.
+  [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
+
 ## [0.25.0] - 2026-12-24
 
 ### Added

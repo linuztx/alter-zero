@@ -13,7 +13,7 @@ the summary. The visible transcript is untouched — a cyan
 ❯ long conversation …
 ● …many turns of replies and tool calls…
 
-(  ●•· ) Compacting… (2s · ↑ 8.1k tokens · esc to interrupt)   ← the turn
+⣀⣀⣀⣀⣀⣘⣃⣀ Compacting… (2s · ↑ 8.1k tokens · esc to interrupt)   ← the turn
 
 ● Context compacted                                            ← the marker
 ───────────────────────────────────────────────────────────────

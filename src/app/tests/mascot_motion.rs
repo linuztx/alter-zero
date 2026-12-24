@@ -132,10 +132,10 @@ fn every_frame_keeps_the_rest_arts_rows_and_never_outgrows_its_width() {
 #[test]
 fn every_frame_is_drawn_in_single_width_glyphs_the_art_already_uses() {
     // The rest art's rule (docs/rendering/table-streaming.md "Wide glyphs"), and its
-    // alphabet: the Block Elements the catalog is drawn in, plus the three
-    // sparks the `sparkle` spinner already puts on screen, the marks that
-    // ride beside a sleeper — the `z` of a snore, the `!` of a start — and
-    // the two lines a sleeper's closed eyes are drawn with.
+    // alphabet: the Block Elements the catalog is drawn in, plus three
+    // sparks from a point to a star, the marks that ride beside a sleeper —
+    // the `z` of a snore, the `!` of a start — and the two lines a sleeper's
+    // closed eyes are drawn with.
     for mascot in Mascot::ALL {
         for frame in mascot.motion_frames() {
             for row in frame {

@@ -1,113 +1,171 @@
 # The status spinner styles and the `/spinner` picker
 
-The live status line opens with a **spinner** — the animated glyph(s) before
-the shimmering verb (`⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to
-interrupt)`, `docs/screen/status-indicator.md`). It used to be one animation, the
-comet. The **`/spinner`** command — the ninth composer-replacing inline
-picker, the `/mascot` picker's twin — chooses among nine, previews them
-**live**, and persists the choice across sessions — **per working
-directory**, the `/mascot` picker's rule (`docs/config/per-directory-state.md`).
-The **default is `gravity`**, the ball hopping along its braille track. The
-comet is still the catalog's first row, and `(●•·   )` still means the comet
-wherever these docs sketch one — it is simply no longer what a session with
-no saved choice opens with.
+The live status line opens with a **spinner** — the animated cells before the
+shimmering verb (`⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to
+interrupt)`, `docs/screen/status-indicator.md`). The **`/spinner`** command — a
+composer-replacing inline picker, the `/mascot` picker's twin — chooses among
+eleven, previews them **live**, and persists the choice across sessions — **per
+working directory**, the `/mascot` picker's rule
+(`docs/config/per-directory-state.md`). The **default is `gravity`**, a ball
+hopping along its floor.
 
 ## The catalog
 
-| name      | look                                                     | cadence |
-| --------- | -------------------------------------------------------- | ------- |
-| `comet`   | `(●•·   )` — a Larson-scanner sweep between dim walls     | 80 ms |
-| `gravity` | `⣤⣀⣀⣀⣀⣀⣀⣀` — a ball hopping along a braille track, bouncing off both walls, accent → link (**the default**) | 2.4 s trip, 0.6 s hop |
-| `wave`    | eight braille cells — a wave rolling down the track and reflecting off the walls, in the banner's wash | 3.4 s there and back |
-| `sparkle` | `· ✢ ✳ ✶ ✻ ✽ ✻ ✶ ✳ ✢` — a spark blooming into a star, accent → link | 120 ms |
-| `dots`    | `⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏` — the classic braille spinner            | 80 ms  |
-| `blocks`  | `▙ ▛ ▜ ▟` — the mascots' quadrant glyphs turning, accent → link | 150 ms |
-| `pulse`   | `●` — one dot breathing dim → white at the running tool bullet's cadence | 1 s breath |
-| `bars`    | `▁ ▂ ▃ ▄ ▅ ▆ ▇ █ ▇ …` — a level meter, brightening with height | 60 ms |
-| `line`    | `\| / - \` — the classic ASCII spinner, for any font        | 100 ms |
+Each style is something that moves, drawn at the speed that thing moves at,
+and the list runs from the slowest to the fastest:
+
+| name | opens on | what moves | in time | pace |
+| --- | --- | --- | --- | --- |
+| `tide` | `▁▂▄▆▇▆▄▂` | a swell rolling along a line of bars | 4.8 s a crest | slow |
+| `pulse` | ` ⠶ ` | an orb breathing in to `⢾⣿⡷` and out again | 4.6 s a breath | slow |
+| `helix` | `⠶⣉⣉⠶⠶⣉⣉⠶` | two strands winding round each other | 5.6 s a turn | slow |
+| `wave` | `⠒⠉⠉⠒⠤⣀⣀⠤` | a line rolling down the track | 2.56 s a wavelength | steady |
+| `gravity` | `⣤⣀⣀⣀⣀⣀⣀⣀` | a ball hopping along a floor, wall to wall (**the default**) | 3.2 s there and back, 0.8 s a hop | steady |
+| `cradle` | `  ⣤⢠⡄⣤  ` | Newton's cradle, its ends swinging out in turn | 1.6 s for both ends | steady |
+| `sparkle` | `·` | a star opening from a point to `✽` and closing again | 1.44 s a twinkle, 120 ms a frame | steady |
+| `dots` | `⣤ ⣤ ⣤` | three dots hopping one after another, then a rest | 1.2 s a round, 0.42 s a hop | fast |
+| `comet` | `⠃     ⠠⠤` | a comet falling across, its tail burning out behind it | 0.77 s to cross, the next 1.06 s after it | fast |
+| `orbit` | `⠊ ` | an arc chasing its own tail round a ring | 0.9 s a lap | fast |
+| `bars` | `▁▁▁▁▁` | an equaliser, each bar on a beat of its own | 0.43 s to 0.69 s a beat | fast |
 
 The catalog's **identity** — names, order, descriptions, the `from_name`
 round-trip `spinner.json` reads back through — is the pure `app::Spinner`
-enum (`Default` = `Gravity`). The list's *order* and the default are
-separate things — the picker seats its highlight on the **active** style
-whatever its row, so the catalog can keep opening with the comet while a
-session opens with the ball. Its **look** — every style's frames, cadence and
-colour rule — is styling, so it lives in `ui/theme.rs` beside every other
-styling decision (`SPINNER_*_FRAMES` / `_INTERVAL`, the track geometry, the
-pulse and bars colour endpoints), and `ui::status::spinner_spans(spinner,
-elapsed)` maps one to the other. Two rules every style keeps, pinned by
-`ui/tests/status.rs`: every frame of a style is the **same width** (so the
-verb after it never jitters — the comet's own rule,
-`docs/screen/status-indicator.md`) and every glyph is **single-width** (a wide glyph
-would shear the verb and the metrics after it — `docs/rendering/table-streaming.md`
-*Wide glyphs*).
+enum (`Default` = `Gravity`). The list's *order* and the default are separate
+things: the picker seats its highlight on the **active** style whatever its
+row. Its **look** is `ui::spinner`'s, over the speeds and sizes `ui/theme.rs`
+keeps beside every other styling decision (`SPINNER_*`).
 
-### The two braille tracks
+### Speed is part of the design
 
-`gravity` and `wave` have no frame table. Each draws itself on a **braille
-track** (`ui::status::Track`): eight cells — the comet's footprint, so the
-three wide styles share one width — of 2 × 4 dots each, sixteen dot columns
-by four dot rows inside a single text row. That is the resolution that lets
-a ball visibly *hop* and a wave visibly *roll* where a glyph table can only
-step. A cell is one glyph and so one colour: dim (`status_detail_color()`)
-until something coloured lands on it. The pair is a port of the two braille
-animations in a bouncing-indicator lab script — its canvas, its `tri`
-ping-pong and its `arc` hop — retuned for a fixed eight-cell track and the
-crate's palette.
+The catalog before this one had nine shapes and very nearly one tempo: seven
+of the nine looped in 1.2 s or less, so changing the spinner hardly changed
+how the line *felt*. A shape carries a speed with it. A swell that crosses in
+a second reads as a glitch, and a level meter that takes three reads as stuck.
+So each speed was chosen with its shape, and the list is a scale of them.
 
-- **`gravity`** lays a floor along the bottom dot row and hops a 2 × 2 dot
-  ball along it. Horizontally the ball **ping-pongs** at constant speed with
-  a hard reversal at each wall (`ui::wrap::ping_pong`, one round trip per
-  `SPINNER_GRAVITY_SWEEP`); vertically it follows a parabola
-  (`ui::wrap::hop`, 0 at take-off and landing, 1 at the apex, one hop per
-  `SPINNER_GRAVITY_HOP`). The two periods are 2.4 s and 0.6 s — **four hops a
-  round trip** — so the ball touches down exactly as it meets each wall, where
-  the script's 2.6 s / 0.66 s let the bounces drift against the walls. At
-  rest the ball's bottom row shares the floor's, so it reads as landing rather
-  than hovering; at the apex it sits whole in the top two dot rows. The ball
-  wears the banner gradient by where it is on the track — cyan at the left
-  wall, blue at the right — and the cell it sits in takes its colour.
-- **`wave`** puts one dot per dot column on a sine whose wavelength is the
-  whole track (`SPINNER_WAVE_LENGTH`, so a crest and a trough are always in
-  view), quantised to the four dot rows. Its *phase* ping-pongs:
-  `SPINNER_WAVE_TRAVEL` (3) wavelengths out and the same back per
-  `SPINNER_WAVE_SWEEP`, so the wave rolls right, reflects off the wall and
-  rolls back. Because the travel is a whole number of wavelengths, the frame
-  at the reversal *is* the frame it set out from — no seam. Each cell wears
-  the banner gradient by its place on the track: the mascot's own wash,
-  rolling.
+`the_list_runs_from_slow_to_fast` holds it to that by measuring the rendered
+frames rather than trusting the constants: how many times a second one cell of
+the style lights up, over a minute of the app's own 32 ms frames. It runs from
+0.2 (`tide`, `pulse`) through 0.4 to 0.7 (`wave`, `gravity`, `cradle`,
+`sparkle`) to 1.8 (`bars`), and no style may come in under the one above it.
 
-Both curves are computed in **whole milliseconds** (`ping_pong` folds the
-elapsed onto the way *toward* the far wall; `hop` multiplies integers before
-it divides), so the way back retraces the way out bit for bit: the frame at
-`T − d` equals the frame at `T + d`, which is what makes the reflection
-seamless rather than approximately so. `ping_pong` is the comet's Larson
-sweep as a continuous value.
+A list can't show a speed on a still page, and a search can't see one, so each
+description says it in one of three words, `slow`, `steady` or `fast`, and
+typing the word narrows the list to those styles.
+
+### How a style is drawn
+
+`ui::spinner::spinner_spans(spinner, elapsed)` is a pure function from the
+turn's clock to one span a cell, the last ending in the space before the verb.
+Under it each style is one function from milliseconds to cells, a cell being a
+glyph and how **lit** it is, from 0 to 1. All but the `sparkle`, which has a
+star for each size, draw on two things:
+
+- **Dots** (`Canvas`): a row of braille cells, 2 × 4 dots each. Eight of them
+  are sixteen dot columns by four dot rows inside one text row, which is what
+  lets a ball *hop* and a line *roll* where a table of glyphs could only step.
+  A cell is one glyph and so one colour, and takes the light of its brightest
+  dot. A cell with no dots is a plain space: some fonts draw the blank braille
+  glyph as eight hollow ones.
+- **Bars** (`bar`): `▁` to `▇`, as lit as they are tall. There is no `█`,
+  which would touch the row above.
+
+What makes each one work:
+
+- **`tide`** is one swell the length of the track, so a crest and a trough are
+  always in view.
+- **`pulse`** is an ellipse whose half-width and half-height breathe together.
+  Breathed in it fills its three cells but for the corners.
+- **`helix`** is a sine and its mirror, two dots in every column. They dim
+  where they pass, and that is what puts one strand behind the other.
+- **`wave`** is that sine alone. A wavelength is the whole track, so the end
+  of the line meets its beginning, and it moves on one dot column every 160 ms,
+  exactly five frames, so it never stutters.
+- **`gravity`** lays a floor along the bottom dot row and hops a ball of 2 × 2
+  dots along it, at one speed from wall to wall and on a parabola above the
+  floor. **Four hops a round trip**, so the ball lands exactly as it meets each
+  wall: a ratio that drifted read as random, a whole one reads as a rhythm. Its
+  column goes to the *nearest* dot. Rounded down, as it first was, the ball
+  spent 229 ms of every trip against the left wall and one against the right,
+  so on screen it turned back a dot short. At rest its lower row is the floor's
+  own, so it lands rather than hovers.
+- **`cradle`** swings its end balls on a sine, fast off the knock and slow at
+  the top, rising with the square of how far out they are. The middle ball
+  never moves, and only one end is ever out.
+- **`sparkle`** is the star Claude Code opens its status line with: six sizes
+  from a point to full bloom and back, both ends held for two frames
+  (`·✢✲✶✻✽✽✻✶✲✢·`). It is lit all the way through, since what grows is the star
+  itself. The third size is `✲` where Claude Code has `✳`, or `*` off a Mac:
+  `✳` is an emoji too, which some systems draw as a coloured picture two
+  columns wide (`no_star_is_an_emoji_as_well`), and an ASCII `*` rides high in
+  its cell, so the star would jump.
+- **`dots`** hops its three balls 150 ms apart. All are down again by 0.72 s,
+  and the rest of the round is a pause. Without it the row ripples and has no
+  beat.
+- **`comet`** has a head two dots deep, and no tail of its own: every column
+  the head has passed burns out where it is, over ten of the head's steps. The
+  next comet comes in while the last of that tail is leaving, so the track is
+  never empty.
+- **`orbit`** runs round the eight outer dots of two cells. Its arc stretches
+  from two dots to six over one lap and gathers again over the next, which is
+  what makes it chase rather than turn.
+- **`bars`** gives every bar a beat, and a slower swell that makes some beats
+  louder than others. The periods share no small multiple, so no two bars fall
+  into step and the eye never finds the loop.
+
+Every clock is folded in **whole milliseconds** before it becomes a fraction
+(`phase`, `ping_pong`, `hop`), so a way back retraces its way out dot for dot,
+a loop closes without a seam, and a turn that has run for days still draws the
+frames its first seconds did.
 
 ### Colour
 
-Every style ends its spans in the separator space before the verb, so the
-verb's shimmer starts at the same distance whatever the style's width; the
-comet keeps its eight per-cell spans (white bold head, mid-grey `•`, dim
-rest), the two tracks emit one span per cell (not bold — braille dots are
-dense already, and a synthesized bold blurs them), and every other style is
-**one glyph in one span**, bold, coloured by `glyph_color`:
+A cell's colour is the **banner's wash** where it stands
+(`header_gradient_at()`, the theme's accent → link, which the verb beside it
+and every page title wear — `docs/rendering/theme.md`), faded by its light
+toward one unlit ink, `spinner_unlit_color()`, the palette's `pulse_dim`. Hue
+says where a cell is, and in every style but the `sparkle` light says what is
+moving, so they read as one family and follow `/theme`. The old catalog
+painted five of its nine in plain white and grey.
 
-- `sparkle`, `blocks`, `gravity` and `wave` walk the **banner's gradient**
-  (`header_gradient_start()` → `header_gradient_end()`, the theme's accent →
-  link, `docs/screen/header.md`, `docs/rendering/theme.md`) — the spark by its bloom level
-  (the accent at `·`, the link at `✽`, back down the fade), the
-  block by its turn, the ball by its position, the wave by each cell's place
-  on the track — so the theme's accent rides the status line;
-- `pulse` breathes a raised cosine (`ui::wrap::breath`) from the palette's
-  `pulse_dim` (`tool_pulse_dim()`) up to white — the swell the running tool
-  bullet used to have before it blinked (`docs/rendering/tool-pulse.md`), kept here
-  because a status line's head has to *read* where a cell only has to be
-  noticed — and it shares the bullet's period, so a pulsing status line and a
-  blinking tool cell move in step;
-- `bars` brightens with height, the tool pulse's bright grey at `▁` to white
-  at `█`;
-- `dots` and `line` wear the comet head's white.
+- The low part of a moving shape rests at `SPINNER_REST_LIGHT` rather than
+  going out: a trough, a ball waiting its turn. Only what should fade away goes
+  all the way down: the end of a comet's tail, a breath let out, and the floor
+  under the ball, which is scenery.
+- Nothing is bold. Bold smears dots into a blob, and in the terminal's own
+  colours it brightens them.
+- The `ansi` theme has no shades to blend, so there a cell steps between its
+  colour and the bright-black. A style that moved by light alone could only
+  blink there, so every one of them moves by **shape** as well.
+
+### The rules every style keeps
+
+`ui/tests/spinner.rs` pins them over the whole catalog:
+
+- every frame is one width, eight cells at most, in single-width glyphs, so
+  the verb never jitters or shears (`docs/rendering/table-streaming.md` *Wide
+  glyphs*);
+- nothing but dots, bars and spaces, and for the `sparkle` alone its stars: a
+  spinner never opens the line with a mark that means something elsewhere, as
+  two of the old styles did with a cell's `●` (`docs/architecture/tui-design.md`
+  *Glyphs*). A star shut is the `·` that parts facts, but it stands at the head
+  of the line with nothing before it to part;
+- the wash, never bold, and lit all the way at some point;
+- never a blank frame, and never two seconds without a change, in any theme;
+- its place on the scale of speeds.
+
+### Retired names
+
+`blocks` and `line` are gone. `comet`, `dots`, `pulse` and `bars` are new
+drawings under the names they had, while `gravity`, `wave` and `sparkle` are
+what they were at a gentler pace, but that the wave rolls one way now instead
+of there and back. A `spinner.json` that names a retired style still parses:
+`Spinner::from_name` finds nothing, so that one value reads as absent while
+every other entry stands (`a_retired_style_costs_only_its_own_choice`). The
+directory then starts as a new one does (*Applying a selection*), from the
+last choice made anywhere, or from the default if that names a retired style
+too. No retired name maps to a new one: what was chosen was a look, and none
+of these is it.
 
 ## The `/spinner` picker
 
@@ -122,12 +180,12 @@ columns over this catalog — the preview sits **beside** the list, the
 
   ❯
 
-    comet     (●•·   )      Gravity
-  → gravity   ⣤⣀⣀⣀⣀⣀⣀⣀ ✓    A ball hopping along the track, wall to wall
-    wave      ⠔⠉⠉⠑⠤⣀⣀⡠
-    sparkle   ·             ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)
-    dots      ⠋
-    (2/9)
+    helix     ⠶⣉⣉⠶⠶⣉⣉⠶      Gravity
+    wave      ⠒⠉⠉⠒⠤⣀⣀⠤      A ball on a steady hop, wall to wall
+  → gravity   ⣤⣀⣀⣀⣀⣀⣀⣀ ✓
+    cradle      ⣤⢠⡄⣤        ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)
+    sparkle   ·
+    (5/11)
 
   ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
@@ -142,15 +200,15 @@ On a narrower one the same preview stacks under the list:
 
   ❯
 
-    comet     (●•·   )
+    helix     ⠶⣉⣉⠶⠶⣉⣉⠶
+    wave      ⠒⠉⠉⠒⠤⣀⣀⠤
   → gravity   ⣤⣀⣀⣀⣀⣀⣀⣀ ✓
-    wave      ⠔⠉⠉⠑⠤⣀⣀⡠
+    cradle      ⣤⢠⡄⣤
     sparkle   ·
-    dots      ⠋
-    (2/9)
+    (5/11)
 
   Gravity
-  A ball hopping along the track, wall to wall
+  A ball on a steady hop, wall to wall
 
   ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)
 
@@ -162,11 +220,11 @@ Deliberately the `/theme` picker's layout — the picker family's page
 (`docs/architecture/view-flow.md` *A picker's page*): a `Select spinner` title over a dim
 line saying the choice is saved for this directory
 (`docs/config/per-directory-state.md`), the same inline frame and `❯`
-type-to-search (matching names *and* descriptions, so `braille` finds
-`dots`), the rows with the family's `→` and the bold name on the selection
+type-to-search (matching names *and* descriptions, so `slow` finds the slow
+ones), the rows with the family's `→` and the bold name on the selection
 under the `❯`, every other row indented under it, a five-row window around
 the highlighted style over the `(n/total)` counter — where `↑`/`↓` rows
-would come and go and move the frame as the selection walks the nine
+would come and go and move the frame as the selection walks the eleven
 styles — `/theme`'s caption over the preview (the style's name as a bold
 title over its description in the frame's dim), and a hint led by the
 navigation — plus the thing a spinner picker exists for: the page is
@@ -176,8 +234,8 @@ navigation — plus the thing a spinner picker exists for: the page is
   widest name in the **whole catalog** plus `SPINNER_MENU_GAP` — never just
   the listed rows', so a search moves neither the spinners nor the preview
   beside them — and after it each row draws its style's frame through the
-  same `spinner_spans` the status line uses, so the nine styles compare at a
-  glance, all turning at once. The session's current style carries the
+  same `spinner_spans` the status line uses, so the styles compare at a
+  glance, each moving at its own speed. The session's current style carries the
   `/model` picker's green `✓` after its spinner, and the open seats the
   highlight on it.
 - **The highlighted style previews as a whole status line** — a sample
@@ -194,15 +252,13 @@ navigation — plus the thing a spinner picker exists for: the page is
   same value exactly as a real turn's do.
 - **Beside the list on a wide terminal, under it on a narrow one.** The
   preview sits beside the list once the terminal has room for the list
-  column (the widest row the catalog can paint, 24 columns, since the comet
-  and the two tracks are eight cells wide), then `SPINNER_PREVIEW_GAP` (4,
+  column (the widest row the catalog can paint, 24 columns, since the widest
+  styles are eight cells), then `SPINNER_PREVIEW_GAP` (4,
   the `/theme` gap), then `SPINNER_PREVIEW_MIN_COLS` (44, the `/theme`
   sample's width: room for the sample line with a minute on its clock).
   That is 72 columns, so a standard 80-column terminal gets it, with a
   52-column preview column. Every description is short enough to read whole
-  there: three were cut off at 80 columns when they first moved beside the
-  list, so they were shortened
-  (`a_standard_terminal_shows_every_caption_whole`). Under that the preview
+  there (`a_standard_terminal_shows_every_caption_whole`). Under that the preview
   stacks under the list after a gap, inset two columns. There is one
   breakpoint, and the sample reads whole at it. The list column is a
   constant of the catalog, so neither ↑/↓ nor a search nor a tick moves the
@@ -216,10 +272,9 @@ navigation — plus the thing a spinner picker exists for: the page is
   itself on the first draw after the picker closes or the last match
   disappears. An empty result has no moving rows or preview. A running
   turn above it still animates, and a matching search restarts the preview.
-- **The page never moves while it animates.** Styles differ in width (the
-  comet and the two tracks are eight cells, the rest one) but every style is
-  exactly one row, so neither the selection nor the clock changes the page
-  height — the `/settings` always-emit rule, pinned by
+- **The page never moves while it animates.** Styles differ in width (from
+  one cell to eight) but every style is exactly one row, so neither the
+  selection nor the clock changes the page height — the `/settings` always-emit rule, pinned by
   `the_page_height_is_stable_across_selections_and_ticks`. Laid side by
   side the page is fifteen rows against the stacked page's twenty.
 
@@ -250,7 +305,7 @@ between the reserved overflow slots, each still wearing its own live
 spinner — under the header while it fits, then without it — so the search
 line, the highlighted style and the hint stay on screen where
 bottom-anchoring the whole page flowed them into scrollback.
-The glyph column is sized off the whole catalog, not the three in view, so
+The spinner column is sized off the whole catalog, not the three in view, so
 it holds still as the window scrolls. On a terminal shorter still the
 compact page sheds what is left one row at a time and never its search line
 (`docs/architecture/view-flow.md` *Below the compact page*) — the `↑`/`↓` pair, the
@@ -313,25 +368,19 @@ wears it.
 - **Why `/spinner` and not `/status`?** `/status` reads as "show me the
   session's status" (the command Claude Code gives that name). The spinner
   is precisely the part being chosen.
-- **Why are the frames in `ui/theme.rs` and not on the enum, like
-  `Mascot::art()`?** The mascot's art is *content* the banner colours; a
-  spinner's frames, cadence and colour rule are its whole look — pure
-  styling, which this crate keeps in one file so a retheme touches one
-  place. The enum knows nothing about glyphs, and `spinner_spans` is the
-  only mapping.
-- **Why are the two tracks drawn and not tabled?** Their motion runs on two
-  independent periods (the ball's trip and its hop; the wave's sweep and its
-  wavelength), so a table of their frames would run to hundreds of entries
-  and still quantise the motion to the table's step. Drawing from `elapsed`
-  costs a few dozen dot writes per frame and keeps the same purity every
-  other spinner has: the phase comes from the boundary clock, nothing else.
-- **Why four hops a round trip?** So the ball lands exactly as it reaches
-  each wall. The script's 2.6 s / 0.66 s let the bounce drift against the
-  walls, which reads as random; a whole ratio reads as a rhythm.
-- **Why one span per one-cell style?** The comet's per-cell spans exist so
-  each cell can carry its own fade step. A one-glyph style has nothing to
-  fade across, and the `/spinner` rows and `VERB_START` arithmetic in the
-  tests both read simpler for it.
+- **Why is the drawing not on the enum, like `Mascot::art()`?** The mascot's
+  art is *content* the banner colours; a spinner's shape, speed and light are
+  its whole look. The enum knows nothing about glyphs, `ui::spinner` is the
+  only mapping, and the speeds and sizes sit in `ui/theme.rs` where every
+  other styling decision does.
+- **Why are they drawn and not tabled?** `gravity` alone runs on two periods
+  and `bars` on ten, so a table of frames would run to hundreds of entries and
+  still quantise the motion to its step. Drawing from `elapsed` costs a few
+  dozen dot writes a frame and keeps the phase coming from the boundary's
+  clock and nothing else.
+- **Why no plain-ASCII style any more?** `line` was there for a font with no
+  braille. `tide` and `bars` are that now: they draw in Block Elements, which
+  a terminal that shows the banner's mascot already has.
 - **Why not also restyle the `● Thinking…` header or the tool bullet?** They
   are not spinners: the header borrows the tool cell's bullet because it
   *means* the same thing (`docs/rendering/thinking-stream.md`), and both keep the
@@ -358,41 +407,46 @@ wears it.
   `render_spinner_picker`; `ui::model_view::PreviewLayout` (over
   `SPINNER_PREVIEW_GAP` and `SPINNER_PREVIEW_MIN_COLS`) lays the preview
   beside the list or under it.
-- `ui::status::Track` (private) — the eight-cell braille canvas the two
-  tracks draw on; `ui::wrap::{breath, ping_pong, hop}` — the motion curves
-  (`pulse`; the tracks).
+- `ui::spinner` (private) — `spinner_spans`, a function a style, the braille
+  `Canvas` and the `bar` they draw with, and the motion curves (`phase`,
+  `ping_pong`, `swell`, `breath`, `hop`).
 - `tui::spinner::Session::select_spinner`, `tui::config::{spinner_json_path,
   adopt_look, save_look}`.
 
 ## Tests
 
-- `app/tests/spinner.rs` — the catalog (nine styles listed comet-first;
-  gravity the default, of the enum and of a fresh `App`;
-  distinct bare-word names, `from_name` round-trip), the per-directory
-  persistence format (the round trip under the `spinner` key, the
-  last-and-pinned rule, the lenient parse that refuses the mascot key),
-  the `/spinner` command opening the picker (listed beside `/mascot`), the
-  animation-frame request while open, the preview clock counting from the
-  open, the Ctrl+B hint blanked, and the whole key grammar (filter, the
-  wrapping ↑/↓ against the clamping jump keys, Enter/Space select, Esc/Ctrl+C,
-  owns-every-key, mid-turn use leaving the turn untouched).
-- `ui/tests/status.rs` — every style's frames single- and fixed-width, the
-  default line byte-identical to the gravity track at every phase (and
-  opening with the ball on its floor), each style's first frame and its
-  one separator space, the one-span rule, the sparkle's bloom and gradient,
-  the pulse's breath, the bars' brightening, the blocks' gradient, the
-  classic steps; the gravity ball's exact frames at the walls, a quarter hop
-  in and at the apex, its floor under every cell of every frame, its
-  gradient over a dim floor; the wave's two dots per cell, its motion, its
-  seamless reversal and time-symmetric crawl, its gradient wash; and
-  `render_live` wearing the session's style.
+- `app/tests/spinner.rs` — the catalog (its eleven styles in order, a pace word
+  in every description that only ever gets faster down the list; gravity the
+  default, of the enum and of a fresh `App`; distinct bare-word names,
+  `from_name` round-trip), the per-directory persistence format (the round
+  trip under the `spinner` key, the last-and-pinned rule, a retired name
+  costing only its own choice and every kept one still found, the lenient
+  parse that refuses the mascot key), the `/spinner` command opening the
+  picker (listed beside `/mascot`), the animation-frame request while open,
+  the preview clock counting from the open, the Ctrl+B hint blanked, and the
+  whole key grammar (filter, a search for each pace, the wrapping ↑/↓ against
+  the clamping jump keys, Enter/Space select, Esc/Ctrl+C, owns-every-key,
+  mid-turn use leaving the turn untouched).
+- `ui/tests/spinner.rs` — *The rules every style keeps* over the whole
+  catalog, in every theme where a theme could break them; the speeds, measured
+  off a minute of frames; each loop closing without a seam, a hundred thousand
+  loops on as well; and what each style draws: the swell carried along, the
+  orb round and symmetric in time, the strands' mirror, the line unbroken, the
+  ball's exact frames at the walls and the apex over a whole floor, as long
+  against one wall as the other, the cradle's still middle, the star's twelve
+  frames and that none is an emoji, the hops in turn and the rest after them,
+  the comet's fall and its tail, the one arc and its length, the bars out of
+  step.
+- `ui/tests/status.rs` — the default line byte-identical to the gravity track
+  at every phase (and opening with the ball on its floor), each style's first
+  frame and its one separator space, and `render_live` wearing the session's
+  style.
 - `ui/tests/spinner_view.rs` — the framed page (rules, the title over its
   subtitle, search, five rows under the family's `→`, the counter, the
   captioned preview, hint) at a wide and a narrow width, the marker and
-  indent, every row's live glyph (the tracks
-  included), the preview beside the list on one column (an 80-column
+  indent, every row's live spinner, the preview beside the list on one column (an 80-column
   terminal included) and stacked under it after a gap on a narrow one, the
-  one breakpoint with the sample whole at it, the preview and glyph columns
+  one breakpoint with the sample whole at it, the preview and spinner columns
   holding still through ↑/↓ and searches, the caption's bold title over its
   dim description and every caption whole at 80 columns, the rows and
   preview ticking with the clock, the preview following the selection, the
@@ -406,13 +460,13 @@ wears it.
 - `scripts/smoke.sh` Phase 110 — the picker end to end in a real terminal:
   open from the palette seated on the default gravity (its ✓ on a fresh
   config home) with the preview beside the list on 90 columns, the live rows
-  (the ball on its floor, the wave's
-  braille cells) and the track previewing, ↑ moving the preview onto the
-  comet, that preview turning between two captures with
-  no turn running, a filtered
-  Enter switching the style with a toast and a `spinner.json` write, the very
-  next turn's status line opening with the new style mid pre-stream pause, and
-  a **second process against the same config home launching with it**.
+  (the ball on its floor, the helix's and the wave's braille cells) and the
+  highlighted style previewing, ↑ moving the preview onto the wave, that
+  preview moving between two captures with no turn running, a search for a
+  pace, a filtered Enter switching the style with a toast and a
+  `spinner.json` write, the very next turn's status line opening with the new
+  style mid pre-stream pause, and a **second process against the same config
+  home launching with it**.
 - `scripts/smoke.sh` Phase 114 — the per-directory rule end to end, beside
   `/mascot` (`docs/screen/mascot.md` *Tests*): a style chosen in one directory is
   its own and the last, a new directory pins that last, a choice there never

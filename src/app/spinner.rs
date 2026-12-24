@@ -15,9 +15,9 @@
 //! two looks share.
 //!
 //! The catalog here is **identity only** — a name, a description, an order.
-//! What each style *looks* like (its frames, cadence and colours) is styling,
-//! and styling lives with every other styling decision in `ui::theme`
-//! (`spinner_spans` maps a [`Spinner`] to its frames there).
+//! What each style *looks* like is `ui::spinner`'s: `spinner_spans` draws a
+//! [`Spinner`] at a moment of its turn, over the speeds and sizes `ui::theme`
+//! keeps with every other styling decision.
 
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
@@ -28,80 +28,92 @@ const SPINNER_PAGE: usize = TOOL_VIEW_PAGE;
 /// One of the status line's spinner styles — the animation that opens the
 /// `{spinner} {verb}… ({elapsed} · …)` line while a turn is in flight. The
 /// catalog is fixed; [`Spinner::ALL`] lists it in picker order.
+///
+/// Each style is something that moves, drawn at the speed that thing moves
+/// at, so the catalog runs from a swell that takes five seconds to roll by
+/// to a level meter that never sits still (`docs/screen/spinner.md`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Spinner {
-    /// The comet — a Larson-scanner sweep between two dim walls. The status
-    /// line's look before there was a catalog, and the list still opens with
-    /// it; the default moved to [`Gravity`](Self::Gravity).
-    Comet,
-    /// A ball hopping along a braille track and bouncing off both walls —
-    /// the comet's footprint with four dot rows of real vertical motion. The
-    /// default: what a session with no `spinner.json` entry opens with.
+    /// A swell rolling along a line of bars, one crest at a time.
+    Tide,
+    /// An orb of dots breathing in and out.
+    Pulse,
+    /// Two strands winding round each other.
+    Helix,
+    /// A line rolling down the track as a wave.
+    Wave,
+    /// A ball hopping along a floor, wall to wall. The default: what a
+    /// session with no `spinner.json` entry opens with.
     #[default]
     Gravity,
-    /// A wave rolling down the same braille track and reflecting off the
-    /// walls.
-    Wave,
-    /// A spark blooming into a star and back, in the banner's gradient.
+    /// Newton's cradle: a still ball between two that swing out in turn.
+    Cradle,
+    /// A point opening into a star and closing again.
     Sparkle,
-    /// The classic braille dots.
+    /// Three dots hopping one after another, then a rest.
     Dots,
-    /// The mascots' own quadrant block glyphs, turning in the banner's
-    /// gradient.
-    Blocks,
-    /// One dot breathing dim → bright — the running tool bullet's pulse.
-    Pulse,
-    /// A bar rising and falling like a level meter.
+    /// A comet falling across the track, its tail burning out behind it.
+    Comet,
+    /// An arc chasing its own tail round a small ring.
+    Orbit,
+    /// An equaliser: five bars, each on a beat of its own.
     Bars,
-    /// The classic ASCII line, for a font with none of the glyphs above.
-    Line,
 }
 
 impl Spinner {
-    /// Every style, in the order the `/spinner` picker lists them.
-    pub const ALL: [Self; 9] = [
-        Self::Comet,
-        Self::Gravity,
+    /// Every style, in the order the `/spinner` picker lists them: slowest
+    /// first, so the list reads as a scale of speeds.
+    pub const ALL: [Self; 11] = [
+        Self::Tide,
+        Self::Pulse,
+        Self::Helix,
         Self::Wave,
+        Self::Gravity,
+        Self::Cradle,
         Self::Sparkle,
         Self::Dots,
-        Self::Blocks,
-        Self::Pulse,
+        Self::Comet,
+        Self::Orbit,
         Self::Bars,
-        Self::Line,
     ];
 
     /// The lowercase name the picker lists and `spinner.json` records.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Comet => "comet",
-            Self::Gravity => "gravity",
+            Self::Tide => "tide",
+            Self::Pulse => "pulse",
+            Self::Helix => "helix",
             Self::Wave => "wave",
+            Self::Gravity => "gravity",
+            Self::Cradle => "cradle",
             Self::Sparkle => "sparkle",
             Self::Dots => "dots",
-            Self::Blocks => "blocks",
-            Self::Pulse => "pulse",
+            Self::Comet => "comet",
+            Self::Orbit => "orbit",
             Self::Bars => "bars",
-            Self::Line => "line",
         }
     }
 
     /// The one-line description the picker's preview caption shows under
     /// the style's name — short enough to read whole in the preview column
-    /// of a standard 80-column terminal.
+    /// of a standard 80-column terminal, and saying how fast the style moves
+    /// in one of three words, `slow`, `steady` or `fast`, so a search for a
+    /// speed finds it.
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Comet => "A comet sweeping between two dim walls",
-            Self::Gravity => "A ball hopping along the track, wall to wall",
-            Self::Wave => "A wave rolling down the track and back again",
-            Self::Sparkle => "A spark blooming into a star in the banner's cyan",
-            Self::Dots => "The classic braille dots, circling",
-            Self::Blocks => "The mascot's block glyphs, turning in its gradient",
-            Self::Pulse => "One dot breathing dim to bright, like a running tool",
-            Self::Bars => "A bar rising and falling like a level meter",
-            Self::Line => "The classic spinning line, in any font",
+            Self::Tide => "A slow swell rolling in, crest after crest",
+            Self::Pulse => "A slow breath, swelling and settling",
+            Self::Helix => "Two strands winding slowly round each other",
+            Self::Wave => "A steady wave rolling down the track",
+            Self::Gravity => "A ball on a steady hop, wall to wall",
+            Self::Cradle => "Newton's cradle, its ends swinging in steady turn",
+            Self::Sparkle => "A star in a steady twinkle, opening and closing",
+            Self::Dots => "Three dots in a fast hop, one after another",
+            Self::Comet => "A fast comet falling across, its tail burning out",
+            Self::Orbit => "A fast arc whirling round its ring",
+            Self::Bars => "A fast equaliser, each bar to its own beat",
         }
     }
 

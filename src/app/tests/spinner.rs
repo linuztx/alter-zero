@@ -23,22 +23,53 @@ fn names(app: &App) -> Vec<&'static str> {
 // ===== the catalog =====
 
 #[test]
-fn the_catalog_holds_the_nine_styles_in_picker_order() {
+fn the_catalog_holds_the_eleven_styles_in_picker_order() {
+    // Slowest first (`ui::tests::spinner` measures it off the frames), so
+    // the list reads as a scale of speeds (docs/screen/spinner.md).
     let names: Vec<&str> = Spinner::ALL.iter().map(|s| s.name()).collect();
     assert_eq!(
         names,
         [
-            "comet", "gravity", "wave", "sparkle", "dots", "blocks", "pulse", "bars", "line"
+            "tide", "pulse", "helix", "wave", "gravity", "cradle", "sparkle", "dots", "comet",
+            "orbit", "bars"
         ]
     );
+}
+
+/// The words a description says its style's speed in, slowest first.
+const PACES: [&str; 3] = ["slow", "steady", "fast"];
+
+#[test]
+fn every_description_says_how_fast_its_style_moves() {
+    // A still page can't show a speed and a search can't see one, so the
+    // caption puts it in a word: one of three, and down the list they only
+    // ever get faster.
+    let paces: Vec<usize> = Spinner::ALL
+        .iter()
+        .map(|spinner| {
+            let description = spinner.description();
+            let said: Vec<usize> = (0..PACES.len())
+                .filter(|&i| description.contains(PACES[i]))
+                .collect();
+            assert_eq!(said.len(), 1, "{spinner:?}: {description:?}");
+            said[0]
+        })
+        .collect();
+    assert!(paces.is_sorted(), "slow, then steady, then fast: {paces:?}");
+    for (i, pace) in PACES.iter().enumerate() {
+        assert!(
+            paces.iter().filter(|&&said| said == i).count() >= 3,
+            "a real choice of {pace} styles: {paces:?}"
+        );
+    }
 }
 
 #[test]
 fn gravity_is_the_default_style() {
     // What a session with no `spinner.json` entry opens with — and so what
-    // `ui::status_line` renders (docs/screen/spinner.md). The catalog still *lists*
-    // the comet first; the list's order and the default are separate things,
-    // and the picker seats its highlight on the active style either way.
+    // `ui::status_line` renders (docs/screen/spinner.md). The list runs from
+    // slow to fast, so its order and the default are separate things, and the
+    // picker seats its highlight on the active style either way.
     assert_eq!(
         Spinner::default(),
         Spinner::Gravity,
@@ -94,10 +125,10 @@ fn the_spinner_file_round_trips_under_its_own_key() {
     }
     // A file with no entries is byte-for-byte the one-value file it used to be.
     let old = SpinnerFile {
-        last: Some(Spinner::Sparkle),
+        last: Some(Spinner::Tide),
         projects: BTreeMap::new(),
     };
-    assert_eq!(old.to_json(), "{\n  \"spinner\": \"sparkle\"\n}\n");
+    assert_eq!(old.to_json(), "{\n  \"spinner\": \"tide\"\n}\n");
     let mut file = SpinnerFile::default();
     file.record("/a", Spinner::Dots);
     assert_eq!(
@@ -114,11 +145,37 @@ fn a_spinner_choice_is_the_directorys_own_and_the_last_made_anywhere() {
     let mut file = SpinnerFile::parse(r#"{"spinner": "wave"}"#);
     assert_eq!(file.choice_for("/a"), Some(Spinner::Wave));
     assert!(file.adopt("/a"));
-    file.record("/b", Spinner::Line);
+    file.record("/b", Spinner::Orbit);
     assert_eq!(file.choice_for("/a"), Some(Spinner::Wave), "pinned");
-    assert_eq!(file.choice_for("/b"), Some(Spinner::Line));
-    assert_eq!(file.last, Some(Spinner::Line));
-    assert_eq!(file.choice_for("/c"), Some(Spinner::Line));
+    assert_eq!(file.choice_for("/b"), Some(Spinner::Orbit));
+    assert_eq!(file.last, Some(Spinner::Orbit));
+    assert_eq!(file.choice_for("/c"), Some(Spinner::Orbit));
+}
+
+#[test]
+fn a_retired_style_costs_only_its_own_choice() {
+    // A `spinner.json` written before the catalog was redrawn may name a
+    // style it no longer holds. That directory reads as having chosen
+    // nothing and takes the last choice, and every other entry still stands
+    // (docs/screen/spinner.md *Retired names*).
+    for retired in ["blocks", "line"] {
+        assert_eq!(Spinner::from_name(retired), None, "{retired}");
+        let file = SpinnerFile::parse(&format!(
+            r#"{{"spinner": "wave", "projects": {{"/old": {{"spinner": "{retired}"}}, "/new": {{"spinner": "bars"}}}}}}"#
+        ));
+        assert_eq!(file.project("/old"), None, "{retired}");
+        assert_eq!(file.choice_for("/old"), Some(Spinner::Wave), "{retired}");
+        assert_eq!(file.choice_for("/new"), Some(Spinner::Bars), "{retired}");
+        let last = SpinnerFile::parse(&format!(r#"{{"spinner": "{retired}"}}"#));
+        assert_eq!(last.choice_for("/any"), None, "{retired}: the default");
+    }
+    // Every other name that catalog had still finds its style, redrawn.
+    for kept in [
+        "comet", "gravity", "wave", "sparkle", "dots", "pulse", "bars",
+    ] {
+        let style = Spinner::from_name(kept).map(Spinner::name);
+        assert_eq!(style, Some(kept));
+    }
 }
 
 #[test]
@@ -251,51 +308,49 @@ fn up_and_down_wrap_at_the_ends() {
     assert_eq!(
         app.highlighted_spinner(),
         Some(Spinner::Gravity),
-        "opens on the active style — the default, the list's second row"
+        "opens on the active style — the default, midway down the list"
     );
     app.on_key(key(KeyCode::Up));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Comet),
+        Some(Spinner::Wave),
         "↑ steps up the list"
     );
+    app.on_key(key(KeyCode::Home));
+    assert_eq!(app.highlighted_spinner(), Some(Spinner::Tide), "Home");
     app.on_key(key(KeyCode::Up));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Line),
+        Some(Spinner::Bars),
         "↑ from the first row wraps to the last"
     );
     app.on_key(key(KeyCode::Down));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Comet),
+        Some(Spinner::Tide),
         "↓ from the last row wraps to the first"
     );
     app.on_key(key(KeyCode::End));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Line),
+        Some(Spinner::Bars),
         "End clamps at the bottom"
     );
     app.on_key(key(KeyCode::PageUp));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Comet),
+        Some(Spinner::Tide),
         "PageUp clamps at the top"
     );
-    app.on_key(key(KeyCode::Down));
-    app.on_key(key(KeyCode::Down));
-    app.on_key(key(KeyCode::Home));
-    assert_eq!(app.highlighted_spinner(), Some(Spinner::Comet), "Home");
 }
 
 #[test]
 fn typing_filters_the_rows_and_resets_the_selection() {
     let mut app = spinner_app();
     app.on_key(key(KeyCode::Down));
-    type_chars(&mut app, "spa");
-    assert_eq!(names(&app), ["sparkle"]);
-    assert_eq!(app.highlighted_spinner(), Some(Spinner::Sparkle));
+    type_chars(&mut app, "orb");
+    assert_eq!(names(&app), ["orbit"]);
+    assert_eq!(app.highlighted_spinner(), Some(Spinner::Orbit));
     for _ in 0..3 {
         app.on_key(key(KeyCode::Backspace));
     }
@@ -304,22 +359,30 @@ fn typing_filters_the_rows_and_resets_the_selection() {
 
 #[test]
 fn the_search_matches_descriptions_too() {
-    let mut app = spinner_app();
-    type_chars(&mut app, "braille");
-    assert_eq!(
-        names(&app),
-        ["dots"],
-        "the braille spinner is found by its description"
-    );
+    // So a speed is something to search for: the three words every
+    // description picks from narrow the list to the styles that move at it.
+    for (pace, found) in [
+        ("slow", &["tide", "pulse", "helix"][..]),
+        ("steady", &["wave", "gravity", "cradle", "sparkle"][..]),
+        ("fast", &["dots", "comet", "orbit", "bars"][..]),
+    ] {
+        let mut app = spinner_app();
+        type_chars(&mut app, pace);
+        assert_eq!(names(&app), found, "searching {pace:?}");
+    }
 }
 
 #[test]
 fn enter_selects_the_highlighted_style_and_closes() {
     let mut app = spinner_app();
-    app.on_key(key(KeyCode::Down)); // gravity (the open seat) → wave
+    app.on_key(key(KeyCode::Down)); // gravity (the open seat) → cradle
     let action = app.on_key(key(KeyCode::Enter));
-    assert_eq!(action, Action::SelectSpinner(Spinner::Wave));
-    assert_eq!(app.spinner(), Spinner::Wave, "the pure state already moved");
+    assert_eq!(action, Action::SelectSpinner(Spinner::Cradle));
+    assert_eq!(
+        app.spinner(),
+        Spinner::Cradle,
+        "the pure state already moved"
+    );
     assert!(app.spinner_picker.is_none(), "the picker closed");
 }
 
@@ -328,7 +391,7 @@ fn space_selects_like_enter() {
     let mut app = spinner_app();
     app.on_key(key(KeyCode::End));
     let action = app.on_key(key(KeyCode::Char(' ')));
-    assert_eq!(action, Action::SelectSpinner(Spinner::Line));
+    assert_eq!(action, Action::SelectSpinner(Spinner::Bars));
     assert!(app.spinner_picker.is_none());
 }
 
@@ -408,7 +471,7 @@ fn the_picker_works_mid_turn_without_touching_the_turn() {
     app.on_key(key(KeyCode::Down));
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::SelectSpinner(Spinner::Wave)
+        Action::SelectSpinner(Spinner::Cradle)
     );
     assert!(app.is_streaming(), "the turn is untouched");
     assert!(app.turn_active());
