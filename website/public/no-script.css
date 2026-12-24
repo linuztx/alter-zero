@@ -1,21 +1,35 @@
 /* For a browser with JavaScript off: what would have been painted or worked by
-   hand is taken away, and both install commands are shown.
+   hand is taken away, and everything that would have been said is said.
    See docs/distribution/website.md *How it is drawn*. */
 
-canvas, .stub, .systems, .go, .tabs, .controls, .line, .pit, .kiosk, .claw,
-#derby .intro, #striker .intro, #bugs .note, #closing .small { display: none; }
+canvas, .copy, .systems, .go, .tabs, .ledge, .clearing, .road, .spread, .stage, .blaze, .camera, .counter, .lineup,
+.note, .cloth, .prompt, .foot, .gasnote, #sites .intro, #sites .under { display: none; }
 
-.gate { padding-bottom: 72px; }
-.sign { margin-top: 24px; }
-figure { padding: 0; }
-.chart { padding-left: 0; }
-.closed { justify-content: center; }
+.sign { padding: 0; }
+.board { padding: 14px 20px 18px; background: var(--bark); }
+.hill { padding-bottom: 80px; }
+section { padding-bottom: 60px; }
 
 .commands code[hidden] { display: block; grid-row: 2; visibility: visible; }
-.commands code::before { display: block; margin-top: 8px; color: var(--brick); font: 600 18px/1.5 var(--body); }
+.commands code::before { display: block; margin-top: 8px; color: var(--butter); font: 600 18px/1.5 var(--body); }
 .commands code[data-os=unix]::before { content: 'Linux and macOS'; }
 .commands code[data-os=windows]::before { content: 'Windows PowerShell'; }
 
-.level, .coin { pointer-events: none; }
-.level[aria-pressed] .name { color: var(--brass); }
-.level[aria-pressed] .what { color: var(--cream); }
+#bag { padding-top: 60px; }
+#bag .tell { flex-basis: 100%; }
+#bag h2, #here h2 { color: var(--bark); text-shadow: none; }
+#bag .intro { max-width: none; }
+.label { max-width: none; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 26px 40px; }
+.card { grid-area: auto; visibility: visible; }
+
+.tale { display: block; }
+.tale + .tale { margin-top: 44px; }
+
+.mode, .gas { pointer-events: none; }
+.mode[aria-pressed] { border-left-color: var(--ember); background: none; color: var(--cream); }
+.gas[aria-pressed] { background: #1d1938; color: var(--cream); box-shadow: inset 0 -5px 0 #12102a; }
+
+.leave span[hidden] { display: block; margin-top: 14px; }
+#here { padding-bottom: 20px; background: linear-gradient(#93d2c8, #a9cf5d 460px, #2b6b45 640px, #143f36); }
+
+.lost main { padding-bottom: 64px; }

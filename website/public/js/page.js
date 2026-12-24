@@ -44,10 +44,24 @@ export class Page {
     return y;
   }
 
+  /** An element's box as seen from another's corner. */
+  boxOf(element, from) {
+    return {
+      x: this.leftOf(element) - this.leftOf(from),
+      y: this.topOf(element) - this.topOf(from),
+      w: element.offsetWidth,
+      h: element.offsetHeight,
+    };
+  }
+
   /** Runs `run` in `ms`, unless the same timer is set again first. */
   later(name, ms, run) {
-    clearTimeout(this.timers.get(name));
+    this.forget(name);
     this.timers.set(name, setTimeout(run, ms));
+  }
+
+  forget(name) {
+    clearTimeout(this.timers.get(name));
   }
 
   /**

@@ -1,31 +1,33 @@
 # Alter Zero website
 
-The landing page, meant for `alterzero.dev`: a pixel funfair in plain HTML, CSS
-and JavaScript modules, with no framework, no build step and no dependency.
-[`docs/distribution/website.md`](../docs/distribution/website.md) is the design.
+The landing page, meant for `alterzero.dev`: a campsite in fat pixels, in plain
+HTML, CSS and JavaScript modules, with no framework, no build step and no
+dependency. [`docs/distribution/website.md`](../docs/distribution/website.md) is
+the design.
 
 ```
 website/
 ├── public/                  what a visitor gets, as it is
 │   ├── index.html           the page
-│   ├── 404.html             the fair after closing
+│   ├── 404.html             the raccoon ate it
 │   ├── style.css            how both look; no-script.css is for no JavaScript
+│   ├── card.png             the picture in link previews, taken of the page's top
 │   ├── _headers             the security policy, and what may be cached
 │   ├── _redirects           /install.sh and /install.ps1, to the scripts on main
-│   ├── fonts/, img/         the typefaces with their licences, and the one screenshot
+│   ├── fonts/               the typefaces with their licences
 │   └── js/
 │       ├── facts.js         the benchmark and the install commands
 │       ├── install.js       picking a system, and copying the command
 │       ├── stage.js         runs the scenes: when each draws, and how often
 │       ├── page.js          what a scene knows about the page it is on
 │       ├── pixels.js        fat pixels and dithering
-│       ├── mascots.js       the app's own frames; figures.js draws numbers
-│       ├── main.js          opens the fair; closed.js opens the 404 page
-│       ├── paints.js        the fair's colours; dressing.js its awnings and bubbles
-│       └── stalls/          one file to an attraction
+│       ├── mascots.js       the app's own frames
+│       ├── paints.js        the camp's colours
+│       ├── main.js          opens the camp; lost.js opens the 404 page
+│       └── camp/            the scenes, and what they are made of
 ├── scripts/                 the preview, and the host's rules it serves by
 ├── testkit/                 a stand-in for a browser, for the tests
-├── test/                    facts, links, headers, games and scenes
+├── test/                    facts, links, headers, buttons and scenes
 └── wrangler.toml            what is deployed, and where
 ```
 

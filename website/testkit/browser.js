@@ -4,6 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { Element, parse } from './html.js';
 
+/** A typeface's measures, as shares of its size: above the line, below it, and up to the top of a capital. */
+const [ASCENT, DESCENT, CAP] = [0.9, 0.3, 0.7];
+
 /** Everything a scene may ask of a canvas. Each number has to be one: a real canvas ignores NaN without a word. */
 class Context {
   constructor(canvas) {
@@ -13,9 +16,26 @@ class Context {
     this.words = new Set();
     /** The last sheet of dots that was laid on it. */
     this.sheet = null;
+    /** How many layers as big as itself this frame has laid on it, and the most that any frame did. */
+    this.laid = 0;
+    this.most = 0;
+    /** Where text has been written, as [left, top, right, bottom]: a letter is a solid block here. */
+    this.blocks = [];
   }
 
-  measureText(text) { return { width: text.length * (parseFloat(this.font?.match(/([\d.]+)px/)?.[1]) || 16) * 0.5 }; }
+  get size() { return parseFloat(this.font?.match(/([\d.]+)px/)?.[1]) || 16; }
+  measureText(text) {
+    return { width: text.length * this.size * 0.5, fontBoundingBoxAscent: this.size * ASCENT, fontBoundingBoxDescent: this.size * DESCENT };
+  }
+  /** What a canvas made for reading back holds: its text, and nothing else that was drawn on it. */
+  getImageData(left, top, width, height) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const x = left + (i % width) + 0.5, y = top + Math.floor(i / width) + 0.5;
+      if (this.blocks.some((block) => x > block[0] && y > block[1] && x < block[2] && y < block[3])) data[i * 4 + 3] = 255;
+    }
+    return { data, width, height };
+  }
   putImageData(image) {
     if (image.data.length !== this.canvas.width * this.canvas.height * 4) throw new Error('the picture is not the canvas\'s size');
     this.sheet = image;
@@ -24,11 +44,24 @@ class Context {
     if (!image.width || !image.height) throw new Error('an empty sheet was drawn');
     this.sheet = image.context?.sheet ?? this.sheet;
     this.mark('drawImage', numbers);
+    // The last four say where it goes, if there are that many
+    const [x, y, w = image.width, h = image.height] = numbers.slice(numbers.length > 4 ? 4 : 0);
+    const { width, height } = this.canvas;
+    const shown = (from, size, all) => Math.max(0, Math.min(from + size, all) - Math.max(from, 0)) / all;
+    this.laid += shown(x, w, width) * shown(y, h, height);
+    this.most = Math.max(this.most, this.laid);
+  }
+  /** A canvas is fitted to its box when a frame begins. */
+  setTransform(...numbers) {
+    this.mark('setTransform', numbers);
+    this.laid = 0;
   }
   fillText(text, ...numbers) {
     if (typeof text !== 'string' || /undefined|NaN|null$/.test(text)) throw new Error(`"${text}" was written on a canvas`);
     this.words.add(text);
     this.mark('fillText', numbers);
+    const [x, y] = numbers;
+    if (this.reads) this.blocks.push([x, y - this.size * CAP, x + this.measureText(text).width, y]);
   }
   strokeText(text, ...numbers) { this.fillText(text, ...numbers); }
   mark(what, numbers) {
@@ -36,13 +69,13 @@ class Context {
     this.marks += 1;
   }
 }
-for (const name of ['arc', 'clearRect', 'fillRect', 'moveTo', 'rect', 'setTransform']) {
+for (const name of ['arc', 'clearRect', 'fillRect', 'moveTo', 'rect', 'rotate', 'scale', 'translate']) {
   Context.prototype[name] = function (...numbers) { this.mark(name, numbers); };
 }
-for (const name of ['beginPath', 'fill']) Context.prototype[name] = () => {};
+for (const name of ['beginPath', 'fill', 'restore', 'save']) Context.prototype[name] = () => {};
 
 class Canvas extends Element {
-  getContext() { return (this.context ||= new Context(this)); }
+  getContext(_, { willReadFrequently: reads = false } = {}) { return (this.context ||= Object.assign(new Context(this), { reads })); }
 }
 
 /**
@@ -76,7 +109,7 @@ export function browser(file, {
   const document = parse(html, make);
   document.documentElement = document.querySelector('html');
   document.createElement = make;
-  document.fonts = { ready: Promise.resolve() };
+  document.fonts = { ready: Promise.resolve(), check: () => true };
   document.createRange = () => ({ selectNodeContents(element) { this.element = element; } });
 
   let now = 0, ids = 0;
@@ -91,7 +124,7 @@ export function browser(file, {
   const page = {
     document, scrollY: 0, copied: [], errors: [], selected: null,
     find: (selector) => document.querySelector(selector) || missing(selector),
-    findAll: (selector) => document.querySelectorAll(selector),
+    findAll: (selector) => [...document.querySelectorAll(selector)],
     /** Lets `ms` go by: timers and frames run in the order they are due. */
     async advance(ms) {
       const end = now + ms;
@@ -122,8 +155,10 @@ export function browser(file, {
     get frames() { return queue.filter((job) => job.frame).length; },
     drawn: (canvas) => canvas.context?.marks ?? 0,
     sheet: (canvas) => canvas.context?.sheet,
+    /** The most that one frame has laid on a canvas, in layers as big as the canvas is. */
+    layers: (canvas) => canvas.context?.most ?? 0,
     /** Everything written on the canvases so far. */
-    get words() { return new Set(document.querySelectorAll('canvas').flatMap((canvas) => [...(canvas.context?.words ?? [])])); },
+    get words() { return new Set(page.findAll('canvas').flatMap((canvas) => [...(canvas.context?.words ?? [])])); },
     width, height,
   };
   const missing = (selector) => { throw new Error(`the page has no ${selector}`); };
@@ -152,6 +187,8 @@ export function browser(file, {
     navigator: { platform, clipboard: { writeText: async (text) => { if (!clipboard) throw new Error('refused'); page.copied.push(text); } } },
     performance: { now: () => now },
     matchMedia: () => motion,
+    // The type is as big as its line of the layout has room for
+    getComputedStyle: (element) => ({ fontSize: `${element.offsetHeight / (ASCENT + DESCENT)}px` }),
     getSelection: () => ({ removeAllRanges() { page.selected = null; }, addRange(range) { page.selected = range.element; } }),
     addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); },
     removeEventListener: () => {},

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { exists, read, table } from '../testkit/repo.js';
 import { parse } from '../testkit/html.js';
-import { BENCH, COMMANDS, DOMAIN } from '../public/js/facts.js';
+import { AGENTS, BENCH, COMMANDS, DOMAIN } from '../public/js/facts.js';
+import { TABS } from '../public/js/camp/pitches.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const file = (path) => readFileSync(new URL(path, PUBLIC), 'utf8');
@@ -24,7 +25,7 @@ for (const { name, page: html } of PAGES) {
   });
 
   test(`${name}: everything it loads is a file of ours`, () => {
-    const loads = html.querySelectorAll('[src]').map((element) => element.getAttribute('src'));
+    const loads = [...html.querySelectorAll('[src]')].map((element) => element.getAttribute('src'));
     for (const link of html.querySelectorAll('link')) {
       if (link.getAttribute('rel') !== 'canonical') loads.push(link.getAttribute('href'));
     }
@@ -60,7 +61,7 @@ for (const { name, page: html } of PAGES) {
   });
 
   test(`${name}: its links go somewhere`, () => {
-    const ids = html.querySelectorAll('[id]').map((element) => element.id);
+    const ids = [...html.querySelectorAll('[id]')].map((element) => element.id);
     assert.equal(new Set(ids).size, ids.length, 'an id is used twice');
     for (const link of html.querySelectorAll('a')) {
       const href = link.getAttribute('href');
@@ -84,7 +85,7 @@ for (const { name, page: html } of PAGES) {
     };
     follow(entry.slice(1));
     needed.delete(entry.slice(1));
-    const preloaded = html.querySelectorAll('link[rel=modulepreload]').map((link) => link.getAttribute('href').slice(1));
+    const preloaded = [...html.querySelectorAll('link[rel=modulepreload]')].map((link) => link.getAttribute('href').slice(1));
     assert.deepEqual(preloaded.toSorted(), [...needed].toSorted());
   });
 }
@@ -102,6 +103,12 @@ test('the style sheet asks for nothing but our own files', () => {
     assert.doesNotMatch(css, /@import|https?:/);
     for (const [, path] of css.matchAll(/url\(["']?([^"')]+)["']?\)/g)) assert.ok(existsSync(new URL(path.replace(/^\//, ''), PUBLIC)), path);
   }
+});
+
+test('the menu lies over the headline, whose box reaches up across it', () => {
+  const [, nav] = file('style.css').match(/^nav \{([^}]*)\}/m);
+  assert.match(nav, /position: relative;/);
+  assert.match(nav, /z-index: [1-9]/);
 });
 
 /** The width and height written in a PNG's header. */
@@ -125,26 +132,28 @@ test('its icons are the app\'s own mark', () => {
   assert.deepEqual(size('touch-icon.png'), [180, 180]);
 });
 
-test('each ticket carries both install commands, and shows one', () => {
-  const tickets = page.querySelectorAll('.ticket');
-  assert.equal(tickets.length, 2);
-  for (const ticket of tickets) {
-    const codes = ticket.querySelectorAll('code');
+test('each install board carries both commands, and shows one', () => {
+  const boards = [...page.querySelectorAll('[data-install]')];
+  assert.equal(boards.length, 2);
+  for (const board of boards) {
+    const codes = [...board.querySelectorAll('code')];
     assert.deepEqual(Object.fromEntries(codes.map((code) => [code.dataset.os, words(code)])), COMMANDS.repository);
     assert.deepEqual(codes.map((code) => code.hidden), [false, true]);
-    const pressed = ticket.querySelectorAll('button[data-os]').map((button) => [button.dataset.os, button.getAttribute('aria-pressed')]);
+    const pressed = [...board.querySelectorAll('button[data-os]')].map((button) => [button.dataset.os, button.getAttribute('aria-pressed')]);
     assert.deepEqual(pressed, [['unix', 'true'], ['windows', 'false']]);
   }
 });
 
 test('the results are the README\'s table, version for version', () => {
-  const rows = page.querySelectorAll('.results tbody tr').map((row) => row.children.map(words));
+  const rows = [...page.querySelectorAll('.results tbody tr')].map((row) => row.children.map(words));
   assert.deepEqual(rows, table(README, 'Coding agent').map(([name, version, ...figures]) => [`${name} ${version}`, ...figures]));
 });
 
-test('the race says its result to somebody who can\'t see it', () => {
-  const label = page.querySelector('#derby canvas').getAttribute('aria-label');
-  for (const time of BENCH.startup.values) assert.ok(label.includes(String(time)), String(time));
+test('the race to pitch says its result to somebody who can\'t see it', () => {
+  const label = page.querySelector('#sites canvas[role=img]').getAttribute('aria-label');
+  for (const [i, time] of BENCH.startup.values.entries()) assert.ok(label.includes(`${AGENTS[i]} in ${time} ms`), label);
+  // And the same before the scripts have come as after
+  assert.equal(label, TABS.startup.seen('startup'));
 });
 
 test('it says when and on what the agents were measured, as the benchmark\'s own pages do', () => {
@@ -155,10 +164,19 @@ test('it says when and on what the agents were measured, as the benchmark\'s own
   assert.match(read('docs/performance/startup.md'), /Intel Core i5-13420H/);
 });
 
-// The coin's name where the page calls a provider by the plan somebody has rather than by the app's name for it
-const CALLED = { 'Agent Zero API': 'Agent Zero', 'ChatGPT Codex': 'ChatGPT', 'Anthropic Console': 'Claude Console', 'xAI Grok': 'SuperGrok' };
+test('everything he packed has a label that says what it is, and one is out to read', () => {
+  const things = [...page.querySelectorAll('[data-gear]')];
+  assert.equal(things.length, 14);
+  assert.deepEqual([...page.querySelectorAll('[data-card]')].map((card) => card.dataset.card), things.map((thing) => thing.dataset.gear));
+  const pressed = things.filter((thing) => thing.getAttribute('aria-pressed') === 'true').map((thing) => thing.dataset.gear);
+  assert.deepEqual(pressed, ['map']);
+  assert.deepEqual([...page.querySelectorAll('[data-card][data-on=true]')].map((card) => card.dataset.card), pressed);
+});
 
-test('there is a coin for every provider the app ships with, in the row for how you connect to it', () => {
+// The app's name for a provider, where the page calls it by the name on the bill
+const CALLED = { 'Agent Zero API': 'Agent Zero', 'ChatGPT Codex': 'ChatGPT' };
+
+test('there is gas for every provider the app ships with, on the shelf for how you connect to it', () => {
   const providers = read('providers.toml').split(/^\[providers\.(?=\w+\]$)/m).slice(1);
   const expected = providers.map((text) => {
     const own = text.split(/^\[/m)[0];
@@ -167,23 +185,24 @@ test('there is a coin for every provider the app ships with, in the row for how 
     const way = !auth ? 'key' : auth === 'optional_key' ? 'own' : /unofficial/.test(value('description')) ? 'odd' : 'sign';
     return `${way}: ${CALLED[value('name')] || value('name')}`;
   });
-  const coins = page.querySelectorAll('[data-way]').map((coin) => `${coin.dataset.way}: ${words(coin)}`);
-  assert.deepEqual(coins.filter((coin) => !coin.startsWith('junk')).toSorted(), expected.toSorted());
+  const shelves = [...page.querySelectorAll('[data-way]')];
+  const gas = shelves.flatMap((shelf) => [...shelf.querySelectorAll('[data-gas]')].map((can) => `${shelf.dataset.way}: ${words(can)}`));
+  assert.deepEqual(gas.toSorted(), expected.toSorted());
 });
 
-test('the height chart has the app\'s permission modes, most trusting first, on its default', () => {
+test('the fire has the app\'s permission modes, most careful first, and is lit for its default', () => {
   const source = read('src/permission.rs').match(/pub enum PermissionMode \{([\s\S]*?)\n\}/)[1];
   const modes = [...source.matchAll(/^ {4}(\w+),$/gm)].map(([, mode]) => mode);
-  const levels = page.querySelectorAll('[data-mode]');
-  assert.deepEqual(levels.map((level) => words(level.querySelector('.name'))), modes.toReversed());
+  const choices = [...page.querySelectorAll('[data-mode]')];
+  assert.deepEqual(choices.map((choice) => words(choice.querySelector('b'))), modes);
   const [, usual] = source.match(/#\[default\]\n\s+(\w+),/);
-  const pressed = levels.filter((level) => level.getAttribute('aria-pressed') === 'true');
-  assert.deepEqual(pressed.map((level) => level.dataset.mode), [usual.toLowerCase()]);
-  assert.match(words(pressed[0]), /The default\./);
+  const pressed = choices.filter((choice) => choice.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(pressed.map((choice) => choice.dataset.mode), [usual.toLowerCase()]);
+  assert.match(words(pressed[0]), /the default/);
 });
 
 test('the cron line is the one in the guide, and its flags are the app\'s', () => {
-  const line = words(page.querySelector('#closing code.listing'));
+  const line = words(page.querySelector('#night .listing'));
   assert.ok(read('docs/guides/scripting-and-ci.md').includes(line), line);
   const cli = read('src/cli.rs');
   for (const [flag] of line.matchAll(/--[a-z-]+/g)) assert.ok(cli.includes(flag), flag);
@@ -191,13 +210,74 @@ test('the cron line is the one in the guide, and its flags are the app\'s', () =
 
 test('the slash commands and keys it mentions are the app\'s', () => {
   const guide = read('docs/guides/commands-and-keys.md');
-  const scripts = readdirSync(new URL('js/stalls/', PUBLIC)).filter((name) => name.endsWith('.js')).map((name) => file(`js/stalls/${name}`)).join('\n');
-  const said = `${words(page.querySelector('body'))}\n${scripts}`;
-  const commands = new Set([...said.matchAll(/(?<=[\s>])\/(login|model|mascot)\b/g)].map(([command]) => command));
-  assert.deepEqual([...commands].toSorted(), ['/login', '/mascot', '/model']);
+  const commands = [...page.querySelectorAll('code.chip')].map(words).filter((text) => text.startsWith('/'));
+  assert.deepEqual(commands, ['/goal', '/mcp', '/skills', '/resume', '/secrets', '/hooks', '/login', '/model']);
   for (const command of commands) assert.ok(guide.includes(`\`${command}\``) || guide.includes(`\`${command} `), command);
-  for (const key of ['Shift+Tab', 'Ctrl+O', 'Ctrl+D']) {
-    assert.ok(said.includes(key), key);
-    assert.ok(guide.includes(key), key);
+  const keys = [...page.querySelectorAll('kbd.chip')].map(words);
+  assert.deepEqual(keys, ['Esc Esc', 'Ctrl+O', 'Ctrl+D', 'Ctrl+B', 'Shift+Tab']);
+  for (const key of keys) assert.ok(guide.includes(key), key);
+});
+
+test('how to leave is what the guide says, for either system', () => {
+  const guide = read('docs/guides/installation.md');
+  const [unix, windows] = page.querySelectorAll('.leave [data-os]');
+  assert.deepEqual([unix, windows].map((way) => [way.dataset.os, way.hidden]), [['unix', false], ['windows', true]]);
+  const steps = [unix, windows].map((way) => [...way.querySelectorAll('code')].map(words));
+  assert.deepEqual(steps, [
+    ['rm ~/.local/bin/alter-zero ~/.local/bin/az', '~/.alter-zero/'],
+    ['alter-zero.exe', 'az.exe', '%LOCALAPPDATA%\\AlterZero\\bin', '.alter-zero'],
+  ]);
+  for (const step of steps.flat()) assert.ok(guide.includes(step), step);
+});
+
+/** The style sheet's rule for exactly this selector, as its properties. */
+const rule = (selector) => {
+  const [, body] = file('style.css').match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`)) || [];
+  assert.ok(body, `no rule for ${selector}`);
+  return Object.fromEntries([...body.matchAll(/([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+};
+
+/** What the app paints with a role of its default theme. */
+const role = (name) => {
+  const [, theme] = read('src/ui/palette.rs').match(/const MOCHA: Palette = Palette \{([\s\S]*?)\n\};/);
+  return `#${theme.match(new RegExp(`\\b${name}: Color::Rgb\\(0x(..), 0x(..), 0x(..)\\)`)).slice(1).join('')}`.toLowerCase();
+};
+
+test('the stories are told in the app\'s own colours', () => {
+  const screen = rule('.screen');
+  // The app's dim is under 4.5 to 1 on this ground, so the page's is a shade lighter
+  const roles = ['text', 'text_muted', 'accent', 'link', 'success', 'error', 'warning', 'purple', 'user_fg', 'user_bg', 'diff_add_bg', 'diff_del_bg'];
+  for (const name of roles) assert.equal(screen[`--${name.replaceAll('_', '-')}`], role(name), name);
+  assert.equal(screen.color, 'var(--text)');
+});
+
+test('in a story the agent speaks behind a bullet of its text\'s colour, and only a finished tool has the green one', () => {
+  const theme = read('src/ui/theme.rs');
+  const paints = (accessor) => theme.match(new RegExp(`fn ${accessor}\\(\\) -> Color \\{\\s*palette\\(\\)\\.(\\w+)`))[1];
+  assert.match(read('src/ui/message.rs'), /Role::Assistant => \(AI_BULLET, ai_color\(\)\)/);
+  assert.deepEqual([paints('ai_color'), paints('tool_ok_color')], ['text', 'success']);
+  assert.equal(rule('.screen .ok').color, 'var(--success)');
+  for (const tale of [...page.querySelectorAll('[data-tale]')].filter((element) => element.tag === 'div')) {
+    const said = [...tale.querySelectorAll('.said')], tools = [...tale.querySelectorAll('.tool')];
+    assert.ok(said.length >= 2, 'the agent says what it found, and what it did');
+    for (const [lines, classes] of [[said, []], [tools, ['ok']]]) {
+      for (const line of lines) {
+        const bullet = line.children[0];
+        assert.equal(bullet.textContent, '●');
+        assert.deepEqual(bullet.classes(), classes, words(line));
+      }
+    }
+    for (const line of tools) assert.match(words(line), /^● Edit\(\w+\.py\) ⎿ Updated \w+\.py \(\+\d+ -\d+\)$/);
+    // Nothing else on the screen wears a bullet
+    assert.equal([...tale.textContent].filter((c) => c === '●').length, said.length + tools.length);
+  }
+});
+
+test('a story\'s diff adds up to what its header says', () => {
+  const tales = [...page.querySelectorAll('[data-tale]')].filter((element) => element.querySelector('.diff'));
+  assert.equal(tales.length, 2);
+  for (const tale of tales) {
+    const [, added, removed] = words(tale.querySelector('.tool')).match(/\(\+(\d+) -(\d+)\)/).map(Number);
+    assert.deepEqual([tale.querySelectorAll('.add').length, tale.querySelectorAll('.del').length], [added, removed]);
   }
 });

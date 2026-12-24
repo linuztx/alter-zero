@@ -11,7 +11,7 @@ const host = new Host(new URL('public/', SITE));
 const get = (path, origin = `https://${DOMAIN}`) => host.answer(origin + path);
 
 test('a page may load our own files and nothing else', () => {
-  for (const path of ['/', '/404.html', '/no/such/ride']) {
+  for (const path of ['/', '/404.html', '/no/such/site']) {
     const policy = Object.fromEntries(get(path).headers['content-security-policy'].split('; ').map((rule) => rule.split(/ (.*)/)));
     assert.equal(policy['default-src'], "'none'");
     for (const [rule, allowed] of Object.entries(policy)) assert.match(allowed, /^'(self|none)'$/, rule);
@@ -55,27 +55,23 @@ test('every file goes out as what it is', () => {
 });
 
 test('anything else is the 404 page, and nothing outside public/ is ever served', () => {
-  const missing = get('/no/such/ride');
+  const missing = get('/no/such/site');
   assert.equal(missing.status, 404);
-  assert.match(String(missing.body), /This ride is closed/);
+  assert.match(String(missing.body), /The raccoon ate this page/);
   const paths = ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/..%5cpackage.json', '/%', '/js', '/js/', '/_headers', '/_redirects'];
   for (const path of paths) assert.equal(get(path).status, 404, path);
 });
 
 test('the page is light enough for a phone on a train', () => {
   const page = parse(String(get('/').body));
-  const first = ['/', ...page.querySelectorAll('script').map((script) => script.getAttribute('src'))];
+  const first = ['/', ...[...page.querySelectorAll('script')].map((script) => script.getAttribute('src'))];
   for (const link of page.querySelectorAll('link')) {
     if (['stylesheet', 'preload', 'modulepreload'].includes(link.getAttribute('rel'))) first.push(link.getAttribute('href'));
   }
   const size = (path) => get(path).body.length;
   const kilobytes = first.reduce((sum, path) => sum + size(path), 0) / 1024;
-  // Before the host compresses it, and without the picture, which waits until it is scrolled to
+  // Before the host compresses it
   assert.ok(kilobytes < 320, `${Math.round(kilobytes)} KB to open`);
-  for (const picture of page.querySelectorAll('img')) {
-    assert.equal(picture.getAttribute('loading'), 'lazy');
-    assert.ok(size(picture.getAttribute('src')) < 200 * 1024);
-  }
 });
 
 test('it is deployed as files and nothing more, with its own 404 page', () => {
@@ -88,8 +84,8 @@ test('it is deployed as files and nothing more, with its own 404 page', () => {
 
 test('each typeface comes with its licence', () => {
   const fonts = host.files().filter((name) => name.startsWith('fonts/'));
-  const faces = new Set(fonts.filter((name) => name.endsWith('.woff2')).map((name) => name.match(/fonts\/(\w+)/)[1]));
-  assert.equal(faces.size, 3);
+  const faces = new Set(fonts.filter((name) => name.endsWith('.woff2')).map((name) => name.match(/fonts\/([\w-]+)/)[1]));
+  assert.equal(faces.size, 2);
   for (const face of faces) {
     const licence = fonts.find((name) => name.startsWith(`fonts/${face}`) && name.endsWith('.txt'));
     assert.match(String(get(`/${licence}`).body), /SIL OPEN FONT LICENSE Version 1\.1/, face);

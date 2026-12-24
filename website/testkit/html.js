@@ -5,6 +5,13 @@ const VOID = new Set(['br', 'hr', 'img', 'input', 'link', 'meta', 'wbr']);
 const ENTITY = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
 const decode = (text) => text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (entity) => ENTITY[entity]);
 
+/** What a search finds. It can be walked through and counted, but as in a browser it is no array. */
+class Found {
+  constructor(elements) { Object.assign(this, elements, { length: elements.length }); }
+  [Symbol.iterator]() { return Array.prototype.values.call(this); }
+  forEach(call) { Array.prototype.forEach.call(this, call); }
+}
+
 export class Element {
   constructor(tag, attributes = {}) {
     this.tag = tag;
@@ -38,7 +45,7 @@ export class Element {
 
   /** Every element under this one, in the order they are written. */
   all() { return this.children.flatMap((child) => [child, ...child.all()]); }
-  querySelectorAll(selector) { return this.all().filter((element) => element.matches(selector)); }
+  querySelectorAll(selector) { return new Found(this.all().filter((element) => element.matches(selector))); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   closest(selector) { return this.matches(selector) ? this : this.parentNode?.closest(selector) ?? null; }
 

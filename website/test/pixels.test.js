@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Pix, clamp, ease, ink, lerp, mixInk, pickInk } from '../public/js/pixels.js';
-import { DIGITS, figureWidth } from '../public/js/figures.js';
 import { CREST, blocks } from '../public/js/mascots.js';
 
 const bytes = (colour) => [...new Uint8Array(new Uint32Array([colour]).buffer)];
@@ -159,20 +158,4 @@ test('clamp and ease stay inside their ends', () => {
   assert.equal(ease(0.5), 0.5);
   assert.equal(ease(2), 1);
   assert.equal(lerp(10, 20, 0.25), 12.5);
-});
-
-test('the ten drawn digits are ten different shapes on one grid', () => {
-  const shapes = Object.values(DIGITS);
-  assert.equal(shapes.length, 10);
-  assert.equal(new Set(shapes.map(String)).size, 10);
-  for (const rows of shapes) {
-    assert.equal(rows.length, 7);
-    for (const row of rows) assert.match(row, /^[01]{5}$/);
-  }
-});
-
-test('a figure is as wide as its digits, five dots each and one between', () => {
-  assert.equal(figureWidth('1', 4), 5 * 4);
-  assert.equal(figureWidth('19', 4), 11 * 4);
-  assert.equal(figureWidth('0.5', 1), 5 + 1 + 1 + 1 + 5);
 });
