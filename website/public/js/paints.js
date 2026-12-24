@@ -1,54 +1,57 @@
-// The fair's paints. A letter names an ink, so that a sprite can be typed out.
+// The dive's paints. A letter names an ink, so that a sprite can be typed out.
 // See docs/distribution/website.md *How it is drawn*.
 import { clamp, ink, mixInk } from './pixels.js';
 
-/** Sunset at the top of the page to midnight at the bottom. */
-export const SKY = [
-  '#ffc566', '#ffa35a', '#ff7d5c', '#ef5d6e', '#d0467c', '#a63681', '#7d2b7c',
-  '#592270', '#3f1c62', '#2c1650', '#20113f', '#170c30', '#0f0823',
-].map(ink);
+const ramp = (...hexes) => hexes.map(ink);
 
-const inks = (paints) => Object.fromEntries(Object.entries(paints).map(([name, hex]) => [name, ink(hex)]));
+/** The water, from the surface to the seabed. */
+export const SEA = ramp(
+  '#5fd0be', '#2ca9a1', '#148189', '#0d6c79', '#0a5868', '#084658',
+  '#063649', '#052939', '#041d2b', '#03131f', '#020c15', '#02080f',
+);
 
-/** A capital is the light one of a pair, a small letter its shade; `K` draws every outline. */
-export const INK = inks({
-  K: '#1a0b1f', k: '#3a1230',
-  W: '#fff1d0', w: '#e3c9a0', v: '#b08a62',
-  R: '#e5383b', r: '#a81f33', q: '#6e1228',
-  Y: '#ffe27a', y: '#ffb62e', o: '#c9761a',
-  T: '#1cbba9', t: '#0d7a78', u: '#0a4f56',
-  P: '#ff7aa2', p: '#b83a6e', b: '#4a1742',
-  B: '#5aaeff', D: '#2a6fc0',
-  G: '#8be08f', g: '#3f9b57',
-  L: '#d49a58', l: '#a06a36', m: '#6e4323', n: '#43261a',
-  S: '#d7ddec', s: '#93a0bd', z: '#5c6788', x: '#343b57',
-  V: '#b39cff', c: '#89cbf2',
-});
+/** The sky, from the top of the page to the horizon. */
+export const SKY = ramp('#ffbd2b', '#ffc83f', '#ffd35a', '#ffdf7d', '#ffeba8', '#fff6d3');
+
+/** A small letter is the shade of its capital. Outlines are `N` in the sun, `K` under water and `k` round brass. */
+export const INK = Object.fromEntries(Object.entries({
+  N: '#0b2b35', K: '#0b1c23', k: '#3a210b',
+  W: '#ffffff', F: '#f3fff9', C: '#fff3d6', c: '#e3bf84',
+  R: '#f0593f', r: '#c23d31', E: '#ff9a84', e: '#e5483a',
+  Y: '#ffd23f', y: '#d9900f', L: '#eac27a', l: '#c79a5b',
+  G: '#c9f5ff', g: '#0a4452', D: '#04222b', M: '#1b7f88',
+}).map(([name, hex]) => [name, ink(hex)]));
 
 /** Light to dark, for `pickInk`. */
-export const RAMP = Object.fromEntries(Object.entries({
-  red: 'RRrq', cream: 'WWwv', wood: 'Llmn', teal: 'TTtu', gold: 'YYyo', steel: 'Sszx', pink: 'PPpb', blue: 'BBDx',
-}).map(([name, letters]) => [name, [...letters].map((letter) => INK[letter])]));
+export const RAMP = {
+  gold: ramp('#fff0a3', '#ffdd55', '#ffc727', '#eda41b', '#c57a12', '#8a4d10'),
+  brass: ramp('#fff0a3', '#ffd95a', '#f2b233', '#cc8420', '#93571a', '#5c3414'),
+  copper: ramp('#ffe9c9', '#f7bd8a', '#e08e52', '#b96534', '#823f22', '#4f2417'),
+  iron: ramp('#c3d3d3', '#93abb0', '#657f87', '#435c66', '#2a404a', '#1a2c35'),
+  steel: ramp('#c3d3d3', '#8fb0b3', '#5f838a', '#3b5d66', '#223f49'),
+  red: ramp('#ff8a6b', '#f0593f', '#c23d31'),
+  paper: ramp('#fffbea', '#fff0cf', '#f1d9a6', '#d3b27a', '#9c7a4d'),
+  bottle: ramp('#c9ffe9', '#6fd9b8', '#3aa58f', '#217a72', '#125158'),
+  tank: ramp('#d6fff0', '#8fe6d6', '#3fb6ae', '#1f7f86', '#12545f'),
+};
 
-/** The claw machine's glass, light to dark, and the ring on the slide: Crest shows up best against a night blue. */
-export const GLASS = ['#2f63a8', '#234685', '#1b2c62', '#171b45'].map(ink);
+/** Each mascot's colour, for whatever is written about it. */
+export const HUE = {
+  twin: '#ffd23f', skiter: '#b39cff', bloom: '#ff7fa8', crest: '#89cbf2', sprout: '#7fd98a', gem: '#7df9d0',
+};
 
 const SKY_BLUE = ink('#89dceb');
 const BLUE = ink('#89b4fa');
 
-/** Each mascot's colour, as the app wears it; Crest's goes from one blue to another across his width. */
+/** The same in inks, except that Crest's goes from one blue to another across his width, as the app wears it. */
 export const TINT = {
+  ...Object.fromEntries(Object.entries(HUE).map(([who, hex]) => [who, ink(hex)])),
   crest: (k) => mixInk(SKY_BLUE, BLUE, clamp(k, 0, 1)),
-  bloom: INK.P,
-  sprout: INK.G,
-  twin: INK.Y,
-  skiter: INK.V,
-  gem: ink('#7df9d0'),
 };
 
 /** The page's three typefaces, for text drawn on a canvas. */
 export const FONT = {
-  sign: "'Bitcount Prop Double', monospace",
-  text: "'Zilla Slab', Rockwell, serif",
-  code: "'Sometype Mono', ui-monospace, monospace",
+  sign: "Handjet, 'Arial Narrow', sans-serif",
+  text: "B612, 'Segoe UI', Verdana, sans-serif",
+  code: "'Red Hat Mono', ui-monospace, monospace",
 };

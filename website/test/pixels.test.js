@@ -103,7 +103,7 @@ test('the ten drawn digits are ten different shapes on one grid', () => {
   assert.equal(shapes.length, 10);
   assert.equal(new Set(shapes.map(String)).size, 10);
   for (const rows of shapes) {
-    assert.equal(rows.length, 7);
+    assert.equal(rows.length, 8);
     for (const row of rows) assert.match(row, /^[01]{5}$/);
   }
 });

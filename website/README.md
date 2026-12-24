@@ -1,14 +1,15 @@
 # Alter Zero website
 
-The landing page, meant for `alterzero.dev`: a pixel funfair in plain HTML, CSS
-and JavaScript modules, with no framework, no build step and no dependency.
+The landing page, meant for `alterzero.dev`: a dive from the surface to the
+seabed in plain HTML, CSS and JavaScript modules, with no framework, no build
+step and no dependency.
 [`docs/distribution/website.md`](../docs/distribution/website.md) is the design.
 
 ```
 website/
 ├── public/                  what a visitor gets, as it is
 │   ├── index.html           the page
-│   ├── 404.html             the fair after closing
+│   ├── 404.html             the dark, with nobody in it
 │   ├── style.css            how both look; no-script.css is for no JavaScript
 │   ├── _headers             the security policy, and what may be cached
 │   ├── _redirects           /install.sh and /install.ps1, to the scripts on main
@@ -20,12 +21,13 @@ website/
 │       ├── page.js          what a scene knows about the page it is on
 │       ├── pixels.js        fat pixels and dithering
 │       ├── mascots.js       the app's own frames; figures.js draws numbers
-│       ├── main.js          opens the fair; closed.js opens the 404 page
-│       ├── paints.js        the fair's colours; dressing.js its awnings and bubbles
-│       └── stalls/          one file to an attraction
+│       ├── dive.js          where the surface is, how deep the bell hangs
+│       ├── main.js          opens the sea; lost.js opens the 404 page
+│       ├── paints.js        the sea's colours; dressing.js its rope and bubbles
+│       └── depths/          one file to a scene, from the surface down
 ├── scripts/                 the preview, and the host's rules it serves by
 ├── testkit/                 a stand-in for a browser, for the tests
-├── test/                    facts, links, headers, games and scenes
+├── test/                    facts, links, headers, rules and scenes
 └── wrangler.toml            what is deployed, and where
 ```
 

@@ -11,7 +11,7 @@ const host = new Host(new URL('public/', SITE));
 const get = (path, origin = `https://${DOMAIN}`) => host.answer(origin + path);
 
 test('a page may load our own files and nothing else', () => {
-  for (const path of ['/', '/404.html', '/no/such/ride']) {
+  for (const path of ['/', '/404.html', '/no/such/place']) {
     const policy = Object.fromEntries(get(path).headers['content-security-policy'].split('; ').map((rule) => rule.split(/ (.*)/)));
     assert.equal(policy['default-src'], "'none'");
     for (const [rule, allowed] of Object.entries(policy)) assert.match(allowed, /^'(self|none)'$/, rule);
@@ -55,9 +55,9 @@ test('every file goes out as what it is', () => {
 });
 
 test('anything else is the 404 page, and nothing outside public/ is ever served', () => {
-  const missing = get('/no/such/ride');
+  const missing = get('/no/such/place');
   assert.equal(missing.status, 404);
-  assert.match(String(missing.body), /This ride is closed/);
+  assert.match(String(missing.body), /Nothing lives down here/);
   const paths = ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/..%5cpackage.json', '/%', '/js', '/js/', '/_headers', '/_redirects'];
   for (const path of paths) assert.equal(get(path).status, 404, path);
 });

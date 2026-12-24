@@ -25,10 +25,9 @@ Website typefaces
 The website (website/) serves these under the SIL Open Font License, Version
 1.1; the program does not include them. See the .txt file beside each font in
 website/public/fonts/ for the full license text.
-- Bitcount Prop Double (https://github.com/petrvanblokland/TYPETR-Bitcount)
-  Copyright 2024 The Bitcount Project Authors
-- Sometype Mono (https://github.com/googlefonts/sometype-mono)
-  Copyright 2018 The Sometype Mono Project Authors
-- Zilla Slab (https://github.com/mozilla/zilla-slab)
-  Copyright 2017, The Mozilla Foundation
-  Modified to offer its lining and tabular figures to every script.
+- B612 (https://github.com/polarsys/b612)
+  Copyright 2012 The B612 Project Authors
+- Handjet (https://github.com/rosettatype/Handjet)
+  Copyright 2018 The Handjet Project Authors
+- Red Hat Mono (https://github.com/RedHatOfficial/RedHatFont)
+  Copyright 2024 The Red Hat Project Authors

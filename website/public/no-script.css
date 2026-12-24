@@ -2,20 +2,30 @@
    hand is taken away, and both install commands are shown.
    See docs/distribution/website.md *How it is drawn*. */
 
-canvas, .stub, .systems, .go, .tabs, .controls, .line, .pit, .kiosk, .claw,
-#derby .intro, #striker .intro, #bugs .note, #closing .small { display: none; }
+canvas, .systems, .go, .ticks, .caught, .plug { display: none; }
 
-.gate { padding-bottom: 72px; }
-.sign { margin-top: 24px; }
-figure { padding: 0; }
-.chart { padding-left: 0; }
-.closed { justify-content: center; }
+.hero { padding-bottom: 60px; }
+.box { padding-top: 14px; }
+.under { width: auto; max-width: 620px; height: auto; padding-top: 0; }
+.glass { --rim: 0px; border: 12px solid #cc8420; }
+.tether { padding: 0; }
+.copper { display: none; }
+.entry { min-height: 0; padding-left: 0; }
+.post { min-height: 0; padding: 0; }
+.letter { background: #fff0cf; }
+.note[hidden] { display: none; }
+.bottom { height: 120px; margin-top: 0; }
+#clear { padding-top: 84px; }
+#dark .log { margin-top: 40px; }
+.lost { justify-content: center; }
 
 .commands code[hidden] { display: block; grid-row: 2; visibility: visible; }
-.commands code::before { display: block; margin-top: 8px; color: var(--brick); font: 600 18px/1.5 var(--body); }
+.commands code::before { display: block; margin-top: 8px; color: var(--light); font: 700 15px/1.6 var(--body); }
 .commands code[data-os=unix]::before { content: 'Linux and macOS'; }
 .commands code[data-os=windows]::before { content: 'Windows PowerShell'; }
 
-.level, .coin { pointer-events: none; }
-.level[aria-pressed] .name { color: var(--brass); }
-.level[aria-pressed] .what { color: var(--cream); }
+.part, .mode, .who { cursor: default; pointer-events: none; }
+.part::before { display: none; }
+.part { padding-left: 0; }
+.part .big, .mode .name, .mode[aria-pressed] .name { color: var(--light); }
+.mode[aria-pressed] .what { color: var(--text); }

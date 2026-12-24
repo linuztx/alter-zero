@@ -36,10 +36,10 @@ class Context {
     this.marks += 1;
   }
 }
-for (const name of ['arc', 'clearRect', 'fillRect', 'moveTo', 'rect', 'setTransform']) {
+for (const name of ['arc', 'clearRect', 'fillRect', 'moveTo', 'rect', 'rotate', 'scale', 'setTransform', 'translate']) {
   Context.prototype[name] = function (...numbers) { this.mark(name, numbers); };
 }
-for (const name of ['beginPath', 'fill']) Context.prototype[name] = () => {};
+for (const name of ['beginPath', 'fill', 'restore', 'save']) Context.prototype[name] = () => {};
 
 class Canvas extends Element {
   getContext() { return (this.context ||= new Context(this)); }
@@ -152,6 +152,7 @@ export function browser(file, {
     navigator: { platform, clipboard: { writeText: async (text) => { if (!clipboard) throw new Error('refused'); page.copied.push(text); } } },
     performance: { now: () => now },
     matchMedia: () => motion,
+    getComputedStyle: () => ({ lineHeight: '132px' }),
     getSelection: () => ({ removeAllRanges() { page.selected = null; }, addRange(range) { page.selected = range.element; } }),
     addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); },
     removeEventListener: () => {},

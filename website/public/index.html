@@ -5,30 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alter Zero: a free, open-source coding agent for your terminal</title>
 <meta name="description" content="Alter Zero is a free, open-source coding agent for your terminal. It reads your code, edits the files, runs the commands and checks the result, on the model you bring.">
-<meta name="theme-color" content="#ffc566">
+<meta name="theme-color" content="#ffbd2b">
 <link rel="canonical" href="https://alterzero.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Alter Zero">
-<meta property="og:title" content="Admission is zero.">
-<meta property="og:description" content="A free, open-source coding agent for your terminal. The only tokens it takes are the ones you bring.">
+<meta property="og:title" content="Throw it in at the deep end.">
+<meta property="og:description" content="A free, open-source coding agent for your terminal. Hand it the codebase nobody wants to touch.">
 <meta property="og:url" content="https://alterzero.dev/">
 <meta property="og:image" content="https://alterzero.dev/card.png">
 <meta property="og:image:width" content="1440">
 <meta property="og:image:height" content="756">
-<meta property="og:image:alt" content="A pixel funfair at sunset: a sign in lamps that reads Admission is zero, a ticket with the install command, and a big wheel shaped like a zero.">
+<meta property="og:image:alt" content="A pixel sea under a yellow sky: the words Throw it in at the deep end, half under water, a red boat, and a brass diving bell inside a shoal of fish in the shape of a zero.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/touch-icon.png">
-<link rel="preload" href="/fonts/bitcount-prop-double.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/sometype-mono.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/zilla-slab-500.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/zilla-slab-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/zilla-slab-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/b612-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/b612-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/handjet.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/red-hat-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <noscript><link rel="stylesheet" href="/no-script.css"></noscript>
+<link rel="modulepreload" href="/js/depths/bell.js">
+<link rel="modulepreload" href="/js/depths/bottle.js">
+<link rel="modulepreload" href="/js/depths/cave.js">
+<link rel="modulepreload" href="/js/depths/helmet.js">
+<link rel="modulepreload" href="/js/depths/porthole.js">
+<link rel="modulepreload" href="/js/depths/reef.js">
+<link rel="modulepreload" href="/js/depths/ropes.js">
+<link rel="modulepreload" href="/js/depths/seabed.js">
+<link rel="modulepreload" href="/js/depths/shoal.js">
+<link rel="modulepreload" href="/js/depths/surface.js">
+<link rel="modulepreload" href="/js/depths/tether.js">
+<link rel="modulepreload" href="/js/depths/water.js">
+<link rel="modulepreload" href="/js/depths/whale.js">
+<link rel="modulepreload" href="/js/dive.js">
 <link rel="modulepreload" href="/js/dressing.js">
 <link rel="modulepreload" href="/js/facts.js">
-<link rel="modulepreload" href="/js/fair.js">
 <link rel="modulepreload" href="/js/figures.js">
 <link rel="modulepreload" href="/js/install.js">
 <link rel="modulepreload" href="/js/mascots.js">
@@ -36,88 +48,62 @@
 <link rel="modulepreload" href="/js/paints.js">
 <link rel="modulepreload" href="/js/pixels.js">
 <link rel="modulepreload" href="/js/stage.js">
-<link rel="modulepreload" href="/js/stalls/bugs.js">
-<link rel="modulepreload" href="/js/stalls/claw.js">
-<link rel="modulepreload" href="/js/stalls/derby.js">
-<link rel="modulepreload" href="/js/stalls/gate.js">
-<link rel="modulepreload" href="/js/stalls/night.js">
-<link rel="modulepreload" href="/js/stalls/rides.js">
-<link rel="modulepreload" href="/js/stalls/rides/bumper.js">
-<link rel="modulepreload" href="/js/stalls/rides/cannon.js">
-<link rel="modulepreload" href="/js/stalls/rides/coaster.js">
-<link rel="modulepreload" href="/js/stalls/rides/rocket.js">
-<link rel="modulepreload" href="/js/stalls/show.js">
-<link rel="modulepreload" href="/js/stalls/sky.js">
-<link rel="modulepreload" href="/js/stalls/slide.js">
-<link rel="modulepreload" href="/js/stalls/striker.js">
-<link rel="modulepreload" href="/js/stalls/tokens.js">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-<div class="fair">
-<canvas class="sky" aria-hidden="true"></canvas>
-<canvas class="rider" aria-hidden="true"></canvas>
+<div class="dive">
+<canvas class="water" aria-hidden="true"></canvas>
+<canvas class="bell" aria-hidden="true"></canvas>
 
 <main>
-<div class="gate">
-<canvas class="wheel" aria-hidden="true"></canvas>
+<div class="hero">
+<canvas class="sea" aria-hidden="true"></canvas>
 <div class="in">
 <nav aria-label="Main">
 <a class="home" href="#top">Alter Zero</a>
 <div class="links">
-<a class="wide" href="#derby">Benchmarks</a>
-<a class="wide" href="#rides">Permissions</a>
-<a class="wide" href="#tokens">Models</a>
+<a class="wide" href="#bench">Benchmarks</a>
+<a class="wide" href="#line">Permissions</a>
+<a class="wide" href="#air">Models</a>
 <a href="https://github.com/linuztx/alter-zero">GitHub</a>
 </div>
 </nav>
 <div class="entrance" id="top">
-<div class="sign">
-<canvas aria-hidden="true"></canvas>
-<h1><span>Admission is zero.</span></h1>
-<p>Alter Zero is a free, open-source coding agent for your terminal. It reads your code, edits the files, runs the commands and checks the result. The only tokens it takes are the ones you bring.</p>
-</div>
-<div class="ticket" data-install>
-<div class="face paper">
+<h1>Throw it in at the deep end.</h1>
+<p>Alter Zero is an open-source coding agent for your terminal. Hand it the codebase nobody wants to touch. It reads, edits, runs and checks its way to the bottom, and holds 12.30 MiB of memory while it waits for you.</p>
+<div class="box" data-install>
 <div class="systems" role="group" aria-label="Choose your system">
 <button class="pick" type="button" data-os="unix" aria-pressed="true">Linux and macOS</button>
 <button class="pick" type="button" data-os="windows" aria-pressed="false">Windows PowerShell</button>
 </div>
+<div class="command">
 <div class="commands">
 <code data-os="unix">curl -fsSL https://raw.githubusercontent.com/<wbr>linuztx/alter-zero/main/install.sh | sh</code>
 <code data-os="windows" hidden>irm 'https://raw.githubusercontent.com/<wbr>linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex</code>
 </div>
-</div>
-<button class="stub paper" type="button" data-copy><span aria-live="polite">Copy</span></button>
-</div>
+<button class="go" type="button" data-copy><span aria-live="polite">Copy</span></button>
 </div>
 </div>
-<button class="go spin" type="button">Spin it faster</button>
+</div>
+</div>
+<canvas class="foam" aria-hidden="true"></canvas>
 </div>
 
-<section id="derby">
-<div class="in"><div class="col">
-<h2>The 19 millisecond derby</h2>
-<p class="intro">Four agents, one starting bell. Whoever takes your first keystroke wins. We run it ten times slower than life, so there is something to watch.</p>
-<canvas role="img" aria-label="A race between four agents, drawn to scale. Alter Zero finishes in 19 milliseconds, Codex CLI in 338, Claude Code in 381 and OpenCode in 505."></canvas>
-<div class="controls">
-<button class="go" type="button" data-race="slow">Run it again</button>
-<button class="go alt" type="button" data-race="real">Run it at real speed</button>
-<p class="note" aria-live="polite"></p>
+<section id="bench">
+<div class="in">
+<h2>Light things float</h2>
+<div class="drop">
+<canvas class="ropes" role="img" aria-label="Four weights hanging on ropes, drawn to scale. The table below lists every value."></canvas>
+<div class="under">
+<p>We opened four agents in one repository, on one laptop, and left them alone. The ropes are to scale: the heavier the agent, the deeper it hangs. There was room under ours, so we put the words here.</p>
+<div class="ticks" role="group" aria-label="Choose a measurement">
+<button class="tick" type="button" data-metric="memory" aria-pressed="true">Idle memory</button>
+<button class="tick" type="button" data-metric="startup" aria-pressed="false">Startup</button>
+<button class="tick" type="button" data-metric="idle" aria-pressed="false">Idle CPU</button>
+<button class="tick" type="button" data-metric="editing" aria-pressed="false">CPU while typing</button>
 </div>
-</div></div>
-</section>
-
-<section id="striker">
-<div class="in"><div class="col">
-<h2>Lowest score wins</h2>
-<p class="intro">Same four agents, same repository, same laptop. Each puck climbs as far as the agent really went, drawn to scale. Ringing the bell is bad.</p>
-<div class="tabs" role="group" aria-label="Choose a measurement">
-<button class="tab" type="button" data-metric="memory" aria-pressed="true">Idle memory</button>
-<button class="tab" type="button" data-metric="idle" aria-pressed="false">Idle CPU</button>
-<button class="tab" type="button" data-metric="editing" aria-pressed="false">CPU while typing</button>
 </div>
-<canvas role="img" aria-label="Four strength-test towers, drawn to scale. The table below lists every value."></canvas>
+</div>
 <div class="scroller" role="region" aria-label="Every result" tabindex="0">
 <table class="results">
 <thead>
@@ -132,179 +118,152 @@
 </table>
 </div>
 <p class="measured">Measured 21 December 2026 on an Intel Core i5-13420H running Linux, with our mascot animation switched off. Idle CPU is the lowest of three 30-second averages; the rest are medians of three runs. 100% is one full core. <a href="https://github.com/linuztx/alter-zero/blob/main/docs/performance/startup.md">Run it on your own machine</a></p>
-</div></div>
+</div>
 </section>
 
-<section id="show">
-<div class="in"><div class="col">
-<h2>Now showing</h2>
-<p class="intro">A real session, halfway through building a website. Whatever it does, you see it while it happens. Please do not stand in front of the projector.</p>
-<figure>
-<canvas class="house" aria-hidden="true"></canvas>
-<div class="cloth">
-<div class="frame"><img class="film" data-reel="picture" src="/img/session.webp" width="914" height="948" loading="lazy" decoding="async" alt="An Alter Zero session in a terminal: a generated picture of an astronaut looking up at a moon over a purple city, the step under way with its time and tokens, a checklist, and the footer with the model, context and permission mode."></div>
-<p class="line" aria-live="polite">Image generation comes with a ChatGPT sign-in, and the picture is drawn right in the conversation.</p>
-<canvas class="shade" aria-hidden="true"></canvas>
+<canvas class="whale" aria-hidden="true"></canvas>
+
+<section id="clear">
+<div class="in">
+<h2>Clear all the way down</h2>
+<div class="row">
+<div class="words">
+<p>You can watch it work the whole time. This is a real session, halfway through building a website. Point at the glass, or pick a part.</p>
+<button class="part" type="button" data-part="picture" aria-pressed="true"><span class="big">The picture it just made</span><span class="small">Image generation comes with a ChatGPT sign-in, and the result is drawn right in the conversation.</span></button>
+<button class="part" type="button" data-part="step" aria-pressed="false"><span class="big">What it is doing now</span><span class="small">The step, the clock and the tokens. Esc stops it.</span></button>
+<button class="part" type="button" data-part="list" aria-pressed="false"><span class="big">Its own checklist</span><span class="small">What is done, what is next, and what is waiting on what.</span></button>
+<button class="part" type="button" data-part="footer" aria-pressed="false"><span class="big">The dashboard</span><span class="small">Model, folder, how full the context is, the goal, and how much it may do alone.</span></button>
+<p class="more">Still not deep enough? <kbd>Ctrl+O</kbd> opens the whole transcript, and <kbd>Ctrl+D</kbd> shows exactly what the model was sent.</p>
 </div>
-<canvas class="crowd" aria-hidden="true"></canvas>
+<figure class="glass">
+<canvas class="brass" aria-hidden="true"></canvas>
+<img src="/img/session.webp" width="914" height="948" loading="lazy" decoding="async" alt="An Alter Zero session in a terminal: a generated picture of an astronaut looking up at a moon over a purple city, then the step under way with its time and tokens, a checklist, and the footer with the model, context and permission mode.">
+<canvas class="sight" aria-hidden="true"></canvas>
 </figure>
-<div class="tabs" role="group" aria-label="Choose a reel">
-<button class="tab" type="button" data-reel="picture" aria-pressed="true">The picture</button>
-<button class="tab" type="button" data-reel="plan" aria-pressed="false">The plan</button>
-<button class="tab" type="button" data-reel="dials" aria-pressed="false">The dials</button>
-<button class="tab" type="button" data-reel="wide" aria-pressed="false">The wide shot</button>
 </div>
-</div></div>
+</div>
 </section>
 
-<section id="bugs">
-<div class="in"><div class="col row">
-<div class="words">
-<h2>Whack a bug</h2>
-<p class="intro">Hit one and two come up. Everybody has had this week.</p>
-<p>Alter Zero goes after the cause instead. It reads the code, follows the failure back to where it starts, fixes that, and runs the tests to check.</p>
-<code class="listing">Find why this test fails, fix the cause, and run the relevant tests.</code>
-<button class="go fix" type="button">Send Alter Zero down there</button>
-<p class="note" aria-live="polite">Two bugs. How hard can it be?</p>
+<section id="line">
+<div class="in">
+<h2>How much line will you give it?</h2>
+<p class="intro">Four permission modes, and you choose how far out it goes. <kbd>Shift+Tab</kbd> steps through them, and every folder remembers its own.</p>
+<div class="tether">
+<canvas class="diver" aria-hidden="true"></canvas>
+<button class="mode" type="button" data-mode="manual" aria-pressed="false"><span class="name">Manual</span><span class="what">Short line. It asks before every file change, every command and every MCP tool.</span></button>
+<button class="mode" type="button" data-mode="edit" aria-pressed="false"><span class="name">Edit</span><span class="what">File changes run on their own. Commands and MCP tools still wait for you.</span></button>
+<button class="mode" type="button" data-mode="auto" aria-pressed="true"><span class="name">Auto</span><span class="what">The default. Edits and read-only commands run, and a second reader checks the rest before they do.</span></button>
+<button class="mode" type="button" data-mode="master" aria-pressed="false"><span class="name">Master</span><span class="what">No line at all. It asks nothing, so keep this one for a machine you can throw away.</span></button>
 </div>
-<div class="pit">
-<canvas aria-hidden="true"></canvas>
-<button class="hole" type="button" aria-label="Hole 1"></button>
-<button class="hole" type="button" aria-label="Hole 2"></button>
-<button class="hole" type="button" aria-label="Hole 3"></button>
-<button class="hole" type="button" aria-label="Hole 4"></button>
-<button class="hole" type="button" aria-label="Hole 5"></button>
-<button class="hole" type="button" aria-label="Hole 6"></button>
-<button class="hole" type="button" aria-label="Hole 7"></button>
-<button class="hole" type="button" aria-label="Hole 8"></button>
-<button class="hole" type="button" aria-label="Hole 9"></button>
 </div>
-</div></div>
 </section>
 
-<section id="rides">
-<div class="in"><div class="col">
-<h2>You must trust it this much to ride</h2>
-<p class="intro">Four permission modes. <kbd>Shift+Tab</kbd> steps through them, and every folder remembers its own.</p>
-<div class="chart">
-<canvas class="ride" aria-hidden="true"></canvas>
-<button class="level" type="button" data-mode="master" aria-pressed="false"><span class="name">Master</span><span class="what">Asks nothing. Only for machines you can throw away.</span></button>
-<button class="level" type="button" data-mode="auto" aria-pressed="true"><span class="name">Auto</span><span class="what">The default. Edits and read-only commands run, and a second reader checks the rest before they do.</span></button>
-<button class="level" type="button" data-mode="edit" aria-pressed="false"><span class="name">Edit</span><span class="what">File changes run on their own. Commands and MCP tools wait for you.</span></button>
-<button class="level" type="button" data-mode="manual" aria-pressed="false"><span class="name">Manual</span><span class="what">Every change, command and MCP tool waits for your yes.</span></button>
+<section id="dark">
+<div class="in">
+<h2>Something lives down here</h2>
+<p class="intro">Six of them, and each one guards something useful. Move your light around and see who blinks. The light is attached to a fish. Try not to think about the fish.</p>
 </div>
-</div></div>
+<canvas class="cave" aria-hidden="true"></canvas>
+<div class="in">
+<p class="caught" aria-live="polite">Nobody caught yet</p>
+<div class="log">
+<canvas class="portraits" aria-hidden="true"></canvas>
+<div class="entry"><button class="who" type="button" data-who="twin" data-trick="/fork">Twin</button><p>Has seen both endings. <code>/fork</code> copies the conversation, so you can try the other idea and keep the first.</p></div>
+<div class="entry"><button class="who" type="button" data-who="skiter" data-trick="az mcp add">Skiter</button><p>Has enough legs for all your tools. Plugs in MCP servers, local or remote, with <code>az mcp add</code>.</p></div>
+<div class="entry"><button class="who" type="button" data-who="bloom" data-trick="$ skills">Bloom</button><p>Opens only when needed, like a skill: a folder of instructions, read when a task calls for it. Type <code>$</code> to see yours.</p></div>
+<div class="entry"><button class="who" type="button" data-who="crest" data-trick="/goal">Crest</button><p>Will not go home early. Give it a <code>/goal</code> and it keeps taking turns until the job is done, stuck, or paused by you.</p></div>
+<div class="entry"><button class="who" type="button" data-who="sprout" data-trick="Esc Esc">Sprout</button><p>Grows back. Press <kbd>Esc</kbd> twice to rewind the conversation, and your files with it when checkpoints are on.</p></div>
+<div class="entry"><button class="who" type="button" data-who="gem" data-trick="/secrets">Gem</button><p>Keeps your keys in <code>/secrets</code>. The agent uses them by name and never sees the value.</p></div>
+</div>
+</div>
 </section>
 
-<section id="tokens">
-<canvas class="air" aria-hidden="true"></canvas>
-<div class="in"><div class="col row">
+<section id="air">
+<div class="in">
+<div class="row">
+<div class="copper"><canvas class="helmet" aria-hidden="true"></canvas></div>
 <div class="words">
-<h2>It runs on your tokens</h2>
-<p class="intro">There is no Alter Zero subscription and no model of its own. Drop in a coin you already have.</p>
-<div class="way">
-<p>Sign in</p>
-<div class="coins">
-<button class="coin" type="button" data-way="sign">ChatGPT</button>
-<button class="coin" type="button" data-way="sign">Claude Console</button>
-<button class="coin" type="button" data-way="sign">GitHub Copilot</button>
-<button class="coin" type="button" data-way="sign">ClinePass</button>
+<h2>It breathes what you give it</h2>
+<p>Alter Zero has no model of its own. Bring one you already pay for, or one that runs on your desk.</p>
+<button class="part" type="button" data-air="hose" aria-pressed="true"><span class="big">A hose to the surface</span><span class="small">Sign in with ChatGPT, Claude Console, GitHub Copilot or ClinePass, or paste a key for Agent Zero, Anthropic, Cline, Meta, Ollama Cloud, OpenRouter or Venice. SuperGrok, Google Antigravity and Meta Muse sign-ins work too, unofficially.</span></button>
+<button class="part" type="button" data-air="tank" aria-pressed="false"><span class="big">Its own tank</span><span class="small">Ollama or LM Studio, running on this machine or another one. No account needed.</span></button>
+<p class="more"><code>/login</code> connects and <code>/model</code> switches, even halfway through a job. Anything else that speaks the OpenAI API goes in a file of your own.</p>
 </div>
 </div>
-<div class="way">
-<p>Paste a key</p>
-<div class="coins">
-<button class="coin" type="button" data-way="key">Agent Zero</button>
-<button class="coin" type="button" data-way="key">Anthropic</button>
-<button class="coin" type="button" data-way="key">Cline</button>
-<button class="coin" type="button" data-way="key">Meta</button>
-<button class="coin" type="button" data-way="key">Ollama Cloud</button>
-<button class="coin" type="button" data-way="key">OpenRouter</button>
-<button class="coin" type="button" data-way="key">Venice</button>
 </div>
-</div>
-<div class="way">
-<p>Run your own</p>
-<div class="coins">
-<button class="coin" type="button" data-way="own">Ollama</button>
-<button class="coin" type="button" data-way="own">LM Studio</button>
-</div>
-</div>
-<div class="way">
-<p>Unofficial</p>
-<div class="coins">
-<button class="coin" type="button" data-way="odd">SuperGrok</button>
-<button class="coin" type="button" data-way="odd">Google Antigravity</button>
-<button class="coin" type="button" data-way="odd">Meta Muse</button>
-</div>
-</div>
-<div class="way">
-<p>Found it</p>
-<div class="coins">
-<button class="coin" type="button" data-way="junk">A shirt button</button>
-</div>
-</div>
-<p class="small"><code>/model</code> switches whenever you like, even halfway through a job. Anything else that speaks the OpenAI API goes in a file of your own.</p>
-</div>
-<div class="kiosk">
-<canvas aria-hidden="true"></canvas>
-<p class="till" aria-live="polite">Any of these will do.</p>
-</div>
-</div></div>
 </section>
 
-<section id="closing">
-<div class="in"><div class="col row">
+<section id="alone">
+<div class="in">
+<div class="row">
 <div class="words">
-<h2>After closing</h2>
-<p class="intro">The gates shut and there is still work to do. <code>alter-zero -p</code> takes one prompt, works with nobody watching and writes down the answer. Whatever would need your yes is refused.</p>
+<h2>Send it down alone</h2>
+<p>With <code>-p</code> it takes one prompt, does the work and writes the answer to stdout, as text or JSON. Nobody is there to say yes, so anything that would have to ask is refused.</p>
+<code class="listing"># every Monday at seven<br>0 7 * * 1 $HOME/.local/bin/alter-zero -p -C $HOME/app "Read last week's logs and list what broke" &lt; /dev/null &gt; $HOME/monday.txt</code>
+<button class="go throw" type="button">Send another bottle down</button>
 </div>
-<div class="words">
-<code class="listing">15 3 * * * $HOME/.local/bin/alter-zero -p -C $HOME/proj --permission-mode edit --max-turns 40 "Run the test suite and summarize the failures" &lt; /dev/null &gt; $HOME/reports/nightly.md</code>
-<p class="small">He sweeps when he thinks you have gone. Hold still.</p>
+<div class="post">
+<canvas class="bottle" aria-hidden="true"></canvas>
+<div class="letter">
+<div class="notes" aria-live="polite">
+<div class="note">
+<p class="when">Monday, four past seven</p>
+<p>Two things broke last week. Invoices went out twice on Tuesday, because the retry has no lock.</p>
+<p>The disk filled up on Thursday. It was mostly old logs, including this one.</p>
+<p>I changed nothing. You said "list".</p>
 </div>
-</div></div>
-<canvas class="night" aria-hidden="true"></canvas>
+<div class="note" hidden>
+<p class="when">Tuesday, two past seven</p>
+<p>Four packages are behind. One has a security fix, so start there.</p>
+<p>One was abandoned in 2021. Its last commit says "goodbye".</p>
+<p>The other two can wait until you have had coffee.</p>
+</div>
+<div class="note" hidden>
+<p class="when">Friday, two minutes to six</p>
+<p>You asked me to deploy. That needs a yes, and there was nobody here to give one.</p>
+<p>So I did not deploy. The tests pass and the branch is ready.</p>
+<p>Have a good weekend.</p>
+</div>
+</div>
+<p class="ours">An example, written by us</p>
+</div>
+</div>
+</div>
+</div>
 </section>
 </main>
 
-<footer id="home">
-<div class="in"><div class="col row">
-<div class="words">
-<h2>Take one home</h2>
-<p class="intro">Admission is still zero, and it is the same ticket as at the gate. The claw machine is not rigged either.</p>
-<div class="ticket" data-install>
-<div class="face paper">
+<footer id="install">
+<div class="in">
+<h2>This is the bottom.</h2>
+<p class="intro">There is nothing below this except one command. You came all this way, so here it is again.</p>
+<div class="box" data-install>
 <div class="systems" role="group" aria-label="Choose your system">
 <button class="pick" type="button" data-os="unix" aria-pressed="true">Linux and macOS</button>
 <button class="pick" type="button" data-os="windows" aria-pressed="false">Windows PowerShell</button>
 </div>
+<div class="command">
 <div class="commands">
 <code data-os="unix">curl -fsSL https://raw.githubusercontent.com/<wbr>linuztx/alter-zero/main/install.sh | sh</code>
 <code data-os="windows" hidden>irm 'https://raw.githubusercontent.com/<wbr>linuztx/alter-zero/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex</code>
 </div>
+<button class="go" type="button" data-copy><span aria-live="polite">Copy</span></button>
 </div>
-<button class="stub paper" type="button" data-copy><span aria-live="polite">Copy</span></button>
 </div>
 <div class="links">
 <a href="https://github.com/linuztx/alter-zero">GitHub</a>
 <a href="https://github.com/linuztx/alter-zero/tree/main/docs/guides">Guides</a>
 <a href="https://github.com/linuztx/alter-zero/blob/main/CHANGELOG.md">Changelog</a>
 <a href="https://discord.gg/EDBSpmq2fV">Discord</a>
-<span>Open source, Apache 2.0</span>
+<span>Free and open source, Apache 2.0</span>
 </div>
 </div>
-<div class="claw">
-<canvas aria-hidden="true"></canvas>
-<div class="levers">
-<button class="go alt" type="button" data-claw="left">Left</button>
-<button class="go" type="button" data-claw="drop">Drop</button>
-<button class="go alt" type="button" data-claw="right">Right</button>
+<div class="bottom">
+<canvas class="seabed" aria-hidden="true"></canvas>
+<button class="plug" type="button">Do not pull</button>
+<p class="heard" aria-live="polite"></p>
+<a class="up" href="#top">Back to the surface</a>
 </div>
-<p class="note" aria-live="polite">Move the claw, then drop it.</p>
-</div>
-</div></div>
-<a class="again" href="#top">Ride again</a>
 </footer>
 </div>
 </body>

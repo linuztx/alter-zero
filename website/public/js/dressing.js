@@ -1,66 +1,61 @@
-// What more than one stall needs: a striped awning, what the mascots say, and
-// how Crest walks.
-// See docs/distribution/website.md *The page*.
-import { clamp, grain, pickInk } from './pixels.js';
-import { FONT, INK, RAMP } from './paints.js';
+// What more than one scene needs: the swell, rope, bubbles, and a plate to write
+// on. See docs/distribution/website.md *The page*.
+import { FONT } from './paints.js';
+import { ink } from './pixels.js';
 
-/** An awning `w` dots wide, its bulbs blinking along the lip. */
-export function awning(P, x, y, w, hue, t, still) {
-  const stripes = Math.max(3, Math.round(w / 13));
-  const wide = w / stripes;
-  const step = Math.floor(t / 300);
-  for (let i = 0; i < w; i += 1) {
-    const ramp = Math.floor(i / wide) % 2 ? RAMP.cream : RAMP[hue];
-    const drop = 14 + Math.round(Math.sin(((i / wide) % 1) * Math.PI) * 4);
-    for (let j = 0; j < drop; j += 1) {
-      const shade = j < 3 ? 0.1 : j < 12 ? 0.3 + j / 9 : 1.4 + (j - 12) * 0.2;
-      const c = j === 0 || j === drop - 1 ? INK.K : j === 13 ? ramp[2] : pickInk(ramp, shade, x + i, y + j);
-      P.dot(x + i, y + j, c);
-    }
-    for (let j = drop; j < drop + 5; j += 1) {
-      if ((drop + 5 - j) / 6 > grain(x + i, y + j)) P.dot(x + i, y + j, INK.K);
-    }
-  }
-  P.rect(x - 1, y, 1, 14, INK.K);
-  P.rect(x + w, y, 1, 14, INK.K);
-  for (let k = 0; k <= stripes; k += 1) {
-    const at = Math.round(x + k * wide);
-    P.rect(at - 1, y + 13, 3, 3, INK.K);
-    P.rect(at - 1, y + 13, 2, 2, still || (k + step) % 3 ? INK.Y : INK.o);
-  }
+/** How far the swell takes the water down `x` dots along, in dots. */
+export const swell = (x, t) => Math.sin(x * 0.055 + t / 620) * 1.5 + Math.sin(x * 0.13 - t / 830) * 0.9;
+
+const TWIST = [ink('#7fb7ae'), ink('#d8f3e6')];
+const BESIDE_IT = ink('#0a3c47');
+
+/** One dot of rope, with its shadow. */
+export function strand(P, x, y) {
+  P.dot(x, y, TWIST[(y >> 1) & 1]);
+  P.dot(x + 1, y, BESIDE_IT);
 }
 
-/** Crest leaning onto one foot and then the other, as the app has him do, with the one behind off the ground. */
-const STEPS = [
-  ['▐▄▟▄▄▙▄▌', '▀▙▟██▙▟▀', ' ▝▝  ▘'],
-  [' ▐▄▟▄▄▙▄▌', ' ▀▙▟██▙▟▀', '   ▝  ▘▘'],
-];
-/** Him on his way somewhere, at `pace` milliseconds a step. */
-export const walking = (t, pace) => STEPS[Math.floor(t / pace) % 2];
+const GROWING = '.oO°';
 
-/** The bubble keeps to the same four-pixel dots as the picture under it. */
-const U = 4;
-const snap = (v) => Math.round(v / U) * U;
-
-/** Somebody at `x` speaks: the bubble's top is at `y`, and it opens to the left (-1), to the right (1) or both ways (0). */
-export function bubble(g, text, x, y, side) {
-  g.font = `600 19px ${FONT.text}`;
+/**
+ * `n` bubbles, each `ms` on its way up. `place` says where number `i` is when it
+ * has gone `k` of the way, and they fade over the last part of it, the shorter
+ * the higher `last`.
+ */
+export function bubbles(g, n, t, still, ms, place, last = 1) {
+  g.font = `700 15px ${FONT.code}`;
   g.textBaseline = 'middle';
   g.textAlign = 'left';
-  const w = Math.ceil((g.measureText(text).width + 24) / U) * U;
-  const free = snap(side < 0 ? x - w : side > 0 ? x : x - w / 2);
-  const left = clamp(free, 8, Math.max(8, g.canvas.clientWidth - w - 8));
-  const top = snap(y);
-  // The tail still points at the speaker when the edge of the canvas has pushed the bubble along
-  const tail = clamp(side < 0 ? free + w - 20 : side > 0 ? free + 12 : free + w / 2 - 4, left + 12, left + w - 20);
-  const paint = (colour, ...boxes) => {
-    g.fillStyle = colour;
-    for (const box of boxes) g.fillRect(...box);
-  };
-  paint('#3a1230', [left - 4, top + 4, w + 8, 32], [left, top, w, 40], [left + 4, top - 4, w - 8, 48]);
-  paint('#fff1d0', [left, top + 4, w, 32], [left + 4, top, w - 8, 40]);
-  paint('#3a1230', [tail - 4, top + 44, 16, 4], [tail, top + 48, 12, 4], [tail + 4, top + 52, 8, 4]);
-  paint('#fff1d0', [tail, top + 40, 8, 8], [tail + 4, top + 48, 4, 4]);
-  g.fillStyle = '#3a1230';
-  g.fillText(text, left + 12, top + 21);
+  g.fillStyle = '#d8fff2';
+  for (let i = 0; i < n; i += 1) {
+    const k = still ? i / n : (t / ms + i / n) % 1;
+    g.globalAlpha = Math.min(1, (1 - k) * last);
+    g.fillText(GROWING[(k * 4) | 0], ...place(k, i));
+  }
+  g.globalAlpha = 1;
+}
+
+/** Pixels, rounded up to whole dots. */
+export const dots = (px) => Math.ceil(px / 4) * 4;
+
+/** A plate with its corners cut by one dot. It sticks out by that dot above `y` and below `y + h`. */
+export function plate(g, colour, x, y, w, h) {
+  g.fillStyle = colour;
+  g.fillRect(x, y, w, h);
+  g.fillRect(x + 4, y - 4, w - 8, h + 8);
+}
+
+/** The letters of something said out loud, and how wide a plate it needs. */
+export function voice(g, text, size) {
+  g.font = `600 ${size}px ${FONT.sign}`;
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  return dots(g.measureText(text).width + 24);
+}
+
+/** Says `text` on a plate; call `voice` for the letters first. */
+export function speech(g, text, x, y, w, h) {
+  plate(g, '#f3fff9', x, y, w, h);
+  g.fillStyle = '#06323d';
+  g.fillText(text, x + 12, y + h / 2 + 1);
 }
