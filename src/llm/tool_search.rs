@@ -68,6 +68,13 @@ pub const LISTING_HEADER: &str = "The following tools are deferred: their schema
 /// line [`line_prefix`] heads.
 const LISTING_MCP_NAMES: &str = "An MCP tool's full name is its line's prefix, then its name.";
 
+/// The sentence the listing adds when it names the ask tool. No parent's
+/// result and no skill of ours brings the model to it, and its description,
+/// which says when to ask, is deferred with its schema: unsaid, a model asks
+/// far less (`docs/tools/tool-search.md` *Built-in tools*).
+const LISTING_ASK: &str = "When you are blocked on a decision that is the user's to make, \
+     load askuserquestion and ask.";
+
 /// What a `toolsearch` call with no query is answered with.
 const SEARCH_NEEDS_QUERY: &str =
     "toolsearch needs a \"query\": \"select:<name>[,<name>…]\" or keywords.";
@@ -526,11 +533,10 @@ pub fn listing(catalog: &Catalog, budget: usize) -> String {
             .or_default()
             .push(tool.short.as_str());
     }
-    let mut header = LISTING_HEADER.to_string();
-    if groups.keys().any(|&(server, _)| server) {
-        header.push(' ');
-        header.push_str(LISTING_MCP_NAMES);
-    }
+    let header = listing_header(
+        catalog.get(super::tools::ASK_TOOL_NAME).is_some(),
+        groups.keys().any(|&(server, _)| server),
+    );
     let mut lines: Vec<String> = groups
         .iter()
         .map(|(&(server, group), names)| {
@@ -556,6 +562,19 @@ pub fn listing(catalog: &Catalog, budget: usize) -> String {
         }
     }
     text
+}
+
+/// What opens a [`listing`]: [`LISTING_HEADER`], then the sentence for the
+/// ask tool and the one for the MCP tools, each where the listing names one.
+fn listing_header(ask: bool, mcp: bool) -> String {
+    let mut header = LISTING_HEADER.to_string();
+    for (named, sentence) in [(ask, LISTING_ASK), (mcp, LISTING_MCP_NAMES)] {
+        if named {
+            header.push(' ');
+            header.push_str(sentence);
+        }
+    }
+    header
 }
 
 /// A server's line once the listing shrinks it: its tool count and the
@@ -595,11 +614,9 @@ pub fn listed_groups(section: &str) -> Vec<ListedGroup<'_>> {
     let Some((header, body)) = section.split_once("\n\n") else {
         return Vec::new();
     };
-    let headed = header == LISTING_HEADER
-        || header
-            .strip_prefix(LISTING_HEADER)
-            .and_then(|rest| rest.strip_prefix(' '))
-            == Some(LISTING_MCP_NAMES);
+    let headed = [(false, false), (false, true), (true, false), (true, true)]
+        .into_iter()
+        .any(|(ask, mcp)| header == listing_header(ask, mcp));
     if !headed {
         return Vec::new();
     }
@@ -1544,8 +1561,11 @@ const TASK_FAMILY: &[&str] = &[crate::tasks::TASK_GET_TOOL, crate::tasks::TASK_L
 
 /// The companions, by family: what makes one usable makes its siblings
 /// usable too — a session to type into is one to wait on, stop and list —
-/// so they load together (*Built-in tools*).
-const FAMILIES: [&[&str]; 5] = [
+/// so they load together (*Built-in tools*). `imagegen` and the ask tool are
+/// each a family of one, which a skill that names it loads. A skill written
+/// for Claude Code names the ask tool as its cell does, so that spelling
+/// stands beside the wire name.
+const FAMILIES: [&[&str]; 6] = [
     &[
         super::tools::BASH_SEND_TOOL,
         super::tools::BASH_WAIT_TOOL,
@@ -1565,6 +1585,7 @@ const FAMILIES: [&[&str]; 5] = [
     ],
     TASK_FAMILY,
     &[super::imagegen::IMAGEGEN_TOOL_NAME],
+    &[super::tools::ASK_TOOL_NAME, super::tools::ASK_TOOL_DISPLAY],
 ];
 
 /// Whether the result `text` of a call to `parent` makes `companion`
@@ -1728,9 +1749,10 @@ impl NativeRender {
     }
 }
 
-/// Whether a built-in tool is a companion: usable only once a parent's
-/// result has made something for it to act on, so on a native wire it
-/// defers, loaded by the result that names it (*Built-in tools*).
+/// Whether a built-in tool is a companion, so on a native wire it defers,
+/// loaded by the result that names it (*Built-in tools*): one usable only
+/// once a parent's result has made something for it to act on, or
+/// `imagegen` or the ask tool, which few turns need and a search loads too.
 #[must_use]
 pub fn is_companion(name: &str) -> bool {
     FAMILIES.iter().any(|family| family.contains(&name))
@@ -1986,6 +2008,43 @@ mod tests {
              \n\
              builtin: bashsend, bashwait"
         );
+    }
+
+    #[test]
+    fn a_listing_that_names_the_ask_tool_says_when_to_load_it() {
+        // Nothing teaches a deferred question tool but its name, and a model
+        // that can't see one asks far less (docs/tools/tool-search.md
+        // *Built-in tools*): the listing says when to reach for it.
+        let ask = Catalog::new([spec("askuserquestion", ""), spec("bashsend", "")]);
+        let section = listing(&ask, 4_000);
+        assert_eq!(
+            section,
+            "The following tools are deferred: their schemas are not loaded. Call \
+             toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
+             calling it. A loaded tool stays loaded in later turns. When you are blocked \
+             on a decision that is the user's to make, load askuserquestion and ask.\n\
+             \n\
+             builtin: askuserquestion, bashsend"
+        );
+        assert_eq!(
+            listed_groups(&section),
+            [ListedGroup {
+                group: "builtin",
+                tools: 2,
+                line: "builtin: askuserquestion, bashsend",
+            }]
+        );
+        // Beside a server's tools, whose sentence stays the last.
+        let both = listing(&ask.with([spec("mcp__linear__list_issues", "")]), 4_000);
+        let header = both.split("\n\n").next().unwrap_or_default();
+        assert!(
+            header.ends_with(
+                "load askuserquestion and ask. An MCP tool's full name is its line's prefix, \
+                 then its name."
+            ),
+            "{header}"
+        );
+        assert_eq!(listed_groups(&both).len(), 2);
     }
 
     #[test]
@@ -2920,6 +2979,7 @@ mod tests {
             "taskget",
             "tasklist",
             "imagegen",
+            "askuserquestion",
         ] {
             assert!(is_companion(name), "{name}");
         }
@@ -2933,7 +2993,6 @@ mod tests {
             "taskcreate",
             "taskupdate",
             "skill",
-            "askuserquestion",
             "toolsearch",
             "mcp__github__bashsend",
         ] {
@@ -3080,6 +3139,47 @@ mod tests {
     }
 
     #[test]
+    fn a_skill_that_names_the_ask_tool_loads_it() {
+        // Claude Code's skills name it as its cell does, ours by the wire.
+        let deferred = Catalog::new(vec![
+            spec("askuserquestion", "Ask the user."),
+            spec("bashsend", "Type."),
+        ]);
+        let ask = Load::Companions(vec!["askuserquestion".to_string()]);
+        for (text, loads) in [
+            ("Use the AskUserQuestion tool to pick a target.", Some(&ask)),
+            ("Call askuserquestion first.", Some(&ask)),
+            ("Ask the user a question first.", None),
+        ] {
+            let messages = vec![
+                calling(&[("k1", "skill", r#"{"name":"deploy"}"#)]),
+                answered("k1", text),
+            ];
+            assert_eq!(
+                native_loads(&messages, &deferred, true).get("k1"),
+                loads,
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_search_finds_the_ask_tool_by_either_name_or_by_what_it_does() {
+        let catalog = Catalog::new(specs().into_iter().chain([crate::llm::tools::ask_spec()]));
+        for query in [
+            "select:askuserquestion",
+            "select:AskUserQuestion",
+            "ask user question",
+        ] {
+            assert_eq!(
+                catalog.search(query, 1).loaded,
+                ["askuserquestion"],
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
     fn a_companion_counts_only_as_a_whole_word_in_a_pointing_result() {
         let deferred = Catalog::new(vec![spec("bashsend", "Type."), spec("bashwait", "Wait.")]);
         let messages = vec![
@@ -3151,6 +3251,7 @@ mod tests {
             "taskget",
             "taskupdate",
             "skill",
+            "askuserquestion",
             "imagegen",
         ]
         .into_iter()
@@ -3165,7 +3266,14 @@ mod tests {
             );
             assert_eq!(
                 names(&deferred),
-                ["bashsend", "bashlist", "agentsend", "taskget", "imagegen"],
+                [
+                    "bashsend",
+                    "bashlist",
+                    "agentsend",
+                    "taskget",
+                    "askuserquestion",
+                    "imagegen"
+                ],
                 "{mode:?}"
             );
         }

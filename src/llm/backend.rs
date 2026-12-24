@@ -6668,6 +6668,64 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
     }
 
+    /// The ask tool, deferred, is loaded by a search and then raises its
+    /// questions like any other call: the answers reach the next request
+    /// (docs/tools/tool-search.md *Built-in tools*).
+    #[test]
+    fn a_native_turn_loads_the_ask_tool_then_asks_the_user() {
+        let ask = tools::ASK_TOOL_NAME;
+        let questions = r#"{"questions":[{"question":"Which port?","header":"Port","options":[{"label":"3000","description":"the default"},{"label":"8080","description":"the proxy's"}],"multiSelect":false}]}"#;
+        let (port, bodies) = sse_server_recording(vec![
+            messages_call("s1", "toolsearch", r#"{"query":"select:askuserquestion"}"#),
+            messages_call("q1", ask, questions),
+            messages_text("On 8080."),
+        ]);
+        let gate = AskGate::new();
+        let backend = native_backend(port).with_ask(gate.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "start it".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let mut asked = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            if let StreamEvent::AskUser(request) = event {
+                let question = request.questions[0].question.clone();
+                gate.resolve(
+                    &request.id,
+                    crate::ask::AskDecision::Submitted(vec![crate::ask::AskAnswer {
+                        question: question.clone(),
+                        labels: vec!["8080".into()],
+                        notes: None,
+                        preview: None,
+                    }]),
+                );
+                asked.push(question);
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(asked, ["Which port?"]);
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3);
+        for request in &requests {
+            let (_, to_load) = declared_tools(request);
+            assert!(to_load.iter().any(|name| name == ask), "{to_load:?}");
+            assert_eq!(request["tools"], requests[0]["tools"]);
+        }
+        assert_eq!(
+            messages_result(&requests[1], "s1"),
+            serde_json::json!([{"type": "tool_reference", "tool_name": ask}])
+        );
+        let answer = messages_result(&requests[2], "q1").to_string();
+        assert!(answer.contains("8080"), "{answer}");
+    }
+
     /// A fork sends the lead's deferred tools to load, and a fresh agent its
     /// own, both without `toolcall`.
     #[test]
@@ -6876,6 +6934,40 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 assert!(offered.contains(&name), "{name} missing: {mode:?} {native}");
             }
             assert!(!offered.contains(&"toolsearch"), "{mode:?} {native}");
+            assert_eq!(ReplySource::deferred_tool_listing(&backend, 4_000), "");
+        }
+    }
+
+    /// The ask tool defers as the companions do, wherever someone can answer
+    /// it, and stays in every request where they stay
+    /// (docs/tools/tool-search.md *Built-in tools*).
+    #[test]
+    fn the_ask_tool_defers_with_the_companions_only_where_it_is_offered() {
+        use crate::llm::tool_search::ToolSearchMode;
+        let ask = tools::ASK_TOOL_NAME;
+        let backend = companion_backend(ToolSearchMode::Auto, true);
+        let unattended = ReplySource::deferred_tool_listing(&backend, 4_000);
+        assert!(!unattended.contains(ask), "{unattended}");
+
+        let backend = backend.with_ask(AskGate::new());
+        let set = backend.tool_set();
+        assert!(!spec_names(&set.specs).contains(&ask));
+        assert_eq!(
+            set.deferred.get(ask).map(|tool| &tool.spec),
+            Some(&tools::ask_spec())
+        );
+        let listing = ReplySource::deferred_tool_listing(&backend, 4_000);
+        assert!(
+            listing.contains(&format!("load {ask} and ask.")),
+            "{listing}"
+        );
+
+        for (mode, native) in [(ToolSearchMode::Off, true), (ToolSearchMode::Auto, false)] {
+            let backend = companion_backend(mode, native).with_ask(AskGate::new());
+            assert!(
+                spec_names(&backend.tool_set().specs).contains(&ask),
+                "{mode:?} {native}"
+            );
             assert_eq!(ReplySource::deferred_tool_listing(&backend, 4_000), "");
         }
     }

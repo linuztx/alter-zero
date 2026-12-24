@@ -13,7 +13,9 @@ the model sees their names in the `<system-reminder>`, grouped by server, and
 loads the few it needs with one `toolsearch` call. Some built-in tools defer
 too, without a search, where the wire can load a tool itself: the ten
 companions (`bashsend`, `agentsend`, `tasklist`, …) are loaded by their
-parent's own result, at the moment they become usable.
+parent's own result, at the moment they become usable. `imagegen` and
+`askuserquestion` defer there as well, each loaded by a skill that names it
+or by a search.
 
 ## What it saves
 
@@ -35,7 +37,8 @@ header too). The figures count what the model reads: on Anthropic the
 deferred definitions still travel in `tools`, outside the prompt until
 loaded. A provider's own count differs with its tokenizer and template; the
 proportions hold. A run with someone to answer also offers
-`askuserquestion`, 443 tokens more in every column.
+`askuserquestion`: 443 tokens more wherever it stays loaded, and 25 where the
+companions defer, for its name and the sentence that says when to load it.
 
 - The MCP schemas are 18,513 tokens, 84% of that request. On a 32k-token
   local model they fill 56% of the window before the first message; the
@@ -98,10 +101,11 @@ line per group: `builtin` first, then each server in name order.
 ```
 The following tools are deferred: their schemas are not loaded. Call
 toolsearch with "select:<name>[,<name>…]" or keywords to load one before
-calling it. A loaded tool stays loaded in later turns. An MCP tool's full
-name is its line's prefix, then its name.
+calling it. A loaded tool stays loaded in later turns. When you are blocked
+on a decision that is the user's to make, load askuserquestion and ask. An MCP
+tool's full name is its line's prefix, then its name.
 
-builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
+builtin: agentkill, agentlist, agentoutput, agentsend, askuserquestion, …
 mcp__github__: add_issue_comment, create_issue, create_pull_request, …
 mcp__linear__: create_issue, list_issues, update_issue, …
 ```
@@ -117,6 +121,9 @@ mcp__linear__: create_issue, list_issues, update_issue, …
   18 of 24 and then 5. Every name spelled in full costs twice the tokens and
   had the model load one tool at a time: 33 of 40 third turns searched,
   against 4 (*Loaded once* has the sessions).
+- **Only what it names.** The sentence on `askuserquestion` is there when the
+  listing names that tool (*Built-in tools*), and the one on MCP names when it
+  names a server's (`tool_search::listing_header`).
 - **Size.** About 4 tokens a name, and 5 a server for its prefix: 133 MCP
   tools of two servers list in about 650 tokens.
 - **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
@@ -552,10 +559,32 @@ family of one. It is loaded by the result of the built-in `imagegen` skill,
 which teaches it and is listed whenever the tool is offered, or by
 `select:imagegen`.
 
+**`askuserquestion` defers the same way** (443 tokens, offered wherever
+someone can answer, `docs/tools/ask.md`), another family of one, on the wires
+where `imagegen` does. Most turns ask nothing. Three things stand in for its
+schema:
+
+- **The listing says when to ask.** No parent's result leads to a question,
+  and the tool's own description, which says when to ask one, is deferred with
+  its schema. Hermes measured what a bare name costs (below), so the listing's
+  header adds a sentence, 21 tokens, when it names the tool: `When you are
+  blocked on a decision that is the user's to make, load askuserquestion and
+  ask.` (`LISTING_ASK`). A run nobody can answer is offered no such tool, so
+  it reads no such sentence.
+- **A skill that names it loads it**, as the `imagegen` skill's result loads
+  `imagegen`, by either spelling: skills written for Claude Code say
+  `AskUserQuestion`.
+- **`select:askuserquestion` loads it**, by either spelling too, and it stays
+  loaded until a compaction (*Loaded once*). The price is one more model round
+  before the first question; later ones cost none.
+
+A fork, offered the lead's tools and listing whole, can load it, and its call
+is refused as before (`docs/agents/fork-agent.md`). How often a model still
+asks unprompted has not been measured here (*Open questions*).
+
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
-`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together, and
-`askuserquestion`'s 443 wherever someone can answer it. The model has to
-reach for these unprompted, and a tool it can't see is one it forgets or
+`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together. The model has
+to reach for these unprompted, and a tool it can't see is one it forgets or
 pays a search for:
 
 - **Hermes's A/B of deferring its built-ins behind search.**
@@ -564,7 +593,8 @@ pays a search for:
   - Accuracy held: 0.916 deferred against 0.923 loaded, within the runs'
     noise.
   - Its question tool was used in 7 of 18 runs instead of 18 of 18, so
-    Hermes keeps `clarify` loaded.
+    Hermes keeps `clarify` loaded. The listing's sentence on
+    `askuserquestion` is there for this.
 - **Claude Code defers its own rarely used built-ins** (the task, notebook,
   web search, cron, plan-mode and worktree tools) and keeps its core loaded.
   It brings the model back to the deferred task tools with a recurring
@@ -765,7 +795,7 @@ unless what they are built from does, and what is new goes at the frontier.
 | a call's `via_toolcall` | `RoundCall` (`src/stream/event.rs`), stamped on `ToolCall` by `App::start_tool_batch` and `AgentRun`, replayed by `context::record_calls`, kept by `session::ToolRecord` |
 | a result's loads | derived as each request is built: `tool_search::native_loads` over its messages, through `NativeRender::derive` in `OpenAiClient::stream_chat` (`src/llm/openai.rs`) |
 | the native wire and its level | `tool_search::native_wire`, `tool_search::NativeLevel` and `tool_search::is_native_refusal`, held by `OpenAiClient`; the session's `tool_search::NativeLevels`, which `ModelSession` hands every build through `LlmBackend::with_native_levels`; each client gets its catalog through `OpenAiClient::with_deferred`, the lead's, a fork's and a fresh agent's alike |
-| a parent naming its companions | the bash and agent executors' results and the `imagegen` skill's, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread |
+| a parent naming its companions | the bash and agent executors' results, and a skill's that names `imagegen` or the ask tool, read by `tool_search::native_loads` through `tool_search::FAMILIES`; a task tool's result loads its family unread |
 | deferring the companions | `tool_search::defer_companions`, through `split_for_search`, where `OpenAiClient::loads_companions_natively` says the model loads a tool itself; `OpenAiClient::offered_tools` sends them whole one step down |
 | the wires | `anthropic::build_native_payload`: `defer_loading` on the deferred tools and `tool_reference` blocks in a loading result; `responses::build_native_payload`: the `tool_search` declaration and the `tool_search_call`, `tool_search_output` and `additional_tools` items; the chat wires take only the two specs |
 | `/context`'s count | `context_usage::breakdown`, which cuts the section at `tool_search::LISTING_HEADER`, found from the end, only where `tool_search::listed_groups` reads it back whole |
@@ -803,6 +833,10 @@ unless what they are built from does, and what is new goes at the frontier.
     the loaded namespace, and offered whole by the client;
   - the lead's and a fresh agent's companions deferred only where their
     own model loads a tool itself, and listed under `builtin`;
+  - the ask tool deferred with them only where it is offered, the listing's
+    sentence on it there and read back by `/context`, its load by a skill
+    that names it either way, and a native turn that searches for it, asks
+    and gets the answer;
   - `/context`'s `builtin` line under **System tools**, and the row
     available on a native wire with no server;
   - the listing read back only whole, so `/context` cuts it from the
@@ -876,6 +910,9 @@ unless what they are built from does, and what is new goes at the frontier.
    - OpenAI's client-search example returns plain functions.
    - A refusal that names `namespace` steps the wire down (*When a wire
      refuses*), so a wrong guess costs one retry, not the session.
+5. **Does the listing's sentence keep the model asking?** The A/B compares
+   how often a model raises a question it should, with `askuserquestion`
+   deferred and with it loaded (**Tool search** `off`), on the Responses wire.
 
 ## Sources
 

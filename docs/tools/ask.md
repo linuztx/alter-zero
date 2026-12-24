@@ -59,7 +59,10 @@ park until the user decides.
   `askuserquestion`, offered only when `LlmBackend::with_ask` attached a gate
   — an embedder without one never exposes an unanswerable tool; a fresh
   subagent is never offered it, and a fork, offered the lead's whole set, is
-  refused when it calls it, `docs/agents/fork-agent.md`), and
+  refused when it calls it, `docs/agents/fork-agent.md`; where the provider
+  loads tools itself its schema waits, as `imagegen`'s does, until a search or
+  a skill that names it loads it, `docs/tools/tool-search.md` *Built-in
+  tools*), and
   `llm::ask::ask_user` — the `approve_call` twin the
   backend's execute closure routes the call to: parse, send
   `StreamEvent::AskUser(request)`, **block on the gate**, then map the
@@ -299,4 +302,4 @@ decline or ask to chat; the result then tells you how to proceed". It used to
 promise that every unanswered outcome meant stop and wait, which a timeout's
 keep-working result contradicts — and it does not name the timeout either,
 since the result says what to do when one happens and the description rides
-every request.
+every request that carries the schema.

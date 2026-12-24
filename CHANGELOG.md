@@ -110,6 +110,15 @@ release heading when a version is cut.
   names them, and an MCP server's long names could fill the row.
   [Tool search](docs/tools/tool-search.md#on-screen)
 
+- **The agent's question tool stays out of requests until it is needed.** With
+  a provider that loads tools itself, such as the ChatGPT sign-in, the agent
+  now loads `AskUserQuestion` the first time it has something to ask, the way
+  it already loads `imagegen`. Every request before that is about 420 tokens
+  smaller. You may see a `ToolSearch(select:askuserquestion)` line before the
+  first question of a conversation. **Tool search** `off` in `/settings` sends
+  it with every request, as before.
+  [Tool search](docs/tools/tool-search.md#built-in-tools-the-companions-defer-the-core-does-not)
+
 - **Built-in skills are shorter and more direct.** Each says what to do and the
   rules that matter, and leaves the detail in files the agent reads only when it
   needs them. Five of the six prompts went from 50 KB to 20 KB in all, so a
