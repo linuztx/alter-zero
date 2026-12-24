@@ -137,6 +137,13 @@ browser slowed down four times it drew 11 frames a second instead of 43.
 laid out, the story told to its end. The buttons work, and each answers with the
 next finished frame.
 
+**In one column**, in a window under 1240 px, a button can come a whole screen
+after the picture it changes, and whoever pressed it would see nothing happen.
+So the label that says what a thing is, and the fire, stay at the top of the
+window while their buttons go by, and the twig lies right under the tent. A
+window under 540 px high, such as a phone held sideways, has no room to spare
+for that, and there they scroll away like the rest.
+
 **Without JavaScript** the page still reads: both install commands, the results
 table, every feature, all three stories, the modes and the providers are in the
 HTML, and `no-script.css` lays them out and takes away the controls that would

@@ -19,7 +19,7 @@ section { padding-bottom: 60px; }
 #bag .tell { flex-basis: 100%; }
 #bag h2, #here h2 { color: var(--bark); text-shadow: none; }
 #bag .intro { max-width: none; }
-.label { max-width: none; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 26px 40px; }
+.label { position: static; max-width: none; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 26px 40px; }
 .card { grid-area: auto; visibility: visible; }
 
 .tale { display: block; }

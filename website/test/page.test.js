@@ -230,12 +230,39 @@ test('how to leave is what the guide says, for either system', () => {
   for (const step of steps.flat()) assert.ok(guide.includes(step), step);
 });
 
-/** The style sheet's rule for exactly this selector, as its properties. */
-const rule = (selector) => {
-  const [, body] = file('style.css').match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`)) || [];
+/** A style sheet's rule for exactly this selector, as its properties. */
+const rule = (selector, css = file('style.css')) => {
+  const [, body] = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`)) || [];
   assert.ok(body, `no rule for ${selector}`);
   return Object.fromEntries([...body.matchAll(/([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
 };
+
+/** What the style sheet says for windows like these, as a sheet of its own. */
+const media = (query) => {
+  const [, body] = file('style.css').match(new RegExp(`\\n@media ${query.replace(/[()]/g, '\\$&')} \\{\\n([\\s\\S]*?)\\n\\}`)) || [];
+  assert.ok(body, `nothing for ${query}`);
+  return body.replace(/^ {2}/gm, '');
+};
+
+test('with everything in one column, what a button changes is still in sight when it is pressed', () => {
+  // The twig lies right under the tent it is heard in
+  const narrow = media('(max-width: 1239px)');
+  assert.equal(rule('.telling', narrow).display, 'flex');
+  assert.equal(rule('.telling .tools', narrow).order, '-1');
+
+  // What a thing is, and the fire, stay at the top of the window while their buttons go by
+  const tall = media('(max-width: 1239px) and (min-height: 540px)');
+  for (const picture of ['.label', '.blaze']) assert.equal(rule(picture, tall).position, 'sticky', picture);
+  // with nothing showing through the picture, which has holes
+  assert.equal(rule('.blaze', tall).background, rule('#fire').background);
+  // and whoever goes back up through the buttons with a keyboard doesn't end up under them
+  for (const button of ['.item', '.rules button']) assert.ok(rule(button, tall)['scroll-margin-top'], button);
+  // The label leaves with the box it lies in, so that has to be the one the things lie in
+  assert.equal(rule('#bag .tell', tall).display, 'contents');
+
+  // With JavaScript off there is nothing to press, and the label says everything at once
+  assert.equal(rule('.label', file('no-script.css')).position, 'static');
+});
 
 /** What the app paints with a role of its default theme. */
 const role = (name) => {

@@ -545,6 +545,10 @@ section { position: relative; }
 
 @media (max-width: 1239px) {
   #stories, #fire { padding-bottom: 50px; }
+
+  /* The twig is for the tent, which is now above the story and not beside it */
+  .telling { display: flex; flex-direction: column; }
+  .telling .tools { order: -1; margin: 0 0 22px; }
 }
 @media (min-width: 1240px) {
   #night h2 { font-size: clamp(46px, 3.9vw, 60px); }
@@ -579,6 +583,12 @@ section { position: relative; }
   .results th:first-child { padding-left: 6px; }
   .measured { margin: 12px 3px 0; font-size: 16px; }
 
+  .label {
+    padding: 16px 18px 18px 62px;
+    background: radial-gradient(circle at 31px 34px, #cdb67f 0 7px, var(--edge-ink) 8px 10px, #d9502f 11px 15px, transparent 16px), #fffaea;
+  }
+  .card h3 { font-size: 24px; }
+  .card p { margin-top: 5px; font-size: 18px; line-height: 1.42; }
   .spread { grid-template-columns: repeat(3, 1fr); }
   .item { padding-top: 104px; font-size: 16px; }
 
@@ -591,4 +601,26 @@ section { position: relative; }
   .case { height: 254px; }
   .counter, .lineup { flex-basis: 100%; height: 330px; }
   #here .links span { margin-left: 0; }
+}
+
+/* With everything in one column, what a button changes would have gone by before
+   the button comes: it stays at the top of the window instead. The label lies in
+   one box with the things for that, since it leaves together with its box. */
+@media (max-width: 1239px) and (min-height: 540px) {
+  #bag .cols { display: block; }
+  #bag .tell { display: contents; }
+  .label { position: sticky; z-index: 2; top: 4px; max-width: none; }
+  .spread { margin-top: 36px; }
+  .item { scroll-margin-top: 250px; }
+
+  .blaze {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    height: clamp(300px, 50vh, 556px);
+    height: clamp(300px, 50svh, 556px);
+    background: #0a2322;
+    box-shadow: 0 10px 12px #0a2322;
+  }
+  .rules button { scroll-margin-top: clamp(300px, 50vh, 556px); }
 }
