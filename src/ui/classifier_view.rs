@@ -49,7 +49,7 @@ fn is_heading(line: &str) -> bool {
 }
 
 /// Abridge a markdown prompt to its **structure**. The classifier's system
-/// prompt is 3.6 KB of rubric — shown whole it is sixty rows above the live
+/// prompt is 3.8 KB of rubric — shown whole it is over sixty rows above the live
 /// block the page exists to show — but what the reviewer is *told* is half
 /// of what it sees, so the page shows the prompt's shape instead: every
 /// heading whole (the sections are the structure), each section's opening

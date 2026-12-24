@@ -945,6 +945,32 @@ mod tests {
     }
 
     #[test]
+    fn the_system_prompt_briefs_the_classifier_on_the_powershell_dialect() {
+        // A Windows command is announced by a dialect line, and every example
+        // under the shell rules was a POSIX one.
+        let request = PermissionRequest {
+            kind: PermissionKind::PowerShell,
+            ..mcp_request("Get-ChildItem", "", None)
+        };
+        let sent = classifier_request_prompt(&request, "/p");
+        let label = "Shell dialect: Windows PowerShell";
+        assert!(sent.contains(label), "{sent}");
+        assert!(
+            CLASSIFIER_SYSTEM_PROMPT.contains(label),
+            "prompts/classifier.md never says what the dialect line means"
+        );
+    }
+
+    #[test]
+    fn the_system_prompt_says_the_context_spans_more_than_a_turn() {
+        // The context is a rolling window over the conversation: a rubric
+        // calling it this turn's misreads a denial from the turn before.
+        assert!(!CLASSIFIER_SYSTEM_PROMPT.contains("this turn"));
+        assert!(CLASSIFIER_SYSTEM_PROMPT.contains("recent requests"));
+        assert!(CLASSIFIER_SYSTEM_PROMPT.contains("recent actions"));
+    }
+
+    #[test]
     fn the_system_prompt_briefs_the_classifier_on_mcp_tool_calls() {
         // The system prompt must set up both judgements — a classifier told
         // only about shell commands has no rubric for a server tool.
