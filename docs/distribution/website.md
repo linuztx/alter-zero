@@ -120,6 +120,11 @@ slows down together rather than the page sticking. `page.js` is what a scene
 knows about the page it is on: where things are, where the pointer is, how big a
 dot is.
 
+What has a beginning waits until it can be seen: the first race and the first
+story start when their picture comes up into the window, not when the page
+opens. A story then goes on for as long as any of its section is on screen,
+because on a phone it is read when the tent above it has gone by.
+
 What costs most is not the painting but laying a sheet on the canvas, which the
 browser copies pixel by pixel on a machine that draws without a graphics card.
 So a scene paints what stands still once and keeps it, begins every frame's sheet

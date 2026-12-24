@@ -263,6 +263,40 @@ test('a story is told line by line, and with less motion it is all there', async
   }
 });
 
+for (const [name, place] of [['on a wide window', WIDE], ['on a phone', PHONE]]) {
+  test(`${name}, a story waits until its tent is seen, and goes on when only its screen still is`, async () => {
+    const lines = (page) => [...page.findAll('.tale').find(({ dataset }) => dataset.on === 'true').querySelectorAll('[data-at]')];
+    const told = (page) => lines(page).filter((line) => line.dataset.said === 'true').length;
+    const past = (page) => page.scrollTo(page.find('.stage').getBoundingClientRect().bottom + page.scrollY + 100);
+
+    const page = await visit({ place });
+    await page.advance(20000);
+    assert.equal(told(page), 1, 'only the question, for somebody still at the top of the page');
+    await go(page, '.stage', 200);
+    assert.equal(told(page), 1, 'it has only just begun');
+    past(page);
+    await page.advance(400);
+    const painted = page.drawn(page.find('.stage canvas'));
+    await page.advance(12000);
+    assert.equal(told(page), lines(page).length);
+    assert.equal(page.drawn(page.find('.stage canvas')), painted, 'a tent nobody can see is not painted');
+
+    // Another one, picked with the tent out of sight already
+    await page.press('button[data-tale=three]');
+    await page.advance(1500);
+    assert.equal(told(page), 2);
+    await page.advance(12000);
+    assert.equal(told(page), lines(page).length);
+
+    // And for somebody who comes down the page in one go
+    const hasty = await visit({ place });
+    past(hasty);
+    await hasty.advance(12000);
+    assert.equal(told(hasty), lines(hasty).length);
+    assert.deepEqual([...page.errors, ...hasty.errors], []);
+  });
+}
+
 test('a marshmallow is done to a turn, or it isn\'t', async () => {
   for (const calm of [false, true]) {
     const page = await visit({ calm });

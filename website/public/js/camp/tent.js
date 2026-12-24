@@ -28,7 +28,8 @@ export class Tent {
     this.press = dial(section, 'tale', (name) => this.tell(name, performance.now()));
     this.tell('one');
     section.querySelector('[data-twig]').addEventListener('click', () => this.snap());
-    camp.stage.play(this.canvas, 22, (t, still) => this.draw(t, still));
+    // As long as any of the section is on screen: on a phone the story is read when the tent has gone by
+    camp.stage.play(this.canvas, 22, (t, still) => this.draw(t, still), section);
   }
 
   /** Starts a story, or lines one up for when its tent is first seen. */
@@ -63,12 +64,14 @@ export class Tent {
   }
 
   draw(t, still) {
-    const { g, w, h, s, W, H, P } = this.camp.paper(this.canvas);
-    this.began ??= t;
-    const age = still ? LONG_AGO : Math.max(0, t - this.began);
+    const box = this.canvas.getBoundingClientRect();
+    if (box.top < innerHeight - box.height / 2) this.began ??= t;
+    const age = still ? LONG_AGO : Math.max(0, t - (this.began ?? t));
     const snap = still ? LONG_AGO : Math.max(0, t - this.snapped);
     this.reveal(age);
+    if (box.bottom < 0 && !still) return;
 
+    const { g, w, h, s, W, H, P } = this.camp.paper(this.canvas);
     const small = W < 130;
     const base = H - 24;
     const half = Math.round(Math.min(W * 0.43, 74));
