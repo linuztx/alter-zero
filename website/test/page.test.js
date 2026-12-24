@@ -206,6 +206,8 @@ test('the cron line is the one in the guide, and its flags are the app\'s', () =
   assert.ok(read('docs/guides/scripting-and-ci.md').includes(line), line);
   const cli = read('src/cli.rs');
   for (const [flag] of line.matchAll(/--[a-z-]+/g)) assert.ok(cli.includes(flag), flag);
+  // It runs the tests, and with nobody there to ask, `edit` refuses every command
+  assert.match(line, / --permission-mode auto /);
 });
 
 test('the slash commands and keys it mentions are the app\'s', () => {

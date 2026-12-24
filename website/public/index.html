@@ -343,7 +343,7 @@
 <div class="tell">
 <div class="sign"><canvas aria-hidden="true"></canvas><h2>What the trail camera saw</h2></div>
 <p class="intro">Leave him a job and go to bed. <code class="chip">alter-zero -p</code> takes one prompt, works without a screen and prints the answer. Cron can wake him, so you never have to.</p>
-<code class="listing">15 3 * * * $HOME/.local/bin/<span class="keep">alter-zero</span> <span class="keep">-p</span> <span class="keep">-C $HOME/proj</span> <span class="keep">--permission-mode edit</span> <span class="keep">--max-turns 40</span> "Run the test suite and summarize the failures" <span class="keep">&lt; /dev/null</span> <span class="keep">&gt; $HOME/reports/nightly.md</span></code>
+<code class="listing">15 3 * * * $HOME/.local/bin/<span class="keep">alter-zero</span> <span class="keep">-p</span> <span class="keep">-C $HOME/proj</span> <span class="keep">--permission-mode auto</span> <span class="keep">--max-turns 40</span> "Run the test suite and summarize the failures" <span class="keep">&lt; /dev/null</span> <span class="keep">&gt; $HOME/reports/nightly.md</span></code>
 <p class="soft">Anything that would need your yes is refused and noted, so nothing sits waiting for you to wake up.</p>
 </div>
 <div class="camera">
