@@ -21,7 +21,7 @@ goes to the model.
 
 ● Loading prompt from Everything…
 
-⣤⣀⣀⣀ Hatching… (1s · ↑ 7 tokens · esc to interrupt)
+⠛⣤⣤ Hatching… (1s · ↑ 7 tokens · esc to interrupt)
 ```
 
 ```

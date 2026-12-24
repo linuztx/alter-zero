@@ -137,8 +137,15 @@ colours the interface and the code highlighting together.
 **Mascots:** `crest` (the default), `bloom`, `sprout`, `twin`, `skiter` and
 `gem`. Each makes its own entrance when Alter Zero opens (the crest rolls
 in as an egg and bursts out of it), and the `/mascot` preview plays it.
-**Spinners:** `gravity` (the default), `comet`, `wave`, `sparkle`, `dots`,
-`blocks`, `pulse`, `bars` and `line`.
+
+Open **`/spinner`** to compare animations in your current theme. Type a pace
+to narrow the list, then press **Enter** to save your choice for this directory.
+
+| Search | Styles |
+| --- | --- |
+| `slow` | A rolling `wave`, a four-point `sparkle` or a `pulse` that changes colour in place |
+| `steady` | Three bouncing dots (`gravity`, the default), a sweeping `comet` or turning `blocks` |
+| `fast` | Circling `dots`, equalizer `bars` or a rotating ASCII `line` |
 
 `NO_COLOR` doesn't change the app's colours; it only affects `--help`. Choose
 the `ansi` theme to match your terminal instead.

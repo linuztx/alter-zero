@@ -11,7 +11,7 @@ the turn carries on by itself the moment the network is back.
 ```
 ❯ refactor the parser
 
-⣤⣀⣀⣀⣀⣀⣀⣀ Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)
+⠛⣤⣤ Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)
   ⎿  ((·))  No connection to api.venice.ai — trying again · 14 attempts
 
 ────────────────────────────────────────────────────────────────────────────

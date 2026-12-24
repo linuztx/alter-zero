@@ -16,143 +16,74 @@ smoke_begin
 # long so the status line can be captured mid pre-stream pause (Phase 20's
 # trick).
 S110="${S}_spinner"
-SPIN_CFG="$(mktemp -d)"
-APP_SPINNER="env ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CONFIG_DIR=$SPIN_CFG ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=2000 $BIN"
-tmux new-session -d -s "$S110" -x 90 -y 30 "$APP_SPINNER"
-sleep 0.8
-tmux send-keys -t "$S110" -l "/spinner"
-sleep 0.4
-spin_palette="$(tmux capture-pane -t "$S110" -p)"
-echo "==== Phase 110: the palette filtered to /spinner ===="
-printf '%s\n' "$spin_palette"
-expect_has "$spin_palette" -F "Choose the status spinner style" "/spinner is missing from the slash-command palette"
-tmux send-keys -t "$S110" Enter
-sleep 0.5
-spin_open="$(tmux capture-pane -t "$S110" -p)"
-echo "==== Phase 110: the picker open (gravity — the default — highlighted, every row live) ===="
-printf '%s\n' "$spin_open"
+APP_SPINNER="env $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=2000 $BIN"
+launch "$S110" 90 30 "$APP_SPINNER"
+type_text "$S110" "/spinner"
+wait_for 5 "$S110" -F "Choose the status spinner style" || fail "missing /spinner palette entry"
+keys "$S110" Enter
+spin_open="$(wait_pane 5 "$S110" -F "→ gravity")"
+dump "gravity selected, with live rows" "$spin_open"
 for expect in "Select spinner" "The status line's animation — saved for this directory" \
 	"→ gravity" "comet" "wave" "sparkle" "dots" "(2/9)" \
-	"Gravity" "${VERB_TURN1}…" "esc to interrupt" "A ball hopping along the track" \
+	"Gravity" "$VERB_TURN1…" "esc to interrupt" "Steady · Three staggered bounces" \
 	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
 	expect_has "$spin_open" -F "$expect" "the open picker is missing '$expect'"
 done
-expect_lacks "$spin_open" -E "(^| )(blocks|pulse|bars|line) " "the five-row window shows the styles past it"
-# A fresh config home has no `spinner.json`, so this is the catalog's default
-# (docs/screen/spinner.md): the open seats on gravity and gravity wears the ✓.
-if ! printf '%s\n' "$spin_open" | grep -F "→ gravity" | grep -qF "✓"; then
-	fail "the default style (gravity) does not wear the ✓ on a fresh config home"
+expect_lacks "$spin_open" -E "(^| )(blocks|pulse|bars|line) " "the five-row window shows styles past it"
+expect_has "$spin_open" -E "comet +.*✦.*Gravity" "the comet and preview title should share a row"
+expect_has "$spin_open" -E "→ gravity +(⣤|⠶|⠛){3} ✓" "gravity should open with three dots and the active mark"
+# One capture, one clock. The selected row and sample must match at any phase.
+gravity="$(awk '$2 == "gravity" {print $3}' <<<"$spin_open")"
+expect_has "$spin_open" -F "$gravity $VERB_TURN1…" "the preview and gravity row are out of step"
+# Count braille bytes to avoid locale-dependent Unicode ranges in grep.
+wave="$(awk '$1 == "wave" {print $2}' <<<"$spin_open")"
+if ! LC_ALL=C grep -qE $'^(\xe2[\xa0-\xa3][\x80-\xbf]){8}$' <<<"$wave"; then
+	fail "the wave needs eight braille cells: '$wave'"
 fi
-# Beside the list: the caption's title shares the first row.
-if ! printf '%s\n' "$spin_open" | grep -E "(^| )comet " | grep -qF "Gravity"; then
-	fail "the preview is not laid beside the list on 90 columns"
-fi
-# The comet's frame — a `(` wall, the `●` head, a `)` wall — shows on its own
-# row; the preview wears the highlighted gravity track instead (checked below).
-if [ "$(printf '%s\n' "$spin_open" | grep -c '(.*●.*)')" -lt 1 ]; then
-	fail "expected the comet on its own row"
-fi
-# The two braille tracks (docs/screen/spinner.md). Their rows are LIVE — the ball
-# has moved on from its opening frame by the time the pane is captured — so
-# the checks are structural: eight braille cells each (U+2800–U+28FF, the
-# bytes E2 A0..A3 80..BF — counted bytewise under LC_ALL=C, since a
-# multibyte range in a bracket expression is not portable across locales),
-# and the gravity track's bare floor `⣀` under at least six of them (the
-# 2×2-dot ball covers at most two cells).
-braille_cells() {
-	printf '%s' "$1" | LC_ALL=C grep -oE $'\xe2[\xa0-\xa3][\x80-\xbf]' | wc -l
+
+# Watch the comet itself move. Counting a change to the sample's seconds
+# or to the neighbouring sparkle would let a frozen preview pass.
+keys "$S110" Up
+spin_comet="$(wait_pane 5 "$S110" -F "→ comet")"
+dump "comet selected" "$spin_comet"
+expect_has "$spin_comet" -F "Steady · A star sweeping a dotted track" "the caption did not follow the selection"
+comet="$(awk '$2 == "comet" {print $3}' <<<"$spin_comet")"
+expect_has "$spin_comet" -F "$comet $VERB_TURN1…" "the preview does not match the comet row"
+comet_moved() {
+	local current
+	current="$(pane "$S110" | awk -v verb="$VERB_TURN1…" '{for (i=2; i<=NF; i++) if ($i == verb) print $(i-1)}')"
+	[[ "$current" == *✦* && "$current" != "$comet" ]]
 }
-# (every row sits behind the indent and the `→ ` marker or its blank width,
-# so the name is matched after a space rather than at the line's start)
-spin_gravity_row="$(printf '%s\n' "$spin_open" | grep -E "(^| )gravity ")"
-spin_wave_row="$(printf '%s\n' "$spin_open" | grep -E "(^| )wave ")"
-if [ "$(braille_cells "$spin_gravity_row")" -ne 8 ]; then
-	fail "the gravity row is not an eight-cell braille track: '$spin_gravity_row'"
-fi
-if [ "$(printf '%s' "$spin_gravity_row" | grep -oF "⣀" | wc -l)" -lt 6 ]; then
-	fail "the gravity track's floor is missing under the ball: '$spin_gravity_row'"
-fi
-if [ "$(braille_cells "$spin_wave_row")" -ne 8 ]; then
-	fail "the wave row is not an eight-cell braille track: '$spin_wave_row'"
-fi
-# The preview at the open is the highlighted (default gravity) style: the
-# eight-cell braille track, not the comet's wall.
-spin_gravity_preview="$(printf '%s\n' "$spin_open" | grep -F "${VERB_TURN1}…")"
-if printf '%s\n' "$spin_gravity_preview" | grep -q "(.*●.*) ${VERB_TURN1}"; then
-	fail "the preview wears the comet rather than the default gravity track"
-fi
-if [ "$(braille_cells "${spin_gravity_preview%% ${VERB_TURN1}*}")" -ne 8 ]; then
-	fail "the preview does not open with the eight-cell braille track: '$spin_gravity_preview'"
-fi
-# ↑ to comet: the counter, the preview and the description follow the
-# selection — the preview line goes back to the comet's wall.
-tmux send-keys -t "$S110" Up
-sleep 0.4
-spin_comet="$(tmux capture-pane -t "$S110" -p)"
-echo "==== Phase 110: ↑ previews comet ===="
-printf '%s\n' "$spin_comet"
-expect_has "$spin_comet" -F "→ comet" "the marker did not follow the selection"
-expect_has "$spin_comet" -F "A comet sweeping between two dim walls" "the description did not follow the selection"
-if ! printf '%s\n' "$spin_comet" | grep -F "${VERB_TURN1}…" | grep -q "(.*●.*) ${VERB_TURN1}"; then
-	fail "the preview does not wear the comet after ↑"
-fi
-# The page is LIVE with no turn running: the preview line must have moved
-# between two captures 0.3 s apart. Measured on the comet, whose ten frames
-# step every 80 ms — 0.3 s is never a whole 800 ms cycle, so two captures that
-# far apart can never show the same frame (the tracks are continuous curves
-# and can, at the instants their ping-pong mirrors).
-spin_preview_a="$(printf '%s\n' "$spin_comet" | grep -F "${VERB_TURN1}…")"
-sleep 0.3
-spin_preview_b="$(tmux capture-pane -t "$S110" -p | grep -F "${VERB_TURN1}…")"
-echo "==== Phase 110: the preview line 0.3 s apart ===="
-printf '%s\n%s\n' "$spin_preview_a" "$spin_preview_b"
-if [ "$spin_preview_a" = "$spin_preview_b" ]; then
-	fail "the preview did not animate with no turn running"
-fi
-# Type-to-search matches descriptions too: `braille` narrows to dots; Enter
-# switches the style.
-tmux send-keys -t "$S110" -l "braille"
-sleep 0.3
-spin_filtered="$(tmux capture-pane -t "$S110" -p)"
-expect_has "$spin_filtered" -F "→ dots" "'braille' did not narrow the list to the dots style"
-expect_lacks "$spin_filtered" -E "(^| )(comet|gravity|wave|line) " "'braille' left other styles listed"
-tmux send-keys -t "$S110" Enter
-sleep 0.6
-spin_after="$(tmux capture-pane -t "$S110" -p)"
-echo "==== Phase 110: after Enter — the toast ===="
-printf '%s\n' "$spin_after"
-expect_has "$spin_after" -F "Spinner: dots" "the switch was not confirmed with a toast"
-if ! grep -qF '"spinner": "dots"' "$SPIN_CFG/spinner.json" 2>/dev/null; then
-	fail "spinner.json was not written (or holds the wrong style)"
-fi
-# The very next turn's status line opens with the new style: capture mid
-# pre-stream pause (the 2 s startup delay is still running), where the line
-# shows a braille glyph before the verb and no comet wall.
+poll 3 comet_moved || fail "the preview did not animate with no turn running"
+
+type_text "$S110" "slow"
+slow="$(wait_pane 5 "$S110" -F "(1/3)")"
+dump "search by pace" "$slow"
+expect_has "$slow" -F "→ wave" "slow should highlight wave"
+expect_has "$slow" -F "sparkle" "slow should include sparkle"
+expect_has "$slow" -F "pulse" "slow should include pulse"
+keys "$S110" Escape
+wait_for 5 "$S110" -F "(1/9)" || fail "Esc did not clear the pace filter"
+
+type_text "$S110" "braille"
+filtered="$(wait_pane 5 "$S110" -F "(1/1)")"
+expect_has "$filtered" -F "→ dots" "'braille' did not narrow the list to dots"
+expect_lacks "$filtered" -E "(^| )(comet|gravity|wave|line) " "'braille' left other styles listed"
+keys "$S110" Enter
+wait_for 5 "$S110" -F "Spinner: dots" || fail "the switch was not confirmed with a toast"
+expect_file_has "$SMOKE_CFG/spinner.json" -F '"spinner": "dots"' "spinner.json is missing the new choice"
+
 submit "$S110" "$USER_MSG"
-sleep 0.9
-spin_status="$(tmux capture-pane -t "$S110" -p | grep -F "esc to interrupt")"
-echo "==== Phase 110: the status line mid-pause wears dots ===="
-printf '%s\n' "$spin_status"
-expect_has "$spin_status" -E '⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏' "the status line did not open with a braille glyph"
-expect_lacks "$spin_status" '(.*●.*)' "the status line still opens with the comet"
-wait_for 15 "$S110" -S -60 -- -F "$SETTLED_REPLY" # let the turn settle before quitting
+spin_status="$(wait_pane 5 "$S110" -F "esc to interrupt")"
+dump "first turn with dots" "$spin_status"
+arc='(⠋|⠙|⠸|⢰|⣠|⣄|⡆|⠇)'
+expect_has "$spin_status" -E "^$arc $VERB_TURN1…" "the turn did not open with the braille arc"
+wait_for 15 "$S110" -S -60 -- -F "$SETTLED_REPLY" || fail "the turn never settled"
 submit "$S110" "/quit"
-sleep 0.6
-tmux kill-session -t "$S110" 2>/dev/null
-# The persistence half: a fresh process against the same config home opens
-# the picker seated on dots, wearing the ✓ (the bootstrap seed).
-tmux new-session -d -s "$S110" -x 90 -y 30 "$APP_SPINNER"
-sleep 0.8
-tmux send-keys -t "$S110" -l "/spinner"
-sleep 0.3
-tmux send-keys -t "$S110" Enter
-sleep 0.5
-spin_relaunch="$(tmux capture-pane -t "$S110" -p)"
-echo "==== Phase 110: a fresh launch keeps the saved style ===="
-printf '%s\n' "$spin_relaunch"
-expect_has "$spin_relaunch" -F "→ dots" "the saved style did not seat the highlight on dots after a relaunch"
-if ! printf '%s\n' "$spin_relaunch" | grep -F "→ dots" | grep -qF "✓"; then
-	fail "the saved style does not wear the ✓ after a relaunch"
-fi
-tmux kill-session -t "$S110" 2>/dev/null
-rm -rf "$SPIN_CFG"
+wait_gone 5 "$S110" || fail "the first session did not quit"
+
+launch "$S110" 90 30 "$APP_SPINNER"
+submit "$S110" "/spinner"
+spin_relaunch="$(wait_pane 5 "$S110" -F "→ dots")"
+dump "a fresh launch keeps the saved style" "$spin_relaunch"
+expect_has "$spin_relaunch" -E "→ dots +$arc ✓" "the saved style lost its selection or active mark"

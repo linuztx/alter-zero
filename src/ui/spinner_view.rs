@@ -14,8 +14,8 @@
 //! shows can never disagree. Once the terminal has room for the list, a gap
 //! and the sample, the preview sits **beside** the list; a narrower terminal
 //! stacks it under the list ([`PreviewLayout`]). The page height never
-//! depends on the clock or the selection — the comet is eight cells wide and
-//! the rest one, but every style is exactly one row — and the list column is
+//! depends on the clock or the selection — each style takes one row at
+//! a fixed width — and the list column is
 //! sized off the whole catalog, so the frame holds still while it animates.
 
 use super::model_view::{
@@ -37,7 +37,7 @@ use crate::app::{Spinner, SpinnerRow, StatusVerb};
 /// when the page appears and counts up while the user browses, moving on to
 /// the next verb every
 /// [`VERB_ROTATION`](crate::app::VERB_ROTATION) as a real turn's line does.
-/// The comet's sweep and the verb's shimmer take their phase from the same
+/// The spinner's motion and the verb's shimmer take their phase from the same
 /// value, exactly as a real turn's do.
 fn sample_status(first_verb: usize, elapsed: Duration) -> TurnStatus {
     let verb = StatusVerb::at(StatusVerb::rotated(first_verb, elapsed));
@@ -118,7 +118,7 @@ fn spinner_window(
 }
 
 /// The list column's width: the widest row the catalog can paint (a
-/// selected row wearing the ✓ — the comet and the two tracks are eight
+/// selected row wearing the ✓ — the comet and wave are eight
 /// cells wide). A constant of the catalog, so the preview beside it starts
 /// on one column whatever is selected, searched or ticking.
 fn list_cols() -> usize {
@@ -304,7 +304,7 @@ pub fn spinner_picker_height(app: &App, width: u16, term_height: u16) -> Option<
 
 /// Render the **inline** `/spinner` picker into the live region, in place of
 /// the composer: a top rule, the title over its subtitle, the `❯` search
-/// line, the style rows with their live spinners (`→ gravity  ⣤⣀⣀⣀⣀⣀⣀⣀ ✓`)
+/// line, the style rows with their live spinners (`→ gravity  ⠛⣤⣤ ✓`)
 /// over the `(n/total)` counter, the captioned live status-line preview — beside the rows on a wide
 /// terminal, under them on a narrow one — the key hint, and a bottom rule;
 /// or, in an area too short for that, the compact page, which sheds its own

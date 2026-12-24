@@ -12,6 +12,13 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Changed
+
+- **Status spinners** now follow your theme and move at distinct speeds.
+  The default `gravity` bounces three dots, leaving five more columns for
+  status text. Search `/spinner` for `slow`, `steady` or `fast` to compare
+  styles. Your saved choices still work.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added

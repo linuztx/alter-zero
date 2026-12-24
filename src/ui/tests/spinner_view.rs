@@ -168,8 +168,8 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
         // The live preview: the highlighted (default gravity) style as a
         // whole status line, built by the status line's own renderer.
         assert!(
-            preview(&texts).contains("⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
-            "the sample status line wears the gravity track: {texts:#?}"
+            preview(&texts).contains("⠛⣤⣤ Hatching… (0s · esc to interrupt)"),
+            "the sample status line wears the three gravity dots: {texts:#?}"
         );
         assert!(
             texts
@@ -239,28 +239,20 @@ fn every_row_carries_its_own_live_glyph() {
             select(&mut app, at);
             row_for(&texts(&app, width), name).clone()
         };
-        let comet = row_of("comet");
-        assert!(comet.contains("(●•·   )"), "{comet:?}");
-        // The two braille tracks at the open: the ball on the floor at the
-        // left wall, and the wave's eight two-dot cells.
-        let gravity = row_of("gravity");
-        assert!(gravity.contains("⣤⣀⣀⣀⣀⣀⣀⣀"), "{gravity:?}");
-        let is_braille = |c: char| ('\u{2800}'..='\u{28FF}').contains(&c);
-        let wave = row_of("wave");
-        assert_eq!(
-            wave.chars().filter(|&c| is_braille(c)).count(),
-            8,
-            "the wave is eight braille cells: {wave:?}"
-        );
-        for (name, glyph) in [
-            ("dots", '⠋'),
-            ("blocks", '▙'),
-            ("pulse", '●'),
-            ("bars", '▁'),
-            ("line", '|'),
+        for (name, frame) in [
+            ("comet", "✦•······"),
+            ("gravity", "⠛⣤⣤"),
+            ("wave", "⠔⠊⠉⠑⠢⢄⣀⡠"),
+            ("sparkle", "·"),
+            ("dots", "⠋"),
+            ("blocks", "▘"),
+            ("pulse", "◎"),
+            ("bars", "▂▅▇"),
+            ("line", "-"),
         ] {
             let row = row_of(name);
-            assert!(row.contains(glyph), "{name}: {row:?}");
+            let (_, sample) = row.split_once(name).expect("style name");
+            assert!(sample.trim_start().starts_with(frame), "{name}: {row:?}");
         }
     }
 }
@@ -279,7 +271,7 @@ fn a_wide_terminal_lays_the_preview_beside_the_list() {
     let column = col_of(comet, "Gravity");
     for (row, piece) in [
         ("gravity", Spinner::Gravity.description()),
-        ("sparkle", "⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
+        ("sparkle", "⠛⣤⣤ Hatching… (0s · esc to interrupt)"),
     ] {
         let text = row_for(&texts, row);
         assert!(text.contains(piece), "{piece:?} beside {row}: {texts:#?}");
@@ -324,7 +316,7 @@ fn a_narrow_terminal_stacks_the_preview_under_the_list() {
     assert_eq!(texts[caption + 2], "", "a gap over the sample: {texts:#?}");
     assert_eq!(
         texts[caption + 3],
-        "  ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)",
+        "  ⠛⣤⣤ Hatching… (0s · esc to interrupt)",
         "{texts:#?}"
     );
 }
@@ -517,39 +509,20 @@ fn every_verb_reads_whole_in_the_preview_on_a_standard_terminal() {
 
 #[test]
 fn the_rows_and_the_preview_tick_with_the_frame_clock() {
-    let mut app = open_app();
-    app.set_pulse(Duration::from_millis(3_120)); // 3.12 s after the open
+    let mut app = with_session();
+    // The picker opened one second into the session. Its rows and preview
+    // should show the same 3.2 s frame as a live status at 3.2 s.
+    app.set_pulse(Duration::from_secs(1));
+    app.open_spinner_picker();
+    app.set_pulse(Duration::from_millis(4_200));
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
+        assert!(row_for(&texts, "sparkle").contains('✦'), "{texts:?}");
+        assert!(row_for(&texts, "comet").contains("···✦•···"), "{texts:?}");
+        assert!(row_for(&texts, "gravity").contains("⣤⣤⠛ ✓"), "{texts:?}");
         assert!(
-            row_for(&texts, "sparkle").contains('✻'),
-            "sparkle 26 frames on (3120 / 120 = 26 ≡ 6 mod 10): {texts:?}"
-        );
-        assert!(
-            row_for(&texts, "comet").contains("( ●•·  )"),
-            "the comet 39 frames on (3120 / 80 = 39 ≡ 9 mod 10): {texts:?}"
-        );
-        let preview = preview(&texts);
-        assert!(
-            preview.contains("Hatching… (3s ·"),
-            "the preview's seconds count from the open: {preview:?}"
-        );
-        // The preview wears the highlighted (default gravity) style on the
-        // same frame its own row does — read off that row rather than
-        // spelled out, so the pairing is what is pinned and not the track's
-        // 3.12 s frame.
-        let track: String = row_for(&texts, "gravity")
-            .chars()
-            .filter(|&c| ('\u{2800}'..='\u{28FF}').contains(&c))
-            .collect();
-        assert_eq!(
-            track.chars().count(),
-            8,
-            "the gravity row's track: {texts:?}"
-        );
-        assert!(
-            preview.contains(&format!("{track} Hatching…")),
-            "the preview's ball is on the same frame as its row ({track:?}): {preview:?}"
+            preview(&texts).contains("⣤⣤⠛ Hatching… (3s ·"),
+            "the highlighted row and preview share a clock: {texts:?}"
         );
     }
 }
@@ -582,7 +555,7 @@ fn the_preview_follows_the_selection() {
 
 #[test]
 fn the_page_height_is_stable_across_selections_and_ticks() {
-    // Styles differ in width (the comet is eight cells, the rest one) but
+    // Styles differ in width (one, three or eight cells) but
     // never in height: moving the selection or advancing the clock must not
     // move the frame (the /settings always-emit rule), beside the list or
     // under it.

@@ -42,7 +42,7 @@ fn gravity_is_the_default_style() {
     assert_eq!(
         Spinner::default(),
         Spinner::Gravity,
-        "the gravity track is the default"
+        "gravity is the default"
     );
     assert_eq!(App::new().spinner(), Spinner::Gravity, "a fresh session");
 }
@@ -412,4 +412,17 @@ fn the_picker_works_mid_turn_without_touching_the_turn() {
     );
     assert!(app.is_streaming(), "the turn is untouched");
     assert!(app.turn_active());
+}
+
+#[test]
+fn the_picker_finds_styles_by_pace() {
+    for (pace, styles) in [
+        ("slow", ["wave", "sparkle", "pulse"]),
+        ("Steady", ["comet", "gravity", "blocks"]),
+        ("fast", ["dots", "bars", "line"]),
+    ] {
+        let mut app = spinner_app();
+        type_chars(&mut app, pace);
+        assert_eq!(names(&app), styles, "{pace}");
+    }
 }

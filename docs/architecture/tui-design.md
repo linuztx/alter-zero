@@ -42,7 +42,7 @@ never repainted; only the live region at the bottom is redrawn.
 ● Reading 2 files…                                 ┐ the strip, only while
   ⎿  src/ui/theme.rs                               │ something is live: running
                                                    │ cells, ● Thinking…, a reply's
-⣤⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to interrupt) last line; the status line
+⠛⣤⣤ Hatching… (3s · ↓ 1.2k tokens · esc to interrupt) last line; the status line
   ⎿  Tip: …                                        │ and what hangs off it;
                                                    │ queued messages; the toast,
 ❯ a message queued for after this turn             │ straight above the box
@@ -427,12 +427,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## The live region
 
-- **The status line**: the session's spinner, a verb from `STATUS_VERBS` in
-  the title gradient under a shimmer, then its metrics in parentheses joined
-  by ` · `, ending `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while
-  offline. Rows hang off it on `⎿` — the offline ripple, the compaction row,
-  the task checklist, a tip after `TIP_DELAY` — in one slot sized by
-  `ui::hang_rows` (`docs/screen/status-indicator.md`).
+- **The status line** opens with a fixed-width spinner in title colours
+  at its own pace (`docs/screen/spinner.md`).
+  The `STATUS_VERBS` verb shimmers over the title gradient, amber offline.
+  Metrics in parentheses use ` · ` and end with `STATUS_INTERRUPT_HINT`.
+  The offline ripple, compaction row, checklist or tip after `TIP_DELAY`
+  hangs on `⎿` in `ui::hang_rows` (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
@@ -558,7 +558,7 @@ commit.
 | `secrets_view` | `/secrets` | menu and form, `donate_view` | terse | `docs/slash-commands/secrets.md` |
 | `settings_view` | `/settings` | picker, `model_view` | spoken | `docs/config/settings.md` |
 | `skills_view` | `/skills` | previewed picker | mixed | `docs/extensions/skills.md` |
-| `spinner_view` | `/spinner` | previewed picker, `theme_view` | spoken | `docs/screen/spinner.md` |
+| `spinner_view` | `/spinner` | live picker by pace, `theme_view` | spoken | `docs/screen/spinner.md` |
 | `sponsor_view` | `/sponsor` | boxed, `donate_view` | terse | `docs/slash-commands/sponsor.md` |
 | `theme_view` | `/theme` | previewed picker (the first) | spoken | `docs/rendering/theme.md` |
 | `usage_view` | `/usage` | info, `context_usage_view` | terse | `docs/slash-commands/usage.md` |

@@ -48,15 +48,15 @@ chrome paints is one of these or derived from one:
 
 | role | what wears it |
 | --- | --- |
-| `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest, the comet's head |
-| `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the comet's mid-tail, the thinking header's shimmer floor |
+| `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest |
+| `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the thinking header's shimmer floor |
 | `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, a reply's table borders and the bar down a quote's left edge |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
 | `selection_bg` | the `/resume` picker's selected row |
-| `accent` | what every picker selects with, the system bullet, a recap's `Next:`, inline code, the banner hint, a permission prompt's title, the Ctrl+R query, the ↓-focused footer chip's fill and the `/resume` toolbar's focused chip, the agent session view's composer label chip, the footer's model name — and the gradient's near end (the banner, every page title, the status verb) |
+| `accent` | what every picker selects with, the system bullet, a recap's `Next:`, inline code, the banner hint, a permission prompt's title, the Ctrl+R query, the ↓-focused footer chip's fill and the `/resume` toolbar's focused chip, the agent session view's composer label chip, the footer's model name — and the gradient's near end (the banner, titles, status verb and spinners) |
 | `on_accent` | ink over an `accent` fill (the footer chip, the `/resume` toolbar's focused chip, the current ask-question chip, the agent session view's composer label) |
-| `link` | a link's URL, an ordered list's marker, the context view's user tag, the cwd's name (bold, in the footer and the banner), the footer's `▸` and `edit` mode — and the gradient's far end (the banner, every page title, the status verb) |
+| `link` | a link's URL, an ordered list's marker, the context view's user tag, the cwd's name (bold, in the footer and the banner), the footer's `▸` and `edit` mode — and the gradient's far end (the banner, titles, status verb and spinners) |
 | `success` | the finished tool bullet, a diff's `+`, the active model's ✓, a completed task, a background notice that went well |
 | `error` | the error bullet, a failed tool, a diff's `-`, the `!` shell mode, the footer's `master` mode and a context gauge past the auto-compact threshold — and, mixed a third of the way to `dim`, an error toast |
 | `warning` | the `retrying n/m` clause, the context view's system tag, the ask review's unanswered warning, a context gauge past 75% (the footer's and `/context`'s), the footer's `auto` mode |
@@ -122,16 +122,15 @@ their terminal:
   without saying so. What sixteen colours cannot express goes without: the
   diff rows keep the terminal ground (only the marks tint, both on the
   bright-black, so a row's sign says which), the gradient and the shimmer
-  **step** between their two ends instead of blending, and the `pulse`
-  spinner holds still, its breath's two ends being the same bright-black —
-  while the running bullet blinks in that bright-black exactly as it does
-  everywhere, a blink needing no second shade (`docs/rendering/tool-pulse.md`).
+  **step** between their two ends. The `pulse` ring moves between bright
+  black and cyan. The running bullet blinks in bright black
+  (`docs/rendering/tool-pulse.md`).
 
 That stepping is the one generalisation the blends needed:
 `ui::wrap::lerp_color` and `blend_color` take `Color`s rather than RGB
 triples and mix when both ends are `Rgb`, else pick the nearer end
 (`the_gradient_and_the_blends_follow_the_palette`). Every consumer — the
-mascot gradient, the sparkle/blocks/gravity/wave spinners, the tool pulse,
+mascot gradient, the spinners,
 the status shimmer — is unchanged in shape. The error toast's softened red
 rides the same rule, so under `ansi` it keeps the terminal's own `Red`
 (`docs/screen/toast.md`).

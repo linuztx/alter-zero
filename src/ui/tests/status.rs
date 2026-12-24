@@ -8,12 +8,11 @@ use crate::ui::message::compaction_full_lines;
 use crate::ui::palette::with_theme;
 use crate::ui::theme::{
     FILE_MENU_SEARCHING, INDENT, MCP_CALLING_PREFIX, OFFLINE_VERB, REASONING_RUNNING,
-    SESSION_WAITING_ROW, SHIMMER_SWEEP, SPINNER_SPAN_COUNT, STATUS_ELLIPSIS, TOOL_RUNNING,
-    TOOL_WAITING, TOOL_WRITING, ai_color, header_gradient_end, header_gradient_start,
-    shimmer_highlight, spinner_bars_high, spinner_pulse_bright, spinner_tail_color, status_color,
-    status_detail_color, status_done_color, status_offline_color, status_retry_color,
-    status_thinking_color, tool_diff_add_color, tool_diff_del_color, tool_dim_color,
-    tool_pulse_dim,
+    SESSION_WAITING_ROW, SHIMMER_SWEEP, SPINNER_COMET_CELLS, SPINNER_GRAVITY_CELLS,
+    STATUS_ELLIPSIS, TOOL_RUNNING, TOOL_WAITING, TOOL_WRITING, header_gradient_end,
+    header_gradient_start, shimmer_highlight, status_detail_color, status_done_color,
+    status_offline_color, status_retry_color, status_thinking_color, tool_diff_add_color,
+    tool_diff_del_color, tool_dim_color, tool_pulse_dim,
 };
 
 #[test]
@@ -93,7 +92,7 @@ fn transcript_shows_no_stamp_on_assistant_tool_or_summary_items() {
 fn status_line_just_submitted_shows_only_the_verb_and_seconds() {
     // Which clauses show is style-independent, and the comet's frame is the
     // readable one to spell out — so this names the style rather than
-    // riding the default (`the_default_status_line_is_the_gravity_track`).
+    // riding the default (`the_default_status_line_opens_with_gravity`).
     let line = styled_status_line(
         &status(0, TokenArrow::Down, 0, None),
         None,
@@ -102,7 +101,7 @@ fn status_line_just_submitted_shows_only_the_verb_and_seconds() {
     );
     let text = plain(&line);
     assert_eq!(
-        text, "(●•·   ) Working… (0s · esc to interrupt)",
+        text, "✦•······ Working… (0s · esc to interrupt)",
         "the bare just-submitted state, comet on the first frame"
     );
     assert!(
@@ -497,129 +496,30 @@ fn status_line_always_ends_with_the_interrupt_hint() {
 }
 
 #[test]
-fn status_spinner_comet_sweeps_between_the_walls_and_its_tail_whips() {
-    // The comet spinner advances one frame per SPINNER_INTERVAL (80 ms):
-    // the head sweeps out to the right wall dragging its fading tail,
-    // bounces (the tail whipping around behind it), sweeps back to the
-    // left wall (flush against `(`, using the leftmost cell), and loops.
-    let frame_at = |ms: u64| {
-        let mut s = status(0, TokenArrow::Down, 0, None);
-        s.elapsed = Duration::from_millis(ms);
-        let text = plain(&styled_status_line(&s, None, Spinner::Comet, 200));
-        text.chars().take_while(|&c| c != 'W').collect::<String>()
-    };
-    assert_eq!(
-        frame_at(0).trim_end(),
-        "(●•·   )",
-        "head flush at the left wall, tail trailing right"
-    );
-    assert_eq!(
-        frame_at(80).trim_end(),
-        "(•●    )",
-        "one frame later — moving right, the tail behind (its faint end under the head)"
-    );
-    assert_eq!(
-        frame_at(160).trim_end(),
-        "(·•●   )",
-        "the full tail streams out behind the head"
-    );
-    assert_eq!(
-        frame_at(400).trim_end(),
-        "(   ·•●)",
-        "head out at the right wall"
-    );
-    assert_eq!(
-        frame_at(480).trim_end(),
-        "(    ●•)",
-        "bounced — the tail whips around to trail rightward"
-    );
-    assert_eq!(
-        frame_at(720).trim_end(),
-        "( ●•·  )",
-        "sweeping back toward the left wall"
-    );
-    assert_eq!(
-        frame_at(800),
-        frame_at(0),
-        "the sweep loops after a full 10-frame cycle"
-    );
-}
-
-#[test]
-fn status_line_has_a_white_comet_fading_tail_shimmering_verb_and_dim_metrics() {
+fn the_comet_trails_the_title_colours_before_the_verb_and_dim_metrics() {
     let line = styled_status_line(
         &status(0, TokenArrow::Down, 0, None),
         None,
         Spinner::Comet,
         200,
     );
-    // The spinner: a white bold comet head dragging a tail that fades
-    // through mid grey to the dim detail grey, between dim walls.
-    let head = line
-        .spans
-        .iter()
-        .find(|s| s.content.as_ref() == "●")
-        .expect("the comet's head span");
-    assert_eq!(head.style.fg, Some(status_color()), "white head");
+    let comet = &line.spans[..SPINNER_COMET_CELLS];
+    assert_eq!(comet[0].style.fg, Some(header_gradient_start()));
+    assert_eq!(comet[1].style.fg, Some(header_gradient_end()));
+    assert_ne!(comet[2].style.fg, comet[1].style.fg);
+    assert_ne!(comet[2].style.fg, Some(status_detail_color()));
     assert!(
-        head.style.add_modifier.contains(Modifier::BOLD),
-        "the head is bold"
+        comet[3..]
+            .iter()
+            .all(|s| s.style.fg == Some(status_detail_color()))
     );
-    assert_eq!(
-        status_color(),
-        ai_color(),
-        "the status white is the text white"
-    );
-    let mid = line
-        .spans
-        .iter()
-        .find(|s| s.content.as_ref() == "•")
-        .expect("the tail's mid span");
-    assert_eq!(
-        mid.style.fg,
-        Some(spinner_tail_color()),
-        "mid-grey tail cell"
-    );
-    let faint = line
-        .spans
-        .iter()
-        .find(|s| s.content.as_ref() == "·")
-        .expect("the tail's faint span");
-    assert_eq!(
-        faint.style.fg,
-        Some(status_detail_color()),
-        "the tail's end fades to the dim detail grey"
-    );
-    // The fade is monotonic: head brighter than mid, mid than the end.
-    let grey = |c: Option<Color>| match c {
-        Some(Color::Rgb(r, _, _)) => r,
-        other => panic!("expected an RGB fg, got {other:?}"),
-    };
-    assert!(
-        grey(head.style.fg) > grey(mid.style.fg) && grey(mid.style.fg) > grey(faint.style.fg),
-        "the tail fades behind the head"
-    );
-    assert_eq!(line.spans[0].content.as_ref(), "(", "the left wall span");
-    assert_eq!(
-        line.spans[0].style.fg,
-        Some(status_detail_color()),
-        "dim left wall"
-    );
-    assert_eq!(
-        line.spans[SPINNER_SPAN_COUNT - 1].content.as_ref(),
-        ") ",
-        "the right wall carries the separator space"
-    );
-    assert_eq!(
-        line.spans[SPINNER_SPAN_COUNT - 1].style.fg,
-        Some(status_detail_color()),
-        "dim right wall"
-    );
+    assert_eq!(comet.last().unwrap().content.as_ref(), "· ");
+
     // The verb renders one bold span per char (the shimmer); at elapsed 0
     // the band is off the word, so every char rests in the page titles'
     // dress — the banner gradient across the verb's own width.
     let verb = "Working…";
-    let verb_spans = &line.spans[VERB_START..VERB_START + verb.chars().count()];
+    let verb_spans = &line.spans[SPINNER_COMET_CELLS..SPINNER_COMET_CELLS + verb.chars().count()];
     assert_eq!(
         verb_spans
             .iter()
@@ -703,7 +603,7 @@ fn every_verb_swap_happens_with_the_shimmer_band_off_the_word() {
             let line = styled_status_line(status, None, Spinner::Comet, 200);
             let verb_cells = status.verb.chars().count() + 1; // + the `…`
             let rest = title_dress_colours(&format!("{}…", status.verb));
-            for (i, span) in line.spans[VERB_START..VERB_START + verb_cells]
+            for (i, span) in line.spans[SPINNER_COMET_CELLS..SPINNER_COMET_CELLS + verb_cells]
                 .iter()
                 .enumerate()
             {
@@ -732,14 +632,14 @@ fn status_verb_wave_peaks_where_the_band_is_and_moves_with_time() {
     let mut at_crest = status(0, TokenArrow::Down, 0, None);
     at_crest.elapsed = Duration::from_millis(715);
     let crest_on_first = status_line(&at_crest, 200);
-    let first = crest_on_first.spans[VERB_START].style.fg;
+    let first = crest_on_first.spans[SPINNER_GRAVITY_CELLS].style.fg;
     assert!(
         toward_highlight(first) < toward_highlight(rest[0]),
         "the crest lifts its char toward the highlight: {first:?} vs rest {:?}",
         rest[0]
     );
     assert_eq!(
-        crest_on_first.spans[VERB_START + 7].style.fg,
+        crest_on_first.spans[SPINNER_GRAVITY_CELLS + 7].style.fg,
         rest[7],
         "off-band chars sit at their resting colour"
     );
@@ -748,7 +648,9 @@ fn status_verb_wave_peaks_where_the_band_is_and_moves_with_time() {
     let mut moved_on = status(0, TokenArrow::Down, 0, None);
     moved_on.elapsed = Duration::from_millis(715 + 1000);
     assert_eq!(
-        status_line(&moved_on, 200).spans[VERB_START].style.fg,
+        status_line(&moved_on, 200).spans[SPINNER_GRAVITY_CELLS]
+            .style
+            .fg,
         rest[0],
         "the wave moved off char 0 as time advanced"
     );
@@ -771,7 +673,8 @@ fn the_status_verb_rests_in_the_page_titles_dress_in_every_theme() {
                     200,
                 );
                 let text = format!("{verb}…");
-                let spans = &line.spans[VERB_START..VERB_START + text.chars().count()];
+                let spans =
+                    &line.spans[SPINNER_COMET_CELLS..SPINNER_COMET_CELLS + text.chars().count()];
                 assert_eq!(
                     spans.iter().map(|s| s.content.as_ref()).collect::<String>(),
                     text
@@ -1008,14 +911,6 @@ fn summary_lines_append_the_still_running_shell_count() {
     assert_eq!(plain(&summary_lines(&summary, 80)[0]), "Done for 22s");
 }
 
-/// The RGB triple of a span's foreground (panics on a non-RGB colour).
-fn span_rgb(span: &Span) -> (u8, u8, u8) {
-    match span.style.fg {
-        Some(Color::Rgb(r, g, b)) => (r, g, b),
-        other => panic!("expected an RGB fg, got {other:?}"),
-    }
-}
-
 /// The colours a title in the pages' one dress wears, one per char of
 /// `text` — [`page_title_spans`](crate::ui::header::page_title_spans)' runs
 /// expanded — so the status verb can be held to the `/mcp` and `/skills`
@@ -1026,10 +921,6 @@ fn title_dress_colours(text: &str) -> Vec<Option<Color>> {
         .flat_map(|span| span.content.chars().map(move |_| span.style.fg))
         .collect()
 }
-
-/// The spinner contributes the first [`SPINNER_SPAN_COUNT`] spans of the
-/// status line; the shimmering verb's per-char spans start right after.
-const VERB_START: usize = SPINNER_SPAN_COUNT;
 
 /// A live status carrying a retry indicator (verb fixed to "Working").
 fn status_retrying(attempt: u32, max: u32, tokens: usize) -> TurnStatus {
@@ -1089,7 +980,7 @@ fn the_offline_verb_outranks_a_task_verb_and_shimmers_in_amber() {
         "{text:?}"
     );
     let verb_len = "Waiting for internet…".chars().count();
-    let verb = &line.spans[VERB_START..VERB_START + verb_len];
+    let verb = &line.spans[SPINNER_GRAVITY_CELLS..SPINNER_GRAVITY_CELLS + verb_len];
     assert!(
         verb.iter()
             .all(|s| s.style.fg == Some(status_offline_color())),
@@ -1198,7 +1089,7 @@ fn styled_frame(spinner: Spinner, ms: u64) -> String {
 }
 
 /// The status line's first span (the spinner's glyph cell for a one-cell
-/// style; the comet's left wall) for `spinner` at `ms`.
+/// style) for `spinner` at `ms`.
 fn first_span(spinner: Spinner, ms: u64) -> Span<'static> {
     let mut s = status(0, TokenArrow::Down, 0, None);
     s.elapsed = Duration::from_millis(ms);
@@ -1206,7 +1097,7 @@ fn first_span(spinner: Spinner, ms: u64) -> Span<'static> {
 }
 
 #[test]
-fn the_default_status_line_is_the_gravity_track() {
+fn the_default_status_line_opens_with_gravity() {
     // `status_line` / `status_line_with_verb` are the catalog's *default*
     // style, whatever it is (docs/screen/spinner.md) — byte-for-byte, at every
     // phase of the animation.
@@ -1224,12 +1115,11 @@ fn the_default_status_line_is_the_gravity_track() {
             "with a verb override at {ms} ms"
         );
     }
-    // …and that is what a session with no chosen style actually opens with:
-    // the ball on its floor against the left wall.
+    // A new session opens with the first dot at its apex.
     s.elapsed = Duration::ZERO;
     assert!(
-        plain(&status_line(&s, 200)).starts_with("⣤⣀⣀⣀⣀⣀⣀⣀ Working…"),
-        "the default line wears the gravity track: {:?}",
+        plain(&status_line(&s, 200)).starts_with("⠛⣤⣤ Working…"),
+        "the default line wears gravity: {:?}",
         plain(&status_line(&s, 200))
     );
 }
@@ -1240,10 +1130,10 @@ fn every_style_animates_in_single_width_fixed_width_frames() {
     // (docs/rendering/table-streaming.md "Wide glyphs"), and a frame of a different
     // width would jitter them — so every frame of every style is the same
     // width as its first, every glyph one column.
-    for spinner in Spinner::ALL {
+    for (spinner, period) in CYCLES {
         let first = styled_frame(spinner, 0);
         assert!(!first.is_empty(), "{}: empty frame", spinner.name());
-        for ms in (0..2_400).step_by(10) {
+        for ms in (0..period).step_by(16) {
             let frame = styled_frame(spinner, ms);
             assert_eq!(
                 crate::ui::wrap::cols(&frame),
@@ -1264,16 +1154,15 @@ fn every_style_animates_in_single_width_fixed_width_frames() {
 #[test]
 fn each_style_opens_the_line_with_its_own_first_frame() {
     let expect = [
-        (Spinner::Comet, "(●•·   )"),
-        // The ball on the floor against the left wall — its two dot-columns
-        // fill the first cell's lower half, the floor runs under the rest.
-        (Spinner::Gravity, "⣤⣀⣀⣀⣀⣀⣀⣀"),
+        (Spinner::Comet, "✦•······"),
+        (Spinner::Gravity, "⠛⣤⣤"),
+        (Spinner::Wave, "⠔⠊⠉⠑⠢⢄⣀⡠"),
         (Spinner::Sparkle, "·"),
         (Spinner::Dots, "⠋"),
-        (Spinner::Blocks, "▙"),
-        (Spinner::Pulse, "●"),
-        (Spinner::Bars, "▁"),
-        (Spinner::Line, "|"),
+        (Spinner::Blocks, "▘"),
+        (Spinner::Pulse, "◎"),
+        (Spinner::Bars, "▂▅▇"),
+        (Spinner::Line, "-"),
     ];
     for (spinner, frame) in expect {
         assert_eq!(styled_frame(spinner, 0), frame, "{}", spinner.name());
@@ -1290,16 +1179,9 @@ fn each_style_opens_the_line_with_its_own_first_frame() {
 
 #[test]
 fn a_one_cell_style_puts_the_glyph_and_its_separator_in_one_span() {
-    // The comet spends eight spans (one per cell); a one-cell style spends
-    // one — the glyph with the trailing separator — so the verb's shimmer
-    // spans start at index 1, and the cell is the white bold head.
     let span = first_span(Spinner::Dots, 0);
     assert_eq!(span.content.as_ref(), "⠋ ");
-    assert_eq!(span.style.fg, Some(status_color()), "the white head");
-    assert!(
-        span.style.add_modifier.contains(Modifier::BOLD),
-        "bold head"
-    );
+    assert_eq!(span.style.fg, Some(header_gradient_start()));
     let mut s = status(0, TokenArrow::Down, 0, None);
     s.elapsed = Duration::ZERO;
     let line = styled_status_line(&s, None, Spinner::Dots, 200);
@@ -1311,265 +1193,6 @@ fn a_one_cell_style_puts_the_glyph_and_its_separator_in_one_span() {
 }
 
 #[test]
-fn the_sparkle_blooms_into_a_star_and_back_in_the_banner_gradient() {
-    // Ten frames at 120 ms: · ✢ ✳ ✶ ✻ ✽ ✻ ✶ ✳ ✢ — a spark opening into a
-    // heavy star and closing again, its colour walking the header's cyan →
-    // blue gradient with the bloom (docs/screen/header.md), so the theme's accent
-    // rides the status line.
-    let frames: Vec<String> = (0..10)
-        .map(|i| styled_frame(Spinner::Sparkle, i * 120))
-        .collect();
-    assert_eq!(
-        frames,
-        ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"],
-        "the bloom and its fade"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Sparkle, 1200),
-        "·",
-        "loops after 1.2 s"
-    );
-    let spark = first_span(Spinner::Sparkle, 0);
-    let star = first_span(Spinner::Sparkle, 600);
-    let (r0, g0, b0) = rgb_of(header_gradient_start());
-    let (r1, g1, b1) = rgb_of(header_gradient_end());
-    assert_eq!(
-        spark.style.fg,
-        Some(Color::Rgb(r0, g0, b0)),
-        "the spark is cyan"
-    );
-    assert_eq!(
-        star.style.fg,
-        Some(Color::Rgb(r1, g1, b1)),
-        "the full star is blue"
-    );
-    assert!(spark.style.add_modifier.contains(Modifier::BOLD));
-}
-
-#[test]
-fn the_pulse_dot_breathes_dim_to_bright_without_moving() {
-    // One glyph, coloured by a raised-cosine breath at the running bullet's
-    // cadence (docs/screen/spinner.md) — dim at the bottom of the breath, white at the
-    // top, half a period later — so it swells rather than flicks.
-    assert_eq!(styled_frame(Spinner::Pulse, 0), "●");
-    assert_eq!(styled_frame(Spinner::Pulse, 500), "●");
-    let (dr, dg, db) = rgb_of(tool_pulse_dim());
-    assert_eq!(
-        first_span(Spinner::Pulse, 0).style.fg,
-        Some(Color::Rgb(dr, dg, db)),
-        "the breath starts dim"
-    );
-    assert_eq!(
-        first_span(Spinner::Pulse, 500).style.fg,
-        Some(spinner_pulse_bright()),
-        "half a breath later it is at the crest — the text colour"
-    );
-    let r = rgb_of(spinner_pulse_bright()).0;
-    let quarter = span_rgb(&first_span(Spinner::Pulse, 250)).0;
-    assert!(dr < quarter && quarter < r, "the swell is gradual");
-}
-
-#[test]
-fn the_bars_rise_and_fall_brightening_with_height() {
-    let frames: Vec<String> = (0..14)
-        .map(|i| styled_frame(Spinner::Bars, i * 60))
-        .collect();
-    assert_eq!(frames.concat(), "▁▂▃▄▅▆▇█▇▆▅▄▃▂", "a level meter bouncing");
-    let low = span_rgb(&first_span(Spinner::Bars, 0)).0;
-    let high = span_rgb(&first_span(Spinner::Bars, 7 * 60)).0;
-    assert!(low < high, "the full bar is the brightest: {low} vs {high}");
-    assert_eq!(
-        first_span(Spinner::Bars, 7 * 60).style.fg,
-        Some(spinner_bars_high()),
-        "…and it is the text colour"
-    );
-}
-
-#[test]
-fn the_blocks_turn_through_the_banner_gradient() {
-    // The mascots' own quadrant glyphs (docs/screen/mascot.md) turning clockwise,
-    // the missing quadrant walking round, in the banner's gradient.
-    let frames: Vec<String> = (0..4)
-        .map(|i| styled_frame(Spinner::Blocks, i * 150))
-        .collect();
-    assert_eq!(frames, ["▙", "▛", "▜", "▟"]);
-    let (r0, g0, b0) = rgb_of(header_gradient_start());
-    let (r1, g1, b1) = rgb_of(header_gradient_end());
-    assert_eq!(
-        first_span(Spinner::Blocks, 0).style.fg,
-        Some(Color::Rgb(r0, g0, b0))
-    );
-    assert_eq!(
-        first_span(Spinner::Blocks, 450).style.fg,
-        Some(Color::Rgb(r1, g1, b1))
-    );
-}
-
-#[test]
-fn the_classic_styles_step_one_glyph_per_interval() {
-    let dots: Vec<String> = (0..10)
-        .map(|i| styled_frame(Spinner::Dots, i * 80))
-        .collect();
-    assert_eq!(dots.concat(), "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏");
-    let line: Vec<String> = (0..4)
-        .map(|i| styled_frame(Spinner::Line, i * 100))
-        .collect();
-    assert_eq!(line.concat(), "|/-\\");
-    assert_eq!(
-        styled_frame(Spinner::Dots, 800),
-        "⠋",
-        "dots loop after 0.8 s"
-    );
-}
-
-/// The dot count of a braille frame's `i`th cell.
-fn braille_dots(frame: &str, i: usize) -> u32 {
-    let c = frame.chars().nth(i).expect("a cell");
-    assert!(
-        ('\u{2800}'..='\u{28FF}').contains(&c),
-        "{c:?} is not a braille cell"
-    );
-    (c as u32 - 0x2800).count_ones()
-}
-
-/// The spans of a track style's frame at `ms` — the status line's first
-/// eight spans, one per cell.
-fn track_spans(spinner: Spinner, ms: u64) -> Vec<Span<'static>> {
-    let mut s = status(0, TokenArrow::Down, 0, None);
-    s.elapsed = Duration::from_millis(ms);
-    styled_status_line(&s, None, spinner, 200).spans[..8].to_vec()
-}
-
-#[test]
-fn the_gravity_ball_hops_along_the_floor_and_touches_down_at_each_wall() {
-    // An eight-cell braille track: a floor along the bottom dot row, a 2×2
-    // dot ball ping-ponging along it at constant speed (one round trip per
-    // SPINNER_GRAVITY_SWEEP) while it hops on a parabola (one hop per
-    // SPINNER_GRAVITY_HOP) — four hops a round trip, so it lands exactly as
-    // it meets each wall.
-    assert_eq!(
-        styled_frame(Spinner::Gravity, 0),
-        "⣤⣀⣀⣀⣀⣀⣀⣀",
-        "t=0: on the floor against the left wall"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Gravity, 1_200),
-        "⣀⣀⣀⣀⣀⣀⣀⣤",
-        "half a sweep: on the floor against the right wall"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Gravity, 2_400),
-        "⣤⣀⣀⣀⣀⣀⣀⣀",
-        "a full sweep later it is back where it started"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Gravity, 150),
-        "⣘⣃⣀⣀⣀⣀⣀⣀",
-        "a quarter hop in: the ball is up in the top two dot rows, one dot column in"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Gravity, 300),
-        "⣀⣘⣃⣀⣀⣀⣀⣀",
-        "the apex: the whole ball in the top two dot rows, straddling two cells, the floor intact under it"
-    );
-    // Every frame keeps the floor under every cell.
-    for ms in (0..2_400).step_by(30) {
-        let frame = styled_frame(Spinner::Gravity, ms);
-        for (i, c) in frame.chars().enumerate() {
-            let bits = c as u32 - 0x2800;
-            assert_eq!(
-                bits & 0xC0,
-                0xC0,
-                "at {ms} ms cell {i} lost its floor: {frame}"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_gravity_ball_wears_the_gradient_over_a_dim_floor() {
-    let (r0, g0, b0) = rgb_of(header_gradient_start());
-    let (r1, g1, b1) = rgb_of(header_gradient_end());
-    let at_left = track_spans(Spinner::Gravity, 0);
-    assert_eq!(
-        at_left[0].style.fg,
-        Some(Color::Rgb(r0, g0, b0)),
-        "the ball at the left wall is cyan"
-    );
-    for span in &at_left[1..] {
-        assert_eq!(
-            span.style.fg,
-            Some(status_detail_color()),
-            "the bare floor is dim: {:?}",
-            span.content
-        );
-    }
-    let at_right = track_spans(Spinner::Gravity, 1_200);
-    assert_eq!(
-        at_right[7].style.fg,
-        Some(Color::Rgb(r1, g1, b1)),
-        "the ball at the right wall is blue"
-    );
-    assert_eq!(
-        at_right[7].content.as_ref(),
-        "⣤ ",
-        "the last cell carries the separator space"
-    );
-}
-
-#[test]
-fn the_wave_rolls_down_the_track_and_reflects_off_the_walls() {
-    // One dot per dot column follows a sine across the eight cells (so every
-    // cell holds exactly two dots), one wavelength spanning the track; the
-    // phase ping-pongs, so the crawl reverses at each end of the sweep — and
-    // because it travels a whole number of wavelengths each way, the frame
-    // at the reversal is the frame it started from, with no seam.
-    let start = styled_frame(Spinner::Wave, 0);
-    for i in 0..8 {
-        assert_eq!(braille_dots(&start, i), 2, "cell {i} of {start}");
-    }
-    let later = styled_frame(Spinner::Wave, 200);
-    assert_ne!(start, later, "the wave moves");
-    assert_eq!(
-        styled_frame(Spinner::Wave, 1_700),
-        start,
-        "at the turn (3 wavelengths on) the wave is back in phase"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Wave, 1_700 - 200),
-        styled_frame(Spinner::Wave, 1_700 + 200),
-        "the crawl back retraces the crawl out"
-    );
-    assert_eq!(
-        styled_frame(Spinner::Wave, 3_400),
-        start,
-        "a full sweep later it is back where it started"
-    );
-}
-
-#[test]
-fn the_wave_wears_the_gradient_across_the_track() {
-    let (r0, g0, b0) = rgb_of(header_gradient_start());
-    let (r1, g1, b1) = rgb_of(header_gradient_end());
-    let spans = track_spans(Spinner::Wave, 0);
-    assert_eq!(
-        spans[0].style.fg,
-        Some(Color::Rgb(r0, g0, b0)),
-        "cyan at the left"
-    );
-    assert_eq!(
-        spans[7].style.fg,
-        Some(Color::Rgb(r1, g1, b1)),
-        "blue at the right"
-    );
-    let reds: Vec<u8> = spans.iter().map(|s| span_rgb(s).0).collect();
-    assert!(
-        reds.windows(2).all(|w| w[0] <= w[1]),
-        "the wash runs monotonically across the track: {reds:?}"
-    );
-}
-
-#[test]
 fn render_live_wears_the_session_spinner_on_the_status_row() {
     // The strip's status line is built for the session's chosen style — the
     // one thing `/spinner` exists to change — through the same renderer the
@@ -1577,8 +1200,8 @@ fn render_live_wears_the_session_spinner_on_the_status_row() {
     let mut app = App::new();
     app.set_spinner(Spinner::Dots);
     app.begin_stream();
-    // 3.2 s: 40 dots frames on — back at the first (40 ≡ 0 mod 10).
-    app.set_status_times(Duration::from_millis(3_200), None);
+    // Four complete orbits.
+    app.set_status_times(Duration::from_millis(3_072), None);
     let mut buf = buffer(60, 5); // status + gap + (two rules + one input)
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
@@ -1586,5 +1209,166 @@ fn render_live_wears_the_session_spinner_on_the_status_row() {
         "⠋ Hatching… (3s · esc to interrupt)",
         "the status row opens with the dots spinner"
     );
-    assert_eq!(buf[(0, 0)].fg, status_color(), "the white head");
+    assert_eq!(buf[(0, 0)].fg, header_gradient_start());
+}
+
+/// One full loop of each style, measured from its visible motion.
+const CYCLES: [(Spinner, u64); 9] = [
+    (Spinner::Comet, 1_792),
+    (Spinner::Gravity, 1_920),
+    (Spinner::Wave, 2_560),
+    (Spinner::Sparkle, 2_304),
+    (Spinner::Dots, 768),
+    (Spinner::Blocks, 1_536),
+    (Spinner::Pulse, 3_200),
+    (Spinner::Bars, 1_152),
+    (Spinner::Line, 640),
+];
+
+#[test]
+fn each_spinner_moves_at_its_own_pace_and_loops_in_every_theme() {
+    assert_eq!(CYCLES.map(|(style, _)| style), Spinner::ALL);
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            for (style, period) in CYCLES {
+                let frame = |ms| crate::ui::status::spinner_spans(style, Duration::from_millis(ms));
+                let start = frame(0);
+                assert_ne!(frame(period / 2), start, "{theme:?} {style:?} must move");
+                for offset in [0, 32, 257] {
+                    assert_eq!(
+                        frame(period + offset),
+                        frame(offset),
+                        "{theme:?} {style:?} at {offset} ms"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn the_gravity_dots_take_turns_at_the_apex() {
+    for (ms, shape) in [
+        (0, "⠛⣤⣤"),
+        (320, "⠶⠶⣤"),
+        (640, "⣤⠛⣤"),
+        (960, "⣤⠶⠶"),
+        (1280, "⣤⣤⠛"),
+        (1600, "⠶⣤⠶"),
+    ] {
+        assert_eq!(styled_frame(Spinner::Gravity, ms), shape, "at {ms} ms");
+    }
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            for i in 0..3 {
+                let dots = crate::ui::status::spinner_spans(
+                    Spinner::Gravity,
+                    Duration::from_millis(640 * i),
+                );
+                for (j, dot) in dots.iter().enumerate() {
+                    let color = if i as usize == j {
+                        crate::ui::theme::header_gradient_at(j, 3)
+                    } else {
+                        status_detail_color()
+                    };
+                    assert_eq!(dot.style.fg, Some(color), "{theme:?} at peak {i}, dot {j}");
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn the_slow_wave_advances_one_dot_column_at_a_time() {
+    let start = styled_frame(Spinner::Wave, 0);
+    assert_eq!(start, "⠔⠊⠉⠑⠢⢄⣀⡠");
+    assert_eq!(styled_frame(Spinner::Wave, 159), start);
+    assert_eq!(styled_frame(Spinner::Wave, 160), "⠤⠒⠉⠉⠒⠤⣀⣀");
+    // Every two steps the whole wave, including its colour, moves a cell.
+    let frame = |ms| crate::ui::status::spinner_spans(Spinner::Wave, Duration::from_millis(ms));
+    for ms in (0..2_560).step_by(160) {
+        let before = frame(ms);
+        let after = frame(ms + 320);
+        for (i, left) in before.iter().enumerate() {
+            let right = &after[(i + 1) % 8];
+            assert_eq!(left.content.trim_end(), right.content.trim_end());
+            assert_eq!(left.style, right.style);
+            let glyph = left.content.chars().next().unwrap();
+            assert!(('\u{2800}'..='\u{28FF}').contains(&glyph));
+            assert_eq!((glyph as u32 - 0x2800).count_ones(), 2);
+        }
+    }
+}
+
+#[test]
+fn the_ring_breathes_slowly_in_the_active_accent() {
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let ring = |ms| first_span(Spinner::Pulse, ms);
+            assert_eq!(ring(0).content.as_ref(), "◎ ");
+            assert_eq!(ring(0).style.fg, Some(tool_pulse_dim()));
+            assert_eq!(ring(1600).style.fg, Some(header_gradient_start()));
+            if theme != Theme::Ansi {
+                assert_ne!(ring(800), ring(0));
+                assert_ne!(ring(800), ring(1600));
+            }
+        });
+    }
+}
+
+#[test]
+fn the_equalizer_staggers_three_bars_by_a_quarter_cycle() {
+    for (ms, frame) in [(0, "▂▅▇"), (288, "▅▇▄"), (576, "▇▄▂"), (864, "▄▂▅")]
+    {
+        assert_eq!(styled_frame(Spinner::Bars, ms), frame, "at {ms} ms");
+    }
+    let bars = crate::ui::status::spinner_spans(Spinner::Bars, Duration::ZERO);
+    assert_eq!(bars[0].style.fg, Some(tool_dim_color()));
+    assert_eq!(bars[2].style.fg, Some(header_gradient_start()));
+}
+
+#[test]
+fn the_rotors_and_the_bloom_hold_each_step_for_their_own_interval() {
+    for (spinner, interval, glyphs) in [
+        (Spinner::Dots, 96, "⠋⠙⠸⢰⣠⣄⡆⠇"),
+        (Spinner::Line, 160, "-\\|/"),
+        (Spinner::Blocks, 192, "▘▀▝▐▗▄▖▌"),
+        (Spinner::Sparkle, 288, "·⊹✧✦✦✧⊹·"),
+    ] {
+        for (i, glyph) in glyphs.chars().enumerate() {
+            let start = i as u64 * interval;
+            for ms in [start, start + interval - 1] {
+                assert_eq!(
+                    styled_frame(spinner, ms),
+                    glyph.to_string(),
+                    "{spinner:?} at {ms} ms"
+                );
+            }
+        }
+        assert_eq!(
+            first_span(spinner, 0).style.fg,
+            Some(header_gradient_start())
+        );
+        assert_eq!(
+            first_span(spinner, interval * (glyphs.chars().count() as u64 / 2))
+                .style
+                .fg,
+            Some(header_gradient_end())
+        );
+    }
+}
+
+#[test]
+fn the_comet_leaves_a_trail_on_a_dotted_rail() {
+    for (ms, frame) in [
+        (0, "✦•······"),
+        (127, "✦•······"),
+        (128, "•✦······"),
+        (256, "·•✦·····"),
+        (896, "······•✦"),
+        (1024, "······✦•"),
+        (1152, "·····✦•·"),
+    ] {
+        assert_eq!(styled_frame(Spinner::Comet, ms), frame, "at {ms} ms");
+    }
 }

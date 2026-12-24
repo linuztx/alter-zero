@@ -30,30 +30,24 @@ const SPINNER_PAGE: usize = TOOL_VIEW_PAGE;
 /// catalog is fixed; [`Spinner::ALL`] lists it in picker order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Spinner {
-    /// The comet — a Larson-scanner sweep between two dim walls. The status
-    /// line's look before there was a catalog, and the list still opens with
-    /// it; the default moved to [`Gravity`](Self::Gravity).
+    /// A four-point star sweeping a dotted track with a short trail.
     Comet,
-    /// A ball hopping along a braille track and bouncing off both walls —
-    /// the comet's footprint with four dot rows of real vertical motion. The
-    /// default: what a session with no `spinner.json` entry opens with.
+    /// Three staggered bounces. The default for a fresh session.
     #[default]
     Gravity,
-    /// A wave rolling down the same braille track and reflecting off the
-    /// walls.
+    /// A single ripple flowing to the right.
     Wave,
-    /// A spark blooming into a star and back, in the banner's gradient.
+    /// A four-point star blooming and fading.
     Sparkle,
-    /// The classic braille dots.
+    /// A short arc circling a braille cell.
     Dots,
-    /// The mascots' own quadrant block glyphs, turning in the banner's
-    /// gradient.
+    /// A block tumbling from one corner to the next.
     Blocks,
-    /// One dot breathing dim → bright — the running tool bullet's pulse.
+    /// A stationary ring that breathes in the theme's accent.
     Pulse,
-    /// A bar rising and falling like a level meter.
+    /// Three staggered equalizer bars.
     Bars,
-    /// The classic ASCII line, for a font with none of the glyphs above.
+    /// An ASCII rotor for fonts with limited glyph coverage.
     Line,
 }
 
@@ -89,19 +83,20 @@ impl Spinner {
 
     /// The one-line description the picker's preview caption shows under
     /// the style's name — short enough to read whole in the preview column
-    /// of a standard 80-column terminal.
+    /// of a standard 80-column terminal. Lead with the pace so the same
+    /// search that finds a name can also narrow the list by speed.
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Comet => "A comet sweeping between two dim walls",
-            Self::Gravity => "A ball hopping along the track, wall to wall",
-            Self::Wave => "A wave rolling down the track and back again",
-            Self::Sparkle => "A spark blooming into a star in the banner's cyan",
-            Self::Dots => "The classic braille dots, circling",
-            Self::Blocks => "The mascot's block glyphs, turning in its gradient",
-            Self::Pulse => "One dot breathing dim to bright, like a running tool",
-            Self::Bars => "A bar rising and falling like a level meter",
-            Self::Line => "The classic spinning line, in any font",
+            Self::Comet => "Steady · A star sweeping a dotted track",
+            Self::Gravity => "Steady · Three staggered bounces",
+            Self::Wave => "Slow · A ripple rolling to the right",
+            Self::Sparkle => "Slow · A four-point star opening and fading",
+            Self::Dots => "Fast · A classic braille arc in orbit",
+            Self::Blocks => "Steady · A block tumbling corner to corner",
+            Self::Pulse => "Slow · A ring breathing in place",
+            Self::Bars => "Fast · A three-band equalizer",
+            Self::Line => "Fast · A rotating ASCII stroke",
         }
     }
 

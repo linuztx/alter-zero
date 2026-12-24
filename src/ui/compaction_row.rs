@@ -5,7 +5,7 @@
 //! held, the share of the window it swaps in at.
 //!
 //! ```text
-//! ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (1m 50s · ↓ 58.1k tokens · esc to interrupt)
+//! ⠛⣤⣤ Hatching… (1m 50s · ↓ 58.1k tokens · esc to interrupt)
 //!   ⎿  Compacting in the background · 40s
 //! ```
 //!

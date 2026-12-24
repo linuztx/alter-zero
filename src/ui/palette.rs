@@ -33,8 +33,8 @@ pub(super) struct Palette {
     /// The reply text, the composer prompt, a tool's name and arguments and
     /// output, the status verb's shimmer crest — the brightest ink.
     pub text: Color,
-    /// A quieter ink: an unselected model id, a settings value, the comet's
-    /// mid-tail, the thinking header's shimmer floor.
+    /// A quieter ink: an unselected model id, a settings value, the
+    /// thinking header's shimmer floor.
     pub text_muted: Color,
     /// The dim everything secondary wears: the `⎿` corners and placeholders,
     /// the footer, the hints, the counters, a waiting or resting-running
@@ -85,7 +85,7 @@ pub(super) struct Palette {
     pub diff_add_mark_bg: Color,
     pub diff_del_mark_bg: Color,
     /// The bottom of the `pulse` spinner style's breath (its top is the
-    /// text colour; the running tool bullet itself blinks in `dim`,
+    /// accent; the running tool bullet itself blinks in `dim`,
     /// `docs/rendering/tool-pulse.md`).
     pub pulse_dim: Color,
     /// The **light** that crosses the banner mascot — its sweep, a glint,
@@ -378,11 +378,9 @@ const MONOKAI: Palette = Palette {
 /// without: the diff rows keep the terminal ground (only the marks tint,
 /// both on the bright-black so a row's sign says which), the gradient and
 /// the shimmer step between their two ends instead of blending
-/// ([`super::wrap::lerp_color`]), and the `pulse` spinner holds still,
-/// since its breath's two ends are the same bright-black — while the
-/// running bullet blinks exactly as it does everywhere, a blink needing no
-/// second shade. The reply text is the terminal's default foreground, which
-/// is the point.
+/// ([`super::wrap::lerp_color`]). The pulse ring steps between dark grey
+/// and cyan. The running bullet blinks in dark grey. The reply text is
+/// the terminal's default foreground.
 const ANSI: Palette = Palette {
     text: Color::Reset,
     text_muted: Color::Gray,
