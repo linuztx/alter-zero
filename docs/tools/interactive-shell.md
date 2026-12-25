@@ -1511,6 +1511,12 @@ Three of this design's choices were kept over it:
   terminal would; a program that flushes pending input before a prompt loses
   them. The description steers models to one answer per call instead of
   pacing input line by line.
+- **Inside an attached `tmux`** — the terminal is read by tmux's server, which
+  runs outside the session's process tree; the client left in it waits on a
+  socket alone. A prompt in there reports `Running`, with the screen showing
+  it, and a wait on it runs to its timeout. Typing into it works, and so does a
+  detached one (`new-session -d`, `send-keys`, `capture-pane`), where each
+  command is one like any other.
 - **A long line behind a relay is still cut** — under `sudo`, `ssh` or `docker
   run -it` the line is kept by the relay's far terminal, which holds as little
   and whose end-of-file character nobody here can ask for. A program reading
