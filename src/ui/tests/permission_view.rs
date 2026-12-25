@@ -1554,6 +1554,29 @@ fn a_full_amend_row_keeps_the_caret_inside_the_width() {
     }
 }
 
+#[test]
+fn feedback_taller_than_the_terminal_scrolls_in_its_field() {
+    // The composer's rule (docs/input/textarea.md *A draft taller than its
+    // field*): the caret stands where the next key lands, in sight, with the
+    // question above it and the hint below. The seat used to be counted from
+    // the field's first row, which the paint had pushed off the top.
+    let mut app = app_with(request(PermissionKind::Write, "hello.py", WRITE_BODY));
+    app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    type_numbered_lines(&mut app, 40);
+    for height in [7, 10, 24, 38] {
+        assert_the_caret_walks_its_lines(&mut app, 70, height, 40, |rows| {
+            assert!(
+                rows.iter().any(|r| r.contains("Do you want to")),
+                "{height}: the question went: {rows:#?}"
+            );
+            assert!(
+                rows.iter().any(|r| r.contains("Enter to reject")),
+                "{height}: the hint went: {rows:#?}"
+            );
+        });
+    }
+}
+
 /// A path whose name is past the edge of a narrow prompt.
 const DEEP_PATH: &str =
     "/srv/projects/a-long-way-down/the/tree/what-the-name-says-it-does-to-you.sh";
@@ -1584,6 +1607,22 @@ fn a_file_prompt_shows_the_whole_path_it_asks_about() {
                 "{width}: {rows:#?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_question_of_several_rows_keeps_its_place_over_the_feedback() {
+    let mut app = app_with(request(PermissionKind::Write, DEEP_PATH, WRITE_BODY));
+    app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    type_numbered_lines(&mut app, 40);
+    for height in [9, 12, 24] {
+        assert_the_caret_walks_its_lines(&mut app, 30, height, 40, |rows| {
+            let shown = unwrapped(rows);
+            assert!(
+                shown.contains("Do you want to create") && shown.contains("does-to-you.sh?"),
+                "{height}: the question went: {rows:#?}"
+            );
+        });
     }
 }
 

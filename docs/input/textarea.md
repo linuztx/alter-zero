@@ -171,6 +171,12 @@ codex's `effective_scroll`, over the row the field showed last. The caret
 therefore walks through a text that stands still, and the text moves only once
 the caret reaches an edge.
 
+A field inside a page keeps the same window: the ask modal's entries
+(`docs/tools/ask.md`) and the permission prompt's amend field
+(`docs/tools/permissions.md`) take what the rest of their page leaves them, and
+`ui::layout::field_rows` gives the renderer its rows and the caret its seat
+among them at once.
+
 The window used to be derived from the caret alone, which put the caret on the
 field's last row from the moment the draft outgrew it: ↑ scrolled the text
 under a caret that never moved, and a line in the middle of a long draft was

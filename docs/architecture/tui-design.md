@@ -188,7 +188,11 @@ spinners' dots, bars and stars.
   its word. A row too narrow gives up whole clauses in a fixed order.
 - Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
   invariant 2); what a user or a command typed keeps its spaces
-  (`wrap::wrap_output`); a field sizes through `layout::text_field_width`.
+  (`wrap::wrap_output`).
+- **A field keeps its caret in sight**, and off the terminal's last column
+  (`layout::text_field_width`): one row shows the end being typed
+  (`layout::field_tail`), several scroll (`layout::field_rows`,
+  `docs/input/textarea.md`).
 
 ## Pages
 

@@ -302,6 +302,37 @@ pub(super) fn field_tail(text: &str, lead: usize, width: u16) -> &str {
     &text[shown]
 }
 
+/// What a page's text field shows of the draft in it: its rows, and the
+/// caret's `(row, column)` among them.
+pub(super) struct FieldRows {
+    pub(super) rows: Vec<String>,
+    pub(super) caret: (usize, usize),
+}
+
+/// `input` wrapped at `width` in a field at most `max` rows tall: the whole
+/// draft while it fits, else the window the composer keeps over a draft
+/// taller than its box (`docs/input/textarea.md` *A draft taller than its
+/// field*). The rows and the caret come from one place, so a page can't paint
+/// one and seat the other.
+pub(super) fn field_rows(input: &TextArea, width: u16, max: usize) -> FieldRows {
+    let max = max.max(1);
+    let mut rows = input.display_rows(width);
+    let (row, column) = input.cursor_row_col(width);
+    // A page is built at several heights a frame (`ask_build`'s ladder): only
+    // the one that has to scroll may move the window.
+    let first = if rows.len() > max {
+        input.scroll(width, max)
+    } else {
+        0
+    };
+    rows.drain(..first);
+    rows.truncate(max);
+    FieldRows {
+        rows,
+        caret: (row - first, column),
+    }
+}
+
 /// Height of the bottom live region for the current `input` at this terminal
 /// size: the streaming strip (the status and/or preview slots, and the
 /// `hang_rows` under the status line — see `strip_rows` for how they size
@@ -1088,9 +1119,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // kitty cursor-trail animation draws every jump it makes.
     if let Some(prompt) = app.permission() {
         let (row, ccol) = if prompt.amend {
-            let field = super::permission_view::amend_field_width(area.width);
-            let (crow, ccol) = app.input.cursor_row_col(field);
-            let rows = app.input.row_count(field) as u16;
+            let field = super::permission_view::amend_field(
+                &app.input,
+                &prompt.request,
+                area.width,
+                area.height,
+            );
+            let (crow, ccol) = field.caret;
+            let rows = field.rows.len() as u16;
             (
                 area.height
                     .saturating_sub(PERMISSION_TAIL_ROWS.saturating_add(rows))

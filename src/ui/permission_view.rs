@@ -13,6 +13,7 @@ use crate::permission::{
 
 use super::agent::live_agent_group_lines;
 use super::file_cell::numbered_body_lines;
+use super::layout::{FieldRows, field_rows};
 use super::theme::*;
 use super::wrap::{cols, ellipsize, ellipsize_middle, ellipsize_path, truncate_cols, wrap_output};
 use super::*;
@@ -198,20 +199,30 @@ fn hint_row(pairs: &[(&str, &str)]) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The width available to the amend field's text — the region minus the
-/// inset and the `❯ ` prompt. Shared with [`cursor_position`].
-pub(super) fn amend_field_width(width: u16) -> u16 {
-    super::layout::text_field_width(
-        width.saturating_sub((cols(PERMISSION_INDENT) + cols(PERMISSION_MARKER)) as u16),
+/// What Tab's amend field shows on a terminal `height` rows tall: as tall as
+/// the feedback, up to the rows `request`'s question over it and the tail
+/// under it leave, and from there a window on it. Shared with
+/// [`cursor_position`], so the caret is on the row that is painted.
+pub(super) fn amend_field(
+    input: &TextArea,
+    request: &PermissionRequest,
+    width: u16,
+    height: u16,
+) -> FieldRows {
+    let inset = (cols(PERMISSION_INDENT) + cols(PERMISSION_MARKER)) as u16;
+    let around = PERMISSION_TAIL_ROWS + question_rows(request, width).len() as u16;
+    field_rows(
+        input,
+        super::layout::text_field_width(width.saturating_sub(inset)),
+        usize::from(height.saturating_sub(around)),
     )
 }
 
 /// Tab's amend field in place of the option rows: the composer's wrapped rows
 /// behind a cyan `❯ ` prompt (continuations indented under it).
-fn amend_rows(input: &TextArea, width: u16) -> Vec<Line<'static>> {
-    let field = amend_field_width(width);
-    input
-        .display_rows(field)
+fn amend_rows(field: FieldRows) -> Vec<Line<'static>> {
+    field
+        .rows
         .into_iter()
         .enumerate()
         .map(|(i, text)| {
@@ -633,7 +644,12 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
     }
     below.extend(inset_rows(question_rows(request, width), Color::Reset));
     if prompt.amend {
-        below.extend(amend_rows(&app.input, width));
+        below.extend(amend_rows(amend_field(
+            &app.input,
+            request,
+            width,
+            term_height,
+        )));
         below.push(Line::default());
         below.push(hint_row(PERMISSION_AMEND_HINTS));
     } else {

@@ -130,7 +130,13 @@ park until the user decides.
   `Notes: press n to add notes` line first (the key hint still offers `n`;
   typed notes and the open field stay on every page), then cuts the panel
   to the option column's height, then drops the chip strip. The review page
-  keeps its one shape, its choices already at the bottom. A page taller
+  keeps its one shape, its choices already at the bottom. The text being
+  typed gives way last: an entry too tall for the smallest page keeps the
+  rows that page leaves it and scrolls inside them, the window the composer
+  keeps over a long draft (`ui::layout::field_rows`, `docs/input/textarea.md`
+  *A draft taller than its field*). It used to push the page off the top a
+  row at a time, the question first, and ↑ into the rows that had left
+  parked the caret in the far corner, on the closing rule. A page taller
   than even the last of those is a framed view like the rest: the paint
   **bottom-anchors** — the options, the hints and the closing rule stay on
   screen — and the skipped top (the chip strip, the question, the first

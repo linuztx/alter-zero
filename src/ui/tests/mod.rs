@@ -293,6 +293,62 @@ pub(super) fn status(
 
 // --- render_live (against a plain Buffer) ---
 
+/// Type `line 00`, `line 01`, … into whatever field has the keys: `lines` of
+/// them, the caret left after the last.
+pub(super) fn type_numbered_lines(app: &mut App, lines: usize) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    for n in 0..lines {
+        if n > 0 {
+            app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        }
+        for c in format!("line {n:02}").chars() {
+            app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+    }
+}
+
+/// Walk the caret from the last of [`type_numbered_lines`]' `lines` up to the
+/// first and back down, painting the open modal on a `width` × `height`
+/// terminal at every step: the caret stands after the line it is in, on a row
+/// that shows it. `held` sees each screen too.
+pub(super) fn assert_the_caret_walks_its_lines(
+    app: &mut App,
+    width: u16,
+    height: u16,
+    lines: usize,
+    held: impl Fn(&[String]),
+) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let up = (0..lines).rev();
+    let down = 1..lines;
+    let mut at = lines - 1;
+    for n in up.chain(down) {
+        let key = match n.cmp(&at) {
+            std::cmp::Ordering::Less => Some(KeyCode::Up),
+            std::cmp::Ordering::Greater => Some(KeyCode::Down),
+            std::cmp::Ordering::Equal => None,
+        };
+        if let Some(key) = key {
+            app.on_key(KeyEvent::new(key, KeyModifiers::NONE));
+        }
+        at = n;
+        let region = permission_height(app, width, height)
+            .or_else(|| ask_height(app, width, height))
+            .expect("a modal is open");
+        let area = Rect::new(0, 0, width, region);
+        let mut buf = buffer(area.width, area.height);
+        render_live(area, &mut buf, app);
+        let rows: Vec<String> = (0..area.height).map(|y| row(&buf, y, width)).collect();
+        let (x, y) = cursor_position(area, app);
+        let before: String = rows[usize::from(y)].chars().take(usize::from(x)).collect();
+        assert!(
+            before.ends_with(&format!("line {n:02}")),
+            "{width}×{height}: the caret of line {n} stands at {x}, {y}: {rows:#?}"
+        );
+        held(&rows);
+    }
+}
+
 pub(super) fn buffer(width: u16, height: u16) -> Buffer {
     Buffer::empty(Rect::new(0, 0, width, height))
 }

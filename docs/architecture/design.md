@@ -138,7 +138,9 @@ release before replacing the running copy and its short name in place
   + gap row while a reply streams), after which the box scrolls internally: its
   window stays put and moves only as far as it takes to keep the cursor's row in
   view (`TextArea::scroll`; `docs/input/textarea.md` *A draft taller than its
-  field*). The box is
+  field*). A page's own text field scrolls the same way, and a one-line field
+  shows the end being typed (`ui::layout`'s `field_rows` and `field_tail`). The
+  box is
   **content-anchored** like Claude Code / codex — its top stays put and it grows
   *downward*, only scrolling the chat up once it reaches the screen bottom (never
   jumping to the bottom). Geometry is pure (`ui::live_height`, `ui::repin`) and

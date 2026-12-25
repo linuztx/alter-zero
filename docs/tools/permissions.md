@@ -1400,6 +1400,14 @@ tail block closes the page, so the bottom anchor keeps it flush against the
 closing rule at every body size — a flowing page and a fitting one seat the
 cursor identically.
 
+The amend field grows with the feedback while the question over it and that
+tail still fit the terminal, then scrolls inside the rows it has
+(`permission_view::amend_field`, the composer's window over a long draft,
+`docs/input/textarea.md` *A draft taller than its field*). The renderer and the
+seat both read those rows. The seat used to count from the field's first row
+wherever the paint had left it, so once the feedback outgrew the terminal the
+caret stood rows below the text it was in, on the closing rule at the end of it.
+
 ## Nobody to ask: a headless run
 
 A headless run (`alter-zero -p`, `docs/cli/headless.md`) has no screen to put a

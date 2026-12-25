@@ -683,6 +683,46 @@ fn a_full_entry_row_keeps_the_caret_inside_the_width() {
     }
 }
 
+#[test]
+fn an_entry_taller_than_the_terminal_scrolls_in_its_field() {
+    // The composer's rule (docs/input/textarea.md *A draft taller than its
+    // field*). The entry used to push the page off the top a row at a time
+    // and take the caret with it: walked up into the rows that had left, it
+    // was parked in the far corner, on the closing rule.
+    let mut app = App::new();
+    open(&mut app, vec![coffee_question()]);
+    app.on_key(key(KeyCode::Char('4'))); // the Other row
+    type_numbered_lines(&mut app, 40);
+    for height in [10, 14, 24, 40] {
+        assert_the_caret_walks_its_lines(&mut app, 80, height, 40, |rows| {
+            assert!(
+                rows.iter().any(|r| r.contains("favorite way to drink")),
+                "{height}: the question went: {rows:#?}"
+            );
+            assert!(
+                rows.iter().any(|r| r.contains("Enter to accept")),
+                "{height}: the hint went: {rows:#?}"
+            );
+        });
+    }
+}
+
+#[test]
+fn notes_taller_than_the_terminal_scroll_in_their_field() {
+    let mut app = App::new();
+    open(&mut app, vec![preview_question()]);
+    app.on_key(key(KeyCode::Char('n')));
+    type_numbered_lines(&mut app, 40);
+    for height in [12, 16, 24, 44] {
+        assert_the_caret_walks_its_lines(&mut app, 90, height, 40, |rows| {
+            assert!(
+                rows.iter().any(|r| r.contains("Enter/Esc to save")),
+                "{height}: the hint went: {rows:#?}"
+            );
+        });
+    }
+}
+
 // ===== The idle timeout's countdown (docs/tools/ask.md) =====
 
 /// The closing rule's countdown chip — the span carrying the label text.

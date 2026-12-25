@@ -15,6 +15,7 @@
 use crate::app::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 use crate::ask::{AskOption, AskQuestion};
 
+use super::layout::{FieldRows, field_rows, text_field_width};
 use super::model_view::list_window;
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, spans_cols, wrap_output};
@@ -210,14 +211,34 @@ fn option_label_spans(
     spans
 }
 
-/// What the modal builds: every row of the region; while an entry field is
-/// live, the cursor's `(row, col)` inside those rows; and the highlighted
-/// `❯` row's index (`marker`), the hidden cursor's resting seat.
+/// What the modal builds: every row of the region; the live entry field, when
+/// there is one; and the highlighted `❯` row's index (`marker`), the hidden
+/// cursor's resting seat.
 #[derive(Default)]
 struct AskBuild {
     lines: Vec<Line<'static>>,
-    cursor: Option<(usize, usize)>,
+    entry: Option<Entry>,
     marker: Option<usize>,
+}
+
+/// The live entry field (the Other row, the notes line) inside the rows it
+/// was built among: its caret's `(row, col)` there, and how many of them it
+/// takes.
+#[derive(Clone, Copy)]
+struct Entry {
+    caret: (usize, usize),
+    rows: usize,
+}
+
+impl Entry {
+    /// The same field once `rows` rows stand above the ones it was built in.
+    fn below(self, rows: usize) -> Self {
+        let (row, col) = self.caret;
+        Self {
+            caret: (rows + row, col),
+            ..self
+        }
+    }
 }
 
 /// How a question page lays out its options' descriptions.
@@ -250,6 +271,9 @@ struct Fit {
     /// Whether the side-by-side layout's panel is cut to the option
     /// column's height.
     panel_capped: bool,
+    /// The most rows the live entry field (the Other row, the notes line)
+    /// takes before it scrolls the text in it.
+    entry: usize,
 }
 
 impl Fit {
@@ -260,6 +284,7 @@ impl Fit {
         window: None,
         notes_hint: true,
         panel_capped: false,
+        entry: usize::MAX,
     };
 }
 
@@ -316,10 +341,11 @@ const PREVIEW_FITS: [Fit; 4] = [
 /// Build the modal at `width` — the first rung of its page's ladder whose
 /// rows fit `height` ([`LIST_FITS`], [`PREVIEW_FITS`]; the review page has
 /// only the whole page, its choices already at the bottom where the anchor
-/// keeps them), else the last rung, which the paint bottom-anchors. `height`
-/// is the terminal's, or the region already reserved for the modal, which
-/// builds the same page. Pure and total — an app without an open modal
-/// builds empty.
+/// keeps them), else the last rung, its live entry field cut to the rows the
+/// rest leaves it and scrolling, which the paint bottom-anchors if it still
+/// doesn't fit. `height` is the terminal's, or the region already reserved
+/// for the modal, which builds the same page. Pure and total — an app without
+/// an open modal builds empty.
 fn ask_build(app: &App, width: u16, height: u16) -> AskBuild {
     let Some(prompt) = app.ask() else {
         return AskBuild::default();
@@ -334,12 +360,21 @@ fn ask_build(app: &App, width: u16, height: u16) -> AskBuild {
     } else {
         &LIST_FITS
     };
+    let height = usize::from(height);
     let mut build = AskBuild::default();
     for fit in fits {
         build = ask_page(app, prompt, width, *fit);
-        if build.lines.len() <= usize::from(height) {
-            break;
+        if build.lines.len() <= height {
+            return build;
         }
+    }
+    if let (Some(smallest), Some(entry)) = (fits.last(), build.entry) {
+        let over = build.lines.len() - height;
+        let fit = Fit {
+            entry: entry.rows.saturating_sub(over).max(1),
+            ..*smallest
+        };
+        build = ask_page(app, prompt, width, fit);
     }
     build
 }
@@ -353,7 +388,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
         lines.push(chip_strip(prompt, width));
         lines.push(Line::default());
     }
-    let mut cursor = None;
+    let mut entry = None;
     let mut marker = None;
     if prompt.on_submit_tab() {
         build_review_page(prompt, width, &mut lines, &mut marker);
@@ -369,7 +404,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
                 width,
                 fit,
                 &mut lines,
-                &mut cursor,
+                &mut entry,
                 &mut marker,
             );
             lines.push(Line::default());
@@ -383,7 +418,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
                 width,
                 fit,
                 &mut lines,
-                &mut cursor,
+                &mut entry,
                 &mut marker,
             );
         }
@@ -394,7 +429,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
     lines.push(closing_rule(width, prompt.remaining));
     AskBuild {
         lines,
-        cursor,
+        entry,
         marker,
     }
 }
@@ -432,12 +467,12 @@ fn hints(prompt: &AskPrompt) -> Vec<(&'static str, &'static str)> {
     }
 }
 
-/// One row of a plain question page: its lines, the caret's `(row, col)`
-/// inside them while it is the live entry field, and whether it is the
-/// highlighted row (its first line wears the `❯`).
+/// One row of a plain question page: its lines, the live entry field when it
+/// is one, and whether it is the highlighted row (its first line wears the
+/// `❯`).
 struct RowBlock {
     lines: Vec<Line<'static>>,
-    cursor: Option<(usize, usize)>,
+    entry: Option<Entry>,
     selected: bool,
 }
 
@@ -470,10 +505,10 @@ fn build_list_page(
     width: u16,
     fit: Fit,
     lines: &mut Vec<Line<'static>>,
-    cursor: &mut Option<(usize, usize)>,
+    entry: &mut Option<Entry>,
     marker: &mut Option<usize>,
 ) {
-    let blocks = list_row_blocks(app, prompt, question, width, fit.descriptions);
+    let blocks = list_row_blocks(app, prompt, question, width, fit);
     let selected = prompt.row.min(blocks.len().saturating_sub(1));
     let (above, range, below) = match fit.window {
         Some(max) => list_window(blocks.len(), selected, usize::from(max)),
@@ -484,8 +519,8 @@ fn build_list_page(
         if block.selected {
             *marker = Some(lines.len());
         }
-        if let Some((row, col)) = block.cursor {
-            *cursor = Some((lines.len() + row, col));
+        if let Some(field) = block.entry {
+            *entry = Some(field.below(lines.len()));
         }
         lines.extend(block.lines.iter().cloned());
     }
@@ -493,13 +528,13 @@ fn build_list_page(
 }
 
 /// Every row of a plain question page, one [`RowBlock`] each, the options'
-/// descriptions laid out by `descriptions`.
+/// descriptions and the live entry field laid out by `fit`.
 fn list_row_blocks(
     app: &App,
     prompt: &AskPrompt,
     question: &AskQuestion,
     width: u16,
-    descriptions: Descriptions,
+    fit: Fit,
 ) -> Vec<RowBlock> {
     let state = &prompt.answers[prompt.tab];
     let desc_indent = " ".repeat(
@@ -517,7 +552,7 @@ fn list_row_blocks(
         let number = ask_row_number(question, *row);
         let mut block = RowBlock {
             lines: Vec::new(),
-            cursor: None,
+            entry: None,
             selected,
         };
         match *row {
@@ -534,7 +569,7 @@ fn list_row_blocks(
                 let description = question.options[i].description.trim();
                 if !description.is_empty() {
                     let desc_room = (width as usize).saturating_sub(cols(&desc_indent)).max(1);
-                    let rows = match descriptions {
+                    let rows = match fit.descriptions {
                         Descriptions::Wrapped => wrap_output(description, desc_room as u16),
                         Descriptions::OneRow => vec![ellipsize(
                             &description.split_whitespace().collect::<Vec<_>>().join(" "),
@@ -551,16 +586,8 @@ fn list_row_blocks(
                 }
             }
             AskRow::Other => {
-                block.lines = other_rows(
-                    app,
-                    prompt,
-                    question,
-                    state,
-                    selected,
-                    room,
-                    0,
-                    &mut block.cursor,
-                );
+                (block.lines, block.entry) =
+                    other_rows(app, prompt, question, state, selected, room, fit.entry);
             }
             AskRow::Confirm => {
                 let mut spans = row_prefix(selected, None);
@@ -601,11 +628,10 @@ fn flat(text: &str) -> String {
 
 /// The free-text "Other" row in whatever state it is in: the **entry field**
 /// while it is edited — the composer's wrapped rows behind the `❯ N. ` lead,
-/// continuations aligned under the text, the cursor seat recorded (Tab's
+/// at most `max` of them, continuations aligned under the text (Tab's
 /// amend-field shape, so Shift+Enter newlines and `[Pasted Content N chars]`
 /// placeholders render exactly as in the composer) — else the accepted text
 /// with its pick mark, or the `Type something.` label.
-#[allow(clippy::too_many_arguments)] // one row, many facts about it
 fn other_rows(
     app: &App,
     prompt: &AskPrompt,
@@ -613,9 +639,8 @@ fn other_rows(
     state: &crate::app::AskAnswerState,
     selected: bool,
     room: usize,
-    at_line: usize,
-    cursor: &mut Option<(usize, usize)>,
-) -> Vec<Line<'static>> {
+    max: usize,
+) -> (Vec<Line<'static>>, Option<Entry>) {
     let number = ask_row_number(question, AskRow::Other);
     let style = if selected {
         Style::new().fg(permission_selected_color())
@@ -623,13 +648,9 @@ fn other_rows(
         Style::default()
     };
     if prompt.input_mode == AskInput::Other {
-        let field = super::layout::text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
-        let (crow, ccol) = app.input.cursor_row_col(field);
-        *cursor = Some((at_line + crow, content_col() + ccol));
+        let (rows, entry) = entry_rows(app, content_col(), room, max);
         let continuation = " ".repeat(content_col());
-        return app
-            .input
-            .display_rows(field)
+        let lines = rows
             .into_iter()
             .enumerate()
             .map(|(i, text)| {
@@ -642,6 +663,7 @@ fn other_rows(
                 Line::from(spans)
             })
             .collect();
+        return (lines, Some(entry));
     }
     let mut spans = row_prefix(selected, number);
     if question.multi_select {
@@ -664,7 +686,23 @@ fn other_rows(
             ));
         }
     }
-    vec![Line::from(spans)]
+    (vec![Line::from(spans)], None)
+}
+
+/// The live entry field's text, set `indent` columns in with `room` columns
+/// to itself: at most `max` rows of it, and where its caret stands among
+/// them.
+fn entry_rows(app: &App, indent: usize, room: usize, max: usize) -> (Vec<String>, Entry) {
+    let width = text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
+    let FieldRows {
+        rows,
+        caret: (row, col),
+    } = field_rows(&app.input, width, max);
+    let entry = Entry {
+        caret: (row, indent + col),
+        rows: rows.len(),
+    };
+    (rows, entry)
 }
 
 /// A question page in the **side-by-side** layout (any option carries a
@@ -680,7 +718,7 @@ fn build_preview_page(
     width: u16,
     fit: Fit,
     lines: &mut Vec<Line<'static>>,
-    cursor: &mut Option<(usize, usize)>,
+    entry: &mut Option<Entry>,
     marker: &mut Option<usize>,
 ) {
     let state = &prompt.answers[prompt.tab];
@@ -734,12 +772,12 @@ fn build_preview_page(
         .or_else(|| question.options.iter().position(|o| o.preview.is_some()));
     // The left column, one or more **visual** rows per logical row: the Other
     // entry wraps to the column while it is edited (Shift+Enter newlines, a
-    // pasted placeholder), everything else stays a single row. The cursor is
-    // remembered as a (visual row, col) pending seat and made absolute once
-    // the zip below fixes where the columns start.
+    // pasted placeholder), everything else stays a single row. The field is
+    // remembered by its visual rows and made absolute once the zip below
+    // fixes where the columns start.
     let entry_room = left_width.saturating_sub(content_col()).max(1);
     let mut left: Vec<Vec<Span<'static>>> = Vec::new();
-    let mut pending_cursor: Option<(usize, usize)> = None;
+    let mut pending_entry: Option<Entry> = None;
     let mut pending_marker: Option<usize> = None;
     for (at, row) in left_rows.iter().enumerate() {
         let selected = prompt.row == at;
@@ -761,16 +799,11 @@ fn build_preview_page(
                 left.push(spans);
             }
             AskRow::Other => {
-                let at_row = left.len();
-                let mut sub = None;
-                for line in other_rows(
-                    app, prompt, question, state, selected, entry_room, at_row, &mut sub,
-                ) {
-                    left.push(line.spans);
-                }
-                if let Some((vrow, col)) = sub {
-                    pending_cursor = Some((vrow, col));
-                }
+                let (rows, field) = other_rows(
+                    app, prompt, question, state, selected, entry_room, fit.entry,
+                );
+                pending_entry = field.map(|field| field.below(left.len()));
+                left.extend(rows.into_iter().map(|line| line.spans));
             }
             AskRow::Confirm => {
                 let mut spans = row_prefix(selected, None);
@@ -799,8 +832,8 @@ fn build_preview_page(
         .map(|preview| panel_lines(preview, panel_width, max_rows))
         .unwrap_or_default();
     let zip_start = lines.len();
-    if let Some((vrow, col)) = pending_cursor {
-        *cursor = Some((zip_start + vrow, col));
+    if let Some(field) = pending_entry {
+        *entry = Some(field.below(zip_start));
     }
     if let Some(vrow) = pending_marker {
         *marker = Some(zip_start + vrow);
@@ -828,7 +861,7 @@ fn build_preview_page(
     let notes_typed = prompt.input_mode == AskInput::Notes || !state.notes.trim().is_empty();
     if notes_typed || fit.notes_hint {
         lines.push(Line::default());
-        notes_rows(app, prompt, state, width, panel_x, lines, cursor);
+        notes_rows(app, prompt, state, width, panel_x, fit.entry, lines, entry);
     }
     // The Chat row, full-width below.
     lines.push(Line::default());
@@ -851,16 +884,18 @@ fn build_preview_page(
 }
 
 /// The side-by-side page's notes rows at the panel's column `panel_x`: the
-/// live entry field (the caret seated in it), the typed notes, or the dim
+/// live entry field, at most `max` rows of it, the typed notes, or the dim
 /// hint.
+#[allow(clippy::too_many_arguments)] // one block, the builder's whole state
 fn notes_rows(
     app: &App,
     prompt: &AskPrompt,
     state: &AskAnswerState,
     width: u16,
     panel_x: usize,
+    max: usize,
     lines: &mut Vec<Line<'static>>,
-    cursor: &mut Option<(usize, usize)>,
+    entry: &mut Option<Entry>,
 ) {
     let notes_pad = " ".repeat(panel_x);
     let notes_room = (width as usize)
@@ -873,11 +908,11 @@ fn notes_rows(
         )
     };
     if prompt.input_mode == AskInput::Notes {
-        let field = super::layout::text_field_width(u16::try_from(notes_room).unwrap_or(u16::MAX));
-        let (crow, ccol) = app.input.cursor_row_col(field);
-        *cursor = Some((lines.len() + crow, panel_x + cols(ASK_NOTES_LABEL) + ccol));
-        let continuation = " ".repeat(panel_x + cols(ASK_NOTES_LABEL));
-        for (i, text) in app.input.display_rows(field).into_iter().enumerate() {
+        let indent = panel_x + cols(ASK_NOTES_LABEL);
+        let (rows, field) = entry_rows(app, indent, notes_room, max);
+        *entry = Some(field.below(lines.len()));
+        let continuation = " ".repeat(indent);
+        for (i, text) in rows.into_iter().enumerate() {
             let mut spans = if i == 0 {
                 vec![Span::raw(notes_pad.clone()), label()]
             } else {
@@ -1090,7 +1125,8 @@ pub fn ask_height(app: &App, width: u16, term_height: u16) -> Option<u16> {
 pub(super) fn ask_cursor(app: &App, width: u16, term_height: u16) -> Option<(u16, u16)> {
     let build = ask_build(app, width, term_height);
     let marker_col = cols(ASK_INDENT) + cols(PERMISSION_MARKER);
-    let (row, col) = build.cursor.or(build.marker.map(|row| (row, marker_col)))?;
+    let caret = build.entry.map(|entry| entry.caret);
+    let (row, col) = caret.or(build.marker.map(|row| (row, marker_col)))?;
     // The paint bottom-anchors the page (`docs/architecture/view-flow.md`), so the seat
     // shifts by the same skipped top — and a seat inside the skip (a row
     // that flowed into scrollback) has no on-screen row.
