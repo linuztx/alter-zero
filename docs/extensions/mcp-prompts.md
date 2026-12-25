@@ -8,7 +8,7 @@ prompt of every connected server is a row of the `/` palette:
 ```
 ❯ /ver
 ──────────────────────────────────────────────────
-→ /vercel:vercel_help (MCP)  How to work with Vercel from here
+→ /vercel:vercel_help      [MCP] How to work with Vercel from here
   (1/1)
 ```
 
@@ -34,9 +34,20 @@ Loaded prompt · 1 line (ctrl+o to expand)
 
 ## Names
 
-A row is `/{server}:{prompt}` with a dim `(MCP)` after it, Claude Code's
-spelling. `(MCP)` is a label: it is never typed, and never part of the
-command.
+A row is `/{server}:{prompt}`, then `[MCP]` and what the server says the prompt
+does. It is a skill's row but for the tag, drawn by the same builder
+(`ui::menu`'s `clipped_row`, `docs/input/slash-skills.md` *The `/` menu*):
+
+```text
+  /quit                    Exit the app
+  /commit                  [Skill] Commit the staged changes in this repo's s…
+→ /vercel:vercel_help      [MCP] How to work with Vercel from here
+```
+
+The tag (`MENU_PROMPT_LABEL`) is never typed, and never part of the command.
+Claude Code writes `(MCP)` after the name, and these rows did too at first.
+That left one list with its tags in two places, and the prompts' descriptions
+in a column no other row used.
 
 - **The name must be one word**, since a space ends a command. White space and
   control characters in a server's or a prompt's name become `_`; everything
@@ -66,7 +77,14 @@ command.
 - **An exact name is highlighted first**, with its server or without: `/s:plan`
   or `/plan` runs `/s:plan` with a `/s:plan-week` listed above it.
 - **A row is one line**, a long description cut on a `…`: a server's can be
-  a paragraph, and `/mcp` shows it whole.
+  a paragraph, and `/mcp` shows it whole. A narrow terminal loses the
+  description first, then the tag, whole, then the end of the name.
+- **The tags stay in line** (`prompt_desc_col`). They stand in the skills'
+  column, or past the longest prompt's name where that is too long for it. A
+  name that opens on its server's often is, and if each moved its own tag
+  alone, as a long skill's name does, a list of them would be ragged. One that
+  takes over half the row doesn't count, or the others would lose their room to
+  it, and moves its own.
 
 The rows are derived from the manager's own state wherever the reminder's
 listings are (`Session::sync_listings`, `App::set_mcp_prompts`), so a server
@@ -185,8 +203,10 @@ The record is a `HistoryItem::HookNote`, the item every other text the app
 adds for the model already uses (`docs/extensions/hooks.md`). Its label is the
 prompt's display name, `/everything:args-prompt (MCP)`; the suffix is what
 marks it, as it marks an MCP tool's cell, so no record field was added and an
-older build replays the text. `/resume`, `/fork`, `/export` and Ctrl+D needed
-nothing new.
+older build replays the text. Ctrl+O heads the text with that name. The
+palette's `[MCP]` is not used here, since the sessions already on disk say
+`(MCP)` and their prompts are known by it. `/resume`, `/fork`, `/export` and
+Ctrl+D needed nothing new.
 
 **It is the user's message for everything that counts one.** A compaction
 keeps the recent user messages word for word

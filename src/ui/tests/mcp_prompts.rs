@@ -88,25 +88,112 @@ fn a_prompts_row_is_its_command_its_tag_and_what_it_does() {
     assert_eq!(
         band(&typed("/ver"), 80),
         [
-            "→ /vercel:vercel_help (MCP)  How to work with Vercel from here",
+            "→ /vercel:vercel_help      [MCP] How to work with Vercel from here",
             "  (1/1)",
         ]
     );
-    // Without a description there is nothing after the tag.
+    // Without a description there is nothing after the tag, not even a space.
     let mut app = App::new();
     app.set_mcp_prompts(vec![server("s", vec![prompt("p", "", vec![])])]);
     app.on_paste("/s:");
-    assert_eq!(band(&app, 80), ["→ /s:p (MCP)", "  (1/1)"]);
+    let row = |width| plain(&command_menu_lines(&app, width)[0]);
+    assert_eq!(row(80), "→ /s:p                     [MCP]");
+    assert_eq!(row(32), row(80), "nothing is cut, so nothing says so");
+    assert_eq!(row(31), "→ /s:p");
+}
+
+/// A row's text and styles with its `tag` written `[…]`, so that a prompt's
+/// row and a skill's can be compared.
+fn untagged(line: &Line<'static>, tag: &str) -> Vec<(String, Style)> {
+    line.spans
+        .iter()
+        .map(|span| (span.content.replacen(tag, "[…]", 1), span.style))
+        .collect()
+}
+
+#[test]
+fn a_prompts_row_is_a_skills_but_for_its_tag() {
+    // One name and one description, listed as a skill and as a prompt. The
+    // second name is wider than the column the descriptions start at.
+    let words = "Commit the staged changes, push them and open a pull request";
+    for (from, own) in [("git", "commit"), ("commit-commands", "commit-push-pr")] {
+        let name = format!("{from}:{own}");
+        let mut skill = App::new();
+        skill.set_skills(vec![super::menu::smeta(&name, words)]);
+        let mut mcp = App::new();
+        mcp.set_mcp_prompts(vec![server(from, vec![prompt(own, words, vec![])])]);
+        for app in [&mut skill, &mut mcp] {
+            app.on_paste(&format!("/{from}"));
+        }
+        let wider = (cols("[Skill]") - cols("[MCP]")) as u16;
+        let named = (cols("→ /") + cols(&name)) as u16;
+        for width in 1..=120 {
+            // `[Skill]` is the longer tag, so its row gets that much more. One
+            // narrower than the name has no tag to make room for.
+            let same = if width < named { width } else { width + wider };
+            assert_eq!(
+                untagged(&command_menu_lines(&mcp, width)[0], "[MCP]"),
+                untagged(&command_menu_lines(&skill, same)[0], "[Skill]"),
+                "{name} at {width}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_prompts_tag_stands_where_a_skills_does() {
+    let mut app = prompts_app();
+    app.set_skills(vec![super::menu::smeta("verify", "Try the change out")]);
+    app.on_paste("/ver");
+    assert_eq!(
+        band(&app, 80),
+        [
+            "→ /verify                  [Skill] Try the change out",
+            "  /vercel:vercel_help      [MCP] How to work with Vercel from here",
+            "  (1/2)",
+        ]
+    );
 }
 
 #[test]
 fn prompt_rows_share_one_description_column() {
+    // A name too long for the skills' column moves every prompt's tag, so
+    // that they stay in line.
     assert_eq!(
         band(&typed("/everything"), 100),
         [
-            "→ /everything:args-prompt (MCP)    A prompt with two arguments, one required and one optional",
-            "  /everything:simple-prompt (MCP)  A prompt without arguments",
+            "→ /everything:args-prompt    [MCP] A prompt with two arguments, one required and one optional",
+            "  /everything:simple-prompt  [MCP] A prompt without arguments",
             "  (1/2)",
+        ]
+    );
+}
+
+#[test]
+fn a_name_over_half_the_row_moves_its_own_tag_alone() {
+    let mut app = App::new();
+    app.set_mcp_prompts(vec![server(
+        "s",
+        vec![
+            prompt("plan", "Plan the day", vec![]),
+            prompt("a-name-nobody-would-want-to-type-whole", "Does it", vec![]),
+        ],
+    )]);
+    app.on_paste("/s:");
+    assert_eq!(
+        band(&app, 80),
+        [
+            "→ /s:plan                  [MCP] Plan the day",
+            "  /s:a-name-nobody-would-want-to-type-whole  [MCP] Does it",
+            "  (1/2)",
+        ]
+    );
+    // Where it is under half, both make way for it.
+    assert_eq!(
+        band(&app, 100)[..2],
+        [
+            "→ /s:plan                                    [MCP] Plan the day",
+            "  /s:a-name-nobody-would-want-to-type-whole  [MCP] Does it",
         ]
     );
 }
@@ -118,8 +205,8 @@ fn a_prompts_description_is_cut_on_an_ellipsis_never_wrapped() {
     assert_eq!(
         band(&typed("/everything"), 60),
         [
-            "→ /everything:args-prompt (MCP)   A prompt with two argumen…",
-            "  /everything:simple-prompt (MCP)  A prompt without argumen…",
+            "→ /everything:args-prompt    [MCP] A prompt with two argume…",
+            "  /everything:simple-prompt  [MCP] A prompt without argumen…",
             "  (1/2)",
         ]
     );
@@ -144,11 +231,10 @@ fn a_prompts_description_is_cut_on_an_ellipsis_never_wrapped() {
 #[test]
 fn a_narrow_terminal_sheds_the_description_then_the_tag_then_the_names_end() {
     let row = |width| band(&typed("/ver"), width).remove(0);
-    assert_eq!(row(46), "→ /vercel:vercel_help (MCP)  How to work with…");
-    // Too few columns to say anything in.
-    assert_eq!(row(32), "→ /vercel:vercel_help (MCP)");
-    assert_eq!(row(27), "→ /vercel:vercel_help (MCP)");
-    assert_eq!(row(26), "→ /vercel:vercel_help");
+    assert_eq!(row(46), "→ /vercel:vercel_help      [MCP] How to work…");
+    assert_eq!(row(33), "→ /vercel:vercel_help      [MCP]…");
+    // The tag is whole or gone.
+    assert_eq!(row(32), "→ /vercel:vercel_help");
     assert_eq!(row(21), "→ /vercel:vercel_help");
     assert_eq!(row(20), "→ /vercel:vercel_he…");
     assert_eq!(row(7), "→ /ver…");
@@ -199,12 +285,13 @@ fn the_built_in_rows_read_the_same_beside_prompts() {
     );
     assert_eq!(
         with[commands],
-        "  /context7:a-prompt-with-quite-a-long-name (MCP)  Look something up"
+        "  /context7:a-prompt-with-quite-a-long-name  [MCP] Look something up"
     );
 }
 
 #[test]
 fn commands_skills_and_prompts_share_the_band() {
+    // The prompts' long names move their own tags, together, and no other row.
     let mut app = prompts_app();
     app.set_skills(vec![super::menu::smeta("everyday", "Plan the day")]);
     app.on_paste("/e");
@@ -214,8 +301,8 @@ fn commands_skills_and_prompts_share_the_band() {
             "→ /export                  Copy or save the conversation as plain text",
             "  /effort                  Choose the thinking effort",
             "  /everyday                [Skill] Plan the day",
-            "  /everything:args-prompt (MCP)    A prompt with two arguments, one required an…",
-            "  /everything:simple-prompt (MCP)  A prompt without arguments",
+            "  /everything:args-prompt    [MCP] A prompt with two arguments, one required an…",
+            "  /everything:simple-prompt  [MCP] A prompt without arguments",
             "  (1/5)",
         ]
     );
@@ -234,8 +321,8 @@ fn a_long_list_of_prompts_scrolls_like_any_other() {
     }
     let rows = band(&app, 80);
     assert_eq!(rows.len(), MENU_MAX_COMMANDS + 1);
-    assert!(rows[0].starts_with("  /s:p19 (MCP) "), "{rows:?}");
-    assert!(rows[2].starts_with("→ /s:p21 (MCP) "), "{rows:?}");
+    assert!(rows[0].starts_with("  /s:p19 "), "{rows:?}");
+    assert!(rows[2].starts_with("→ /s:p21 "), "{rows:?}");
     assert_eq!(rows[5], "  (21/40)");
 }
 

@@ -156,8 +156,9 @@ whole tag shows the name alone. A name wider than the column keeps its
 characters and the description starts after it.
 
 The `$` picker draws its rows with the same builder (`ui::menu`'s
-`skill_row`), so a skill stands in the same place in both lists. It leaves the
-tag out, since it lists nothing but skills.
+`clipped_row`), so a skill stands in the same place in both lists. It leaves
+the tag out, since it lists nothing but skills. An MCP prompt's row is this one
+too, with `[MCP]` for its tag (`docs/extensions/mcp-prompts.md` *Names*).
 
 **↑ and ↓ keep browsing the history.** `/commit` is an ordinary message, so it
 is in the history, and recalling it opens the palette as typing it would. The
