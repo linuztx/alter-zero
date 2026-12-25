@@ -340,18 +340,21 @@ happened each time, so none of them is silent:
   now it asks for the password in chat.
 - **Output streams.** A program that line-buffers only on a terminal
   (Python, most CLIs) shows its output as it goes.
-- **A job left behind is not always named.** `server & curl …` stops
-  `server` when the command exits, and the report says so
-  (`tools::REAPED_NOTE`) when the monitor finds the job still in the
-  command's process group. On Linux, a group containing only exited,
-  unreaped threads is not named as running work; a live worker still counts
-  even if its main thread exited, and unreadable details stay uncertain.
-  The terminal hangs that group up in the same
-  instant (the job is in its foreground process group), so a job that does
-  not ignore the hangup can already be gone when the monitor looks — on a
-  machine whose init reaps orphans at once, a plain `sleep 30 &` went
-  unnamed in 4 runs of 20. It is stopped either way; only the note is
-  missing. On a pipe nothing hung the job up, so the note was exact there.
+- **A job left behind is named from the command's words.** `server & curl …`
+  stops `server` when the command exits, and the model has to hear it, or its
+  next `curl` fails for no reason it can see (`tools::REAPED_NOTE`). On a pipe
+  the job is still there to be found. A terminal hangs its foreground process
+  group up as the shell exits, before anyone can look: of twelve commands
+  that left a `sleep 30 &`, a `nohup` or a server behind, not one was named.
+  So the note also goes by the command itself (`left_behind::leaves_a_job`): a
+  lone `&` outside quotes, comments, heredocs and arithmetic, with no `wait`,
+  `fg` or `kill` after it, and no `setsid` or `trap` anywhere, since those see
+  to the job. Of 1,283 shell scripts it named the four that do leave one
+  running. The note says *anything left running*, true of a job that had
+  finished by then too. Where the monitor does find one (it ignored the
+  hangup), a group containing only exited, unreaped threads is not named as
+  running work on Linux; a live worker still counts even if its main thread
+  exited, and unreadable details stay uncertain.
 
 The emulation's cost measured nothing on a trivial command: `echo hi` took
 0.00 s either way through the executor.

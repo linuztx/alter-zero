@@ -669,8 +669,7 @@ fn run_tty(
             let report = io.look(&task.id, Status::Exited(code));
             // A process the command left running (`server & …`), stopped with
             // it: the model is told how to keep one running.
-            let context = io
-                .stranded()
+            let context = left_a_job(&io, args.command())
                 .then(|| format!("{}\n\n{}", report.trim_end(), tools::REAPED_NOTE));
             ToolOutcome {
                 ok: code == Some(0),
@@ -700,6 +699,14 @@ fn run_tty(
         registry.finalize(&task.id, observed);
     }
     Some(outcome)
+}
+
+/// Did `command`, which has exited, leave a process of its own running? The
+/// monitor saw one, or the words of the command started one: the terminal's
+/// hangup, sent as its shell exits, ends most of them before the monitor can
+/// look (`docs/tools/bash-tools.md`).
+fn left_a_job(io: &crate::pty::session::SessionIo, command: &str) -> bool {
+    io.stranded() || super::left_behind::leaves_a_job(command)
 }
 
 /// One call to a running session, whichever tool made it
@@ -955,6 +962,7 @@ fn run_session(
         Status::Running { .. } if spare => Some(NOT_KILLED_NOTE),
         Status::Running { .. } if matches!(end, Some(WaitEnd::Handoff)) => Some(WAIT_ENDED_NOTE),
         Status::Running { .. } if call.input.as_deref() == Some("") => Some(EMPTY_INPUT_NOTE),
+        Status::Exited(_) if left_a_job(&io, &session.command) => Some(tools::REAPED_NOTE),
         // Typed text without its Enter, still sitting on the line being
         // edited: a terminal in line mode holds it for the program, and a
         // line editor (a REPL's readline, in raw mode) shows it echoed at its
@@ -4755,8 +4763,36 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             out.context_text(),
             format!("Exit code: 0\nstarted\n\n{}", tools::REAPED_NOTE)
         );
+        // The terminal's hangup usually ends the job before anyone can look,
+        // and the command's own words still say there was one.
+        let server = r#"{"command":"sleep 30 & sleep 0.1; echo up"}"#;
+        let out = exec_with(&executor, "bash", server);
+        assert_eq!(
+            out.context_text(),
+            format!("Exit code: 0\nup\n\n{}", tools::REAPED_NOTE)
+        );
+        // The same from a later call, when that is the one to see the exit.
+        let asking = r#"{"command":"sleep 30 & read -p 'Go? ' x; echo went","wait":10}"#;
+        let id = session_of(&exec_with(&executor, "bash", asking).output);
+        let out = exec_with(
+            &executor,
+            BASH_SEND,
+            &serde_json::json!({"session_id": id, "input": "y\n"}).to_string(),
+        );
+        assert!(out.output.starts_with("Exit code: 0"), "{}", out.output);
+        assert!(
+            out.context_text().ends_with(tools::REAPED_NOTE),
+            "{}",
+            out.context_text()
+        );
         // Nothing left behind, nothing said — a pipeline included.
-        for command in ["echo done", "yes | head -n 1", "sleep 0.1"] {
+        for command in [
+            "echo done",
+            "yes | head -n 1",
+            "sleep 0.1",
+            "sleep 0.1 & wait",
+            "echo 'a & b' 2>&1",
+        ] {
             let out = exec_with(
                 &executor,
                 "bash",

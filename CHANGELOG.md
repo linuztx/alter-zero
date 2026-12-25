@@ -92,6 +92,11 @@ release heading when a version is cut.
   closed terminal does. Stopping a program back at its prompt also takes one
   second rather than two.
 
+- **The agent hears that a server it started with `&` was stopped.** What a
+  command leaves running stops with it, and the agent was meant to be told, but
+  the terminal nearly always ended the server first and nothing was said: the
+  next `curl` just failed.
+
 - **A background command that asks without a prompt is noticed.** A bare
   `read`, or one that comes up long after the command started, waited for
   good: the agent took the command for one still running. It is told within

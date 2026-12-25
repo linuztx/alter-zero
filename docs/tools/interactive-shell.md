@@ -1108,8 +1108,10 @@ started in `top` — found more slips the tools refused or mistyped:
   stopped the script again. A background launch now drops a lone trailing
   `&` (`tools::without_trailing_ampersand` — never `&&`, an escaped `\&` or a
   `>&`), and a plain call that left a process running says it was stopped,
-  pointing at `run_in_background` without the `&` (`tools::REAPED_NOTE`,
-  `subprocess::group_outlives`). On Linux, signal 0 also finds unreaped
+  pointing at a launch of its own with `wait: 0` (`tools::REAPED_NOTE`;
+  `subprocess::group_outlives` finds one, and `left_behind::leaves_a_job` knows
+  it by the command's words where the terminal's hangup got there first,
+  `docs/tools/bash-tools.md`). On Linux, signal 0 also finds unreaped
   zombies, so the warning checks `/proc` for live threads: an exited
   helper alone is no work that was stopped, while workers surviving an
   exited main thread still count. Unreadable process or task state keeps

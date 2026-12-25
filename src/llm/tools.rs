@@ -1398,10 +1398,12 @@ impl BashArgs {
 
 /// What a `bash` call's model-facing result gains when the command left a
 /// process running — `server & …` — that stopped with the command
-/// (docs/tools/bash-tools.md).
-pub const REAPED_NOTE: &str = "Note: a process this command started in the background (`&`) \
-    was stopped when the command finished. To keep one running, start it in its own bash \
-    call with wait: 0.";
+/// (docs/tools/bash-tools.md). Worded to hold for a job that had already
+/// finished too, which the command's words alone cannot tell apart
+/// (`left_behind::leaves_a_job`).
+pub const REAPED_NOTE: &str = "Note: anything this command left running in the background (`&`) \
+    was stopped when it finished. To keep a process running, start it in its own bash call \
+    with wait: 0.";
 
 /// `command` without a trailing `&` — for a command about to run in the
 /// background anyway, where the `&` would background it a second time: the
