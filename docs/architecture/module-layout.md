@@ -384,7 +384,7 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | Module | Holds |
 |--------|-------|
 | `mod.rs` | The module list. |
-| `keys.rs` | The `input` notation — `<Enter>`, `<C-c>`, `<Up>` — parsed, encoded to terminal bytes, shown on one line; the double-escape undo. |
+| `keys.rs` | The `input` notation — `<Enter>`, `<C-c>`, `<Up>` — parsed, encoded to terminal bytes, shown on one line; the double-escape undo; a line longer than a terminal holds, cut into pieces. |
 | `transcript.rs` | The output as lines of text (`vte::Perform`): what an ordinary program reports. |
 | `fold.rs` | Piped output folded the way a terminal would show it — `\r` and backspace overwrite, escapes vanish — and the head-and-tail cut of a long output (`docs/tools/interactive-shell.md`). |
 | `charset.rs` | DEC Special Graphics, the character set a box is drawn in when a program is not told its terminal is UTF-8 (`docs/tools/interactive-shell.md`). |
@@ -396,7 +396,7 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | `pace.rs` | When the running cell is sent its next update — every interval, in a pause between two frames of the output. |
 | `report.rs` | What the model reads: the `Running`/`Stopped` frames over the output or the screen, and the model-only notes. |
 | `session.rs` | `SessionIo` — the two views, the wait, the look, the exit handshake the monitor and the calls share, and the knock that wakes a backed-off monitor when a call begins to wait. |
-| `spawn.rs` | The boundary: the pseudo-terminal, the controlling-terminal tiers, the session environment, the line mode. |
+| `spawn.rs` | The boundary: the pseudo-terminal, the controlling-terminal tiers, the session environment, the line mode, what has been typed and not yet read, handing over a piece of a long line. |
 
 ### `src/plugins/` — the plugin system's pure half and its store
 

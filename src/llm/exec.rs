@@ -890,12 +890,10 @@ fn run_session(
     } else {
         if io.is_tty() {
             // What the screen shows, and what only the terminal knows: whether
-            // the program reads key by key, who it is, and how a long line
-            // reaches it whole.
+            // the program reads key by key, and who it is.
             let mut modes = io.modes();
             modes.key_by_key = registry.line_mode(id).is_some_and(|mode| !mode.canonical);
             modes.reader = registry.reader(id);
-            modes.hand_over = registry.hand_over(id);
             let chunks = encode(&parts, modes);
             if let Err(err) = registry.send_input(id, chunks) {
                 if let Some(observed) = io.end_wait() {
@@ -3494,30 +3492,112 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    /// What a terminal in line mode keeps of a line until its Enter.
+    #[cfg(unix)]
+    const LINE_HOLDS: usize = if cfg!(target_os = "linux") {
+        4095
+    } else {
+        1023
+    };
+
+    /// The report of the last of `answers`, typed a call each into `command`
+    /// once it reads.
+    #[cfg(unix)]
+    fn typed_into(command: &str, answers: &[String]) -> String {
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let launch = serde_json::json!({"command": command, "wait": 10}).to_string();
+        let id = session_of(&exec_with(&executor, "bash", &launch).output);
+        let mut report = String::new();
+        for answer in answers {
+            let send = serde_json::json!({"session_id": id, "input": answer}).to_string();
+            report = exec_with(&executor, BASH_SEND, &send).output;
+        }
+        registry.kill_all();
+        report
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_the_terminal_holds_arrives_in_one_read() {
+        // A program may take its answer in one read and look no further, as
+        // Node's `once('data')` does: a line that fits must not be parted.
+        let line = "x".repeat(LINE_HOLDS);
+        let read = format!("{}", LINE_HOLDS + 1);
+        for answers in [
+            vec![format!("{line}\n")],
+            vec![format!("{line}<Enter>")],
+            vec!["x".repeat(LINE_HOLDS - 100), "x".repeat(100) + "<Enter>"],
+        ] {
+            let report = typed_into(
+                "printf 'Token: '; dd bs=65536 count=1 2>/dev/null | wc -c",
+                &answers,
+            );
+            assert!(
+                report.lines().any(|line| line.trim() == read),
+                "{}",
+                &report[report.len().saturating_sub(200)..]
+            );
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_line_longer_than_the_terminal_holds_arrives_whole() {
         // In line mode a terminal drops what a line holds past 4,095 bytes
-        // (1,024 on macOS): a token or a one-line JSON typed at a prompt
+        // (1,023 on macOS): a token or a one-line JSON typed at a prompt
         // reached the program cut, and nobody was told.
-        let (registry, _rx) = test_registry();
-        let executor = RealToolExecutor::new().with_background(registry.clone());
-        let out = exec_with(
-            &executor,
-            "bash",
-            r#"{"command":"read -r -p 'Token: ' x; echo; echo \"got ${#x} ${x: -6}\"","wait":10}"#,
+        let shell = "printf 'Token: '; read -r x; echo; echo \"got ${#x} ${x: -6}\"";
+        // A byte at a time, as Python's `input()` and zsh's `read` do: the
+        // end of the input is wherever a read comes back empty.
+        let bytes = "printf 'Token: '; x=$(dd bs=1 count=10001 2>/dev/null); echo; \
+                     echo \"got ${#x} ${x: -6}\"";
+        for (setup, reader) in [
+            ("", shell),
+            ("", bytes),
+            // A terminal with no end-of-file character to hand a line over.
+            ("stty eof undef; ", shell),
+            ("stty eof undef; ", bytes),
+        ] {
+            let line = format!("{}-final\n", "x".repeat(9_994));
+            let command = format!("{setup}{reader}");
+            let report = typed_into(&command, std::slice::from_ref(&line));
+            assert!(
+                report.contains("got 10000 -final"),
+                "{command}: {}",
+                &report[report.len().saturating_sub(200)..]
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_typed_in_two_calls_counts_what_the_first_left_on_it() {
+        let half = "x".repeat(LINE_HOLDS - 100);
+        let report = typed_into(
+            "printf 'Token: '; read -r x; echo; echo \"got ${#x} ${x: -6}\"",
+            &[half.clone(), format!("{half}-final\n")],
         );
-        let id = session_of(&out.output);
-        let line = format!("{}-final\n", "x".repeat(9_994));
-        let out = exec_with(
-            &executor,
-            BASH_SEND,
-            &serde_json::json!({"session_id": id, "input": line}).to_string(),
+        let whole = format!("got {} -final", 2 * half.len() + 6);
+        assert!(
+            report.contains(&whole),
+            "{whole}: {}",
+            &report[report.len().saturating_sub(200)..]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_line_leaves_the_terminals_settings_as_they_were() {
+        let report = typed_into(
+            "stty eof undef; before=$(stty -g); printf 'Token: '; read -r x; echo; \
+             [ \"$(stty -g)\" = \"$before\" ] && echo \"${#x}, unchanged\"",
+            &[format!("{}\n", "x".repeat(3 * LINE_HOLDS))],
         );
         assert!(
-            out.output.contains("got 10000 -final"),
+            report.contains(&format!("{}, unchanged", 3 * LINE_HOLDS)),
             "{}",
-            &out.output[out.output.len().saturating_sub(200)..]
+            &report[report.len().saturating_sub(200)..]
         );
     }
 

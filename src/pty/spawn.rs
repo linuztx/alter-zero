@@ -260,6 +260,10 @@ pub fn terminal_path(master: &std::fs::File) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(name))
 }
 
+/// How often [`InputQueue::read_within`] asks.
+#[cfg(unix)]
+const READ_POLL: std::time::Duration = std::time::Duration::from_micros(250);
+
 /// A terminal's **input queue** — what has been typed into it and not yet
 /// read — asked of its slave side, opened for the question alone: a slave
 /// kept open would keep the master from reading end-of-stream when the
@@ -300,6 +304,35 @@ impl InputQueue {
         };
         let _ = poll(&mut [PollFd::new(&self.0, PollFlags::IN)], Some(&now));
         rustix::io::ioctl_fionread(&self.0).ok()
+    }
+
+    /// Wait until the program has read all it was typed — the queue empty
+    /// again (a key still on its way to it counts as in it) — `false` when it
+    /// has not within `wait`, or the terminal will not say.
+    #[must_use]
+    pub fn read_within(&self, wait: std::time::Duration) -> bool {
+        let typed = std::time::Instant::now();
+        loop {
+            match self.pending() {
+                None => return false,
+                Some(0) => return true,
+                Some(_) if typed.elapsed() >= wait => return false,
+                Some(_) => std::thread::sleep(READ_POLL),
+            }
+        }
+    }
+
+    /// Make `byte` the terminal's end-of-line character (`VEOL`), and return
+    /// the one it had — `None` when the terminal will not say or take it.
+    /// Read and set each time, so a mode the program changes meanwhile is not
+    /// undone; and on this side of the terminal, since the BSDs throw away
+    /// what a program has printed when its master's settings are changed.
+    fn end_lines_at(&self, byte: u8) -> Option<u8> {
+        use rustix::termios::{OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
+        let mut termios = tcgetattr(&self.0).ok()?;
+        let had = std::mem::replace(&mut termios.special_codes[SpecialCodeIndex::VEOL], byte);
+        tcsetattr(&self.0, OptionalActions::Now, &termios).ok()?;
+        Some(had)
     }
 }
 
@@ -364,23 +397,73 @@ pub fn line_mode(master: &std::fs::File) -> Option<LineMode> {
     })
 }
 
-/// The character that hands the program at the other end of a terminal the
-/// line typed so far, without ending it: the terminal's end-of-file one
-/// (`VEOF`, Ctrl+D) while it is in line mode ([`LineMode::canonical`]). It
-/// lets a line longer than the terminal holds through, in pieces
-/// ([`super::keys::Modes::hand_over`]). `None` where the program reads key by
-/// key, or the character is turned off.
+/// Does a terminal drop the end-of-file character (`VEOF`) with the piece of
+/// a line it ended? Linux does; the BSDs may leave it for the next read
+/// ([`hand_over`]).
 #[cfg(unix)]
-#[must_use]
-pub fn hand_over(master: &std::fs::File) -> Option<u8> {
+const DROPS_END_OF_FILE: bool = cfg!(any(target_os = "linux", target_os = "android"));
+
+/// Does a terminal take in what is typed a moment after the write that typed
+/// it? Linux does; on the BSDs it is in once the write returns.
+#[cfg(unix)]
+const TAKEN_IN_LATER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+
+/// Type `piece` into the terminal behind `master` and hand its program what
+/// there is of the line it is part of, leaving the line going — how a line
+/// longer than the terminal holds arrives whole
+/// ([`super::keys::cut_long_lines`]). A terminal out of line mode
+/// ([`LineMode::canonical`]) keeps no line, and is typed to as ever.
+///
+/// Line mode gives up a line early for two characters. The end-of-file one
+/// (`VEOF`, Ctrl+D), typed after the piece, ends nothing there, and Linux
+/// drops it with the piece it ended. The BSDs, macOS among them, leave it
+/// where the program's read stopped right before it — as every read of a
+/// program taking a byte at a time does — and the next read, empty, is the
+/// end of its input. The end-of-line one (`VEOL`) is a character of the line
+/// like any other and can end nothing: there, and on a terminal without a
+/// `VEOF`, the piece's last byte is made one while it is typed. Linux keeps
+/// to `VEOF` where it can: it takes in what is typed a moment later, and with
+/// enough of it unread the setting would be back too soon. The BSDs take it
+/// in at once, and there the setting must not stay: a read stops at every
+/// character that ends a line as the program reads, whatever ended one as it
+/// was typed, and would part an answer waiting to be read.
+///
+/// # Errors
+/// The terminal refused the write: the session is gone.
+#[cfg(unix)]
+pub fn hand_over(master: &mut std::fs::File, piece: &[u8]) -> std::io::Result<()> {
     use rustix::termios::{LocalModes, SpecialCodeIndex};
-    let termios = rustix::termios::tcgetattr(master).ok()?;
-    if !termios.local_modes.contains(LocalModes::ICANON) {
-        return None;
-    }
-    let character = termios.special_codes[SpecialCodeIndex::VEOF];
+    use std::io::Write as _;
+    let line = rustix::termios::tcgetattr(&*master)
+        .ok()
+        .filter(|termios| termios.local_modes.contains(LocalModes::ICANON));
+    let (Some(termios), Some((last, rest))) = (line, piece.split_last()) else {
+        return master.write_all(piece);
+    };
+    let end_of_file = termios.special_codes[SpecialCodeIndex::VEOF];
     // `_POSIX_VDISABLE`, turned off: 0 on Linux, 0xff on macOS and the BSDs.
-    (!matches!(character, 0 | 0xff)).then_some(character)
+    let has_end_of_file = !matches!(end_of_file, 0 | 0xff);
+    if has_end_of_file && DROPS_END_OF_FILE {
+        return master.write_all(&[piece, &[end_of_file]].concat());
+    }
+    master.write_all(rest)?;
+    // The count is of no use here; asking for it lets the terminal take in
+    // what came before, so nothing but the last byte ends a line.
+    let end_of_line = InputQueue::of(master).and_then(|queue| {
+        let _ = queue.pending();
+        queue.end_lines_at(*last)
+    });
+    let typed = master.write_all(&[*last]);
+    if let Some(end_of_line) = end_of_line
+        && let Some(queue) = InputQueue::of(master)
+    {
+        if TAKEN_IN_LATER {
+            // Read, or long enough ago for the terminal to have taken it in.
+            let _ = queue.read_within(super::keys::KEY_PAUSE);
+        }
+        let _ = queue.end_lines_at(end_of_line);
+    }
+    typed
 }
 
 /// Allocate a pseudo-terminal: the master (close-on-exec, so no child
@@ -569,28 +652,77 @@ mod tests {
         crate::subprocess::kill_process_group(&mut session.child);
     }
 
-    #[test]
-    fn the_character_that_hands_a_line_over_is_the_terminals_own() {
-        let mut session = spawn(
-            test_detach_helper(),
-            "printf 'one? '; read x; stty eof ^E; printf 'two? '; read x; \
-             stty eof undef; printf 'three? '; read x; stty eof ^D -icanon; \
-             printf 'four? '; sleep 30",
-        )
-        .expect("spawns");
+    /// A session running `command` that has printed `ready`, and its output.
+    fn ready(command: &str) -> (PtyProcess, mpsc::Receiver<Vec<u8>>) {
+        let session = spawn(test_detach_helper(), command).expect("spawns");
         let rx = reader(&session.master);
-        for (prompt, character) in [
-            ("one? ", Some(0x04)),
-            ("two? ", Some(0x05)),
-            ("three? ", None),
-            // Read key by key: the program would get the Ctrl+D itself.
-            ("four? ", None),
-        ] {
-            read_until(&rx, prompt);
-            assert_eq!(hand_over(&session.master), character, "{prompt}");
-            session.master.write_all(b"\r").expect("types");
+        read_until(&rx, "ready");
+        (session, rx)
+    }
+
+    #[test]
+    fn a_piece_of_a_line_is_handed_over_as_its_terminal_allows() {
+        // The program has the piece at once and nothing it was not typed,
+        // the line goes on, and every setting is as it was. The piece ends on
+        // a byte it holds once: a BSD's read looks at the setting too.
+        for setup in ["true", "stty eof ^E", "stty eof undef", "stty eol ';'"] {
+            let (mut session, rx) = ready(&format!(
+                "stty -echo; {setup}; before=$(stty -g); echo ready; \
+                 echo \"[$(dd bs=64 count=1 2>/dev/null)]\"; read -r rest; \
+                 echo \"[$rest]\"; [ \"$(stty -g)\" = \"$before\" ] && echo unchanged; echo done"
+            ));
+            hand_over(&mut session.master, b"a piece,").expect("types");
+            let out = read_until(&rx, "]");
+            assert!(out.contains("[a piece,]"), "{setup}: {out:?}");
+            session.master.write_all(b"of a line\r").expect("types");
+            let out = read_until(&rx, "done");
+            crate::subprocess::kill_process_group(&mut session.child);
+            let _ = session.child.wait();
+            assert!(out.contains("[of a line]"), "{setup}: {out:?}");
+            assert!(out.contains("unchanged"), "{setup}: {out:?}");
         }
+    }
+
+    #[test]
+    fn a_piece_handed_over_never_ends_the_input() {
+        // To a program that reads a byte at a time the BSDs leave the Ctrl+D
+        // for the next read, which comes back empty: the end of its input.
+        // Typed ahead of a program not reading yet, the pieces wait for it.
+        for (setup, begins) in [
+            ("true", ""),
+            ("true", "sleep 0.3; "),
+            ("stty eof undef", ""),
+        ] {
+            let (mut session, rx) = ready(&format!(
+                "stty -echo; {setup}; echo ready; {begins}\
+                 echo \"[$(dd bs=1 count=8 2>/dev/null)]\""
+            ));
+            let queue = InputQueue::of(&session.master).expect("the terminal opens");
+            for piece in [b"one ", b"two!"] {
+                hand_over(&mut session.master, piece).expect("types");
+                if begins.is_empty() {
+                    assert!(queue.read_within(Duration::from_secs(10)), "{setup}");
+                }
+            }
+            drop(queue);
+            let out = read_until(&rx, "]");
+            crate::subprocess::kill_process_group(&mut session.child);
+            let _ = session.child.wait();
+            assert!(out.contains("[one two!]"), "{setup}; {begins}: {out:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_reading_key_by_key_is_typed_the_text_alone() {
+        let (mut session, rx) =
+            ready("stty -icanon -echo; echo ready; echo \"[$(dd bs=1 count=5 2>/dev/null)]\"");
+        for piece in [&b"abc"[..], b"de"] {
+            hand_over(&mut session.master, piece).expect("types");
+        }
+        let out = read_until(&rx, "]");
         crate::subprocess::kill_process_group(&mut session.child);
+        let _ = session.child.wait();
+        assert!(out.contains("[abcde]"), "{out:?}");
     }
 
     #[test]

@@ -408,6 +408,11 @@ struct Task {
     /// model typed has reached it yet.
     #[cfg(unix)]
     terminal: Option<File>,
+    /// How much of a line, in bytes, has been typed into a TTY session with
+    /// no Enter after it, while its terminal keeps whole lines
+    /// (`pty::keys::cut_long_lines`).
+    #[cfg(unix)]
+    on_line: usize,
     /// The launch facts, kept for an announcement made later (a `tty` call
     /// announces its session only once it outlives the call).
     launch: Launch,
@@ -416,6 +421,23 @@ struct Task {
 }
 
 impl Task {
+    /// `chunks` as this session's terminal can take them: while it keeps
+    /// whole lines it has room for only so much of one
+    /// (`pty::keys::cut_long_lines`).
+    #[cfg(unix)]
+    fn cut_long_lines(&mut self, chunks: Vec<InputChunk>) -> Vec<InputChunk> {
+        let mode = self
+            .terminal
+            .as_ref()
+            .and_then(crate::pty::spawn::line_mode);
+        if mode.is_some_and(|mode| mode.canonical) {
+            crate::pty::keys::cut_long_lines(chunks, &mut self.on_line)
+        } else {
+            self.on_line = 0;
+            chunks
+        }
+    }
+
     /// Where a stop request for this task goes — taken under the registry
     /// lock and carried out after it is let go.
     fn stop_target(&self) -> StopTarget {
@@ -495,11 +517,6 @@ enum WriteOp {
         io: Arc<SessionIo>,
     },
 }
-
-/// How often the writer asks whether the program has read the key it typed
-/// ([`type_keys`]).
-#[cfg(unix)]
-const KEY_READ_POLL: Duration = Duration::from_micros(250);
 
 /// The most TTY sessions that may run at once. One more is refused with the
 /// list of the running ones, rather than letting forgotten REPLs pile up
@@ -1034,6 +1051,8 @@ impl BackgroundRegistry {
                     input: input.clone(),
                     #[cfg(unix)]
                     terminal,
+                    #[cfg(unix)]
+                    on_line: 0,
                     launch: launch.clone(),
                     started: std::time::Instant::now(),
                 },
@@ -1132,24 +1151,6 @@ impl BackgroundRegistry {
             let inner = self.inner.lock().expect("registry lock");
             let terminal = inner.tasks.get(id)?.terminal.as_ref()?;
             crate::pty::spawn::line_mode(terminal)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = id;
-            None
-        }
-    }
-
-    /// The character that hands a TTY session's program the line typed so far
-    /// (`pty::spawn::hand_over`) — `None` where its terminal has none, for a
-    /// pipe task, or a session gone.
-    #[must_use]
-    pub fn hand_over(&self, id: &str) -> Option<u8> {
-        #[cfg(unix)]
-        {
-            let inner = self.inner.lock().expect("registry lock");
-            let terminal = inner.tasks.get(id)?.terminal.as_ref()?;
-            crate::pty::spawn::hand_over(terminal)
         }
         #[cfg(not(unix))]
         {
@@ -1260,17 +1261,17 @@ impl BackgroundRegistry {
     }
 
     /// Type into a TTY session: `chunks` in order, pausing where a chunk asks
-    /// to (`pty::keys`).
+    /// to, a line longer than the terminal holds in pieces (`pty::keys`).
     ///
     /// # Errors
     /// The model-facing reason when the session is gone or has no terminal.
     #[cfg(unix)]
     pub fn send_input(&self, id: &str, chunks: Vec<InputChunk>) -> Result<(), String> {
-        let (input, io, node_repl) = {
-            let inner = self.inner.lock().expect("registry lock");
+        let (input, io, node_repl, chunks) = {
+            let mut inner = self.inner.lock().expect("registry lock");
             let task = inner
                 .tasks
-                .get(id)
+                .get_mut(id)
                 .filter(|task| !task.exited)
                 .ok_or_else(|| format!("session {id} is not running"))?;
             let input = task.input.clone().ok_or_else(|| {
@@ -1287,7 +1288,12 @@ impl BackgroundRegistry {
                 .is_some_and(crate::pty::spawn::foreground_node_repl);
             #[cfg(not(unix))]
             let node_repl = false;
-            (input, Arc::clone(&task.io), node_repl)
+            (
+                input,
+                Arc::clone(&task.io),
+                node_repl,
+                task.cut_long_lines(chunks),
+            )
         };
         // Input starts a new redraw epoch. Node's REPL holds a submitted
         // line until its next prompt (`pty::session`).
@@ -2237,19 +2243,25 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
 /// and handing it to a program out of sight. A program that has not read a
 /// write within [`KEY_READ_WAIT`] is not reading: the rest go as typeahead,
 /// [`KEY_PAUSE`] apart. A lone Esc that more keys follow is held
-/// [`ESC_PAUSE`] past its read. `false` when the terminal refused a write —
-/// the session is gone.
+/// [`ESC_PAUSE`] past its read. A piece of a long line is handed over as it
+/// is typed (`pty::spawn::hand_over`), or the program could not read it.
+/// `false` when the terminal refused a write — the session is gone.
 ///
 /// [`KEY_PAUSE`]: crate::pty::keys::KEY_PAUSE
 /// [`KEY_READ_WAIT`]: crate::pty::keys::KEY_READ_WAIT
 /// [`ESC_PAUSE`]: crate::pty::keys::ESC_PAUSE
 #[cfg(unix)]
 fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
-    use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, Pace};
+    use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, KEY_READ_WAIT, Pace};
     #[cfg(unix)]
     let mut queue = crate::pty::spawn::InputQueue::of(terminal);
     for chunk in chunks {
-        if terminal.write_all(&chunk.bytes).is_err() {
+        let typed = if chunk.then == Pace::HandOver {
+            crate::pty::spawn::hand_over(terminal, &chunk.bytes)
+        } else {
+            terminal.write_all(&chunk.bytes)
+        };
+        if typed.is_err() {
             return false;
         }
         if chunk.then == Pace::Last {
@@ -2258,7 +2270,10 @@ fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
         let written = std::time::Instant::now();
         #[cfg(unix)]
         let seen = {
-            if queue.as_ref().is_some_and(|queue| !read_in_time(queue)) {
+            if queue
+                .as_ref()
+                .is_some_and(|queue| !queue.read_within(KEY_READ_WAIT))
+            {
                 queue = None;
             }
             queue.is_some()
@@ -2275,24 +2290,6 @@ fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
         }
     }
     true
-}
-
-/// Wait until the program has read what was just typed into `queue`'s
-/// terminal — the queue empty again (a key still on its way to it counts as
-/// in it) — `false` when it has not within
-/// [`KEY_READ_WAIT`](crate::pty::keys::KEY_READ_WAIT), or the terminal will
-/// not say.
-#[cfg(unix)]
-fn read_in_time(queue: &crate::pty::spawn::InputQueue) -> bool {
-    let typed = std::time::Instant::now();
-    loop {
-        match queue.pending() {
-            None => return false,
-            Some(0) => return true,
-            Some(_) if typed.elapsed() >= crate::pty::keys::KEY_READ_WAIT => return false,
-            Some(_) => std::thread::sleep(KEY_READ_POLL),
-        }
-    }
 }
 
 /// Read `pipe` to EOF, forwarding raw chunks (the `llm::exec` shape). Stops

@@ -79,7 +79,7 @@ release heading when a version is cut.
   without a prompt was reported as still running, ten seconds later.
 
 - **A long line typed into a program arrives whole.** The terminal keeps 4,095
-  characters of a line (1,024 on macOS) and dropped the rest, so a long token
+  characters of a line (1,023 on macOS) and dropped the rest, so a long token
   or a one-line JSON answer reached the program cut short, and neither it nor
   the agent was told.
 

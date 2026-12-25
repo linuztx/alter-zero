@@ -424,20 +424,34 @@ has not answered the rest. The probe waits for the last key too — a program
 between two of them is blocked reading the next, and asked then the kernel
 would say it waits for input before it has had the last.
 
-**A line longer than the terminal holds goes in pieces** (`keys::line_pieces`).
-In line mode the terminal keeps a line until Enter ends it, and drops what
-comes once it is full: past 4,095 bytes on Linux, 1,024 on macOS. A token of
-10,000 characters typed at `read -p 'Token: '` reached the program as its
-first 4,095, and neither it nor the model was told. The terminal gives up a
-line early for one key, its end-of-file character (Ctrl+D): typed after some
-of a line it hands the program what there is and ends nothing, and only on an
-empty line does it mean the end of the input. So wherever a line runs on past
-`LINE_PIECE` (2,000 bytes; 500 on macOS) that character follows, and the rest
-waits until the program has read. It is asked of the terminal itself
-(`pty::spawn::hand_over`), which has none while a program reads key by key or
-once `stty eof` unset it. Nine readers took all 10,000 this way: bash's and
-dash's `read`, one that starts reading late, Python's `input()` and
-`readline()`, `cat`, Node's `readline`, Perl and Java.
+**A line longer than the terminal holds goes in pieces**
+(`keys::cut_long_lines`). In line mode the terminal keeps a line until Enter
+ends it, and drops what comes once it is full: past 4,095 bytes on Linux, 1,023
+on macOS (`LINE_HOLDS`). A token of 10,000 characters typed at `read -p 'Token:
+'` reached the program as its first 4,095, and neither it nor the model was
+told. So where a line runs on past that, what an earlier call left on it
+without an Enter counted in (`Task::on_line`), the write stops, the program is
+handed what there is, and the rest waits until it has read. A line that fits is
+never parted: a program may take its answer in one read and look no further,
+as Node's `once('data')` does.
+
+A terminal gives up a line early for two characters (`spawn::hand_over`). Its
+**end-of-file** one (Ctrl+D), typed after some of a line, ends nothing — only
+on an empty line does it mean the end of the input — and Linux drops it with
+the piece it ended. macOS and the BSDs leave it where the program's read
+stopped right before it, and the next read comes back empty: the end of the
+input, to a program that reads a byte at a time, as Python's `input()`, zsh's
+`read` and Go's `fmt.Scanln` do. Its **end-of-line** one (`VEOL`, which nearly
+every terminal leaves unset) is a character of the line like any other and can
+end nothing, so there the piece's last byte is made one while it is typed, and
+so it is on a terminal whose Ctrl+D was turned off (`stty eof undef`). Linux
+keeps to Ctrl+D where it can: it takes in what is typed a moment later, and
+with enough of it unread the setting would be back too soon. The setting is
+made from the program's side of the terminal, because the BSDs throw away
+output nobody has read yet when it is made from the other. Both ways were
+driven on Linux with two dozen readers — shells, Python, Perl, Ruby, Node, Go
+and Java, by the line, by the byte and by the block — and lines up to 10,000
+bytes. Only `mawk` hung on one past 4,096, as it does at any terminal.
 
 **Code is pasted, not typed** (`pty::keys::encode`). An editor's or a REPL's
 auto-indent adds its own indentation to every line typed after a line break,
@@ -1519,8 +1533,8 @@ Three of this design's choices were kept over it:
   command is one like any other.
 - **A long line behind a relay is still cut** — under `sudo`, `ssh` or `docker
   run -it` the line is kept by the relay's far terminal, which holds as little
-  and whose end-of-file character nobody here can ask for. A program reading
-  whole lines there gets the first 4,095 bytes of one.
+  and cannot be asked from here to give it up early. A program reading whole
+  lines there gets the first 4,095 bytes of one.
 - **Keys behind a relay go 20 ms apart** — the input queue says only that the
   relay read a key, not that the program at its far end did, so a program
   there slower than `KEY_PAUSE` over each key can still see two in one read.
