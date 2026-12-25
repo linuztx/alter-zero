@@ -65,8 +65,8 @@ colour of its text, and only a finished tool's is green, as in
 refusals are the app's too, word for word. The page's test holds all of that to
 the source, so a replay can't drift into an approximation. Three things differ on
 purpose, because the app's own are hard to read this small: the dim grey is a
-shade lighter, so are the numbers and punctuation of a changed line, and the
-ground under the characters that changed is a shade darker.
+shade lighter, so are the numbers and punctuation of a changed line and two of
+the colours in what changed, and the ground under that is a shade darker.
 
 ## Facts live once
 

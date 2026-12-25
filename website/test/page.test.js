@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { exists, read, table } from '../testkit/repo.js';
+import { luminance } from '../testkit/crest.js';
 import { parse } from '../testkit/html.js';
 import { AGENTS, COMMANDS, DOMAIN } from '../public/js/facts.js';
+import { ink } from '../public/js/pixels.js';
 import { Bill, clock, lineFor } from '../public/js/ramen/bill.js';
 import { tail } from '../public/js/ramen/closing.js';
 import { wordsFor } from '../public/js/ramen/counter.js';
@@ -409,6 +411,36 @@ test('the screens are painted in the app\'s own colours', () => {
   const roles = ['text', 'text_muted', 'accent', 'link', 'success', 'error', 'warning', 'purple', 'user_fg', 'user_bg', 'diff_add_bg', 'diff_del_bg'];
   for (const name of roles) assert.equal(screen[`--${name.replaceAll('_', '-')}`], role(name), name);
   assert.equal(screen.color, 'var(--text)');
+});
+
+test('everything in a diff is easy to read, most of all what changed', () => {
+  const css = file('style.css');
+  const screen = rule('.screen');
+  const paint = (value) => value.replace(/^var\(--(.*)\)$/, (_, name) => screen[`--${name}`]);
+  /** What the last rule that is about any of these says a thing's `name` is. */
+  const said = (name, selectors) => {
+    const all = [...css.matchAll(/^(\.[^{\n]*) \{([^}]*)\}/gm)].filter(([, list]) => list.split(', ').some((one) => selectors.includes(one)));
+    const [last] = all.flatMap(([, , body]) => body.match(new RegExp(`(?:^|\\s)${name}: ([^;]+);`))?.[1] ?? []).slice(-1);
+    return last && paint(last);
+  };
+  const against = (...pair) => {
+    const [dark, light] = pair.map((hex) => luminance(ink(hex))).sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  let read = 0;
+  for (const piece of page.querySelectorAll('.screen .diff i, .screen .diff b, .screen .diff .no')) {
+    const line = ['add', 'del'].find((name) => piece.closest(`.${name}`));
+    const kinds = piece.classes();
+    const hot = kinds.includes('hot') && line;
+    const selectors = kinds.flatMap((kind) => [`.screen .${kind}`, `.diff .${line} .${kind}`, `.diff .${line} .hot.${kind}`]);
+    const colour = said('color', hot ? selectors : selectors.filter((one) => !one.includes('.hot'))) ?? screen['--text'];
+    const ground = (hot && said('background', [`.diff .${line} .hot`])) || (line && said('background', [`.diff .${line}`])) || screen.background;
+    assert.ok(against(colour, ground) >= 4.5, `${against(colour, ground).toFixed(2)} for ${piece.textContent} (${kinds.join(' ')}), ${colour} on ${ground}`);
+    read += 1;
+  }
+  assert.ok(read > 100, `${read}`);
+  // And what changed still stands out from the rest of its line
+  for (const line of ['add', 'del']) assert.ok(against(said('background', [`.diff .${line} .hot`]), said('background', [`.diff .${line}`])) > 1.2, line);
 });
 
 test('the agent speaks behind a bullet of its text\'s colour, and only a finished tool has the green one', () => {

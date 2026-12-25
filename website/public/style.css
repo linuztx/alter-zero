@@ -431,7 +431,10 @@ section { position: relative; padding: 50px var(--edge); }
 .diff .del { background: var(--diff-del-bg); }
 .diff .add .no, .diff .del .no, .diff .add .pun, .diff .del .pun { color: #aeb4cf; }
 .diff .hot { font-weight: 700; }
-.diff .add .hot { background: #46584e; }
+.diff .add .hot { background: #405048; }
+/* The app's are too faint on that */
+.diff .add .hot.kw { color: #d3b4fb; }
+.diff .add .hot.arg { color: #f0b4be; }
 .diff .del .hot { background: #5b3b50; }
 
 .screen table { margin-left: 16px; border-collapse: collapse; }
