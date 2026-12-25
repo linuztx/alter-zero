@@ -102,9 +102,15 @@ fn logout_status(choice: &LogoutChoice) -> RowStatus {
     }
 }
 
-/// A row of the `/logout` list, described by the variables signing out
-/// removes, or the shell copy it cannot.
-fn logout_row(choice: &LogoutChoice) -> StatusRow {
+/// Which `variable` of which file holds an answer, worded alike where the key
+/// page is about to save one and where `/logout` would remove it.
+fn saved_as(variable: &str, env_path: &str) -> String {
+    format!("{LOGIN_SAVED_AS} {variable} {LOGIN_SAVED_IN} {env_path}")
+}
+
+/// A row of the `/logout` list, described by where the credential signing out
+/// removes is saved, or by the shell copy it cannot remove.
+fn logout_row(choice: &LogoutChoice, env_path: &str) -> StatusRow {
     StatusRow {
         name: choice.name.clone(),
         status: logout_status(choice),
@@ -112,7 +118,7 @@ fn logout_row(choice: &LogoutChoice) -> StatusRow {
         description: match (&choice.exported, choice.saved.is_empty()) {
             (Some(var), true) => format!("{LOGOUT_UNSET} {var} {LOGOUT_RESTART}"),
             (Some(var), false) => format!("{LOGOUT_OVERRIDE} {var}."),
-            (None, _) => choice.saved.join(", "),
+            (None, _) => saved_as(&choice.saved.join(", "), env_path),
         },
     }
 }
@@ -149,7 +155,7 @@ fn list_rows(onboarding: &KeyOnboarding) -> (Vec<StatusRow>, StatusColumns) {
             onboarding
                 .logout_matches()
                 .into_iter()
-                .map(logout_row)
+                .map(|choice| logout_row(choice, &onboarding.env_path))
                 .collect(),
             columns(
                 onboarding.logouts.iter().map(|choice| &choice.name),
@@ -567,10 +573,7 @@ fn form_header(
 ) -> Vec<Line<'static>> {
     variable.map_or_else(
         || vec![page_title_line(title, width)],
-        |variable| {
-            let saved = format!("{LOGIN_SAVED_AS} {variable} {LOGIN_SAVED_IN} {env_path}");
-            picker_header(title, &saved, width)
-        },
+        |variable| picker_header(title, &saved_as(variable, env_path), width),
     )
 }
 

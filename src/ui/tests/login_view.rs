@@ -2230,6 +2230,69 @@ fn logout_picker_sheds_to_the_filter_and_confirms_without_showing_secrets() {
 }
 
 #[test]
+fn logout_says_where_the_highlighted_sign_in_is_saved() {
+    // docs/providers/logout.md: a variable's name alone doesn't say what it
+    // is, so the detail words it as the key page does.
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    let mut app = App::new();
+    let store = EnvFile::parse(
+        "GITHUB_COPILOT_TOKEN=private-token\nOPENROUTER_API_KEY=private-key\n\
+         CHATGPT_CODEX_REFRESH_TOKEN=private-new\nOPENAI_CHATGPT_REFRESH_TOKEN=private-old\n",
+    );
+    let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |name| {
+        matches!(name, "OPENROUTER_API_KEY" | "XAI_GROK_REFRESH_TOKEN")
+    });
+    app.open_logout(choices, "~/.alter-zero/.env");
+    for (row, name, detail) in [
+        (
+            0,
+            "ChatGPT Codex",
+            "Saved as CHATGPT_CODEX_REFRESH_TOKEN, OPENAI_CHATGPT_REFRESH_TOKEN in \
+             ~/.alter-zero/.env",
+        ),
+        (
+            1,
+            "GitHub Copilot",
+            "Saved as GITHUB_COPILOT_TOKEN in ~/.alter-zero/.env",
+        ),
+        // What the shell supplies stays the news: signing out can't end it.
+        (
+            2,
+            "OpenRouter",
+            "Your shell still supplies OPENROUTER_API_KEY.",
+        ),
+        (
+            3,
+            "xAI Grok",
+            "To sign out, unset XAI_GROK_REFRESH_TOKEN in your shell and restart.",
+        ),
+    ] {
+        app.key_onboarding.as_mut().expect("open").selected = row;
+        // Beside the list on a wide terminal, under it on a narrow one.
+        let wide = login_page_at(&app, 160, 40);
+        assert!(
+            wide.iter()
+                .any(|line| line.ends_with(&format!("   {detail}"))),
+            "{name}: {wide:#?}"
+        );
+        let narrow = login_page_at(&app, 50, 40);
+        let title = narrow
+            .iter()
+            .position(|line| line == &format!("  {name}"))
+            .unwrap_or_else(|| panic!("{name} is not described: {narrow:#?}"));
+        let told = narrow[title + 1..]
+            .iter()
+            .take_while(|line| !line.is_empty())
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(told, detail, "{narrow:#?}");
+        assert!(!wide.join("\n").contains("private-"), "{wide:#?}");
+    }
+}
+
+#[test]
 fn logout_keeps_escape_visible_on_a_narrow_terminal() {
     use crate::app::LogoutChoice;
     use crate::llm::{EnvFile, ProvidersFile};

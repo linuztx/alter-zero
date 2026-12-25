@@ -41,7 +41,8 @@ release heading when a version is cut.
   lists have titles, are in alphabetical order, line every status up in one
   column and describe the highlighted provider beside it. The pages that ask
   for a key or an address say which variable and file it is saved to, and
-  **Esc** goes back to the row you came from. `/logout` has the same look.
+  **Esc** goes back to the row you came from. `/logout` has the same look and
+  says where each sign-in is saved.
   [Pick a way to connect](docs/guides/connecting-models.md#pick-a-way-to-connect)
 
 ### Removed

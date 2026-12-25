@@ -1620,7 +1620,7 @@ pub(super) const DEVICE_CURSOR_ROW: u16 = 1;
 
 /// The dim line under a form's title, around the variable its answer is
 /// saved under and the real `.env` path: `Saved as OPENROUTER_API_KEY in
-/// ~/.alter-zero/.env`.
+/// ~/.alter-zero/.env`. `/logout` says it of the highlighted credential.
 pub(super) const LOGIN_SAVED_AS: &str = "Saved as";
 pub(super) const LOGIN_SAVED_IN: &str = "in";
 
