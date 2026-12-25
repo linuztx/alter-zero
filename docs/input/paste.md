@@ -45,9 +45,8 @@ through to the draft behind it:
 | what has the keys | the paste |
 | --- | --- |
 | the question modal; the permission prompt | the field being typed in (an answer, a note, Tab's feedback), placeholder and all; swallowed on the options |
-| Ctrl+R's search; `/model`, `/skills`, `/login`'s and `/plugins`' lists; `/resume`; `/diff`'s file search | the query, on one line |
+| Ctrl+R's search; every list with a search line (`/model`, `/settings`, `/skills`, `/theme`, `/mascot`, `/spinner`, `/login`'s and `/plugins`' lists); `/resume`; `/diff`'s file search | the query, on one line |
 | `/login`'s key and server fields, `/secrets`' form, `/mcp`'s sign-in, `/plugins`' address, the goal editor | the field |
-| `/settings`, `/mascot`, `/spinner`, `/theme` | swallowed: nothing anyone pastes is a name in those lists |
 | every other page: the startup review, the open-elsewhere notice, `/hooks`, the ↓ manager, `/donate`, `/usage`, … ; Ctrl+O, Ctrl+D | swallowed: there is nothing to type into |
 | nothing: the composer | the draft, and like a typed character it dismisses the footer's ↓ selection, the `?` band and an armed Esc |
 
@@ -60,6 +59,12 @@ Tab's feedback field a pasted `!ls` switched the hidden composer to shell mode
 and lost its `!`, and a paste over the threshold reached the model as the words
 `[Pasted Content 1500 chars]`. `App::on_paste` is one function beside the
 composer's own paste now, and a test opens every page that takes none.
+
+`/settings`, `/theme`, `/mascot` and `/spinner` used to swallow a paste, search
+line and all, on the grounds that nobody pastes a name from those lists. The
+guides name settings by their labels, though, and Space there is the key that
+changes the highlighted row: typing `Verbose output` toggles it at the space, so
+a paste is the only way to look a label up whole.
 
 ## The model
 
@@ -180,8 +185,8 @@ above.
   deletion (one Backspace/Delete clears the whole placeholder and drops its
   paste; a Backspace just before a placeholder still deletes only the preceding
   char). They also hold *Where a paste goes*: every page without a field
-  swallows a paste, and one into the draft dismisses what a typed character
-  does. `app/tests/permission.rs` has the feedback field's: free text whatever
+  swallows a paste, a list's search takes it on one line, and one into the draft
+  dismisses what a typed character does. `app/tests/permission.rs` has the feedback field's: free text whatever
   it opens with, a large paste whole to the model, and the draft's own left
   alone.
 - `smoke.sh` Phase 26 drives a real bracketed paste through tmux (`set-buffer` +

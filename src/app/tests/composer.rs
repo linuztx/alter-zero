@@ -1031,10 +1031,6 @@ fn pages_without_a_field() -> Vec<(&'static str, OpenPage)> {
             )]);
         }),
         ("the open-elsewhere notice", App::show_open_elsewhere),
-        ("/settings", App::open_settings),
-        ("/mascot", App::open_mascot_picker),
-        ("/spinner", App::open_spinner_picker),
-        ("/theme", App::open_theme_picker),
         ("/donate", App::open_donate_picker),
         ("/sponsor", App::open_sponsor_page),
         ("/discord", App::open_discord_page),
@@ -1114,6 +1110,52 @@ fn a_paste_with_the_skills_menu_open_joins_its_search() {
     // Nothing but blanks is no search.
     app.on_paste(" \n ");
     assert_eq!(app.skills_menu.as_ref().unwrap().query, "pdf");
+}
+
+/// A picker's search, as `(query, selected)`.
+type Search = fn(&App) -> (&str, usize);
+
+#[test]
+fn a_paste_joins_the_search_of_a_picker_that_takes_space_as_a_key() {
+    let pickers: [(&str, OpenPage, Search); 4] = [
+        ("/settings", App::open_settings, |app| {
+            let picker = app.settings_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+        ("/mascot", App::open_mascot_picker, |app| {
+            let picker = app.mascot_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+        ("/spinner", App::open_spinner_picker, |app| {
+            let picker = app.spinner_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+        ("/theme", App::open_theme_picker, |app| {
+            let picker = app.theme_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+    ];
+    for (what, open, search) in pickers {
+        let mut app = App::new();
+        app.input = TextArea::from_text("the draft");
+        open(&mut app);
+        app.on_key(key(KeyCode::Down));
+        app.on_paste("  two\nwords\n");
+        assert_eq!(search(&app), ("two words", 0), "{what}");
+        app.on_paste(" \n ");
+        assert_eq!(search(&app).0, "two words", "{what}: blanks are no search");
+        assert_eq!(app.input.text(), "the draft", "{what}");
+    }
+}
+
+#[test]
+fn a_setting_is_found_by_its_pasted_name() {
+    // Typing it would change the setting at the space.
+    let mut app = App::new();
+    app.open_settings();
+    app.on_paste("Verbose output");
+    let found = app.highlighted_setting().expect("a row matches");
+    assert_eq!(found.key.label(), "Verbose output");
 }
 
 #[test]

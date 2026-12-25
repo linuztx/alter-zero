@@ -85,7 +85,8 @@ release heading when a version is cut.
 
 - **A paste goes where you are typing.** On a page with nothing to type in,
   such as `/hooks`, the background shells or an approval prompt, it landed in
-  the message hidden behind it. In `/skills` it is searched for. Pasted
+  the message hidden behind it. In every list with a search it is searched
+  for, so `Verbose output` copied from the docs finds the setting. Pasted
   feedback on a request you turn down reaches the agent as you wrote it: over
   1,000 characters it arrived as `[Pasted Content 1500 chars]`, and a leading
   `!` was dropped.

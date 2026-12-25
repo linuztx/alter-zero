@@ -75,6 +75,17 @@ fn remove_nth_pair<V>(
     Some(pairs.remove(pos).1)
 }
 
+/// Add a paste to the search of a picker that takes Space as a key: what was
+/// copied, on one line, and the highlight back on the first match, as on
+/// typing. Blanks alone are no search.
+fn extend_search(query: &mut String, selected: &mut usize, pasted: &str) {
+    let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !flat.is_empty() {
+        query.push_str(&flat);
+        *selected = 0;
+    }
+}
+
 impl App {
     /// Handle a bracketed paste. It goes where a key would
     /// (`docs/input/paste.md` *Where a paste goes*): the page or modal over
@@ -122,23 +133,24 @@ impl App {
             self.paste_into_mcp_auth(pasted);
         } else if self.plugins_menu.is_some() {
             self.paste_into_plugins(pasted);
-        } else if self.skills_menu.is_some() {
-            self.paste_into_skills_search(pasted);
+        } else if let Some(menu) = &mut self.skills_menu {
+            extend_search(&mut menu.query, &mut menu.selected, pasted);
+        } else if let Some(picker) = &mut self.settings_picker {
+            extend_search(&mut picker.query, &mut picker.selected, pasted);
+        } else if let Some(picker) = &mut self.mascot_picker {
+            extend_search(&mut picker.query, &mut picker.selected, pasted);
+        } else if let Some(picker) = &mut self.spinner_picker {
+            extend_search(&mut picker.query, &mut picker.selected, pasted);
+        } else if let Some(picker) = &mut self.theme_picker {
+            extend_search(&mut picker.query, &mut picker.selected, pasted);
         } else if !self.fieldless_page_open() {
             self.paste_into_draft(pasted);
         }
     }
 
-    /// Is a page open in the composer's place that takes no paste? Most have
-    /// nothing to type into. `/settings`, `/mascot`, `/spinner` and `/theme`
-    /// do have a search line, but nothing anyone pastes is the name of a
-    /// setting, a mascot, a spinner or a theme.
+    /// Is a page open in the composer's place with nothing to type into?
     fn fieldless_page_open(&self) -> bool {
-        self.settings_picker.is_some()
-            || self.mascot_picker.is_some()
-            || self.spinner_picker.is_some()
-            || self.theme_picker.is_some()
-            || self.donate_picker.is_some()
+        self.donate_picker.is_some()
             || self.sponsor_page.is_some()
             || self.discord_page.is_some()
             || self.export_picker.is_some()
