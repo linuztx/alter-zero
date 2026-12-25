@@ -694,6 +694,19 @@ cannot be overwritten by its older observation. (Ported from the alternative
 design this one was compared against, *Compared with the terminal-sessions
 design*, below.)
 
+**Keys go to the job in front** (`probe::Standing`). A shell with job control
+gives the terminal to one process group at a time, and only that group may
+read it. `cat &` is stopped the moment it tries, and the kernel goes on
+showing the `read` it was stopped in: a `sleep 60` run in front of one came
+back `waiting for input` half a second in, and so did every wait on it. A dev
+server started with `&` is not stopped, since watching the terminal is not
+reading it, but the keys it watches for go to whatever is in front. So the
+probe reads each process's state and groups off its `/proc/PID/stat`. A
+stopped process says nothing, and no wait of one in the background is on what
+is typed, so each counts as a wait elsewhere. The shell's own prompt over
+either stands, and a process with no terminal of its own (`setsid`), which job
+control has no say in, is read as before.
+
 **A password prompt says so itself** (`LineMode::hides_input`). A program
 asking for a password turns the terminal's echo off and reads a whole line —
 `sudo`, `ssh`, `git`'s credential prompt, `getpass`, `read -s` — and that

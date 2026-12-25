@@ -53,6 +53,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A command at work is no longer taken for one asking you something.** In a
+  shell with a stopped or background job, such as `cat &`, every command after
+  it was reported as waiting for input within half a second, and waiting on it
+  returned at once.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

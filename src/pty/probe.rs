@@ -47,6 +47,12 @@
 //! asks nothing, but may wait on the network as long as a server idles, so
 //! its silence ends a launch the same way.
 //!
+//! None of it holds for a process what is typed cannot reach
+//! ([`Standing`]). A shell with job control gives the terminal to one job at
+//! a time: `cat &` is stopped the moment it reads, and the kernel goes on
+//! showing the read it was stopped in; a dev server started with `&` watches
+//! for keys that go to the job in front. Neither is asking anything.
+//!
 //! The files are readable only for the user's own processes, so a
 //! `sudo`-elevated program leaves the probe blind — its prompts are judged
 //! by the screen and the terminal's mode, as before
@@ -668,6 +674,24 @@ pub struct ProcessClock {
     pub cpu: u64,
 }
 
+/// Where a process stands with the terminal it belongs to: does what is
+/// typed there reach it?
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Standing {
+    /// In the group the terminal is given to — or with no terminal to be in
+    /// the background of.
+    #[default]
+    Foreground,
+    /// In another group than that one, a job a shell runs behind its prompt
+    /// (`server &`): what is typed goes to the job in front, and a read of
+    /// its own would only stop it.
+    Background,
+    /// Stopped — by Ctrl+Z, by a debugger, or for reading the terminal from
+    /// the background. The kernel still shows the call it was stopped in,
+    /// but it waits for nothing until it is continued.
+    Stopped,
+}
+
 /// One process of a session's tree as a probe found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessSample {
@@ -676,6 +700,8 @@ pub struct ProcessSample {
     pub parent: Option<u32>,
     /// Its clock — `None` when its stat line could not be read.
     pub clock: Option<ProcessClock>,
+    /// Does what is typed reach it?
+    pub standing: Standing,
     /// What each of its threads is blocked in.
     pub threads: Vec<Thread>,
 }
@@ -730,6 +756,11 @@ impl Work {
 /// could not see into, nor a read on the terminal. Only a process *above* the
 /// one at work counts: a program whose own thread works, or one beside a busy
 /// sibling, waits on nothing of theirs.
+///
+/// Where a process stands with its terminal comes first ([`Standing`]): a
+/// stopped one waits for nothing, so it says nothing, and one in the
+/// background cannot be typed to, so none of its waits is on what is typed
+/// ([`Thread::Elsewhere`]).
 #[must_use]
 pub fn verdict(samples: &[ProcessSample], before: &Work, blind: bool) -> Probe {
     let parents: std::collections::HashMap<u32, Option<u32>> = samples
@@ -754,11 +785,22 @@ pub fn verdict(samples: &[ProcessSample], before: &Work, blind: bool) -> Probe {
     }
     let threads: Vec<Thread> = samples
         .iter()
+        .filter(|sample| sample.standing != Standing::Stopped)
         .flat_map(|sample| {
             let watching = watching.contains(&sample.pid);
-            sample.threads.iter().map(move |&thread| match thread {
-                Thread::Elsewhere | Thread::Relay if watching => Thread::Busy,
-                other => other,
+            sample.threads.iter().map(move |&thread| {
+                let wait = match thread {
+                    Thread::Reading | Thread::Terminal | Thread::Relay | Thread::Maybe
+                        if sample.standing == Standing::Background =>
+                    {
+                        Thread::Elsewhere
+                    }
+                    wait => wait,
+                };
+                match wait {
+                    Thread::Elsewhere | Thread::Relay if watching => Thread::Busy,
+                    other => other,
+                }
             })
         })
         .collect();
@@ -776,6 +818,26 @@ pub fn stat_clock(stat: &str) -> Option<ProcessClock> {
     Some(ProcessClock {
         start: field(22)?,
         cpu: field(14)?.checked_add(field(15)?)?,
+    })
+}
+
+/// A process's [`Standing`] off its `/proc/PID/stat` line — fields 3 (its
+/// state), 5 (its process group) and 8 (the group its terminal is given to:
+/// -1 with no terminal of its own, 0 with that group in another namespace),
+/// counted after the parenthesised name, which may hold anything.
+#[must_use]
+pub fn stat_standing(stat: &str) -> Option<Standing> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    let mut fields = fields.split_whitespace();
+    let state = fields.next()?;
+    let group: i64 = fields.nth(1)?.parse().ok()?;
+    let front: i64 = fields.nth(2)?.parse().ok()?;
+    Some(if matches!(state, "T" | "t") {
+        Standing::Stopped
+    } else if front > 0 && front != group {
+        Standing::Background
+    } else {
+        Standing::Foreground
     })
 }
 
@@ -811,9 +873,9 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
             continue; // gone since it was listed
         };
-        let clock = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_clock(&stat));
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok();
+        let clock = stat.as_deref().and_then(stat_clock);
+        let standing = stat.as_deref().and_then(stat_standing).unwrap_or_default();
         let mut threads = Vec::new();
         for task in tasks.flatten() {
             seen += 1;
@@ -851,6 +913,7 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
             pid,
             parent,
             clock,
+            standing,
             threads,
         });
     }
@@ -1449,8 +1512,129 @@ mod tests {
                 start: u64::from(pid) * 10,
                 cpu,
             }),
+            standing: Standing::Foreground,
             threads: threads.to_vec(),
         }
+    }
+
+    /// `process`, standing where `standing` says.
+    fn standing(standing: Standing, process: ProcessSample) -> ProcessSample {
+        ProcessSample {
+            standing,
+            ..process
+        }
+    }
+
+    #[test]
+    fn a_stat_line_says_where_a_process_stands_with_its_terminal() {
+        // A shell with job control over `cat &` and `sleep 9`, seen live: the
+        // terminal is given to sleep's group, and cat, stopped for reading
+        // it, still shows the read it was stopped in.
+        let stat = |state: char, group: i32, foreground: i32| {
+            format!(
+                "812 (cat (x) y) {state} 800 {group} 800 34820 {foreground} 1077936128 95 0 0 0 \
+                 0 0 0 0 20 0 1 0 8765432 5832704 384"
+            )
+        };
+        assert_eq!(
+            stat_standing(&stat('S', 813, 813)),
+            Some(Standing::Foreground)
+        );
+        assert_eq!(
+            stat_standing(&stat('S', 812, 813)),
+            Some(Standing::Background)
+        );
+        assert_eq!(stat_standing(&stat('T', 812, 813)), Some(Standing::Stopped));
+        assert_eq!(
+            stat_standing(&stat('t', 813, 813)),
+            Some(Standing::Stopped),
+            "held by a debugger, in front or not"
+        );
+        assert_eq!(
+            stat_standing(&stat('S', 812, -1)),
+            Some(Standing::Foreground),
+            "no terminal of its own: job control has no say in what it reads"
+        );
+        assert_eq!(
+            stat_standing(&stat('S', 812, 0)),
+            Some(Standing::Foreground),
+            "a group out of this namespace's sight: nothing said against it"
+        );
+        assert_eq!(stat_standing("812 (cat) S 800"), None, "cut short");
+        assert_eq!(stat_standing("garbage"), None);
+    }
+
+    #[test]
+    fn a_stopped_job_asks_nothing_whatever_it_was_stopped_in() {
+        // `cat &` in a shell with job control, then a job in front: the read
+        // cat was stopped in is no question, and sleep is at work.
+        let tree = |cat: Standing| {
+            vec![
+                sample(1, None, 5, &[Thread::Busy]),
+                standing(cat, sample(2, Some(1), 0, &[Thread::Reading])),
+                sample(3, Some(1), 0, &[Thread::Busy]),
+            ]
+        };
+        let verdict = |tree: &[ProcessSample]| verdict(tree, &Work::default(), false);
+        assert_eq!(verdict(&tree(Standing::Stopped)), Probe::Idle);
+        assert_eq!(
+            verdict(&tree(Standing::Foreground)),
+            Probe::Reading,
+            "a reader in front is still one"
+        );
+        // Its other waits count for nothing either: a stopped server beside
+        // work leaves only the work.
+        let stopped = [
+            sample(1, None, 5, &[Thread::Busy]),
+            standing(
+                Standing::Stopped,
+                sample(2, Some(1), 9, &[Thread::Elsewhere, Thread::Terminal]),
+            ),
+        ];
+        assert_eq!(verdict(&stopped), Probe::Idle);
+        let nothing_left = [standing(
+            Standing::Stopped,
+            sample(1, None, 5, &[Thread::Reading]),
+        )];
+        assert_eq!(
+            verdict(&nothing_left),
+            Probe::Unknown,
+            "nothing running, nothing seen"
+        );
+    }
+
+    #[test]
+    fn a_job_in_the_background_waits_on_no_keys() {
+        // A dev server started with `&` watches the terminal for its
+        // shortcuts, which go to whatever is in front: it is an event loop
+        // waiting on its own business.
+        let tree = |thread: Thread| {
+            vec![
+                sample(1, None, 5, &[Thread::Busy]),
+                standing(
+                    Standing::Background,
+                    sample(2, Some(1), 60, &[thread, Thread::Busy]),
+                ),
+                sample(3, Some(1), 0, &[Thread::Busy]),
+            ]
+        };
+        for wait in [
+            Thread::Reading,
+            Thread::Terminal,
+            Thread::Relay,
+            Thread::Maybe,
+            Thread::Elsewhere,
+        ] {
+            assert_eq!(
+                verdict(&tree(wait), &Work::default(), false),
+                Probe::Elsewhere,
+                "{wait:?}"
+            );
+        }
+        // The shell's own prompt over it stands.
+        let mut prompt = tree(Thread::Terminal);
+        prompt[0].threads = vec![Thread::Terminal];
+        assert_eq!(verdict(&prompt, &Work::default(), false), Probe::Polling);
     }
 
     #[test]
@@ -2702,6 +2886,32 @@ mod tests {
                 "timeout 10 python3 -c 'while True: pass' &\n"
             ),
             [Probe::Polling; 5]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_job_behind_the_one_in_front_asks_nothing() {
+        // A shell with job control: `cat &` is stopped the moment it reads
+        // the terminal, in a read the kernel goes on showing — and the
+        // command in front sleeps, waiting for no one.
+        assert_eq!(
+            settled_verdicts("set -m; cat & sleep 30", ""),
+            [Probe::Idle; 5]
+        );
+        if !on_path("python3") {
+            eprintln!("skipped, no python3");
+            return;
+        }
+        // One that only watches the terminal is not stopped, but the keys go
+        // to the job in front all the same.
+        assert_eq!(
+            settled_verdicts(
+                "set -m; python3 -c 'import select, sys; select.select([sys.stdin], [], [])' & \
+                 sleep 30",
+                ""
+            ),
+            [Probe::Elsewhere; 5]
         );
     }
 
