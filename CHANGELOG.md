@@ -38,10 +38,10 @@ release heading when a version is cut.
 
 - **A clearer `/login`.** The first page counts what you have connected and
   names what each way in signs in to, and **1**, **2** and **3** open one. The
-  lists are in alphabetical order, line every status up in one column and
-  describe the highlighted provider beside it. Each page says where what you
-  enter is saved, down to the name of the variable, and **Esc** goes back to
-  the row you came from. `/logout` has the same look.
+  lists have titles, are in alphabetical order, line every status up in one
+  column and describe the highlighted provider beside it. The pages that ask
+  for a key or an address say which variable and file it is saved to, and
+  **Esc** goes back to the row you came from. `/logout` has the same look.
   [Pick a way to connect](docs/guides/connecting-models.md#pick-a-way-to-connect)
 
 ### Removed

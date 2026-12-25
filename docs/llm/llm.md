@@ -546,12 +546,13 @@ before it is saved** — is `docs/providers/local-models.md`.
   chosen over where it is saved, a search line saying what it searches, the
   names with their statuses in one column, and the highlighted row described
   beside the list, or under it on a narrow terminal. The accounts, providers,
-  local servers and `/logout`'s saved credentials are its rows. They used to
-  open straight on the filter with each name trailed by its ` · ✔ configured`,
-  so the statuses staggered down the page with the lengths of the names, and
-  what a row *was* — which of **Anthropic** and **Anthropic Console** bills
-  what, which **Cline** is the subscription — could only be learnt by opening
-  it.
+  local servers and `/logout`'s saved credentials are its rows. `/login`'s
+  three used to open straight on the filter with each name trailed by its
+  ` · ✔ configured`, so the statuses staggered down the page with the lengths
+  of the names, and what a row *was* — which of **Anthropic** and **Anthropic
+  Console** bills what, whether **Cline** or **ClinePass** is the
+  subscription — went unsaid on the list. Only the API-key list said where an
+  answer is saved, in a dim row above its hint.
 - **One grammar for the three** (subscription, provider, local):
   type-to-filter (an id, name or description substring), `↑/↓` move wrapping
   at the ends, PgUp/PgDn/Home/End jump, `Enter` activates the highlighted row
@@ -610,8 +611,8 @@ before it is saved** — is `docs/providers/local-models.md`.
   a doubled "API" when its name already ends in it (`login_key_prompt`), and the
   dim line under it names the variable and the file the key lands in
   (`form_header`, the local server page's too): what a careful reader wants to
-  know before pasting a secret, where only the toast after the save used to
-  say it.
+  know before pasting a secret. The page itself used to say neither: the file
+  was on the list before it, and the variable in the toast after the save.
 - **The key step introduces the provider it is asking for** (added 2026-09-03):
   between the title and the field sit the provider file's own `description` and
   a `Create a key at {api_key_url}` line (a local server's page reads `Install
