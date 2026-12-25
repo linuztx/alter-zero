@@ -36,9 +36,11 @@
 //! in silence, npm's event loop waits on webpack's, and neither is at a
 //! prompt. So does a relay's: a wait on the terminal and a terminal's master
 //! at once (`script`, `sudo`'s own terminal), passing keys on to a program in
-//! a terminal of its own, where that program's prompt is seen. A wait on a terminal is never work, whatever the children do — bash
-//! at its prompt over a job in the background, a REPL over the child it
-//! started — nor is a read on one, nor a wait the probe could not see into.
+//! a terminal of its own, where that program's prompt is seen — and a read of
+//! that terminal is a read of what is typed here ([`Thread::ReadingBehind`]).
+//! A wait on a terminal is never work, whatever the children do — bash at its
+//! prompt over a job in the background, a REPL over the child it started —
+//! nor is a read on one, nor a wait the probe could not see into.
 //!
 //! A tree with a thread waiting on a terminal, or in a wait the probe could
 //! not see into, and no reader is [`Probe::Polling`]: it may be at a prompt,
@@ -421,16 +423,20 @@ impl Terminal {
 pub enum Thread {
     /// Blocked in a read on the session's terminal.
     Reading,
+    /// Blocked in a read on another terminal, `N` of its `/dev/pts/N`: the
+    /// session's input all the same when a relay passes it on to there
+    /// ([`verdict`]).
+    ReadingBehind(u32),
     /// Waiting on a terminal — the session's, or the one a relay runs its
-    /// program in — in a `poll`, `select` or epoll wait, reading one a relay
-    /// runs, or reading the session's own in a thread that listens beside
-    /// others at work ([`weigh_reads`]): a prompt, perhaps, whatever else is
-    /// at work.
+    /// program in — in a `poll`, `select` or epoll wait, or reading one in a
+    /// thread that listens beside others at work ([`weigh_reads`]): a prompt,
+    /// perhaps, whatever else is at work.
     Terminal,
     /// Waiting on a terminal and on a terminal's master side at once: a
     /// relay (`script`, `sudo`'s own terminal) passing keys on to a program
     /// in a terminal of its own, whose prompt, if any, is that program's.
-    Relay,
+    /// Names that terminal, `N` of its `/dev/pts/N`, where the kernel does.
+    Relay(Option<u32>),
     /// In a wait the probe could not see into: it may be on the terminal.
     Maybe,
     /// Waiting on files none of which is a terminal — pipes, sockets, the
@@ -438,6 +444,13 @@ pub enum Thread {
     Elsewhere,
     /// Anything else: running, sleeping, reading a pipe, waiting on a child.
     Busy,
+}
+
+impl Thread {
+    /// Is it blocked in a read on a terminal, the session's or another?
+    fn reads(self) -> bool {
+        matches!(self, Self::Reading | Self::ReadingBehind(_))
+    }
 }
 
 /// Classify one thread's syscall `line`, on `arch`, asking `fds` about its
@@ -448,11 +461,11 @@ pub fn classify(arch: Arch, line: &str, fds: &impl Descriptors, terminal: &Termi
         Some(wait @ (Wait::Read { fd } | Wait::Splice { fd })) => {
             let reading = match fds.link(fd) {
                 Some(link) if terminal.leads_here(&link) => Thread::Reading,
-                Some(link) if is_terminal_slave(&link) => Thread::Terminal,
-                _ => Thread::Busy,
+                Some(link) => terminal_index(&link).map_or(Thread::Busy, Thread::ReadingBehind),
+                None => Thread::Busy,
             };
             match (wait, reading) {
-                (Wait::Splice { .. }, Thread::Reading | Thread::Terminal) => {
+                (Wait::Splice { .. }, Thread::Reading | Thread::ReadingBehind(_)) => {
                     // Linux checks the output pipe's capacity before reading
                     // from the terminal. Only its terminal-read wait proves
                     // input is wanted; a hidden or unfamiliar channel does not.
@@ -539,14 +552,14 @@ pub struct Found {
 /// the answer hangs on it.
 #[must_use]
 pub fn weigh_reads(found: &[Found], roams: impl FnOnce() -> bool) -> Vec<Thread> {
-    let reads = |found: &Found| found.thread == Thread::Reading;
+    let reads = |found: &Found| found.thread.reads();
     let at_work = found.iter().any(|found| !reads(found) && !found.parked);
     let main_reads = found.iter().any(|found| found.first && reads(found));
     let listens = found.iter().any(reads) && at_work && (!main_reads || roams());
     found
         .iter()
         .map(|found| match found.thread {
-            Thread::Reading if listens => Thread::Terminal,
+            thread if listens && thread.reads() => Thread::Terminal,
             thread => thread,
         })
         .collect()
@@ -564,39 +577,56 @@ enum Watch {
     Terminal,
 }
 
-/// What a wait's files come to: the strongest word of them, and whether one
-/// is a terminal's master side.
+/// What a wait's files come to: the strongest word of them, whether one is a
+/// terminal's master side, and which terminal's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Watched {
     watch: Watch,
     master: bool,
+    /// The terminal that master is of, `N` of its `/dev/pts/N`, where the
+    /// kernel says. The first, of several.
+    behind: Option<u32>,
 }
 
 impl Watched {
     const ELSEWHERE: Self = Self {
         watch: Watch::Elsewhere,
         master: false,
+        behind: None,
     };
     const UNKNOWN: Self = Self {
         watch: Watch::Unknown,
         master: false,
+        behind: None,
     };
     const TERMINAL: Self = Self {
         watch: Watch::Terminal,
         master: false,
+        behind: None,
     };
-    /// A terminal's master side: what the program in that terminal prints
-    /// comes out of it, and what a relay passes on goes in.
-    const MASTER: Self = Self {
-        watch: Watch::Elsewhere,
-        master: true,
-    };
+
+    /// A terminal's master side, at descriptor `fd`: what the program in that
+    /// terminal prints comes out of it, and what a relay passes on goes in.
+    /// Its fdinfo names the terminal, since Linux 4.14.
+    fn master(fds: &impl Descriptors, fd: u64) -> Self {
+        let index = |info: String| {
+            info.lines()
+                .find_map(|line| line.strip_prefix("tty-index:"))
+                .and_then(|index| index.trim().parse().ok())
+        };
+        Self {
+            watch: Watch::Elsewhere,
+            master: true,
+            behind: fds.fdinfo(fd).and_then(index),
+        }
+    }
 
     /// The word over both sets of files.
     fn and(self, other: Self) -> Self {
         Self {
             watch: self.watch.max(other.watch),
             master: self.master || other.master,
+            behind: self.behind.or(other.behind),
         }
     }
 
@@ -610,7 +640,7 @@ impl Watched {
     /// it, as on a pipe.
     fn thread(self) -> Thread {
         match self.watch {
-            Watch::Terminal if self.master => Thread::Relay,
+            Watch::Terminal if self.master => Thread::Relay(self.behind),
             Watch::Terminal => Thread::Terminal,
             Watch::Unknown => Thread::Maybe,
             Watch::Elsewhere => Thread::Elsewhere,
@@ -640,7 +670,7 @@ fn epoll_watch(fds: &impl Descriptors, terminal: &Terminal, epfd: u64, depth: us
     for target in targets.iter().filter(|target| target.reads()) {
         watched = watched.and(match target.file {
             Some(file) if terminal.files.contains(&file) => Watched::TERMINAL,
-            Some(file) if terminal.masters.contains(&file) => Watched::MASTER,
+            Some(file) if terminal.masters.contains(&file) => Watched::master(fds, target.fd),
             Some(file) if Some(file.dev) == terminal.slaves => Watched::TERMINAL,
             Some(file) if file != anonymous => Watched::ELSEWHERE,
             _ => target_watch(fds, terminal, target, depth),
@@ -678,8 +708,10 @@ fn descriptor_watch(fds: &impl Descriptors, terminal: &Terminal, fd: u64, depth:
             Some(depth) => epoll_watch(fds, terminal, fd, depth),
             None => Watched::UNKNOWN,
         },
-        Some(link) if terminal.leads_here(&link) || is_terminal_slave(&link) => Watched::TERMINAL,
-        Some(link) if is_terminal_master(&link) => Watched::MASTER,
+        Some(link) if terminal.leads_here(&link) || terminal_index(&link).is_some() => {
+            Watched::TERMINAL
+        }
+        Some(link) if is_terminal_master(&link) => Watched::master(fds, fd),
         Some(_) => Watched::ELSEWHERE,
     }
 }
@@ -730,11 +762,13 @@ fn select_watch(fds: &impl Descriptors, terminal: &Terminal, count: u64, read_se
     }
 }
 
-/// Does `link` name a terminal's slave side, `/dev/pts/N` — the session's
-/// kind of terminal, as the program behind a relay has it?
-fn is_terminal_slave(link: &str) -> bool {
-    link.strip_prefix("/dev/pts/")
-        .is_some_and(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()))
+/// `N` of a `link` to a terminal's slave side, `/dev/pts/N` — the session's
+/// kind of terminal, as the program behind a relay has it.
+fn terminal_index(link: &str) -> Option<u32> {
+    let name = link.strip_prefix("/dev/pts/")?;
+    name.bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| name.parse().ok())?
 }
 
 /// Does `link` name a terminal's master side — `/dev/ptmx`, or
@@ -755,10 +789,12 @@ pub fn combine(threads: &[Thread], blind: bool) -> Probe {
         Probe::Reading
     } else if blind || threads.is_empty() {
         Probe::Unknown
-    } else if threads
-        .iter()
-        .any(|thread| matches!(thread, Thread::Terminal | Thread::Relay | Thread::Maybe))
-    {
+    } else if threads.iter().any(|thread| {
+        matches!(
+            thread,
+            Thread::ReadingBehind(_) | Thread::Terminal | Thread::Relay(_) | Thread::Maybe
+        )
+    }) {
         Probe::Polling
     } else if threads.contains(&Thread::Elsewhere) {
         Probe::Elsewhere
@@ -861,6 +897,12 @@ impl Work {
 /// one at work counts: a program whose own thread works, or one beside a busy
 /// sibling, waits on nothing of theirs.
 ///
+/// A read of a terminal a relay passes the session's keys on to is a read of
+/// what is typed here, as good as one on the session's own: `cat` under
+/// `sudo`, run as root, where every process can be looked at. One of a
+/// terminal nothing in the tree feeds from this one may be fed by anyone — a
+/// test that types into its own child — and is left to the screen.
+///
 /// Where a process stands with its terminal comes first ([`Standing`]): a
 /// stopped one waits for nothing, so it says nothing, and one in the
 /// background cannot be typed to, so none of its waits is on what is typed
@@ -887,14 +929,29 @@ pub fn verdict(samples: &[ProcessSample], before: &Work, blind: bool) -> Probe {
             above = parents.get(&pid).copied().flatten();
         }
     }
+    // The terminals what is typed is passed on to. A relay inside another is
+    // fed by that one.
+    let relayed: std::collections::HashSet<u32> = samples
+        .iter()
+        .filter(|sample| sample.standing == Standing::Foreground)
+        .flat_map(|sample| &sample.threads)
+        .filter_map(|thread| match thread {
+            Thread::Relay(terminal) => *terminal,
+            _ => None,
+        })
+        .collect();
     let threads: Vec<Thread> = samples
         .iter()
         .filter(|sample| sample.standing != Standing::Stopped)
         .flat_map(|sample| {
-            let watching = watching.contains(&sample.pid);
+            let (watching, relayed) = (watching.contains(&sample.pid), &relayed);
             sample.threads.iter().map(move |&thread| {
                 let wait = match thread {
-                    Thread::Reading | Thread::Terminal | Thread::Relay | Thread::Maybe
+                    Thread::Reading
+                    | Thread::ReadingBehind(_)
+                    | Thread::Terminal
+                    | Thread::Relay(_)
+                    | Thread::Maybe
                         if sample.standing == Standing::Background =>
                     {
                         Thread::Elsewhere
@@ -902,7 +959,10 @@ pub fn verdict(samples: &[ProcessSample], before: &Work, blind: bool) -> Probe {
                     wait => wait,
                 };
                 match wait {
-                    Thread::Elsewhere | Thread::Relay if watching => Thread::Busy,
+                    Thread::ReadingBehind(terminal) if relayed.contains(&terminal) => {
+                        Thread::Reading
+                    }
+                    Thread::Elsewhere | Thread::Relay(_) if watching => Thread::Busy,
                     other => other,
                 }
             })
@@ -1029,11 +1089,11 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
 
 /// What the threads of process `pid` say, off the call each was found in —
 /// its directory's name under `/proc/PID/task`, the line and what that says
-/// alone. The rest is looked up only for a process with a thread reading the
+/// alone. The rest is looked up only for a process with a thread reading a
 /// terminal beside others ([`weigh_reads`]).
 #[cfg(target_os = "linux")]
 fn threads_of(pid: u32, calls: &[(std::ffi::OsString, String, Thread)]) -> Vec<Thread> {
-    if calls.len() < 2 || !calls.iter().any(|(.., thread)| *thread == Thread::Reading) {
+    if calls.len() < 2 || !calls.iter().any(|(.., thread)| thread.reads()) {
         return calls.iter().map(|(.., thread)| *thread).collect();
     }
     let process = PathBuf::from(format!("/proc/{pid}"));
@@ -1747,8 +1807,9 @@ mod tests {
         };
         for wait in [
             Thread::Reading,
+            Thread::ReadingBehind(4),
             Thread::Terminal,
-            Thread::Relay,
+            Thread::Relay(Some(4)),
             Thread::Maybe,
             Thread::Elsewhere,
         ] {
@@ -1940,7 +2001,7 @@ mod tests {
         // works.
         let relayed = |cpu| {
             vec![
-                sample(1, None, 2, &[Thread::Relay]),
+                sample(1, None, 2, &[Thread::Relay(Some(4))]),
                 sample(2, Some(1), 1, &[Thread::Busy]),
                 sample(3, Some(2), cpu, &[Thread::Busy]),
             ]
@@ -1956,13 +2017,52 @@ mod tests {
         // `script`, over a background job at work.
         let prompt = |cpu| {
             vec![
-                sample(1, None, 2, &[Thread::Relay]),
+                sample(1, None, 2, &[Thread::Relay(Some(4))]),
                 sample(2, Some(1), 3, &[Thread::Terminal]),
                 sample(3, Some(2), cpu, &[Thread::Busy]),
             ]
         };
         let before = Work::of(&prompt(400));
         assert_eq!(verdict(&prompt(440), &before, false), Probe::Polling);
+    }
+
+    #[test]
+    fn a_read_behind_a_relay_is_a_read_of_what_is_typed() {
+        // `sudo cat` as root, seen live: sudo waits on the terminal and on
+        // the master of the one it runs cat in, and cat reads that one.
+        let tree = |relay: Thread, read: Thread| {
+            vec![
+                sample(1, None, 2, &[relay]),
+                sample(2, Some(1), 1, &[Thread::Busy]),
+                sample(3, Some(2), 1, &[read]),
+            ]
+        };
+        let verdict = |tree: &[ProcessSample]| verdict(tree, &Work::default(), false);
+        let (relay, read) = (Thread::Relay(Some(4)), Thread::ReadingBehind(4));
+        assert_eq!(verdict(&tree(relay, read)), Probe::Reading);
+        // Whatever works beside it: a read is a question.
+        let mut busy = tree(relay, read);
+        busy.push(sample(4, Some(3), 400, &[Thread::Busy]));
+        assert_eq!(verdict(&busy), Probe::Reading);
+        // One relay inside another passes on what the first one passes it.
+        let mut nested = tree(relay, Thread::Relay(Some(7)));
+        nested.push(sample(4, Some(3), 1, &[Thread::ReadingBehind(7)]));
+        assert_eq!(verdict(&nested), Probe::Reading);
+        // A terminal nothing passes keys on to may be fed by anyone: tmux's
+        // server, a test that types into its own child.
+        for nobodys in [
+            tree(Thread::Relay(Some(5)), read),
+            tree(Thread::Relay(None), read),
+            tree(Thread::Elsewhere, read),
+        ] {
+            assert_eq!(verdict(&nobodys), Probe::Polling);
+        }
+        // A relay stopped, or behind another job, passes nothing on.
+        for standing_ in [Standing::Stopped, Standing::Background] {
+            let mut idle = tree(relay, read);
+            idle[0].standing = standing_;
+            assert_eq!(verdict(&idle), Probe::Polling, "{standing_:?}");
+        }
     }
 
     #[test]
@@ -2151,6 +2251,15 @@ mod tests {
         fn memory(mut self, address: u64, bytes: Vec<u8>) -> Self {
             self.memory.insert(address, bytes);
             self
+        }
+
+        /// The master side of `/dev/pts/{index}` at `fd`.
+        fn master(self, fd: u64, index: u32) -> Self {
+            let mut table = self.fd(fd, "/dev/ptmx", PTMX);
+            let info =
+                format!("pos:\t0\nflags:\t02000002\nmnt_id:\t23\nino:\t87\ntty-index:\t{index}\n");
+            table.infos.insert(fd, info);
+            table
         }
 
         /// An epoll instance at `fd` whose interest list is `lines`.
@@ -2668,21 +2777,24 @@ mod tests {
         // `script`, seen live: a poll on its signalfd, the master of the
         // terminal it runs its command in, and the session's terminal.
         let script = process()
-            .fd(3, "/dev/ptmx", PTMX)
+            .master(3, 4)
             .fd(5, "anon_inode:[signalfd]", ANON)
             .memory(0x7ffd_3000, pollfds(&[(5, 0x1), (3, 0x1), (0, 0x1)]));
         assert_eq!(
             classify_x86(&poll_on(0x7ffd_3000, 3), &script),
-            Thread::Relay
+            Thread::Relay(Some(4))
         );
         // sudo's own terminal, seen live: a socket, the master, and the
         // session's terminal as /dev/tty.
         let sudo = Table::default()
             .fd(7, "/dev/tty", DEV_TTY)
-            .fd(8, "/dev/ptmx", PTMX)
+            .master(8, 12)
             .fd(10, "socket:[9]", SOCKET)
             .memory(0x7ffd_4000, pollfds(&[(10, 0x1), (8, 0x1), (7, 0x1)]));
-        assert_eq!(classify_x86(&poll_on(0x7ffd_4000, 3), &sudo), Thread::Relay);
+        assert_eq!(
+            classify_x86(&poll_on(0x7ffd_4000, 3), &sudo),
+            Thread::Relay(Some(12))
+        );
         // A master alone is a wait on the program behind it, like a pipe.
         let unbuffer = Table::default()
             .fd(3, "/dev/ptmx", PTMX)
@@ -2693,14 +2805,25 @@ mod tests {
         );
         // An event loop's relay: its instance watches the terminal and a
         // master, named by their files.
-        let relay = process().epoll(
+        let relay = process().master(6, 9).epoll(
             3,
             &[
                 "tfd:        0 events:       19 data:               0  pos:0 ino:3 sdev:1b",
                 "tfd:        6 events:       19 data:               6  pos:0 ino:57 sdev:6",
             ],
         );
-        assert_eq!(classify_x86(&epoll_wait_on(3), &relay), Thread::Relay);
+        assert_eq!(
+            classify_x86(&epoll_wait_on(3), &relay),
+            Thread::Relay(Some(9))
+        );
+        // A kernel older than 4.14 does not say whose master it is.
+        let old = process()
+            .fd(3, "/dev/ptmx", PTMX)
+            .memory(0x7ffd_3000, pollfds(&[(3, 0x1), (0, 0x1)]));
+        assert_eq!(
+            classify_x86(&poll_on(0x7ffd_3000, 2), &old),
+            Thread::Relay(None)
+        );
     }
 
     #[test]
@@ -2716,7 +2839,7 @@ mod tests {
         );
         assert_eq!(
             classify_x86("0 0x0 0x7ffd 0x1 0x0 0x0 0x0 0x7ffd 0x7f2d", &inner),
-            Thread::Terminal,
+            Thread::ReadingBehind(1),
             "a read on it"
         );
         // Node's REPL behind a relay: an epoll naming that terminal's file.
@@ -3006,7 +3129,7 @@ mod tests {
             "a wait on a terminal"
         );
         assert_eq!(
-            combine(&[Thread::Busy, Thread::Relay], false),
+            combine(&[Thread::Busy, Thread::Relay(Some(4))], false),
             Probe::Polling,
             "a relay: the program behind it may be at its prompt"
         );
@@ -3292,6 +3415,31 @@ mod tests {
         assert_eq!(
             settled_verdicts(
                 r#"script -qfc "bash --norc --noprofile -c 'timeout 10 python3 -c \"while True: pass\" & read x'" /dev/null"#,
+                ""
+            ),
+            [Probe::Reading; 5]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_read_behind_a_relay_is_a_read_and_one_nobody_feeds_is_not() {
+        if !on_path("script") || !on_path("python3") {
+            eprintln!("skipped, no script or python3");
+            return;
+        }
+        for relay in [
+            "script -qc cat /dev/null",
+            "python3 -c 'import pty; pty.spawn([\"cat\"])'",
+            "script -qc \"script -qc cat /dev/null\" /dev/null",
+        ] {
+            assert_eq!(settled_verdicts(relay, ""), [Probe::Reading; 5], "{relay}");
+        }
+        // A program with a child in a terminal of its own that it types into
+        // itself, and is not reading the session's.
+        assert_eq!(
+            settled_verdicts(
+                "python3 -c 'import os, pty, time\nif pty.fork()[0] == 0: os.execvp(\"cat\", [\"cat\"])\ntime.sleep(30)'",
                 ""
             ),
             [Probe::Polling; 5]

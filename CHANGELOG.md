@@ -73,6 +73,9 @@ release heading when a version is cut.
   `docker run -it` or `ssh`, and everywhere on a Mac, a command that paused
   with its line unfinished was reported as waiting for input half a second
   later, and the agent could type an answer nobody had asked for.
+- **A program reading behind `sudo` or `script` is seen waiting at once.** Run
+  as root, `sudo` gives a command a terminal of its own, and one that read it
+  without a prompt was reported as still running, ten seconds later.
 
 - **A background command that asks without a prompt is noticed.** A bare
   `read`, or one that comes up long after the command started, waited for
