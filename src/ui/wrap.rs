@@ -25,14 +25,9 @@ pub(super) fn scanned_lines() -> u64 {
     SCANNED_LINES.with(std::cell::Cell::get)
 }
 
-/// Display width of `s` in terminal columns.
-///
-/// All width math in this module goes through this instead of `chars().count()`:
-/// CJK and many emoji are two columns wide and combining marks are zero, so a
-/// raw char count would wrap and pad non-ASCII text incorrectly.
-pub(super) fn cols(s: &str) -> usize {
-    s.width()
-}
+/// The columns `s` is painted into. All width math in this module goes
+/// through this instead of `chars().count()`.
+pub(super) use crate::columns::cols;
 
 /// Greedy word-wrap `text` to `width` columns.
 ///

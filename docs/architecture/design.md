@@ -123,7 +123,8 @@ release before replacing the running copy and its short name in place
   only computed `Duration`s (`App::set_status_times`; the same value drives the
   displayed seconds and both animation phases). See `docs/screen/status-indicator.md`.
 - **Responsive:** every draw re-wraps to the current terminal width, measured in
-  **display columns** (`unicode-width`) so CJK/emoji wrap and pad correctly.
+  **display columns**, the cells ratatui paints the text into
+  (`columns::cols`), so CJK, emoji and Arabic all wrap and pad correctly.
 - **Growing input box.** The input field is multi-line and grows downward as the
   text wraps (or as explicit newlines are added with **Ctrl+J / Alt+Enter /
   Shift+Enter** — `docs/input/shift-enter.md`), so a long message is never lost off the

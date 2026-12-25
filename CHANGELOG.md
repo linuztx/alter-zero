@@ -53,6 +53,9 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
+  full line could lose them past the right edge.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

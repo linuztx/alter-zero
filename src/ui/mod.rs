@@ -21,7 +21,6 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use crate::app::{
     App, BackgroundShell, BackgroundView, CommandEffect, DeviceLogin, DeviceStatus, HistoryItem,

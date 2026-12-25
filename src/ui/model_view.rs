@@ -6,7 +6,7 @@
 //! field with `/skills` and the width-aware key guide with `/plugins`.
 
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, wrap_text};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, spans_cols, wrap_text};
 use super::*;
 
 /// A two-space-inset single-row line (placeholder / hint / description) in
@@ -160,7 +160,7 @@ pub(super) fn visible_query(query: &str, width: u16) -> &str {
 pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'static> {
     let mut line = search_line(visible_query(query, width));
     if query.is_empty() {
-        let room = usize::from(width).saturating_sub(line.width());
+        let room = usize::from(width).saturating_sub(spans_cols(&line.spans));
         line.push_span(Span::styled(
             ellipsize(placeholder, room),
             Style::new().fg(model_meta_color()),
@@ -1074,7 +1074,7 @@ impl ModelColumns {
 
 /// A fact and its separator either fit together or disappear together.
 fn append_fact(line: &mut Line<'static>, fact: &str, width: u16) {
-    if line.width() + cols(FOOTER_SEPARATOR) + cols(fact) <= usize::from(width) {
+    if spans_cols(&line.spans) + cols(FOOTER_SEPARATOR) + cols(fact) <= usize::from(width) {
         line.push_span(Span::styled(
             format!("{FOOTER_SEPARATOR}{fact}"),
             Style::new().fg(model_meta_color()),

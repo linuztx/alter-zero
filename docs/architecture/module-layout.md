@@ -28,6 +28,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | --- | --- |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
@@ -437,8 +438,9 @@ Born as a directory too: two questions over one tokenizer
 — none were scattered to the module that uses them. Retheme or re-size there, as
 before; the other modules `use super::theme::*`.
 
-**All width math still goes through `cols`.** It lives in `ui/wrap.rs` now, and
-the modules that measure import it explicitly.
+**All width math still goes through `cols`.** It lives in `src/columns.rs`, which
+the composer's textarea measures by too, and the `ui` modules import it from
+`ui/wrap.rs` explicitly.
 
 ## The facade
 

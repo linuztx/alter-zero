@@ -22,7 +22,7 @@ use super::model_view::{
     model_wrapped_rows, picker_header, search_field, spoken_hint_row, terse_hint_row,
 };
 use super::theme::*;
-use super::wrap::{cols, ellipsize, truncate_cols};
+use super::wrap::{cols, ellipsize, spans_cols, truncate_cols};
 use super::*;
 
 /// The `/login` `>` line: the cyan prompt then `text` (the current step's
@@ -382,7 +382,7 @@ fn answer_rows(answers: &[Answer], selected: usize, width: u16) -> Vec<Line<'sta
     let whole = widest(&|answer| answer.status.as_ref().map_or(0, RowStatus::cols));
     let mark = widest(&|answer| answer.status.as_ref().map_or(0, |s| cols(s.mark)));
     // What is left of a row past its marker, its number and the labels.
-    let head = answer_line(0, "", false, width).width();
+    let head = spans_cols(&answer_line(0, "", false, width).spans);
     let room = usize::from(width).saturating_sub(head + label);
     let form = if room >= SETTINGS_VALUE_GAP + whole {
         Some((SETTINGS_VALUE_GAP, true))

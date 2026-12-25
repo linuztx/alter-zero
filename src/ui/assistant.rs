@@ -29,20 +29,10 @@ fn heading_style(level: u8) -> Style {
     Style::new().add_modifier(modifier)
 }
 
-/// Expand tabs in a single code line to spaces **for display** (see
-/// [`CODE_TAB_WIDTH`]). A tab is zero display columns, so tab-indented code
-/// rendered verbatim would collapse flush-left; this substitutes a fixed run of
-/// spaces (not tab-stop alignment) so the indentation survives, matching codex's
-/// `expand_tabs`. Borrows unchanged in the common (tab-free) case. Applied only
-/// on the render path — the stored message text keeps its tabs, so `/copy` is
-/// byte-exact.
-pub(super) fn expand_code_tabs(line: &str) -> Cow<'_, str> {
-    if line.contains('\t') {
-        Cow::Owned(line.replace('\t', &" ".repeat(CODE_TAB_WIDTH)))
-    } else {
-        Cow::Borrowed(line)
-    }
-}
+/// A code line as it is drawn, its tabs expanded to [`CODE_TAB_WIDTH`]
+/// spaces. Applied only on the render path — the stored message text keeps
+/// its tabs, so `/copy` is byte-exact.
+pub(super) use crate::columns::expand_tabs as expand_code_tabs;
 
 /// Hard-break a code line's **styled** segments into display rows of at most
 /// `width` columns, preserving each run's style across the break — the verbatim,

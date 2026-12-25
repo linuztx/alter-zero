@@ -19,7 +19,7 @@ use super::theme::*;
 use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, running_command_lines, shell_running_line,
 };
-use super::wrap::{cols, truncate_cols};
+use super::wrap::{cols, spans_cols, truncate_cols};
 use super::*;
 
 /// The composer's top-rule label — ` {text} ` — clipped to what the rule can
@@ -460,7 +460,7 @@ fn append_ctrl_b_hint(app: &App, tool: &ToolCall, row: Option<&mut Line<'static>
             .background_hint_elapsed()
             .is_some_and(|elapsed| elapsed >= TOOL_BACKGROUND_HINT_DELAY)
         && let Some(row) = row
-        && row.width() + 1 + cols(hint) <= usize::from(width)
+        && spans_cols(&row.spans) + 1 + cols(hint) <= usize::from(width)
     {
         row.push_span(Span::styled(format!(" {hint}"), tool_dim_color()));
     }

@@ -22,12 +22,13 @@ use std::cell::RefCell;
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
-use unicode_width::UnicodeWidthStr;
 
-/// Display width of `s` in terminal columns (CJK count as two, combining marks
-/// as zero) — all width math goes through this, never `chars().count()`.
+use crate::columns;
+
+/// Columns `s` is painted into — all width math goes through this, never
+/// `chars().count()`.
 fn cols(s: &str) -> usize {
-    s.width()
+    columns::cols(s)
 }
 
 /// The editable composer buffer: raw text plus a movable cursor, a width-keyed

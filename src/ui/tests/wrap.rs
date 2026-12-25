@@ -13,6 +13,86 @@ use crate::ui::wrap::{
     wrap_output, wrap_verbatim,
 };
 
+/// The columns ratatui paints `text` into: a cluster at a time, each as wide
+/// as its cell, a control character in none at all.
+fn painted_cols(text: &str) -> usize {
+    let mut buf = Buffer::empty(Rect::new(0, 0, 200, 1));
+    let (end, _) = buf.set_stringn(0, 0, text, usize::MAX, Style::default());
+    usize::from(end)
+}
+
+/// Text whose width is not the sum a reader of `str::width` expects: ligatures
+/// that span two cells (every Arabic lam-alef), marks a terminal gives a cell
+/// of their own, sequences that are one glyph.
+const SCRIPTS: [&str; 16] = [
+    "plain ascii text",
+    "السلام عليكم ولا إله إلا الله",
+    "אל א\u{200d}ל שלום",
+    "ភាសាខ្មែរ ក្រុមប្រឹក្សា",
+    "ⵜⴰⵎⴰⵣⵉⵖⵜ ⵏ\u{2d7f}ⴾ",
+    "ꓹꓼ ꓡꓲ-ꓢꓴ",
+    "ᨕᨗ\u{200d}ᨐ ᨅᨔ",
+    "हिन्दी क्षेत्र श्री",
+    "ภาษาไทย น้ำ",
+    "한국어 각 \u{1112}\u{1161}\u{11ab}",
+    "日本語、ｶ\u{ff9e}ｷ\u{ff9e} ﾊ\u{ff9f}ﾝ",
+    "中文字符，全角",
+    "👩\u{200d}👩\u{200d}👧 👍🏽 🇫🇷 ❤\u{fe0f} 1\u{fe0f}\u{20e3} ⌚\u{fe0e}",
+    "e\u{301}a\u{308} \u{200b}zero\u{200b}width\u{feff}",
+    "a\tb\u{1b}[31mred\u{1b}[0m\u{7f}\u{85}",
+    "‘quotes’ “and” … — ·",
+];
+
+#[test]
+fn a_width_is_the_columns_the_text_is_painted_into() {
+    // Every break, pad and cut is decided by `cols` and drawn by ratatui, a
+    // cluster at a time. Where the two disagreed the row ran past the edge and
+    // lost its last letters, or fell short of it.
+    for text in SCRIPTS {
+        assert_eq!(cols(text), painted_cols(text), "{text:?}");
+    }
+    for c in (0..0x2_0000).chain(0xE_0000..0xE_0200) {
+        if let Some(c) = char::from_u32(c) {
+            let text = c.to_string();
+            assert_eq!(
+                cols(&text),
+                painted_cols(&text),
+                "{c:?} (U+{:04X})",
+                c as u32
+            );
+        }
+    }
+}
+
+#[test]
+fn no_script_loses_a_letter_at_the_edge() {
+    for text in SCRIPTS {
+        // A tab is expanded before it is wrapped, and no other control
+        // character is drawn.
+        if text.contains(char::is_control) {
+            continue;
+        }
+        for width in 4..=40u16 {
+            for wrapped in [wrap_text(text, width), wrap_output(text, width)] {
+                for line in wrapped {
+                    let mut buf = Buffer::empty(Rect::new(0, 0, width, 1));
+                    buf.set_string(0, 0, &line, Style::default());
+                    let painted: String = (0..width)
+                        .map(|x| buf[(x, 0)].symbol())
+                        .collect::<String>()
+                        .split_whitespace()
+                        .collect();
+                    let expected: String = line
+                        .replace(['\u{200b}', '\u{feff}'], "")
+                        .split_whitespace()
+                        .collect();
+                    assert_eq!(painted, expected, "{line:?} at {width} columns");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn ellipsize_marks_a_cut_and_keeps_fitting_text_whole() {
     // The honest truncate: text that fits is untouched, text that doesn't

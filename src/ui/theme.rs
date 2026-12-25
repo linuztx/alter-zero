@@ -69,7 +69,7 @@ pub(super) const CURSOR_COLUMN: u16 = 1;
 /// collapse flush-left). A fixed substitution — not tab-stop alignment — keeps
 /// it simple and prefix-stable, matching codex's `expand_tabs`. Copy is
 /// unaffected: `/copy` reads the raw message text, not the rendered rows.
-pub(super) const CODE_TAB_WIDTH: usize = 4;
+pub(super) const CODE_TAB_WIDTH: usize = crate::columns::TAB_COLS;
 
 /// A markdown thematic break (`---` / `***` / `___`) renders as this em-dash rule,
 /// a direct port of codex's `Event::Rule` (`Line::from("———")` — three U+2014 EM

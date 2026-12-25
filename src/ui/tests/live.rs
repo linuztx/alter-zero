@@ -871,6 +871,25 @@ fn the_ctrl_b_hint_does_not_move_the_composer_as_a_silent_command_finishes() {
 }
 
 #[test]
+fn the_ctrl_b_hint_is_left_out_of_a_row_it_would_be_cut_on() {
+    // Whether it fits is asked of the columns the row is painted into. The
+    // command's lam-alefs take two each, and a string's own width counts one.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", "echo لا لا لا لا لا لا", None);
+    app.set_command_elapsed(Some(Duration::from_secs(5)));
+    let mut shown = 0;
+    for width in 30..=90 {
+        for line in preview_tool_lines(&app, width) {
+            let line = plain(&line);
+            assert!(cols(&line) <= usize::from(width), "at {width}: {line:?}");
+            shown += usize::from(line.contains(TOOL_BACKGROUND_HINT));
+        }
+    }
+    assert!(shown > 0, "it shows where it fits");
+}
+
+#[test]
 fn the_ctrl_b_hint_waits_a_few_seconds_before_showing() {
     // Like Claude Code: a command that finishes right away never shows the
     // Ctrl+B hint (it isn't needed) — the hint appears only once the
