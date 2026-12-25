@@ -492,18 +492,21 @@ The API-key half is below; the subscription half is its own bullet, and the
 local half — a server's address, **tested before it is saved** — is
 `docs/providers/local-models.md`.
 
-**Step 1 — pick a provider** (a filterable list with no title;
-`KeyStep::Provider`):
+**Step 1 — pick a provider** (`KeyStep::Provider`, shown without descriptions):
 
 ```
 ────────────────────────────────────────────────
-  ❯ agent                                                (filter, cyan '❯')
+  Select API key provider
+  1 of 2 configured
 
-  → Agent Zero API · ✔ configured                        (selected '→'; green ✔ = a key resolves)
-    OpenRouter · ◯ unconfigured                          (no key yet; the word stays dim)
-    (1/2)                                                (position/total, dim)
+  ❯ Search by name or description
 
-  Keys are saved to ~/.alter-zero/.env                   (dim hint — the real path)
+  → Agent Zero API   ✔ configured
+    OpenRouter       ◯ unconfigured
+    (1/2)
+
+  Keys are saved to ~/.alter-zero/.env
+  ↑↓ navigate  enter select  esc back
 ────────────────────────────────────────────────
 ```
 
@@ -528,7 +531,7 @@ local half — a server's address, **tested before it is saved** — is
   `/model` (updated 2026-07-08) — and, like it, replaces the composer *only*,
   keeping the streaming strip above itself (updated 2026-08-08; see the
   picker's own bullet): saving a key never touches the running turn. The
-  boundary builds the provider rows so the ✓ reflects real env / `.env` key
+  boundary builds the provider rows so the ✔ reflects real env / `.env` key
   resolution (`provider_choices`) and injects the `~`-relative `.env` path the
   provider-step hint names. The save confirmation is a transient toast
   (`Saved {ENV} — run /model to use {provider}`), not a committed message. See
@@ -542,24 +545,15 @@ local half — a server's address, **tested before it is saved** — is
   digits. ↑/↓ wrap, PgUp/PgDn/Home/End jump, Enter picks the highlighted
   result and Esc clears a filter before stepping back. Ctrl+C closes from
   anywhere. A new list starts at the top with a clean query.
-- **Every row says whether it is configured** — `{name} · ✔ configured` when a
-  key or token already resolves, `{name} · ◯ unconfigured` when none does
-  (`login_row`, `LOGIN_CONFIGURED` / `LOGIN_UNCONFIGURED`). Both halves are
-  spelled out on purpose: the row used to carry a green ✓ when configured and
-  *nothing at all* when not, so the one question a sign-in list is opened to
-  answer was answered by the absence of a mark. **Only the `✔` is coloured** —
-  the green the `/model` picker's ✓ wears, because the mark is what the eye
-  hunts for down a column of names — while its word, the `◯`, and the ` · `
-  ahead of them stay dim: a status is a fact about a row rather than an alert,
-  and colouring the whole tail made a list of facts read as a column of them.
-  The numbered answers carry no status.
-- **No list carries a title** (updated 2026-09-03). The subscription and
-  provider steps used to repeat the method row that opened them as a cyan
-  heading (then `Use a subscription` / `Use an API key`); it said nothing the
-  rows and the hint below them don't, and it cost every row two lines of a
-  region already sharing the terminal with a running turn. All the lists are
-  one shape now — the rule, then the `❯` filter straight under it.
-- **The remaining titles wear the pages' one title dress** — bold, washed in
+- **Provider pickers** share the `/skills` layout. The title names the
+  choice. The count below it covers the whole catalog, while `(n/total)`
+  follows the filter. The aligned status column reads `✔ configured` or
+  `◯ unconfigured` with only the check in green. A narrow list gives up
+  the word before cutting the name. The selected provider's description,
+  when available, sits beside the list or below it. The key store path
+  wraps below the list so a long path never moves the search field.
+  See `docs/providers/copilot.md`.
+- **All titles wear the pages' one title dress** — bold, washed in
   the active theme's banner gradient (`ui::header::page_title_line`,
   `docs/rendering/theme.md`) — the sign-in page's `Sign in to {provider}` and the key
   step's `Enter your {provider} API key`, so the flow's headings read as one
@@ -599,7 +593,7 @@ local half — a server's address, **tested before it is saved** — is
   while the page's height is its own line count so a continuation row costs
   only itself (`docs/architecture/view-flow.md`). A provider the file describes in no words
   gets exactly the page it had before — the block is omitted whole, never left
-  as a band of blanks (`provider_about_lines` over the shared `login_page`
+  as a band of blanks (`provider_about_lines` over the shared `framed_page`
   block-joiner). The `description` also steers the provider list's
   type-to-search, as it already did the subscription list's, so `claude` finds
   **Anthropic** — and, on the local list, `local` finds **Ollama**.
@@ -609,21 +603,12 @@ local half — a server's address, **tested before it is saved** — is
   back out of the page the paint just built (`view_prompt_row`, the
   `menu_marker_seat` rule) instead of a `LOGIN_KEY_INPUT_ROW` that could
   drift from it.
-- The three list steps (the subscriptions, the providers, the
-  local servers) share one page builder, and on a terminal too short for it they build the
-  family's **compact** page (`docs/architecture/view-flow.md`): the filter, three rows
-  between the reserved overflow slots and the key hint, the counter and the
-  `Keys are saved to` note yielding. The provider list is fifteen rows with
-  the built-in catalog, and bottom-anchoring it on twelve flowed the filter
-  and the highlighted provider into scrollback. The root and the sign-in choice drop their explanations first,
-  then use the same rungs with its title in the filter's seat — its gaps and
-  rules first, so seven rows still hold the title and all three ways in. On
-  a terminal shorter still the compact page sheds
-  what is left one row at a time and never its filter line (`docs/architecture/view-flow.md`
-  *Below the compact page*), a filter matching nothing putting its
-  placeholder in the list's place. The key step, the sign-in pages and the
-  local server page keep their one shape — their field or their wait sits at
-  the bottom, which the anchor already keeps on screen.
+- Short screens shed the preview, counter and key store note before
+  the header. The compact picker keeps up to three choices between the
+  overflow slots and eventually just the search field. The two questions
+  use the same compact layout with the title in the search field's place.
+  The root keeps all three answers on seven rows. See
+  `docs/architecture/view-flow.md`.
 - On save, the loop `EnvFile::upsert`s the key into `~/.alter-zero/.env` (creating
   the config home first), refreshes its in-memory copy (so the next `/model`
   fetch/switch resolves it immediately), and commits a
@@ -633,14 +618,9 @@ local half — a server's address, **tested before it is saved** — is
 
 ### Styling
 
-The `/login` flow reuses the `/model` picker's colours (indent, cyan `❯` prompt /
-selection, dim meta, green ✔/✓, `→` marker) plus the
-`LOGIN_*` strings and geometry consts in `ui/theme.rs` — the root's
-`LOGIN_METHOD_TITLE`, the row's
-`LOGIN_STATUS_SEP` / `LOGIN_CONFIGURED` / `LOGIN_UNCONFIGURED`, the key step's
-`LOGIN_KEY_URL_PREFIX` / `LOGIN_HOST_URL_PREFIX`, and the periwinkle
-`LOGIN_KEY_PROMPT_COLOR` (`#96a0d5`) that names the provider on the key step.
-Retheme there.
+The `/login` flow uses the same palette roles as `/model` and `/skills`.
+`src/ui/theme.rs` holds the labels and hint wording. Numbered answers
+use the `/archive` marker and filtered rows use the `/model` arrow.
 
 ## Known limitations (v1)
 

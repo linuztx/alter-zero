@@ -39,9 +39,11 @@ Anything else that speaks the OpenAI API, such as Groq, DeepSeek, llama.cpp or
 vLLM, can be added in a file of your own: see
 [Add your own provider](#add-your-own-provider).
 
-Each list shows `✔ configured` beside the providers you have already
-connected, and you can type to filter it. Enter picks a provider and Esc steps
-back.
+The heading counts configured providers across the whole list. Look for
+`✔ configured` or `◯ unconfigured`. A narrow terminal shows just the marks.
+Type part of a name, id or description to filter the list, then use ↑/↓
+to preview a provider. Enter selects it. Esc clears your search first,
+then goes back.
 
 ## Sign in with an account
 

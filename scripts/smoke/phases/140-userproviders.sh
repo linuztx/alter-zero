@@ -171,7 +171,7 @@ dump "launched over the user's providers.toml" "$start"
 expect_lacks "$start" -F "providers.toml:" "a valid providers.toml raised a toast"
 keys_list="$(p_key_list "$S140")" || fail "/login's API-key list did not open"
 dump "/login's API-key list" "$keys_list"
-expect_has "$keys_list" -E "Acme Cloud · ✔ configured" \
+expect_has "$keys_list" -E "Acme Cloud +✔ configured" \
 	"the user's provider is not a configured row (ACME_API_KEY did not resolve it)"
 for shipped in "Agent Zero API" "OpenRouter" "Venice" "Anthropic"; do
 	expect_has "$keys_list" -F "$shipped" \

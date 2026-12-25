@@ -156,7 +156,7 @@ sleep 0.5
 keys "$S148" Enter # Sign in with an account
 subs="$(wait_pane 5 "$S148" -F "Google Antigravity")"
 dump "the subscription list" "$subs"
-expect_has "$subs" -F "Google Antigravity · ◯ unconfigured" "the subscription list did not offer the Antigravity sign-in"
+expect_has "$subs" -E "Google Antigravity +◯ unconfigured" "the subscription list did not offer the Antigravity sign-in"
 type_text "$S148" "antigravity"
 sleep 0.3
 keys "$S148" Enter

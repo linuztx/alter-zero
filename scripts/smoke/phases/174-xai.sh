@@ -188,7 +188,7 @@ sleep 0.5
 keys "$S174" Enter # Sign in with an account
 subs="$(wait_pane 5 "$S174" -F "xAI Grok")"
 dump "the subscription list" "$subs"
-expect_has "$subs" -F "xAI Grok · ◯ unconfigured" "the subscription list did not offer the xAI Grok sign-in"
+expect_has "$subs" -E "xAI Grok +◯ unconfigured" "the subscription list did not offer the xAI Grok sign-in"
 type_text "$S174" "grok"
 sleep 0.3
 keys "$S174" Enter

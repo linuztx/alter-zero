@@ -7,12 +7,12 @@
 //! controls.
 
 use super::model_view::{
-    PreviewLayout, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,
-    list_window, marked_row_head, model_placeholder_row, model_wrapped_rows, picker_page,
-    placeholder_window, row_head_cols, search_field,
+    StatusColumn, compact_page, compact_page_with_header, description_preview,
+    first_page_that_fits, list_counter_line, list_window, model_placeholder_row,
+    model_wrapped_rows, picker_page, placeholder_window, search_field,
 };
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, wrap_text};
+use super::wrap::cols;
 use super::*;
 
 use crate::app::{SkillMenuRow, SkillsMenu};
@@ -43,31 +43,6 @@ fn skills_value(enabled: bool) -> (&'static str, Color, &'static str, Color) {
 /// Width to reserve for either state, so toggling never moves a column.
 fn status_width() -> usize {
     cols(SKILLS_OFF_MARK) + 1 + cols(SKILLS_OFF_VALUE)
-}
-
-/// Align status marks across the catalog. On a narrow terminal, keep a
-/// recognizable part of the name and use the mark alone for the state.
-fn skills_row(row: &SkillMenuRow, selected: bool, widest_name: usize, width: u16) -> Line<'static> {
-    let room = usize::from(width).saturating_sub(row_head_cols());
-    let show_word =
-        room >= widest_name.min(SKILLS_MIN_NAME_COLS) + SETTINGS_VALUE_GAP + status_width();
-    let (gap, status) = if show_word {
-        (SETTINGS_VALUE_GAP, status_width())
-    } else {
-        (1, cols(SKILLS_OFF_MARK))
-    };
-    let name_cols = widest_name.min(room.saturating_sub(gap + status));
-    let name = ellipsize(&row.name, name_cols);
-    let pad = name_cols - cols(&name) + gap;
-    let (mark, mark_color, word, word_color) = skills_value(row.enabled);
-    let mut spans = marked_row_head(&name, selected);
-    spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled(mark, Style::new().fg(mark_color)));
-    if show_word {
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(word, Style::new().fg(word_color)));
-    }
-    clamp_spans(spans, usize::from(width))
 }
 
 /// Keep Esc's current action visible. Offer toggling when there is a match,
@@ -135,14 +110,14 @@ fn skills_window(
     rows: &[SkillMenuRow],
     selected: usize,
     max: usize,
-    widest_name: usize,
+    column: StatusColumn,
     width: u16,
 ) -> (usize, Vec<Line<'static>>, usize) {
     let (above, range, below) = list_window(rows.len(), selected, max);
     let lines = rows[range.clone()]
         .iter()
         .zip(range)
-        .map(|(row, i)| skills_row(row, i == selected, widest_name, width))
+        .map(|(row, i)| column.row(&row.name, i == selected, skills_value(row.enabled), width))
         .collect();
     (above, lines, below)
 }
@@ -205,39 +180,6 @@ fn skills_header_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-/// What to type for a skill identifies it even when its list row had to cut
-/// its name. Wrap it on the full page, and give it one row on the short
-/// preview.
-fn skills_preview(
-    row: &SkillMenuRow,
-    width: u16,
-    description_limit: Option<usize>,
-) -> Vec<Line<'static>> {
-    let titles = if description_limit.is_some() {
-        vec![ellipsize(&row.typed, usize::from(width))]
-    } else {
-        wrap_text(&row.typed, width.max(1))
-    };
-    let mut lines: Vec<_> = titles
-        .into_iter()
-        .map(|title| Line::styled(title, Style::new().add_modifier(Modifier::BOLD)))
-        .collect();
-    let mut description = wrap_text(&row.description, width.max(1));
-    if let Some(limit) = description_limit.filter(|&limit| description.len() > limit) {
-        description.truncate(limit);
-        if let Some(last) = description.last_mut() {
-            last.push_str(STATUS_ELLIPSIS);
-            *last = ellipsize(last, usize::from(width));
-        }
-    }
-    lines.extend(
-        description
-            .into_iter()
-            .map(|line| Line::styled(line, Style::new().fg(model_id_color()))),
-    );
-    lines
-}
-
 /// The body when the list is empty: the placeholder block between single
 /// gaps — one gap carries it to the hint (the `/settings` menu's collapse,
 /// so the two menus stay twins). There is no window to compact, so it is the
@@ -286,22 +228,23 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
         .map(|skill| cols(&skill.name))
         .max()
         .unwrap_or(0);
-    let layout = PreviewLayout {
-        list_cols: row_head_cols()
-            + widest_name.min(SKILLS_PREVIEW_NAME_MAX)
-            + SETTINGS_VALUE_GAP
-            + status_width(),
-        gap: THEME_PREVIEW_GAP,
-        min_cols: SKILLS_PREVIEW_MIN_COLS,
+    let column = StatusColumn {
+        widest_name,
+        status_width: status_width(),
     };
-    let window = |max, width| skills_window(&rows, selected, max, widest_name, width);
+    let layout = column.preview_layout();
+    let window = |max, width| skills_window(&rows, selected, max, column, width);
     let list = |width| {
         let (_, mut lines, _) = window(usize::from(SETTINGS_MENU_MAX_ROWS), width);
         lines.push(list_counter_line(selected, rows.len()));
         lines
     };
-    let whole =
-        |limit| page(layout.body(width, &list, &|w| skills_preview(&rows[selected], w, limit)));
+    let row = &rows[selected];
+    let whole = |limit| {
+        page(layout.body(width, &list, &|w| {
+            description_preview(&row.typed, &row.description, w, limit)
+        }))
+    };
     // Beside the list, the title shares the first list row and the counter
     // supplies one more row for prose. Stacked, keep one summary row before
     // falling back to the compact picker.

@@ -6,11 +6,9 @@ use super::*;
 /// words (see `key_onboarding_lines`); a description block grows it.
 const LOGIN_KEY_ROWS: u16 = 7;
 
-/// The row every list step's `❯` filter sits on — top(0) search(1), straight
-/// under the rule. Pinned *here* rather than in the theme: it is a claim
-/// about the page's shape, which is a thing to test, while the paint finds
-/// its own caret seat in the page it just built (`view_prompt_row`).
-const LOGIN_SEARCH_ROW: u16 = 1;
+/// The full picker has a title, a count and a gap above its filter.
+const LOGIN_SEARCH_ROW: u16 = 4;
+const SEARCH_SUGGESTION: &str = "Search by name or description";
 
 /// The row the key step's `❯` field sits on when nothing stands between it
 /// and the title — top(0) title(1) gap(2) field(3). A described provider
@@ -125,48 +123,33 @@ fn all_failed_picker_shows_one_red_row_per_provider() {
 fn render_login_provider_step_frames_lists_and_marks_configured() {
     let app = login_app_provider();
     let onboarding = app.key_onboarding.as_ref().unwrap();
-    // rule(0) ❯(1) gap(2) rows(3,4) counter(5) gap(6) path(7) nav(8)
-    // rule(9).
-    let mut buf = buffer(60, 10);
+    let mut buf = buffer(60, 13);
     render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(row(&buf, 0, 60).starts_with('─'), "top rule");
-    // The `❯` filter line, straight under the rule — no heading over it, and
-    // no padding row either.
-    assert!(row(&buf, LOGIN_SEARCH_ROW, 60).contains('❯'));
-    // First provider row (y = LOGIN_SEARCH_ROW + 2 = 3): selected →, the name,
-    // and its configured status — and nothing else. The env var it saves under
-    // is named by the hint below and by the save toast; repeating it on every
-    // row only crowds the list.
-    let first = row(&buf, 3, 60);
-    assert!(first.starts_with("  → OpenRouter"), "{first:?}");
-    assert!(
-        !first.contains('[') && !first.contains("OPENROUTER_API_KEY"),
-        "the env var does not ride the row: {first:?}"
+    let texts: Vec<_> = (0..13)
+        .map(|i| row(&buf, i, 60).trim_end().to_string())
+        .collect();
+    let rule = "─".repeat(60);
+    assert_eq!(
+        texts,
+        [
+            rule.as_str(),
+            "  Select API key provider",
+            "  1 of 2 configured",
+            "",
+            "  ❯ Search by name or description",
+            "",
+            "  → OpenRouter    ✔ configured",
+            "    Together AI   ◯ unconfigured",
+            "    (1/2)",
+            "",
+            "  Keys are saved to ~/.alter-zero/.env",
+            "  ↑↓ navigate  enter select  esc back",
+            rule.as_str(),
+        ]
     );
-    assert!(
-        first.contains("✔ configured"),
-        "a configured provider says so: {first:?}"
-    );
-    // Together AI (row 1, y=4) has no key — and says *that*, rather than
-    // leaving the reader to notice a missing mark.
-    assert!(
-        row(&buf, 4, 60).contains("◯ unconfigured"),
-        "{:?}",
-        row(&buf, 4, 60)
-    );
-    // The hints name the real .env path and the step's own key grammar, the
-    // last of them straight over the bottom rule.
-    assert!(
-        row(&buf, 7, 60).contains("Keys are saved to ~/.alter-zero/.env"),
-        "hint: {:?}",
-        row(&buf, 7, 60)
-    );
-    assert!(
-        row(&buf, 8, 60).contains("esc back"),
-        "{:?}",
-        row(&buf, 8, 60)
-    );
-    assert!(row(&buf, 9, 60).starts_with('─'), "bottom rule");
+    assert_eq!(cursor_position(buf.area, &app), (4, LOGIN_SEARCH_ROW));
+    assert_eq!(buf[(4, LOGIN_SEARCH_ROW)].fg, model_meta_color());
+    assert_eq!(buf[(2, 2)].fg, model_meta_color());
 }
 
 #[test]
@@ -227,7 +210,10 @@ fn render_live_shows_the_onboarding_when_open() {
     // the provider list.
     assert!(row(&buf, 0, 60).starts_with('─'), "top rule");
     assert!(row(&buf, LOGIN_SEARCH_ROW, 60).contains('❯'), "filter line");
-    assert!(row(&buf, 3, 60).contains("OpenRouter"), "a provider row");
+    assert!(
+        row(&buf, LOGIN_SEARCH_ROW + 2, 60).contains("OpenRouter"),
+        "a provider row"
+    );
 }
 
 #[test]
@@ -286,32 +272,21 @@ fn login_app_key() -> App {
 
 #[test]
 fn an_unmatched_provider_filter_collapses_to_placeholder_and_hint() {
-    // No provider matched: the blank counter collapses into the single gap
-    // that carries the placeholder to the hint (the `/model` picker's rule).
     let mut app = login_app_provider();
-    app.key_onboarding.as_mut().expect("open").query = "zzz".to_string();
-    let onboarding = app.key_onboarding.as_ref().expect("open");
-    let texts: Vec<String> = crate::ui::login_view::key_onboarding_lines(onboarding, 78, 200)
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
-    let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
-    assert_eq!(texts.len(), 8, "the collapsed page is 8 rows: {texts:?}");
-    assert!(is_rule(&texts[0]), "{texts:?}");
-    assert!(texts[1].contains('❯'), "{texts:?}");
-    assert_eq!(texts[2], "", "{texts:?}");
-    assert!(texts[3].contains("No matching providers"), "{texts:?}");
-    assert_eq!(texts[4], "", "one gap under the placeholder: {texts:?}");
-    assert!(texts[5].contains("Keys are saved"), "the hint: {texts:?}");
-    assert!(texts[6].contains("esc back"), "the key hint: {texts:?}");
-    assert!(is_rule(&texts[7]), "{texts:?}");
+    app.key_onboarding.as_mut().unwrap().query = "zzz".into();
+    let texts = login_page_at(&app, 78, 200);
+    assert_eq!(texts.len(), 10);
+    assert_eq!(texts[2], "  1 of 2 configured");
+    assert_eq!(
+        &texts[4..9],
+        ["  ❯ zzz", "", "  No matching providers", "", "  esc clear",]
+    );
 }
 
 #[test]
 fn every_login_page_hugs_its_frame() {
     // Each step's first row of content sits straight under the opening rule
-    // and its last straight over the closing one — the lists' `❯` filter and
-    // hint, the titled pages' title and hint — never a padding row.
+    // and its last straight over the closing one.
     use crate::ui::login_view::key_onboarding_lines;
     let mut no_match = login_app_provider();
     no_match.key_onboarding.as_mut().unwrap().query = "zzz".into();
@@ -537,52 +512,56 @@ fn a_short_terminal_keeps_the_ways_in_on_screen() {
 }
 
 #[test]
-fn the_subscription_step_lists_each_row_under_its_filter() {
-    let app = login_app_subscription();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    // rule(0) ❯(1) gap(2) row(3) counter(4) gap(5) hint(6) rule(7).
-    let mut buf = buffer(70, 8);
-    render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(row(&buf, LOGIN_SEARCH_ROW, 70).contains('❯'), "the filter");
-    let entry = row(&buf, 3, 70);
-    assert!(entry.starts_with("  → GitHub Copilot"), "{entry:?}");
-    assert!(
-        !entry.contains("Sign in with your GitHub account"),
-        "the row is the name and its status, not a sentence: {entry:?}"
-    );
-    assert!(
-        entry.contains("✔ configured"),
-        "already signed in: {entry:?}"
-    );
-    assert!(row(&buf, 4, 70).contains("(1/1)"), "the counter");
-    assert!(row(&buf, 6, 70).contains("enter sign in"), "the hint");
+fn the_catalog_count_stays_while_the_preview_and_position_follow_the_match() {
+    let mut app = login_app_provider();
+    let page = app.key_onboarding.as_mut().unwrap();
+    page.providers[0].description = "A gateway for models".into();
+    page.providers[1].description = "Serve open weights".into();
+    for (selected, query, name, description, counter) in [
+        (0, "", "OpenRouter", "A gateway for models", "(1/2)"),
+        (1, "", "Together AI", "Serve open weights", "(2/2)"),
+        (0, "weights", "Together AI", "Serve open weights", "(1/1)"),
+    ] {
+        page.selected = selected;
+        page.query = query.into();
+        for width in [48, 90] {
+            let lines = crate::ui::login_view::key_onboarding_lines(page, width, 200);
+            assert_frame_hugs_content("provider preview", &lines);
+            let texts = page_texts(page, width);
+            assert_eq!(texts[2], "  1 of 2 configured");
+            assert!(texts.iter().any(|t| t.starts_with(&format!("  → {name}"))));
+            let at = texts.iter().position(|t| t.contains(counter)).unwrap();
+            let detail = texts.iter().position(|t| t.contains(description)).unwrap();
+            if width == 90 {
+                assert!(texts[6].ends_with(name), "{texts:?}");
+                assert_eq!(detail, 7, "{texts:?}");
+                let start = |line: &str, suffix: &str| {
+                    crate::ui::wrap::cols(line.strip_suffix(suffix).unwrap())
+                };
+                assert_eq!(start(&texts[6], name), start(&texts[7], description));
+            } else {
+                assert!(detail > at, "{texts:?}");
+            }
+            if !query.is_empty() {
+                assert_eq!(texts[texts.len() - 2], "  enter select  esc clear");
+            }
+        }
+    }
 }
 
 #[test]
-fn a_subscription_is_still_findable_by_words_the_row_no_longer_shows() {
-    // The one-line description left the *display*, not the data: it still
-    // steers the type-to-search, so a query matching only the description
-    // finds the row. Locking it here because a reader who greps the view for
-    // `.description` now finds nothing and could delete the field as dead.
+fn a_subscription_is_findable_by_the_description_the_preview_explains() {
     let mut app = login_app_subscription();
-    let onboarding = app.key_onboarding.as_mut().unwrap();
-    let described = onboarding.subscriptions[0].description.clone();
+    let page = app.key_onboarding.as_mut().unwrap();
+    page.query = "sign in with your github".into();
+    let texts = page_texts(page, 60);
+    assert!(texts[6].starts_with("  → GitHub Copilot   ✔ configured"));
     assert!(
-        described.contains("GitHub"),
-        "the fixture's description: {described:?}"
+        texts
+            .iter()
+            .any(|t| t.trim() == "Sign in with your GitHub account")
     );
-    onboarding.query = "sign in with your github".to_string();
-    assert_eq!(
-        onboarding.subscription_matches().len(),
-        1,
-        "a description-only query still finds its row"
-    );
-    // And the row it finds still shows none of those words.
-    let mut buf = buffer(70, 8);
-    render_key_onboarding(buf.area, &mut buf, app.key_onboarding.as_ref().unwrap());
-    let entry = row(&buf, 3, 70);
-    assert!(entry.contains("GitHub Copilot"), "{entry:?}");
-    assert!(!entry.contains("Sign in with your"), "{entry:?}");
+    assert_eq!(texts[texts.len() - 2], "  enter sign in  esc clear");
 }
 
 // --- the device-code page (docs/providers/copilot.md) ---
@@ -1052,7 +1031,7 @@ fn a_provider_row_says_whether_its_key_is_configured() {
     let keyed = page_row(onboarding, 60, "OpenRouter");
     assert_eq!(
         plain(&keyed).trim_end(),
-        format!("  → OpenRouter · {LOGIN_CONFIGURED_MARK}{LOGIN_CONFIGURED_LABEL}")
+        format!("  → OpenRouter    {LOGIN_CONFIGURED_MARK} {LOGIN_CONFIGURED_LABEL}")
     );
     assert_eq!(
         span_fg(&keyed, LOGIN_CONFIGURED_MARK),
@@ -1068,7 +1047,7 @@ fn a_provider_row_says_whether_its_key_is_configured() {
     let bare = page_row(onboarding, 60, "Together AI");
     assert_eq!(
         plain(&bare).trim_end(),
-        format!("    Together AI · {LOGIN_UNCONFIGURED_MARK}{LOGIN_UNCONFIGURED_LABEL}")
+        format!("    Together AI   {LOGIN_UNCONFIGURED_MARK} {LOGIN_UNCONFIGURED_LABEL}")
     );
     // Nothing to find on a row with no key: the ◯ is dim like its word, so the
     // green marks are the only thing standing out down the list.
@@ -1090,14 +1069,13 @@ fn a_subscription_row_says_whether_it_is_signed_in() {
     let row = page_row(onboarding, 70, "GitHub Copilot");
     assert_eq!(
         plain(&row).trim_end(),
-        format!("  → GitHub Copilot · {LOGIN_CONFIGURED_MARK}{LOGIN_CONFIGURED_LABEL}")
+        format!("  → GitHub Copilot   {LOGIN_CONFIGURED_MARK} {LOGIN_CONFIGURED_LABEL}")
     );
 }
 
 #[test]
 fn the_method_root_rows_carry_no_configured_status() {
-    // The two ways in are the *question*, not an answer: neither is a thing
-    // that can be configured, so neither wears a status.
+    // Only providers have configuration status.
     let app = login_app();
     let onboarding = app.key_onboarding.as_ref().unwrap();
     for name in [
@@ -1110,8 +1088,6 @@ fn the_method_root_rows_carry_no_configured_status() {
     }
 }
 
-// --- the two list steps carry no heading (docs/llm/llm.md) ---
-
 /// A built `/login` page as trailing-trimmed row texts.
 fn page_texts(onboarding: &KeyOnboarding, width: u16) -> Vec<String> {
     crate::ui::login_view::key_onboarding_lines(onboarding, width, 200)
@@ -1121,31 +1097,76 @@ fn page_texts(onboarding: &KeyOnboarding, width: u16) -> Vec<String> {
 }
 
 #[test]
-fn the_two_list_steps_open_straight_onto_their_filter() {
-    // The subscription and provider pages used to repeat the method row that
-    // opened them as a cyan heading. It says nothing the hint under the list
-    // and the rows themselves don't, and it pushed every row two lines down —
-    // so all three lists are one shape now: the rule, then the filter.
-    for app in [login_app_subscription(), login_app_provider()] {
-        let onboarding = app.key_onboarding.as_ref().unwrap();
-        let texts = page_texts(onboarding, 70);
-        assert!(
-            texts[1].contains('❯'),
-            "the filter is the first content row: {texts:?}"
-        );
-        for heading in ["Sign in with an account", "Sign in with an API key"] {
-            assert!(
-                !texts.iter().any(|t| t.contains(heading)),
-                "no {heading:?} heading: {texts:?}"
-            );
+fn each_provider_list_names_its_scope_and_suggests_a_search() {
+    for (app, title) in [
+        (login_app_subscription(), "Select account provider"),
+        (login_app_provider(), "Select API key provider"),
+        (login_app_local(), "Select local server"),
+    ] {
+        let page = app.key_onboarding.as_ref().unwrap();
+        let lines = crate::ui::login_view::key_onboarding_lines(page, 90, 200);
+        assert!(wears_the_title_dress(&lines[1]));
+        assert_eq!(plain(&lines[1]).trim(), title);
+        assert_eq!(plain(&lines[4]), format!("  ❯ {SEARCH_SUGGESTION}"));
+    }
+}
+
+#[test]
+fn every_provider_search_scrolls_with_its_caret_over_whole_graphemes() {
+    for mut app in [
+        login_app_subscription(),
+        login_app_provider(),
+        login_app_local(),
+    ] {
+        app.key_onboarding.as_mut().unwrap().query = "too-long界界界".into();
+        // Five columns remain for text and one for the caret.
+        for height in [1, 7, 40] {
+            let texts = login_page_at(&app, 10, height);
+            assert_caret_on_search_line(&app, &texts, 10, "界界");
         }
     }
-    // The root asks its question in words — there its rows *are* the answer
-    // set, not a list to filter.
-    let app = login_app();
-    let texts = page_texts(app.key_onboarding.as_ref().unwrap(), 70);
-    assert_eq!(texts[1], "  Select login method", "{texts:?}");
-    assert!(texts[3].contains("Sign in with an account"), "{texts:?}");
+}
+
+#[test]
+fn status_columns_stay_aligned_across_wide_names_filtering_and_compaction() {
+    use crate::ui::wrap::cols;
+    let mut app = seven_providers();
+    let page = app.key_onboarding.as_mut().unwrap();
+    page.providers[6].name = "Wide 界界 name".into();
+    page.providers[1].configured = false;
+    for width in [18, 40, 90] {
+        for height in [7, 12, 40] {
+            for (query, index) in [("", 0), ("", 6), ("provider-1", 0)] {
+                page.query = query.into();
+                page.selected = index;
+                let rows = crate::ui::login_view::key_onboarding_lines(page, width, height);
+                let names: Vec<_> = rows
+                    .iter()
+                    .map(plain)
+                    .filter(|r| r.contains(['✔', '◯']))
+                    .collect();
+                assert!(!names.is_empty());
+                for line in names {
+                    let (name, label) = line.split_once(['✔', '◯']).unwrap();
+                    assert_eq!(
+                        cols(name),
+                        if width == 18 {
+                            17
+                        } else {
+                            4 + cols("Wide 界界 name") + 3
+                        },
+                        "{line}"
+                    );
+                    assert!(cols(&line) <= usize::from(width));
+                    if width == 18 {
+                        assert!(label.is_empty());
+                    } else {
+                        assert!(label.ends_with("configured"));
+                    }
+                }
+            }
+        }
+    }
 }
 
 // --- the key step introduces the provider it is asking for (docs/llm/llm.md) ---
@@ -1356,27 +1377,22 @@ fn login_page_at(app: &App, width: u16, height: u16) -> Vec<String> {
 
 #[test]
 fn a_short_terminal_keeps_the_provider_choices_on_screen() {
-    // The provider list's whole page — seven rows, the counter, the
-    // where-keys-are-saved note and the hint — is 15 rows; on 12 it flowed
-    // the filter and the highlighted provider into scrollback. The counter
-    // and the note yield, and three providers sit between the slots.
+    // Keep the header above three rows between the overflow slots.
     let app = seven_providers();
-    assert_eq!(login_page_at(&app, 70, 200).len(), 15, "the whole page");
+    assert_eq!(login_page_at(&app, 70, 200).len(), 18, "the whole page");
     let texts = login_page_at(&app, 70, 12);
     let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
-    assert_eq!(texts.len(), 9, "{texts:#?}");
+    assert_eq!(texts.len(), 12, "{texts:#?}");
     assert!(is_rule(&texts[0]), "{texts:#?}");
-    assert_eq!(
-        texts[LOGIN_SEARCH_ROW as usize], "  ❯",
-        "the filter: {texts:#?}"
-    );
-    assert_eq!(texts[2], "", "{texts:#?}");
-    assert!(texts[3].starts_with("  → Provider 0"), "{texts:#?}");
-    assert!(texts[4].starts_with("    Provider 1"), "{texts:#?}");
-    assert!(texts[5].starts_with("    Provider 2"), "{texts:#?}");
-    assert_eq!(texts[6], "  ↓ 4 more below", "{texts:#?}");
-    assert!(texts[7].contains("esc back"), "the hint: {texts:#?}");
-    assert!(is_rule(&texts[8]), "{texts:#?}");
+    assert_eq!(texts[1], "  Select API key provider");
+    assert_eq!(texts[4], format!("  ❯ {SEARCH_SUGGESTION}"));
+    assert_eq!(texts[5], "");
+    assert!(texts[6].starts_with("  → Provider 0"), "{texts:#?}");
+    assert!(texts[7].starts_with("    Provider 1"), "{texts:#?}");
+    assert!(texts[8].starts_with("    Provider 2"), "{texts:#?}");
+    assert_eq!(texts[9], "  ↓ 4 more below", "{texts:#?}");
+    assert!(texts[10].contains("esc back"), "the hint: {texts:#?}");
+    assert!(is_rule(&texts[11]), "{texts:#?}");
     assert!(
         !texts.iter().any(|t| t.contains("Keys are saved to")),
         "the note yields: {texts:#?}"
@@ -1392,9 +1408,9 @@ fn the_compact_provider_window_rides_the_selection() {
     let mut app = seven_providers();
     app.key_onboarding.as_mut().expect("open").selected = 6;
     let texts = login_page_at(&app, 70, 12);
-    assert_eq!(texts[2], "  ↑ 4 more above", "{texts:#?}");
-    assert!(texts[5].starts_with("  → Provider 6"), "{texts:#?}");
-    assert_eq!(texts[6], "", "nothing below the last row: {texts:#?}");
+    assert_eq!(texts[5], "  ↑ 4 more above", "{texts:#?}");
+    assert!(texts[8].starts_with("  → Provider 6"), "{texts:#?}");
+    assert_eq!(texts[9], "", "nothing below the last row: {texts:#?}");
     let whole = u16::try_from(login_page_at(&app, 70, 200).len()).expect("rows");
     let has_note = |texts: &[String]| texts.iter().any(|t| t.contains("Keys are saved to"));
     assert!(
@@ -1411,7 +1427,7 @@ fn the_compact_provider_window_rides_the_selection() {
 fn the_cursor_sits_on_the_compact_provider_filter() {
     let app = seven_providers();
     let height = key_onboarding_height(&app, 70, 12).expect("open");
-    assert_eq!(height, 9, "the compact page");
+    assert_eq!(height, 12, "the compact page");
     let area = Rect::new(0, 1, 70, height);
     let (_, y) = cursor_position(area, &app);
     assert_eq!(y, 1 + LOGIN_SEARCH_ROW, "on the filter line");
@@ -1439,25 +1455,27 @@ fn a_narrow_list_hint_keeps_the_key_that_goes_back() {
 
 #[test]
 fn a_tiny_terminal_keeps_the_login_filter_line() {
-    let app = login_app_provider();
-    assert_sheds_to_its_search_line(
-        |height| login_page_at(&app, 70, height),
-        "",
-        "→ OpenRouter",
-        "enter select",
-    );
-    for height in 1..=10 {
-        assert_caret_on_search_line(&app, &login_page_at(&app, 70, height), 70, "");
-    }
-    let app = seven_providers();
-    assert_sheds_to_its_search_line(
-        |height| login_page_at(&app, 70, height),
-        "",
-        "→ Provider 0",
-        "esc back",
-    );
-    for height in 1..=10 {
-        assert_caret_on_search_line(&app, &login_page_at(&app, 70, height), 70, "");
+    for app in [
+        login_app_provider(),
+        seven_providers(),
+        login_app_subscription(),
+        login_app_local(),
+    ] {
+        for width in [36, 90] {
+            assert_sheds_to_its_search_line(
+                |height| login_page_at(&app, width, height),
+                SEARCH_SUGGESTION,
+                "→ ",
+                "esc back",
+            );
+            for height in 1..=30 {
+                let texts = login_page_at(&app, width, height);
+                let area = Rect::new(0, 0, width, texts.len() as u16);
+                let (x, y) = cursor_position(area, &app);
+                assert_eq!(x, 4);
+                assert_eq!(texts[y as usize], format!("  ❯ {SEARCH_SUGGESTION}"));
+            }
+        }
     }
     let mut app = seven_providers();
     app.key_onboarding.as_mut().expect("open").query = "zzz".to_string();
@@ -1465,7 +1483,7 @@ fn a_tiny_terminal_keeps_the_login_filter_line() {
         |height| login_page_at(&app, 70, height),
         "zzz",
         "No matching providers",
-        "esc back",
+        "esc clear",
     );
 }
 
@@ -1536,15 +1554,15 @@ fn the_local_list_names_each_server_and_whether_it_is_pointed_at() {
     };
     let app = login_app_local();
     let onboarding = app.key_onboarding.as_ref().unwrap();
-    let texts = page_texts(onboarding, 70);
-    assert!(texts[1].contains('❯'), "the filter first: {texts:?}");
+    let texts = page_texts(onboarding, 60);
+    assert!(texts[4].contains('❯'), "the filter: {texts:?}");
     assert_eq!(
-        texts[3],
-        format!("  → LM Studio · {LOGIN_UNCONFIGURED_MARK}{LOGIN_UNCONFIGURED_LABEL}")
+        texts[6],
+        format!("  → LM Studio   {LOGIN_UNCONFIGURED_MARK} {LOGIN_UNCONFIGURED_LABEL}")
     );
     assert_eq!(
-        texts[4],
-        format!("    Ollama · {LOGIN_CONFIGURED_MARK}{LOGIN_CONFIGURED_LABEL}")
+        texts[7],
+        format!("    Ollama      {LOGIN_CONFIGURED_MARK} {LOGIN_CONFIGURED_LABEL}")
     );
     assert!(texts.iter().any(|t| t.trim() == "(1/2)"), "{texts:?}");
     let hint = texts.iter().rev().nth(1).unwrap();

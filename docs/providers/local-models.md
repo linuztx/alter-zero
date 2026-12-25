@@ -39,10 +39,11 @@ service reached with a pasted key.
 
 ## The list
 
-The same list page the other two use: a `❯` filter, rows in the injected
-order (alphabetical by id, so `LM Studio` before `Ollama`), the `(n/total)`
-counter, `↑↓ navigate  enter connect  esc back`. Each row says `✔
-configured` or `◯ unconfigured`.
+`Select local server` shows the configured count above the search field.
+The rows keep their injected order (alphabetical by id, so `LM Studio`
+before `Ollama`). The preview describes the highlighted server. Enter
+opens its address page. Esc clears a search first, then goes back.
+See `docs/providers/copilot.md` for the shared layout.
 
 **Configured means pointed at** (`tui::config::is_configured`, the rule
 `docs/providers/ollama.md` set out for Ollama): the provider's address variable

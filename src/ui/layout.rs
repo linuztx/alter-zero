@@ -1353,9 +1353,13 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
                 prompt.unwrap_or(DEVICE_CURSOR_ROW),
             ),
             // Find the filter even when the sign-out header wraps or yields.
-            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local | KeyStep::Logout => {
-                (cols(&onboarding.query), prompt.unwrap_or(DEVICE_CURSOR_ROW))
-            }
+            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local | KeyStep::Logout => (
+                cols(super::model_view::visible_query(
+                    &onboarding.query,
+                    area.width,
+                )),
+                prompt.unwrap_or(DEVICE_CURSOR_ROW),
+            ),
             // After what was typed: the address as typed, or one mask glyph
             // per token character.
             KeyStep::Server => {

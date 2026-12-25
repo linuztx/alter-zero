@@ -271,7 +271,9 @@ page — is drawn in the composer's place.
   space before cutting long ids in the middle, and keeps the name and whole
   capability facts as the window shrinks to three. Like `/skills`, its
   search field suggests what to type and scrolls with the caret.
-  `/settings` and `/skills` match a row's description too.
+  `/login` and `/skills` count the catalog, align status marks, search
+  descriptions and preview the selection. Narrow rows keep just the mark.
+  `/settings` matches descriptions too.
   **Terminal title** follows **Thread title** in `/settings`
   (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
@@ -549,7 +551,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login`, `/logout` | pickers, `archive_view` answers, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
+| `login_view` | `/login`, `/logout` | previewed pickers, `archive_view` answers, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |
@@ -581,8 +583,7 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
   manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
 - Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
-  `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
-  `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
+  `EXPORT_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
 - `/skills`, `/plugins` and `/worktree` paint page errors in
   `toast_error_color()`; the modals use `Color::Reset` for text.
 - The ↓ manager and `/mcp`'s actions don't bold the selected label, and the ↓
@@ -610,9 +611,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
-- Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
-  itself the resume picker's `❯`, and the `/login` code says `✓` where the
-  row shows `✔`.
+- `ToolStatus::Running` says blue and `BG_MARKER` calls itself the resume
+  picker's `❯`.
 
 ## Keeping this page true
 

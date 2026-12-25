@@ -141,7 +141,7 @@ start_muse_login() {
 	keys "$session" Enter
 	subs="$(wait_pane 5 "$session" -F "Meta Muse")"
 	dump "account sign-ins" "$subs"
-	expect_has "$subs" -F "Meta Muse · ◯ unconfigured" "no Muse subscription"
+	expect_has "$subs" -E "Meta Muse +◯ unconfigured" "no Muse subscription"
 	type_text "$session" "muse"
 	wait_for 5 "$session" -F "❯ muse" || fail "no account filter"
 	keys "$session" Enter
@@ -211,7 +211,7 @@ keys "$S200" Escape
 submit "$S200" /login
 wait_for 5 "$S200" -F "Select login method" || fail "no second login page"
 keys "$S200" Down Enter
-wait_for 5 "$S200" -F "Meta · ◯ unconfigured" || fail "the subscription marked the API key configured"
+wait_for 5 "$S200" -E "Meta +◯ unconfigured" || fail "the subscription marked the API key configured"
 type_text "$S200" "meta"
 wait_for 5 "$S200" -F "❯ meta" || fail "no key filter"
 keys "$S200" Enter

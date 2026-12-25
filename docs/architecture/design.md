@@ -551,8 +551,9 @@ release before replacing the running copy and its short name in place
 - **`/login` onboarding** (`docs/llm/llm.md`). A second **inline** flow, rooted at
   three numbered choices under `Select login method`. Both this menu and
   the browser or device code choice explain the highlight. A digit picks
-  an answer directly. On a provider list it filters. Account sign-in opens
-  a link or shows a code. The API key page masks the key under an
+  an answer directly. On a provider list it filters. The header counts
+  configured entries across the catalog and the preview describes the
+  highlighted result. Account sign-in shows a link or a code. The API key page masks the key under an
   `Enter your … API key` title. A **local model** address is **tested before
   it is saved**: the page lists the server's models the way `/model` will, a
   failure stays on the page in red, and a server answering 401 asks for its

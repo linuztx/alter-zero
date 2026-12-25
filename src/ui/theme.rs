@@ -1444,26 +1444,12 @@ pub(super) const MODEL_ERROR_MAX_ROWS: u16 = 3;
 // reuses the `MODEL_*` consts (indent, `❯` prompt, cyan selection, dim meta,
 // green ✓, `→` marker) plus the `LOGIN_*` strings/geometry below. ---
 
-/// The separator between a `/login` row's name and its configured status.
-pub(super) const LOGIN_STATUS_SEP: &str = " · ";
-
-/// What a provider / subscription row says about itself: whether this session
-/// can actually reach it. Both states are **spelled out**, where a bare row
-/// used to mean "no key yet" — a fact the reader could only take from the
-/// *absence* of a mark two columns further right, which is a poor way to
-/// answer the one question a sign-in list is opened to answer.
-///
-/// Split into a **mark** and a **label** because they are coloured
-/// differently. The `✔` keeps the green the `/model` picker's ✓ wears
-/// ([`model_active_color`]) — it is the thing worth finding down a list of
-/// names — while its word, the `◯`, and the separator before them stay dim
-/// ([`model_meta_color`]): a status is a fact about a row rather than an
-/// alert, and colouring the whole tail made a list of facts read as a column
-/// of them.
+/// Only the check wears the active colour. On narrow lists the mark
+/// stands alone, as it does for `/skills`.
 pub(super) const LOGIN_CONFIGURED_MARK: &str = "✔";
-pub(super) const LOGIN_CONFIGURED_LABEL: &str = " configured";
+pub(super) const LOGIN_CONFIGURED_LABEL: &str = "configured";
 pub(super) const LOGIN_UNCONFIGURED_MARK: &str = "◯";
-pub(super) const LOGIN_UNCONFIGURED_LABEL: &str = " unconfigured";
+pub(super) const LOGIN_UNCONFIGURED_LABEL: &str = "unconfigured";
 
 /// Numbered questions share the `/archive` answer rows. Shorten all three
 /// labels together when the repeated prefix would crowd out the choice.
@@ -1477,14 +1463,17 @@ pub(super) const LOGIN_KEY_DESC: &str = "Paste a key from your provider. The key
 pub(super) const LOGIN_LOCAL_DESC: &str = "Test a model server on this machine or your network.";
 pub(super) const LOGIN_METHOD_HINT: &str = "↑↓ navigate  1–3 or enter select  esc cancel";
 
-/// The dim hint under the subscription list.
-pub(super) const LOGIN_SUBSCRIPTION_HINT: &str = "↑↓ navigate  enter sign in  esc back";
-
-/// The dim hint under the API-key provider list, below the `.env` path row.
-pub(super) const LOGIN_PROVIDER_HINT: &str = "↑↓ navigate  enter select  esc back";
-
-/// The dim hint under the local server list (`docs/providers/local-models.md`).
-pub(super) const LOGIN_LOCAL_HINT: &str = "↑↓ navigate  enter connect  esc back";
+/// Titled, searchable provider lists and their context-sensitive hints.
+pub(super) const LOGIN_SUBSCRIPTION_TITLE: &str = "Select account provider";
+pub(super) const LOGIN_PROVIDER_TITLE: &str = "Select API key provider";
+pub(super) const LOGIN_LOCAL_TITLE: &str = "Select local server";
+pub(super) const LOGIN_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+pub(super) const LOGIN_NAVIGATE: &str = "↑↓ navigate";
+pub(super) const LOGIN_SIGN_IN: &str = "enter sign in";
+pub(super) const LOGIN_SELECT: &str = "enter select";
+pub(super) const LOGIN_CONNECT: &str = "enter connect";
+pub(super) const LOGIN_BACK: &str = "esc back";
+pub(super) const LOGIN_CLEAR: &str = "esc clear";
 
 /// The list placeholder when the local server filter matches nothing.
 pub(super) const LOGIN_NO_LOCAL_MATCH: &str = "No matching servers";
@@ -1635,7 +1624,7 @@ pub(super) const LOGOUT_API_KEY: &str = "API key";
 pub(super) const LOGOUT_OAUTH: &str = "OAuth";
 pub(super) const LOGOUT_SHELL: &str = "shell";
 pub(super) const LOGOUT_HINT: &str = EXPORT_HINT;
-pub(super) const LOGOUT_CONFIRM_HINT: &str = LOGIN_PROVIDER_HINT;
+pub(super) const LOGOUT_CONFIRM_HINT: &str = WORKTREE_ACTIONS_HINT;
 pub(super) const LOGOUT_CANCEL: &str = ASK_CANCEL_LABEL;
 pub(super) const LOGOUT_CANCEL_DESC: &str = "Keep the saved credential and return to the list.";
 pub(super) const LOGOUT_SIGN_OUT: &str = "Sign out";

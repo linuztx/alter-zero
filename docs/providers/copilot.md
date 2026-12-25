@@ -66,31 +66,32 @@ seven rows and keeps the selection down to two rows
 
 ```
 ────────────────────────────────────────────────────────────────────────────
-  ❯
+  Select account provider
+  1 of 2 configured
 
-  → GitHub Copilot · ✔ configured
-    ChatGPT Codex · ◯ unconfigured
+  ❯ Search by name or description
+
+  → GitHub Copilot   ✔ configured      GitHub Copilot
+    ChatGPT Codex    ◯ unconfigured    Sign in with your GitHub account
     (1/2)
 
   ↑↓ navigate  enter sign in  esc back
 ────────────────────────────────────────────────────────────────────────────
 ```
 
-The row shape is the provider list's — the name and its **configured status**,
-resolved the same way, because a subscription's token lives in the same store,
-its `✔` green like the `/model` picker's ✓ and everything beside it dim, since
-the mark is what the eye hunts for and the word is a plain fact. Nothing else:
-both lists once trailed a dim tail (the file's `description` here, `[ENV_VAR]`
-on a key row), which made the two read as two shapes and pushed the names
-apart from each other. The `description` still steers the type-to-search and
-now introduces a *keyed* provider on the key step (`docs/llm/llm.md`); it is
-simply not what a list row is for.
+All three lists follow `/skills`. The header tells you which providers
+you are searching and how many are configured across the whole list.
+The counter under the rows tracks the filtered results. The status column
+stays put while you move or type, with only the check in green. At narrow
+widths the marks stay and their words give way to the names.
 
-No title either (updated 2026-09-03). This page used to open on a cyan
-heading repeating the row that opened it (then `Use a subscription`), which
-said nothing the hint under the list doesn't and pushed every row two lines
-down. All three lists open straight onto their filter now; only the root asks
-its question in words.
+The preview shows the selected provider's name and description from
+`providers.toml`, so a search that matches only the description makes
+sense before you start signing in. It sits beside the choices or below
+them when space is tight. Short screens give up the preview, then the
+header, keeping the search, selection and hint. The search scrolls with
+the caret. Esc clears the query first. With no results, the hint offers
+just that action.
 
 ### `KeyStep::Device`
 
@@ -168,14 +169,11 @@ open for content that does not exist yet:
 
 ### `KeyStep::Provider` / `KeyStep::Key`
 
-Unchanged but for the `✔ configured` / `◯ unconfigured` status each row now
-carries, a second dim hint row naming the step's keys, Esc now stepping *back*
-to the method root rather than closing outright, and the key step's own
-description-and-key-page block (`docs/llm/llm.md`). The list shows exactly the
-providers whose key is pasted — **Agent Zero API**, **Anthropic**,
-**OpenRouter**, **Ollama Cloud**, **Ollama**, **Venice** — with a subscription provider
-filtered out, since offering a key field for a flow that has none is a dead
-end.
+The API key list shows the same status column and preview, plus the
+path to the key store. Only providers that accept a pasted key appear.
+For example, Ollama Cloud takes a key, while Ollama belongs in the
+local server list. The entry page masks the key and links to the
+provider's key creation page (`docs/llm/llm.md`).
 
 ## What a provider file says
 

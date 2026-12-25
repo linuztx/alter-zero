@@ -17,8 +17,7 @@ smoke_begin
 S103="${S}_loginfork"
 launch "$S103" 90 30
 submit "$S103" "/login"
-sleep 0.5
-login_root="$(tmux capture-pane -t "$S103" -p)"
+login_root="$(wait_pane 5 "$S103" -F "Select login method")" || fail "no login menu"
 echo "==== Phase 103: /login opens on the method root ===="
 printf '%s\n' "$login_root"
 for want in "Select login method" "Sign in with an account" "Sign in with an API key" \
@@ -33,24 +32,27 @@ expect_lacks "$login_root" -F "Keys are saved to" "the root opened straight onto
 
 # Enter on the highlighted first row opens the subscription list.
 tmux send-keys -t "$S103" Enter
-sleep 0.4
-login_subs="$(tmux capture-pane -t "$S103" -p)"
+login_subs="$(wait_pane 5 "$S103" -F "Select account provider")" || fail "no account list"
 echo "==== Phase 103: the subscription list ===="
 printf '%s\n' "$login_subs"
-# The rows are names and their ✓, not sentences: the one-line descriptions
-# used to trail each name and were dropped so the three lists read as one
-# shape. What the list must still show is every subscription, by name.
+# The heading counts the whole catalog, even while the search narrows the rows.
+expect_has "$login_subs" -E '^  0 of [0-9]+ configured$' "the configured count is missing"
+expect_has "$login_subs" -F "❯ Search by name or description" "the search suggestion is missing"
 for want in "Anthropic Console" "GitHub Copilot" "ChatGPT Codex" "Meta Muse" "xAI Grok" "enter sign in"; do
 	expect_has "$login_subs" -F "$want" "the subscription list did not show \"$want\""
 done
-expect_lacks "$login_subs" -F "Sign in with your" "a row still trails its description"
+expect_has "$login_subs" -F "Sign in with your Anthropic account" "the selected account preview is missing"
 # Every row says whether it is reachable. The suite scrubs the key store, so
 # each one must read as unconfigured — and say so, rather than leaving the
 # reader to notice a missing mark.
 expect_has "$login_subs" -F "◯ unconfigured" "a subscription row does not report its configured status"
-# …and the list opens straight onto its filter: the heading that used to
-# repeat the row that opened it is gone.
-expect_lacks "$login_subs" -F "Sign in with an account" "the subscription list still carries a heading"
+# Search, clear and go back. With no results, Enter has no action.
+type_text "$S103" "nomatchzz"
+none="$(wait_pane 5 "$S103" -F "No matching")" || fail "search did not narrow the list"
+expect_has "$none" -E '^  esc clear$' "empty search did not offer a way back"
+expect_lacks "$none" -F "enter sign in" "empty search offered an unavailable action"
+keys "$S103" Escape
+wait_for 5 "$S103" -F "❯ Search by name or description" || fail "Esc did not clear the search"
 
 # Esc steps BACK to the root, not out of the flow.
 tmux send-keys -t "$S103" Escape
@@ -68,7 +70,7 @@ echo "==== Phase 103: the API-key provider list ===="
 printf '%s\n' "$login_keys"
 # Venice is here twice on purpose — through the Agent Zero proxy and directly
 # (docs/providers/venice.md) — and both rows must be offered a key field.
-for want in "Agent Zero API" "Venice" "Meta · ◯ unconfigured" "OpenRouter" "Keys are saved to" "esc back"; do
+for want in "Agent Zero API" "Venice" "Select API key provider" "OpenRouter" "Keys are saved to" "esc back"; do
 	expect_has "$login_keys" -F "$want" "the API-key list did not show \"$want\""
 done
 expect_lacks "$login_keys" -F "GitHub Copilot" "a subscription provider was offered a key field"
@@ -77,7 +79,7 @@ expect_lacks "$login_keys" -F "Meta Muse" "the Muse subscription was offered a k
 # key lands in, and the save toast names the variable — on the row it only
 # pushed the names apart.
 expect_lacks "$login_keys" -F "_API_KEY]" "a provider row still trails its env var"
-expect_has "$login_keys" -F "◯ unconfigured" "a provider row does not report its configured status"
+expect_has "$login_keys" -E "Meta +◯ unconfigured" "a provider row does not report its configured status"
 expect_lacks "$login_keys" -F "Sign in with an API key" "the provider list still carries a heading"
 
 # Enter on the highlighted provider opens the key step — which introduces the

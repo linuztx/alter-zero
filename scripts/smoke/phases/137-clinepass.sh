@@ -144,7 +144,7 @@ sleep 0.5
 keys "$S137" Enter # Sign in with an account
 subs="$(wait_pane 5 "$S137" -F "ClinePass")"
 dump "the subscription list" "$subs"
-expect_has "$subs" -F "ClinePass · ◯ unconfigured" "the subscription list did not offer the ClinePass sign-in"
+expect_has "$subs" -E "ClinePass +◯ unconfigured" "the subscription list did not offer the ClinePass sign-in"
 expect_lacks "$subs" -F "Cline Account" "the Cline sign-in was offered twice"
 
 # Onto the row by NAME (Phase 104's rule: counting Downs would land on
@@ -203,7 +203,7 @@ sleep 0.5
 keys "$S137" Enter
 again="$(wait_pane 5 "$S137" -F "ClinePass")"
 dump "the row after signing in" "$again"
-expect_has "$again" -F "ClinePass · ✔ configured" "the ClinePass row does not read configured after the sign-in"
+expect_has "$again" -E "ClinePass +✔ configured" "the ClinePass row does not read configured after the sign-in"
 keys "$S137" Escape # back to the method root
 sleep 0.3
 keys "$S137" Escape # and out

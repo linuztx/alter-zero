@@ -17,7 +17,9 @@ release heading when a version is cut.
 - **Pick a login method by number.** In `/login`, press 1 for an account,
   2 for an API key or 3 for a local server. Move with the arrows to see
   what each choice does. The browser and device code menu also accepts
-  numbers and explains which option works over SSH.
+  numbers and explains which option works over SSH. Provider lists show
+  how many are configured, line up the status marks and preview the
+  selected provider. The search field now scrolls with the cursor.
   [Connect a model](docs/guides/connecting-models.md)
 
 - **Spinners that move like what they draw.** The styles in `/spinner` all

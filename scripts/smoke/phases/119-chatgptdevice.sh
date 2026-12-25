@@ -195,7 +195,7 @@ type_text "$S119" "chatgpt"
 sleep 0.3
 again="$(tmux capture-pane -t "$S119" -p)"
 dump "the row after signing in" "$again"
-expect_has "$again" -E 'ChatGPT Codex · ✔ configured' "the ChatGPT Codex row does not read configured after the sign-in"
+expect_has "$again" -E 'ChatGPT Codex +✔ configured' "the ChatGPT Codex row does not read configured after the sign-in"
 
 kill "$DC_SERVER" 2>/dev/null
 wait "$DC_SERVER" 2>/dev/null

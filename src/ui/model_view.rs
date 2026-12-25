@@ -6,7 +6,7 @@
 //! field with `/skills` and the width-aware key guide with `/plugins`.
 
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, wrap_text};
 use super::*;
 
 /// A two-space-inset single-row line (placeholder / hint / description) in
@@ -144,7 +144,7 @@ pub(super) fn visible_query(query: &str, width: u16) -> &str {
     &query[range]
 }
 
-/// The `/skills` and `/model` search field. A dim suggestion occupies
+/// The `/skills`, `/login` and `/model` search field. A dim suggestion occupies
 /// the empty field without counting towards the cursor position.
 pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'static> {
     let mut line = search_line(visible_query(query, width));
@@ -378,6 +378,90 @@ pub(super) fn caption_lines(title: &str, subtitle: &str, width: usize) -> [Line<
         Line::from(Span::styled(ellipsize(title, width), bold)),
         Line::from(Span::styled(ellipsize(subtitle, width), dim)),
     ]
+}
+
+/// The status column shared by `/skills` and `/login`. Size it from the
+/// entire catalog so filtering and scrolling keep the marks aligned.
+#[derive(Clone, Copy)]
+pub(super) struct StatusColumn {
+    pub widest_name: usize,
+    pub status_width: usize,
+}
+
+impl StatusColumn {
+    pub fn preview_layout(self) -> PreviewLayout {
+        PreviewLayout {
+            list_cols: row_head_cols()
+                + self.widest_name.min(SKILLS_PREVIEW_NAME_MAX)
+                + SETTINGS_VALUE_GAP
+                + self.status_width,
+            gap: THEME_PREVIEW_GAP,
+            min_cols: SKILLS_PREVIEW_MIN_COLS,
+        }
+    }
+
+    /// Give up the status word before it crowds out the name.
+    pub fn row(
+        self,
+        name: &str,
+        selected: bool,
+        (mark, mark_color, word, word_color): (&'static str, Color, &'static str, Color),
+        width: u16,
+    ) -> Line<'static> {
+        let room = usize::from(width).saturating_sub(row_head_cols());
+        let show_word = room
+            >= self.widest_name.min(SKILLS_MIN_NAME_COLS) + SETTINGS_VALUE_GAP + self.status_width;
+        let (gap, status) = if show_word {
+            (SETTINGS_VALUE_GAP, self.status_width)
+        } else {
+            (1, cols(mark))
+        };
+        let name_cols = self.widest_name.min(room.saturating_sub(gap + status));
+        let name = ellipsize(name, name_cols);
+        let pad = name_cols - cols(&name) + gap;
+        let mut spans = marked_row_head(&name, selected);
+        spans.push(Span::raw(" ".repeat(pad)));
+        spans.push(Span::styled(mark, Style::new().fg(mark_color)));
+        if show_word {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(word, Style::new().fg(word_color)));
+        }
+        clamp_spans(spans, usize::from(width))
+    }
+}
+
+/// Identify the highlighted entry in bold even when the list clipped its
+/// name. The shorter layout limits the title to one row and the prose to
+/// the rows available alongside the list or a single row below it.
+pub(super) fn description_preview(
+    title: &str,
+    description: &str,
+    width: u16,
+    description_limit: Option<usize>,
+) -> Vec<Line<'static>> {
+    let titles = if description_limit.is_some() {
+        vec![ellipsize(title, usize::from(width))]
+    } else {
+        wrap_text(title, width.max(1))
+    };
+    let mut lines: Vec<_> = titles
+        .into_iter()
+        .map(|title| Line::styled(title, Style::new().add_modifier(Modifier::BOLD)))
+        .collect();
+    let mut description = wrap_text(description, width.max(1));
+    if let Some(limit) = description_limit.filter(|&limit| description.len() > limit) {
+        description.truncate(limit);
+        if let Some(last) = description.last_mut() {
+            last.push_str(STATUS_ELLIPSIS);
+            *last = ellipsize(last, usize::from(width));
+        }
+    }
+    lines.extend(
+        description
+            .into_iter()
+            .map(|line| Line::styled(line, Style::new().fg(model_id_color()))),
+    );
+    lines
 }
 
 /// How a picker that previews its highlighted entry lays the preview out.

@@ -186,7 +186,7 @@ keys "$S141" Enter
 key_list="$(wait_pane 5 "$S141" -F "Keys are saved to")" || fail "the API-key list did not open"
 dump "the API-key list" "$key_list"
 expect_has "$key_list" -F "Ollama Cloud" "Ollama Cloud, a pasted key, left the API-key list"
-expect_lacks "$key_list" -F "Ollama · " "the local Ollama is still offered a key field"
+expect_lacks "$key_list" -E "Ollama +(✔|◯) " "the local Ollama is still offered a key field"
 expect_lacks "$key_list" -F "LM Studio" "LM Studio is offered a key field"
 keys "$S141" Escape
 sleep 0.3
@@ -195,8 +195,8 @@ sleep 0.2
 keys "$S141" Enter
 local_list="$(wait_pane 5 "$S141" -F "enter connect")" || fail "Sign in with a local model did not open the server list"
 dump "the local server list" "$local_list"
-expect_has "$local_list" -F "LM Studio · ◯ unconfigured" "LM Studio is not an unconfigured row"
-expect_has "$local_list" -F "Ollama · ◯ unconfigured" "the local Ollama is not an unconfigured row"
+expect_has "$local_list" -E "LM Studio +◯ unconfigured" "LM Studio is not an unconfigured row"
+expect_has "$local_list" -E "Ollama +◯ unconfigured" "the local Ollama is not an unconfigured row"
 expect_lacks "$local_list" -F "Ollama Cloud" "a pasted-key provider is offered as a local server"
 
 # ---- (b) an address nothing answers at is refused, and saved nowhere ----

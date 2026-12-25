@@ -85,8 +85,9 @@ tmux send-keys -t "$S139" Down Enter
 short_login="$(wait_pane 5 "$S139" -F "esc back")"
 echo "==== Phase 139: /login's provider list on 12 rows ===="
 printf '%s\n' "$short_login"
-expect_has "$short_login" -E '^  ❯ *$' "/login lost its filter line on 12 rows"
-expect_has "$short_login" -E '^  → .+ · (✔|◯) ' "/login lost its highlighted provider on 12 rows"
+expect_has "$short_login" -F "Select API key provider" "/login lost the provider heading on 12 rows"
+expect_has "$short_login" -F "❯ Search by name or description" "/login lost its filter line on 12 rows"
+expect_has "$short_login" -E '^  → .+ +(✔|◯) ' "/login lost its highlighted provider on 12 rows"
 expect_has "$short_login" -E '^  ↓ [0-9]+ more below$' "/login does not name the providers under its window"
 expect_lacks "$short_login" -F "Keys are saved to" "/login still shows its note on 12 rows"
 # One Esc back to the sign-in fork, one more to close it — sent apart, since
@@ -252,9 +253,9 @@ tmux send-keys -t "$S139T" Down Enter
 tiny_providers="$(wait_pane 5 "$S139T" -F "esc back")"
 echo "==== Phase 139: /login's provider list on 7 rows ===="
 printf '%s\n' "$tiny_providers"
-expect_eq "$(printf '%s\n' "$tiny_providers" | sed -n 2p)" "  ❯" "/login's provider list on 7 rows does not put its filter line under the rule"
-expect_has "$tiny_providers" -E '^  → .+ · (✔|◯) ' "/login's provider list on 7 rows lost its highlighted provider"
-caret_on_search_line "/login's provider list on 7 rows" "$tiny_providers" ""
+expect_eq "$(printf '%s\n' "$tiny_providers" | sed -n 2p)" "  ❯ Search by name or description" "/login's provider list on 7 rows does not put its filter line under the rule"
+expect_has "$tiny_providers" -E '^  → .+ +(✔|◯) ' "/login's provider list on 7 rows lost its highlighted provider"
+caret_on_search_line "/login's provider list on 7 rows" "$tiny_providers" "" "Search by name or description"
 tmux send-keys -t "$S139T" Escape
 wait_pane 5 "$S139T" -F "Sign in with an API key" >/dev/null
 close_picker /login
