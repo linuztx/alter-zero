@@ -64,7 +64,7 @@ Run `/login`. It offers three ways in:
 
 | Choice | Use it for | Options |
 | --- | --- | --- |
-| **Sign in with an account** | A subscription you already pay for | Anthropic Console, Google Antigravity, ChatGPT Codex, ClinePass, GitHub Copilot, Meta Muse, xAI Grok |
+| **Sign in with an account** | A subscription you already pay for | Anthropic Console, ChatGPT Codex, ClinePass, GitHub Copilot, Google Antigravity, Meta Muse, xAI Grok |
 | **Sign in with an API key** | Pay-as-you-go API access | Agent Zero API, Anthropic, Cline, Meta, Ollama Cloud, OpenRouter, Venice |
 | **Sign in with a local model** | A model server on your own machine | LM Studio, Ollama |
 

@@ -38,11 +38,13 @@ ENV
 launch "$session" 82 26 "env ALTER_ZERO_ENV_FILE=$store ALTER_ZERO_PROVIDERS_FILE=$providers ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model $APP"
 wait_for 5 "$session" -F "◆ stub-model" || fail "saved key did not activate the model"
 submit "$session" /logout
-page="$(wait_pane 5 "$session" -F "Demo provider · API key")"
+page="$(wait_pane 5 "$session" -E 'Demo provider +API key')"
 dump "saved credentials" "$page"
-expect_has "$page" -F "Demo provider · API key" "missing saved API key"
-expect_has "$page" -F "ChatGPT Codex · OAuth" "missing legacy OAuth sign-in"
-expect_has "$page" -F "Demo provider · API key · in use" "the session's key is not marked in use"
+expect_has "$page" -E 'Demo provider +API key' "missing saved API key"
+expect_has "$page" -E 'ChatGPT Codex +OAuth' "missing legacy OAuth sign-in"
+expect_has "$page" -F "Search by name or variable" "the search line suggests nothing"
+expect_has "$page" -F "Saved as OPENAI_CHATGPT_REFRESH_TOKEN" "the highlighted sign-in does not say where it is saved"
+expect_has "$page" -E 'Demo provider +API key · in use' "the session's key is not marked in use"
 expect_lacks "$page" -F "OAuth · in use" "an unused sign-in is marked in use"
 expect_lacks "$page" -E 'private-|older-key|UNRELATED' "the picker leaked a value or unrelated entry"
 
@@ -107,7 +109,11 @@ shell_session="${S}_exported"
 printf 'DEMO_API_KEY=private-file\n' >"$store"
 launch "$shell_session" 76 20 "env ALTER_ZERO_ENV_FILE=$store ALTER_ZERO_PROVIDERS_FILE=$providers DEMO_API_KEY=private-export ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model $APP"
 submit "$shell_session" /logout
-wait_for 5 "$shell_session" -F "Your shell still supplies DEMO_API_KEY" || fail "missing override warning"
+# Beside the row, where the warning wraps before the variable it names.
+overriding="$(wait_pane 5 "$shell_session" -F "Your shell still supplies")"
+dump "a saved key the shell overrides" "$overriding"
+expect_has "$overriding" -E 'Demo provider +API key · in use +Demo provider$' "the shell-backed row is not described beside it"
+expect_has "$overriding" -E '^ +DEMO_API_KEY\.$' "missing override warning"
 keys "$shell_session" Enter
 overridden="$(wait_pane 5 "$shell_session" -F "Sign out of Demo provider?")"
 dump "confirm with shell override" "$overridden"
@@ -119,7 +125,7 @@ wait_for 5 "$shell_session" -F "Removed saved copy" || fail "did not explain she
 expect_has "$(pane "$shell_session")" -F "◆ stub-model" "lost the shell-backed model"
 expect_eq "$(cat "$store")" "" "saved key survived"
 submit "$shell_session" /logout
-exported="$(wait_pane 5 "$shell_session" -F "Demo provider · shell")"
+exported="$(wait_pane 5 "$shell_session" -E 'Demo provider +shell')"
 dump "shell-only sign-in" "$exported"
 expect_has "$exported" -F "unset DEMO_API_KEY" "missing shell-only instructions"
 expect_lacks "$exported" -F "private-" "picker exposed the shell key"

@@ -495,8 +495,7 @@ pub(super) fn login_app_with_chatgpt() -> App {
 pub(super) fn signin_method_app() -> App {
     let mut app = login_app_with_chatgpt();
     app.on_key(key(KeyCode::Enter)); // "Sign in with an account"
-    app.on_key(key(KeyCode::Down)); // ChatGPT Codex
-    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Enter)); // ChatGPT Codex, the first by name
     assert_eq!(
         app.key_onboarding.as_ref().unwrap().step,
         KeyStep::SigninMethod

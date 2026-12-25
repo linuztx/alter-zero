@@ -1,73 +1,42 @@
 //! The inline `/skills` menu. See `docs/extensions/skills.md`.
 //!
 //! A searchable list of skill switches and a preview of the highlighted
-//! skill: what a message says to use it, then its description. The preview
-//! sits beside the list when both columns fit and below it otherwise. A
-//! short terminal keeps the shared compact picker's search, selection and
-//! controls.
+//! skill: what a message says to use it, then its description. The page is
+//! the kit's `StatusListPage`, which `/login`'s lists share: the preview sits
+//! beside the list when both columns fit and below it otherwise, and a short
+//! terminal keeps the shared compact picker's search, selection and controls.
 
 use super::model_view::{
-    PreviewLayout, compact_page, compact_page_with_header, first_page_that_fits, list_counter_line,
-    list_window, marked_row_head, model_placeholder_row, model_wrapped_rows, picker_page,
-    placeholder_window, row_head_cols, search_field,
+    RowStatus, StatusColumns, StatusListPage, StatusRow, model_placeholder_row, model_wrapped_rows,
+    search_field,
 };
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, wrap_text};
+use super::wrap::cols;
 use super::*;
 
-use crate::app::{SkillMenuRow, SkillsMenu};
+use crate::app::SkillsMenu;
 
 /// The value a row ends on: its status mark, then its word — `✔ enabled`,
 /// `◯ disabled` — each half in its own colour. The check alone is green
 /// ([`model_active_color`]), the eye's target down a column of names, while
 /// the circle stays dim; the word keeps the `/settings` two-tone, light when
 /// the skill is on and dim when it is off.
-fn skills_value(enabled: bool) -> (&'static str, Color, &'static str, Color) {
+fn skills_value(enabled: bool) -> RowStatus {
     if enabled {
-        (
-            SKILLS_ON_MARK,
-            model_active_color(),
-            SKILLS_ON_VALUE,
-            settings_value_color(),
-        )
+        RowStatus {
+            mark: SKILLS_ON_MARK,
+            mark_color: model_active_color(),
+            words: SKILLS_ON_VALUE.into(),
+            words_color: settings_value_color(),
+        }
     } else {
-        (
-            SKILLS_OFF_MARK,
-            model_meta_color(),
-            SKILLS_OFF_VALUE,
-            settings_value_off_color(),
-        )
+        RowStatus {
+            mark: SKILLS_OFF_MARK,
+            mark_color: model_meta_color(),
+            words: SKILLS_OFF_VALUE.into(),
+            words_color: settings_value_off_color(),
+        }
     }
-}
-
-/// Width to reserve for either state, so toggling never moves a column.
-fn status_width() -> usize {
-    cols(SKILLS_OFF_MARK) + 1 + cols(SKILLS_OFF_VALUE)
-}
-
-/// Align status marks across the catalog. On a narrow terminal, keep a
-/// recognizable part of the name and use the mark alone for the state.
-fn skills_row(row: &SkillMenuRow, selected: bool, widest_name: usize, width: u16) -> Line<'static> {
-    let room = usize::from(width).saturating_sub(row_head_cols());
-    let show_word =
-        room >= widest_name.min(SKILLS_MIN_NAME_COLS) + SETTINGS_VALUE_GAP + status_width();
-    let (gap, status) = if show_word {
-        (SETTINGS_VALUE_GAP, status_width())
-    } else {
-        (1, cols(SKILLS_OFF_MARK))
-    };
-    let name_cols = widest_name.min(room.saturating_sub(gap + status));
-    let name = ellipsize(&row.name, name_cols);
-    let pad = name_cols - cols(&name) + gap;
-    let (mark, mark_color, word, word_color) = skills_value(row.enabled);
-    let mut spans = marked_row_head(&name, selected);
-    spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled(mark, Style::new().fg(mark_color)));
-    if show_word {
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(word, Style::new().fg(word_color)));
-    }
-    clamp_spans(spans, usize::from(width))
 }
 
 /// Keep Esc's current action visible. Offer toggling when there is a match,
@@ -103,7 +72,7 @@ fn skills_hint(matches: usize, query: &str, width: u16) -> Line<'static> {
 /// The placeholder lines shown in place of the list: one row saying nothing
 /// matched the search, or — when nothing was discovered at all — the roots
 /// skills are looked for in, since that is the only question an empty list
-/// raises. The middle of [`skills_placeholder_body`].
+/// raises.
 fn skills_empty_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
     if !menu.skills.is_empty() {
         return vec![model_placeholder_row(
@@ -122,29 +91,6 @@ fn skills_empty_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
         model_wrapped_rows(&format!("{root}/<name>/SKILL.md"), model_id_color(), width)
     }));
     lines
-}
-
-/// The window of `rows` that keeps the selection in view — `max` rows,
-/// [`list_window`] riding the selection on the middle one — as how many rows
-/// it hides above, its rows (the selected one marked) and how many it hides
-/// below. The value column is sized off **every** listed row, not just the
-/// ones in view, so it holds still as ↑/↓ scroll the window — the compact
-/// page's three rows would otherwise move it at nearly every step. `rows` is
-/// never empty here.
-fn skills_window(
-    rows: &[SkillMenuRow],
-    selected: usize,
-    max: usize,
-    widest_name: usize,
-    width: u16,
-) -> (usize, Vec<Line<'static>>, usize) {
-    let (above, range, below) = list_window(rows.len(), selected, max);
-    let lines = rows[range.clone()]
-        .iter()
-        .zip(range)
-        .map(|(row, i)| skills_row(row, i == selected, widest_name, width))
-        .collect();
-    (above, lines, below)
 }
 
 /// `{n} skill(s)` — the count line's noun, singular for one.
@@ -205,122 +151,39 @@ fn skills_header_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-/// What to type for a skill identifies it even when its list row had to cut
-/// its name. Wrap it on the full page, and give it one row on the short
-/// preview.
-fn skills_preview(
-    row: &SkillMenuRow,
-    width: u16,
-    description_limit: Option<usize>,
-) -> Vec<Line<'static>> {
-    let titles = if description_limit.is_some() {
-        vec![ellipsize(&row.typed, usize::from(width))]
-    } else {
-        wrap_text(&row.typed, width.max(1))
-    };
-    let mut lines: Vec<_> = titles
-        .into_iter()
-        .map(|title| Line::styled(title, Style::new().add_modifier(Modifier::BOLD)))
-        .collect();
-    let mut description = wrap_text(&row.description, width.max(1));
-    if let Some(limit) = description_limit.filter(|&limit| description.len() > limit) {
-        description.truncate(limit);
-        if let Some(last) = description.last_mut() {
-            last.push_str(STATUS_ELLIPSIS);
-            *last = ellipsize(last, usize::from(width));
-        }
-    }
-    lines.extend(
-        description
-            .into_iter()
-            .map(|line| Line::styled(line, Style::new().fg(model_id_color()))),
-    );
-    lines
-}
-
-/// The body when the list is empty: the placeholder block between single
-/// gaps — one gap carries it to the hint (the `/settings` menu's collapse,
-/// so the two menus stay twins). There is no window to compact, so it is the
-/// same at every height.
-fn skills_placeholder_body(block: &[Line<'static>]) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::default()];
-    lines.extend_from_slice(block);
-    lines.push(Line::default());
-    lines
-}
-
-/// Build the full picker with its responsive preview, then shed detail,
-/// the header and eventually unselected rows as height requires. Every
-/// reader (paint, height, flow and caret) uses this same page.
+/// The page's lines: every skill the search leaves, its switch in the status
+/// column, the highlighted one previewed under what to type for it. The
+/// status column is seated for either state, so toggling never moves it, and
+/// the name column for the whole catalog, so a search never does.
 pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
     let Some(menu) = app.skills_menu.as_ref() else {
         return Vec::new();
     };
-    let rows = app.skill_menu_rows();
-    let selected = menu.selected.min(rows.len().saturating_sub(1));
-    let header = skills_header_lines(menu, width);
-    let search = search_field(&menu.query, SKILLS_SEARCH_PLACEHOLDER, width);
-    let hint = skills_hint(rows.len(), &menu.query, width);
-    let page = |mut body: Vec<Line<'static>>| {
-        body.push(hint.clone());
-        picker_page(&header, &search, body, width)
-    };
-    if rows.is_empty() {
-        let block = skills_empty_lines(menu, width);
-        return first_page_that_fits(
-            height,
-            &[&|| page(skills_placeholder_body(&block)), &|| {
-                compact_page(
-                    height,
-                    &search,
-                    &|max| placeholder_window(&block, max),
-                    std::slice::from_ref(&hint),
-                    width,
-                )
-            }],
-        );
+    let rows: Vec<StatusRow> = app
+        .skill_menu_rows()
+        .into_iter()
+        .map(|row| StatusRow {
+            name: row.name,
+            status: skills_value(row.enabled),
+            title: row.typed,
+            description: row.description,
+        })
+        .collect();
+    let names = menu.skills.iter().map(|skill| cols(&skill.name));
+    StatusListPage {
+        header: skills_header_lines(menu, width),
+        search: search_field(&menu.query, SKILLS_SEARCH_PLACEHOLDER, width),
+        hint: skills_hint(rows.len(), &menu.query, width),
+        rows,
+        selected: menu.selected,
+        columns: StatusColumns {
+            name: names.max().unwrap_or(0),
+            status: skills_value(false).cols(),
+        },
+        max_rows: SETTINGS_MENU_MAX_ROWS,
+        empty: skills_empty_lines(menu, width),
     }
-    let widest_name = menu
-        .skills
-        .iter()
-        .map(|skill| cols(&skill.name))
-        .max()
-        .unwrap_or(0);
-    let layout = PreviewLayout {
-        list_cols: row_head_cols()
-            + widest_name.min(SKILLS_PREVIEW_NAME_MAX)
-            + SETTINGS_VALUE_GAP
-            + status_width(),
-        gap: THEME_PREVIEW_GAP,
-        min_cols: SKILLS_PREVIEW_MIN_COLS,
-    };
-    let window = |max, width| skills_window(&rows, selected, max, widest_name, width);
-    let list = |width| {
-        let (_, mut lines, _) = window(usize::from(SETTINGS_MENU_MAX_ROWS), width);
-        lines.push(list_counter_line(selected, rows.len()));
-        lines
-    };
-    let whole =
-        |limit| page(layout.body(width, &list, &|w| skills_preview(&rows[selected], w, limit)));
-    // Beside the list, the title shares the first list row and the counter
-    // supplies one more row for prose. Stacked, keep one summary row before
-    // falling back to the compact picker.
-    let short_description = if layout.fits_beside(width) {
-        rows.len().min(usize::from(SETTINGS_MENU_MAX_ROWS))
-    } else {
-        1
-    };
-    let window = |max| window(max, width);
-    let tail = std::slice::from_ref(&hint);
-    first_page_that_fits(
-        height,
-        &[
-            &|| whole(None),
-            &|| whole(Some(short_description)),
-            &|| compact_page_with_header(&header, &search, &window, tail, width),
-            &|| compact_page(height, &search, &window, tail, width),
-        ],
-    )
+    .lines(width, height)
 }
 
 /// The rows the menu's own frame occupies on a terminal `height` rows tall —

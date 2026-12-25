@@ -43,9 +43,9 @@ api_base = "https://api.groq.com/openai/v1"
   `{api_base}/models`. It sits under `kwargs`, the table whose other keys are
   forwarded in the request body, because that is where the shipped file has
   always kept it.
-- **`description`** and **`api_key_url`** are optional. `/login`'s key step
-  shows the first and links the second, so a user without a key knows where
-  to make one.
+- **`description`** and **`api_key_url`** are optional. `/login`'s list
+  describes the highlighted provider with the first, and its key step shows it
+  again and links the second, so a user without a key knows where to make one.
 
 Then `/login` → **Sign in with an API key** → **Groq** saves the key to
 `~/.alter-zero/.env` (an exported `GROQ_API_KEY` works as well), and `/model`
@@ -134,7 +134,7 @@ is for.
 | `name` | the label; the id when unset |
 | `kwargs.api_base` | the chat base (required, unless `api_base_env` names a variable that supplies it) |
 | `kwargs.*` | anything else under `kwargs` is merged into every request body, nested tables included. Only a recap leaves some out: tools, a web search, `store`, `background`, and what would replace its own words or put others before them (`docs/slash-commands/recap.md`) |
-| `description` | one line saying what the provider is — `/login`'s key step, and its type-to-search |
+| `description` | one line saying what the provider is — beside `/login`'s list and on its key step, and what its type-to-search reads |
 | `api_key_url` | where its keys are made, linked on that step |
 | `api_key_env` | the variable the key is read from; `<ID>_API_KEY` by default |
 | `api_model_base` | where the model list is read from, when not the chat base — a URL, or a path **relative** to the chat base (`../api/v1`, `./x`, `/x`), resolved the way a browser resolves a link, so it follows the chat base to any host the base is pointed at (LM Studio's native listing, `docs/providers/local-models.md`) |
@@ -148,8 +148,8 @@ is for.
 ## Servers that take no key
 
 `auth = "optional_key"`: a stored key rides as a bearer, and none is fine. Such
-a provider is a **local server**, listed under `/login` → **Use a local
-model** beside the shipped Ollama and LM Studio rather than under API keys,
+a provider is a **local server**, listed under `/login` → **Sign in with a
+local model** beside the shipped Ollama and LM Studio rather than under API keys,
 and its page tests the connection before saving anything
 (`docs/providers/local-models.md`). A key-optional provider that names **no host
 variable** is configured by its block alone — the file pointing at it is the

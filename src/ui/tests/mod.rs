@@ -660,7 +660,10 @@ pub(super) fn login_app_signin_method() -> App {
     );
     let onboarding = app.key_onboarding.as_mut().unwrap();
     onboarding.step = KeyStep::SigninMethod;
-    onboarding.chosen_subscription = Some(1);
+    onboarding.chosen_subscription = onboarding
+        .subscriptions
+        .iter()
+        .position(|s| s.id == "chatgpt_codex");
     app
 }
 

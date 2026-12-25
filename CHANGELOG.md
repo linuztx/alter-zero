@@ -36,6 +36,15 @@ release heading when a version is cut.
   move past it together.
   [Run a server's prompts](docs/guides/using-mcp-servers.md#run-a-servers-prompts)
 
+- **A clearer `/login`.** The first page counts what you have connected and
+  names what each way in signs in to, and **1**, **2** and **3** open one. The
+  lists have titles, are in alphabetical order, line every status up in one
+  column and describe the highlighted provider beside it. The pages that ask
+  for a key or an address say which variable and file it is saved to, and
+  **Esc** goes back to the row you came from. `/logout` has the same look and
+  says where each sign-in is saved.
+  [Pick a way to connect](docs/guides/connecting-models.md#pick-a-way-to-connect)
+
 - **Background shells say more.** The list behind **↓** shows how long each
   shell has been running, and under it what the highlighted one is for and
   who started it: you, the main agent or a subagent. A shell's own page leads

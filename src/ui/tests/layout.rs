@@ -3,10 +3,10 @@
 
 use super::*;
 
-/// The `/login` key step's whole page: top rule, prompt, gap, input, gap,
-/// hint, bottom rule — pinned here so a builder change that adds or drops a
-/// row fails a height test (`key_onboarding_lines`).
-const LOGIN_KEY_ROWS: u16 = 7;
+/// The `/login` key step's whole page: top rule, prompt, where the key is
+/// saved, gap, input, gap, hint, bottom rule — pinned here so a builder change
+/// that adds or drops a row fails a height test (`key_onboarding_lines`).
+const LOGIN_KEY_ROWS: u16 = 8;
 use crate::hooks::{HooksFile, HooksOverview};
 use crate::ui::layout::live_layout;
 use crate::ui::theme::{
@@ -526,13 +526,15 @@ fn model_picker_height_covers_the_chrome_plus_list() {
 #[test]
 fn key_onboarding_height_covers_both_steps() {
     let mut app = login_app_provider();
-    // Provider step: 8 chrome (the two hint rows included; no title) + 2
-    // provider rows.
-    assert_eq!(key_onboarding_height(&app, 74, 40), Some(10));
+    // Provider step: 10 chrome (the title and where a key is saved
+    // included) + 2 provider rows.
+    assert_eq!(key_onboarding_height(&app, 74, 40), Some(12));
     // Clamped to the terminal height.
     assert_eq!(key_onboarding_height(&app, 74, 6), Some(6));
     // Key step: a fixed height.
-    app.key_onboarding.as_mut().unwrap().step = KeyStep::Key;
+    let onboarding = app.key_onboarding.as_mut().unwrap();
+    onboarding.step = KeyStep::Key;
+    onboarding.chosen = Some(0);
     assert_eq!(key_onboarding_height(&app, 74, 40), Some(LOGIN_KEY_ROWS));
     // None when closed.
     app.close_key_onboarding();
@@ -593,10 +595,12 @@ fn the_login_flow_reserves_the_strip_above_it() {
     let preview = preview_rows(&app, 74);
     assert_eq!(preview, 1, "a streaming reply previews its last row");
     let strip = preview + GAP_ROWS + STATUS_ROWS + STATUS_GAP_ROWS;
-    // Provider step: 8 chrome + 2 provider rows, over the strip.
-    assert_eq!(key_onboarding_height(&app, 74, 40), Some(strip + 10));
+    // Provider step: 10 chrome + 2 provider rows, over the strip.
+    assert_eq!(key_onboarding_height(&app, 74, 40), Some(strip + 12));
     // The key step is a fixed height — over the same strip.
-    app.key_onboarding.as_mut().unwrap().step = KeyStep::Key;
+    let onboarding = app.key_onboarding.as_mut().unwrap();
+    onboarding.step = KeyStep::Key;
+    onboarding.chosen = Some(0);
     assert_eq!(
         key_onboarding_height(&app, 74, 40),
         Some(strip + LOGIN_KEY_ROWS)

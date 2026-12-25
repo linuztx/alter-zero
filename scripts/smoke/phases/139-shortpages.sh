@@ -78,17 +78,20 @@ expect_lacks "$short_spinner" -F "$VERB_TURN1" "/spinner still shows its live pr
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 expect_has "$(pane "$S139")" -F "dummy_model_name" "Esc did not close /spinner back to the composer"
-# /login's API-key list: the counter and the where-keys-are-saved note yield.
+# /login's API-key list: the counter and the highlighted provider's
+# description yield; the title over where the keys are saved stays.
 submit "$S139" "/login"
 wait_pane 5 "$S139" -F "Sign in with an API key" >/dev/null
 tmux send-keys -t "$S139" Down Enter
 short_login="$(wait_pane 5 "$S139" -F "esc back")"
 echo "==== Phase 139: /login's provider list on 12 rows ===="
 printf '%s\n' "$short_login"
-expect_has "$short_login" -E '^  ❯ *$' "/login lost its filter line on 12 rows"
-expect_has "$short_login" -E '^  → .+ · (✔|◯) ' "/login lost its highlighted provider on 12 rows"
+expect_has "$short_login" -F "Select provider" "/login lost its title on 12 rows"
+expect_has "$short_login" -F "Keys are saved to" "/login does not say where keys are saved on 12 rows"
+expect_has "$short_login" -E '^  ❯ Search by name or description$' "/login lost its filter line on 12 rows"
+expect_has "$short_login" -E '^  → .+ (✔|◯) (un)?configured$' "/login lost its highlighted provider on 12 rows"
 expect_has "$short_login" -E '^  ↓ [0-9]+ more below$' "/login does not name the providers under its window"
-expect_lacks "$short_login" -F "Keys are saved to" "/login still shows its note on 12 rows"
+expect_lacks "$short_login" -E '\(1/[0-9]+\)' "/login still shows its counter on 12 rows"
 # One Esc back to the sign-in fork, one more to close it — sent apart, since
 # two ESC bytes in one write read as a single Alt+Esc.
 tmux send-keys -t "$S139" Escape
@@ -245,16 +248,16 @@ tiny_login="$(wait_pane 5 "$S139T" -F "Sign in with an API key")"
 echo "==== Phase 139: /login on 7 rows ===="
 printf '%s\n' "$tiny_login"
 expect_eq "$(printf '%s\n' "$tiny_login" | sed -n 2p)" "  Select login method" "/login on 7 rows does not put its title under the rule"
-expect_has "$tiny_login" -E '^  → Sign in with an account$' "/login on 7 rows lost its highlighted row"
-expect_has "$tiny_login" -E '^    Sign in with a local model$' "/login on 7 rows lost a way in"
-expect_has "$tiny_login" -F "escape/ctrl+c cancel" "/login on 7 rows lost its hint"
+expect_has "$tiny_login" -E '^  ❯ 1\. Sign in with an account +◯ unconfigured$' "/login on 7 rows lost its highlighted row"
+expect_has "$tiny_login" -E '^    3\. Sign in with a local model +◯ unconfigured$' "/login on 7 rows lost a way in"
+expect_has "$tiny_login" -F "esc close" "/login on 7 rows lost its hint"
 tmux send-keys -t "$S139T" Down Enter
 tiny_providers="$(wait_pane 5 "$S139T" -F "esc back")"
 echo "==== Phase 139: /login's provider list on 7 rows ===="
 printf '%s\n' "$tiny_providers"
-expect_eq "$(printf '%s\n' "$tiny_providers" | sed -n 2p)" "  ❯" "/login's provider list on 7 rows does not put its filter line under the rule"
-expect_has "$tiny_providers" -E '^  → .+ · (✔|◯) ' "/login's provider list on 7 rows lost its highlighted provider"
-caret_on_search_line "/login's provider list on 7 rows" "$tiny_providers" ""
+expect_eq "$(printf '%s\n' "$tiny_providers" | sed -n 2p)" "  ❯ Search by name or description" "/login's provider list on 7 rows does not put its filter line under the rule"
+expect_has "$tiny_providers" -E '^  → .+ (✔|◯) (un)?configured$' "/login's provider list on 7 rows lost its highlighted provider"
+caret_on_search_line "/login's provider list on 7 rows" "$tiny_providers" "" "Search by name or description"
 tmux send-keys -t "$S139T" Escape
 wait_pane 5 "$S139T" -F "Sign in with an API key" >/dev/null
 close_picker /login

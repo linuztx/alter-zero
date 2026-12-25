@@ -6,11 +6,32 @@ find a provider without remembering which list it came from. The rows
 label the credential as an API key or OAuth. A local server can have a
 token too. Its address alone never counts as a credential.
 
-Each row names its providers, then what the credential is: `API key`,
-`OAuth`, or `shell` when only the shell supplies it. The credential the
-session's model runs on adds `in use`, so the one row that changes the
-session stands out before Enter. On a narrow row the name gives way and
-the facts keep their seat.
+```
+────────────────────────────────────────────────────────────────────────────────
+  Sign out
+  Remove a saved API key or OAuth sign-in for all directories
+
+  ❯ Search by name or variable
+
+  → ChatGPT Codex    OAuth               ChatGPT Codex
+    GitHub Copilot   OAuth               Saved as CHATGPT_CODEX_REFRESH_TOKEN in
+    OpenRouter       API key · in use    ~/.alter-zero/.env
+    (1/3)
+
+  ↑↓ navigate  enter select  esc close
+────────────────────────────────────────────────────────────────────────────────
+```
+
+The page is `/login`'s list (`model_view::StatusListPage`,
+`docs/llm/llm.md`). Each row names its providers, then, in a column of its
+own, what the credential is: `API key`, `OAuth`, or `shell` when only the
+shell supplies it. The credential the session's model runs on adds `in use`,
+so the one row that changes the session stands out before Enter. Beside the
+list, or under it on a narrow terminal, stands where the highlighted
+credential is saved, in the words of `/login`'s key page (`saved_as`): a
+variable's name on its own doesn't say what it is. A credential the shell
+supplies too says that instead, since signing out can't end it. On a narrow
+row the name gives way and the facts keep their seat.
 
 The picker uses `KeyOnboarding`'s filter, window, paste and escape handling.
 Enter opens the two-answer confirmation from `/archive`, with **Cancel**
@@ -85,8 +106,9 @@ for list invalidation and `docs/architecture/view-flow.md` for compact pages.
   shared key.
 - `src/ui/tests/login_view.rs`: shedding to the search line at every
   height, a confirmation that shows no value, hints that keep `esc close`
-  and `esc back` on a narrow terminal, and the `in use` mark with the
-  offline-demo warning, left out when the shell supplies the credential.
+  and `esc back` on a narrow terminal, where the highlighted credential is
+  saved, and the `in use` mark with the offline-demo warning, left out when
+  the shell supplies the credential.
 - `scripts/smoke/phases/202-logout.sh`: the whole flow against a stub
   provider, from the legacy ChatGPT spelling and a stale confirmation to
   the switch to the offline demo, the rollout a demo conversation then

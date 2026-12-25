@@ -131,6 +131,95 @@ fn esc_steps_back_to_the_method_step_from_either_list() {
 }
 
 #[test]
+fn a_digit_takes_the_way_in_it_numbers() {
+    for (digit, step) in [
+        ('1', KeyStep::Subscription),
+        ('2', KeyStep::Provider),
+        ('3', KeyStep::Local),
+    ] {
+        let mut app = login_app();
+        assert_eq!(app.on_key(key(KeyCode::Char(digit))), Action::None);
+        assert_eq!(app.key_onboarding.as_ref().unwrap().step, step, "{digit}");
+    }
+    // A digit past the rows names nothing, and one held with Ctrl or Alt is
+    // some other key.
+    let mut app = login_app();
+    for press in [
+        key(KeyCode::Char('0')),
+        key(KeyCode::Char('4')),
+        ctrl('2'),
+        KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT),
+    ] {
+        assert_eq!(app.on_key(press), Action::None);
+        let onboarding = app.key_onboarding.as_ref().unwrap();
+        assert_eq!(onboarding.step, KeyStep::Method, "{press:?}");
+        assert_eq!(onboarding.selected, 0, "{press:?}");
+    }
+}
+
+#[test]
+fn esc_from_a_list_highlights_the_way_in_it_came_from() {
+    for way in 0..3 {
+        let mut app = login_app();
+        for _ in 0..way {
+            app.on_key(key(KeyCode::Down));
+        }
+        app.on_key(key(KeyCode::Enter));
+        app.on_key(key(KeyCode::End)); // some row of its own list
+        assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+        let onboarding = app.key_onboarding.as_ref().unwrap();
+        assert_eq!(onboarding.step, KeyStep::Method);
+        assert_eq!(onboarding.selected, way);
+    }
+}
+
+#[test]
+fn esc_from_a_page_highlights_the_row_that_opened_it() {
+    // Backing out to pick the neighbour is why a page is left by Esc, so the
+    // list opens where it was — on the row's own place, since the search
+    // that may have found it is gone.
+    let highlighted = |app: &App| {
+        let onboarding = app.key_onboarding.as_ref().unwrap();
+        assert!(onboarding.query.is_empty());
+        match onboarding.step {
+            KeyStep::Subscription => onboarding.highlighted_subscription().unwrap().id.clone(),
+            KeyStep::Provider => onboarding.highlighted().unwrap().id.clone(),
+            step => panic!("not a list: {step:?}"),
+        }
+    };
+    // A key page, found by a search.
+    let mut app = provider_app();
+    type_chars(&mut app, "together");
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.key_onboarding.as_ref().unwrap().step, KeyStep::Key);
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(highlighted(&app), "together");
+    // A sign-in page, and a sign-in method choice.
+    let mut app = login_app_with_chatgpt();
+    let mut other = chatgpt_subscription();
+    other.id = "anthropic_console".into();
+    other.name = "Anthropic Console".into();
+    app.key_onboarding
+        .as_mut()
+        .unwrap()
+        .subscriptions
+        .insert(0, other);
+    app.on_key(key(KeyCode::Enter)); // the accounts
+    app.on_key(key(KeyCode::End)); // GitHub Copilot, which opens its page
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CancelDeviceLogin);
+    assert_eq!(highlighted(&app), "github_copilot");
+    app.on_key(key(KeyCode::Up)); // ChatGPT Codex, which asks how first
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        app.key_onboarding.as_ref().unwrap().step,
+        KeyStep::SigninMethod
+    );
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(highlighted(&app), "chatgpt_codex");
+}
+
+#[test]
 fn esc_on_the_method_step_closes_the_flow() {
     let mut app = login_app();
     assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseKeyOnboarding);
@@ -167,8 +256,7 @@ fn enter_on_a_subscription_offering_two_sign_ins_opens_the_method_choice() {
     // other, so Enter on it asks which — a titled two-row choice, the
     // default highlighted, no page open yet.
     let mut app = login_app_with_chatgpt();
-    app.on_key(key(KeyCode::Enter)); // subscriptions
-    app.on_key(key(KeyCode::Down)); // ChatGPT Codex
+    app.on_key(key(KeyCode::Enter)); // the accounts, ChatGPT Codex first
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
     let onboarding = app.key_onboarding.as_ref().unwrap();
     assert_eq!(onboarding.step, KeyStep::SigninMethod);
@@ -245,6 +333,29 @@ fn the_device_code_row_starts_the_device_sign_in() {
         .expect("the device page opened");
     assert_eq!(device.kind, SigninKind::DeviceCode);
     assert_eq!(device.provider_name, "ChatGPT Codex");
+}
+
+#[test]
+fn a_digit_takes_the_sign_in_method_it_numbers() {
+    for (digit, kind) in [
+        ('1', SigninKind::BrowserLink),
+        ('2', SigninKind::DeviceCode),
+    ] {
+        let mut app = signin_method_app();
+        assert_eq!(
+            app.on_key(key(KeyCode::Char(digit))),
+            Action::StartDeviceLogin {
+                provider: "chatgpt_codex".to_string(),
+                kind,
+            }
+        );
+    }
+    let mut app = signin_method_app();
+    assert_eq!(app.on_key(key(KeyCode::Char('3'))), Action::None);
+    assert_eq!(
+        app.key_onboarding.as_ref().unwrap().step,
+        KeyStep::SigninMethod
+    );
 }
 
 #[test]
@@ -341,6 +452,16 @@ fn c_copies_the_device_code_only_once_there_is_one() {
         app.on_key(key(KeyCode::Char('c'))),
         Action::CopyDeviceCode("C363-262E".to_string())
     );
+}
+
+#[test]
+fn c_copies_nothing_from_a_sign_in_that_failed() {
+    // The code or link still shows, to compare with the provider's page, but
+    // nothing will answer it any more.
+    let mut app = device_app();
+    app.set_device_code("https://github.com/login/device", "C363-262E");
+    app.fail_device_login("The code expired");
+    assert_eq!(app.on_key(key(KeyCode::Char('c'))), Action::None);
 }
 
 #[test]
@@ -855,4 +976,53 @@ fn logout_groups_shared_keys_and_shows_the_generic_fallback_once() {
     assert_eq!(shared.exported.as_deref(), Some("OPENROUTER_API_KEY"));
     assert!(choices.iter().any(|c| c.env_var == "ALTER_ZERO_API_KEY"));
     assert!(choices.iter().any(|c| c.name == "LM Studio"));
+}
+
+#[test]
+fn each_login_list_is_in_the_order_of_the_names_it_shows() {
+    // The boundary hands the choices over in provider-id order, which nobody
+    // on the page can see: Google Antigravity's id is `antigravity`, so it
+    // sat above ChatGPT Codex. Capitals don't count either: xAI and vLLM
+    // belong under X and V.
+    let subscription = |id: &str, name: &str| SubscriptionChoice {
+        id: id.into(),
+        name: name.into(),
+        description: String::new(),
+        configured: false,
+        kinds: vec![SigninKind::DeviceCode],
+    };
+    let mut providers = sample_choices();
+    providers.reverse();
+    let mut locals = sample_locals();
+    locals.reverse();
+    let mut app = App::new();
+    app.open_key_onboarding(
+        providers,
+        vec![
+            subscription("antigravity", "Google Antigravity"),
+            subscription("chatgpt_codex", "ChatGPT Codex"),
+            subscription("xai_grok", "xAI Grok"),
+            subscription("zed", "Zed"),
+        ],
+        locals,
+        "~/.alter-zero/.env",
+    );
+    let onboarding = app.key_onboarding.as_ref().expect("open");
+    let accounts: Vec<&str> = onboarding
+        .subscriptions
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(
+        accounts,
+        ["ChatGPT Codex", "Google Antigravity", "xAI Grok", "Zed"]
+    );
+    let providers: Vec<&str> = onboarding
+        .providers
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(providers, ["Agent Zero API", "OpenRouter", "Together AI"]);
+    let locals: Vec<&str> = onboarding.locals.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(locals, ["LM Studio", "Ollama", "vLLM"]);
 }
