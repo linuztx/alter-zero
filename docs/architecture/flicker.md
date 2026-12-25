@@ -165,23 +165,108 @@ now repainted **in place** — the blit overwrites every cell — and
 one, so no frame ever holds a boxless state, bracketed or not. Phase 121 pins
 the count of region clears at zero.
 
+## The box is never rewritten (2026-12-25)
+
+Everything above keeps a torn frame from being *presented*, and leans on the
+synchronized update to do it. A terminal without mode 2026, or a relay in
+between that drops it, draws as it reads, and the middle of a commit frame
+was bad. Room for a committed line came from scrolling the **whole screen**
+up a row and painting the region over whatever that left, so for every line
+the composer jumped up a row and was then rewritten from its top rule down.
+Cut the frame anywhere and the box is half where it was and half where it
+belongs.
+
+A model that says a sentence, calls a tool and says the next commits a line
+or two every few frames. Recorded at 87×32 and replayed through a terminal
+emulator an escape at a time, asking after each one whether the composer is
+on the screen whole, in one place:
+
+| a turn of | frames | that broke the box | bytes |
+| --- | --- | --- | --- |
+| sentences between tool calls | 82 → 79 | 18 → 0 | 47 KB → 16 KB |
+| the same with the thinking shown | 135 → 136 | 20 → 0 | 77 KB → 31 KB |
+| a markdown reply | 78 → 77 | 24 → 0 | 69 KB → 22 KB |
+
+So the rows are not written again to move them. The terminal **shifts** them
+(`term::moves`):
+
+- **The conversation scrolls inside margins** that end where the region
+  starts: `ESC[1;{m}r`, newlines on the margin's last row, `ESC[r`. Margins
+  whose top is the screen's own first row still feed the scrollback, so what
+  leaves them is kept, and the rows under them do not move.
+- **A region with room under it is pushed down whole** by inserting rows
+  above it (`ESC[{n}L`), and pulled up by deleting them (`ESC[{n}M`).
+- **A region that changes height parts at a seam.** The strip grows over the
+  box, a draft wraps in the middle of it and a band opens under it: in each,
+  the rows above the change go with the conversation and the ones under it
+  with the box. `moves::parting` picks the seam that leaves the most rows
+  reading as they already do.
+- **What is left to write is a diff.** `Moves::carry` says what the region's
+  rows show once they have moved, and the paint is a `Buffer::diff` against
+  that. `prev` used to be dropped by every commit, since the rows under it had
+  gone; now it goes with them, and a commit frame writes its lines, the
+  status line's few cells and nothing of the box.
+
+`Moves::plan` is one piece of arithmetic over the old region, the rows to
+commit and the new height, and it covers every case the whole-screen path
+does: a strip that settles into the rows it commits, a commit taller than the
+screen, one that runs out of room half way. A frame goes the old way when
+
+- the screen isn't known to hold the last painted region: the first frame, the
+  return from an overlay, a purge rebuild;
+- the region leaves a single row above it, since margins take two;
+- a **sixel or iTerm2 picture** may be on the screen. Those are pixels over
+  the cells, and terminals disagree on whether they go along with rows that
+  move inside margins. A kitty picture is placeholder characters and a
+  half-block one plain cells, so both move like text;
+- the terminal is **Zellij** (`ZELLIJ` is set), which keeps only what the
+  whole screen scrolls. `ALTER_ZERO_SCROLL_MARGINS=0` says the same of any
+  other terminal whose scrollback turns out to miss rows, and `=1` overrides
+  the check.
+
+**A committed row stops at its last cell** where it lands on a row known to be
+blank: the ones just opened, scrolled up or purged. That is a good part of
+the bytes saved, and it is what a copy out of the scrollback shows: a row
+written to the edge brings the spaces that filled it along. A row written
+over one the strip gave up is still written whole, having something to cover,
+and a message's bubble reaches the edge as before, its ground being no blank.
+
 ## Known divergences from codex
 
-- Codex wraps pending lines itself (`HistoryLineWrapPolicy`, hyperlink-aware)
-  and scrolls with margin regions where supported; our `write_above` keeps the
-  simpler ratatui portable scroll math we already had.
+- Codex wraps pending lines itself (`HistoryLineWrapPolicy`, hyperlink-aware);
+  ours are wrapped by `ui` before they are queued. Both write them inside
+  margins and leave the viewport's rows alone. Codex moves the viewport only
+  as a whole; a frame that commits lines *and* changes the region's height is
+  one plan here (*The box is never rewritten*).
 - Codex *does* rebuild scrollback on resize — it purges the screen + scrollback
   and replays the transcript (`clear_terminal_for_resize_replay` +
   `reflow_transcript_now`), which our `ReflowClear::Purge` mode now mirrors (see
   `docs/architecture/design.md`). What has no codex counterpart is the **atomic-frame**
   treatment: our `reflow` is homegrown and wraps the purge + rebuild in one
   synchronized update, where codex reflows without that framing.
-- No zellij special-casing (codex's `InsertHistoryMode::ZellijRaw`).
+- In Zellij codex writes the lines raw (`InsertHistoryMode::ZellijRaw`); ours
+  scroll the whole screen, as every terminal's did before.
 
 ## Testing
 
 `term.rs`/`main.rs` are the I/O boundary (no unit tests — `scripts/smoke.sh`).
-A note on *how* this is testable: `tmux capture-pane` reads tmux's **grid**,
+The moves are the exception, since what they are for can be asked of a
+terminal emulator and not of tmux: `term::moves` runs a real
+`InlineViewport` into one (`vt100`, which is given a scrollback for the rows
+that leave through margins) and looks at the screen after every escape.
+
+- `no_frame_of_a_turn_ever_breaks_the_box`: random turns of commits, strips
+  that grow and settle and screenfuls at once, with the box whole, once, in
+  every state between two escapes.
+- `moving_the_rows_leaves_what_scrolling_the_whole_screen_does`: the same
+  kind of turn drawn both ways, on screens from two rows up, with the box
+  growing too and a banner in motion above it. The screen, the scrollback,
+  the cursor and the tracked region must come out equal after every frame.
+- The plan, the seam and the carried rows are asserted by themselves, and
+  the ways out (a picture over the cells, Zellij, the variable) each have a
+  test.
+
+A note on *how* the rest is testable: `tmux capture-pane` reads tmux's **grid**,
 which mutates as bytes parse — synchronized updates protect what a terminal
 *presents*, not what a mid-parse capture samples. So capture sampling cannot
 distinguish a harmless in-frame transient from a genuinely flushed blank frame
@@ -203,6 +288,12 @@ asserts at the **byte level** instead, where the property is exact:
   Deterministic in both directions: the pre-fix build recorded **0 hides** in
   the resize frame (`scripts/cursor_hide_check.sh` is the standalone Red→Green
   probe), the fix records the Hide before the first home/clear.
+- **Phase 208** runs the demo's turn of thoughts, replies and tool calls in a
+  24-row pane and holds the box to three things: its rule is written no more
+  often than it changes, which is never (the build before the margins wrote it
+  38 times), its footer only ever moves down, and what the terminal kept is row
+  for row the same turn in a pane so tall that nothing scrolled, since rows that
+  leave through a margin are the ones a terminal could drop on the way.
 - **Phase 94** captures both directions of Ctrl+O and checks for the screen
   switch and the destination text in that order inside the same update.
   In a Linux tmux run with frames up to 75 KB, all 24 entries and 24

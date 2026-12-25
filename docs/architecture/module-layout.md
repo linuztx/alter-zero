@@ -32,6 +32,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
+| `src/term/` | The inline viewport's parts: `anchor` (the banner while its mascot moves, `docs/screen/mascot-animation.md`), `moves` (the rows a frame has the terminal shift, and what they show after it, `docs/architecture/flicker.md`), `output` (a frame in one write, `docs/performance/input-latency.md`), `query` (the startup read, `docs/rendering/images.md`). |
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |

@@ -481,7 +481,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   row, left out where it would grow the cell or cut its clock
   (`docs/tools/background.md`).
 - The region is never blanked to repaint it: commits ride inside the
-  synchronized frame (`docs/architecture/flicker.md`).
+  synchronized frame and leave the box unwritten
+  (`docs/architecture/flicker.md`).
 
 ## Copy
 

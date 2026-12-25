@@ -19,10 +19,9 @@
 //!
 //! Two operations:
 //! - [`InlineViewport::insert_before`] **queues** finished lines for scrollback
-//!   above the viewport (codex's `pending_history_lines`); the actual write — a
-//!   direct port of ratatui's portable (no-`scrolling-regions`) insert-before
-//!   scroll math, including its tmux-safe "draw then clear" ordering — happens
-//!   inside the next [`draw`]/[`reflow`] frame (the private `write_above`).
+//!   above the viewport (codex's `pending_history_lines`); the actual write
+//!   happens inside the next [`draw`]/[`reflow`] frame (the private
+//!   `write_above`, a port of ratatui's portable insert-before scroll math).
 //! - [`InlineViewport::draw`] flushes the queued lines, re-pins the viewport to
 //!   its new `height` keeping its **top anchored** (it grows downward in place,
 //!   scrolling the screen up only when it would overflow the bottom, and
@@ -32,6 +31,13 @@
 //!   ever lacks the box — the streaming flicker; see `docs/architecture/flicker.md`).
 //!   A frame the screen already shows, with no line to commit, is not written
 //!   at all (`docs/performance/idle-cpu.md`).
+//!
+//! A frame that has to move rows has the terminal **shift** them, inside
+//! margins, rather than write them again somewhere else, so the box is
+//! neither moved nor rewritten by a line committed above it. Which rows go
+//! where is the pure `moves` module's; a terminal that can't scrolls its
+//! whole screen instead (`docs/architecture/flicker.md` *The box is never
+//! rewritten*).
 //!
 //! One block of committed rows is the exception to "written once": the
 //! startup banner, which the loop may [`anchor_above`] the live region and
@@ -97,9 +103,11 @@ use crate::links;
 use crate::ui;
 
 mod anchor;
+mod moves;
 mod output;
 pub mod query;
 
+use self::moves::{Floor, Moves};
 use self::output::Output;
 
 /// The next paint switches buffers inside its synchronized update.
@@ -270,6 +278,17 @@ pub struct InlineViewport {
     ///
     /// [`anchor_above`]: InlineViewport::anchor_above
     anchor: Option<anchor::Anchor>,
+    /// Whether this terminal keeps the rows that scroll off inside margins
+    /// ([`margins_keep_scrollback`]) — what a frame needs to move the
+    /// conversation without moving the box ([`moves`],
+    /// `docs/architecture/flicker.md` *The box is never rewritten*). Off,
+    /// every scroll is the whole screen's.
+    margins: bool,
+    /// Whether a picture may stand on the screen that is not made of cells:
+    /// a sixel or iTerm2 one, drawn over them. Terminals disagree on whether
+    /// those move with the rows inside margins, so while one may be up the
+    /// whole screen scrolls. Cleared with the screen, on a purge rebuild.
+    pictured: bool,
 }
 
 /// The size a headless viewport pretends to have — what the session's
@@ -460,6 +479,8 @@ impl InlineViewport {
             typeahead: replies.typed,
             headless: false,
             anchor: None,
+            margins: margins_keep_scrollback(|name| std::env::var(name).ok()),
+            pictured: false,
         })
     }
 
@@ -492,6 +513,8 @@ impl InlineViewport {
             typeahead: Vec::new(),
             headless: true,
             anchor: None,
+            margins: true,
+            pictured: false,
         }
     }
 
@@ -813,8 +836,98 @@ impl InlineViewport {
     fn render_region(&mut self, area: Rect, render: impl FnOnce(Rect, &mut Buffer)) -> Buffer {
         let mut buf = Buffer::empty(area);
         render(area, &mut buf);
-        self.images.stamp(&mut buf);
+        self.stamp_pictures(&mut buf);
         buf
+    }
+
+    /// Stamp the reserved pictures into rows about to be painted on the
+    /// conversation's screen, noting one that is drawn over the cells rather
+    /// than in them (`pictured`).
+    fn stamp_pictures(&mut self, buf: &mut Buffer) {
+        self.images.stamp(buf);
+        self.pictured |= self.images.draws_over_cells()
+            && buf
+                .content
+                .iter()
+                .any(|cell| matches!(cell.diff_option, CellDiffOption::ForcedWidth(_)));
+    }
+
+    /// The moves that make room for this frame ([`moves`]), where the
+    /// terminal can make them and the screen still shows what was last
+    /// painted on it. `None` for a frame whose region stays where it is, and
+    /// for one that has to scroll the whole screen and paint the region over
+    /// it: the first, the return from an overlay, one with a picture drawn
+    /// over the cells, and every one in a terminal that would lose what
+    /// scrolls off inside margins.
+    fn plan_moves<R>(&self, height: u16, frame: &LiveFrame<R>) -> Option<Moves> {
+        let shown = self.prev.as_ref()?;
+        if !self.margins || self.pictured {
+            return None;
+        }
+        // A commit that brings such a picture may take several scrolls to
+        // write, the later ones with the picture already up.
+        if self.images.draws_over_cells()
+            && self.pending.iter().any(|line| block_row(line).is_some())
+        {
+            return None;
+        }
+        let head = match frame {
+            LiveFrame::Rendered(buf) if buf.area == shown.area => return None,
+            LiveFrame::Rendered(buf) => moves::parting(shown, buf),
+            LiveFrame::Pending(_) => 0,
+        };
+        let commits = self.pending.len();
+        Moves::plan(shown.area, head, commits, height, self.screen.height)
+    }
+
+    /// The body of a frame whose rows the terminal shifts itself: make the
+    /// `moves`, write the commit into the rows that opened above the region,
+    /// and paint the cells of the region that changed — of the box, as a
+    /// rule, none (`docs/architecture/flicker.md` *The box is never
+    /// rewritten*). Returns the painted buffer for `prev`.
+    fn paint_moved<R: FnOnce(Rect, &mut Buffer)>(
+        &mut self,
+        moves: &Moves,
+        frame: LiveFrame<R>,
+        app: &App,
+    ) -> io::Result<Buffer> {
+        let commits = u16::try_from(self.pending.len()).unwrap_or(u16::MAX);
+        if commits > 0 || moves.scrolls(commits) {
+            // The two notes the whole-screen path makes, for the same
+            // reasons ([`paint_live`](Self::paint_live)): only the banner
+            // standing still may scroll away, and a prompt that pushed the
+            // chat up can't give the rows back when it closes.
+            self.settle_anchor()?;
+            self.modal_scrolled |= ui::region_is_modal(app);
+        }
+        if moves.opened > 0 && moves.seam < self.painted_bottom {
+            self.queue_cursor(0, moves.seam)?;
+            write!(self.backend, "\x1b[{}L", moves.opened)?;
+        }
+        if moves.closed > 0 {
+            self.queue_cursor(0, moves.seam)?;
+            write!(self.backend, "\x1b[{}M", moves.closed)?;
+        }
+        self.write_pending(moves.seam, moves.floor, moves.fresh)?;
+        // The region's rows as the moves left them: what the paint below is
+        // a diff against.
+        self.prev = self.prev.take().map(|shown| moves.carry(shown));
+        self.view = moves.area;
+        self.painted_bottom = moves.area.bottom();
+        let buf = match frame {
+            LiveFrame::Rendered(buf) => {
+                debug_assert_eq!(buf.area, self.view, "rendered where it is painted");
+                buf
+            }
+            LiveFrame::Pending(render) => self.render_region(self.view, render),
+        };
+        let still = ui::Repin {
+            scroll_up: 0,
+            top: self.view.y,
+            clear_below: 0,
+        };
+        self.paint_frame(&buf, &still, self.view.height, app)?;
+        Ok(buf)
     }
 
     /// The body of one inline frame, bracketed by [`draw`]'s synchronized update:
@@ -828,6 +941,9 @@ impl InlineViewport {
         frame: LiveFrame<R>,
         app: &App,
     ) -> io::Result<Buffer> {
+        if let Some(moves) = self.plan_moves(height, &frame) {
+            return self.paint_moved(&moves, frame, app);
+        }
         // The pending flush reserves `self.view.height` rows *below* the lines
         // it writes ([`write_above_chunk`]'s scroll plan) — sync the tracked
         // height to THIS frame's height first. A commit that lands in the same
@@ -1051,13 +1167,38 @@ impl InlineViewport {
         // back to its rest rows before any of it can leave the screen
         // (`docs/screen/mascot-animation.md`).
         self.settle_anchor()?;
+        let floor = Floor {
+            margin: self.screen.height,
+            reserve: self.view.height,
+        };
+        self.view.y = self.write_pending(self.view.y, floor, false)?;
+        // The rows the region now occupies hold stale cells — the previous
+        // region's lower rows, shifted up by the scroll — and they are
+        // deliberately NOT blanked here: the live-region paint that follows
+        // in this same frame overwrites every one of them in place, and
+        // [`paint_frame`] blanks whatever the previous region left *below*
+        // the new one. The `ESC[J` that used to sit here was a presentable
+        // boxless state in every commit frame (it also needed ordering care
+        // around a tmux bug that spilled a full clear followed by a scroll
+        // into scrollback — moot with no full clear at all).
+        // `docs/architecture/slow-stream.md`.
+        //
+        // [`paint_frame`]: InlineViewport::paint_frame
+        self.prev = None; // the region's cells on screen are stale, not last-drawn
+        Ok(())
+    }
+
+    /// Write the queued rows into the conversation from screen row `from`
+    /// down ([`write_above`](Self::write_above)), telling the anchored block
+    /// what went in under it. Returns the row under the last one.
+    fn write_pending(&mut self, from: u16, floor: Floor, fresh: bool) -> io::Result<u16> {
         let lines = std::mem::take(&mut self.pending);
         let rows = lines.len();
-        self.write_above(lines)?;
+        let under = self.write_above(lines, from, floor, fresh)?;
         if let Some(anchor) = &mut self.anchor {
             anchor.flushed(rows);
         }
-        Ok(())
+        Ok(under)
     }
 
     /// Repaint the anchored block's rows on screen with `lines` — the cells
@@ -1118,13 +1259,23 @@ impl InlineViewport {
         Ok(())
     }
 
-    /// Commit `lines` into scrollback directly above the viewport, pushing the
-    /// viewport down to sit just below them. Port of ratatui's portable
-    /// `insert_before`: draw the lines into the rows above the viewport, scrolling
-    /// the screen up only as much as needed, and leave the viewport's rows to
-    /// the repaint that follows in the same frame — stale, never blanked
-    /// (`docs/architecture/slow-stream.md`).
-    fn write_above(&mut self, mut lines: Vec<Line<'static>>) -> io::Result<()> {
+    /// Commit `lines` into scrollback above the live region: draw them into
+    /// the rows from `from` down, scrolling the rows of `floor` up only as
+    /// much as they need, and leave the region's rows to the repaint that
+    /// follows in the same frame — stale, never blanked
+    /// (`docs/architecture/slow-stream.md`). Returns the row under the last
+    /// one written. A port of ratatui's portable `insert_before`, whose
+    /// floor is always the whole screen; [`Moves`] gives it a nearer one.
+    ///
+    /// `fresh` says that every row written lands on a blank one, so what a
+    /// row leaves blank past its last cell needs no writing.
+    fn write_above(
+        &mut self,
+        mut lines: Vec<Line<'static>>,
+        mut from: u16,
+        floor: Floor,
+        fresh: bool,
+    ) -> io::Result<u16> {
         // One commit can exceed u16 rows (a multi-megabyte paste expands back
         // to its full text on send): chunk it so the `as u16` below is exact —
         // a plain cast silently wrapped, dropping almost all of the batch
@@ -1132,26 +1283,32 @@ impl InlineViewport {
         // early-return).
         while lines.len() > usize::from(u16::MAX) {
             let tail = lines.split_off(usize::from(u16::MAX));
-            self.write_above_chunk(lines)?;
+            from = self.write_above_chunk(lines, from, floor, fresh)?;
             lines = tail;
         }
-        self.write_above_chunk(lines)
+        self.write_above_chunk(lines, from, floor, fresh)
     }
 
     /// One ≤ `u16::MAX`-row batch of [`write_above`] — the whole commit in the
-    /// common case.
-    fn write_above_chunk(&mut self, lines: Vec<Line<'static>>) -> io::Result<()> {
+    /// common case, and none of one in a frame that only makes room for the
+    /// region.
+    ///
+    /// [`write_above`]: InlineViewport::write_above
+    fn write_above_chunk(
+        &mut self,
+        lines: Vec<Line<'static>>,
+        from: u16,
+        floor: Floor,
+        fresh: bool,
+    ) -> io::Result<u16> {
         let height = lines.len() as u16;
-        if height == 0 {
-            return Ok(());
-        }
         // A zero-row screen (a tiling WM mid-animation can report one) has
         // nowhere to draw *and* nowhere to scroll from: the screenful loop
         // below would spin forever on `to_draw = remaining.min(0)`. Drop the
         // batch — nothing can be shown at this size, and the resize back to a
         // real height purge-rebuilds the whole conversation from history.
-        if self.screen.height == 0 {
-            return Ok(());
+        if floor.margin == 0 {
+            return Ok(from);
         }
         // The rows are rendered as they are written, a slice at a time
         // through one scratch buffer — never the whole batch as one buffer,
@@ -1161,51 +1318,39 @@ impl InlineViewport {
         let mut scratch = Buffer::empty(Rect::default());
 
         // i32 so the running sums never underflow/overflow a u16.
-        let mut drawn: i32 = self.view.top().into();
+        let mut drawn: i32 = from.into();
         let mut remaining: i32 = height.into();
-        let viewport: i32 = self.view.height.into();
-        let screen: i32 = self.screen.height.into();
+        let reserve: i32 = floor.reserve.into();
+        let margin: i32 = floor.margin.into();
 
-        // Draw screen-fulls, scrolling up minimally, until the rest of the batch
-        // plus the viewport fits — so the final batch is a single draw.
-        while remaining + viewport > screen {
-            let to_draw = remaining.min(screen);
-            let scroll = 0.max(drawn + to_draw - screen);
-            self.scroll_up(scroll as u16)?;
+        // Draw as many rows as the margin holds, scrolling up minimally, until
+        // the rest of the batch plus the region's rows fits — so the final
+        // batch is a single draw.
+        while remaining > 0 && remaining + reserve > margin {
+            let to_draw = remaining.min(margin);
+            let scroll = 0.max(drawn + to_draw - margin);
+            self.scroll_rows(floor.margin, scroll as u16)?;
             self.draw_rendered(
                 (drawn - scroll) as u16,
                 to_draw as u16,
                 &mut rows,
                 &mut scratch,
+                fresh,
             )?;
             drawn += to_draw - scroll;
             remaining -= to_draw;
         }
-        let scroll = 0.max(drawn + remaining + viewport - screen);
-        self.scroll_up(scroll as u16)?;
+        let scroll = 0.max(drawn + remaining + reserve - margin);
+        self.scroll_rows(floor.margin, scroll as u16)?;
         self.draw_rendered(
             (drawn - scroll) as u16,
             remaining as u16,
             &mut rows,
             &mut scratch,
+            fresh,
         )?;
         drawn += remaining - scroll;
-
-        self.view.y = drawn as u16;
-        // The rows the region now occupies hold stale cells — the previous
-        // region's lower rows, shifted up by the scroll — and they are
-        // deliberately NOT blanked here: the live-region paint that follows
-        // in this same frame overwrites every one of them in place, and
-        // [`paint_frame`] blanks whatever the previous region left *below*
-        // the new one. The `ESC[J` that used to sit here was the one
-        // presentable boxless state left in a commit frame (it also needed
-        // ordering care around a tmux bug that spilled a full clear followed
-        // by a scroll into scrollback — moot with no full clear at all).
-        // `docs/architecture/slow-stream.md`.
-        //
-        // [`paint_frame`]: InlineViewport::paint_frame
-        self.prev = None; // the region's cells on screen are stale, not last-drawn
-        Ok(())
+        Ok(drawn as u16)
     }
 
     /// Sync the tracked live-region `height` *without* redrawing, just before the
@@ -1245,6 +1390,7 @@ impl InlineViewport {
         // A blank screen holds no painted region for the rebuild's paint to
         // clear beneath (the rebuild's own scrolls keep it at zero).
         self.painted_bottom = 0;
+        self.pictured = false;
         // The purge takes the pictures with it: a kitty placement transmits
         // its pixels once per encoded protocol, so one that outlived the
         // purge would place an image the terminal may already have dropped.
@@ -1380,7 +1526,12 @@ impl InlineViewport {
         self.queue_cursor(0, 0)?;
         self.prev = None; // the screen is being rebuilt out from under `prev`
         self.view = Rect::new(0, 0, self.screen.width, height);
-        self.write_above(tail)?;
+        let floor = Floor {
+            margin: self.screen.height,
+            reserve: height,
+        };
+        // Onto a screen just cleared, with no region on it to scroll along.
+        self.view.y = self.write_above(tail, 0, floor, true)?;
         // `write_above` seated the viewport just below the tail; paint the live
         // region there in this same frame (a no-op repin — no scroll, no vacated
         // rows; `prev` is `None`, so `paint_frame` blits in full).
@@ -1741,6 +1892,27 @@ impl InlineViewport {
         Ok(())
     }
 
+    /// Scroll the top `margin` rows of the screen up `n`, the rest standing
+    /// still. The margins start at the screen's first row, so the rows that
+    /// fall off it enter the terminal's real scrollback as the whole screen's
+    /// would ([`scroll_up`](Self::scroll_up), which this is when nothing is
+    /// left to stand). They are reset at once: no other write of a frame
+    /// means them.
+    fn scroll_rows(&mut self, margin: u16, n: u16) -> io::Result<()> {
+        if n == 0 {
+            return Ok(());
+        }
+        if margin >= self.screen.height {
+            return self.scroll_up(n);
+        }
+        write!(self.backend, "\x1b[1;{margin}r")?;
+        self.queue_cursor(0, margin.saturating_sub(1))?;
+        for _ in 0..n {
+            queue!(self.backend, Print("\n"))?;
+        }
+        write!(self.backend, "\x1b[r")
+    }
+
     /// Move the cursor — queued, where the backend's `set_cursor_position`
     /// would flush on the spot. A frame is written once, at its end: a flush
     /// part-way sent the terminal a scroll, or every painted cell, ahead of
@@ -1772,10 +1944,21 @@ impl InlineViewport {
     /// [`draw`]: InlineViewport::draw
     /// [`reflow`]: InlineViewport::reflow
     /// [`restore`]: InlineViewport::restore
-    fn draw_lines<'a>(&mut self, y: u16, n: u16, cells: &'a [Cell]) -> io::Result<&'a [Cell]> {
+    fn draw_lines<'a>(
+        &mut self,
+        y: u16,
+        n: u16,
+        cells: &'a [Cell],
+        fresh: bool,
+    ) -> io::Result<&'a [Cell]> {
         let width = self.screen.width as usize;
         let (head, tail) = cells.split_at(width * n as usize);
-        if n > 0 {
+        if fresh && width > 0 {
+            let rows = (y..)
+                .zip(head.chunks(width))
+                .flat_map(|(y, row)| visible_cells(written_part(row), width, Position::new(0, y)));
+            self.draw_cells(rows)?;
+        } else if n > 0 {
             self.draw_cells(visible_cells(head, width, Position::new(0, y)))?;
         }
         Ok(tail)
@@ -1797,6 +1980,7 @@ impl InlineViewport {
         n: u16,
         rows: &mut std::iter::Peekable<impl Iterator<Item = Line<'static>>>,
         scratch: &mut Buffer,
+        fresh: bool,
     ) -> io::Result<()> {
         let width = self.screen.width;
         let per_slice = usize::from(commit_slice_rows(width));
@@ -1810,8 +1994,8 @@ impl InlineViewport {
             scratch.resize(area);
             scratch.reset();
             Paragraph::new(slice).render(area, scratch);
-            self.images.stamp(scratch);
-            self.draw_lines(y.saturating_add(done), take, &scratch.content)?;
+            self.stamp_pictures(scratch);
+            self.draw_lines(y.saturating_add(done), take, &scratch.content, fresh)?;
             done += take;
         }
         Ok(())
@@ -1983,6 +2167,13 @@ fn visible_cells(
     })
 }
 
+/// A row's cells as far as the last one that isn't blank — what of it has to
+/// be written where the screen's row is blank already.
+fn written_part(row: &[Cell]) -> &[Cell] {
+    let blank = row.iter().rev().take_while(|cell| **cell == Cell::EMPTY);
+    &row[..row.len() - blank.count()]
+}
+
 /// Whether the terminal is currently switched to the alternate screen (the
 /// Ctrl+O overlay). The runtime sibling of the `keyboard_enhanced` flag the
 /// panic hook captures — but overlay state changes after the hook is
@@ -2032,6 +2223,26 @@ fn install_panic_hook(keyboard_enhanced: bool) {
 /// enhancement **off** on terminals where the kitty protocol misbehaves (codex's
 /// `CODEX_TUI_DISABLE_KEYBOARD_ENHANCEMENT`). See `docs/input/shift-enter.md`.
 const DISABLE_KEYBOARD_ENHANCEMENT_ENV: &str = "ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT";
+
+/// Environment override for [`margins_keep_scrollback`]: a falsy value scrolls
+/// the whole screen for every committed line, for a terminal whose scrollback
+/// is missing rows; a truthy one keeps the box still in Zellij too
+/// (`docs/architecture/flicker.md`).
+const SCROLL_MARGINS_ENV: &str = "ALTER_ZERO_SCROLL_MARGINS";
+
+/// Whether the rows that scroll off the top inside margins reach this
+/// terminal's scrollback, as far as its environment `var` says. They do
+/// wherever the margins start at the screen's own first row — xterm's rule,
+/// which terminals follow and codex writes its history by — except in Zellij,
+/// which keeps only what the whole screen scrolls.
+fn margins_keep_scrollback(var: impl Fn(&str) -> Option<String>) -> bool {
+    let asked = var(SCROLL_MARGINS_ENV).map(|value| value.trim().to_ascii_lowercase());
+    match asked.as_deref() {
+        Some("0" | "false" | "no" | "off") => false,
+        Some("1" | "true" | "yes" | "on") => true,
+        _ => var("ZELLIJ").is_none(),
+    }
+}
 
 /// How long the startup read waits for the cursor report before giving up —
 /// the budget crossterm's own `position()` had, which this read replaced.
@@ -2147,8 +2358,9 @@ mod tests {
     use ratatui::style::Style;
 
     use super::{
-        HEADLESS_SIZE, InlineViewport, OverlayPaint, keyboard_enhancement_disabled, next_slice,
-        overlay_paint, visible_cells,
+        HEADLESS_SIZE, InlineViewport, OverlayPaint, SCROLL_MARGINS_ENV,
+        keyboard_enhancement_disabled, margins_keep_scrollback, next_slice, overlay_paint,
+        visible_cells,
     };
 
     /// A picture block's rows, `rows` of them, for placement `id` — the
@@ -2774,6 +2986,33 @@ mod tests {
         assert!(!keyboard_enhancement_disabled(Some("0")));
         assert!(!keyboard_enhancement_disabled(Some("false")));
         assert!(!keyboard_enhancement_disabled(Some("nope")));
+    }
+
+    #[test]
+    fn rows_scroll_inside_margins_unless_the_terminal_would_lose_them() {
+        // docs/architecture/flicker.md: Zellij keeps only what the whole
+        // screen scrolls. `ZELLIJ` is `0` in its first session, so any value
+        // is one.
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            margins_keep_scrollback(|name| {
+                let var = vars.iter().find(|(var, _)| *var == name);
+                var.map(|(_, value)| (*value).to_string())
+            })
+        };
+        assert!(env(&[]));
+        assert!(env(&[("TMUX", "/tmp/tmux-1/default,1,0")]));
+        assert!(!env(&[("ZELLIJ", "0")]));
+        // The override says so either way; anything else is no answer.
+        for off in ["0", "false", " No ", "OFF"] {
+            assert!(!env(match off {
+                "0" => &[(SCROLL_MARGINS_ENV, "0")],
+                "false" => &[(SCROLL_MARGINS_ENV, "false")],
+                " No " => &[(SCROLL_MARGINS_ENV, " No ")],
+                _ => &[(SCROLL_MARGINS_ENV, "OFF")],
+            }));
+        }
+        assert!(env(&[("ZELLIJ", "0"), (SCROLL_MARGINS_ENV, "1")]));
+        assert!(!env(&[("ZELLIJ", "0"), (SCROLL_MARGINS_ENV, "")]));
     }
 
     #[test]

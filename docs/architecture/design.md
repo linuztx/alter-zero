@@ -1358,7 +1358,9 @@ of each.
    coincide with a flush *mid-stream* too — a forming table's whole block commits
    at its close while the multi-row preview drops to one row — `term::paint_live`
    syncs the tracked height to the frame's height before `flush_pending` whenever
-   lines are pending, `docs/rendering/table-streaming.md`, guarded by Phase 41). (`insert_before` itself only
+   lines are pending, `docs/rendering/table-streaming.md`, guarded by Phase 41; a frame
+   that moves its rows inside margins, `term::moves`, plans from both heights at
+   once and needs neither). (`insert_before` itself only
    **queues**: the next `term::draw` writes the lines and repaints the live region
    inside one synchronized update, so a commit can never flash a boxless frame —
    `docs/architecture/flicker.md`, guarded by `smoke.sh` Phase 15.) On **any** size change the
@@ -2076,10 +2078,14 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
 `clear`, and cursor ops:
 
 - `insert_before(lines)` — commit finished lines into real scrollback above the
-  viewport. A direct port of ratatui's portable (no-`scrolling-regions`)
-  `insert_before` scroll math: it pushes the viewport *down* while there's room
-  and scrolls only once the screen is full, including the tmux-safe "don't
-  full-clear then scroll" ordering.
+  viewport. It queues them; the next `draw` writes them, pushing the viewport
+  *down* while there's room and scrolling only once the screen is full. The
+  terminal does the moving: the conversation scrolls inside margins that end
+  where the region starts, and a region with room under it is pushed down
+  whole, so a line committed above the box neither moves nor rewrites it
+  (`term::moves`, `docs/architecture/flicker.md` *The box is never
+  rewritten*). Where a terminal can't, the whole screen scrolls and the
+  region is painted over it, by ratatui's portable `insert_before` math.
 - `draw(height, render, cursor)` — repaint the live region at its new `height`,
   keeping its **top anchored** so it grows *downward* in place. It scrolls the
   screen up (via `append_lines`, oldest chat into scrollback) only when the box
@@ -2089,9 +2095,11 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   buffer is kept in `prev` and, when the geometry didn't move (no scroll, no
   vacated rows, same rect), only the cells that **changed** since the last draw are
   emitted (`Buffer::diff`) — so a keystroke ships a couple of cells (~35 bytes),
-  not the whole region (~700 bytes). `prev` is invalidated (full repaint next) by
-  anything that moves the screen under it: `insert_before`, `reflow`, the overlay,
-  a resize. This is what keeps typing crisp on latency-bound terminals. The whole
+  not the whole region (~700 bytes). A frame that moves the region's rows
+  moves `prev` with them (`Moves::carry`), so a commit or a height change
+  is a diff as well; `prev` is dropped (full repaint next) by what leaves the
+  screen unknown: `reflow`, the overlay, a resize, a whole-screen scroll.
+  This is what keeps typing crisp on latency-bound terminals. The whole
   frame (prepare + cells + cursor, factored into `paint_frame`) is bracketed in a
   **synchronized update** (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`, DEC
   mode 2026), so the terminal swaps it in atomically and a fast keystroke burst
@@ -2165,7 +2173,8 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
 rather than unit tests; all the geometry it consumes is pure and tested in `ui`,
 and its own pure corners — the `visible_cells` wide-glyph emitter, the
 `keyboard_enhancement_disabled` predicate, the anchored block's bookkeeping
-(`term::anchor`) — are unit-tested in place.
+(`term::anchor`), what a frame moves (`term::moves`, run into a terminal
+emulator and read back after every escape) — are unit-tested in place.
 
 One block of committed rows is repainted after it is written: the startup
 banner, **while the conversation under it is empty**, so its mascot can

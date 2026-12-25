@@ -206,6 +206,13 @@ doing on that path — so an exit never leaves a torn box behind. The tmux
 ordering bug the old clear stepped around ("a full clear immediately followed
 by a scroll spills garbage to scrollback") is moot with no full clear at all.
 
+That left every committed line repainting the whole region, 1.6 KB of it, a
+row from where it had just been. It no longer does: the terminal moves the
+rows itself and the box is not written at all
+(`docs/architecture/flicker.md` *The box is never rewritten*). What this
+section describes is the path a frame takes where the terminal can't, and the
+rows below the region are blanked by the same rule on both.
+
 Phase 15's liveness self-check moved with it: it used to fail on a recording
 with no clears, as proof the meter had seen the commit path; it now fails on
 one with no synchronized frames, and Phase 121 pins `clears=0` as the design.
@@ -327,9 +334,6 @@ answered a token ago.
   scroll (`docs/architecture/flicker.md`); the frames it brackets are tiny (under 300
   bytes, never split across a pty read), so a terminal without synchronized
   output cannot present the hidden state in practice.
-- **A commit repaints the region in full** (`prev` is dropped, since the
-  rows moved). The region's rows at its new position never overlap its old
-  ones, so there is no diff to take; 1.6 KB a committed line is the cost.
 - **Some partial states** — a `##` styled as its level settles, a header row
   shown as prose until the delimiter confirms it, a `[label]` in its brackets
   until its `(` arrives — are the strip's, never scrollback's: what the text
@@ -373,4 +377,5 @@ answered a token ago.
   `held_rows_never_squeeze_or_flow_a_short_terminal` walks the heights.
 - `scripts/smoke.sh` Phase 121: the three watches, the settled transcript,
   the narrow session; Phase 15: the synchronized-update rule, its liveness
-  check on the frames.
+  check on the frames; Phase 208: the box never rises while a turn runs
+  (`docs/architecture/flicker.md` *Testing*).

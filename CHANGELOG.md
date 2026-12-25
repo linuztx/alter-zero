@@ -53,6 +53,15 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **The input box stands still while the agent works.** On a quick turn of
+  short messages and tool calls the box flickered. Every new line scrolled the
+  whole screen and drew the box again, and the box rose each time a thought or
+  a call finished, then dropped as the next one started. New lines now come in
+  above a box that isn't touched, and until the turn ends it only moves down.
+  If your terminal turns out to miss lines when you scroll up, there is a
+  switch for it.
+  [Lines are missing when you scroll up](docs/guides/troubleshooting.md#lines-are-missing-when-you-scroll-up)
+
 - **A full row of your message turns the corner.** Text ran right up to the
   edge of the window, with the cursor wedged in the last column. A row now
   ends a column sooner, and the character that doesn't fit starts the next one
@@ -93,6 +102,9 @@ release heading when a version is cut.
 
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
+
+- **Copied lines bring far fewer trailing spaces.** Every line in the
+  scrollback used to carry the blanks that filled its row.
 
 - **Counts and hints that say what they mean.** One token is `1 token` and one
   hidden line `+1 line`, and the empty list of background shells no longer

@@ -69,7 +69,7 @@ For a whole area:
 | `src/main.rs`, `src/tui/event_loop.rs`, `src/frame.rs` | [architecture/async-rewrite](architecture/async-rewrite.md), [performance/input-latency](performance/input-latency.md), [performance/idle-cpu](performance/idle-cpu.md), [performance/startup](performance/startup.md) |
 | `src/ui/animation.rs`, the frames a still screen books | [performance/idle-cpu](performance/idle-cpu.md) |
 | `src/wake.rs`, a thread that waits on something that changes | [performance/idle-cpu](performance/idle-cpu.md) |
-| `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md), [architecture/overlay-repaint](architecture/overlay-repaint.md), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
+| `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md) (`moves`, `output`), [architecture/overlay-repaint](architecture/overlay-repaint.md), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
 | `src/app/`, `src/ui/`, `src/tui/`, `src/stream/` as a whole | [architecture/module-layout](architecture/module-layout.md) — one row per file |
 | Anything a user sees: `src/ui/`, a page's keys in `src/app/`, what `src/tui/` paints | [architecture/tui-design](architecture/tui-design.md) first, then the feature's own page |
 | `src/ui/layout.rs`, `src/ui/live.rs` | [architecture/design](architecture/design.md), [architecture/strip-flow](architecture/strip-flow.md) |
