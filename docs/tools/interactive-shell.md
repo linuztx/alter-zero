@@ -1064,7 +1064,8 @@ started in `top` — found more slips the tools refused or mistyped:
 - **Numbers written as floats.** `grok-4.5` writes every number as a float
   (`"timeout": 5000.0`), which the schemas' `number` allows and a strict
   integer refused — twenty calls in a row on the one error. Counts now take
-  any JSON number, or one in a string, a fraction rounding; flags take
+  any JSON number, or one in a string, a fraction rounding up (a `wait` of 0.3
+  rounded to 0 would be a background launch); flags take
   `"true"`/`"false"` (`tools::lenient`). Anything else is refused with the
   reason.
 - **A key copied from a help bar.** `glm-5.3` read nano's `^O Write Out` and

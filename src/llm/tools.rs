@@ -1674,7 +1674,8 @@ mod lenient {
     use serde_json::Value;
 
     /// A count (milliseconds, a line number) written as `5000`, `5000.0` or
-    /// `"5000"`; `null` or absent is none. A fraction rounds.
+    /// `"5000"`; `null` or absent is none. A fraction rounds up: a `wait` of
+    /// 0.3 s must not become the 0 that starts a command in the background.
     pub fn count<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
         let number = match Option::<Value>::deserialize(deserializer)? {
             None => return Ok(None),
@@ -1687,7 +1688,7 @@ mod lenient {
             // Past u64's range the cast saturates; every count is clamped
             // far below that anyway.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            Some(n) if n.is_finite() && n >= 0.0 => Ok(Some(n.round() as u64)),
+            Some(n) if n.is_finite() && n >= 0.0 => Ok(Some(n.ceil() as u64)),
             _ => Err(D::Error::custom("expected a non-negative number")),
         }
     }
@@ -3302,9 +3303,9 @@ mod tests {
         let bash: BashArgs = parse_args(r#"{"command":"ls","timeout":2500.0}"#).unwrap();
         assert_eq!(bash.timeout, Some(2500), "the old spelling too");
         let wait: WaitArgs = parse_args(r#"{"session_id":"b1","wait":1.4}"#).unwrap();
-        assert_eq!(wait.wait, Some(1));
+        assert_eq!(wait.wait, Some(2), "a fraction rounds up");
         let session: SessionArgs = parse_args(r#"{"session_id":"b1","timeout":1500.4}"#).unwrap();
-        assert_eq!(session.timeout, Some(1500));
+        assert_eq!(session.timeout, Some(1501));
         let read: ReadArgs = parse_args(r#"{"path":"a.txt","offset":10.0,"limit":"20"}"#).unwrap();
         assert_eq!((read.offset, read.limit), (Some(10), Some(20)));
         assert_eq!(
@@ -3312,6 +3313,20 @@ mod tests {
             90_000,
             "the running cell's clock reads the same number"
         );
+    }
+
+    #[test]
+    fn a_wait_under_a_second_is_no_background_launch() {
+        // `wait: 0` starts the command in the background, so a wait must
+        // never round down to it.
+        for short in ["0.3", "\"0.5\"", "0.001"] {
+            let args = format!(r#"{{"command":"ls","wait":{short}}}"#);
+            let bash: BashArgs = parse_args(&args).unwrap();
+            assert!(!bash.background(), "{short}");
+            assert_eq!(bash_wait_ms(Some(&args)), 1_000, "{short}");
+        }
+        let bash: BashArgs = parse_args(r#"{"command":"npm run dev","wait":0.0}"#).unwrap();
+        assert!(bash.background());
     }
 
     #[test]
