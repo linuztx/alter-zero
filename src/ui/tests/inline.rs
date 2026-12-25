@@ -1045,19 +1045,19 @@ fn a_forming_link_with_no_label_previews_its_address_as_plain_text() {
 #[test]
 fn a_forming_link_in_a_table_row_previews_only_in_its_last_cell() {
     use crate::markdown::{Inline, table_cells};
-    use crate::ui::inline::preview_forming_link_in_row;
+    use crate::ui::inline::preview_growing_in_row;
     assert_eq!(
-        preview_forming_link_in_row("| Docs | [Read](https://exa"),
+        preview_growing_in_row("| Docs | [Read](https://exa"),
         "| Docs | [Read]()"
     );
     assert_eq!(
-        preview_forming_link_in_row("a | [b](https://x"),
+        preview_growing_in_row("a | [b](https://x"),
         "a | [b]()",
         "a row with no leading pipe"
     );
     // An escaped pipe is cell text, not a boundary: a label-less link's
     // address keeps it, and no other character opens a cell.
-    let row = preview_forming_link_in_row(r"| a | [](https://x.com/a\|b*c");
+    let row = preview_growing_in_row(r"| a | [](https://x.com/a\|b*c");
     assert_eq!(
         parse_inline(&table_cells(&row)[1]),
         vec![
@@ -1076,8 +1076,49 @@ fn a_forming_link_in_a_table_row_previews_only_in_its_last_cell() {
         "| a | b",
     ] {
         assert!(
-            matches!(preview_forming_link_in_row(row), std::borrow::Cow::Borrowed(same) if same == row),
+            matches!(preview_growing_in_row(row), std::borrow::Cow::Borrowed(same) if same == row),
             "a cell a `|` closed is complete, however its link reads: {row:?}"
+        );
+    }
+}
+
+// --- A marker still open: what the strip previews (docs/rendering/markdown.md) ---
+
+#[test]
+fn a_growing_text_closes_its_link_and_then_its_markers() {
+    use crate::ui::inline::preview_growing;
+    for (growing, preview) in [
+        ("Run `cargo te", "Run `cargo te`"),
+        ("**see [the docs](https://exa", "**see [the docs]()**"),
+        ("[`code`](https://x", "[`code`]()"),
+        ("[**bold", "[**bold**"),
+        ("a **", "a "),
+    ] {
+        assert_eq!(preview_growing(growing), preview, "{growing:?}");
+    }
+    for settled in ["plain words", "**bold** and `code`", "5*3 boxes"] {
+        assert!(
+            matches!(preview_growing(settled), std::borrow::Cow::Borrowed(same) if same == settled),
+            "{settled:?}"
+        );
+    }
+}
+
+#[test]
+fn an_open_marker_in_a_table_row_closes_only_in_its_last_cell() {
+    use crate::ui::inline::preview_growing_in_row;
+    for (row, preview) in [
+        ("| `a.rs` | **bol", "| `a.rs` | **bol**"),
+        ("| `a.rs` | `", "| `a.rs` | "),
+        ("| a | [b](https://x", "| a | [b]()"),
+        ("| **a", "| **a**"),
+    ] {
+        assert_eq!(preview_growing_in_row(row), preview, "{row:?}");
+    }
+    for row in ["| **a | b", "| a | `b |", "| a | **b** |", "| a | b"] {
+        assert!(
+            matches!(preview_growing_in_row(row), std::borrow::Cow::Borrowed(same) if same == row),
+            "a cell a `|` closed is complete, however its markers read: {row:?}"
         );
     }
 }

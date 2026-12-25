@@ -883,11 +883,8 @@ fn stream_render_preview_is_the_uncommitted_tail_of_the_render() {
             .map(plain)
             .collect();
 
-        let mut expected: Vec<String> = message_lines(Role::Assistant, acc, width)
-            .iter()
-            .map(plain)
-            .collect();
-        // No trimming here: `message_lines` already drops a reply-trailing
+        let mut expected: Vec<String> = reply_so_far(acc, width).iter().map(plain).collect();
+        // No trimming here: the batch render already drops a reply-trailing
         // blank run outside a fence, and keeps it inside one — exactly the
         // rule the preview follows. The one allowance is the strip's blank
         // padding, kept so it never shrinks between two tokens
@@ -1217,7 +1214,8 @@ fn a_fence_line_previews_one_blank_placeholder_row() {
     // The two fence states behind the bounce, pinned by shape. A closing ```
     // that committed every code row previews one blank row — the row the
     // next line will land on — instead of nothing; an opening ``` after a
-    // paragraph break keeps the row the `` `` `` prose held a token earlier.
+    // paragraph break keeps the one row the strip had, since no backtick of
+    // it was ever drawn as prose and claimed another.
     // Streamed by prefix in the boundary's rhythm — a commit, then the
     // frame's preview, per piece (a one-shot commit of the whole text
     // withholds the last code row for the preview instead, since it never
@@ -1244,8 +1242,8 @@ fn a_fence_line_previews_one_blank_placeholder_row() {
     let opener = stream(&mut render, "Intro.\n\n```");
     assert_eq!(
         opener,
-        vec!["  ".to_string(), "  ".to_string()],
-        "the opener after a paragraph break: the break's blank row and the placeholder"
+        vec!["  ".to_string()],
+        "the opener after a paragraph break: the row the strip already had"
     );
     // …and the placeholder is geometry, not content: the next line takes
     // its place rather than stacking under it.
@@ -1377,6 +1375,179 @@ fn a_labelled_link_still_forming_never_pads_the_strip() {
                 );
             }
         });
+    }
+}
+
+/// Every character of `rows` beside the colour and modifiers it wears.
+fn dressed(rows: &[Line<'_>]) -> Vec<(char, Option<Color>, Modifier)> {
+    rows.iter()
+        .flat_map(|line| &line.spans)
+        .flat_map(|span| {
+            span.content
+                .chars()
+                .map(|c| (c, span.style.fg, span.style.add_modifier))
+        })
+        .collect()
+}
+
+#[test]
+fn a_growing_line_only_ever_gains_text_as_its_markers_close() {
+    // `docs/rendering/markdown.md` *A marker still open*. A model's short
+    // updates between tool calls are full of code spans and bold, and the
+    // strip used to draw the line still streaming from its raw source: a
+    // `` `cargo te `` showed its backtick in the reply's own colour, then
+    // the closer landed and the word jumped a column left and changed
+    // colour, on every span of every update. The line now reads as it will
+    // once its markers close, so each character arrives where it stays and
+    // in the dress it keeps.
+    for reply in [
+        "Run `cargo test --lib` and read **the first failure** before *anything* else.",
+        "**Updated** the `StreamRender` preview, ~~not~~ the `commit` path.",
+        "***Both*** open the line, and `code` ends *it*",
+        "`cargo fmt` first",
+        "- **Fixed:** `src/ui/live.rs` pads *below* the preview",
+        "1. Read `a.rs`, then ***both*** of the _others_",
+        "> **Note:** the `footer` never moves",
+        "## Fixing `live_height` for **short** screens",
+        "``a `tick` inside`` a **`bold code`** span (**nested**)",
+        "\u{8fd9}\u{662f}**\u{91cd}\u{70b9}**\u{5185}\u{5bb9}\u{ff0c}\u{8bf7}\u{770b} `main.rs`\u{3002}",
+    ] {
+        let whole = dressed(&message_lines(Role::Assistant, reply, 200));
+        let mut render = StreamRender::new();
+        for end in (1..=reply.len()).filter(|&end| reply.is_char_boundary(end)) {
+            let prefix = &reply[..end];
+            assert!(render.commit(prefix, 200).is_empty());
+            let strip = dressed(&render.preview(prefix, 200, usize::MAX));
+            // A heading's level and a numbered item are known a character
+            // later: the same text in the same place, in another dress.
+            if prefix.bytes().all(|b| b == b'#' || b.is_ascii_digit()) {
+                continue;
+            }
+            assert!(
+                whole.starts_with(&strip),
+                "{prefix:?} shows {:?}\nof {:?}",
+                strip.iter().map(|(c, ..)| c).collect::<String>(),
+                whole.iter().map(|(c, ..)| c).collect::<String>(),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_forming_table_never_shows_a_cell_s_raw_markers() {
+    // The same in the one cell no `|` has closed yet, whose raw markers a
+    // grid would have fit its column to.
+    let reply = "| File | What |\n|---|---|\n| `live.rs` | **pads** the *preview* |\n\
+        | `strip.rs` | ~~drops~~ keeps `rows` |\n\nDone.";
+    for width in [24u16, 40, 100] {
+        let mut render = StreamRender::new();
+        for end in (1..=reply.len()).filter(|&end| reply.is_char_boundary(end)) {
+            let prefix = &reply[..end];
+            let mut screen = render.commit(prefix, width);
+            screen.extend(render.preview(prefix, width, usize::MAX));
+            let screen: Vec<String> = screen.iter().map(plain).collect();
+            assert!(
+                !screen.iter().any(|row| row.contains(['*', '`', '~'])),
+                "w={width} {prefix:?}\n{}",
+                screen.join("\n")
+            );
+        }
+        // At 24 columns the grid itself re-fits as its cells grow, into
+        // records and back, whatever they hold.
+        if width > 24 {
+            assert_eq!(first_padded_strip(reply, width), None, "w={width}");
+        }
+    }
+}
+
+#[test]
+fn a_fence_s_own_marker_never_shows() {
+    // A ``` opens or closes a block and shows as nothing. Streamed a
+    // character at a time its first two backticks used to be drawn, as
+    // prose before a block and as a line of code at its end, and vanished
+    // when the third arrived.
+    let reply = "Intro.\n\n```py\nx = 1\n```\n\n1. Then:\n   ~~~~\n   y = 2\n   ~~~~\nDone.";
+    let mut render = StreamRender::new();
+    for end in 1..=reply.len() {
+        let prefix = &reply[..end];
+        let mut screen = render.commit(prefix, 80);
+        screen.extend(render.preview(prefix, 80, usize::MAX));
+        assert!(
+            !screen.iter().any(|row| plain(row).contains(['`', '~'])),
+            "{prefix:?} shows {:?}",
+            screen.iter().map(plain).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn a_backtick_that_starts_a_line_of_code_shows_with_the_next_character() {
+    // Inside a block the same run may be code: a template literal's. The
+    // row it will take is already the strip's.
+    let mut render = StreamRender::new();
+    let mut strip = |text: &str| {
+        let _ = render.commit(text, 80);
+        let rows = render.preview(text, 80, usize::MAX);
+        rows.iter().map(plain).collect::<Vec<_>>()
+    };
+    assert_eq!(strip("```js\nlet a =\n`"), ["  "]);
+    assert_eq!(strip("```js\nlet a =\n`h"), ["  `h"]);
+}
+
+#[test]
+fn a_task_box_takes_the_bullet_s_place_and_moves_nothing() {
+    // `- [x] ` used to be spelled out behind the item's bullet, then fold
+    // into one glyph and pull the row back three columns.
+    for reply in [
+        "- [x] **Done** with `it`",
+        "2. > 3. [ ] later",
+        "* [X] done",
+    ] {
+        let whole = plain(&message_lines(Role::Assistant, reply, 80)[0]);
+        let boxed = whole
+            .chars()
+            .position(|c| "\u{2610}\u{2611}".contains(c))
+            .unwrap();
+        let mut render = StreamRender::new();
+        for end in 1..=reply.len() {
+            let prefix = &reply[..end];
+            let _ = render.commit(prefix, 80);
+            let strip = plain(&render.preview(prefix, 80, usize::MAX)[0]);
+            assert!(!strip.contains(['[', ']']), "{prefix:?} shows {strip:?}");
+            for (i, (c, whole)) in strip.chars().zip(whole.chars()).enumerate() {
+                assert!(
+                    c == whole || i == boxed || (whole == ' ' && i < boxed),
+                    "{prefix:?} shows {strip:?} of {whole:?}"
+                );
+            }
+        }
+    }
+    // A bracket that is no box shows as soon as that is known.
+    let mut render = StreamRender::new();
+    assert_eq!(
+        plain(&render.preview("- [the docs", 80, usize::MAX)[0]),
+        "\u{25cf} \u{2022} [the docs"
+    );
+}
+
+#[test]
+fn a_marker_that_never_closes_is_the_text_it_is_once_its_line_ends() {
+    // Only the line still streaming is read ahead: CommonMark leaves an
+    // unclosed marker literal, and so do the strip and scrollback as soon as
+    // the line has ended.
+    for (line, shown) in [
+        ("Pass *args to it", "Pass *args to it"),
+        ("An odd ` tick", "An odd ` tick"),
+        ("A **bold start", "A **bold start"),
+    ] {
+        let ended = format!("{line}\nnext");
+        let mut render = StreamRender::new();
+        let mut screen: Vec<String> = render.commit(&ended, 80).iter().map(plain).collect();
+        screen.extend(render.preview(&ended, 80, usize::MAX).iter().map(plain));
+        assert_eq!(screen, [format!("\u{25cf} {shown}"), "  next".to_string()]);
+        let mut render = StreamRender::new();
+        let finished: Vec<String> = render.finish(line, 80).iter().map(plain).collect();
+        assert_eq!(finished, [format!("\u{25cf} {shown}")]);
     }
 }
 

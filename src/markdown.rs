@@ -208,6 +208,18 @@ impl BlockScanner {
         self.in_indented
     }
 
+    /// Whether `line`, still streaming, may be the open block's closing fence
+    /// arriving: its marker and nothing else, short of the fence's length.
+    #[must_use]
+    pub fn may_be_closing(&self, line: &str) -> bool {
+        let run = line.trim_start_matches(' ');
+        self.open.is_some_and(|(ch, len)| {
+            line.len() - run.len() <= 3
+                && (1..len).contains(&run.len())
+                && run.chars().all(|c| c == ch)
+        })
+    }
+
     /// Classify the next source `line`, advancing the fence/indent state. The
     /// verdict for a line depends only on the lines before it (a left-to-right
     /// scan), so it never changes once made — the property scrollback commits
@@ -793,12 +805,149 @@ pub fn forming_link(text: &str) -> Option<FormingLink<'_>> {
     })
 }
 
+/// The characters that open and close emphasis, strikethrough and code spans.
+const MARKERS: [char; 4] = ['*', '_', '~', '`'];
+
+/// The most openers [`close_open_markers`] closes, innermost first. Real
+/// prose nests two or three; a line of nothing but openers would otherwise
+/// nest a node for each, and rendering recurses into every one.
+const MAX_CLOSED_OPENERS: usize = 8;
+
+/// `text` — the inline source of a line still streaming — closed where it
+/// stands, so it reads as it will once the markers it has open are closed
+/// (`docs/rendering/markdown.md` *A marker still open*):
+///
+/// - a code span or emphasis still open is closed after its last character:
+///   ``Run `cargo te`` previews as ``Run `cargo te` ``;
+/// - a marker the text ends on, which the next character makes an opener, a
+///   closer or plain text, is left out until that character arrives;
+/// - an opener that isn't at the start of a word — a product's `5*3`, a
+///   glob's `src/*.rs` — is taken for the text it nearly always turns out to
+///   be, and stays.
+///
+/// Only the strip previews with this: a line that has ended keeps an unclosed
+/// marker as the literal text CommonMark makes it, and no row of an open
+/// line reaches scrollback ([`has_open_inline`]). The finished line is never
+/// narrower than its preview, so what the strip shows only grows. Text with
+/// nothing open comes back untouched.
+#[must_use]
+pub fn close_open_markers(text: &str) -> Cow<'_, str> {
+    // Nearly every line has no marker at all, and is told apart without a
+    // parse.
+    if !text.contains(MARKERS) {
+        return Cow::Borrowed(text);
+    }
+    let undecided = trailing_markers(text);
+    let scan = InlineScan::scan(text);
+    if scan.open_code.is_none() && scan.open_words(text).next().is_none() {
+        // Whatever the text ends on either closed what was open, and stays,
+        // or matched nothing yet.
+        return Cow::Borrowed(if undecided < text.len() && !scan.ends_on_a_node() {
+            &text[..undecided]
+        } else {
+            text
+        });
+    }
+    // The markers it ends on go, and what they had closed is open again: the
+    // closers below put it back.
+    let text = &text[..undecided];
+    let mut closed = String::with_capacity(text.len() + 8);
+    match InlineScan::scan(text).open_code {
+        // A run with nothing but spaces after it is the marker the text
+        // ends on, a space later.
+        Some((at, run)) if text[at + run..].trim().is_empty() => {
+            return close_open_markers(&text[..at]);
+        }
+        Some((_, run)) => {
+            // Backticks it ends on are the closing run, still arriving: no
+            // backslash escapes one inside a code span.
+            closed.push_str(text.trim_end_matches('`'));
+            closed.extend(std::iter::repeat_n('`', run));
+        }
+        None => closed.push_str(text),
+    }
+    let scan = InlineScan::scan(&closed);
+    let open: Vec<DelimRun> = scan.open_words(&closed).collect();
+    let open = &open[open.len().saturating_sub(MAX_CLOSED_OPENERS)..];
+    let Some(outermost) = open.first() else {
+        return if closed == text {
+            Cow::Borrowed(text)
+        } else {
+            Cow::Owned(closed)
+        };
+    };
+    // An opener that is staying text is escaped, or a closer appended below
+    // would pair with it; the ones outside the outermost it closes can't be
+    // reached.
+    let mut out = String::with_capacity(closed.len() + 16);
+    let mut from = 0;
+    for run in scan
+        .open_runs()
+        .filter(|run| run.at > outermost.at && !run.opens_a_word(&closed))
+    {
+        out.push_str(&closed[from..run.at]);
+        for _ in 0..run.len {
+            out.push('\\');
+            out.push(run.ch);
+        }
+        from = run.at + run.len;
+    }
+    out.push_str(&closed[from..]);
+    // A closer after a space, or after a backslash, would close nothing.
+    out.truncate(out.trim_end().len());
+    if ends_escaping(&out) {
+        out.pop();
+    }
+    for run in open.iter().rev() {
+        out.extend(std::iter::repeat_n(run.ch, run.len));
+    }
+    Cow::Owned(out)
+}
+
+/// `line`, still streaming, without what it opens on while the next character
+/// decides what that is and it holds nothing else past its quote and list
+/// markers (`docs/rendering/markdown.md` *A marker still open*): a `*` may
+/// become a list item, bold text or a rule across the page, a backtick a code
+/// span or a fence, and an item's `[x]` its task box. The strip draws none of
+/// them until it knows.
+#[must_use]
+pub fn without_undecided_opening(line: &str) -> &str {
+    let head = &line[..trailing_markers(line)];
+    if block_prefix_len(head) == head.len() {
+        return head;
+    }
+    let (prefix, content) = line.split_at(block_prefix_len(line));
+    let in_item = prefix.trim_end().ends_with(|c: char| "-*+.)".contains(c));
+    let forming_box = matches!(content, "[" | "[ " | "[x" | "[X" | "[ ]" | "[x]" | "[X]");
+    if in_item && forming_box { prefix } else { line }
+}
+
+/// Where the markers `text` ends on begin: its length when it ends on none.
+/// One a backslash escapes is text, not a marker.
+fn trailing_markers(text: &str) -> usize {
+    let head = text.trim_end_matches(MARKERS).len();
+    // The markers are ASCII, one byte each.
+    if head < text.len() && ends_escaping(&text[..head]) {
+        head + 1
+    } else {
+        head
+    }
+}
+
+/// Whether `text` ends on a backslash that would escape the next character:
+/// an odd run of them.
+fn ends_escaping(text: &str) -> bool {
+    text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
 /// One delimiter run (`*`, `_`, or a `~~` pair) and what CommonMark's flanking
 /// rules let it do.
 #[derive(Debug, Clone, Copy)]
 struct DelimRun {
     /// The marker character.
     ch: char,
+    /// The byte offset of its first marker.
+    at: usize,
     /// Markers not yet consumed by a match.
     len: usize,
     /// The run's original length (the rule of three reads it).
@@ -842,11 +991,37 @@ impl DelimRun {
         let len = end - start; // the markers are ASCII: bytes == chars
         Self {
             ch,
+            at: start,
             len,
             orig: len,
             can_open,
             can_close,
         }
+    }
+}
+
+impl DelimRun {
+    /// Whether the run, at its place in `text`, stands at the start of a word
+    /// — where emphasis opens in prose. The flanking rules let a run open in
+    /// the middle of one too, which is a product or a power (`5*3`, `2**3`)
+    /// far more often, and before a path's next part, which is a glob
+    /// (`src/*.rs`, `**/*.rs`): [`close_open_markers`] leaves those as text.
+    fn opens_a_word(&self, text: &str) -> bool {
+        let after = self.at + self.orig;
+        let starts = match text[..self.at].chars().next_back() {
+            None => true,
+            Some(c) if c.is_ascii() => c.is_ascii_whitespace() || "([{<\"'-:,;|!?>*_~".contains(c),
+            // CJK puts no space between words; any other letter is one.
+            Some(c) => !c.is_alphanumeric() || is_cjk(c),
+        };
+        let leads = match text[after..].chars().next() {
+            None => false,
+            Some(c) if self.orig > 1 => c != '/',
+            Some(c) => {
+                !c.is_ascii() || c.is_ascii_alphanumeric() || "`\"'([{<$@#\\*_~!".contains(c)
+            }
+        };
+        starts && leads
     }
 }
 
@@ -898,6 +1073,10 @@ struct InlineScan {
     stack: Vec<Option<usize>>,
     /// An unsettled construct was seen (see [`has_open_inline`]).
     open: bool,
+    /// The first backtick run nothing closes — its byte offset and length:
+    /// the code span the next run of that length would make
+    /// ([`close_open_markers`]).
+    open_code: Option<(usize, usize)>,
     /// The last link or image whose destination no `)` closes — one still
     /// arriving ([`forming_link`]).
     forming: Option<Forming>,
@@ -915,9 +1094,24 @@ struct Forming {
     image: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many bytes [`InlineScan::scan`] has been given on this thread —
+    /// what a test reads to pin a cost by counting it.
+    static SCANNED_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many bytes [`InlineScan::scan`] has been given on this thread so far.
+#[cfg(test)]
+fn scanned_bytes() -> u64 {
+    SCANNED_BYTES.with(std::cell::Cell::get)
+}
+
 impl InlineScan {
     /// Tokenize `text` and resolve its emphasis.
     fn scan(text: &str) -> Self {
+        #[cfg(test)]
+        SCANNED_BYTES.with(|n| n.set(n.get() + text.len() as u64));
         let mut scan = Self {
             pieces: Vec::new(),
             prev: Vec::new(),
@@ -926,6 +1120,7 @@ impl InlineScan {
             tail: None,
             stack: Vec::new(),
             open: false,
+            open_code: None,
             forming: None,
         };
         let brackets = Brackets::new(text);
@@ -962,6 +1157,7 @@ impl InlineScan {
                         let run = rest.bytes().take_while(|&b| b == b'`').count();
                         plain.push_str(&rest[..run]);
                         scan.open = true;
+                        scan.open_code.get_or_insert((i, run));
                         i += run;
                     }
                 }
@@ -1043,12 +1239,37 @@ impl InlineScan {
         scan.process_emphasis();
         // A run that can still open, unmatched, waits on a closer that may
         // stream in later.
-        scan.open |= scan
-            .stack
+        if scan.open_runs().next().is_some() {
+            scan.open = true;
+        }
+        scan
+    }
+
+    /// The runs that can still open emphasis and that nothing has closed, in
+    /// line order, each with the markers it has left.
+    fn open_runs(&self) -> impl Iterator<Item = DelimRun> + '_ {
+        self.stack
             .iter()
             .flatten()
-            .any(|&id| matches!(scan.pieces[id], Piece::Delim(d) if d.can_open && d.len > 0));
-        scan
+            .filter_map(|&id| match self.pieces[id] {
+                Piece::Delim(d) if d.can_open && d.len > 0 => Some(d),
+                _ => None,
+            })
+    }
+
+    /// The [`Self::open_runs`] of `text`, the line scanned, that stand where
+    /// emphasis opens in prose ([`DelimRun::opens_a_word`]).
+    fn open_words<'a>(&'a self, text: &'a str) -> impl Iterator<Item = DelimRun> + 'a {
+        self.open_runs().filter(|run| run.opens_a_word(text))
+    }
+
+    /// Whether the line ends on a finished node: every marker it ends on
+    /// closed something.
+    fn ends_on_a_node(&self) -> bool {
+        std::iter::successors(self.tail, |&id| self.prev[id])
+            // A run every marker of which was matched is no text.
+            .find(|&id| !matches!(self.pieces[id], Piece::Delim(d) if d.len == 0))
+            .is_some_and(|id| matches!(self.pieces[id], Piece::Node(_)))
     }
 
     /// Append a piece at the end of the list, returning its arena id.
@@ -2379,6 +2600,138 @@ mod tests {
             ("| é | ü", "| é |", " ü"),
         ] {
             assert_eq!(split_last_cell(row), (before, last), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn open_markers_close_where_the_line_stands() {
+        // The line still streaming, as the strip previews it
+        // (`docs/rendering/markdown.md` *A marker still open*): what is open
+        // is closed, innermost first, and a marker with nothing after it yet
+        // is left out, so the source on the left reads as the one on the
+        // right.
+        for (growing, preview) in [
+            ("Run `cargo te", "Run `cargo te`"),
+            ("Run `cargo test` th", "Run `cargo test` th"),
+            ("a **bold wor", "a **bold wor**"),
+            ("a __bold wor", "a __bold wor__"),
+            ("an *it", "an *it*"),
+            ("an _it", "an _it_"),
+            ("a ~~stri", "a ~~stri~~"),
+            ("***both", "***both***"),
+            ("**bold and *both", "**bold and *both***"),
+            ("**bold `co", "**bold `co`**"),
+            // Code is read before emphasis: a marker inside it is its text.
+            ("Run `ls *a **b", "Run `ls *a **b`"),
+            ("(**Note", "(**Note**"),
+            ("\u{201c}*so", "\u{201c}*so*"),
+            ("\u{8fd9}\u{662f}**\u{91cd}", "\u{8fd9}\u{662f}**\u{91cd}**"),
+            // A space no word has followed yet would keep the closer from
+            // closing, and shows nothing at the end of a row.
+            ("**bold ", "**bold**"),
+            ("**bold `co` ", "**bold `co`**"),
+            // A marker that just arrived opens, closes or means nothing:
+            // the next character says which.
+            ("Run `", "Run "),
+            ("Run ``", "Run "),
+            ("a **", "a "),
+            ("a *", "a "),
+            ("a ~~", "a "),
+            ("**`", ""),
+            ("*", ""),
+            ("snake_", "snake"),
+            ("5 *", "5 "),
+            // Half of a closer that arrives in two parts.
+            ("**bold*", "**bold**"),
+            ("``a `b` c`", "``a `b` c``"),
+        ] {
+            assert_eq!(close_open_markers(growing), preview, "{growing:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_with_nothing_open_is_previewed_as_it_is() {
+        for settled in [
+            "",
+            "plain words",
+            "**bold** and `code`",
+            "**bold**",
+            "`code`",
+            "*it*",
+            "a*b*",
+            "2 * 3",
+            "a ** b",
+            "snake_case_name",
+            r"\*not open",
+            "Done!",
+            "[the do",
+            // Never an opener at a word's start, so never taken for one: a
+            // product, a power, a glob, intraword underscores.
+            "5*3 boxes",
+            "2**3 is",
+            "src/*.rs files",
+            "**/*.rs files",
+            "a *.rs file",
+            "`code`*2 is",
+        ] {
+            assert!(
+                matches!(close_open_markers(settled), Cow::Borrowed(same) if same == settled),
+                "{settled:?} -> {:?}",
+                close_open_markers(settled)
+            );
+        }
+    }
+
+    #[test]
+    fn a_marker_that_opens_nothing_stays_put_inside_what_is_closed() {
+        // It is written out as text, or the closer appended for the run
+        // around it would pair with it instead.
+        for (growing, reads) in [
+            (
+                "**every *.rs",
+                vec![Inline::Bold(vec![Inline::Text("every *.rs".into())])],
+            ),
+            (
+                "**is 2*3 and a",
+                vec![Inline::Bold(vec![Inline::Text("is 2*3 and a".into())])],
+            ),
+            (
+                "*a **/x",
+                vec![Inline::Italic(vec![Inline::Text("a **/x".into())])],
+            ),
+        ] {
+            assert_eq!(
+                parse_inline(&close_open_markers(growing)),
+                reads,
+                "{growing:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn closing_a_long_line_of_openers_scans_it_a_few_times_at_most() {
+        // The strip renders the growing line again on every chunk, so a line
+        // of nothing but openers must not cost a scan for each of them, nor
+        // leave a node inside a node for each.
+        fn depth(nodes: &[Inline]) -> usize {
+            let inside = |node: &Inline| match node {
+                Inline::Bold(nodes) | Inline::Italic(nodes) | Inline::Strike(nodes) => {
+                    1 + depth(nodes)
+                }
+                _ => 0,
+            };
+            nodes.iter().map(inside).max().unwrap_or(0)
+        }
+        for unit in [
+            "**a ", "`a ", "*a _b ", "``a `b", "~~a **", "a_ ", "` ", "`` ` ",
+        ] {
+            let line = unit.repeat(20_000 / unit.len());
+            let before = scanned_bytes();
+            let closed = close_open_markers(&line).into_owned();
+            let scans = (scanned_bytes() - before) / line.len() as u64;
+            assert!(scans <= 5, "{unit:?} was scanned {scans} times over");
+            let nested = depth(&parse_inline(&closed));
+            assert!(nested <= MAX_CLOSED_OPENERS, "{unit:?} nests {nested} deep");
         }
     }
 

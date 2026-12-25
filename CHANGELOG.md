@@ -58,6 +58,10 @@ release heading when a version is cut.
   ends a column sooner, and the character that doesn't fit starts the next one
   and takes the cursor along.
 
+- **Bold text and code look finished from their first letter.** A reply still
+  being written showed its raw `**` and backticks, and the line jumped and
+  changed colour as the closing ones arrived.
+
 - **A long message stays put while you move through it.** Once it outgrew the
   box, the cursor was stuck on the last row and ↑ scrolled the text under it.
   Now the text moves only when the cursor reaches the edge. ↑ and ↓ also go

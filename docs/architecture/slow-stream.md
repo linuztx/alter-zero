@@ -222,8 +222,9 @@ amount only the layout knows), so `StreamRender` keeps a **floor**: the
 height of the last preview, lowered by every row `commit` moves to
 scrollback, and `preview` pads its rows with blank ones up to it — the
 rows the next content will land on. The closer's case keeps the slot and
-its gap; the opener's case keeps the row the `` `` `` prose held a token
-earlier; the table's case keeps the wrapped header's rows until its data
+its gap; the opener's case kept the row the `` `` `` prose held a token
+earlier (that prose is no longer drawn, `docs/rendering/markdown.md` *A marker
+still open*); the table's case keeps the wrapped header's rows until its data
 rows fill them. The padding is geometry, not content: the next content
 takes those rows rather than stacking under them, the tail-follow cap
 spends its rows on content first, the bullet-home case is untouched (a
@@ -272,11 +273,14 @@ microseconds.
 - **A commit repaints the region in full** (`prev` is dropped, since the
   rows moved). The region's rows at its new position never overlap its old
   ones, so there is no diff to take; 1.6 KB a committed line is the cost.
-- **The partial states themselves** — a `**` shown literal until it closes, a
-  `##` styled as its level settles, a header row shown as prose until the
-  delimiter confirms it — are the strip's, never scrollback's, and they are
-  what any streaming renderer shows at a slow pace. Hiding them would mean
-  showing nothing for the line, which is worse.
+- **Some partial states** — a `##` styled as its level settles, a header row
+  shown as prose until the delimiter confirms it, a `[label]` in its brackets
+  until its `(` arrives — are the strip's, never scrollback's: what the text
+  is so far, with nothing yet to say it will be anything else. A marker is
+  not one of them any more. A `**` or a backtick used to be drawn too, on the
+  reasoning that hiding it would mean showing nothing for the line; it only
+  means showing the line without it, which is what the finished line does
+  (`docs/rendering/markdown.md` *A marker still open*).
 
 ## Testing
 
@@ -297,7 +301,7 @@ microseconds.
   `the_strip_never_shrinks_between_two_tokens_without_a_commit` (two
   fenced blocks between paragraphs and a two-row table, every prefix,
   three widths) and `a_fence_line_previews_one_blank_placeholder_row` (the
-  closer's one blank row, the opener's break-plus-placeholder, the next
+  closer's one blank row, the opener keeping the row the strip had, the next
   line replacing it, the bullet home untouched);
   `a_forming_table_of_labelled_links_never_pads_the_strip` and
   `a_labelled_link_still_forming_never_pads_the_strip` (no padding row while

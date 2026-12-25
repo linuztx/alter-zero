@@ -1307,6 +1307,8 @@ of each.
    trims them too, both gated on `!in_code` so a blank inside an open fence
    survives), `StreamRender::preview` renders
    just that last line for the strip (cheap enough to redraw every animation frame),
+   a marker still open in it closed where the text stands
+   (`docs/rendering/markdown.md` *A marker still open*),
    and `StreamRender::finish` flushes the remainder on `StreamDone`. The tests
    `ui::tests::incremental_commits_reconstruct_the_whole_reply`,
    `stream_render_is_prefix_stable_over_every_prefix`, and

@@ -68,12 +68,11 @@ pub struct StreamRender {
     /// content and the region is content-anchored, so a preview that shrinks
     /// by more than what committed lifts the box — and drops it again a
     /// token later, once the next line lands. A slow model makes that a
-    /// visible bounce (`docs/architecture/slow-stream.md`): a fence marker renders no row
-    /// where its first two backticks did, a wrapped table header collapses
-    /// into a shorter grid or record when its delimiter confirms. So the
-    /// preview
-    /// is **padded with blank rows up to this floor** — the rows the next
-    /// content will land on — and the invariant every prefix holds is
+    /// visible bounce (`docs/architecture/slow-stream.md`): a closing fence leaves
+    /// nothing to show, a wrapped table header collapses into a shorter grid
+    /// or record when its delimiter confirms. So the preview is **padded with
+    /// blank rows up to this floor** — the rows the next content will land
+    /// on — and the invariant every prefix holds is
     /// `preview.len() + committed_now >= previous preview.len()`.
     preview_floor: usize,
 }
@@ -565,7 +564,8 @@ impl StreamRender {
         // The line is still growing, on every chunk: a URL running to its end
         // is looked up, never interned (`docs/rendering/links.md` *A URL still forming*),
         // and a link whose target is still arriving reads as its label
-        // (*A link still forming*).
+        // (*A link still forming*). `feed_growing_line` closes the markers it
+        // has open (`docs/rendering/markdown.md` *A marker still open*).
         let tail = crate::links::rendering_growing_line(tail_src, || {
             let mut tail = if tail_src.is_empty() && clone.in_table() {
                 Vec::new()
@@ -616,19 +616,18 @@ impl StreamRender {
         // Never fewer rows than the strip held a token ago, less what has
         // moved to scrollback since (`preview_floor`) — nor none at all
         // while rows have committed. Padded with blank rows, the rows the
-        // next content will land on. Three shapes used to shrink here and
-        // each lifted the box, then dropped it a token later — one frame at
-        // a fast stream, a visible bounce at a slow model's pace
-        // (`docs/architecture/slow-stream.md`): a closing ``` left nothing to preview, so
-        // the strip dropped its slot *and* its gap (two rows); an opener
-        // streamed a backtick at a time rendered no row where its `` `` ``
-        // prose had (one row); and a table header wrapped as prose collapsed
-        // into a shorter grid or record the moment its delimiter confirmed,
-        // or its grid into records when its first row arrived, at a narrow
-        // width. The padding is geometry, not content: the next content
-        // takes its rows, `finish` never sees it, and the batch render's
-        // trailing-blank trim is why the differential harness tolerates
-        // trailing blank rows beyond the batch render and nothing else.
+        // next content will land on. Two shapes are shorter than what stood
+        // here, and each used to lift the box, then drop it a token later —
+        // one frame at a fast stream, a visible bounce at a slow model's pace
+        // (`docs/architecture/slow-stream.md`): a closing ``` leaves nothing to preview,
+        // so the strip dropped its slot *and* its gap (two rows); and a table
+        // header wrapped as prose collapses into a shorter grid or record the
+        // moment its delimiter confirms, or its grid into records when its
+        // first row arrives, at a narrow width. The padding is geometry, not
+        // content: the next content takes its rows, `finish` never sees it,
+        // and the batch render's trailing-blank trim is why the differential
+        // harness tolerates trailing blank rows beyond the batch render and
+        // nothing else.
         let floor = self.preview_floor.min(max_rows).max(1);
         while rows.len() < floor {
             rows.push(Line::from(vec![Span::raw(INDENT.to_string())]));

@@ -652,6 +652,8 @@ already consults to keep an in-progress *code* line out of scrollback):
   run the next char **extends** (`` `x` `` + `` ` `` → `` `x`` `` breaks the
   exact-run match and the settled-looking span reverts to literal) — so
   `has_open_inline` also flags a line ending in `*`/`_`/`~`/`!`/`` ` ``.
+  The strip shows the withheld line all along, closed where it stands
+  (*A marker still open*, below).
 - **Bare URLs — the autolink withhold (`docs/rendering/links.md`).** URL detection flips
   on retroactively (`ht` is prose, `http://e` is a link — the whole word
   restyles blue+underlined), and a URL body reaching the line's end keeps
@@ -741,6 +743,67 @@ real providers' chunk framing, and `scripts/live_smoke.sh` drives the built
 binary through a live torture reply, a mid-stream Esc, and mid-stream resizes
 in tmux.
 
+### A marker still open
+
+A withheld line is still on screen: the strip previews it, a token at a time.
+It used to be drawn from its raw source, so every code span of a reply passed
+through the same three frames:
+
+```
+● Run `
+● Run `cargo te
+● Run cargo test
+```
+
+The backtick was drawn in the reply's own colour and the words after it were
+plain text; when the closer landed the span jumped a column to the left and
+turned the code colour, and anything after a wrap moved with it. `**bold**`
+jumped two columns and turned bold. A long reply shows this at its last line
+only, but the short updates an agent writes between tool calls *are* their
+last line, and they are full of spans: `Checking `src/ui/live.rs` for the
+**preview** rows.` flickered once for each.
+
+So on the line still growing, and only there, the strip shows what the line
+will read as once what it has open is closed
+(`markdown::close_open_markers`, through `ui::inline::preview_growing`):
+
+- **An open span is closed where the text stands**, innermost first:
+  ``Run `cargo te`` previews as ``Run `cargo te` `` and `**bold and *both` as
+  `**bold and *both***`. A code span is read before emphasis, so a `*` inside
+  one stays a character of it. Spaces the text ends on go first, since a
+  closer after a space closes nothing.
+- **A marker that has just arrived is left out** until the next character says
+  whether it opens, closes or is text. That covers the start of a line too
+  (`markdown::without_undecided_opening`), where one character more decides
+  between a list item, bold text and a rule across the page, or between a
+  code span and a fence, and an item's `[x]` before it folds into its box. A
+  closing fence's first backticks are left out the same way
+  (`BlockScanner::may_be_closing`).
+- **Only an opener at the start of a word is read as one.** The flanking rules
+  also let `5*3`, `2**3`, `src/*.rs` and `**/*.rs` open emphasis, and nothing
+  ever closes those; they stay as written, and are escaped inside a span that
+  is being closed so its closer can't pair with them.
+
+Every character then arrives where it stays, in the dress it keeps, and the
+finished line is never narrower than its preview, so the strip only grows.
+`a_growing_line_only_ever_gains_text_as_its_markers_close` holds exactly that
+over paragraphs, items, quotes, headings and CJK text, character by
+character.
+
+What it costs is a marker that never closes: `Pass *args to it` previews with
+`args to it` in italics until the line ends, then shows its star. Prose does
+that far less often than it closes a span, and scrollback never sees it. The
+committer withholds on the raw source (`has_open_inline`), as before, and a
+line that has ended renders as CommonMark reads it, in the strip as in
+scrollback. A trailing `\r` is the first half of a line's ending, so the line
+it closes counts as ended.
+
+A table row gets the same in its last cell, the one no `|` has closed yet
+(`ui::inline::preview_growing_in_row`), so a forming grid never fits a column
+to a marker. At most eight nested openers are closed, so a line of nothing
+but `**` can't build a tree a node deep for each. The Ctrl+O pager, open on a
+reply still streaming, shows its last line as written.
+
 ### Scrollback and the strip share one frontier
 
 The strip previews **exactly the rows `commit` is withholding** from scrollback:
@@ -749,9 +812,10 @@ sequence `committed` indexes. That one shared frontier is the whole contract —
 `committed ++ preview == assistant_lines(prefix)` at every instant, so the reply
 is always fully on screen, split between scrollback and the strip, with nothing
 shown twice. The line still growing is rendered the way the strip renders it,
-which never draws what its finished form won't: a bare URL running to its end
-carries no target yet, and a link whose target is still arriving reads as its
-label, or a link with no label as its address so far
+which never draws what its finished form won't: a marker still open is closed
+where the text stands (*A marker still open*, above), a bare URL running to
+its end carries no target yet, and a link whose target is still arriving
+reads as its label, or a link with no label as its address so far
 (`docs/rendering/links.md` *A URL still forming*, *A link still forming*). The streaming tests hold the screen to that render of the reply so
 far (`ui::tests::reply_so_far`).
 

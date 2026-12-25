@@ -198,8 +198,10 @@ pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
 /// and the strip together must show — with its last line rendered the way
 /// the strip renders a line still growing: a URL running to its end may yet
 /// grow, so it carries a target only if one was interned already
-/// (`docs/rendering/links.md` *A URL still forming*), and a link whose target
-/// is still arriving reads as its label (*A link still forming*).
+/// (`docs/rendering/links.md` *A URL still forming*), a link whose target is
+/// still arriving reads as its label (*A link still forming*), and a marker
+/// still open is closed where the text stands (`docs/rendering/markdown.md`
+/// *A marker still open*).
 pub(super) fn reply_so_far(prefix: &str, width: u16) -> Vec<Line<'static>> {
     let growing = prefix.rsplit('\n').next().unwrap_or_default();
     crate::links::rendering_growing_line(growing, || {
