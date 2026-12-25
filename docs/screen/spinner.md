@@ -38,7 +38,7 @@ wave        ⠒⠉⠉⠒⠤⣀⣀⠤    ⣀⡠⠔⠊⠉⠑⠢⢄    ⠑⠢⢄⣀
 sparkle     ·           ✲           ✽
 orbit       ⠎⠶           ⠶ ⠉⠁        ⠶  ⠰
 gravity     ⣤⣀⣀⣀⣀⣀⣀⣀    ⣀⣀⣛⣀⣀⣀⣀⣀    ⣀⣀⣀⣠⣄⣀⣀⣀
-heartbeat   ⠤⠔ ⠸⡦⠔⠢⠤    ⠤⠔⠤⡸⡆ ⠢⠤    ⠠⠔⠤⡸⡦⠔⠢
+heartbeat   ⠤⠔ ⠸⡤⠔⠢⠤    ⠤⠔⠤⡸⡄ ⠢⠤    ⠠⠔⠤⡸⡤⠔⠢
 comet       ⠉⠙⠶         ⠈⠉⠒⠒⠶⠆         ⠒⠒⠒⢤⣤
 whirl       ⠊            ⡱          ⢎⡠
 bars        ▁▅▂▄▄       ▁▄▁▂▃       ▂▂▁▅▄
@@ -183,9 +183,10 @@ braille.
   whole in the top two dot rows. It wears the accent at the left wall and the
   link colour at the right, and the cell it sits in takes its colour.
 - **`heartbeat`** draws `SPINNER_HEARTBEAT_TRACE` a dot column at a time:
-  the small bump, the dip, the spike, the rounder bump. The line burns down
-  behind the pen and three columns stay clear ahead of it, so it never runs
-  into its own old trace.
+  the small bump, the dip, the spike, the rounder bump. The spike is one dot
+  wide and the only thing to reach the top row; with its fall as high as its
+  rise it was a block. The line burns down behind the pen and three columns
+  stay clear ahead of it, so it never runs into its own old trace.
 - **`comet`** comes in high on the left and goes out low on the right, a dot
   column every 48 ms. The head is three columns two dots deep. Each column
   glows from the moment the head reaches it and burns out where it is, which
@@ -249,7 +250,7 @@ columns over this catalog — the preview sits **beside** the list, the
     sparkle     ✽             Gravity
     orbit        ⠶ ⠈⠁         A ball hopping wall to wall at a steady pace
   → gravity     ⣀⣀⣀⣠⣄⣀⣀⣀ ✓
-    heartbeat   ⠤⠔⠤⡸⡆ ⠢⠤      ⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (0s · esc to interrupt)
+    heartbeat   ⠤⠔⠤⡸⡄ ⠢⠤      ⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (0s · esc to interrupt)
     comet         ⠒⠒⠒⠲⣤
     (7/11)
 
@@ -269,7 +270,7 @@ On a narrower one the same preview stacks under the list:
     sparkle     ✽
     orbit        ⠶ ⠈⠁
   → gravity     ⣀⣀⣀⣠⣄⣀⣀⣀ ✓
-    heartbeat   ⠤⠔⠤⡸⡆ ⠢⠤
+    heartbeat   ⠤⠔⠤⡸⡄ ⠢⠤
     comet         ⠒⠒⠒⠲⣤
     (7/11)
 

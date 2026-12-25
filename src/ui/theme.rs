@@ -3352,8 +3352,8 @@ pub(super) const SPINNER_ORBIT_TRAIL: [(Duration, f32); 3] = [
 pub(super) const SPINNER_HEARTBEAT_SWEEP: Duration = Duration::from_millis(1200);
 
 /// The trace the pen draws, as the top and bottom dot row of each column:
-/// the small bump before the beat, the dip, the spike and its fall, and the
-/// rounder bump after it.
+/// the small bump before the beat, the dip, the spike, one dot wide, and its
+/// fall below the line, and the rounder bump after it.
 pub(super) const SPINNER_HEARTBEAT_TRACE: [(usize, usize); 16] = [
     (2, 2),
     (2, 2),
@@ -3363,7 +3363,7 @@ pub(super) const SPINNER_HEARTBEAT_TRACE: [(usize, usize); 16] = [
     (2, 2),
     (3, 3),
     (0, 2),
-    (1, 3),
+    (2, 3),
     (2, 2),
     (2, 2),
     (1, 1),

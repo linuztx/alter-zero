@@ -668,6 +668,18 @@ fn the_heartbeat_is_traced_by_a_pen_that_never_meets_its_old_line() {
     );
 }
 
+#[test]
+fn the_heartbeats_spike_is_one_dot_wide() {
+    // Its fall came down from nearly as high as its rise, so the spike was a
+    // block two dots wide. The line either side of it stays at rest or under.
+    let beat = dots(&frame(Spinner::Heartbeat, 1_150));
+    let spike: Vec<(usize, usize)> = beat
+        .into_iter()
+        .filter(|&(col, row)| (5..=10).contains(&col) && row < 2)
+        .collect();
+    assert_eq!(spike, [(7, 0), (7, 1)]);
+}
+
 // ===== fast =====
 
 #[test]
