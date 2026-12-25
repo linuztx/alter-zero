@@ -336,7 +336,7 @@ fn a_refusal_takes_the_search_lines_place_in_red() {
     let buf = render(&app, 80, 24);
     assert_eq!(rows(&buf)[4], "  This conversation is open in another app");
     assert_eq!(buf[(2, 4)].fg, error_color());
-    assert_eq!(rows(&render(&app, 24, 24))[4], "  This conversation is …");
+    assert_eq!(rows(&render(&app, 24, 24))[4], "  This conversation is…");
 }
 
 #[test]

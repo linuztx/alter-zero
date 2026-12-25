@@ -9,8 +9,8 @@ use crate::ui::theme::{
 };
 use crate::ui::tool::{running_command_lines, tool_full_lines};
 use crate::ui::wrap::{
-    WrapMode, cols, ellipsize, ellipsize_middle, ellipsize_path, ellipsize_start, truncate_cols,
-    wrap_output, wrap_verbatim,
+    WrapMode, clamp_spans, cols, ellipsize, ellipsize_middle, ellipsize_path, ellipsize_start,
+    truncate_cols, wrap_output, wrap_verbatim,
 };
 
 /// The columns ratatui paints `text` into: a cluster at a time, each as wide
@@ -112,6 +112,25 @@ fn ellipsize_marks_a_cut_and_keeps_fitting_text_whole() {
     // Degenerate budgets never panic and never overflow.
     assert_eq!(ellipsize("text", 0), "");
     assert_eq!(ellipsize("text", 1), "…");
+}
+
+#[test]
+fn a_cut_between_two_words_ends_against_the_first() {
+    // `too …` reads as a word gone missing, not as a row cut short.
+    assert_eq!(ellipsize("this is too long", 13), "this is too…");
+    assert_eq!(ellipsize("this is too long", 9), "this is…");
+    assert_eq!(ellipsize("a  b", 3), "a…");
+    assert_eq!(ellipsize("   indented", 3), "  …", "the indent stays put");
+    // A row of spans is cut the same, whichever span the space is in.
+    let cut = |spans: &[&str], width| {
+        let spans = spans.iter().map(|text| Span::raw(text.to_string()));
+        plain(&clamp_spans(spans.collect(), width))
+    };
+    assert_eq!(cut(&["two ", "words here"], 5), "two…");
+    assert_eq!(cut(&["two", " ", "words here"], 5), "two…");
+    assert_eq!(cut(&["two ", "words here"], 11), "two words…");
+    assert_eq!(cut(&["two ", "words here"], 14), "two words here");
+    assert_eq!(cut(&["  ", "indented"], 3), "  …");
 }
 
 #[test]
