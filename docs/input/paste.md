@@ -31,10 +31,35 @@ ordinary typing (and `tmux send-keys -l`) produces. So:
 - **Fast typing / a key burst** → many `Event::Key`s, typed verbatim, coalesced
   into one repaint by `PasteBurst` (unchanged; `smoke.sh` Phase 6).
 
-`main.rs` routes `Event::Paste(text)` to `App::on_paste(&text)` (conversation
-view only — the Ctrl+O overlay has no composer, like typing there), then
-schedules a frame and re-runs the `@`-token file-search dispatch (a small inline
-paste can land inside an `@token`).
+The loop hands `Event::Paste(text)` to `App::on_paste(&text)`
+(`Session::on_paste`), then schedules a frame, re-runs the `@`-token file-search
+dispatch (a small inline paste can land inside an `@token`) and reads the
+session a `/resume` paste moved the highlight onto.
+
+## Where a paste goes
+
+A paste goes where a key would. `App::on_paste` asks the same questions as
+`App::on_key`, in the same order, and nothing over the composer lets one
+through to the draft behind it:
+
+| what has the keys | the paste |
+| --- | --- |
+| the question modal; the permission prompt | the field being typed in (an answer, a note, Tab's feedback), placeholder and all; swallowed on the options |
+| Ctrl+R's search; `/model`, `/skills`, `/login`'s and `/plugins`' lists; `/resume`; `/diff`'s file search | the query, on one line |
+| `/login`'s key and server fields, `/secrets`' form, `/mcp`'s sign-in, `/plugins`' address, the goal editor | the field |
+| `/settings`, `/mascot`, `/spinner`, `/theme` | swallowed: nothing anyone pastes is a name in those lists |
+| every other page: the startup review, the open-elsewhere notice, `/hooks`, the ↓ manager, `/donate`, `/usage`, … ; Ctrl+O, Ctrl+D | swallowed: there is nothing to type into |
+| nothing: the composer | the draft, and like a typed character it dismisses the footer's ↓ selection, the `?` band and an armed Esc |
+
+The routing used to be a list of its own at the terminal boundary, and it had
+fallen behind the keys. A paste under `/skills`, `/hooks`, the startup review,
+the ↓ manager or the permission prompt's options landed in the hidden draft and
+went out with the next message. One made with the footer's shell count lit left
+it lit, and Enter opened the manager instead of sending what was pasted. In
+Tab's feedback field a pasted `!ls` switched the hidden composer to shell mode
+and lost its `!`, and a paste over the threshold reached the model as the words
+`[Pasted Content 1500 chars]`. `App::on_paste` is one function beside the
+composer's own paste now, and a test opens every page that takes none.
 
 ## The model
 
@@ -43,7 +68,7 @@ paste can land inside an `@token`).
 pub pasted: Vec<(String, String)>,   // (placeholder, real text), insertion order
 ```
 
-`App::on_paste`:
+`App::insert_paste_at_cursor`, for the draft and the modals' fields:
 
 1. Normalise newlines (`\r\n` and lone `\r` → `\n`) — terminals such as iTerm2
    send CR on paste; the count and stored text use the normalised form.
@@ -55,9 +80,10 @@ pub pasted: Vec<(String, String)>,   // (placeholder, real text), insertion orde
    is indistinguishable from typing it. Its tabs stay tabs, drawn as four
    columns (`docs/input/textarea.md`), so Go code and Makefiles reach the model
    indented as they were copied; any other control character becomes a space.
-5. Either way, re-derive the slash-command palette / shell-mode / `@`-picker
-   state (the same trio every edit runs), so a small paste of `/`, `!`, or `@…`
-   behaves like typing it.
+5. In the draft, either way, re-derive the slash-command palette / shell-mode /
+   `@`-picker state (the same trio every edit runs), so a small paste of `/`,
+   `!`, or `@…` behaves like typing it. A modal's field is free text and has
+   none of the three.
 
 ### The placeholder string
 
@@ -103,6 +129,12 @@ not the placeholder). Ctrl+C-clear also routes through expansion so a recalled
 draft never carries a dangling placeholder. `pasted` is **not** cleared by
 `/clear` (the input draft survives `/clear`, so its pastes do too).
 
+A modal's field expands the same way when it closes: an answer or a note
+(`App::take_entry_text`, `docs/tools/ask.md`), and the permission prompt's
+feedback (`App::take_feedback`, `docs/tools/permissions.md`), dropped or sent.
+Both use up only the field's own pairs (`paste::expand_pastes_consuming`), since
+the draft set aside under the modal still has its own.
+
 ### Atomic deletion
 
 A placeholder deletes as **one unit**: a single Backspace (or Delete) removes the
@@ -147,7 +179,11 @@ above.
   (a large paste then Enter yields `Action::Submit(full_text)`), and atomic
   deletion (one Backspace/Delete clears the whole placeholder and drops its
   paste; a Backspace just before a placeholder still deletes only the preceding
-  char).
+  char). They also hold *Where a paste goes*: every page without a field
+  swallows a paste, and one into the draft dismisses what a typed character
+  does. `app/tests/permission.rs` has the feedback field's: free text whatever
+  it opens with, a large paste whole to the model, and the draft's own left
+  alone.
 - `smoke.sh` Phase 26 drives a real bracketed paste through tmux (`set-buffer` +
   `paste-buffer -p`), asserts the composer shows `[Pasted Content N chars]`
   rather than the raw text, then sends a single Backspace and asserts the

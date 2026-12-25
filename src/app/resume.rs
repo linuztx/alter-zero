@@ -800,7 +800,7 @@ impl App {
     /// separating space, and a whitespace-only paste ignored. Reseats the
     /// selection like typed input. Nothing while the transcript preview is
     /// up: it has no search.
-    pub fn paste_into_resume_search(&mut self, pasted: &str) {
+    pub(super) fn paste_into_resume_search(&mut self, pasted: &str) {
         let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
         if flat.is_empty() {
             return;

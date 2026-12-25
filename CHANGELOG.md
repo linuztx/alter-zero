@@ -67,6 +67,13 @@ release heading when a version is cut.
 - **Pasted tabs stay tabs.** Each one in a short paste became a single space
   before the agent read it, so Go code and Makefiles lost their indentation.
 
+- **A paste goes where you are typing.** On a page with nothing to type in,
+  such as `/hooks`, the background shells or an approval prompt, it landed in
+  the message hidden behind it. In `/skills` it is searched for. Pasted
+  feedback on a request you turn down reaches the agent as you wrote it: over
+  1,000 characters it arrived as `[Pasted Content 1500 chars]`, and a leading
+  `!` was dropped.
+
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 

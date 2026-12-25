@@ -177,6 +177,19 @@ impl App {
         }
     }
 
+    /// A bracketed paste while `/skills` is open: a skill's name for the
+    /// search, on one line, the way `/model`'s filter takes an id.
+    pub(super) fn paste_into_skills_search(&mut self, pasted: &str) {
+        let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
+        if flat.is_empty() {
+            return;
+        }
+        if let Some(menu) = self.skills_menu.as_mut() {
+            menu.query.push_str(&flat);
+            menu.selected = 0;
+        }
+    }
+
     /// Keys while the inline `/skills` menu is open — the `/settings` menu's
     /// grammar exactly, including **Space** as a second toggle key (which is
     /// why a plain space never reaches the search). Owns **every** key while

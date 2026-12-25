@@ -113,6 +113,10 @@ impl App {
         let Some(prompt) = self.permission.take() else {
             return;
         };
+        if prompt.amend {
+            // Feedback nobody sent, and what was pasted into it.
+            self.take_feedback();
+        }
         self.put_draft_back(&prompt.saved);
     }
 
@@ -344,19 +348,17 @@ impl App {
     fn on_key_permission_amend(&mut self, key: KeyEvent) -> Action {
         match key.code {
             KeyCode::Esc => {
-                self.input.clear();
+                self.take_feedback();
                 if let Some(prompt) = self.permission.as_mut() {
                     prompt.amend = false;
                 }
                 Action::None
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => {
-                // Read, don't `take_input`: the stashed draft's paste
-                // placeholders are still live and must not be spliced here.
                 // The feedback goes to the model, so a stored secret's value
                 // in it is redacted all the same (docs/slash-commands/secrets.md).
-                let feedback = self.redact_typed(self.input.text().trim().to_string());
-                self.input.clear();
+                let feedback = self.take_feedback().trim().to_string();
+                let feedback = self.redact_typed(feedback);
                 let feedback = (!feedback.is_empty()).then_some(feedback);
                 self.resolve_permission(PermissionDecision::Deny(feedback))
             }
@@ -365,6 +367,25 @@ impl App {
                 Action::None
             }
         }
+    }
+
+    /// A bracketed paste while the prompt is open: feedback for Tab's amend
+    /// field, collapsed to its `[Pasted Content N chars]` placeholder over
+    /// the threshold as in the composer, and free text whatever it opens
+    /// with, as typed feedback is. The options have nothing to type into, so
+    /// there it is swallowed (`docs/input/paste.md`).
+    pub(super) fn paste_into_amend(&mut self, pasted: &str) {
+        if self.permission.as_ref().is_some_and(|prompt| prompt.amend) {
+            self.insert_paste_at_cursor(pasted);
+        }
+    }
+
+    /// Empty the amend field, its large pastes spliced back in. Only the
+    /// field's own pastes are used up: the stashed draft's wait for the
+    /// draft's send.
+    fn take_feedback(&mut self) -> String {
+        let text = self.input.take();
+        crate::paste::expand_pastes_consuming(&text, &mut self.pasted)
     }
 
     /// The amend field's editing keys — the composer's set minus everything

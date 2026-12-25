@@ -60,7 +60,7 @@ widened for the split.
 | `status.rs` | `TurnStatus`, `TurnSummary`, `TokenArrow`, `RetryInfo` and the token tally the spinner line renders. |
 | `action.rs` | `Action`: what a key press asks the loop to do. |
 | `keys.rs` | `on_key` (dispatch by `View`) and the conversation view's key map. |
-| `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode, the draft an open modal keeps. |
+| `composer.rs` | Where a paste goes and its placeholders (`docs/input/paste.md`), Ctrl+V image attachments, the `!` shell mode, the draft an open modal keeps. |
 | `commands.rs` | The `COMMANDS` registry, the rows of the skills a user may start (`docs/input/slash-skills.md`) and of MCP servers' prompts, the `/token` filter, running the highlighted command and `/goal` argument completion. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
 | `goal.rs` | `/goal` commands, the editor, confirmations, accounting and turn decisions (`docs/slash-commands/goal.md`). |
@@ -198,7 +198,7 @@ opening the viewport, running the loop — and everything else lives here:
 |--------|-------|
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
-| `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
+| `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize routing and what a paste asks of the boundary. |
 | `turn.rs` | Turn lifecycle including `start_turn`, `run_mcp_prompt`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
 | `terminal_title.rs` | Writing a changed title between frames and restoring the terminal title at shutdown (`docs/screen/terminal-title.md`). |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |

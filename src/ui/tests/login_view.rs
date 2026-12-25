@@ -2301,7 +2301,7 @@ fn logout_keeps_escape_visible_on_a_narrow_terminal() {
     let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |_| false);
     app.open_logout(choices, "~/.alter-zero/.env");
     assert!(login_page_at(&app, 20, 40).join("\n").contains("esc close"));
-    app.paste_into_key_onboarding("no-match");
+    app.on_paste("no-match");
     assert!(
         login_page_at(&app, 40, 30)
             .join("\n")

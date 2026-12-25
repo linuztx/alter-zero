@@ -318,7 +318,8 @@ while every other footer segment keeps its text *and* its own styling:
 
 An **inline** band that replaces the composer, exactly like the `/model`
 picker (never an alternate-screen overlay): `Option<BackgroundView>` with
-`List {selected}` and `Details {id}` modes, owning every key while open.
+`List {selected}` and `Details {id}` modes, owning every key while open and
+swallowing a paste (`docs/input/paste.md` *Where a paste goes*).
 
 It replaces the composer **only** — never the streaming strip. Opening the
 manager mid-turn keeps the running tool's live cell (its streamed tail

@@ -333,7 +333,7 @@ fn a_huge_review_answer_previews_capped_with_an_ellipsis() {
     let mut app = App::new();
     open(&mut app, vec![coffee_question(), topics_question()]);
     app.on_key(key(KeyCode::Char('4'))); // the Other entry
-    app.paste_into_ask(&"w".repeat(1400));
+    app.on_paste(&"w".repeat(1400));
     app.on_key(key(KeyCode::Enter)); // accept → advances to topics
     app.on_key(key(KeyCode::Right)); // → Submit page
     assert!(app.ask().unwrap().on_submit_tab());
@@ -487,7 +487,7 @@ fn a_pasted_placeholder_renders_in_the_entry_field() {
     let mut app = App::new();
     open(&mut app, vec![coffee_question()]);
     app.on_key(key(KeyCode::Char('4')));
-    app.paste_into_ask(&"x".repeat(2253));
+    app.on_paste(&"x".repeat(2253));
     let text = all_text(&ask_lines(&app, 80, TALL));
     assert!(
         text.contains("[Pasted Content 2253 chars]"),

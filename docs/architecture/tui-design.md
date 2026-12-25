@@ -375,7 +375,7 @@ it.
   meaning: a page passes them on or leaves them inert, never gives them its
   own.
 - A paste follows the keys: a page's field takes it, and a page without one
-  swallows it in its arm of `Session::on_paste`, so it never reaches the
+  swallows it in its arm of `App::on_paste`, so it never reaches the
   hidden draft.
 - The page returns an `Action` for the boundary to run; it starts no work
   itself, and using it mid-turn leaves the turn running.
@@ -595,9 +595,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   `hooks_view` and `background_view`. Colour outside the palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
-- Pastes reach the hidden draft under `/skills`, `/hooks`, the startup
-  review and the ↓ manager, which have no `Session::on_paste` arm; `/resume`
-  gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
+- `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its
+  own.
 - Silent `truncate_cols` cuts in the modals, `ui::menu` and
   `background_view`; `wrap::ellipsize` keeps a space before its `…`
   (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are

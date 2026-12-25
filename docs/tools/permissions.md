@@ -311,7 +311,10 @@ Plus, on the hint row:
 - **Tab** — amend: the option list is replaced by the composer, so you can type
   what the model should do instead. Enter rejects **with that feedback**
   attached to the tool result *and* recorded on the cell; Esc goes back to the
-  options. See [What the amend feedback is worth](#what-the-amend-feedback-is-worth).
+  options. It takes a paste as the composer does, a large one as a placeholder
+  the model reads whole, and on the options a paste goes nowhere
+  (`docs/input/paste.md` *Where a paste goes*). See
+  [What the amend feedback is worth](#what-the-amend-feedback-is-worth).
 - **ctrl+e** (`bash` only) — explain: reject with an instruction to explain what
   the command does and ask again, instead of running it.
 
@@ -1522,7 +1525,7 @@ explains itself with a toast instead of pretending to toggle anything, and
   (↑/↓/1/2/3/Tab/Esc/ctrl+e — a bare `a` now does nothing; Shift+Tab takes the
   remember option on a file prompt, toggles the mode on a bash prompt and
   from the composer both ways, and explains itself when permissions are
-  disabled), the amend field, the queue — plus the whole
+  disabled), the amend field and what is pasted into it, the queue — plus the whole
   amend round trip (real gate, real keys) asserting the recorded call and the
   derived context carry exactly what the model was told; and the two keys the
   prompt lets through — Ctrl+O/Ctrl+D open and close over an open prompt

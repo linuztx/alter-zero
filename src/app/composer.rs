@@ -76,63 +76,94 @@ fn remove_nth_pair<V>(
 }
 
 impl App {
-    /// Handle one key press and report what the event loop should do.
-    ///
-    /// Sending is disabled while a reply streams; quitting (Ctrl+C) and the
-    /// tool-view toggle (Ctrl+O) always work, from either screen. Other keys are
-    /// dispatched to the active [`View`].
-    /// Handle a bracketed-paste event. A paste over
-    /// [`crate::paste::LARGE_PASTE_CHAR_THRESHOLD`] characters is shown in the
-    /// composer as a compact `[Pasted Content N chars]` placeholder, with the
-    /// real text remembered in [`pasted`] for `take_input` to splice back in on
-    /// send; a smaller paste is inserted verbatim, indistinguishable from typing
-    /// it. The loop only calls this in the conversation view (the Ctrl+O overlay
-    /// has no composer, like typing there). See `docs/input/paste.md`.
-    ///
-    /// [`pasted`]: App::pasted
+    /// Handle a bracketed paste. It goes where a key would
+    /// (`docs/input/paste.md` *Where a paste goes*): the page or modal over
+    /// the composer takes it into its field, or swallows it when it has none,
+    /// so nothing lands in a draft the user can't see. Only with nothing over
+    /// the box is it the draft's.
     pub fn on_paste(&mut self, pasted: &str) {
         // A paste is a sign of the user like a key (docs/screen/mascot-animation.md
         // *The nap*).
         self.keys_taken = self.keys_taken.wrapping_add(1);
-        // An open Ctrl+R search owns *every* key ([`on_key`] routes them all to
-        // on_key_search) — a bracketed paste is input too, so it extends the
-        // query (readline's paste-into-isearch) instead of editing the doomed
-        // preview underneath (the next rerun/cancel set_texts over the
-        // composer). Control characters would corrupt the single-row search
-        // line, so they flatten to spaces. See `docs/input/history-search.md`.
-        //
-        // [`on_key`]: App::on_key
-        if self.history_search.is_some() {
+        match self.view {
+            View::Conversation => {}
+            View::ResumePicker => return self.paste_into_resume_search(pasted),
+            View::DiffReview => return self.paste_into_diff_search(pasted),
+            // The read-only views have no field.
+            View::ToolOutput | View::ContextDebug => return,
+        }
+        // In the order [`on_key`](App::on_key) asks who has the keys.
+        if self.ask.is_some() {
+            self.paste_into_ask(pasted);
+        } else if self.permission.is_some() {
+            self.paste_into_amend(pasted);
+        } else if self.config_review.is_some() || self.open_elsewhere.is_some() {
+            // Questions about the session itself, with nothing to type into.
+        } else if self.history_search.is_some() {
+            // An open Ctrl+R search extends its query (readline's
+            // paste-into-isearch) instead of editing the doomed preview
+            // underneath: the next rerun/cancel set_texts over the composer.
+            // Control characters would corrupt the single-row search line, so
+            // they flatten to spaces. See `docs/input/history-search.md`.
             let sanitised = pasted.replace(|c: char| c.is_control(), " ");
             self.edit_search_query(|query| query.push_str(&sanitised));
-            return;
-        }
-        // Goal edits are literal multiline input, like an amend field. A
-        // permission prompt over the page owns the paste, as it owns keys.
-        if self.view == View::Conversation
-            && self.permission.is_none()
-            && let Some(page) = &self.goal_page
-        {
+        } else if self.model_picker.is_some() {
+            self.paste_into_model_filter(pasted);
+        } else if self.key_onboarding.is_some() {
+            self.paste_into_key_onboarding(pasted);
+        } else if let Some(page) = &self.goal_page {
+            // Goal edits are literal multiline input, like an amend field.
             if matches!(page, GoalPage::Edit) {
                 self.insert_paste_at_cursor(pasted);
             }
-            return;
-        }
-        // The `/secrets` page owns a paste the way it owns every key: into
-        // its focused field, never the draft underneath — a pasted value
-        // must not land in a message (`docs/slash-commands/secrets.md`).
-        if self.view == View::Conversation && self.secrets_page.is_some() {
+        } else if self.secrets_page.is_some() {
             self.paste_into_secrets_page(pasted);
-            return;
-        }
-        // …and so does `/plugins`: a pasted marketplace URL belongs in its
-        // field (`docs/extensions/plugins.md`).
-        if self.view == View::Conversation && self.plugins_menu.is_some() {
+        } else if self.mcp_menu.is_some() {
+            self.paste_into_mcp_auth(pasted);
+        } else if self.plugins_menu.is_some() {
             self.paste_into_plugins(pasted);
-            return;
+        } else if self.skills_menu.is_some() {
+            self.paste_into_skills_search(pasted);
+        } else if !self.fieldless_page_open() {
+            self.paste_into_draft(pasted);
         }
-        // An edit may change the active /command, @token or $mention, like
-        // the Char arm.
+    }
+
+    /// Is a page open in the composer's place that takes no paste? Most have
+    /// nothing to type into. `/settings`, `/mascot`, `/spinner` and `/theme`
+    /// do have a search line, but nothing anyone pastes is the name of a
+    /// setting, a mascot, a spinner or a theme.
+    fn fieldless_page_open(&self) -> bool {
+        self.settings_picker.is_some()
+            || self.mascot_picker.is_some()
+            || self.spinner_picker.is_some()
+            || self.theme_picker.is_some()
+            || self.donate_picker.is_some()
+            || self.sponsor_page.is_some()
+            || self.discord_page.is_some()
+            || self.export_picker.is_some()
+            || self.archive_confirm.is_some()
+            || self.worktree_page.is_some()
+            || self.effort_picker.is_some()
+            || self.context_usage.is_some()
+            || self.usage_page.is_some()
+            || self.hooks_menu.is_some()
+            || self.background_view.is_some()
+    }
+
+    /// The composer's own paste. A paste over
+    /// [`crate::paste::LARGE_PASTE_CHAR_THRESHOLD`] characters is shown in the
+    /// draft as a compact `[Pasted Content N chars]` placeholder, with the
+    /// real text remembered in [`pasted`](App::pasted) for `take_input` to
+    /// splice back in on send; a smaller paste is inserted verbatim. Either
+    /// way it does what typing the text would: the footer's ↓ selection, the
+    /// `?` band and an armed Esc go, and the active /command, @token or
+    /// $mention is looked at again.
+    fn paste_into_draft(&mut self, pasted: &str) {
+        self.background_focus = false;
+        self.agent_selection = None;
+        self.shortcuts_open = false;
+        self.backtrack.primed = false;
         let had_query = command_query(self.input.text()).is_some();
         let had_token = self.in_at_token();
         let had_mention = self.in_skill_mention();
@@ -143,8 +174,9 @@ impl App {
         self.refresh_skill_picker(had_mention);
     }
 
-    /// The paste insertion itself, shared by the composer and the ask modal's
-    /// entry fields (`docs/tools/ask.md`): normalise the line endings, then either
+    /// The paste insertion itself, shared by the composer and the modals'
+    /// fields (`docs/tools/ask.md`, `docs/tools/permissions.md`): normalise the
+    /// line endings, then either
     /// collapse an over-threshold paste to its `[Pasted Content N chars]`
     /// placeholder (the real text recorded in [`pasted`](App::pasted)) or
     /// insert the text verbatim, control characters but a tab sanitised.
