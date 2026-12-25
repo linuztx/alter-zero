@@ -284,7 +284,8 @@ also have broken quiet commands. What came with the flip:
    has sat quiet for 3 s at a prompt it printed since the model last looked —
    reported the way an exit is: an amber `● Background command "…" is
    waiting for input` cell, a note naming the session, the idle follow-up
-   turn for a model launch. Only a line shaped like a prompt counts, which
+   turn for a model launch. Only what looks like a question counts — a line
+   left open at the cursor, or one whose words ask (`pty::question`) — which
    the probe then checks is not a program at work, nor one waiting only on
    files that are no terminal — a display holding the terminal key by key
    while it waits on a pipe asks nothing — and a session told of is

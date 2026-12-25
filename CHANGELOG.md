@@ -64,6 +64,11 @@ release heading when a version is cut.
   does, looked busy, so the call that started it ran out its whole wait. It
   now comes back after ten quiet seconds, as other servers do.
 
+- **A question that ends its line is seen as one.** `Continue? [y/N]` with
+  the cursor on the next line looked like any other output behind `sudo`,
+  `ssh` or `docker run -it`, and everywhere on a Mac, so the agent waited for
+  a program that was waiting for it. It now reads the words, and answers.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

@@ -435,6 +435,30 @@ impl Transcript {
             .map(Row::text)
     }
 
+    /// The lines above the cursor, the latest first and at most `most`,
+    /// while it is on an empty line, where output that ended its line leaves
+    /// it. None with text on the cursor's own line — a prompt, or a line
+    /// being redrawn — or on the alternate screen.
+    #[must_use]
+    pub fn lines_above(&self, most: usize) -> Vec<String> {
+        let lines = &self.lines;
+        let Some(at) = lines.row.checked_sub(lines.first) else {
+            return Vec::new();
+        };
+        let written = lines.rows.get(at).is_some_and(|row| !row.text().is_empty());
+        if lines.alt || lines.col != 0 || written {
+            return Vec::new();
+        }
+        lines
+            .rows
+            .iter()
+            .take(at)
+            .rev()
+            .take(most)
+            .map(Row::text)
+            .collect()
+    }
+
     /// The caller recognized an answer to its held line.
     pub fn release_line(&mut self) {
         self.lines.held = None;
@@ -1160,6 +1184,18 @@ mod tests {
         // A full-screen program's drawing answers too.
         t.feed(b"\x1b[?1049hq");
         assert!(t.answered());
+    }
+
+    #[test]
+    fn the_lines_above_an_empty_line_read_back_latest_first() {
+        assert_eq!(fed(b"a\r\n\r\nb\r\n").lines_above(5), ["b", "", "a"]);
+        assert_eq!(fed(b"a\r\nb\r\n").lines_above(1), ["b"]);
+        let none: [&str; 0] = [];
+        assert_eq!(fed(b"").lines_above(5), none);
+        // A line under the cursor is what the screen is at, not those above.
+        assert_eq!(fed(b"a\r\nb> ").lines_above(5), none);
+        assert_eq!(fed(b"a\r\n 40%\r").lines_above(5), none, "being redrawn");
+        assert_eq!(fed(b"a?\r\n\x1b[?1049h").lines_above(5), none, "a screen");
     }
 
     #[test]

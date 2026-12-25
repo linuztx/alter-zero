@@ -37,6 +37,7 @@ pub mod go;
 pub mod keys;
 pub mod pace;
 pub mod probe;
+pub mod question;
 pub mod report;
 pub mod screen;
 pub mod session;

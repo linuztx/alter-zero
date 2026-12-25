@@ -23,7 +23,9 @@
 //!    command busy, and counts what was printed since the model last looked,
 //!    so a question asked while the model was deciding to wait ends the wait
 //!    too — after the call has looked for [`PROMPT_QUIET`] itself, which
-//!    gives the probe its word;
+//!    gives the probe its word. A question on a line of its own, told by its
+//!    words where nothing else can tell (`pty::question`), settles the same
+//!    way after [`question_quiet`];
 //! 4. it is a **full-screen program that never stops drawing** — a clock, a
 //!    meter, an animation — and has had [`SCREEN_BUSY`] since the call's
 //!    last key: it never goes quiet, and it takes keys all the while, so what
@@ -77,6 +79,16 @@ pub fn prompt_quiet(kind: WaitKind, output: bool) -> Duration {
     }
 }
 
+/// How long the program must stay quiet for a question it asked **on a line
+/// of its own** ([`Observation::asked`]) to settle, or be reported as waiting
+/// at the end of, a call: as long as any line of output gets
+/// ([`LINE_QUIET`]), since words alone say less than a cursor left at them,
+/// and never less than a prompt needs ([`prompt_quiet`]).
+#[must_use]
+pub fn question_quiet(kind: WaitKind, output: bool) -> Duration {
+    prompt_quiet(kind, output).max(LINE_QUIET)
+}
+
 /// How long a program that left the cursor at the start of a line must stay
 /// silent before an input call returns anyway: it may be waiting on a
 /// line-terminated question, or on nothing it has said.
@@ -125,6 +137,10 @@ pub struct Observation {
     pub output: bool,
     /// Does the screen look like it is waiting for keys?
     pub awaiting_keys: bool,
+    /// Do the last lines printed ask something in so many words, the cursor
+    /// on the empty line below (`pty::question`), where nothing says whether
+    /// the program is at work?
+    pub asked: bool,
     /// Did the probe see a thread blocked reading the terminal
     /// (`pty::probe`)?
     pub reading: bool,
@@ -210,6 +226,15 @@ pub fn settle(kind: WaitKind, timeout: Duration, seen: &Observation) -> Option<S
     {
         return Some(Settle::Prompt);
     }
+    // The same for a question that ended its line, which takes more quiet to
+    // tell from any other line.
+    if seen.output
+        && seen.asked
+        && seen.quiet >= question_quiet(kind, true)
+        && seen.elapsed >= PROMPT_QUIET
+    {
+        return Some(Settle::Prompt);
+    }
     if kind != WaitKind::Wait && seen.full_screen && seen.output && seen.since_keys >= SCREEN_BUSY {
         return Some(if seen.awaiting_keys {
             Settle::Prompt
@@ -247,6 +272,7 @@ mod tests {
             quiet: ms(quiet),
             output,
             awaiting_keys,
+            asked: false,
             reading: false,
             secret: false,
             answer_pending: false,
@@ -296,6 +322,44 @@ mod tests {
             ..drawing(5_000)
         };
         assert_eq!(settle(WaitKind::Input, TIMEOUT, &lines), None);
+    }
+
+    #[test]
+    fn a_question_on_a_line_of_its_own_needs_the_quiet_of_a_line() {
+        // `Continue? [y/N]` and a newline, behind a `sudo` the probe cannot
+        // see into: the words ask, but a line of output is less than a
+        // prompt, so it takes a line's silence to believe them.
+        let asked = |elapsed, quiet| Observation {
+            asked: true,
+            ..seen(elapsed, quiet, true, false)
+        };
+        for kind in [WaitKind::Launch, WaitKind::Input] {
+            assert_eq!(settle(kind, TIMEOUT, &asked(1_900, 1_900)), None);
+            assert_eq!(
+                settle(kind, TIMEOUT, &asked(2_000, 2_000)),
+                Some(Settle::Prompt),
+                "{kind:?}"
+            );
+        }
+        // A wait gives it as long as any prompt that comes up during one —
+        // and used to sit out its whole timeout.
+        assert_eq!(settle(WaitKind::Wait, TIMEOUT, &asked(2_900, 2_900)), None);
+        assert_eq!(
+            settle(WaitKind::Wait, TIMEOUT, &asked(3_000, 3_000)),
+            Some(Settle::Prompt)
+        );
+        // Asked before the wait began: the probe still has its say first.
+        assert_eq!(settle(WaitKind::Wait, TIMEOUT, &asked(100, 5_000)), None);
+        assert_eq!(
+            settle(WaitKind::Wait, TIMEOUT, &asked(500, 5_000)),
+            Some(Settle::Prompt)
+        );
+        // One the model was shown already is no news to a wait.
+        let shown = Observation {
+            output: false,
+            ..asked(9_000, 9_000)
+        };
+        assert_eq!(settle(WaitKind::Wait, TIMEOUT, &shown), None);
     }
 
     #[test]

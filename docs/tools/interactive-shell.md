@@ -163,6 +163,9 @@ waits out the clock. Here the call returns when the command **settles**
   screen with the terminal out of line mode (*a display*, below, is not one), or the
   program reads the terminal **key by key** (a menu, an editor, a readline
   prompt), which is what `waiting for input` says;
+- it **asked something on a line of its own** (`Continue? [y/N]` and a line
+  feed) and has been quiet for `LINE_QUIET` (2 s), where nothing says whether
+  it is at work (*A question on a line of its own*, below);
 - it is **drawing a screen that never goes quiet** and has had `SCREEN_BUSY`
   (2 s) since the call's last key — or since its first frame, for a screen
   switched to since and drawn late (*A screen not yet drawn*, below) — a
@@ -732,6 +735,28 @@ is typed, so each counts as a wait elsewhere. The shell's own prompt over
 either stands, and a process with no terminal of its own (`setsid`), which job
 control has no say in, is read as before.
 
+**A question on a line of its own** (`pty::question`). `echo "Continue?
+[y/N]"` and then `read`, Python's `print("Your name:")` and then `input()`:
+the question ends its line, so the cursor waits where any line of log would
+leave it. The kernel's read settles those at once, but behind `sudo`, `ssh`
+or `docker run -it`, and off Linux, there is no such read to see: a launch
+came back `Running` after ten seconds, and a wait sat out its whole budget
+under a question already on the screen. What is left is what the program
+said, so `question::asks` reads it: a line that ends in a question mark, a
+choice that offers a *no* (`[y/N]`, `(yes/no/[fingerprint])`), a line asking
+for something to be entered (`Enter the port:`, `Please choose…`,
+`Password:`), or `Press any key…` — the last line printed, or the one above
+the choices it lists. It counts only where the probe is blind or sees no more
+than a wait on the terminal: a tree at work, or waiting elsewhere, has asked
+nothing. Words prove less than a cursor left behind them, so they take a
+line's quiet (`settle::question_quiet`: 2 s, or a wait's 3), and only output
+newer than the last answer counts, so a program that took `y` without an echo
+is not asked about again. The rules lean towards missing a question over
+seeing one in a log: `press h + enter to show help`, `Press Ctrl+C to quit`,
+`Did you mean 'status'?`, `(12/25)` and `Next steps:` are output. They were
+measured on the help text and logs of some 350 programs, and what they took
+for a question by mistake is in the module's tests.
+
 **A password prompt says so itself** (`LineMode::hides_input`). A program
 asking for a password turns the terminal's echo off and reads a whole line —
 `sudo`, `ssh`, `git`'s credential prompt, `getpass`, `read -s` — and that
@@ -1187,8 +1212,9 @@ attribution and the completion notice for free; what the registry gains is:
   once it has been quiet for `WAITING_NOTICE_QUIET` (3 s), and not again
   until the model looks: the amber `● Background command "…" is waiting for
   input` cell, and a note naming the session for `bashsend`
-  (`docs/tools/bash-tools.md`). Only a line shaped like a prompt is probed for it,
-  so an idle server's log never is. Its quiet interval uses the same latest
+  (`docs/tools/bash-tools.md`). Only what looks like a question — by its
+  cursor, or by its words — is probed for it, so an idle server's log never
+  is. Its quiet interval uses the same latest
   input-or-output clock as reports and probing: queued keys can answer the
   question, and the interval begins only after their final delivery.
 
@@ -1348,11 +1374,12 @@ Three of this design's choices were kept over it:
   process run as another user (`sudo` and what it runs), and behind a wait on
   the terminal itself (a REPL's, a relay's — seen, but a question and a pause
   look alike from the kernel), the screen decides alone, a password prompt
-  aside (the terminal's mode names that one). There a program that prints
-  its question, a newline, and then waits in canonical mode looks like one
-  between lines of output — on the alternate screen too, where a program in
-  line mode is judged like the main screen: it settles on `LINE_QUIET` and reports `Running`
-  rather than `waiting for input` (the output still shows the question); and
+  aside (the terminal's mode names that one). There a question that ends its
+  line is known only by its words (*A question on a line of its own*): one
+  put another way, or on the alternate screen with the terminal in line mode,
+  reports `Running` rather than `waiting for input` (the output still shows
+  it), and a log line worded like a question, from a program that then goes
+  quiet, reads as one; and
   a busy command that leaves a line open (`Reading package lists... `) can
   read as a prompt to a launch or an input call after 0.5 s of quiet, and
   to a wait after 3 s. Hiding the cursor alone does not change that: a
@@ -1418,8 +1445,8 @@ Three of this design's choices were kept over it:
   once.
 - **Behind a relay** — under `sudo`, `ssh` or `docker run -it` the terminal's
   raw mode says nothing, so a program there waiting for a key with its cursor
-  at the start of a line is not recognised as waiting (one with its prompt
-  text before its cursor can be, even when the cursor is hidden).
+  at the start of a line is recognised only by the words above it (one with
+  its prompt text before its cursor can be, even when the cursor is hidden).
 - **A display behind a relay** — `ssh host gh run watch`, or `gh run watch`
   under a `sudo` that relays: the relay holds the terminal raw, so the line
   mode says nothing of the display behind it, and the relay's own wait on the
