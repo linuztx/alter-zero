@@ -24,6 +24,8 @@
 //! GITHUB_COPILOT_TOKEN=ghu_…   cargo test --test live_caching -- --ignored --nocapture live_copilot
 //! ANTHROPIC_CONSOLE_REFRESH_TOKEN=sk-ant-ort01-… ALTER_ZERO_LIVE_TOKEN_STORE=/tmp/live.env \
 //!                              cargo test --test live_caching -- --ignored --nocapture live_anthropic_console
+//! CLAUDE_PRO_MAX_REFRESH_TOKEN=… ALTER_ZERO_LIVE_TOKEN_STORE=/tmp/live.env \
+//!                              cargo test --test live_caching -- --ignored --nocapture live_claude_pro_max
 //! CHATGPT_CODEX_REFRESH_TOKEN=rt.1.… ALTER_ZERO_LIVE_TOKEN_STORE=/tmp/live.env \
 //!                              cargo test --test live_caching -- --ignored --nocapture live_chatgpt
 //! ```
@@ -41,7 +43,7 @@
 //! rather than the body's `prompt_cache_key` (`docs/providers/chatgpt.md`); it prints
 //! rather than asserts, so it stays useful when the backend drifts again.
 //!
-//! The two sign-ins whose refresh token **rotates** (Anthropic Console,
+//! The sign-ins whose refresh token **rotates** (Anthropic Console, Claude Pro/Max,
 //! ChatGPT — `docs/providers/claude.md`, `docs/providers/chatgpt.md`) refuse to run without
 //! `ALTER_ZERO_LIVE_TOKEN_STORE`: the mint may retire the token it was given,
 //! and the rotated one is written back only to a store path, so a run without
@@ -550,10 +552,10 @@ fn live_openrouter_latest_alias_id_gets_breakpoints_and_caches() {
 
 // ---------------------------------------------------------------------------
 // Anthropic's own API (Messages wire; always explicit) — a pasted key on
-// `x-api-key`, and the Console sign-in's OAuth bearer
+// `x-api-key` or an OAuth bearer for Console or Claude Pro/Max
 // ---------------------------------------------------------------------------
 
-/// The Messages-wire round trip both Anthropic providers share
+/// The Messages-wire round trip all three Anthropic providers share
 /// (`docs/providers/claude.md`): breakpoints on the last system block and the
 /// conversation frontier, the usage summed from the uncached remainder plus
 /// both cache figures. Turn 1 writes, turn 2 reads — and `input` on turn 2
@@ -600,6 +602,13 @@ fn live_anthropic_console_writes_then_reads_the_prefix() {
     );
 }
 
+#[test]
+#[ignore = "uses billed extra usage and rotates CLAUDE_PRO_MAX_REFRESH_TOKEN in ALTER_ZERO_LIVE_TOKEN_STORE"]
+fn live_claude_pro_max_writes_then_reads_the_prefix() {
+    alter_zero::llm::claude::set_store_path(token_store());
+    anthropic_writes_then_reads("claude_pro_max", credential("CLAUDE_PRO_MAX_REFRESH_TOKEN"));
+}
+
 /// One raw streamed Messages request, printing every frame's `usage` object.
 /// Boundary-shaped test code: the credential rides exactly as the backend
 /// sends it — a pasted key on `x-api-key`, an OAuth bearer (minted through
@@ -628,7 +637,10 @@ fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
             req.bearer_auth(access.bearer)
                 .header("anthropic-beta", alter_zero::llm::claude::OAUTH_BETA)
         }
-        _ => req.header("x-api-key", credential),
+        alter_zero::llm::AuthScheme::ApiKey => req.header("x-api-key", credential),
+        // Only the two production turns above know the subscription's
+        // request identity. Never send its refresh token as an API key.
+        _ => return,
     };
     let resp = req.json(&body).send().expect("the raw request went out");
     println!("raw request status: {}", resp.status());
