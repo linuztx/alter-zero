@@ -21,9 +21,12 @@ release heading when a version is cut.
   `fast` to see only the spinners at that speed. They all take their colours
   from your theme. `gravity`, still the default, hops at a gentler pace and now
   reaches both walls, and `sparkle` is the star that Claude Code users know.
-  `blocks`, `dots`, `line` and `pulse` are gone: a folder that used one starts
-  from the last spinner you chose anywhere, or from `gravity`.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
+
+### Removed
+
+- **The `blocks`, `dots`, `line` and `pulse` spinners.** A folder that used one
+  starts from the last spinner you chose anywhere, or from `gravity`.
 
 ## [0.25.0] - 2026-12-24
 
