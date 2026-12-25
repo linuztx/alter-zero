@@ -58,6 +58,11 @@ release heading when a version is cut.
   it was reported as waiting for input within half a second, and waiting on it
   returned at once.
 
+- **Starting a small server no longer holds the agent for two minutes.** One
+  that blocks until somebody connects, as a first server in Python or Rust
+  does, looked busy, so the call that started it ran out its whole wait. It
+  now comes back after ten quiet seconds, as other servers do.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

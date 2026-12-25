@@ -22,7 +22,8 @@
 //! is a terminal is on something else ([`Probe::Elsewhere`]): an event loop
 //! between network calls or timers, the way every Go, Node, libuv and asyncio
 //! program idles — `gh run watch` between redraws — or a parent reading a
-//! child's pipes. A `poll` or `select` over no descriptors is a sleep. Every
+//! child's pipes. So is a server blocked in `accept` until someone connects.
+//! A `poll` or `select` over no descriptors is a sleep. Every
 //! other state (running, sleeping, reading a pipe, waiting on a child) is
 //! work, and when every thread of every process is at work the program is
 //! busy however much its screen looks like a prompt ([`Probe::Idle`]):
@@ -80,8 +81,9 @@ pub enum Probe {
     Polling,
     /// Every thread was seen, none reads the terminal or waits on anything
     /// that could be it, and one waits on something else — a socket, a pipe,
-    /// a timer: an event loop between network calls or redraws, a parent
-    /// reading a child's output. Not waiting for input; but a network wait
+    /// a timer: an event loop between network calls or redraws, a server
+    /// waiting for a connection, a parent reading a child's output. Not
+    /// waiting for input; but a network wait
     /// may last as long as a server idles, so not busy the way
     /// [`Probe::Idle`] is either.
     Elsewhere,
@@ -134,7 +136,7 @@ impl Arch {
 
     /// What `call` waits on, when it is a wait the probe knows: `read`,
     /// `readv` or `pread64`; `splice`; `poll` or `ppoll`; `select` or `pselect6`;
-    /// `epoll_wait` or a `pwait` sibling.
+    /// `epoll_wait` or a `pwait` sibling; `accept` or `accept4`.
     #[must_use]
     pub fn wait(self, call: Syscall) -> Option<Wait> {
         let [first, second, ..] = call.args;
@@ -154,6 +156,7 @@ impl Arch {
             (Self::X86_64, 232 | 281 | 441) | (Self::Aarch64, 22 | 441) => {
                 Some(Wait::Epoll { epfd: first })
             }
+            (Self::X86_64, 43 | 288) | (Self::Aarch64, 202 | 242) => Some(Wait::Accept),
             _ => None,
         }
     }
@@ -175,6 +178,8 @@ pub enum Wait {
     Select { count: u64, read_set: u64 },
     /// An epoll wait on the instance at descriptor `epfd`.
     Epoll { epfd: u64 },
+    /// An `accept` or `accept4`: a server waiting for someone to connect.
+    Accept,
 }
 
 /// A file as the kernel knows it: its inode and its filesystem's device —
@@ -408,7 +413,7 @@ pub enum Thread {
     /// In a wait the probe could not see into: it may be on the terminal.
     Maybe,
     /// Waiting on files none of which is a terminal — pipes, sockets, the
-    /// program's own wakeups.
+    /// program's own wakeups — or for someone to connect.
     Elsewhere,
     /// Anything else: running, sleeping, reading a pipe, waiting on a child.
     Busy,
@@ -445,6 +450,7 @@ pub fn classify(arch: Arch, line: &str, fds: &impl Descriptors, terminal: &Termi
             select_watch(fds, terminal, count, read_set).thread()
         }
         Some(Wait::Epoll { epfd }) => epoll_watch(fds, terminal, epfd, EPOLL_MAX_DEPTH).thread(),
+        Some(Wait::Accept) => Thread::Elsewhere,
     }
 }
 
@@ -1894,7 +1900,10 @@ mod tests {
             read_set: 5,
         });
         let epoll = Some(Wait::Epoll { epfd: 3 });
+        let accept = Some(Wait::Accept);
         for (number, wait) in [
+            (43, accept),
+            (288, accept),
             (0, read),
             (17, read),
             (19, read),
@@ -1910,6 +1919,8 @@ mod tests {
             assert_eq!(Arch::X86_64.wait(call(number)), wait, "x86_64 {number}");
         }
         for (number, wait) in [
+            (202, accept), // x86_64's futex: another call here
+            (242, accept),
             (63, read),
             (65, read),
             (67, read),
@@ -2205,6 +2216,25 @@ mod tests {
                 &asyncio
             ),
             Thread::Elsewhere
+        );
+    }
+
+    #[test]
+    fn a_server_waiting_for_a_connection_waits_elsewhere() {
+        // A loop over a blocking `accept`, seen live in Python and in Rust's
+        // `TcpListener`: nothing is under way until someone connects, as
+        // surely as in a server that polls its socket first.
+        let server = process().fd(3, "socket:[9]", SOCKET);
+        for line in [
+            "288 0x3 0x7ffd 0x7ffd 0x80000 0x0 0x0 0x7ffd 0x7f",
+            "43 0x3 0x7ffd 0x7ffd 0x0 0x0 0x0 0x7ffd 0x7f",
+        ] {
+            assert_eq!(classify_x86(line, &server), Thread::Elsewhere, "{line}");
+        }
+        assert_eq!(
+            classify_x86("0 0x3 0x7ffd 0x1000 0x0 0x0 0x0 0x7ffd 0x7f", &server),
+            Thread::Busy,
+            "a client reading its answer is at work"
         );
     }
 
@@ -2755,6 +2785,11 @@ mod tests {
                 "python3",
                 "python3 -c 'import select, sys; select.select([sys.stdin], [], [])'",
                 Probe::Polling,
+            ),
+            (
+                "python3",
+                "python3 -c 'import socket; socket.create_server((\"127.0.0.1\", 0)).accept()'",
+                Probe::Elsewhere,
             ),
             (
                 "perl",

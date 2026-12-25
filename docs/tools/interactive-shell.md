@@ -639,7 +639,11 @@ address no longer mapped, a descriptor closed since, more than
 `WAIT_LIST_MAX` (1024) descriptors — stays a may. That is how every Go, Node,
 libuv, asyncio and tokio program idles: `gh run watch` between redraws is six
 threads parked in futexes and one in `epoll_pwait` on the runtime's own
-eventfd. A `poll` or `select` over no descriptors is a sleep. And a wait no
+eventfd. A server blocked in `accept` waits elsewhere too, for a connection
+that may never come. Counted as work, a small Python or Rust one (`for stream
+in listener.incoming()`) held its launch for the whole `wait`, two minutes by
+default, where one that polls its socket came back in ten seconds. A `poll` or
+`select` over no descriptors is a sleep. And a wait no
 prompt can be in is **work** in a process with a descendant at work — one
 whose CPU grew since the last probe, read off `/proc/PID/stat` and kept
 between probes by the monitor (`probe::Work`, keyed by pid and start time so
