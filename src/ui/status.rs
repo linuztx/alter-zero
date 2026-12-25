@@ -1,6 +1,6 @@
 //! The live status line — the session's spinner ([`super::spinner`]),
 //! shimmering verb, token tally — and the dim `Done for Ns` summary it
-//! commits.
+//! commits behind a mark of its own.
 //! See `docs/screen/status-indicator.md`.
 
 use super::spinner::spinner_spans;
@@ -223,17 +223,18 @@ pub(super) fn render_status_line(
     clamp_spans(spans, width as usize)
 }
 
-/// The committed turn summary: dim, bullet-less `"{verb} for {elapsed}"`
-/// (the seconds humanized by [`format_elapsed`] — `Done for 20s`, `Done for 1m 30s`)
-/// and when the turn finished on the local clock (`· 11:14 PM`, dated once
-/// it is not today; [`TurnSummary::finished_at`])
-/// — with a `· {n} tokens ({c} cached)` receipt and a `· {n} shells still
-/// running` suffix when either applies (`docs/tools/background.md`,
+/// The committed turn summary, behind the mark that says the turn itself is
+/// over (`SUMMARY_MARK`): dim `"{verb} for {elapsed}"` (the seconds
+/// humanized by [`format_elapsed`] — `Done for 20s`, `Done for 1m 30s`) and
+/// when the turn finished on the local clock (`· 11:14 PM`, dated once it is
+/// not today; [`TurnSummary::finished_at`]) — with a
+/// `· {n} tokens ({c} cached)` receipt and a `· {n} shells still running`
+/// suffix when either applies (`docs/tools/background.md`,
 /// `docs/llm/prompt-caching.md`); an interrupted turn's total carries the
-/// estimate's share too, marked `≈` (`docs/input/interrupt.md`). Shown inline (it
-/// flows into scrollback) and in the transcript like any other
-/// [`HistoryItem`]. **Word-wrapped** to
-/// `width`: the full chain runs past 60 columns and the rows are permanent
+/// estimate's share too, marked `≈` (`docs/input/interrupt.md`). Shown inline
+/// (it flows into scrollback) and in the transcript like any other
+/// [`HistoryItem`]. **Word-wrapped** to `width`, its rows hanging under its
+/// words: the full chain runs past 60 columns and the rows are permanent
 /// scrollback, so a narrow terminal keeps the whole receipt instead of
 /// paint-clipping its tail (the old `_width` was ignored on a "the line
 /// never wraps" premise the token clause outgrew).
@@ -288,9 +289,15 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
             summary.shells
         ));
     }
-    wrap_text(&text, width)
+    let hang = " ".repeat(cols(SUMMARY_MARK));
+    let dim = Style::new().fg(status_done_color());
+    wrap_text(&text, width.saturating_sub(hang.len() as u16).max(1))
         .into_iter()
-        .map(|row| Line::from(Span::styled(row, Style::new().fg(status_done_color()))))
+        .enumerate()
+        .map(|(i, row)| {
+            let margin = if i == 0 { SUMMARY_MARK } else { &hang };
+            Line::from(Span::styled(format!("{margin}{row}"), dim))
+        })
         .collect()
 }
 

@@ -384,8 +384,8 @@ pub(super) const TOOL_NO_OUTPUT: &str = "(no output)";
 // blinking like a running tool's, its label carrying the status line's
 // white shimmer sweep) over the chain-of-thought in the
 // [`TOOL_RESULT_PREFIX`] `⎿` gutter — and then collapses into a **bullet-less**
-// `Thought for … · … tokens (ctrl+o to expand)` line: the [`summary_lines`]
-// shape *and* its dim, because a settled thought is turn meta, not a cell —
+// `Thought for … · … tokens (ctrl+o to expand)` line, as dim as the words of
+// [`summary_lines`], because a settled thought is turn meta, not a cell —
 // a footnote about work already done. The strip is where the weight and the
 // motion are: nothing there is ever committed, so it can afford both.
 // ---------------------------------------------------------------------------
@@ -425,9 +425,10 @@ pub(super) fn reasoning_shimmer_base() -> Color {
 /// The settled line's opener — `Thought for 1m 5s · 1.5k tokens`.
 pub(super) const REASONING_DONE: &str = "Thought for ";
 
-/// The settled line's colour: [`status_done_color`], the dim the committed
-/// `Done for Ns` summary wears. The two are the same kind of line — turn meta,
-/// bullet-less, one row — and they bracket a turn, so they read as a pair.
+/// The settled line's colour: [`status_done_color`], the dim the words of the
+/// committed `Done for Ns` summary wear. The two are the same kind of line —
+/// turn meta — and they bracket a turn, so they read as a pair; only the one
+/// that ends it opens on a mark ([`SUMMARY_MARK`]).
 ///
 /// One tone across the whole line and both surfaces: a settled thought is a
 /// footnote about work already done, not a heading. What is *happening* — the
@@ -3062,8 +3063,9 @@ pub(super) fn timestamp_color() -> Color {
 // sweeps across it (see [`shimmer_spans`], ported from openai/codex
 // `tui/src/shimmer.rs`). The elapsed / thinking / done
 // times are humanized by [`format_elapsed`] (`45s`, `1m 30s`, `1h 1m`). On
-// finish a dim, bullet-less `{done verb} for {n}` summary commits to scrollback (a
-// `HistoryItem::Summary`). See docs/screen/status-indicator.md. ---
+// finish a dim `{done verb} for {n}` summary commits to scrollback behind its
+// [`SUMMARY_MARK`] (a `HistoryItem::Summary`). See
+// docs/screen/status-indicator.md. ---
 
 /// Dim grey — the parenthesised metrics (`elapsed · tokens · thinking`).
 pub(super) fn status_detail_color() -> Color {
@@ -3155,10 +3157,18 @@ pub(super) const COMPACTION_WRITING_ROW: &str = "Compacting in the background";
 pub(super) const COMPACTION_HELD_ROW: &str = "Summary ready · swaps in at ";
 pub(super) const OFFLINE_ROW_TAIL: &str = " — trying again · ";
 
-/// Dim grey — the committed `"{done verb} for {n}"` turn summary.
+/// Dim grey — the words of the committed `"{done verb} for {n}"` turn summary.
 pub(super) fn status_done_color() -> Color {
     tool_dim_color()
 }
+
+/// What a finished turn's line opens on: an asterisk, the sign of the footnote
+/// that line is, as dim as the words after it ([`status_done_color`]). The
+/// steps' own settled lines have no mark, so it tells the end of the turn from
+/// one more of them. The `sparkle` spinner passes through the same star, but
+/// lit, so a turn that has ended can't be taken for one still running
+/// (`docs/screen/status-indicator.md` *The mark*).
+pub(super) const SUMMARY_MARK: &str = "✻ ";
 
 /// Marks a summary's token total as partly the app's estimate: an
 /// interrupted turn's receipt, whose cut round never reported its usage
@@ -3286,6 +3296,7 @@ pub(super) const SPINNER_WAVE_PERIOD: Duration = Duration::from_millis(1800);
 
 /// `sparkle` — a star from a point to full bloom, all of them single-width.
 /// `✲` and not `✳`, which some terminals draw as an emoji two columns wide.
+/// A finished turn's line opens on the fifth, dim ([`SUMMARY_MARK`]).
 pub(super) const SPINNER_SPARKLE_STARS: [char; 6] = ['·', '✢', '✲', '✶', '✻', '✽'];
 
 /// One twinkle: 120 ms a size, out and back.

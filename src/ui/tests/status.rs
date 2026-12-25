@@ -9,11 +9,12 @@ use crate::ui::palette::with_theme;
 use crate::ui::spinner::spinner_spans;
 use crate::ui::theme::{
     FILE_MENU_SEARCHING, INDENT, MCP_CALLING_PREFIX, OFFLINE_VERB, REASONING_RUNNING,
-    SESSION_WAITING_ROW, SHIMMER_SWEEP, SPINNER_TRACK_CELLS, STATUS_ELLIPSIS, TOOL_RUNNING,
-    TOOL_WAITING, TOOL_WRITING, shimmer_highlight, status_detail_color, status_done_color,
-    status_offline_color, status_retry_color, status_thinking_color, tool_diff_add_color,
-    tool_diff_del_color, tool_dim_color,
+    SESSION_WAITING_ROW, SHIMMER_SWEEP, SPINNER_TRACK_CELLS, STATUS_ELLIPSIS, SUMMARY_MARK,
+    TOOL_RUNNING, TOOL_WAITING, TOOL_WRITING, shimmer_highlight, status_detail_color,
+    status_done_color, status_offline_color, status_retry_color, status_thinking_color,
+    tool_diff_add_color, tool_diff_del_color, tool_dim_color,
 };
+use crate::ui::wrap::cols;
 
 #[test]
 fn edit_cell_colours_the_summary_counts() {
@@ -223,7 +224,7 @@ fn summary_humanizes_a_long_turn() {
         cache_write: 0,
         finished_at: None,
     };
-    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "Done for 1h 1m");
+    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "✻ Done for 1h 1m");
 }
 
 fn finished(timestamp: &str, finished_at: Option<i64>) -> TurnSummary {
@@ -246,7 +247,7 @@ fn the_summary_says_when_the_turn_finished() {
     let summary = finished("11:14 PM", Some(1_797_635_645));
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Glimmered for 3s · 11:14 PM"
+        "✻ Glimmered for 3s · 11:14 PM"
     );
     // The time stays beside the duration; the receipt's counts follow it.
     let summary = TurnSummary {
@@ -257,7 +258,7 @@ fn the_summary_says_when_the_turn_finished() {
     };
     assert_eq!(
         plain(&summary_lines(&summary, 120)[0]),
-        "Glimmered for 3s · Dec 18 at 11:14 PM · 1.2k tokens (800 cached) · 1 shell still running"
+        "✻ Glimmered for 3s · Dec 18 at 11:14 PM · 1.2k tokens (800 cached) · 1 shell still running"
     );
 }
 
@@ -266,21 +267,57 @@ fn a_summary_with_no_finish_time_shows_no_time() {
     // A receipt recorded before the finish time existed keeps the item
     // stamp every record carries; it was never shown, and still isn't.
     let summary = finished("03:20 AM", None);
-    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "Glimmered for 3s");
+    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "✻ Glimmered for 3s");
 }
 
 #[test]
 fn the_finish_time_is_dim_like_the_rest_of_the_receipt() {
     let summary = finished("11:14 PM", Some(1_797_635_645));
     let lines = summary_lines(&summary, 80);
+    let words = &inks(&lines[0])[cols(SUMMARY_MARK)..];
     assert!(
-        lines[0]
-            .spans
+        words
             .iter()
-            .all(|span| span.style.fg == Some(status_done_color())),
-        "{:?}",
-        lines[0]
+            .all(|(_, ink)| *ink == Some(status_done_color())),
+        "{words:?}"
     );
+}
+
+/// The colour each character of `line` wears.
+fn inks(line: &Line<'_>) -> Vec<(char, Option<Color>)> {
+    line.spans
+        .iter()
+        .flat_map(|span| span.content.chars().map(|glyph| (glyph, span.style.fg)))
+        .collect()
+}
+
+#[test]
+fn a_finished_turn_opens_on_a_star_as_dim_as_its_words() {
+    // Its steps leave dim one-liners behind them (`Read 2 files`, `Thought
+    // for 3s`), and a bare dim line under those read as one more. The mark
+    // says the turn itself is over by its shape alone, and stays as dim as the
+    // footnote it opens (docs/screen/status-indicator.md *The mark*).
+    let summary = finished("11:14 PM", Some(1_797_635_645));
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let lines = summary_lines(&summary, 80);
+            assert_eq!(plain(&lines[0]), "✻ Glimmered for 3s · 11:14 PM");
+            let inks = inks(&lines[0]);
+            assert!(
+                inks.iter()
+                    .all(|(_, ink)| *ink == Some(status_done_color())),
+                "{theme:?}: the mark is as dim as the words: {inks:?}"
+            );
+            assert!(
+                lines[0]
+                    .spans
+                    .iter()
+                    .all(|span| span.style.add_modifier.is_empty()),
+                "{theme:?}: a synthesized bold closes its petals up: {:?}",
+                lines[0]
+            );
+        });
+    }
 }
 
 #[test]
@@ -334,7 +371,7 @@ fn summary_lines_append_the_real_token_usage() {
     };
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 12s · 8.2k tokens (8.1k cached)"
+        "✻ Done for 12s · 8.2k tokens (8.1k cached)"
     );
     // The turn that *primed* the cache says so too: an explicit-caching
     // provider bills that write at a premium, and a receipt reading just
@@ -342,25 +379,25 @@ fn summary_lines_append_the_real_token_usage() {
     summary.cache_write = 1_204;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 12s · 8.2k tokens (8.1k cached · 1.2k written)",
+        "✻ Done for 12s · 8.2k tokens (8.1k cached · 1.2k written)",
         "both halves when both apply"
     );
     summary.cached = 0;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 12s · 8.2k tokens (1.2k written)",
+        "✻ Done for 12s · 8.2k tokens (1.2k written)",
         "a zero half is omitted"
     );
     summary.cache_write = 0;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 12s · 8.2k tokens",
+        "✻ Done for 12s · 8.2k tokens",
         "no parenthetical when nothing was cached or written"
     );
     summary.tokens = 0;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 12s",
+        "✻ Done for 12s",
         "a usage-less turn (the dummy) keeps the bare summary"
     );
 }
@@ -384,21 +421,21 @@ fn summary_lines_mark_an_estimated_share_with_approx() {
     };
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Worked for 8s · ≈24.3k tokens (8k cached)",
+        "✻ Worked for 8s · ≈24.3k tokens (8k cached)",
         "the frames' tokens and the cut round's estimate, one marked total"
     );
     summary.tokens = 0;
     summary.cached = 0;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Worked for 8s · ≈4.3k tokens",
+        "✻ Worked for 8s · ≈4.3k tokens",
         "nothing reported (the offline demo): all of it estimated"
     );
     summary.tokens = 24_300;
     summary.estimated = 0;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Worked for 8s · 24.3k tokens",
+        "✻ Worked for 8s · 24.3k tokens",
         "nothing estimated reads bare"
     );
 }
@@ -699,7 +736,7 @@ fn the_thinking_clause_wears_the_thinking_colour() {
 }
 
 #[test]
-fn summary_lines_is_a_single_dim_bulletless_line() {
+fn a_short_summary_is_one_line_behind_its_mark() {
     let summary = TurnSummary {
         verb: "Done",
         secs: 20,
@@ -713,9 +750,11 @@ fn summary_lines_is_a_single_dim_bulletless_line() {
     };
     let lines = summary_lines(&summary, 80);
     assert_eq!(lines.len(), 1, "one line");
-    assert_eq!(plain(&lines[0]), "Done for 20s");
-    assert!(!plain(&lines[0]).contains('●'), "no bullet");
-    assert_eq!(lines[0].spans[0].style.fg, Some(status_done_color()), "dim");
+    assert_eq!(plain(&lines[0]), "✻ Done for 20s");
+    assert!(
+        !plain(&lines[0]).contains('●'),
+        "a mark, not a cell's bullet"
+    );
 }
 
 #[test]
@@ -740,18 +779,18 @@ fn conversation_lines_renders_a_committed_turn_summary() {
         .collect();
     assert!(texts.iter().any(|t| t == "● all done"));
     assert!(
-        texts.iter().any(|t| t == "Done for 7s"),
+        texts.iter().any(|t| t == "✻ Done for 7s"),
         "the summary flows inline: {texts:?}"
     );
 }
 
 #[test]
-fn settled_one_liners_start_at_the_edge_like_the_turn_summary() {
+fn settled_one_liners_start_at_the_edge_and_only_the_turns_end_is_marked() {
     // What a step leaves once it is done — a finished thought, a read/search
     // group, a resolved MCP call — is one dim, bullet-less line, and it starts
-    // at the edge in the turn summary's column. Only a cell's `●` opens a row
-    // two columns in; none of these is a cell any more, so none keeps the
-    // bullet's width as an inset.
+    // at the edge. Only a cell's `●` opens a row two columns in; none of these
+    // is a cell any more, so none keeps the bullet's width as an inset. The
+    // turn's own end is no step, and the mark it opens on tells them apart.
     let history = [
         HistoryItem::Reasoning(crate::app::Reasoning {
             text: "hmm".to_string(),
@@ -788,7 +827,7 @@ fn settled_one_liners_start_at_the_edge_like_the_turn_summary() {
         [
             "Thought for 0s · 16 tokens (ctrl+o to expand)",
             "Listed 1 directory (ctrl+o to expand)",
-            "Conjured for 4s · ≈11k tokens (9k cached)",
+            "✻ Conjured for 4s · ≈11k tokens (9k cached)",
             "Called Brave-devtools (ctrl+o to expand)",
         ]
     );
@@ -867,16 +906,16 @@ fn summary_lines_append_the_still_running_shell_count() {
     };
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 22s · 3 shells still running"
+        "✻ Done for 22s · 3 shells still running"
     );
     summary.shells = 1;
     assert_eq!(
         plain(&summary_lines(&summary, 80)[0]),
-        "Done for 22s · 1 shell still running",
+        "✻ Done for 22s · 1 shell still running",
         "singular for one shell"
     );
     summary.shells = 0;
-    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "Done for 22s");
+    assert_eq!(plain(&summary_lines(&summary, 80)[0]), "✻ Done for 22s");
 }
 
 /// The colours a title in the pages' one dress wears, one per char of
@@ -1002,10 +1041,11 @@ fn the_status_line_clamps_to_the_width_with_an_ellipsis() {
 }
 
 #[test]
-fn the_turn_summary_wraps_to_the_width() {
+fn the_turn_summary_wraps_to_the_width_under_its_words() {
     // The committed summary is permanent scrollback — its token/cache/shell
     // clauses are the turn's receipts, so a narrow terminal wraps them whole
-    // instead of losing the tail (the old `_width` was ignored).
+    // instead of losing the tail (the old `_width` was ignored). The rows
+    // hang under the words, as a cell's do, and leave the mark its margin.
     let summary = TurnSummary {
         verb: "Done",
         secs: 95,
@@ -1017,33 +1057,40 @@ fn the_turn_summary_wraps_to_the_width() {
         cache_write: 0,
         finished_at: None,
     };
-    let lines = summary_lines(&summary, 30);
-    assert!(lines.len() > 1, "the summary wrapped: {lines:?}");
-    for line in &lines {
-        assert!(
-            crate::ui::wrap::cols(plain(line).trim_end()) <= 30,
-            "no row leaks past the width: {:?}",
-            plain(line)
+    let whole = "Done for 1m 35s · 1.5M tokens (1.2M cached) · 2 shells still running";
+    for width in 12..=80_u16 {
+        let lines = summary_lines(&summary, width);
+        let rows: Vec<String> = lines.iter().map(plain).collect();
+        assert_eq!(
+            rows.len() > 1,
+            usize::from(width) < cols(SUMMARY_MARK) + cols(whole),
+            "it wraps only where it has to at {width}: {rows:?}"
         );
-        assert!(
-            line.spans
-                .iter()
-                .all(|s| s.style.fg == Some(status_done_color())),
-            "every row keeps the summary's dim dress: {line:?}"
-        );
+        let hung: Vec<&str> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let margin = if i == 0 { SUMMARY_MARK } else { INDENT };
+                row.strip_prefix(margin)
+                    .filter(|words| !words.starts_with(' '))
+                    .unwrap_or_else(|| panic!("row {i} hangs under the words at {width}: {rows:?}"))
+            })
+            .collect();
+        for (line, row) in lines.iter().zip(&rows) {
+            assert!(
+                cols(row.trim_end()) <= usize::from(width),
+                "no row leaks past {width}: {row:?}"
+            );
+            assert!(
+                inks(line)[cols(SUMMARY_MARK)..]
+                    .iter()
+                    .all(|(_, ink)| *ink == Some(status_done_color())),
+                "every row keeps the summary's dim dress: {line:?}"
+            );
+        }
+        let words: Vec<&str> = hung.iter().flat_map(|row| row.split_whitespace()).collect();
+        assert_eq!(words.join(" "), whole, "nothing lost, nothing reordered");
     }
-    let all = lines
-        .iter()
-        .map(plain)
-        .collect::<Vec<_>>()
-        .join(" ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert_eq!(
-        all, "Done for 1m 35s · 1.5M tokens (1.2M cached) · 2 shells still running",
-        "nothing lost, nothing reordered"
-    );
 }
 
 // ===== the spinner styles (docs/screen/spinner.md) =====

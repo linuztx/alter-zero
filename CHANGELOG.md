@@ -23,6 +23,12 @@ release heading when a version is cut.
   `steady` or `fast` in the picker to list one group.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
 
+- **A mark where each turn ends.** The line that sums up a finished turn now
+  opens on a small star, as in `✻ Hatched for 12s · 11:14 PM · 8.2k tokens`.
+  It was as plain as the lines each step leaves (`Read 2 files`,
+  `Thought for 3s`), so the end of a turn was easy to scroll past.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
 ### Removed
 
 - **The `dots`, `blocks`, `pulse` and `line` spinners.** If you had picked

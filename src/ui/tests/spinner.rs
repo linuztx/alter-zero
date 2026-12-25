@@ -12,7 +12,7 @@ use crate::ui::spinner::spinner_spans;
 use crate::ui::theme::{
     SPINNER_ORBIT_PATH, SPINNER_ORBIT_STAY, SPINNER_SPARKLE_STARS, STATUS_FRAME_INTERVAL,
     header_gradient_at, header_gradient_end, header_gradient_start, spinner_ember_color,
-    status_detail_color,
+    status_detail_color, status_done_color,
 };
 use crate::ui::wrap::cols;
 
@@ -161,6 +161,26 @@ fn no_star_is_an_emoji_as_well() {
     const EMOJI: &str = "✂✅✈✉✊✋✌✍✏✒✔✖✝✡✨✳✴❄❇❌❎❓❔❕❗❣❤➕➖➗➡➰➿";
     for star in SPINNER_SPARKLE_STARS {
         assert!(!EMOJI.contains(star), "{star:?}");
+    }
+}
+
+#[test]
+fn the_sparkle_is_never_as_dim_as_a_finished_turns_star() {
+    // A finished turn's line opens on one of the sparkle's own stars, dim and
+    // still (docs/screen/status-indicator.md *The mark*). A sparkle as dim as
+    // that, for a frame, would show a running turn as one that has ended. No
+    // other style draws a star.
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            for ms in draws() {
+                let star = spans(Spinner::Sparkle, ms);
+                assert_ne!(
+                    star[0].style.fg,
+                    Some(status_done_color()),
+                    "{theme:?} at {ms} ms: {star:?}"
+                );
+            }
+        });
     }
 }
 

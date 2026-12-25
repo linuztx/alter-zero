@@ -6,11 +6,11 @@
 //! header over the chain-of-thought in the `⎿` gutter — because that is what
 //! it is: something working, with output under it. When it settles the shape
 //! goes away entirely: the committed line is bullet-less
-//! (`Thought for 3s · 228 tokens (ctrl+o to expand)`), the
-//! [`summary_lines`](super::summary_lines) shape, because a finished thought
-//! is turn meta rather than a cell — dim on both surfaces, `Done for Ns`'s
-//! exact dress. The weight and the motion live in the block above, which is
-//! where something is still happening.
+//! (`Thought for 3s · 228 tokens (ctrl+o to expand)`), because a finished
+//! thought is turn meta rather than a cell — on both surfaces as dim as the
+//! words of [`summary_lines`](super::summary_lines), without the mark only the
+//! turn's own end opens on. The weight and the motion live in the block above,
+//! which is where something is still happening.
 //!
 //! Nothing here ever renders the chain-of-thought into a *committed* row —
 //! [`reasoning_lines`] (the one renderer scrollback and the resize repaint
@@ -91,11 +91,10 @@ fn thought_metrics(reasoning: &Reasoning) -> String {
 }
 
 /// The settled thinking phase as **committed** lines: one dim, **bullet-less**
-/// `Thought for {elapsed} · {n} tokens (ctrl+o to expand)` — the
-/// [`summary_lines`] shape (`width` is unused, kept for the uniform `*_lines`
-/// signature).
+/// `Thought for {elapsed} · {n} tokens (ctrl+o to expand)` (`width` is unused,
+/// kept for the uniform `*_lines` signature).
 ///
-/// No bullet, and dim throughout — `Done for Ns`'s exact dress. The
+/// No bullet, and dim throughout, as the words of [`summary_lines`] are. The
 /// `● Thinking…` header meant *something is happening*, and nothing is any
 /// more; what is left is a fact about the turn, so it settles into the
 /// transcript rather than competing with the reply it sits above. The

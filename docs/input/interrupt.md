@@ -33,9 +33,9 @@ worth keeping:
 
 A third divergence runs the other way, keeping something codex drops: **a kept
 turn keeps its receipt.** Under the notice commits the dim summary a finished
-turn ends on — `Hatched for 8s · 11:14 PM · ≈24.3k tokens` — so stopping a turn no longer
-erases the two numbers that showed what it had cost (see *The receipt an
-interrupted turn keeps*, below).
+turn ends on — `✻ Hatched for 8s · 11:14 PM · ≈24.3k tokens` — so stopping a
+turn no longer erases the two numbers that showed what it had cost (see *The
+receipt an interrupted turn keeps*, below).
 
 ## What codex does (ported from `/tmp/codex/codex-rs/tui`)
 
@@ -286,7 +286,7 @@ the dim summary a finished turn ends on, under the notice:
 
 ● Conversation interrupted - tell the model what to do differently.
 
-Hatched for 8s · 11:14 PM · ≈24.3k tokens (8k cached)
+✻ Hatched for 8s · 11:14 PM · ≈24.3k tokens (8k cached)
 ```
 
 - **Verb and time** follow the finished turn's rule
@@ -406,7 +406,7 @@ no receipt (`docs/agents/agent-tool.md`).
 - `src/tui/` (smoke, Phase 8): mid-stream Esc (after a partial streamed) leaves
   the partial text and the `Conversation interrupted` notice on screen, clears
   the status line (no `esc to interrupt`), commits exactly one receipt under
-  the notice — `Hatched for Ns · ≈N tokens`, all of it estimated, since the
+  the notice — `✻ Hatched for Ns · ≈N tokens`, all of it estimated, since the
   dummy reports no usage — and the app still completes a following turn
   normally, its summary the second on screen. Phase 13 waits for that second
   summary too, requires exactly two, and checks that turn 1's receipt sits

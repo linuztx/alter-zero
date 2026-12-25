@@ -283,7 +283,7 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   a forming table or a fenced code block streams there exactly as it does in
   the main view, its live `● Thinking…` block included
   (`docs/agents/agent-view-streaming.md`) — and its turns **end the way the main session's do**: the
-  settle records a dim `Percolated for 59s · 11:14 PM · 6.1k tokens (2.8k cached)` summary on
+  settle records a dim `✻ Percolated for 59s · 11:14 PM · 6.1k tokens (2.8k cached)` summary on
   the agent's own transcript (its verb the past tense of the one the view's
   line wore, rotated on the agent's own clock — `docs/screen/status-indicator.md`) (`AgentRun::apply_at`'s StreamDone arm pushes the
   `HistoryItem::Summary`, its finish time read off the clock

@@ -11,7 +11,7 @@ replies and tool calls show **no** stamp (each still *records* one). The
 inline conversation shows none of these stamps.
 
 The committed turn summary is the exception that is not a stamp: it says when
-its turn **finished**, inline and in Ctrl+O alike (`Hatched for 3s · 11:14
+its turn **finished**, inline and in Ctrl+O alike (`✻ Hatched for 3s · 11:14
 PM`), from an instant it records rather than this clock's string — see
 `docs/screen/status-indicator.md` *The finish time*.
 
@@ -33,7 +33,8 @@ message, then the dim stamp alone on its own line, flush to the right edge:
 ● Read(src/main.rs)
   fn main() -> io::Result<()> {
   …
-Done for 3s · 3:20 AM
+
+✻ Done for 3s · 3:20 AM
 ```
 
 ## Why this shape

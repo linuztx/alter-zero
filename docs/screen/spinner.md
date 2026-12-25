@@ -169,7 +169,9 @@ braille.
   so the point and the full bloom are each held for two steps. What grows is
   the star: its light holds, in the accent the verb beside it begins in. The
   third star is `✲` and not the commoner `✳`, which is an emoji too: some
-  terminals paint that one as a coloured picture two columns wide.
+  terminals paint that one as a coloured picture two columns wide. The fifth,
+  `✻`, is also what a finished turn's line opens on, dim and still
+  (`docs/screen/status-indicator.md` *The mark*).
 - **`orbit`** has its planet near one end of the path, as a sun sits at one
   focus of an ellipse. `SPINNER_ORBIT_STAY` is how long the moon keeps to
   each dot, the area between that dot and the planet: equal areas in equal
@@ -512,9 +514,9 @@ wears it.
   seam, the full wash reached in every theme, the ANSI theme's inks), then
   what each one is a picture of: the tide's one-way roll, the ripple's fall
   and its ring that is never darker than the water, the helix's mirrored
-  strands, the wave's unbroken line, the
-  sparkle's stars out and back, the moon's stays, the gravity ball's exact
-  frames at the walls, a quarter hop in and at the apex, its floor under
+  strands, the wave's unbroken line, the sparkle's stars out and back and
+  never as dim as a finished turn's, the moon's stays, the gravity ball's
+  exact frames at the walls, a quarter hop in and at the apex, its floor under
   every cell, its rest against either wall and its gradient, the heartbeat's
   gap and falling light, the comet's fall and its burning tail, the whirl's
   unbroken arc and its fading tail, the bars' quick rise and slow fall.

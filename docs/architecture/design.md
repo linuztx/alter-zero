@@ -111,10 +111,11 @@ release before replacing the running copy and its short name in place
   change, and a still screen books none (`ui::animation_frame_in`,
   `docs/performance/idle-cpu.md`). On
   finish the line is replaced by a dim, committed **`{done verb} for Ns`** summary
-  — the past tense of the verb the line wore last (`Hatched for 12s`), the verb
-  moving on every 30 s of a turn (`docs/screen/status-indicator.md`), then when
-  the turn finished on the local clock (`· 11:14 PM`, dated once it is not
-  today; *The finish time* there) —
+  behind a star that marks where the turn ended
+  (`docs/screen/status-indicator.md` *The mark*) — the past tense of the verb
+  the line wore last (`✻ Hatched for 12s`), the verb moving on every 30 s of a
+  turn, then when the turn finished on the local clock (`· 11:14 PM`, dated
+  once it is not today; *The finish time* there) —
   that flows into scrollback (a `HistoryItem::Summary`, so it survives a resize
   and lists in the Ctrl+O transcript).
   Time is impure, so — like
@@ -1655,8 +1656,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   running call and each waiting sibling, in order), and the red
   `Conversation interrupted` notice; then settle the held background
   completions and commit the turn's receipt under them — the summary a
-  finished turn ends on, over the tally the line last showed (`Hatched for 8s ·
-  ≈24.3k tokens`, `docs/input/interrupt.md`).
+  finished turn ends on, over the tally the line last showed (`✻ Hatched for
+  8s · ≈24.3k tokens`, `docs/input/interrupt.md`).
 - **In the tool-output view** every reply event still updates `App` (so the view
   shows tools live), and the commit-to-scrollback steps above still run — the
   lines merely **queue** in `term` (nothing flushes onto the alternate screen).
@@ -1960,10 +1961,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `Thinking for` clause; and a per-char bold shimmering verb resting in the
   page titles' gradient, whose crest lifts its char toward the text colour
   and moves as `elapsed` advances), `summary_lines`
-  is one dim bullet-less `"{verb} for
-  Ns"` line, `render_live` stacks preview / gap / status / gap in the streaming
-  strip, and a committed `Summary` flows through `conversation_lines`/`transcript`
-  (stamp-free) like any non-user item; the
+  is one dim `"{verb} for Ns"` line behind the mark that ends a turn, its rows
+  hung under its words where it wraps, `render_live` stacks preview / gap /
+  status / gap in the streaming strip, and a committed `Summary` flows through
+  `conversation_lines`/`transcript` (stamp-free) like any non-user item; the
   **command palette** — `centered_window_rows` keeps the
   selection centered within its row budget and entry cap, `menu_rows` reserves
   the band (0 closed, at most five commands and their counter, never past

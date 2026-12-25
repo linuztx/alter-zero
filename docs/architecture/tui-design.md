@@ -147,10 +147,11 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
+| `✻` | a turn is over, dim (`sparkle`'s is lit) | `SUMMARY_MARK` |
 | `≈` | an estimate, not a count the provider gave | `SUMMARY_ESTIMATE_MARK` |
 | `!` | shell | `SHELL_BULLET` |
-| `─` `╌` `╭` | a frame's rule; the permission body's dashed rule; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
-| `▎` | a quote in a reply: a bar down its left edge, one per level, on every row it takes | `QUOTE_BAR` |
+| `─` `╌` `╭` | a frame's rule; the permission body's dashes; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
+| `▎` | a quote in a reply: a bar down its left edge, one per level | `QUOTE_BAR` |
 | `♥` | a support or community page's title | `DONATE_HEART` |
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
@@ -392,8 +393,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
-  `Goal updated` hang the literal objective below it in the tool result's
-  `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
+  `Goal updated` hang the literal objective below it in the `⎿`
+  gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and shows the `goal_update` block verbatim
   under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's. A
@@ -412,7 +413,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   bullet-less `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
   `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
   Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
-  End turns with the finish time, `Hatched for 12s · 11:14 PM`
+  A turn ends on `✻ Hatched for 12s · 11:14 PM`
   (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block

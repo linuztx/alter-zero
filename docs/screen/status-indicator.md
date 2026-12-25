@@ -15,14 +15,15 @@ modelled on the spinner line in openai/codex and Claude Code.
 ─────────────────────────────────────
 ```
 
-On finish the status line is replaced by a dim summary committed to scrollback,
-opening with the **past tense of the verb the line wore** — `Hatching…` ends as
-`Hatched for …`:
+On finish the status line is replaced by a dim summary committed to scrollback.
+It opens on a mark of its own (see *The mark*), then the **past tense of the
+verb the line wore** — `Hatching…` ends as `Hatched for …`:
 
 ```
 > Hi
 ● Happy to help! …                 (the finished reply)
-Hatched for 20s · 11:14 PM         (NEW: committed turn summary)
+
+✻ Hatched for 20s · 11:14 PM       (the committed turn summary)
 
 > Thanks                           (the next turn — the summary stays put)
 ```
@@ -48,8 +49,8 @@ below), so a short turn reads `3s` and a long one `1m 30s` / `1h 5m`:
 | after a tool result  | `⣀⣀⣀⣀⣛⣀⣀⣀ Hatching… (4s · ↑ 200 tokens · esc to interrupt)`                    |
 | retrying a failure   | `⣀⣀⣀⣀⣀⣛⣀⣀ Hatching… (5s · ↑ 42 tokens · retrying 2/3 · esc to interrupt)`      |
 | waiting for the network | `⣀⣀⣀⣀⣀⣀⣀⣤ Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)` — verb and clause amber, over a `⎿ ((·)) No connection to {host} — trying again · N attempts` row (`docs/llm/offline.md`) |
-| finished (committed) | `Hatched for 20s` — the past tense of the verb the line wore last               |
-| interrupted (Esc)    | the red `Conversation interrupted` notice, then the same summary over the tally the line last showed — `Hatched for 8s · ≈24.3k tokens`, `≈` marking the share no usage frame reported (see `docs/input/interrupt.md`) |
+| finished (committed) | `✻ Hatched for 20s` — the past tense of the verb the line wore last             |
+| interrupted (Esc)    | the red `Conversation interrupted` notice, then the same summary over the tally the line last showed — `✻ Hatched for 8s · ≈24.3k tokens`, `≈` marking the share no usage frame reported (see `docs/input/interrupt.md`) |
 
 The turn opens with a **pre-stream pause** (the backend waits `STARTUP_DELAY`,
 3s, before its first chunk — so the indicator is visibly *working* before any
@@ -158,7 +159,8 @@ spinner/shimmer spans carry per-frame colours that must never reach
 scrollback — so the tail clauses (the amber retry warning, the thinking
 clause, the esc hint) give way visibly instead of paint-clipping at the
 buffer edge with no cue. The **committed summary wraps**
-(`summary_lines` word-wraps to its width): its token/cache/shell clauses are
+(`summary_lines` word-wraps to its width, each row hanging under the words so
+the mark keeps the margin to itself): its token/cache/shell clauses are
 the turn's receipts in permanent scrollback, where extra rows cost nothing —
 the old single-line render was written before the usage-frame token clause
 outgrew it.
@@ -238,9 +240,9 @@ transcript, where it reads as it does inline:
   what the usage frames reported, `cached`/`cache_write` their cache halves,
   and `estimated` the estimate's share no frame reported — non-zero only for
   an interrupted turn, whose total then reads `≈` (`docs/input/interrupt.md`).
-- `ui::summary_lines` renders a single dim, bullet-less `"{verb} for {elapsed}"`
-  (the seconds humanized by `format_elapsed` — `Hatched for 20s`,
-  `Percolated for 1m 30s`), then when the turn finished (*The finish time*
+- `ui::summary_lines` renders a dim `"{verb} for {elapsed}"` behind its mark
+  (the seconds humanized by `format_elapsed` — `✻ Hatched for 20s`,
+  `✻ Percolated for 1m 30s`), then when the turn finished (*The finish time*
   below), then the receipt's tokens and still-running shells.
 - `App::end_turn(elapsed_secs)` (called by the loop on `StreamDone`) pushes it and
   returns it for the loop to commit to scrollback. On `StreamDone` the loop
@@ -253,6 +255,40 @@ transcript, where it reads as it does inline:
   `Session::commit_turn_summary` (`docs/input/interrupt.md` *The receipt an
   interrupted turn keeps*).
 
+## The mark
+
+A finished turn's line opens on a **star** (`SUMMARY_MARK`):
+
+```
+✻ Overclocked for 25s · Dec 24 at 7:57 PM · 28.4k tokens (13.1k cached)
+```
+
+- **Why it has one.** A turn's steps leave dim one-liners of their own
+  (`Read 2 files`, `Ran 1 shell command`, `Thought for 3s`), and the summary
+  under them was as dim and as bare, so the end of a turn read as one more
+  step. Scrolling back, the marks now say where each turn ended. The steps
+  stay unmarked: a mark on every line would point at nothing.
+- **Why a star.** It is an asterisk, the sign of a footnote, and the line is
+  one: how long the turn took, when it finished and what it used, under the
+  reply they are about. One of the agents whose look the guide says to match
+  ends its turns on it too (`docs/architecture/tui-design.md` *Build from the
+  sibling*).
+- **Why this star.** `✻` is one column wide, so the words start in the reply's
+  own column, and a wrapped row hangs there too. The commoner `✳` is an emoji
+  as well, and some terminals draw that two columns wide in its own colours.
+  Most coding fonts leave `✻` out and the terminal borrows it from another; the
+  space after it is the room a wider drawing may need.
+- **It is as dim as its words** (`status_done_color()`). The line is a
+  footnote, and the mark's shape is enough to find it by. It isn't bold either:
+  a terminal that synthesizes its bold closes its petals up.
+- **The `sparkle` spinner passes through the same star.** Its own is lit in the
+  theme's accent, and is never as dim as this one in any theme
+  (`the_sparkle_is_never_as_dim_as_a_finished_turns_star`), so a turn that has
+  ended can't be taken for one still running. No other style draws a star.
+- **It is drawn, never recorded.** The rollout keeps the summary's facts and
+  not its look, so the turns of a conversation resumed from an older build
+  open on the mark too.
+
 ## The finish time
 
 The summary says when the turn finished, on the local clock, right after how
@@ -260,9 +296,9 @@ long it took — codex's completion stamp (`Worked for 3s • 11:14 PM`) in this
 app's separator:
 
 ```
-Glimmered for 3s · 11:14 PM · 1.2k tokens (800 cached)
-Hatched for 8s · Dec 17 at 11:58 PM          (resumed the next day)
-Hatched for 8s · Dec 17, 2025 at 11:58 PM    (resumed in another year)
+✻ Glimmered for 3s · 11:14 PM · 1.2k tokens (800 cached)
+✻ Hatched for 8s · Dec 17 at 11:58 PM          (resumed the next day)
+✻ Hatched for 8s · Dec 17, 2025 at 11:58 PM    (resumed in another year)
 ```
 
 - **The instant is recorded, the words derived.** `App::turn_summary` reads the
@@ -382,7 +418,7 @@ turn runs, and the summary names the verb the line wore:
 ```
 ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (12s · ↓ 850 tokens · esc to interrupt)
 ⣤⣀⣀⣀⣀⣀⣀⣀ Percolating… (41s · ↓ 3.2k tokens · esc to interrupt)    (30 s in: the next verb)
-Percolated for 52s                                                   (the verb it wore last)
+✻ Percolated for 52s                                                 (the verb it wore last)
 ```
 
 - **Every 30 seconds** (`VERB_ROTATION`). A quick answer keeps a single verb,
@@ -675,7 +711,9 @@ ahead of the round's batch.
   outgoing verb's last frame, the swap and the next frame, at every swap down
   the table (the rotation is a whole number of sweeps); the `/spinner`
   preview walks the verbs like a
-  first turn; `summary_lines` is one dim line; the strip stacks preview / gap /
+  first turn; `summary_lines` is one line, dim from its mark on in
+  every theme, a wrapped one hangs under its words and loses none of them, and
+  the `sparkle` is never as dim as that mark; the strip stacks preview / gap /
   status / gap above the box; `conversation` / `transcript` render a `Summary`.
 - `stream`: `turn_events` emits a paired `ThinkingStart`/`ThinkingEnd` with
   `ThinkingChunk`s strictly inside the pair; chunks still reconstruct the reply;
@@ -686,9 +724,9 @@ ahead of the round's batch.
 - `src/tui/` (smoke): the live line shows `tokens` while streaming with a blank
   gap row between it and the box, and a committed summary after the turn
   settles. A phase that waits for *a* turn to settle matches
-  `scripts/smoke/lib.sh`'s `SUMMARY_RE` — every past tense in the table — or
-  counts summaries (`wait_summaries`/`count_summaries`), whatever verbs they
-  wear, since a turn past 30 s ends on a later verb than it opened on; only
+  `scripts/smoke/lib.sh`'s `SUMMARY_RE` — the mark, then any past tense in the
+  table — or counts summaries (`wait_summaries`/`count_summaries`), whatever
+  verbs they wear, since a turn past 30 s ends on a later verb than it opened on; only
   the phases that tell turns apart on one screen name a turn's own verb
   (`SUMMARY_TURN1`…`3`). `the_smoke_scripts_summary_patterns_follow_the_verb_table`
   pins all of them to `STATUS_VERBS` (`docs/testing/smoke.md`). Phase 20 (longer startup delay): mid-pause the status shows

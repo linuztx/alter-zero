@@ -253,8 +253,10 @@ those off with **Show tips** in `/settings`.
 
 When the turn ends, the status line leaves a dim summary in the conversation:
 how long the turn took, when it finished on your clock, and the tokens it
-used, as in `Glimmered for 3s · 11:14 PM · 1.2k tokens`. A conversation you
-resume on a later day names the day as well (`Dec 17 at 11:58 PM`).
+used, as in `✻ Glimmered for 3s · 11:14 PM · 1.2k tokens`. It opens on a
+small star, so you can see where each turn ended when you scroll back. A
+conversation you resume on a later day names the day as well
+(`Dec 17 at 11:58 PM`).
 
 ## The conversation's title
 
