@@ -2215,7 +2215,7 @@ const TTY_DRAIN_GRACE: Duration = Duration::from_millis(150);
 fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
     while let Ok(op) = ops.recv() {
         let written = match op {
-            WriteOp::Bytes(bytes) => terminal.write_all(&bytes).is_ok(),
+            WriteOp::Bytes(bytes) => crate::pty::spawn::type_bytes(&mut terminal, &bytes).is_ok(),
             WriteOp::Keys { chunks, io } => {
                 let typed = type_keys(&mut terminal, &chunks);
                 io.typed();
@@ -2253,13 +2253,13 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
 #[cfg(unix)]
 fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
     use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, KEY_READ_WAIT, Pace};
-    #[cfg(unix)]
-    let mut queue = crate::pty::spawn::InputQueue::of(terminal);
+    use crate::pty::spawn::{InputQueue, LineMode, hand_over, line_mode, type_bytes};
+    let mut reads = true;
     for chunk in chunks {
         let typed = if chunk.then == Pace::HandOver {
-            crate::pty::spawn::hand_over(terminal, &chunk.bytes)
+            hand_over(terminal, &chunk.bytes)
         } else {
-            terminal.write_all(&chunk.bytes)
+            type_bytes(terminal, &chunk.bytes)
         };
         if typed.is_err() {
             return false;
@@ -2268,20 +2268,11 @@ fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
             continue;
         }
         let written = std::time::Instant::now();
-        #[cfg(unix)]
-        let seen = {
-            if queue
-                .as_ref()
-                .is_some_and(|queue| !queue.read_within(KEY_READ_WAIT))
-            {
-                queue = None;
-            }
-            queue.is_some()
-                && !crate::pty::spawn::line_mode(terminal)
-                    .is_some_and(crate::pty::spawn::LineMode::relays)
-        };
-        #[cfg(not(unix))]
-        let seen = false;
+        // Asked anew each time: with the queue still open, the next write
+        // would outlast a program that exits without reading it.
+        reads =
+            reads && InputQueue::of(terminal).is_some_and(|queue| queue.read_within(KEY_READ_WAIT));
+        let seen = reads && !line_mode(terminal).is_some_and(LineMode::relays);
         if !seen {
             std::thread::sleep(KEY_PAUSE.saturating_sub(written.elapsed()));
         }
@@ -4171,6 +4162,40 @@ mod tests {
         let report = io.look(&task.id, Status::Exited(io.exit().flatten()));
         assert!(report.contains("1 1 1 1 1 done"), "{report}");
         reg.kill_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn typing_ends_with_a_program_that_never_read_it() {
+        // More than the terminal takes ahead (some 20 KB on Linux), typed at
+        // a program that exited without reading it, waited for good. The
+        // writer held the program's side of the terminal open besides, to ask
+        // what had been read, so the thread reading it never saw it close.
+        use crate::pty::keys::{InputChunk, Pace};
+        let session =
+            crate::pty::spawn::spawn(crate::subprocess::test_detach_helper(), "sleep 0.5")
+                .expect("spawns");
+        let (mut child, mut terminal) = (session.child, session.master);
+        let mut output = terminal.try_clone().expect("a second handle");
+        let (ended, threads) = mpsc::channel();
+        let reader = ended.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0; 4096];
+            while matches!(output.read(&mut buf), Ok(read) if read > 0) {}
+            let _ = reader.send("reader");
+        });
+        std::thread::spawn(move || {
+            let chunk = InputChunk {
+                bytes: "a line nobody reads\r".repeat(20_000).into_bytes(),
+                then: Pace::Last,
+            };
+            type_keys(&mut terminal, &[chunk]);
+            let _ = ended.send("writer");
+        });
+        let _ = child.wait();
+        for _ in 0..2 {
+            threads.recv_timeout(LONG).expect("both threads end");
+        }
     }
 
     #[cfg(target_os = "linux")]

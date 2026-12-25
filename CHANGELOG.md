@@ -106,6 +106,10 @@ release heading when a version is cut.
   good: the agent took the command for one still running. It is told within
   seconds now, as it is of any other question.
 
+- **A program that ends without reading its input is let go of.** When it had
+  been typed more than about 20 KB, the app kept its terminal and two threads
+  until you quit.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

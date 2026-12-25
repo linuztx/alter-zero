@@ -397,6 +397,56 @@ pub fn line_mode(master: &std::fs::File) -> Option<LineMode> {
     })
 }
 
+/// Type `bytes` into the terminal behind `master`, waiting for as long as its
+/// program leaves no room for them.
+///
+/// Linux waits inside the write, and goes on waiting there once nobody has
+/// the terminal open any more: more than it takes ahead (some 20 KB) typed at
+/// a program that exits without reading would hold the writer for good. So
+/// there each write waits for its room first, and hears of the end.
+///
+/// # Errors
+/// The terminal refused the write, or nobody is left to make room: the
+/// session is gone.
+#[cfg(unix)]
+pub fn type_bytes(master: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        // Any room at all is room for this much: Linux makes a terminal's
+        // buffers by the half page.
+        const PIECE: usize = 1024;
+        for piece in bytes.chunks(PIECE) {
+            wait_for_room(master)?;
+            master.write_all(piece)?;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    master.write_all(bytes)
+}
+
+/// Wait until the terminal behind `master` takes more input — an error when
+/// it takes none and nobody has it open any more.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn wait_for_room(master: &std::fs::File) -> std::io::Result<()> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    loop {
+        let mut asked = [PollFd::new(master, PollFlags::OUT)];
+        match poll(&mut asked, None) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => {}
+            Err(err) => return Err(err.into()),
+        }
+        let seen = asked[0].revents();
+        if seen.contains(PollFlags::OUT) {
+            return Ok(());
+        }
+        if seen.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+    }
+}
+
 /// Does a terminal drop the end-of-file character (`VEOF`) with the piece of
 /// a line it ended? Linux does; the BSDs may leave it for the next read
 /// ([`hand_over`]).
@@ -433,27 +483,26 @@ const TAKEN_IN_LATER: bool = cfg!(any(target_os = "linux", target_os = "android"
 #[cfg(unix)]
 pub fn hand_over(master: &mut std::fs::File, piece: &[u8]) -> std::io::Result<()> {
     use rustix::termios::{LocalModes, SpecialCodeIndex};
-    use std::io::Write as _;
     let line = rustix::termios::tcgetattr(&*master)
         .ok()
         .filter(|termios| termios.local_modes.contains(LocalModes::ICANON));
     let (Some(termios), Some((last, rest))) = (line, piece.split_last()) else {
-        return master.write_all(piece);
+        return type_bytes(master, piece);
     };
     let end_of_file = termios.special_codes[SpecialCodeIndex::VEOF];
     // `_POSIX_VDISABLE`, turned off: 0 on Linux, 0xff on macOS and the BSDs.
     let has_end_of_file = !matches!(end_of_file, 0 | 0xff);
     if has_end_of_file && DROPS_END_OF_FILE {
-        return master.write_all(&[piece, &[end_of_file]].concat());
+        return type_bytes(master, &[piece, &[end_of_file]].concat());
     }
-    master.write_all(rest)?;
+    type_bytes(master, rest)?;
     // The count is of no use here; asking for it lets the terminal take in
     // what came before, so nothing but the last byte ends a line.
     let end_of_line = InputQueue::of(master).and_then(|queue| {
         let _ = queue.pending();
         queue.end_lines_at(*last)
     });
-    let typed = master.write_all(&[*last]);
+    let typed = type_bytes(master, &[*last]);
     if let Some(end_of_line) = end_of_line
         && let Some(queue) = InputQueue::of(master)
     {

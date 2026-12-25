@@ -1159,7 +1159,10 @@ copies of the slave are dropped the moment the child holds its own, so the
 master reads `EIO` (end of stream) when the last process lets go of it. The
 master is also where the session reads the program's **line mode**
 (`line_mode` — `ICANON`, `ECHO`, `OPOST`): the pair shares one line
-discipline on Linux and the BSDs, so no slave handle is kept.
+discipline on Linux and the BSDs, so no slave handle is kept. The writer opens
+one to ask what has been read (`InputQueue`) and closes it before it types on:
+held through a write, it would hide the end of the session from both threads
+on the master.
 
 The child must make the slave its **controlling terminal**, or a `/dev/tty`
 prompt (`sudo`, `ssh`) would find no terminal at all. That needs
@@ -1232,7 +1235,12 @@ attribution and the completion notice for free; what the registry gains is:
 
 - **input** — each TTY task has a writer thread fed by a channel (a pty write
   blocks when the program is not reading, and nothing may block while the
-  task's state is locked); the monitor's query replies ride the same channel;
+  task's state is locked); the monitor's query replies ride the same channel.
+  On Linux the writer waits for room with a `poll` and types what is sure to
+  fit (`spawn::type_bytes`). The kernel never fails a write that already waits
+  in the master, not even once the last process has let go of the terminal, so
+  more than it takes ahead (some 20 KB), typed at a program that exited without
+  reading it, kept the thread and the terminal until the app quit;
 - **the two views** — the monitor feeds every chunk to the session's screen and
   transcript under one lock (`pty::session::SessionIo`), refreshes the line
   mode, and a waiting call blocks on a condvar beside it;
