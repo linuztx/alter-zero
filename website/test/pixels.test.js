@@ -139,6 +139,17 @@ test('a disc is round, the same on every side, and can be shaded by place', () =
   assert.deepEqual([sheet.at(4, 10), sheet.at(16, 10)], [1, 2]);
 });
 
+test('an oval fills its box, lies flat or stands up, and can be shaded by place', () => {
+  const sheet = new Pix(31, 21);
+  sheet.oval(15, 10, 14, 6, 5);
+  const filled = sheet.d.filter((c) => c === 5).length;
+  assert.ok(Math.abs(filled - Math.PI * 14 * 6) < 16, String(filled));
+  assert.deepEqual([sheet.at(1, 10), sheet.at(29, 10), sheet.at(15, 4), sheet.at(15, 16)], [5, 5, 5, 5]);
+  assert.deepEqual([sheet.at(0, 10), sheet.at(15, 3), sheet.at(2, 4)], [0, 0, 0]);
+  sheet.oval(15, 10, 6, 9, (x, y) => (y < 10 ? 1 : 2));
+  assert.deepEqual([sheet.at(15, 2), sheet.at(15, 18)], [1, 2]);
+});
+
 test('a box has an edge all the way round and its light from above', () => {
   const sheet = new Pix(6, 5);
   sheet.box(0, 0, 6, 5, [1, 2, 3], 9);

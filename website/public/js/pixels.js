@@ -84,6 +84,15 @@ export class Pix {
     }
   }
 
+  /** The same, but `rx` dots to either side and `ry` up and down. */
+  oval(cx, cy, rx, ry, c) {
+    for (let y = Math.floor(cy - ry); y <= cy + ry; y += 1) {
+      for (let x = Math.floor(cx - rx); x <= cx + rx; x += 1) {
+        if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) this.dot(x, y, typeof c === 'function' ? c(x, y) : c);
+      }
+    }
+  }
+
   /** A box with an edge, lit from above: `ramp` is its light, its own colour and its shade. */
   box(x, y, w, h, [light, own, shade], edge) {
     this.rect(x, y, w, h, edge);

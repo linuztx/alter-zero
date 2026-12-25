@@ -38,6 +38,16 @@ export const BLINK = {
   gem: CAST.gem,
 };
 
+/** The six with their eyes closed for longer than a blink: a thin line in the place of each. */
+export const DOZE = {
+  crest: CREST.asleep,
+  bloom: [' ▄█████▄', '▀█━███━█▀', ' ▝▝   ▘▘'],
+  sprout: ['    █', '▗▟━███━▙▖', ' ▝▛▛▀▜▜▘'],
+  twin: [' ██▄▄▄██', '▝▜━███━▛▘', '  ▘▘ ▝▝'],
+  skiter: ['▗▟━███━▙▖', '▝▜█████▛▘', ' ▘▘▝ ▘▝▝'],
+  gem: ['  ▄▟█▙▄', '▝▀██━██▀▘', '   ▝▀▘'],
+};
+
 /** The six when something makes them jump, each in its own way. */
 export const STARTLED = {
   crest: CREST.wide,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { read } from '../testkit/repo.js';
-import { BLINK, CAST, CREST, STARTLED, WALK, blocks } from '../public/js/mascots.js';
+import { BLINK, CAST, CREST, DOZE, STARTLED, WALK, blocks } from '../public/js/mascots.js';
 
 const literal = (art) => `&[${art.map((row) => `"${row}"`).join(', ')}]`;
 
@@ -47,7 +47,7 @@ test('Crest walks on the app\'s feet, looking where he is going', () => {
 });
 
 test('every frame is block art the painter can read, on the app\'s nine cells', () => {
-  for (const art of [CREST, CAST, BLINK, STARTLED].flatMap(Object.values).concat(WALK.left, WALK.right)) {
+  for (const art of [CREST, CAST, BLINK, DOZE, STARTLED].flatMap(Object.values).concat(WALK.left, WALK.right)) {
     assert.equal(art.length, 3);
     for (const row of art) assert.ok([...row].length <= 10, row);
     assert.doesNotThrow(() => blocks(art), art.join('/'));
@@ -80,4 +80,17 @@ test('asleep, his face is whole but for his two closed eyes, where the open ones
   const open = [...dots(CREST.shut)].filter((dot) => !asleep.has(dot));
   assert.deepEqual(open, ['4,5', '5,5', '12,5', '13,5']);
   for (const dot of open) assert.ok(!awake.has(dot), dot);
+});
+
+test('all six can close their eyes for longer than a blink: each open eye is a line where it was, and the rest of them stays', () => {
+  assert.deepEqual(Object.keys(DOZE), Object.keys(CAST));
+  assert.equal(DOZE.crest, CREST.asleep);
+  for (const name of ['bloom', 'twin']) assert.deepEqual(DOZE[name], frame(name, 'ASLEEP'), name);
+  for (const [name, art] of Object.entries(DOZE)) {
+    const [head, face, feet] = CAST[name].map((row) => [...row]);
+    const shut = art.map((row) => [...row]);
+    const eyes = [head, face, feet].flatMap((row, y) => row.map((c, x) => (shut[y][x] === c ? '' : `${c}${shut[y][x]}`))).filter(Boolean);
+    assert.equal(eyes.length, name === 'gem' ? 1 : 2, name);
+    for (const eye of eyes) assert.match(eye, /^[▄▀]━$/, name);
+  }
 });
