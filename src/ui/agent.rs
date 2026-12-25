@@ -192,7 +192,7 @@ fn single_live_agent_lines(
     // round's running cell (`docs/rendering/tool-pulse.md`).
     let mut lines = vec![agent_cell_header(
         tool_running_color(),
-        Some(app.pulse()),
+        Some(app.blink()),
         &run.description,
     )];
     lines.push(agent_activity_row(
@@ -325,7 +325,7 @@ pub fn live_agent_group_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     }
     let mut lines = vec![agent_group_header(
         tool_running_color(),
-        Some(app.pulse()),
+        Some(app.blink()),
         format!("Running {}…", agent_count_phrase(runs.len())),
         EXPAND_HINT,
     )];

@@ -62,6 +62,9 @@ release heading when a version is cut.
   being written showed its raw `**` and backticks, and the line jumped and
   changed colour as the closing ones arrived.
 
+- **A call shows its dot for as long as it runs.** The dot blinks, and a quick
+  call could come and go in the half when it was off.
+
 - **A long message stays put while you move through it.** Once it outgrew the
   box, the cursor was stuck on the last row and ↑ scrolled the text under it.
   Now the text moves only when the cursor reaches the edge. ↑ and ↓ also go

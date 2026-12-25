@@ -1058,6 +1058,9 @@ pub struct App {
     /// live region's running bullets blink against it, in unison, and nothing
     /// ever displays it. See `docs/rendering/tool-pulse.md`.
     pulse: Duration,
+    /// The [`pulse`](Self::pulse) reading the bullets' blink last started
+    /// over at ([`restart_blink`](App::restart_blink)).
+    blink_since: Duration,
     /// The subagent roster (`docs/agents/agent-tool.md`): one [`AgentRun`] per
     /// launched agent, created at its [`StreamEvent::AgentBatch`]
     /// announcement and updated from the dedicated agent channel

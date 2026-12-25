@@ -463,6 +463,21 @@ impl App {
     pub const fn pulse(&self) -> Duration {
         self.pulse
     }
+
+    /// Start the live bullets' blink over at the frame clock's current
+    /// reading: they are lit now, and for half a period
+    /// (`ui::BulletBlink`, `docs/rendering/tool-pulse.md` *A cell opens lit*).
+    pub fn restart_blink(&mut self) {
+        self.blink_since = self.pulse;
+    }
+
+    /// The phase the live bullets blink on: how long the blink has run since
+    /// it last started over ([`restart_blink`](App::restart_blink)), and the
+    /// frame clock itself until it has.
+    #[must_use]
+    pub fn blink(&self) -> Duration {
+        self.pulse.saturating_sub(self.blink_since)
+    }
     /// The running command's elapsed **as the Ctrl+B hint's gate** — the
     /// injected [`command_elapsed`](App::command_elapsed), or `None` wherever
     /// the `(ctrl+b to run in background)` hint it delays must not show.

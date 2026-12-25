@@ -42,6 +42,7 @@ mod archive_view;
 mod ask_view;
 mod assistant;
 mod background_view;
+mod blink;
 mod cached_lines;
 mod classifier_view;
 mod compaction_row;
@@ -111,6 +112,7 @@ pub use self::animation::animation_frame_in;
 pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
+pub use self::blink::BulletBlink;
 pub use self::classifier_view::{classifier_body, classifier_lines};
 pub use self::config_review_view::{
     config_review_height, config_review_lines, render_config_review,

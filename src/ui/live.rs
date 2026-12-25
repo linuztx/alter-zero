@@ -205,7 +205,7 @@ pub(super) fn live_cell_lines(app: &App, width: u16) -> super::frame_memo::Cells
 /// [`live_cell_lines`]' build — the precedence the strip renders by.
 fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     if let Some(run) = app.viewed_agent() {
-        return agent_view_cell_lines(run, app.pulse(), width, app.path_display());
+        return agent_view_cell_lines(run, app.blink(), width, app.path_display());
     }
     if app.agent_group().is_some() || !app.tool_queue().is_empty() {
         return Some(preview_tool_lines(app, width));
@@ -218,12 +218,12 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
         return Some(group);
     }
     if let Some(server) = app.loading_prompt() {
-        return Some(vec![loading_prompt_line(server, app.pulse(), width)]);
+        return Some(vec![loading_prompt_line(server, app.blink(), width)]);
     }
     if app.recapping() {
-        return Some(vec![under_way_line(RECAP_LIVE, app.pulse(), width)]);
+        return Some(vec![under_way_line(RECAP_LIVE, app.blink(), width)]);
     }
-    strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
+    strip_thought(app).map(|thought| live_reasoning_lines(thought, app.blink(), width))
 }
 
 /// A short phase settles directly. Only its live indicators wait, so Ctrl+O,
@@ -238,7 +238,7 @@ fn thinking_ready(app: &App) -> bool {
 
 /// A group holds the preview through a thought. A hidden block must leave
 /// the group's frozen rows alone even when the strip overflows.
-fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
+pub(super) fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
     app.live_thought()
         .filter(|_| app.tool_group_range().is_none() && thinking_ready(app))
 }
@@ -246,7 +246,7 @@ fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
 /// In the compact strip a write can still join the scratchpad group until
 /// its path closes. Keep that draft out of both the paint and the scrollback
 /// signature. Verbose cells and the agent view show every draft immediately.
-fn strip_drafts(app: &App) -> impl Iterator<Item = &crate::app::ToolDraft> {
+pub(super) fn strip_drafts(app: &App) -> impl Iterator<Item = &crate::app::ToolDraft> {
     let agent = app.viewed_agent();
     let drafts = agent.map_or_else(|| app.tool_drafts(), |run| run.drafts());
     let immediate = agent.is_some() || app.settings().verbose;
@@ -266,7 +266,7 @@ pub(super) fn drafting_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         lines.extend(draft_cell_lines(
             draft,
             None,
-            Some(app.pulse()),
+            Some(app.blink()),
             width,
             app.path_display(),
             false,
@@ -280,7 +280,7 @@ pub(super) fn drafting_lines(app: &App, width: u16) -> Vec<Line<'static>> {
 /// `preview_rows` share for the branches the group shows in alone, so the
 /// rows reserved and the rows drawn agree (`docs/tools/tool-groups.md`).
 pub(super) fn open_group_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    super::tool_group::live_group_lines(app, width, Some(app.pulse()), true)
+    super::tool_group::live_group_lines(app, width, Some(app.blink()), true)
 }
 
 /// Trim built preview rows to the `rows` the strip reserved — from the front
@@ -380,7 +380,7 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // The shared animation phase every running bullet in this strip blinks
     // against (`docs/rendering/tool-pulse.md`) — distinct from `elapsed`, which is a
     // measurement and is displayed.
-    let pulse = app.pulse();
+    let pulse = app.blink();
     let mut lines = Vec::new();
     // The round's live agent group leads the strip — its blue tree cell over
     // any ordinary tool cells of a mixed round (docs/agents/agent-tool.md).

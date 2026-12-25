@@ -160,6 +160,9 @@ pub(crate) struct Session<'t> {
     /// The same, for an open agent session view's own transcript
     /// (`docs/agents/agent-tool.md`).
     agent_render: ui::StreamRender,
+    /// Which live cells blinked in the last frame, so a cell that opens does
+    /// it on a lit bullet (`docs/rendering/tool-pulse.md`).
+    blink: ui::BulletBlink,
     /// The Ctrl+O overlay's incrementally-built transcript, retained across
     /// closes and warmed at the loop bottom so it never opens cold
     /// (`docs/rendering/tool-view-performance.md`).

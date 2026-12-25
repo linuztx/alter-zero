@@ -91,6 +91,8 @@ impl Session<'_> {
         // not a measurement: nothing displays it (docs/rendering/tool-pulse.md).
         let now = self.clocks.loop_start.elapsed();
         self.app.set_pulse(now);
+        // …which starts over, lit, for a cell this frame opens.
+        self.blink.settle(&mut self.app);
         self.update_mascot_clock();
         // The open collapsed group's `⎿` row steps through its calls on
         // the same clock, each value held long enough to read

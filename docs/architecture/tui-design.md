@@ -109,7 +109,7 @@ Reach for the role, then for the accessor a sibling already uses.
   for (`✔` green; its word and `◯` dim). A gauge or bar turns amber, then red
   (`USAGE_WARN_PERCENT`, `USAGE_FULL_PERCENT`).
 - **Only a resolution lands as colour, and only on the bullet.** A running
-  bullet is dim and blinks, in the strip alone, at one width
+  bullet is dim and blinks, opening lit, in the strip alone, at one width
   (`docs/rendering/tool-pulse.md`); a message's text keeps its ink whatever
   its bullet says. A toast's failure is the softened `toast_error_color()`,
   a page's is `error_color()`.
