@@ -53,10 +53,11 @@ release heading when a version is cut.
 
 ### Fixed
 
-- **A command at work is no longer taken for one asking you something.** In a
-  shell with a stopped or background job, such as `cat &`, every command after
-  it was reported as waiting for input within half a second, and waiting on it
-  returned at once.
+- **A command at work is no longer taken for one asking you something.**
+  `docker run -it`, `esbuild --watch` and other programs that listen for keys
+  while they work were reported as waiting for input within half a second of
+  going quiet, and waiting on them returned at once. So was every command run
+  in a shell with a stopped or background job, such as `cat &`.
 
 - **Starting a small server no longer holds the agent for two minutes.** One
   that blocks until somebody connects, as a first server in Python or Rust

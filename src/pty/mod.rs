@@ -32,6 +32,8 @@
 
 pub mod charset;
 pub mod fold;
+#[cfg(target_os = "linux")]
+pub mod go;
 pub mod keys;
 pub mod pace;
 pub mod probe;

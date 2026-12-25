@@ -48,6 +48,11 @@
 //! asks nothing, but may wait on the network as long as a server idles, so
 //! its silence ends a launch the same way.
 //!
+//! A read is a question only while nothing else of the program is under way.
+//! One with threads may keep one on the terminal as it works — docker's CLI
+//! passing keys on, a watcher waiting for a `q` — so a read beside threads at
+//! work says that the terminal is watched, and no more ([`weigh_reads`]).
+//!
 //! None of it holds for a process what is typed cannot reach
 //! ([`Standing`]). A shell with job control gives the terminal to one job at
 //! a time: `cat &` is stopped the moment it reads, and the kernel goes on
@@ -136,10 +141,11 @@ impl Arch {
 
     /// What `call` waits on, when it is a wait the probe knows: `read`,
     /// `readv` or `pread64`; `splice`; `poll` or `ppoll`; `select` or `pselect6`;
-    /// `epoll_wait` or a `pwait` sibling; `accept` or `accept4`.
+    /// `epoll_wait` or a `pwait` sibling; `accept` or `accept4`; `futex` or a
+    /// sibling.
     #[must_use]
     pub fn wait(self, call: Syscall) -> Option<Wait> {
-        let [first, second, ..] = call.args;
+        let [first, second, _, fourth, ..] = call.args;
         match (self, call.number) {
             (Self::X86_64, 0 | 17 | 19) | (Self::Aarch64, 63 | 65 | 67) => {
                 Some(Wait::Read { fd: first })
@@ -153,9 +159,19 @@ impl Arch {
                 count: first,
                 read_set: second,
             }),
-            (Self::X86_64, 232 | 281 | 441) | (Self::Aarch64, 22 | 441) => {
-                Some(Wait::Epoll { epfd: first })
-            }
+            // Milliseconds in an `int`, -1 for none — in a register whose
+            // upper half is whatever the program left there.
+            (Self::X86_64, 232 | 281) | (Self::Aarch64, 22) => Some(Wait::Epoll {
+                epfd: first,
+                endless: (fourth as u32).cast_signed() < 0,
+            }),
+            // `epoll_pwait2`: the address of a timeout.
+            (Self::X86_64 | Self::Aarch64, 441) => Some(Wait::Epoll {
+                epfd: first,
+                endless: fourth == 0,
+            }),
+            // `futex`, `futex_waitv`, `futex_wait`.
+            (Self::X86_64, 202 | 449 | 455) | (Self::Aarch64, 98 | 449 | 455) => Some(Wait::Futex),
             (Self::X86_64, 43 | 288) | (Self::Aarch64, 202 | 242) => Some(Wait::Accept),
             _ => None,
         }
@@ -176,8 +192,11 @@ pub enum Wait {
     /// waits to read marked in the set at address `read_set` (none, at 0) —
     /// a sleep, over none.
     Select { count: u64, read_set: u64 },
-    /// An epoll wait on the instance at descriptor `epfd`.
-    Epoll { epfd: u64 },
+    /// An epoll wait on the instance at descriptor `epfd` — `endless` with no
+    /// timeout to end it.
+    Epoll { epfd: u64, endless: bool },
+    /// A futex: a lock, a condition, an idle thread of a pool.
+    Futex,
     /// An `accept` or `accept4`: a server waiting for someone to connect.
     Accept,
 }
@@ -403,8 +422,10 @@ pub enum Thread {
     /// Blocked in a read on the session's terminal.
     Reading,
     /// Waiting on a terminal — the session's, or the one a relay runs its
-    /// program in — in a `poll`, `select` or epoll wait, or reading one a
-    /// relay runs: a prompt, perhaps, whatever else is at work.
+    /// program in — in a `poll`, `select` or epoll wait, reading one a relay
+    /// runs, or reading the session's own in a thread that listens beside
+    /// others at work ([`weigh_reads`]): a prompt, perhaps, whatever else is
+    /// at work.
     Terminal,
     /// Waiting on a terminal and on a terminal's master side at once: a
     /// relay (`script`, `sudo`'s own terminal) passing keys on to a program
@@ -449,9 +470,86 @@ pub fn classify(arch: Arch, line: &str, fds: &impl Descriptors, terminal: &Termi
         Some(Wait::Select { count, read_set }) => {
             select_watch(fds, terminal, count, read_set).thread()
         }
-        Some(Wait::Epoll { epfd }) => epoll_watch(fds, terminal, epfd, EPOLL_MAX_DEPTH).thread(),
+        Some(Wait::Epoll { epfd, .. }) => {
+            epoll_watch(fds, terminal, epfd, EPOLL_MAX_DEPTH).thread()
+        }
         Some(Wait::Accept) => Thread::Elsewhere,
+        Some(Wait::Futex) => Thread::Busy,
     }
+}
+
+/// Where a descriptor of an eventfd leads: how a runtime wakes its own event
+/// loop.
+const EVENTFD_LINK: &str = "anon_inode:[eventfd]";
+
+/// Is the thread blocked in `line` **parked** — with nothing to wake it but
+/// another thread of its own process? One in a futex is: a lock, a
+/// condition, the idle threads of a runtime's pool. So is an event loop with
+/// nothing due and nothing to hear from, an epoll wait with no timeout on the
+/// program's own wakeups alone, which is how tokio's poller idles. Anything
+/// the probe cannot tell is not.
+#[must_use]
+pub fn parked(arch: Arch, line: &str, fds: &impl Descriptors) -> bool {
+    match parse_syscall(line).and_then(|call| arch.wait(call)) {
+        Some(Wait::Futex) => true,
+        Some(Wait::Epoll {
+            epfd,
+            endless: true,
+        }) => fds
+            .fdinfo(epfd)
+            .and_then(|info| epoll_targets(&info))
+            .is_some_and(|targets| {
+                targets.iter().all(|target| {
+                    // A number reused since would name another file.
+                    fds.link(target.fd).as_deref() == Some(EVENTFD_LINK)
+                        && (target.file.is_none() || target.file == fds.file(target.fd))
+                })
+            }),
+        _ => false,
+    }
+}
+
+/// One thread of a process as a probe found it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Found {
+    /// What its wait says about the terminal.
+    pub thread: Thread,
+    /// Is it the process's first, the one `main` runs on in most languages?
+    pub first: bool,
+    /// Has it nothing to wait for but its own process ([`parked`])?
+    pub parked: bool,
+}
+
+/// What the threads of one process say about the terminal, with its reads of
+/// it weighed against the rest of what it is doing.
+///
+/// A read is a question when the program is waiting for its answer, and a
+/// program may keep a thread on the terminal while it works: docker's CLI
+/// passes keys on to a container, `esbuild --watch` waits for its input to
+/// end, a script's thread listens for a `q`. Its silence then is work, and
+/// the read says no more than that the terminal is watched
+/// ([`Thread::Terminal`]): whether what is on the screen is a prompt — the
+/// container's shell's — is the screen's to say.
+///
+/// So a read is a question when every other thread of the process is parked,
+/// with nothing under way — or when it is the first thread's, on which `main`
+/// itself runs, whatever its helpers do meanwhile. Not in a program that
+/// `roams`, running its code on whatever thread is free, as Go does
+/// (`pty::go`): which thread reads says nothing there. It is asked only when
+/// the answer hangs on it.
+#[must_use]
+pub fn weigh_reads(found: &[Found], roams: impl FnOnce() -> bool) -> Vec<Thread> {
+    let reads = |found: &Found| found.thread == Thread::Reading;
+    let at_work = found.iter().any(|found| !reads(found) && !found.parked);
+    let main_reads = found.iter().any(|found| found.first && reads(found));
+    let listens = found.iter().any(reads) && at_work && (!main_reads || roams());
+    found
+        .iter()
+        .map(|found| match found.thread {
+            Thread::Reading if listens => Thread::Terminal,
+            thread => thread,
+        })
+        .collect()
 }
 
 /// What a wait's files say about terminals, in the order a set of them takes
@@ -882,7 +980,7 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok();
         let clock = stat.as_deref().and_then(stat_clock);
         let standing = stat.as_deref().and_then(stat_standing).unwrap_or_default();
-        let mut threads = Vec::new();
+        let mut calls = Vec::new();
         for task in tasks.flatten() {
             seen += 1;
             if seen > PROBE_MAX_TASKS {
@@ -897,7 +995,8 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
                 // prompt again and again.
                 Ok(line) => {
                     let fds = TaskDescriptors { dir: &dir };
-                    threads.push(classify(Arch::HOST, &line, &fds, &terminal));
+                    let thread = classify(Arch::HOST, &line, &fds, &terminal);
+                    calls.push((task.file_name(), line, thread));
                 }
                 // Another user's process — `sudo` and what it runs.
                 Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => blind = true,
@@ -920,12 +1019,34 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
             parent,
             clock,
             standing,
-            threads,
+            threads: threads_of(pid, &calls),
         });
     }
     let verdict = verdict(&samples, work, blind);
     *work = Work::of(&samples);
     verdict
+}
+
+/// What the threads of process `pid` say, off the call each was found in —
+/// its directory's name under `/proc/PID/task`, the line and what that says
+/// alone. The rest is looked up only for a process with a thread reading the
+/// terminal beside others ([`weigh_reads`]).
+#[cfg(target_os = "linux")]
+fn threads_of(pid: u32, calls: &[(std::ffi::OsString, String, Thread)]) -> Vec<Thread> {
+    if calls.len() < 2 || !calls.iter().any(|(.., thread)| *thread == Thread::Reading) {
+        return calls.iter().map(|(.., thread)| *thread).collect();
+    }
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    let first = pid.to_string();
+    let found: Vec<Found> = calls
+        .iter()
+        .map(|(tid, line, thread)| Found {
+            thread: *thread,
+            first: tid.as_os_str() == first.as_str(),
+            parked: parked(Arch::HOST, line, &TaskDescriptors { dir: &process }),
+        })
+        .collect();
+    weigh_reads(&found, || crate::pty::go::built_by_go(&process.join("exe")))
 }
 
 /// A thread's descriptors, read off its `/proc/PID/task/TID` directory.
@@ -1899,9 +2020,21 @@ mod tests {
             count: 3,
             read_set: 5,
         });
-        let epoll = Some(Wait::Epoll { epfd: 3 });
+        let epoll = Some(Wait::Epoll {
+            epfd: 3,
+            endless: false,
+        });
+        // `epoll_pwait2` takes the address of its timeout: none, at 0.
+        let endless = Some(Wait::Epoll {
+            epfd: 3,
+            endless: true,
+        });
         let accept = Some(Wait::Accept);
+        let futex = Some(Wait::Futex);
         for (number, wait) in [
+            (202, futex),
+            (449, futex),
+            (455, futex),
             (43, accept),
             (288, accept),
             (0, read),
@@ -1913,8 +2046,7 @@ mod tests {
             (270, select),
             (232, epoll),
             (281, epoll),
-            (441, epoll),
-            (202, None), // a futex: parked on no descriptor
+            (441, endless),
         ] {
             assert_eq!(Arch::X86_64.wait(call(number)), wait, "x86_64 {number}");
         }
@@ -1927,12 +2059,34 @@ mod tests {
             (73, poll),
             (72, select),
             (22, epoll),
-            (441, epoll),
+            (441, endless),
+            (98, futex),
+            (449, futex),
+            (455, futex),
             (7, None), // poll's x86_64 number: another call here
         ] {
             assert_eq!(Arch::Aarch64.wait(call(number)), wait, "aarch64 {number}");
         }
         assert_eq!(Arch::Other.wait(call(0)), None);
+    }
+
+    #[test]
+    fn an_epoll_wait_without_a_timeout_is_endless() {
+        let wait = |number, timeout| match Arch::X86_64.wait(Syscall {
+            number,
+            args: [3, 5, 128, timeout, 0, 8],
+        }) {
+            Some(Wait::Epoll { endless, .. }) => endless,
+            other => panic!("{other:?}"),
+        };
+        for number in [232, 281] {
+            assert!(wait(number, u64::MAX), "-1, as Go passes it");
+            assert!(wait(number, 0xffff_ffff), "-1 in half the register");
+            assert!(!wait(number, 0x752f), "29 999 ms");
+            assert!(!wait(number, 0));
+        }
+        assert!(wait(441, 0));
+        assert!(!wait(441, 0x7ffd_3a0c_6d37), "a timeout to read there");
     }
 
     /// The files of a session seen live: its terminal, `/dev/tty`, the one
@@ -2603,6 +2757,149 @@ mod tests {
     }
 
     #[test]
+    fn a_parked_thread_waits_for_nothing_but_its_own_process() {
+        let parked = |line: &str, fds: &Table| parked(Arch::X86_64, line, fds);
+        let endless =
+            |epfd: u64| format!("281 {epfd:#x} 0x7f1c 0x80 0xffffffffffffffff 0x0 0x8 0x7f 0x46");
+        // How the idle threads of every runtime wait: a lock, a condition.
+        let futex = "202 0x7f1c 0x80 0x0 0x0 0x0 0x0 0x7ffd 0x7f";
+        assert!(parked(futex, &process()));
+        // tokio's poller while a program does nothing but read its terminal,
+        // seen live: no timer due, and its own eventfd all it watches.
+        const WAKE: &str = "tfd: 4 events: 80000001 data: 0  pos:0 ino:80e sdev:10";
+        const LINK: &str = "anon_inode:[eventfd]";
+        let own = process().fd(4, LINK, ANON).epoll(3, &[WAKE]);
+        assert!(parked(&endless(3), &own));
+        // Asleep in the same wait: a timer is due.
+        assert!(!parked(&epoll_wait_on(3), &own), "for 29 999 ms");
+        // On the network: a socket beside its eventfd.
+        const TCP: &str = "tfd: 6 events: 80000001 data: 1  pos:0 ino:303c sdev:9";
+        let network = process()
+            .fd(4, LINK, ANON)
+            .fd(6, "socket:[9]", SOCKET)
+            .epoll(3, &[WAKE, TCP]);
+        assert!(!parked(&endless(3), &network));
+        // A timer, a child or a signal it was given a file for is something
+        // to hear from, too.
+        for link in [
+            "anon_inode:[timerfd]",
+            "anon_inode:[pidfd]",
+            "anon_inode:[signalfd]",
+        ] {
+            let other = process().fd(4, link, ANON).epoll(3, &[WAKE]);
+            assert!(!parked(&endless(3), &other), "{link}");
+        }
+        // Nor does it vouch for what it cannot see: a descriptor closed
+        // since, one reused since, no instance there at all.
+        let closed = process().epoll(3, &[WAKE]);
+        assert!(!parked(&endless(3), &closed));
+        let reused = process().fd(4, LINK, ANON).epoll(
+            3,
+            &["tfd: 4 events: 80000001 data: 1  pos:0 ino:303c sdev:9"],
+        );
+        assert!(!parked(&endless(3), &reused));
+        assert!(!parked(&endless(9), &own));
+        for line in [
+            "running",
+            "230 0x1 0x0 0x7ffc 0x0 0x0 0x0 0x7ffc 0x7f", // clock_nanosleep
+            "61 0xffffffffffffffff 0x7ffc 0x0 0x0 0x0 0x0 0x7ffc 0x7f", // wait4
+            "0 0x6 0x7ffd 0x1000 0x0 0x0 0x0 0x7ffd 0x7f", // a socket's answer
+        ] {
+            assert!(!parked(line, &network), "{line}");
+        }
+    }
+
+    /// A thread for [`weigh_reads`]: whether it is its process's first, what
+    /// it waits on, and whether it is parked.
+    fn found(first: bool, thread: Thread, parked: bool) -> Found {
+        Found {
+            thread,
+            first,
+            parked,
+        }
+    }
+
+    #[test]
+    fn a_read_beside_nothing_at_work_is_a_question() {
+        // Go's `Scanln`, Java's `Scanner`, tokio's `stdin()`: the read is on
+        // some thread of a pool, and the rest of it is parked. What language
+        // it is written in does not matter.
+        let never = || -> bool { panic!("nothing to ask it for") };
+        for first in [true, false] {
+            let threads = weigh_reads(
+                &[
+                    found(first, Thread::Reading, false),
+                    found(!first, Thread::Busy, true),
+                    found(false, Thread::Elsewhere, true),
+                ],
+                never,
+            );
+            assert_eq!(threads, [Thread::Reading, Thread::Busy, Thread::Elsewhere]);
+        }
+        // One thread and no other: `cat`, `read x`.
+        assert_eq!(
+            weigh_reads(&[found(true, Thread::Reading, false)], never),
+            [Thread::Reading]
+        );
+        // No read at all: nothing is weighed, nothing asked.
+        assert_eq!(
+            weigh_reads(
+                &[
+                    found(true, Thread::Terminal, false),
+                    found(false, Thread::Busy, false),
+                ],
+                never
+            ),
+            [Thread::Terminal, Thread::Busy]
+        );
+    }
+
+    #[test]
+    fn a_read_beside_threads_at_work_only_listens() {
+        // docker's CLI over a container at work, seen live: one thread passes
+        // keys on, one waits on the daemon's socket. The terminal may be at a
+        // prompt of the container's or at nothing: the screen says which.
+        let docker = |first: bool| {
+            [
+                found(first, Thread::Reading, false),
+                found(!first, Thread::Busy, true),
+                found(false, Thread::Elsewhere, false),
+            ]
+        };
+        let listens = [Thread::Terminal, Thread::Busy, Thread::Elsewhere];
+        assert_eq!(weigh_reads(&docker(false), || true), listens);
+        assert_eq!(
+            weigh_reads(&docker(true), || true),
+            listens,
+            "Go reads on any thread, the first one included"
+        );
+        // A Python program listening for a `q` beside its main loop.
+        let python = [
+            found(true, Thread::Busy, false),
+            found(false, Thread::Reading, false),
+        ];
+        assert_eq!(
+            weigh_reads(&python, || false),
+            [Thread::Busy, Thread::Terminal]
+        );
+    }
+
+    #[test]
+    fn a_program_whose_main_reads_is_asking_whatever_its_other_threads_do() {
+        // `input()` beside a thread that keeps a connection open: where
+        // `main` runs on the first thread, the program itself is waiting.
+        let threads = [
+            found(true, Thread::Reading, false),
+            found(false, Thread::Elsewhere, false),
+            found(false, Thread::Busy, false),
+        ];
+        assert_eq!(
+            weigh_reads(&threads, || false),
+            [Thread::Reading, Thread::Elsewhere, Thread::Busy]
+        );
+    }
+
+    #[test]
     fn a_terminal_splice_waits_for_input_only_on_its_read_side() {
         // Modern cat splices stdin into an internal pipe before copying it
         // out. The same syscall can instead block on a full output pipe.
@@ -2948,6 +3245,31 @@ mod tests {
             ),
             [Probe::Elsewhere; 5]
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_thread_listening_for_keys_beside_work_is_no_question() {
+        if !on_path("python3") {
+            eprintln!("skipped, no python3");
+            return;
+        }
+        let python = |body: &str| {
+            format!(
+                "exec python3 -c 'import sys, threading, time\nask = sys.stdin.readline\n{body}'"
+            )
+        };
+        // A thread waiting for a `q` while the program works: silence there
+        // is work, and only the screen can tell a prompt from it.
+        let listens = python("threading.Thread(target=ask, daemon=True).start()\ntime.sleep(30)");
+        assert_eq!(settled_verdicts(&listens, ""), [Probe::Polling; 5]);
+        // The same thread with nothing else under way is the question.
+        let asks = python("t = threading.Thread(target=ask)\nt.start()\nt.join()");
+        assert_eq!(settled_verdicts(&asks, ""), [Probe::Reading; 5]);
+        // And so is the program's own read, whatever its threads do.
+        let main =
+            python("threading.Thread(target=time.sleep, args=(30,), daemon=True).start()\nask()");
+        assert_eq!(settled_verdicts(&main, ""), [Probe::Reading; 5]);
     }
 
     #[cfg(target_os = "linux")]

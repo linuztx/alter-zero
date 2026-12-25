@@ -670,7 +670,8 @@ nothing. Node's REPL `await`ing a child at work stays beyond that kernel
 distinction: it keeps the terminal in its wait, raw, exactly as it does at
 its prompt. The submitted-line hold described above supplements the probe
 for recognised foreground REPLs. One reader anywhere is `Probe::Reading`, whatever the
-children do; a tree all at work is `Probe::Idle`; a tree with a wait on a
+children do (a thread that only listens is not one, *A thread that listens*,
+below); a tree all at work is `Probe::Idle`; a tree with a wait on a
 terminal, or one the probe could not read, is `Probe::Polling`, and one whose
 waits are all elsewhere `Probe::Elsewhere` — which asks nothing (no prompt, no
 password), yet is not at work the way `Idle` is, since a network wait lasts as
@@ -697,6 +698,26 @@ epoch is unchanged: output or input queued or delivered during the read
 cannot be overwritten by its older observation. (Ported from the alternative
 design this one was compared against, *Compared with the terminal-sessions
 design*, below.)
+
+**A thread that listens is not a question** (`probe::weigh_reads`). A read of
+the terminal means the program waits for its answer, unless another thread is
+getting on with the work: docker's CLI keeps a thread on the terminal to pass
+keys on to the container, `esbuild --watch` to see its input end, a script to
+catch a `q`. `docker run -it … make` therefore came back `waiting for input`
+half a second after it went quiet, and every wait on it returned at once. The
+threads beside the reader tell the two apart. At a question the rest of the
+program is **parked** (`probe::parked`), with nothing to wake it but itself: in
+a futex, where the idle threads of Go, Java and tokio sit, or in an epoll wait
+with no timeout over nothing but the program's own eventfd, tokio's poller.
+Beside a listener one of them sleeps, computes, waits on a socket or a child,
+or polls with a timer due. The read then says only that the terminal is
+watched, `Polling`, and the screen decides, so the prompt of a shell inside
+the container is still seen the moment it is drawn. One read is a question
+whatever the other threads do: the first thread's, which is where `main` runs.
+Go is the exception, since its goroutines run on any thread (`docker`'s reader
+was on the first in half the runs), so for a first thread that reads beside
+work the probe looks for the section every Go program carries, `.gopclntab`
+(`pty::go`).
 
 **Keys go to the job in front** (`probe::Standing`). A shell with job control
 gives the terminal to one process group at a time, and only that group may
@@ -1345,8 +1366,14 @@ Three of this design's choices were kept over it:
   Live relay testing still misses Clack prompts and the initial select from
   the `prompts` library when their cursor rests at column zero; subsequent
   `prompts` questions with a cursor on the input line are recognized.
-- **A reader that is not waiting** — a program whose key-listening thread
-  sits in `read` while another thread works reads as waiting to the probe.
+- **A question asked beside threads at work** — a thread reading the terminal
+  while another waits on the network may be asking or only listening, and the
+  kernel shows the same for both. Such a program that prints no prompt (`docker
+  run -i … cat`, a Go program with a connection open) comes back `Running`
+  after `LAUNCH_QUIET` rather than `waiting for input` at once.
+- **A Java program asleep beside a listener** — `Thread.sleep` waits in a
+  futex, as Java's idle threads do, so a thread reading the terminal next to it
+  still reads as a question.
 - **A silent asynchronous reader in Node's REPL** — a submitted expression
   that logs a whole line, then waits for stdin without a prompt or uses an
   empty `readline.question`, can report `Running`. Its event loop watches the same
