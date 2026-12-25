@@ -57,11 +57,11 @@ export class Stage {
 
   /** Something a scene shows has changed. A moving page picks that up by itself; a still one needs a new frame. */
   changed() {
-    if (this.calm) this.redraw();
+    if (this.calm) this.redraw(this.scenes.filter(({ fps }) => fps));
   }
 
-  redraw() {
-    for (const scene of this.scenes) scene.stale = true;
+  redraw(scenes = this.scenes) {
+    for (const scene of scenes) scene.stale = true;
     this.wake();
   }
 

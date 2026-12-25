@@ -15,6 +15,24 @@ export function show(canvas, sheet, s) {
   canvas.getContext('2d').putImageData(sheet.image, 0, 0);
 }
 
+/** Smaller than this, in dots, there is nothing to see. */
+const LEAST = 8;
+
+/**
+ * A picture that stands still, as big as the element its canvas is in. `paint`
+ * makes it, `W` by `H` dots of `s` pixels, and is asked again when there is a new
+ * size, when the typefaces come in, or when what this returns is called.
+ */
+export function painting(page, canvas, paint, size = Math.round) {
+  const panel = canvas.parentNode;
+  return page.stage.play(panel, 0, () => {
+    const s = page.dot;
+    const [W, H] = [size(panel.clientWidth / s), size(panel.clientHeight / s)];
+    // Not everything has a place on a phone
+    if (W >= LEAST && H >= LEAST) show(canvas, paint(W, H, s), s);
+  });
+}
+
 /** Writing a style the canvas has already would make the browser look at it again, many times a second. */
 function place(canvas, numbers) {
   for (const [name, value] of Object.entries(numbers)) {
@@ -46,8 +64,7 @@ export class Layers {
    * Begins a frame. The scene is `w` by `h` CSS pixels, and `W` by `H` dots of
    * `s` pixels each; `sheets` are clear, one for each canvas of dots.
    */
-  begin() {
-    const s = this.page.dot;
+  begin(s = this.page.dot) {
     const w = this.box.clientWidth;
     const h = this.box.clientHeight;
     const W = Math.ceil(w / s);

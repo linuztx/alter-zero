@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../testkit/browser.js';
-import { Layers, show } from '../public/js/layers.js';
+import { Layers, painting, show } from '../public/js/layers.js';
 import { Page } from '../public/js/page.js';
 import { Pix } from '../public/js/pixels.js';
 import { Stage } from '../public/js/stage.js';
@@ -27,6 +27,33 @@ test('a sheet is shown with one pixel to the dot, and the browser blows it up', 
   assert.equal(page.layers(back), 1);
 });
 
+test('a painting is as big as what it is in, and is painted again only for a new size or when it is asked for', async () => {
+  let box = [40, 100, 301, 99];
+  const page = browser('<html><body><div class="panel"><canvas></canvas></div></body></html>', { layout: (element) => (element.closest('.panel') ? box : [0, 0, 1440, 900]) });
+  const root = new Page(page.document.documentElement, new Stage());
+  const canvas = page.find('canvas');
+  const asked = [];
+  const again = painting(root, canvas, (W, H, s) => {
+    asked.push([W, H, s]);
+    return new Pix(W, H);
+  });
+  await page.advance(200);
+  assert.deepEqual([asked, canvas.width, canvas.style.width], [[[75, 25, 4]], 75, '300px']);
+  assert.ok(page.idle);
+  again();
+  await page.advance(200);
+  box = [40, 100, 200, 99];
+  page.resize(1200, 900);
+  await page.advance(200);
+  assert.deepEqual(asked.slice(1), [[75, 25, 4], [50, 25, 4]]);
+  // With no room there is nothing to paint: a phone may not have the panel at all
+  box = [0, 0, 0, 0];
+  page.resize(390, 800);
+  await page.advance(200);
+  assert.equal(asked.length, 3);
+  assert.deepEqual(page.errors, []);
+});
+
 test('a frame begins with clear sheets that cover the scene, and ends with all of them shown', () => {
   const { page, layers, back, front } = open();
   for (let frame = 0; frame < 2; frame += 1) {
@@ -39,6 +66,14 @@ test('a frame begins with clear sheets that cover the scene, and ends with all o
   }
   assert.deepEqual([back, front].map((canvas) => page.sheet(canvas).data[0]), [1, 2]);
   assert.equal(page.layers(front), 1);
+});
+
+test('a scene can have dots of its own size, for something that has to fit', () => {
+  const { layers } = open();
+  const { s, W, H } = layers.begin(3);
+  assert.deepEqual([s, W, H], [3, 100, 68]);
+  layers.show();
+  assert.equal(layers.dots[0].style.width, '300px');
 });
 
 test('dots that are still are painted once, and again when something about them changes', () => {

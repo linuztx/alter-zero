@@ -53,6 +53,16 @@ test('with motion reduced, a change asks for the next finished frame', async () 
   assert.ok(page.idle);
 });
 
+test('with motion reduced, a change leaves the paintings alone, which show none of it', async () => {
+  const { page, stage, near } = open({ calm: true });
+  let painted = 0;
+  stage.play(near, 0, () => { painted += 1; });
+  await page.advance(1000);
+  stage.changed();
+  await page.advance(1000);
+  assert.equal(painted, 1);
+});
+
 test('turning Reduce Motion on stops the page where it is, and off starts it again', async () => {
   const { page, stage, near } = open();
   const stills = [];
