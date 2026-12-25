@@ -168,16 +168,17 @@ was not a safe transformation until each carried its own.
 | `FOOTER_RE` / `footer_model_re CHAIN` / `footer_mode_re MODE` / `footer_end CAPTURE` | the session footer's rows (`docs/screen/footer.md`): the dummy's model row behind its `◆`; a model row whose names behind `◆` read exactly CHAIN, which a page naming the model on its own row (`stub-model · ≈…`) never matches; the workspace row, behind its `▸`, ending on a permission mode; the line number of the footer's last row, for "flush at the bottom" |
 | `count_bare_prompts` / `count_rules` / `count_footers` / `count_msg_lines` | the "exactly one input box on screen" counters the resize phases share |
 
-A turn's summary wears the past tense of the status verb it ended on
-(`Hatched for 3s`, `Percolated for 1m 5s` — `docs/screen/status-indicator.md`), and a
-turn that runs past 30s ends on a later verb than it opened on. So a phase
-that waits for *a* turn to settle matches `SUMMARY_RE`, the lib's pattern
-naming every past tense (`-E "^$SUMMARY_RE"`, or `wait_summaries` to count
-them), and only a phase that must tell turns apart on one screen names a
-turn's own verb — `SUMMARY_TURN1`…`3`, since a launch's turns end `Hatched`,
-`Percolated`, `Tinkered`, … in order while each stays under 30s — and a phase
-that finds the live status line by its word writes `"${VERB_TURN1}…"`, the
-word a launch's first turn, an agent's and the `/spinner` preview open on.
+A turn's summary opens on its mark, then the past tense of the status verb it
+ended on (`✻ Hatched for 3s`, `✻ Percolated for 1m 5s` —
+`docs/screen/status-indicator.md`), and a turn that runs past 30s ends on a
+later verb than it opened on. So a phase that waits for *a* turn to settle
+matches `SUMMARY_RE`, the lib's pattern of the mark and every past tense
+(`-E "^$SUMMARY_RE"`, or `wait_summaries` to count them), and only a phase that
+must tell turns apart on one screen names a turn's own verb —
+`SUMMARY_TURN1`…`3`, since a launch's turns end `Hatched`, `Percolated`,
+`Tinkered`, … in order while each stays under 30s — and a phase that finds the
+live status line by its word writes `"${VERB_TURN1}…"`, the word a launch's
+first turn, an agent's and the `/spinner` preview open on.
 A real session opens on a random verb, so the lib pins the suite's first one
 to `VERB_TURN1` (`ALTER_ZERO_FIRST_VERB`, exported and in every launch
 string) — a phase that builds its own launch string inherits the export.

@@ -119,7 +119,7 @@ fn lit_once(row: &str, needle: &str, base: Style, lit: Style) -> Vec<Span<'stati
 /// The ripple's frame at `elapsed`, one span per cell: the dot in the warning
 /// amber, each ring out faded [`OFFLINE_RING_FADE`] further toward the dim
 /// by its distance from the dot, the blanks plain. Phase-driven by the
-/// status line's clock ([`spinner_spans`](super::status::spinner_spans)'s
+/// status line's clock ([`spinner_spans`](super::spinner::spinner_spans)'s
 /// rule), so it is deterministic in tests and advances with the loop's
 /// animation re-arm.
 pub(super) fn ripple_spans(elapsed: Duration) -> Vec<Span<'static>> {

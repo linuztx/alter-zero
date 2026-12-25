@@ -48,8 +48,8 @@ chrome paints is one of these or derived from one:
 
 | role | what wears it |
 | --- | --- |
-| `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest, the comet's head |
-| `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the comet's mid-tail, the thinking header's shimmer floor |
+| `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest |
+| `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the thinking header's shimmer floor |
 | `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, a reply's table borders and the bar down a quote's left edge |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
@@ -63,7 +63,7 @@ chrome paints is one of these or derived from one:
 | `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
-| `pulse_dim` | the bottom of the `pulse` spinner style's breath |
+| `ember` | what a spinner's light fades to before it goes out: a comet's tail, the trace behind a heartbeat's pen, a bar at its lowest (`spinner_ember_color()`, `docs/screen/spinner.md` *Light*); fainter than `dim`, which is what rests |
 | `shine` | the light that crosses the banner mascot — its sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`, `docs/screen/mascot-animation.md` *Light*): white over a dark ground (Gruvbox's `fg0`, Solarized's `base3`, where the theme has a warm white of its own), `text` on Latte, the terminal's own foreground under ANSI. Never the reply text on a dark theme: that is about as bright as the cyan the mascot wears, and a lit cell stood 1.05:1 against it |
 | `code` | the `highlight::CodeTheme` the code blocks and file cells are coloured with |
 
@@ -80,7 +80,7 @@ every page title and the status verb's resting colour
 `footer_cwd_parent_color()` and `footer_branch_color()` `dim` (as
 `footer_color()` is),
 `shimmer_highlight()` is `text`, `mascot_shine_color()` is `shine`,
-`tool_pulse_bright()` is `dim`,
+`spinner_ember_color()` is `ember`,
 `toast_error_color()` is `error` mixed a third of the way to `dim`
 (`docs/screen/toast.md`), and so
 on): the roles are what `theme.rs` has always named, the palette is what
@@ -121,18 +121,19 @@ their terminal:
   the one theme that makes a Solarized-terminal user's TUI Solarized
   without saying so. What sixteen colours cannot express goes without: the
   diff rows keep the terminal ground (only the marks tint, both on the
-  bright-black, so a row's sign says which), the gradient and the shimmer
-  **step** between their two ends instead of blending, and the `pulse`
-  spinner holds still, its breath's two ends being the same bright-black —
-  while the running bullet blinks in that bright-black exactly as it does
-  everywhere, a blink needing no second shade (`docs/rendering/tool-pulse.md`).
+  bright-black, so a row's sign says which), and the gradient, the shimmer
+  and a spinner's fading light **step** between their two ends instead of
+  blending. Nothing holds still for it: every spinner moves by shape
+  (`docs/screen/spinner.md`), and the running bullet blinks in that
+  bright-black exactly as it does everywhere, a blink needing no second shade
+  (`docs/rendering/tool-pulse.md`).
 
 That stepping is the one generalisation the blends needed:
 `ui::wrap::lerp_color` and `blend_color` take `Color`s rather than RGB
 triples and mix when both ends are `Rgb`, else pick the nearer end
 (`the_gradient_and_the_blends_follow_the_palette`). Every consumer — the
-mascot gradient, the sparkle/blocks/gravity/wave spinners, the tool pulse,
-the status shimmer — is unchanged in shape. The error toast's softened red
+mascot gradient, the spinners' light, the status shimmer — is unchanged in
+shape. The error toast's softened red
 rides the same rule, so under `ansi` it keeps the terminal's own `Red`
 (`docs/screen/toast.md`).
 
@@ -526,7 +527,7 @@ the saved theme.
   their terminal is the only theme that matters. The cost was making the
   blends step for a non-RGB end, which is a few lines.
 - **Why aren't the spinner frames or the mascot art themed?** They are
-  glyphs, not colours; the theme colours them (the gradient and the pulse
+  glyphs, not colours; the theme colours them (the gradient and the ember
   come from the palette), and `/mascot` and `/spinner` remain the pickers
   for the glyphs.
 - **Why do the page titles wear the banner's gradient?** Every titled

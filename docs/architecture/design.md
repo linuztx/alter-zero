@@ -58,7 +58,7 @@ release before replacing the running copy and its short name in place
   - and, **only while a turn is in flight**, a strip above the box: a **preview
     row** showing the in-progress AI line (or a running tool's pulsing-grey header), a
     blank **gap row**, a **status line** —
-    `(●•·   ) {verb}… ({elapsed}s · {↓|↑} {n} tokens · Thinking for {m}s · esc
+    `{spinner} {verb}… ({elapsed}s · {↓|↑} {n} tokens · Thinking for {m}s · esc
     to interrupt)`, a
     codex/Claude-Code-style indicator (see *Status indicator* below) — then
     another blank gap row so the status clears the box's top rule. Idle, that
@@ -76,8 +76,8 @@ release before replacing the running copy and its short name in place
 - **Status indicator.** While a turn is in flight, the strip's status line opens
   with the session's **spinner** — by default `gravity`, a ball hopping along
   a braille track and bouncing off both walls; `/spinner` picks among nine
-  styles, the comet's Larson-scanner sweep among them (`docs/screen/spinner.md`,
-  `ui::spinner_spans`),
+  styles, each one thing that really moves drawn at its own pace, from a slow
+  tide to a level meter (`docs/screen/spinner.md`, `ui::spinner::spinner_spans`),
   then a per-turn whimsical **verb** (`Hatching`, `Spelunking`, …, walked by
   a turn counter through a sixty-word catalog held to the rules in
   `docs/screen/status-indicator.md` *The verb catalog*, from a start the boundary
@@ -111,10 +111,11 @@ release before replacing the running copy and its short name in place
   change, and a still screen books none (`ui::animation_frame_in`,
   `docs/performance/idle-cpu.md`). On
   finish the line is replaced by a dim, committed **`{done verb} for Ns`** summary
-  — the past tense of the verb the line wore last (`Hatched for 12s`), the verb
-  moving on every 30 s of a turn (`docs/screen/status-indicator.md`), then when
-  the turn finished on the local clock (`· 11:14 PM`, dated once it is not
-  today; *The finish time* there) —
+  behind a star that marks where the turn ended
+  (`docs/screen/status-indicator.md` *The mark*) — the past tense of the verb
+  the line wore last (`✻ Hatched for 12s`), the verb moving on every 30 s of a
+  turn, then when the turn finished on the local clock (`· 11:14 PM`, dated
+  once it is not today; *The finish time* there) —
   that flows into scrollback (a `HistoryItem::Summary`, so it survives a resize
   and lists in the Ctrl+O transcript).
   Time is impure, so — like
@@ -1655,8 +1656,8 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   running call and each waiting sibling, in order), and the red
   `Conversation interrupted` notice; then settle the held background
   completions and commit the turn's receipt under them — the summary a
-  finished turn ends on, over the tally the line last showed (`Hatched for 8s ·
-  ≈24.3k tokens`, `docs/input/interrupt.md`).
+  finished turn ends on, over the tally the line last showed (`✻ Hatched for
+  8s · ≈24.3k tokens`, `docs/input/interrupt.md`).
 - **In the tool-output view** every reply event still updates `App` (so the view
   shows tools live), and the commit-to-scrollback steps above still run — the
   lines merely **queue** in `term` (nothing flushes onto the alternate screen).
@@ -1954,18 +1955,16 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   and **never** any in the inline `conversation_lines`); the
   **status indicator** — `status_line` formats each phase (`(0s)` with the token
   clause dropped at 0; `↓`/`↑` arrows; `Thinking for Ns` only when set; the
-  session's spinner, `styled_status_line`'s `Spinner` argument — the default
-  `gravity` ball hopping along its braille track, or the comet's white bold
-  head with a fading grey tail between dim walls, which steps a frame per
-  interval, reverses at the right wall (the tail
-  whipping around behind it), and loops; dim metrics but for the purple
+  session's spinner, `styled_status_line`'s `Spinner` argument: `gravity` by
+  default, and every style one width across its frames, moving at the pace its
+  description names; dim metrics but for the purple
   `Thinking for` clause; and a per-char bold shimmering verb resting in the
   page titles' gradient, whose crest lifts its char toward the text colour
   and moves as `elapsed` advances), `summary_lines`
-  is one dim bullet-less `"{verb} for
-  Ns"` line, `render_live` stacks preview / gap / status / gap in the streaming
-  strip, and a committed `Summary` flows through `conversation_lines`/`transcript`
-  (stamp-free) like any non-user item; the
+  is one dim `"{verb} for Ns"` line behind the mark that ends a turn, its rows
+  hung under its words where it wraps, `render_live` stacks preview / gap /
+  status / gap in the streaming strip, and a committed `Summary` flows through
+  `conversation_lines`/`transcript` (stamp-free) like any non-user item; the
   **command palette** — `centered_window_rows` keeps the
   selection centered within its row budget and entry cap, `menu_rows` reserves
   the band (0 closed, at most five commands and their counter, never past

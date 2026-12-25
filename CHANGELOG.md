@@ -12,6 +12,34 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Changed
+
+- **Spinners that move like what they draw.** The styles in `/spinner` all
+  hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
+  and `helix` are slow, `sparkle`, `gravity` and `heartbeat` are steady, and
+  `comet`, `whirl` and `bars` are fast. Five of them are new, and `comet`,
+  `sparkle` and `bars` are drawn again from scratch. What moves wears your
+  theme's colours and what rests is dim. Type `slow`, `steady` or `fast` in
+  the picker to list one group.
+  [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
+
+- **A mark where each turn ends.** The line that sums up a finished turn now
+  opens on a small star, as in `✻ Hatched for 12s · 11:14 PM · 8.2k tokens`.
+  It was as plain as the lines each step leaves (`Read 2 files`,
+  `Thought for 3s`), so the end of a turn was easy to scroll past.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
+### Removed
+
+- **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had
+  picked one of them, you are back on the last style you chose in any folder,
+  or on `gravity`, which is still the default.
+
+### Fixed
+
+- **The `gravity` ball reaches the right wall.** It used to turn back one dot
+  short of it.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added

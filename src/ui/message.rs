@@ -119,12 +119,12 @@ pub(super) fn message_cell(role: Role, text: &str, width: u16) -> (Vec<Line<'sta
 /// the gauge (0/0 — an old rollout — hides it), a dim ` · {elapsed}` clause
 /// when it recorded how long the summarization turn ran
 /// ([`format_elapsed`]-humanized; 0 hides it), and a dim ` · auto` tag for an
-/// auto-triggered compaction. A single unwrapped line, the [`summary_lines`]
-/// precedent. The summary body never shows inline — it expands in the Ctrl+O
-/// transcript only (`compaction_full_lines`). See `docs/context/compact.md`.
+/// auto-triggered compaction. A single unwrapped line. The summary body never
+/// shows inline — it expands in the Ctrl+O transcript only
+/// (`compaction_full_lines`). See `docs/context/compact.md`.
 #[must_use]
 pub fn compaction_lines(compaction: &crate::app::Compaction, width: u16) -> Vec<Line<'static>> {
-    let _ = width; // one unwrapped line, like summary_lines
+    let _ = width; // one unwrapped line
     let bullet_style = Style::new().fg(system_color()).add_modifier(Modifier::BOLD);
     let dim = Style::new().fg(tool_dim_color());
     let mut spans = vec![

@@ -48,9 +48,9 @@ HEADER_MARK="Alter Zero"
 # names that turn's verb instead (SUMMARY_TURN1…3, below). The same line lives
 # in `scripts/live_smoke.sh`, `cursor_hide_check.sh` and `paste_mem.sh`;
 # `app::tests::turn` pins all four copies to the table.
-SUMMARY_RE='(Hatched|Percolated|Tinkered|Spelunked|Pondered|Conjured|Grepped|Juggled|Simmered|Untangled|Sprouted|Whittled|Foraged|Mulled|Transmuted|Riffed|Brewed|Deciphered|Wrangled|Soldered|Skittered|Sleuthed|Cogitated|Defragged|Marinated|Enchanted|Bloomed|Polished|Excavated|Noodled|Herded|Kneaded|Concocted|Glimmered|Unscrambled|Tempered|Charted|Ruminated|Overclocked|Fermented|Burrowed|Alchemized|Harmonized|Knitted|Crunched|Unearthed|Mused|Galloped|Steeped|Divined|Ripened|Sculpted|Prospected|Fathomed|Churned|Shimmered|Distilled|Incubated|Kindled|Cooked) for [0-9]'
+SUMMARY_RE='✻ (Hatched|Percolated|Tinkered|Spelunked|Pondered|Conjured|Grepped|Juggled|Simmered|Untangled|Sprouted|Whittled|Foraged|Mulled|Transmuted|Riffed|Brewed|Deciphered|Wrangled|Soldered|Skittered|Sleuthed|Cogitated|Defragged|Marinated|Enchanted|Bloomed|Polished|Excavated|Noodled|Herded|Kneaded|Concocted|Glimmered|Unscrambled|Tempered|Charted|Ruminated|Overclocked|Fermented|Burrowed|Alchemized|Harmonized|Knitted|Crunched|Unearthed|Mused|Galloped|Steeped|Divined|Ripened|Sculpted|Prospected|Fathomed|Churned|Shimmered|Distilled|Incubated|Kindled|Cooked) for [0-9]'
 # When a turn finished, on the local clock, as its summary says it right
-# after the duration (`Hatched for 3s · 11:14 PM`) and as a user message's
+# after the duration (`✻ Hatched for 3s · 11:14 PM`) and as a user message's
 # Ctrl+O stamp reads (`app::CLOCK_TIME_FORMAT`, docs/screen/status-indicator.md
 # *The finish time*): an ERE, 12-hour, no leading zero, no seconds.
 CLOCK_TIME_RE='([1-9]|1[0-2]):[0-5][0-9] (AM|PM)'
@@ -58,9 +58,9 @@ CLOCK_TIME_RE='([1-9]|1[0-2]):[0-5][0-9] (AM|PM)'
 # that must tell turns apart on one screen: a launch walks the table one verb
 # per turn while each turn stays under 30s. Pinned to the table by the same
 # `app::tests::turn` test.
-SUMMARY_TURN1="Hatched for"
-SUMMARY_TURN2="Percolated for"
-SUMMARY_TURN3="Tinkered for"
+SUMMARY_TURN1="✻ Hatched for"
+SUMMARY_TURN2="✻ Percolated for"
+SUMMARY_TURN3="✻ Tinkered for"
 # The live verb a launch's first turn opens on — an agent's first turn and
 # the `/spinner` preview open on it too — for the phases that find the status
 # line by its word: write "${VERB_TURN1}…" for the line as drawn. Pinned to

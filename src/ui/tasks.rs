@@ -7,7 +7,7 @@
 //! plan reads as what the model is working through right now:
 //!
 //! ```text
-//! (  ●•· ) Setting up project structure… (25s · esc to interrupt)
+//! ⣀⣀⣘⣃⣀⣀⣀⣀ Setting up project structure… (25s · esc to interrupt)
 //!   ⎿  ◼ Set up project structure
 //!      ◻ Write core logic › blocked by #1
 //! ```

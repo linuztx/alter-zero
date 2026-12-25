@@ -55,8 +55,8 @@ never repainted; only the live region at the bottom is redrawn.
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
-  it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
-  nothing of the turn.
+  it, squeezed first (`layout::view_split`), so one opened mid-turn hides
+  none of it.
 - At most one band sits below the box — the `/` palette (including goal
   controls), `@` files, `$` skills, `?` shortcuts — and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
@@ -101,7 +101,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
 | `diff_add_bg` / `diff_del_bg` | an added or removed row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the characters that actually changed |
-| `pulse_dim` | the low point of the `pulse` spinner's breath |
+| `ember` | a spinner's light going out |
 | `shine` | light on the banner mascot: a sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`) |
 | `code` | the syntax theme of code blocks and file cells |
 
@@ -147,15 +147,17 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
+| `✻` | a turn is over, dim (`sparkle`'s is lit) | `SUMMARY_MARK` |
 | `≈` | an estimate, not a count the provider gave | `SUMMARY_ESTIMATE_MARK` |
 | `!` | shell | `SHELL_BULLET` |
-| `─` `╌` `╭` | a frame's rule; the permission body's dashed rule; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
-| `▎` | a quote in a reply: a bar down its left edge, one per level, on every row it takes | `QUOTE_BAR` |
+| `─` `╌` `╭` | a frame's rule; the permission body's dashes; a rounded box | `VIEW_RULE`, `PERMISSION_BODY_RULE`, `DEVICE_BOX_TOP_LEFT` |
+| `▎` | a quote in a reply: a bar down its left edge, one per level | `QUOTE_BAR` |
 | `♥` | a support or community page's title | `DONATE_HEART` |
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
 the ask chips' `☐ ☒`, the effort track's `●━◉─○`, `/resume`'s `›`, the agent
-tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
+tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`, the
+spinners' dots, bars and stars.
 
 ### Geometry
 
@@ -232,7 +234,7 @@ page — is drawn in the composer's place.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
   Never open an empty page: a command with nothing to show raises an info
-  toast and opens nothing (`Nothing to export`).
+  toast (`Nothing to export`).
 - **No text entry, no cursor**: the hardware cursor hides and its seat
   follows the highlighted row (`ui::cursor_visible`). A field brings the
   caret back, seated on the row found in the built page
@@ -391,8 +393,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
-  `Goal updated` hang the literal objective below it in the tool result's
-  `⎿` gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
+  `Goal updated` hang the literal objective below it in the `⎿`
+  gutter. `Goal paused`, `Goal resumed` and `Goal cleared` each take
   one line. The footer alone follows the live state. Ctrl+O pins the
   heading above a long objective and shows the `goal_update` block verbatim
   under a dim `Goal instructions`. The opening `user_goal` is Ctrl+D's. A
@@ -411,7 +413,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   bullet-less `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
   `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
   Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
-  End turns with the finish time, `Hatched for 12s · 11:14 PM`
+  A turn ends on `✻ Hatched for 12s · 11:14 PM`
   (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
@@ -427,12 +429,13 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## The live region
 
-- **The status line**: the session's spinner, a verb from `STATUS_VERBS` in
-  the title gradient under a shimmer, then its metrics in parentheses joined
-  by ` · `, ending `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while
-  offline. Rows hang off it on `⎿` — the offline ripple, the compaction row,
-  the task checklist, a tip after `TIP_DELAY` — in one slot sized by
-  `ui::hang_rows` (`docs/screen/status-indicator.md`).
+- **The status line**: the session's spinner at its own pace
+  (`docs/screen/spinner.md`), a verb from `STATUS_VERBS` in the title gradient
+  under a shimmer, then metrics in parentheses joined by ` · `, ending
+  `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while offline. Rows hang
+  off it on `⎿` (the offline ripple, compaction row, task checklist, a tip
+  after `TIP_DELAY`) in one slot sized by `ui::hang_rows`
+  (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
@@ -511,13 +514,13 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
   A command it suggests (a tip, the update card) names the program as it
   was run, `App::program_name()` and `update::update_command()`, so a
-  session started as `az` or Windows’ `az.exe` reads `az update` (`docs/cli/cli.md` *The
+  session started as `az` or Windows' `az.exe` reads `az update` (`docs/cli/cli.md` *The
   program's name*).
 
 ## Motion and frames
 
 - Nothing draws on its own: a state change calls `frame.schedule_frame()`,
-  and what moves by the clock alone — a spinner, a blink, an age, a preview —
+  and what moves by the clock alone (a spinner, a blink, an age, a preview)
   books its next frame through `ui::animation_frame_in()`, so a still screen
   books none (`docs/performance/idle-cpu.md`).
 - Nothing animates under an overlay or in a committed copy, and an unseeded
@@ -528,8 +531,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## Every page
 
-Each page's sibling, hint and doc page. A new page adds its row in the same
-commit.
+Each page's sibling, hint and doc page; a new page adds its row.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |

@@ -26,7 +26,7 @@ fn the_collapsed_line_reads_thought_for_elapsed_tokens_and_the_expand_hint() {
     // The shape the feature was asked for, with the same humanizers the
     // status line and the turn summary use.
     let lines = reasoning_lines(&thought("…", 65, 1_500), 80);
-    assert_eq!(lines.len(), 1, "one unwrapped line, like summary_lines");
+    assert_eq!(lines.len(), 1, "one unwrapped line");
     assert_eq!(
         plain(&lines[0]),
         "Thought for 1m 5s · 1.5k tokens (ctrl+o to expand)"

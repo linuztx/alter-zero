@@ -107,7 +107,7 @@ if [ "${pulse_doubles:-0}" -ne 0 ]; then
 	fail "a frame hid more than one bullet (a ⎿ Waiting… sibling blinked; only the running call may)"
 fi
 # One grey, never two: the blink hides the bullet, it does not dim it. The
-# retired breath's dark end (Mocha's `pulse_dim` #585B70 = 88;91;112) or any
+# retired breath's dark end (Mocha's `ember` #585B70 = 88;91;112) or any
 # other shade below the resting grey is the bug this phase exists to catch.
 if [ -n "$pulse_second_grey" ]; then
 	fail "a bullet wore a second grey ($pulse_second_grey): the blink must hide the bullet, never dim it"

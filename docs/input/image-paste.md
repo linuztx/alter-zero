@@ -421,7 +421,7 @@ unavailable: …]` note.
 
 Codex calls `paste_image_to_temp_png()` synchronously in its key handler — fine
 for a release binary, where a 1080p screenshot PNG-encodes in ~25 ms. Run inline
-on our loop it would stall **everything** for the encode's duration — the comet
+on our loop it would stall **everything** for the encode's duration — the
 spinner, the shimmer, the timer, keystrokes — since one thread drives the whole
 `select!`. So the `Action::PasteImage` arm only **spawns**
 (`tui::workers::spawn_image_paste`): a short-lived thread does the clipboard read +

@@ -29,9 +29,9 @@ output under it) — and it is the **only** part of the feature that moves: the
 bullet blinks like any running tool's, and `Thinking…` carries the status
 line's shimmer sweep. When it settles the cell shape goes away entirely: no
 bullet, because nothing is happening any more. What is left is a fact about
-the turn, in the bullet-less shape `Done for 7s` already uses, with the
-`(ctrl+o to expand)` hint saying where the thought went — the same promise a
-capped tool peek makes.
+the turn, bullet-less and as dim as the words of the `Done for 7s` it ends on,
+with the `(ctrl+o to expand)` hint saying where the thought went — the same
+promise a capped tool peek makes.
 
 ## Brief phases
 
@@ -55,7 +55,7 @@ All of it to the live block, none to the settled line:
 | Surface | Renders | Why |
 | --- | --- | --- |
 | **Strip** (live) | `● Thinking…` — blinking bullet, shimmering bold-white label | the one place something is still happening, and nothing here is ever committed, so motion is free |
-| **Inline** (settled) | one dim row, `Done for Ns`'s exact dress | a finished thought is a footnote about work already done |
+| **Inline** (settled) | one dim row, the colour of the `Done for Ns` summary's words | a finished thought is a footnote about work already done |
 | **Ctrl+O** (expanded) | the same dim row, minus the hint | no hint to make room for — this *is* the expansion |
 
 The settled line is dim on both surfaces so a thought looks like the same thing
@@ -202,13 +202,14 @@ pub struct Reasoning {
 }
 ```
 
-`ui::reasoning_lines` renders it as one unwrapped, **bullet-less**, dim line —
-`summary_lines`' shape *and* its colour (`status_done_color()`), so the pair that
-brackets a turn reads as a pair:
+`ui::reasoning_lines` renders it as one unwrapped, **bullet-less**, dim line, the
+colour of `summary_lines`' words (`status_done_color()`), so the two that
+bracket a turn read as a pair. Only the one that ends it opens on a mark
+(`docs/screen/status-indicator.md` *The mark*):
 
 ```
 Thought for 1m 5s · 1.5k tokens (ctrl+o to expand)
-Done for 1m 12s · 11:14 PM · 2.8k tokens (64 cached)
+✻ Done for 1m 12s · 11:14 PM · 2.8k tokens (64 cached)
 ```
 
 `format_elapsed` humanizes the seconds (`5s`, `1m 5s`, `1h 2m`) and

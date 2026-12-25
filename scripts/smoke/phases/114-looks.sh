@@ -54,7 +54,7 @@ lk_expect() { # file, what, expected, actual
 	fi
 }
 
-# (a) The first directory chooses bloom + dots: the files record them as its
+# (a) The first directory chooses bloom + sparkle: the files record them as its
 # own AND as the last made anywhere.
 tmux new-session -d -s "$S114" -x 90 -y 30 -c "$LK_A" "$APP_LK"
 sleep 0.8
@@ -63,17 +63,17 @@ lk_a_after="$(tmux capture-pane -t "$S114" -p -S -40)"
 echo "==== Phase 114: bloom chosen in the first directory ===="
 printf '%s\n' "$lk_a_after"
 expect_has "$lk_a_after" -F "▀█▄███▄█▀" "the banner did not redraw with bloom"
-lk_pick "$S114" "/spinner" "braille"
+lk_pick "$S114" "/spinner" "twinkle"
 lk_quit "$S114"
 echo "==== Phase 114: mascot.json + spinner.json after the first directory ===="
 cat "$LK_CFG/mascot.json" "$LK_CFG/spinner.json" 2>/dev/null
 lk_expect "$LK_CFG/mascot.json" "the first directory's mascot entry" bloom "$(lk_entry "$LK_CFG/mascot.json" "$LK_A_KEY")"
 lk_expect "$LK_CFG/mascot.json" "the last mascot" bloom "$(lk_last "$LK_CFG/mascot.json")"
-lk_expect "$LK_CFG/spinner.json" "the first directory's spinner entry" dots "$(lk_entry "$LK_CFG/spinner.json" "$LK_A_KEY")"
-lk_expect "$LK_CFG/spinner.json" "the last spinner" dots "$(lk_last "$LK_CFG/spinner.json")"
+lk_expect "$LK_CFG/spinner.json" "the first directory's spinner entry" sparkle "$(lk_entry "$LK_CFG/spinner.json" "$LK_A_KEY")"
+lk_expect "$LK_CFG/spinner.json" "the last spinner" sparkle "$(lk_last "$LK_CFG/spinner.json")"
 
 # (b) A second directory, launched in for the first time: it wears the last
-# choices (bloom in the banner, dots ✓ in the picker) and PINS them as its own.
+# choices (bloom in the banner, sparkle ✓ in the picker) and PINS them as its own.
 tmux new-session -d -s "$S114" -x 90 -y 30 -c "$LK_B" "$APP_LK"
 sleep 0.8
 lk_b_boot="$(tmux capture-pane -t "$S114" -p)"
@@ -81,33 +81,33 @@ echo "==== Phase 114: the second directory's first launch ===="
 printf '%s\n' "$lk_b_boot"
 expect_has "$lk_b_boot" -F "▀█▄███▄█▀" "a new directory did not start from the last mascot (bloom)"
 lk_expect "$LK_CFG/mascot.json" "the second directory's pinned mascot" bloom "$(lk_entry "$LK_CFG/mascot.json" "$LK_B_KEY")"
-lk_expect "$LK_CFG/spinner.json" "the second directory's pinned spinner" dots "$(lk_entry "$LK_CFG/spinner.json" "$LK_B_KEY")"
+lk_expect "$LK_CFG/spinner.json" "the second directory's pinned spinner" sparkle "$(lk_entry "$LK_CFG/spinner.json" "$LK_B_KEY")"
 tmux send-keys -t "$S114" -l "/spinner"
 sleep 0.3
 tmux send-keys -t "$S114" Enter
 sleep 0.5
 lk_b_spin="$(tmux capture-pane -t "$S114" -p)"
-echo "==== Phase 114: the second directory's /spinner picker (dots ✓) ===="
+echo "==== Phase 114: the second directory's /spinner picker (sparkle ✓) ===="
 printf '%s\n' "$lk_b_spin"
-if ! printf '%s\n' "$lk_b_spin" | grep -F "→ dots" | grep -qF "✓"; then
-	fail "a new directory did not start from the last spinner (dots)"
+if ! printf '%s\n' "$lk_b_spin" | grep -F "→ sparkle" | grep -qF "✓"; then
+	fail "a new directory did not start from the last spinner (sparkle)"
 fi
 tmux send-keys -t "$S114" Escape
 sleep 0.4
-# …then chooses its own, gem + line. The first directory's entries must not move.
+# …then chooses its own, gem + comet. The first directory's entries must not move.
 lk_pick "$S114" "/mascot" "gem"
-lk_pick "$S114" "/spinner" "line"
+lk_pick "$S114" "/spinner" "comet"
 lk_quit "$S114"
-echo "==== Phase 114: the files after the second directory chose gem + line ===="
+echo "==== Phase 114: the files after the second directory chose gem + comet ===="
 cat "$LK_CFG/mascot.json" "$LK_CFG/spinner.json" 2>/dev/null
 lk_expect "$LK_CFG/mascot.json" "the second directory's mascot entry" gem "$(lk_entry "$LK_CFG/mascot.json" "$LK_B_KEY")"
 lk_expect "$LK_CFG/mascot.json" "the first directory's mascot entry after a choice elsewhere" bloom "$(lk_entry "$LK_CFG/mascot.json" "$LK_A_KEY")"
 lk_expect "$LK_CFG/mascot.json" "the last mascot" gem "$(lk_last "$LK_CFG/mascot.json")"
-lk_expect "$LK_CFG/spinner.json" "the second directory's spinner entry" line "$(lk_entry "$LK_CFG/spinner.json" "$LK_B_KEY")"
-lk_expect "$LK_CFG/spinner.json" "the first directory's spinner entry after a choice elsewhere" dots "$(lk_entry "$LK_CFG/spinner.json" "$LK_A_KEY")"
-lk_expect "$LK_CFG/spinner.json" "the last spinner" line "$(lk_last "$LK_CFG/spinner.json")"
+lk_expect "$LK_CFG/spinner.json" "the second directory's spinner entry" comet "$(lk_entry "$LK_CFG/spinner.json" "$LK_B_KEY")"
+lk_expect "$LK_CFG/spinner.json" "the first directory's spinner entry after a choice elsewhere" sparkle "$(lk_entry "$LK_CFG/spinner.json" "$LK_A_KEY")"
+lk_expect "$LK_CFG/spinner.json" "the last spinner" comet "$(lk_last "$LK_CFG/spinner.json")"
 
-# (c) The first directory relaunched: still bloom + dots — a pinned directory
+# (c) The first directory relaunched: still bloom + sparkle — a pinned directory
 # never follows the last choice.
 tmux new-session -d -s "$S114" -x 90 -y 30 -c "$LK_A" "$APP_LK"
 sleep 0.8
@@ -121,16 +121,16 @@ sleep 0.3
 tmux send-keys -t "$S114" Enter
 sleep 0.5
 lk_a_spin="$(tmux capture-pane -t "$S114" -p)"
-echo "==== Phase 114: the first directory's /spinner picker (dots ✓, not line) ===="
+echo "==== Phase 114: the first directory's /spinner picker (sparkle ✓, not comet) ===="
 printf '%s\n' "$lk_a_spin"
-if ! printf '%s\n' "$lk_a_spin" | grep -F "→ dots" | grep -qF "✓"; then
-	fail "the first directory lost its own spinner (dots)"
+if ! printf '%s\n' "$lk_a_spin" | grep -F "→ sparkle" | grep -qF "✓"; then
+	fail "the first directory lost its own spinner (sparkle)"
 fi
 tmux send-keys -t "$S114" Escape
 sleep 0.3
 lk_quit "$S114"
 
-# (d) A third directory takes the NEW last (gem + line) and pins it.
+# (d) A third directory takes the NEW last (gem + comet) and pins it.
 tmux new-session -d -s "$S114" -x 90 -y 30 -c "$LK_C" "$APP_LK"
 sleep 0.8
 lk_c_boot="$(tmux capture-pane -t "$S114" -p)"
@@ -139,5 +139,5 @@ printf '%s\n' "$lk_c_boot"
 expect_has "$lk_c_boot" -F "▝▀██▄██▀▘" "a third directory did not start from the new last mascot (gem)"
 lk_quit "$S114"
 lk_expect "$LK_CFG/mascot.json" "the third directory's pinned mascot" gem "$(lk_entry "$LK_CFG/mascot.json" "$LK_C_KEY")"
-lk_expect "$LK_CFG/spinner.json" "the third directory's pinned spinner" line "$(lk_entry "$LK_CFG/spinner.json" "$LK_C_KEY")"
+lk_expect "$LK_CFG/spinner.json" "the third directory's pinned spinner" comet "$(lk_entry "$LK_CFG/spinner.json" "$LK_C_KEY")"
 rm -rf "$LK_CFG" "$LK_A" "$LK_B" "$LK_C"

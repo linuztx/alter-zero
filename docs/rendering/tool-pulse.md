@@ -81,11 +81,10 @@ exactly as it does everywhere — a blink needs no second shade.
 The period is comfortably coarser than the loop's 32 ms animation frame and
 slow enough to read as a pulse rather than a flicker.
 
-The `pulse_dim` palette role and the `tool_pulse_dim()` / `tool_pulse_bright()`
-accessors the breath blended between are still there, but for the **`pulse`
-spinner style** alone (`docs/screen/spinner.md`): the status line's `●` keeps the
-raised-cosine swell, from that dim up to white, at the bullet's period, so a
-pulsing status line and a blinking cell still move in step.
+The dim the breath rose from is the palette's `ember` role now
+(`spinner_ember_color()`), and no bullet wears it: it is what the status
+line's spinner fades to as its light goes out (`docs/screen/spinner.md`
+*Light*).
 
 ## Where the phase comes from
 
