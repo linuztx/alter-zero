@@ -6,6 +6,7 @@
 //! prompts (`docs/extensions/mcp-prompts.md`), plus the OAuth page.
 
 use super::inline::wrap_inline;
+use super::layout::text_field_width;
 use super::menu::centered_window;
 use super::model_view::{
     linked_segments, model_linked_rows, model_rule, model_url_rows, whole_url_run,
@@ -906,11 +907,12 @@ fn auth_failed_lines(reason: &str, server: &McpServerSnapshot, width: u16) -> Ve
 }
 
 /// The room a client-form field's value has: the row past the inset and
-/// the prompt, less the cell the caret sits in after the last character.
+/// the prompt, less what every text field keeps for its caret
+/// ([`text_field_width`]).
 fn client_field_room(width: u16) -> usize {
-    usize::from(width)
-        .saturating_sub(cols(MODEL_INDENT) + cols(MCP_CLIENT_ID_PROMPT) + 1)
-        .max(1)
+    let lead = cols(MODEL_INDENT) + cols(MCP_CLIENT_ID_PROMPT);
+    let lead = u16::try_from(lead).unwrap_or(u16::MAX);
+    usize::from(text_field_width(width.saturating_sub(lead)))
 }
 
 /// The part of a field's `text` a row of `room` columns shows — a byte

@@ -1990,10 +1990,7 @@ fn the_client_form_caret_ends_the_focused_field() {
     let lines = mcp_view_lines(&app, 40);
     let (row, text) = field_row(&lines, MCP_CLIENT_ID_PROMPT);
     assert!(cols(&text) <= 40, "{text:?}");
-    assert!(
-        text.trim_end().ends_with("googleusercontent.com"),
-        "{text:?}"
-    );
+    assert!(text.trim_end().ends_with("usercontent.com"), "{text:?}");
     let area = Rect::new(0, 0, 40, lines.len() as u16);
     let (x, y) = crate::ui::cursor_position(area, &app);
     assert_eq!(y, row as u16);
@@ -2046,10 +2043,7 @@ fn a_long_field_shows_the_part_around_the_caret() {
     };
     let value_col = 2 + cols(MCP_CLIENT_ID_PROMPT);
     let (text, x) = seat(&app);
-    assert!(
-        text.trim_end().ends_with("googleusercontent.com"),
-        "{text:?}"
-    );
+    assert!(text.trim_end().ends_with("usercontent.com"), "{text:?}");
     assert_eq!(x, cols(text.trim_end()), "the caret ends the shown text");
     app.on_key(key(KeyCode::Home));
     let (text, x) = seat(&app);
@@ -2061,6 +2055,15 @@ fn a_long_field_shows_the_part_around_the_caret() {
     let (again, x) = seat(&app);
     assert_eq!(again, text, "the row holds while the caret moves along it");
     assert_eq!(x, value_col + 3);
+}
+
+/// …and the caret at its end leaves the terminal's last column empty, as the
+/// composer's does.
+#[test]
+fn a_long_field_leaves_the_last_column_empty() {
+    let mut app = client_form_app(&client_request());
+    type_into(&mut app, LONG_TEXT);
+    assert_field_ends_at_its_caret("the client id", &app, "6789");
 }
 
 /// Every framed page is bottom-anchored, so on a terminal too short for the

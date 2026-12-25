@@ -254,8 +254,8 @@ pub fn hang_rows(app: &App, width: u16) -> u16 {
 }
 
 /// Columns the input field's text occupies: the box spans the full width (no side
-/// borders) minus the prompt/indent that prefixes every text row, minus the
-/// caret's own column ([`text_field_width`]).
+/// borders) minus the prompt/indent that prefixes every text row, minus what
+/// is kept for the caret ([`text_field_width`]).
 fn field_width(width: u16) -> u16 {
     text_field_width(width.saturating_sub(BULLET_WIDTH))
 }
@@ -274,18 +274,20 @@ pub(super) fn caret_gaze(app: &App, width: u16) -> crate::app::Gaze {
     crate::app::Gaze::toward(caret, 0..app.mascot().art_width())
 }
 
-/// The text width of a field painted into `cells` columns: one less, kept for
-/// the caret ([`CURSOR_COLUMN`]). The textarea lets a row fill every column
-/// it is given, and the caret at the end of a full row sits one past it — so
-/// the last cell is spoken for, that seat exists, and a word that would have
-/// landed in it wraps to the next row instead (Claude Code's rule). The
-/// alternative was the text flush against the terminal's edge with the caret
-/// dropped to an empty row below, which read as a newline the user never
-/// typed (`docs/input/textarea.md`). Every field that renders the textarea sizes
-/// itself through here — the composer, the ask modal's entries, Tab's amend
-/// field — so the three cannot disagree.
+/// The text width of a field painted into `cells` columns: two less, the
+/// caret's own ([`CURSOR_COLUMN`]) and an empty one past it ([`FIELD_EDGE`]).
+/// The textarea lets a row fill every column it is given, and the caret at
+/// the end of a full row sits one past it — so that seat exists, it is never
+/// the terminal's last column, and the character that would have taken it
+/// moves to the next row with the caret after it. The alternatives were a
+/// draft run up to the terminal's edge with the caret wedged in the last
+/// cell, and the caret alone on an empty row below a full one, which read as
+/// a newline the user never typed (`docs/input/textarea.md`). Every field
+/// that renders the textarea sizes itself through here — the composer, the
+/// ask modal's entries, Tab's amend field, `/secrets`' form, `/plugins`' add
+/// page — so none can disagree.
 pub(super) fn text_field_width(cells: u16) -> u16 {
-    cells.saturating_sub(CURSOR_COLUMN).max(1)
+    cells.saturating_sub(CURSOR_COLUMN + FIELD_EDGE).max(1)
 }
 
 /// Height of the bottom live region for the current `input` at this terminal

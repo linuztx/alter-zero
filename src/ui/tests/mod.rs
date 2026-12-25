@@ -595,6 +595,46 @@ pub(super) fn assert_sheds_to_its_search_line(
     }
 }
 
+/// A page's one-line field with a long text typed into it, whose last
+/// characters read `end` on screen: at every width the caret stands right
+/// after them in a cell of its own, and the terminal's last column stays
+/// empty past it — the composer's edge (`docs/input/textarea.md` *The edge of
+/// the field*).
+pub(super) fn assert_field_ends_at_its_caret(what: &str, app: &App, end: &str) {
+    for width in [24_u16, 40, 87] {
+        let area = Rect::new(0, 0, width, 40);
+        let mut buf = buffer(width, area.height);
+        render_live(area, &mut buf, app);
+        let (x, y) = cursor_position(area, app);
+        let field = row(&buf, y, width);
+        let before: String = field.chars().take(usize::from(x)).collect();
+        assert!(
+            before.ends_with(end),
+            "{what} at {width}: the caret at {x} is not after {end:?}: {field:?}"
+        );
+        assert!(
+            x + 1 < width,
+            "{what} at {width}: the caret is in the last column: {field:?}"
+        );
+        assert_eq!(
+            field.trim_end(),
+            before,
+            "{what} at {width}: text past the caret"
+        );
+    }
+}
+
+/// A hundred columns of text, more than any width a field is tested at.
+pub(super) const LONG_TEXT: &str = "abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnopqrst-6789";
+
+/// Type `text` a key at a time into whatever has the keys.
+pub(super) fn type_into(app: &mut App, text: &str) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    for c in text.chars() {
+        app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+}
+
 /// The caret of a search-line picker `app` whose page on this terminal is
 /// `page` (plain rows) — painted in a region of the page's own height — sits
 /// on the search line, after `query`, never clamped onto a row of the list.

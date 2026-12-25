@@ -128,7 +128,10 @@ release before replacing the running copy and its short name in place
 - **Growing input box.** The input field is multi-line and grows downward as the
   text wraps (or as explicit newlines are added with **Ctrl+J / Alt+Enter /
   Shift+Enter** — `docs/input/shift-enter.md`), so a long message is never lost off the
-  right edge. The live region height is
+  right edge. A row's text ends two columns short of the terminal's: one for
+  the caret after it and one that stays blank, so the caret never sits in the
+  last column and the character that fills the row brings it to the next one
+  (`docs/input/textarea.md` *The edge of the field*). The live region height is
   therefore dynamic: `LIVE_MIN_HEIGHT` (a one-row box, no preview strip) at rest,
   growing one row per wrapped input line up to the terminal height (plus a preview
   + gap row while a reply streams), after which the box scrolls internally: its

@@ -55,6 +55,13 @@ pub(super) const BULLET_WIDTH: u16 = 2;
 /// (`layout::text_field_width`, `docs/input/textarea.md`).
 pub(super) const CURSOR_COLUMN: u16 = 1;
 
+/// The column every text field leaves empty past the caret's own
+/// ([`CURSOR_COLUMN`]), so the caret is never in the terminal's last one: a
+/// draft that filled the box read as text run into the window's edge, with
+/// its caret still on the row though nothing more fits there
+/// (`docs/input/textarea.md`).
+pub(super) const FIELD_EDGE: u16 = 1;
+
 // --- Assistant markdown rendering (fenced code blocks + ATX headings;
 // `docs/rendering/markdown.md`). Code sits under the bullet (no gutter, no language
 // label), rendered VERBATIM (indentation preserved, no word-wrap) — the fix

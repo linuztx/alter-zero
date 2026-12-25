@@ -1309,13 +1309,13 @@ fn every_band_and_terminal_size_keeps_the_composer() {
 
 #[test]
 fn a_word_that_would_touch_the_box_edge_wraps_instead() {
-    // Claude Code's rule: one column of the field is the caret's, so a draft
-    // never fills a row to the terminal's edge — `who` moves to the next row
-    // and the caret sits after it. Filling the row used to leave the caret
-    // no cell, and the wrap added an empty row for it, which read as a
-    // newline the user never typed.
+    // Two columns of the field are kept past its text: the caret's, and one
+    // more so the caret is never in the terminal's last. `who` moves to the
+    // next row and the caret sits after it. Filling the row used to leave
+    // the caret no cell, and the wrap added an empty row for it, which read
+    // as a newline the user never typed.
     let mut app = App::new();
-    app.input.insert_str(&format!("{} who", ".".repeat(66)));
+    app.input.insert_str(&format!("{} who", ".".repeat(65)));
     assert_eq!(
         live_height(&app.input, 72, 24, false, 0, 0, 0, 0, 0, 0, 0),
         4,
@@ -1324,22 +1324,96 @@ fn a_word_that_would_touch_the_box_edge_wraps_instead() {
     let area = Rect::new(0, 0, 72, 4);
     let mut buf = Buffer::empty(area);
     render_live(area, &mut buf, &app);
-    assert_eq!(row(&buf, 1, 72).trim_end(), format!("❯ {}", ".".repeat(66)));
+    assert_eq!(row(&buf, 1, 72).trim_end(), format!("❯ {}", ".".repeat(65)));
     assert_eq!(row(&buf, 2, 72).trim_end(), "  who");
     assert_eq!(cursor_position(area, &app), (5, 2), "right after `who`");
 }
 
+/// The composer's text rows and its caret, painted at `width` with nothing
+/// around them but its rules — none of them reaching the terminal's last two
+/// columns, whatever the draft.
+fn composer(app: &App, width: u16) -> (Vec<String>, (u16, u16)) {
+    let height = live_height(&app.input, width, 200, false, 0, 0, 0, 0, 0, 0, 0);
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    render_live(area, &mut buf, app);
+    let rows: Vec<String> = (1..height - 1)
+        .map(|y| row(&buf, y, width).trim_end().to_string())
+        .collect();
+    for y in 1..height - 1 {
+        for x in width - 2..width {
+            assert_eq!(buf[(x, y)].symbol(), " ", "w={width}: {:?}", rows);
+        }
+    }
+    let (x, y) = cursor_position(area, app);
+    (rows, (x, y - 1))
+}
+
 #[test]
-fn the_caret_never_leaves_the_box_while_typing() {
-    // Every draft length — the exact fits included — seats the caret inside
-    // the 72 columns: a full row keeps its last column for the caret.
+fn a_draft_that_reaches_the_box_edge_takes_its_caret_to_the_next_row() {
+    // The reported paste: 84 characters in an 87-column terminal, exactly
+    // what the box could hold. The caret stayed on the row, in the
+    // terminal's very last column. The last character now brings it down,
+    // and one character less leaves a free column on its right.
     let mut app = App::new();
-    for n in 1..=200 {
-        app.input.insert_char('x');
-        let height = live_height(&app.input, 72, 40, false, 0, 0, 0, 0, 0, 0, 0);
-        let area = Rect::new(0, 0, 72, height);
-        let (x, _) = cursor_position(area, &app);
-        assert!(x < 72, "{n} chars: the caret sits at column {x}");
+    app.input.insert_str(&"l".repeat(83));
+    assert_eq!(
+        composer(&app, 87),
+        (vec![format!("❯ {}", "l".repeat(83))], (85, 0)),
+        "a full row: the caret, then the terminal's last column"
+    );
+    app.input.insert_char('.');
+    assert_eq!(
+        composer(&app, 87),
+        (
+            vec![format!("❯ {}", "l".repeat(83)), "  .".to_string()],
+            (3, 1)
+        ),
+        "never an empty row under a full one"
+    );
+}
+
+#[test]
+fn the_caret_never_reaches_the_last_column_while_typing() {
+    // Every draft length, the exact fits included, solid and in words,
+    // narrow and wide characters.
+    for width in [10u16, 23, 72] {
+        for unit in ["x", "word ", "ab c", "\u{4f60}\u{597d}", "\u{4f60} a"] {
+            let mut app = App::new();
+            for (n, c) in unit.chars().cycle().take(200).enumerate() {
+                app.input.insert_char(c);
+                let (rows, (x, y)) = composer(&app, width);
+                assert!(
+                    x < width - 1,
+                    "w={width} {unit:?}, {n} typed: the caret sits at column {x}"
+                );
+                assert_eq!(usize::from(y), rows.len() - 1, "on the last row");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_character_typed_moves_the_caret_on() {
+    // A word that ends on the box's edge used to take the space after it to
+    // the next row as an indent, one column in; the next word's first letter
+    // then dropped the space and landed on it, so the caret stood still for
+    // a keystroke. A space past the edge is where the wrap breaks: the caret
+    // goes to the start of the row the next word will take.
+    let prose = "the quick brown fox jumps over the lazy dog while it is busy typing";
+    for width in 8u16..60 {
+        let mut app = App::new();
+        let mut last = composer(&app, width).1;
+        for c in prose.chars() {
+            app.input.insert_char(c);
+            let (rows, caret) = composer(&app, width);
+            assert!(
+                (caret.1, caret.0) > (last.1, last.0),
+                "w={width}: {c:?} moved the caret from {last:?} to {caret:?}\n{}",
+                rows.join("\n")
+            );
+            last = caret;
+        }
     }
 }
 

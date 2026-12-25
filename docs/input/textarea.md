@@ -57,29 +57,24 @@ the byte offsets the cursor needs. The textarea instead wraps to **byte ranges**
 - Greedy word-wrap, same shape as `ui::wrap_text`: explicit `'\n'`s are honoured
   (and a blank logical line is an empty range), a soft break consumes the run of
   spaces at the break point, and a word longer than the width is hard-broken on
-  grapheme boundaries. Leading indentation and trailing space runs are *shown*
-  (so the cursor after a trailing space is visible) and wrap exactly like words,
-  so no row — and no cursor column — ever grows wider than the field.
+  grapheme boundaries. Leading indentation is *shown* and wraps exactly like a
+  word, and trailing spaces are shown while they fit, so the cursor after one is
+  seen to move and no row — and no cursor column — ever grows wider than the
+  field.
+- **A space past the edge starts the next row.** The first trailing space with
+  no room left breaks the row where the wrap would break before a word, and the
+  spaces past it are dropped, as they would be there: the cursor waits at the
+  start of an empty row, which is where the next word lands. They used to be
+  drawn on that row as an indent, `·█`, and the word typed after them replaced
+  it: the space moved the cursor to column 1, the next letter took its place,
+  and the cursor stood still for a keystroke. Only the end of the draft gets
+  that row, since only there is anything typed next: a pasted line that ends on
+  a space right at the edge shows no empty row under it.
 - Consecutive rows may have a byte *gap* between them — the whitespace consumed
   at a soft break — so the ranges are display ranges, not a strict tiling.
 - A row may fill every column of `width`, and the cursor at the end of such
-  a row sits at `col == width`, one past it. That cell exists because **every
-  field keeps one column past its text width for the caret**
-  (`ui::layout::text_field_width`, `CURSOR_COLUMN`): the composer wraps its
-  draft at `terminal − 2 (the prompt) − 1`, and the ask modal's entries and
-  Tab's amend field size themselves through the same helper. So a word that
-  would land in the field's last column wraps to the next row instead —
-  Claude Code's rule:
-
-  ```
-  ❯ ..................................................................
-    who
-  ```
-
-  The alternative — letting the text fill the row and seating the caret on an
-  empty row below it (codex's `+1` sentinel, which this textarea used to
-  re-derive) — put the draft flush against the terminal's edge with the caret
-  alone on the row beneath, which read as a newline the user never typed.
+  a row sits at `col == width`, one past it. *The edge of the field*, below, is
+  about that cell.
 
 What the draft becomes once sent keeps its spacing too: a user message, a
 `!` shell header and the notices render through `ui::wrap_output` (word
@@ -90,14 +85,55 @@ Only the assistant's markdown collapses runs of spaces, as markdown does.
 codex's own `wrap_ranges` is built on the `textwrap` crate (Cow/​pointer math and
 a `+1` sentinel byte for the end-of-text cursor). We don't depend on `textwrap`,
 so this is a clean re-derivation of the same greedy algorithm, unit-tested from
-scratch — minus the sentinel: the caret's column above is what stands in for it.
+scratch — minus the sentinel: the caret's own column, next, is what stands in
+for it.
+
+### The edge of the field
+
+What a draft does when it reaches the right edge is decided in one place,
+`ui::layout::text_field_width`: a field painted into `cells` columns wraps its
+text at `cells − 2`. The two it keeps are the caret's own (`CURSOR_COLUMN`) and
+an empty one past it (`FIELD_EDGE`). At 87 columns the composer's text has 83
+of the 85 past its prompt:
+
+```
+───────────────────────────────────────────────────────────────────────────────────────
+❯ lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll█
+───────────────────────────────────────────────────────────────────────────────────────
+
+───────────────────────────────────────────────────────────────────────────────────────
+❯ lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll
+  .█
+───────────────────────────────────────────────────────────────────────────────────────
+```
+
+Three things follow. `ui::tests::live` holds each of them at every width, and
+`smoke.sh` Phase 209 in a real terminal, typed and pasted:
+
+- **The caret always has a cell of its own**, after the character it follows.
+- **It is never in the terminal's last column.** With one column kept, the
+  draft ran right up to the window's edge and the caret sat wedged in the last
+  cell, on a row nothing more fitted: it read as text running out of the
+  window.
+- **Every character typed moves it on**, right along the row or down to the
+  next one. The character with no room takes the caret to the next row with
+  it, so the draft visibly turns the corner on the keystroke that does it.
+
+The other way out is codex's `+1` sentinel, which this textarea used to
+re-derive: let the text fill the row, and seat the caret alone on an empty row
+under it. That row reads as a newline nobody typed, and the box grows a row
+for a character that hasn't come.
+
+Every field that takes text sizes itself through the helper — the composer,
+the ask modal's entries, Tab's amend field, `/secrets`' form and `/plugins`'
+add page — so none of them can disagree.
 
 ### Cursor ↔ (row, col)
 
 - **cursor → (row, col)** (`cursor_row_col`): the row is the *last* wrapped row
   whose `start <= cursor`; the column is the display width of
   `text[row.start .. min(cursor, row.end)]` — `width` itself at the end of a
-  row the wrap left exactly full, which is the reserved column above.
+  row the wrap left exactly full, which is the caret's own column above.
   Preferring the later row at a shared boundary matches codex's
   `partition_point` rule, so a cursor sitting exactly at a hard-broken word's
   chunk boundary shows at the start of the next row; at a soft break the

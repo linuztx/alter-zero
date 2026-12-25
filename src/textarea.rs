@@ -630,20 +630,19 @@ fn next_grapheme(text: &str, pos: usize) -> usize {
 /// Greedy word-wrap `text` to `width` columns, returning the **byte range** of the
 /// displayed slice of each visual row. Honours `'\n'` (a blank logical line is an
 /// empty range), preserves the user's exact characters (spaces included), consumes
-/// the run of spaces at a soft break, and hard-breaks an over-long word — or a
-/// leading/trailing space run — on grapheme boundaries, so no row grows wider
-/// than `width` (short of a single grapheme wider than the whole field).
-/// `width == 0` disables wrapping (split on `'\n'` only).
+/// the run of spaces at a soft break — one at the draft's very end included,
+/// whose next row starts empty, where the next word will — and hard-breaks an
+/// over-long word, or leading indentation, on grapheme boundaries, so no row
+/// grows wider than `width` (short of a single grapheme wider than the whole
+/// field). `width == 0` disables wrapping (split on `'\n'` only).
 ///
 /// Always returns at least one range (the empty draft is one empty row). A row
 /// exactly `width` wide gets **no** empty row after it: the cursor at its end
 /// sits at column `width`, the cell every caller keeps past its text width for
-/// the caret (`ui::layout::text_field_width`) — which is also why a word that
-/// would land in the field's last column wraps to the next row instead,
-/// Claude Code's rule. codex's `wrap_ranges` seats that cursor on an empty
-/// sentinel row instead, and so did this one: the text flush against the
-/// terminal's edge with the caret alone on the row below read as a newline
-/// the user never typed (`docs/input/textarea.md`).
+/// the caret (`ui::layout::text_field_width`). codex's `wrap_ranges` seats
+/// that cursor on an empty sentinel row instead, and so did this one: the text
+/// flush against the terminal's edge with the caret alone on the row below
+/// read as a newline the user never typed (`docs/input/textarea.md`).
 fn wrap_rows(text: &str, width: u16) -> Vec<Range<usize>> {
     let mut rows = Vec::new();
     let mut line_start = 0;
@@ -726,18 +725,24 @@ fn wrap_logical_line(text: &str, seg: Range<usize>, width: u16, rows: &mut Vec<R
         );
     }
     if let Some(sp) = pending.take() {
-        // Trailing spaces: show them (so the cursor after a trailing space is
-        // visible), wrapped like a word so the cursor column stays in the field.
-        place_word(
-            text,
-            sp,
-            width,
-            &mut row_start,
-            &mut cur_end,
-            &mut col,
-            &mut at_head,
-            rows,
-        );
+        // Trailing spaces show while they fit, so the cursor after one is
+        // seen to move. At the first that doesn't the wrap breaks, dropping
+        // the rest as it would before a word: drawn on the next row they were
+        // an indent the next word typed then replaced, one keystroke that
+        // moved the cursor nowhere. That row is only for typing on, so a line
+        // with another under it gets none.
+        for blank in text[sp.clone()].graphemes(true) {
+            col += cols(blank);
+            if col > width {
+                break;
+            }
+            cur_end += blank.len();
+        }
+        if cur_end < sp.end && seg.end == text.len() {
+            rows.push(row_start..cur_end);
+            row_start = sp.end;
+            cur_end = sp.end;
+        }
     }
     rows.push(row_start..cur_end);
 }
@@ -1013,13 +1018,50 @@ mod tests {
     }
 
     #[test]
-    fn trailing_spaces_wrap_instead_of_overflowing_the_row() {
-        // "hi" + 5 trailing spaces at width 5: the run must wrap onto a
-        // continuation row, not pin the cursor past the field edge.
+    fn a_trailing_space_past_the_width_is_where_the_next_row_starts() {
+        // "hi" + 5 trailing spaces at width 5: three fit, and the wrap breaks
+        // at the rest. The next word typed drops them, so they are never
+        // drawn as an indent it would then replace.
         let ta = TextArea::from_text("hi     ");
-        assert_eq!(rows(&ta, 5), vec!["hi   ", "  "]);
-        assert_eq!(ta.wrapped_rows(5), vec![0..5, 5..7], "every byte covered");
-        assert_eq!(ta.cursor_row_col(5), (1, 2), "col stays within the width");
+        assert_eq!(rows(&ta, 5), vec!["hi   ", ""]);
+        assert_eq!(ta.wrapped_rows(5), vec![0..5, 7..7]);
+        assert_eq!(ta.cursor_row_col(5), (1, 0), "where the next word lands");
+        let typed = TextArea::from_text("hi     x");
+        assert_eq!(rows(&typed, 5), vec!["hi", "x"]);
+        assert_eq!(typed.cursor_row_col(5), (1, 1));
+        // On the full row the first space past the edge does the same.
+        let ta = TextArea::from_text("abcde ");
+        assert_eq!(rows(&ta, 5), vec!["abcde", ""]);
+        assert_eq!(ta.cursor_row_col(5), (1, 0));
+    }
+
+    #[test]
+    fn a_cursor_among_the_spaces_a_wrap_dropped_waits_at_the_row_s_end() {
+        let ta = at("abcde   ", 5);
+        assert_eq!(ta.cursor_row_col(5), (0, 5), "before them");
+        let ta = at("abcde   ", 7);
+        assert_eq!(ta.cursor_row_col(5), (0, 5), "among them");
+        let mut ta = at("abcde   ", 8);
+        assert_eq!(ta.cursor_row_col(5), (1, 0), "after them");
+        ta.move_up();
+        assert_eq!(ta.cursor(), 0, "the row above, from its start");
+    }
+
+    #[test]
+    fn a_space_past_the_width_costs_a_line_with_another_under_it_no_row() {
+        // Only the end of the draft is typed at. A pasted line that ends on
+        // a space right at the edge would show an empty row under it.
+        let ta = at("abcde \nfg", 6);
+        assert_eq!(rows(&ta, 5), vec!["abcde", "fg"]);
+        assert_eq!(ta.cursor_row_col(5), (0, 5), "the reserved column");
+    }
+
+    #[test]
+    fn a_draft_of_spaces_alone_still_wraps_them() {
+        // No wrap drops these: they are the line's own indentation.
+        let ta = TextArea::from_text("       ");
+        assert_eq!(rows(&ta, 5), vec!["     ", "  "]);
+        assert_eq!(ta.cursor_row_col(5), (1, 2));
     }
 
     #[test]
@@ -1029,11 +1071,17 @@ mod tests {
     }
 
     #[test]
-    fn trailing_spaces_after_wide_chars_wrap_too() {
-        // "世界" fills all 4 columns, so the 2 trailing spaces wrap.
+    fn trailing_spaces_after_wide_chars_break_the_row_too() {
+        // "世界" fills all 4 columns, so the wrap breaks at the 2 spaces.
         let ta = TextArea::from_text("世界  ");
-        assert_eq!(rows(&ta, 4), vec!["世界", "  "]);
-        assert_eq!(ta.cursor_row_col(4), (1, 2));
+        assert_eq!(rows(&ta, 4), vec!["世界", ""]);
+        assert_eq!(ta.cursor_row_col(4), (1, 0));
+        // One column short of the edge a space fits, and a wide character
+        // that doesn't takes the next row.
+        let ta = TextArea::from_text("世a ");
+        assert_eq!(rows(&ta, 4), vec!["世a "]);
+        let ta = TextArea::from_text("世a界");
+        assert_eq!(rows(&ta, 4), vec!["世a", "界"]);
     }
 
     // ===== cursor <-> (row, col) =====

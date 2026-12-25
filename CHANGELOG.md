@@ -53,6 +53,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A full row of your message turns the corner.** Text ran right up to the
+  edge of the window, with the cursor wedged in the last column. A row now
+  ends a column sooner, and the character that doesn't fit starts the next one
+  and takes the cursor along.
+
 - **A long message stays put while you move through it.** Once it outgrew the
   box, the cursor was stuck on the last row and ↑ scrolled the text under it.
   Now the text moves only when the cursor reaches the edge. ↑ and ↓ also go
