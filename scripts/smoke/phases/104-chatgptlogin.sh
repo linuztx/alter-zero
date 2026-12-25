@@ -19,9 +19,9 @@ launch "$S104" 100 30
 submit "$S104" "/login"
 sleep 0.5
 # Enter opens the subscription list, then the row is picked by NAME rather
-# than by counting Downs: the list is alphabetical by provider id, so every
-# subscription added ahead of `chatgpt_codex` used to shift this phase onto
-# the wrong sign-in page — and the failure reads as "the browser page fell
+# than by counting Downs: the list is alphabetical, so every subscription
+# added ahead of ChatGPT Codex used to shift this phase onto the wrong
+# sign-in page — and the failure reads as "the browser page fell
 # back to the device wording", which blames the code under test rather than
 # the walk. `chatgpt` matches this row's id, name and description, and no
 # other row's anything. Enter on the row opens the sign-in METHOD choice
@@ -34,7 +34,8 @@ sleep 0.3
 tmux send-keys -t "$S104" Enter
 sleep 0.4
 chatgpt_choice="$(tmux capture-pane -t "$S104" -p)"
-expect_has "$chatgpt_choice" -E '^ *→ Browser login \(default\)' "the row did not open the method choice with the browser row highlighted"
+expect_has "$chatgpt_choice" -E '^  ❯ 1\. Browser login \(default\)$' "the row did not open the method choice with the browser row highlighted"
+expect_has "$chatgpt_choice" -F "Open a link in a browser on this machine." "the choice does not say what the browser row asks for"
 tmux send-keys -t "$S104" Enter
 sleep 1.2
 chatgpt_page="$(tmux capture-pane -t "$S104" -p)"
@@ -70,11 +71,11 @@ done
 tmux send-keys -t "$S104" Escape
 sleep 0.5
 chatgpt_back="$(tmux capture-pane -t "$S104" -p)"
-if ! printf '%s' "$chatgpt_back" | grep -qF "Select ChatGPT Codex login method:"; then
+if ! printf '%s' "$chatgpt_back" | grep -qF "Select ChatGPT Codex login method"; then
 	fail "Esc on the sign-in page did not return to the method choice"
 	printf '%s\n' "$chatgpt_back" >&2
 fi
-expect_has "$chatgpt_back" -E '^ *→ Browser login \(default\)' "the row just tried is not the highlighted one after Esc"
+expect_has "$chatgpt_back" -E '^  ❯ 1\. Browser login \(default\)$' "the row just tried is not the highlighted one after Esc"
 expect_lacks "$chatgpt_back" -F "Waiting for the browser" "Esc left the sign-in page up"
 tmux send-keys -t "$S104" Escape
 sleep 0.4
@@ -83,5 +84,6 @@ if ! printf '%s' "$chatgpt_list" | grep -qF "enter sign in"; then
 	fail "Esc on the method choice did not return to the subscription list"
 	printf '%s\n' "$chatgpt_list" >&2
 fi
+expect_has "$chatgpt_list" -E '^  → ChatGPT Codex ' "Esc forgot which account the choice was opened from"
 tmux kill-session -t "$S104" 2>/dev/null
 echo "==== Phase 104: the browser sign-in page is worded for a link, not a code ===="

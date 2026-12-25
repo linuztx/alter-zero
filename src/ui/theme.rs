@@ -1439,13 +1439,12 @@ pub(super) const MODEL_ERROR_MAX_ROWS: u16 = 3;
 
 // --- The `/login` onboarding flow (docs/llm/llm.md). An inline flow sharing the
 // model picker's framed look and colours: the root asks how you sign in under
-// a title (no filter — three rows are a question), the lists below it filter
-// under a `❯` line, and the key step collects the key masked. All styling
-// reuses the `MODEL_*` consts (indent, `❯` prompt, cyan selection, dim meta,
-// green ✓, `→` marker) plus the `LOGIN_*` strings/geometry below. ---
-
-/// The separator between a `/login` row's name and its configured status.
-pub(super) const LOGIN_STATUS_SEP: &str = " · ";
+// a title (no filter — three rows are a question), the lists below it are the
+// `/skills` page over accounts, keys and servers, and the key step collects
+// the key masked. All styling reuses the `MODEL_*` consts (indent, `❯` prompt,
+// cyan selection, dim meta, green ✓, `→` marker) and the status list's
+// geometry (`SETTINGS_VALUE_GAP`, `SKILLS_PREVIEW_*`) plus the `LOGIN_*`
+// strings below. ---
 
 /// What a provider / subscription row says about itself: whether this session
 /// can actually reach it. Both states are **spelled out**, where a bare row
@@ -1456,27 +1455,54 @@ pub(super) const LOGIN_STATUS_SEP: &str = " · ";
 /// Split into a **mark** and a **label** because they are coloured
 /// differently. The `✔` keeps the green the `/model` picker's ✓ wears
 /// ([`model_active_color`]) — it is the thing worth finding down a list of
-/// names — while its word, the `◯`, and the separator before them stay dim
-/// ([`model_meta_color`]): a status is a fact about a row rather than an
-/// alert, and colouring the whole tail made a list of facts read as a column
-/// of them.
+/// names — while its word and the `◯` stay dim ([`model_meta_color`]): a
+/// status is a fact about a row rather than an alert, and colouring the whole
+/// tail made a list of facts read as a column of them.
 pub(super) const LOGIN_CONFIGURED_MARK: &str = "✔";
-pub(super) const LOGIN_CONFIGURED_LABEL: &str = " configured";
+pub(super) const LOGIN_CONFIGURED_LABEL: &str = "configured";
 pub(super) const LOGIN_UNCONFIGURED_MARK: &str = "◯";
-pub(super) const LOGIN_UNCONFIGURED_LABEL: &str = " unconfigured";
+pub(super) const LOGIN_UNCONFIGURED_LABEL: &str = "unconfigured";
 
-/// The method step's title — the root's question, over its three ways in.
-/// "Login" is the command's own word and the sign-in method choice's
-/// (`Select ChatGPT Codex login method:`), so the two questions read alike.
+/// The lists' titles, each a picker's `Select {thing}`.
+pub(super) const LOGIN_ACCOUNT_TITLE: &str = "Select account";
+pub(super) const LOGIN_PROVIDER_TITLE: &str = "Select provider";
+pub(super) const LOGIN_LOCAL_TITLE: &str = "Select local server";
+
+/// The dim line under a list's title, around the real `.env` path
+/// (`onboarding.env_path`): what a choice saves, where, and how far it
+/// reaches — `Keys are saved to ~/.alter-zero/.env for all directories`.
+pub(super) const LOGIN_ACCOUNT_SAVED: &str = "Sign-ins are saved to";
+pub(super) const LOGIN_PROVIDER_SAVED: &str = "Keys are saved to";
+pub(super) const LOGIN_LOCAL_SAVED: &str = "Addresses are saved to";
+pub(super) const LOGIN_SAVED_REACH: &str = "for all directories";
+
+/// What an empty search line says typing searches — `/skills`' words, over
+/// the same two parts of a row.
+pub(super) const LOGIN_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+
+/// What Esc does in a list being searched, in place of the hint's last
+/// clause: it clears the search before it leaves.
+pub(super) const LOGIN_CLEAR_HINT: &str = "esc clear search";
+
+/// The method step's title — the root's question, over its three ways in —
+/// and the dim line under it. "Login" is the command's own word and the
+/// sign-in method choice's (`Select ChatGPT Codex login method`), so the two
+/// questions read alike.
 pub(super) const LOGIN_METHOD_TITLE: &str = "Select login method";
+pub(super) const LOGIN_METHOD_SUBTITLE: &str = "Connect a model provider for all directories";
 
 /// The dim hint under the method step (the root: Esc closes).
-pub(super) const LOGIN_METHOD_HINT: &str = "↑↓ navigate  enter select  escape/ctrl+c cancel";
+pub(super) const LOGIN_METHOD_HINT: &str = EXPORT_HINT;
 
-/// The dim hint under the subscription list.
+/// What stands for a way in the provider file declares nothing for — a file
+/// that stands alone may (`docs/providers/user-providers.md`): under the root's
+/// rows while it is highlighted, and in the place of its list.
+pub(super) const LOGIN_NONE_DECLARED: &str = "None in your provider file";
+
+/// The dim hint under the account list.
 pub(super) const LOGIN_SUBSCRIPTION_HINT: &str = "↑↓ navigate  enter sign in  esc back";
 
-/// The dim hint under the API-key provider list, below the `.env` path row.
+/// The dim hint under the API-key provider list.
 pub(super) const LOGIN_PROVIDER_HINT: &str = "↑↓ navigate  enter select  esc back";
 
 /// The dim hint under the local server list (`docs/providers/local-models.md`).
@@ -1485,27 +1511,32 @@ pub(super) const LOGIN_LOCAL_HINT: &str = "↑↓ navigate  enter connect  esc b
 /// The list placeholder when the local server filter matches nothing.
 pub(super) const LOGIN_NO_LOCAL_MATCH: &str = "No matching servers";
 
-/// The list placeholder when the subscription filter matches nothing.
-pub(super) const LOGIN_NO_SUBSCRIPTION_MATCH: &str = "No matching subscriptions";
+/// The list placeholder when the account filter matches nothing.
+pub(super) const LOGIN_NO_ACCOUNT_MATCH: &str = "No matching accounts";
 
 // --- The sign-in method choice (docs/providers/chatgpt.md). A subscription offering two
 // ways in — ChatGPT Codex's browser flow, or a device code for a headless
-// machine — asks which before opening a page: a cyan title naming the
-// subscription over two rows in the root's own dress, and no filter, since a
-// question with two answers is not searched. ---
+// machine — asks which before opening a page: a title naming the account over
+// its description and two rows in the root's own dress, and no filter, since
+// a question with two answers is not searched. ---
 
-/// The choice's title, around the subscription's name:
-/// `Select ChatGPT Codex login method:`.
+/// The choice's title, around the account's name:
+/// `Select ChatGPT Codex login method`.
 pub(super) const LOGIN_SIGNIN_METHOD_TITLE_PREFIX: &str = "Select ";
-pub(super) const LOGIN_SIGNIN_METHOD_TITLE_SUFFIX: &str = " login method:";
+pub(super) const LOGIN_SIGNIN_METHOD_TITLE_SUFFIX: &str = " login method";
 
-/// The dim hint under the choice — the root's own words: Esc steps back to
-/// the subscription list here, which is what cancelling a choice means.
-pub(super) const LOGIN_SIGNIN_METHOD_HINT: &str = LOGIN_METHOD_HINT;
+/// What each way in will ask for, under the rows while it is highlighted:
+/// "headless" is a word, and this is what it means.
+pub(super) const LOGIN_BROWSER_DETAIL: &str = "Open a link in a browser on this machine.";
+pub(super) const LOGIN_DEVICE_DETAIL: &str = "Enter a one-time code in a browser on any device.";
+
+/// The dim hint under the choice: Esc steps back to the account list.
+pub(super) const LOGIN_SIGNIN_METHOD_HINT: &str = LOGIN_PROVIDER_HINT;
 
 // --- The device-code page (docs/providers/copilot.md). A subscription sign-in shows the
-// provider's one-time code in a rounded box over the URL to enter it at, and
-// waits. No browser is launched — the URL is text the user opens themselves. ---
+// provider's one-time code in the boxed pages' box (`donate_view::value_box`)
+// under the URL to enter it at, and waits. No browser is launched — the URL is
+// text the user opens themselves. ---
 
 /// The device page's title prefix — `Sign in to {provider}`.
 pub(super) const DEVICE_TITLE_PREFIX: &str = "Sign in to ";
@@ -1526,7 +1557,8 @@ pub(super) const DEVICE_CONFIRM_LINE: &str = "and confirm this one-time code";
 /// pointing at a box that isn't there.
 pub(super) const DEVICE_RETURN_LINE: &str = "Sign in there — this window continues by itself";
 
-/// The code box's extra indent past [`MODEL_INDENT`], and its rounded corners.
+/// The boxed pages' box, and the code's: its extra indent past
+/// [`MODEL_INDENT`], and its rounded corners.
 pub(super) const DEVICE_BOX_INDENT: &str = "   ";
 pub(super) const DEVICE_BOX_TOP_LEFT: &str = "╭";
 pub(super) const DEVICE_BOX_TOP_RIGHT: &str = "╮";
@@ -1534,10 +1566,11 @@ pub(super) const DEVICE_BOX_BOTTOM_LEFT: &str = "╰";
 pub(super) const DEVICE_BOX_BOTTOM_RIGHT: &str = "╯";
 pub(super) const DEVICE_BOX_HORIZONTAL: &str = "─";
 pub(super) const DEVICE_BOX_VERTICAL: &str = "│";
-/// The padding inside the box, each side of the code.
+/// The padding inside the box, each side of the value.
 pub(super) const DEVICE_BOX_PAD: &str = "  ";
 
-/// The code itself — bright and bold, the one thing on the page to transcribe.
+/// The code in its box and a browser page's bare link — bright, the one thing
+/// on the page to transcribe or open.
 pub(super) fn device_code_color() -> Color {
     ai_color()
 }
@@ -1568,6 +1601,10 @@ pub(super) const DEVICE_LINK_EXPIRED: &str = " · timed out";
 /// page's, which copies the link instead.
 pub(super) const DEVICE_HINT: &str = "c copy code  esc cancel";
 pub(super) const DEVICE_LINK_HINT: &str = "c copy link  esc cancel";
+/// …before there is either, when `c` would do nothing…
+pub(super) const DEVICE_STARTING_HINT: &str = "esc cancel";
+/// …and once the sign-in has failed: nothing is left to copy or to cancel.
+pub(super) const DEVICE_FAILED_HINT: &str = "esc back";
 
 /// Where the device page's **hidden** cursor parks — the frame's first content
 /// row, the title, straight under the top rule (`docs/architecture/view-flow.md`).
@@ -1581,9 +1618,11 @@ pub(super) const DEVICE_LINK_HINT: &str = "c copy link  esc cancel";
 /// page grows from the waiting shape to the full one.
 pub(super) const DEVICE_CURSOR_ROW: u16 = 1;
 
-/// The dim hint under the provider list, prefixing the real `.env` path
-/// (`onboarding.env_path`) so it names where the key actually lands.
-pub(super) const LOGIN_PROVIDER_HINT_PREFIX: &str = "Keys are saved to ";
+/// The dim line under a form's title, around the variable its answer is
+/// saved under and the real `.env` path: `Saved as OPENROUTER_API_KEY in
+/// ~/.alter-zero/.env`. `/logout` says it of the highlighted credential.
+pub(super) const LOGIN_SAVED_AS: &str = "Saved as";
+pub(super) const LOGIN_SAVED_IN: &str = "in";
 
 /// The dim hint under the key-entry field.
 pub(super) const LOGIN_KEY_HINT: &str = "Enter to save · Esc to go back";
@@ -1616,10 +1655,10 @@ pub(super) const LOGIN_TESTING_HINT: &str = "Esc to stop the test";
 pub(super) const LOGIN_TESTING: &str = "Testing the connection…";
 
 /// The dim placeholder in an empty token field.
-pub(super) const LOGIN_TOKEN_PLACEHOLDER: &str = "paste the token, then press Enter";
+pub(super) const LOGIN_TOKEN_PLACEHOLDER: &str = "Paste the token, then press Enter";
 
 /// The dim placeholder shown in the key field before anything is entered.
-pub(super) const LOGIN_KEY_PLACEHOLDER: &str = "paste your API key, then press Enter";
+pub(super) const LOGIN_KEY_PLACEHOLDER: &str = "Paste your API key, then press Enter";
 
 /// The glyph each entered key character is masked to.
 pub(super) const LOGIN_MASK_CHAR: char = '•';
@@ -1627,14 +1666,18 @@ pub(super) const LOGIN_MASK_CHAR: char = '•';
 /// The list placeholder when the provider filter matches nothing.
 pub(super) const LOGIN_NO_MATCH: &str = "No matching providers";
 
-/// The most provider rows shown at once (longer lists scroll to keep the
-/// selection **centered**, like the `/model` list — `centered_window`).
+/// The most rows a list shows at once (longer lists scroll to keep the
+/// selection **centered**, like the `/model` list — `centered_window`): one
+/// more than `providers.toml` ships of keyed providers or accounts, so a
+/// provider of the user's own scrolls none of them away.
 pub(super) const LOGIN_MENU_MAX_ROWS: u16 = 8;
 
 // /logout uses /login's list and /archive's safe confirmation (docs/providers/logout.md).
 pub(super) const LOGOUT_TITLE: &str = "Sign out";
 pub(super) const LOGOUT_SUBTITLE: &str =
     "Remove a saved API key or OAuth sign-in for all directories";
+/// What typing searches there: a credential's name, or the variable it is in.
+pub(super) const LOGOUT_SEARCH_PLACEHOLDER: &str = "Search by name or variable";
 pub(super) const LOGOUT_API_KEY: &str = "API key";
 pub(super) const LOGOUT_OAUTH: &str = "OAuth";
 pub(super) const LOGOUT_SHELL: &str = "shell";

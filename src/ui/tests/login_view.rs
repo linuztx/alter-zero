@@ -4,19 +4,27 @@ use super::*;
 
 /// The key step's whole page height for a provider the file describes in no
 /// words (see `key_onboarding_lines`); a description block grows it.
-const LOGIN_KEY_ROWS: u16 = 7;
+const LOGIN_KEY_ROWS: u16 = 8;
 
-/// The row every list step's `❯` filter sits on — top(0) search(1), straight
-/// under the rule. Pinned *here* rather than in the theme: it is a claim
-/// about the page's shape, which is a thing to test, while the paint finds
-/// its own caret seat in the page it just built (`view_prompt_row`).
-const LOGIN_SEARCH_ROW: u16 = 1;
+/// The row every whole list page's `❯` search line sits on — rule(0) title(1)
+/// where-it-saves(2) gap(3) search(4), on a width that takes the header in
+/// two rows. Pinned *here* rather than in the theme: it is a claim about the
+/// page's shape, which is a thing to test, while the paint finds its own
+/// caret seat in the page it just built (`view_prompt_row`).
+const LOGIN_SEARCH_ROW: u16 = 4;
+
+/// The row a whole list page's first choice sits on, one gap below the
+/// search line.
+const LOGIN_FIRST_ROW: usize = 6;
+
+/// An empty search line, which says what typing searches (`/skills`' own).
+const LOGIN_EMPTY_SEARCH: &str = "  ❯ Search by name or description";
 
 /// The row the key step's `❯` field sits on when nothing stands between it
-/// and the title — top(0) title(1) gap(2) field(3). A described provider
-/// pushes it down, which is the whole reason the seat is found and not
-/// counted.
-const LOGIN_KEY_INPUT_ROW: u16 = 3;
+/// and the header — top(0) title(1) where-it-saves(2) gap(3) field(4). A
+/// described provider pushes it down, which is the whole reason the seat is
+/// found and not counted.
+const LOGIN_KEY_INPUT_ROW: u16 = 4;
 use crate::ui::login_view::login_key_prompt;
 use crate::ui::theme::{DEVICE_CURSOR_ROW, error_color, model_meta_color, model_selected_color};
 
@@ -122,54 +130,6 @@ fn all_failed_picker_shows_one_red_row_per_provider() {
 }
 
 #[test]
-fn render_login_provider_step_frames_lists_and_marks_configured() {
-    let app = login_app_provider();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    // rule(0) ❯(1) gap(2) rows(3,4) counter(5) gap(6) path(7) nav(8)
-    // rule(9).
-    let mut buf = buffer(60, 10);
-    render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(row(&buf, 0, 60).starts_with('─'), "top rule");
-    // The `❯` filter line, straight under the rule — no heading over it, and
-    // no padding row either.
-    assert!(row(&buf, LOGIN_SEARCH_ROW, 60).contains('❯'));
-    // First provider row (y = LOGIN_SEARCH_ROW + 2 = 3): selected →, the name,
-    // and its configured status — and nothing else. The env var it saves under
-    // is named by the hint below and by the save toast; repeating it on every
-    // row only crowds the list.
-    let first = row(&buf, 3, 60);
-    assert!(first.starts_with("  → OpenRouter"), "{first:?}");
-    assert!(
-        !first.contains('[') && !first.contains("OPENROUTER_API_KEY"),
-        "the env var does not ride the row: {first:?}"
-    );
-    assert!(
-        first.contains("✔ configured"),
-        "a configured provider says so: {first:?}"
-    );
-    // Together AI (row 1, y=4) has no key — and says *that*, rather than
-    // leaving the reader to notice a missing mark.
-    assert!(
-        row(&buf, 4, 60).contains("◯ unconfigured"),
-        "{:?}",
-        row(&buf, 4, 60)
-    );
-    // The hints name the real .env path and the step's own key grammar, the
-    // last of them straight over the bottom rule.
-    assert!(
-        row(&buf, 7, 60).contains("Keys are saved to ~/.alter-zero/.env"),
-        "hint: {:?}",
-        row(&buf, 7, 60)
-    );
-    assert!(
-        row(&buf, 8, 60).contains("esc back"),
-        "{:?}",
-        row(&buf, 8, 60)
-    );
-    assert!(row(&buf, 9, 60).starts_with('─'), "bottom rule");
-}
-
-#[test]
 fn render_login_key_step_masks_the_entered_key() {
     let mut app = login_app_key();
     // Chose the highlighted provider (OpenRouter) and typed a key.
@@ -213,7 +173,30 @@ fn render_login_key_step_shows_a_placeholder_when_empty() {
     let onboarding = app.key_onboarding.as_ref().unwrap();
     let mut buf = buffer(60, LOGIN_KEY_ROWS);
     render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(row(&buf, LOGIN_KEY_INPUT_ROW, 60).contains("paste your API key"));
+    assert_eq!(
+        row(&buf, LOGIN_KEY_INPUT_ROW, 60).trim_end(),
+        "  ❯ Paste your API key, then press Enter"
+    );
+}
+
+#[test]
+fn the_key_page_says_which_variable_the_key_is_saved_under() {
+    // The one line a careful reader wants before pasting a secret: the name
+    // it goes by, and the file it lands in.
+    let rule = "─".repeat(60);
+    assert_eq!(
+        login_page_at(&login_app_key(), 60, 200),
+        [
+            rule.as_str(),
+            "  Enter your OpenRouter API key",
+            "  Saved as OPENROUTER_API_KEY in ~/.alter-zero/.env",
+            "",
+            "  ❯ Paste your API key, then press Enter",
+            "",
+            "  Enter to save · Esc to go back",
+            rule.as_str(),
+        ]
+    );
 }
 
 #[test]
@@ -223,11 +206,12 @@ fn render_live_shows_the_onboarding_when_open() {
     // the region's bottom — the strip above it owns any slack).
     let mut buf = buffer(60, key_onboarding_height(&app, 60, 40).unwrap());
     render_live(buf.area, &mut buf, &app);
-    // The onboarding stands in for the composer: top rule, `❯` filter, and
-    // the provider list.
+    // The onboarding stands in for the composer: top rule, `❯` search line,
+    // and the provider list.
     assert!(row(&buf, 0, 60).starts_with('─'), "top rule");
-    assert!(row(&buf, LOGIN_SEARCH_ROW, 60).contains('❯'), "filter line");
-    assert!(row(&buf, 3, 60).contains("OpenRouter"), "a provider row");
+    assert!(row(&buf, LOGIN_SEARCH_ROW, 60).contains('❯'), "search line");
+    let first = row(&buf, LOGIN_FIRST_ROW as u16, 60);
+    assert!(first.contains("OpenRouter"), "a provider row: {first:?}");
 }
 
 #[test]
@@ -280,31 +264,6 @@ fn login_app_key() -> App {
     onboarding.step = KeyStep::Key;
     onboarding.chosen = Some(0);
     app
-}
-
-// --- the no-match provider page collapses its empty counter (docs/llm/llm.md) ---
-
-#[test]
-fn an_unmatched_provider_filter_collapses_to_placeholder_and_hint() {
-    // No provider matched: the blank counter collapses into the single gap
-    // that carries the placeholder to the hint (the `/model` picker's rule).
-    let mut app = login_app_provider();
-    app.key_onboarding.as_mut().expect("open").query = "zzz".to_string();
-    let onboarding = app.key_onboarding.as_ref().expect("open");
-    let texts: Vec<String> = crate::ui::login_view::key_onboarding_lines(onboarding, 78, 200)
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
-    let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
-    assert_eq!(texts.len(), 8, "the collapsed page is 8 rows: {texts:?}");
-    assert!(is_rule(&texts[0]), "{texts:?}");
-    assert!(texts[1].contains('❯'), "{texts:?}");
-    assert_eq!(texts[2], "", "{texts:?}");
-    assert!(texts[3].contains("No matching providers"), "{texts:?}");
-    assert_eq!(texts[4], "", "one gap under the placeholder: {texts:?}");
-    assert!(texts[5].contains("Keys are saved"), "the hint: {texts:?}");
-    assert!(texts[6].contains("esc back"), "the key hint: {texts:?}");
-    assert!(is_rule(&texts[7]), "{texts:?}");
 }
 
 #[test]
@@ -362,205 +321,365 @@ fn no_login_page_ever_stacks_two_blank_rows() {
     }
 }
 
-#[test]
-fn the_env_path_hint_wraps_at_narrow_widths() {
-    // "Keys are saved to {path}" names where the secret lives — the path is
-    // the tail, so it was the first thing a narrow terminal lost. It sits
-    // below the cursor's search row, so wrapping it moves nothing above.
-    use crate::ui::login_view::key_onboarding_lines;
-    let mut app = login_app_provider();
+// --- the questions: the root, and how to sign in to an account that offers
+// two ways (docs/llm/llm.md, docs/providers/chatgpt.md) ---
+
+/// The root over three accounts, two of them signed in to, two providers,
+/// one with a key, and two servers, neither pointed at.
+fn login_app_ways() -> App {
+    let mut app = login_app_accounts();
     let onboarding = app.key_onboarding.as_mut().unwrap();
-    onboarding.env_path = "~/.config/alter-zero/deeply/nested/credentials.env".into();
-    let lines = key_onboarding_lines(onboarding, 40, 200);
-    for line in &lines {
-        assert!(
-            crate::ui::wrap::cols(plain(line).trim_end()) <= 40,
-            "no row leaks past the width: {:?}",
-            plain(line)
-        );
+    onboarding.step = KeyStep::Method;
+    for local in &mut onboarding.locals {
+        local.configured = false;
     }
-    // A path is one long word, so the wrap hard-breaks it mid-token;
-    // stripping spaces reassembles the pieces regardless of where they broke.
-    let all = lines
-        .iter()
-        .map(plain)
-        .collect::<Vec<_>>()
-        .join("")
-        .replace(' ', "");
-    assert!(
-        all.contains("credentials.env"),
-        "the path's tail survives: {lines:#?}"
-    );
+    app
+}
+
+/// Highlight row `selected` of the open step.
+fn select(app: &mut App, selected: usize) {
+    app.key_onboarding.as_mut().expect("open").selected = selected;
 }
 
 #[test]
-fn a_cut_provider_name_ends_with_an_ellipsis() {
-    use crate::ui::login_view::key_onboarding_lines;
-    let mut app = login_app_provider();
-    let onboarding = app.key_onboarding.as_mut().unwrap();
-    onboarding.providers[0].name = "An Extremely Long Provider Display Name".into();
-    let lines = key_onboarding_lines(onboarding, 30, 200);
-    // 38 columns of name into a 30-column row: the marker and the ✓ keep
-    // their seats and the name shows its cut.
-    let row = lines
-        .iter()
-        .map(plain)
-        .find(|l| l.contains("An E"))
-        .expect("the provider row");
-    assert!(row.contains('…'), "the name marks its cut: {row:?}");
-    assert!(
-        crate::ui::wrap::cols(row.trim_end()) <= 30,
-        "the row still fits the width: {row:?}"
-    );
-}
-
-// --- the method root and the subscription half (docs/providers/copilot.md) ---
-
-#[test]
-fn the_method_root_is_a_titled_question_with_no_filter() {
-    // The user's mock: a title, a gap, the three ways in under it with the
-    // `→` inset like every picker's, a gap, the hint. No `❯` filter — three
-    // rows are a question, not a list to search — and no `(1/3)` counter.
-    let app = login_app();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let lines = crate::ui::login_view::key_onboarding_lines(onboarding, 70, 200);
-    let texts: Vec<String> = lines
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
+fn the_root_numbers_its_ways_in_and_says_what_is_behind_each() {
+    // The lists' header over numbered answers, each saying how much of it is
+    // set up, and a dim row naming what the highlighted one signs in to: the
+    // labels alone never said which of the three an account or a key was for.
     let rule = "─".repeat(70);
+    let app = login_app_ways();
     assert_eq!(
-        texts,
+        login_page_at(&app, 70, 200),
         [
             rule.as_str(),
             "  Select login method",
+            "  Connect a model provider for all directories",
             "",
-            "  → Sign in with an account",
-            "    Sign in with an API key",
-            "    Sign in with a local model",
+            "  ❯ 1. Sign in with an account      ✔ 2 configured",
+            "    2. Sign in with an API key      ✔ 1 configured",
+            "    3. Sign in with a local model   ◯ unconfigured",
             "",
-            "  ↑↓ navigate  enter select  escape/ctrl+c cancel",
+            "  Anthropic Console, ChatGPT Codex and GitHub Copilot",
+            "",
+            "  ↑↓ navigate  enter select  esc close",
             rule.as_str(),
         ]
     );
+    let onboarding = app.key_onboarding.as_ref().unwrap();
+    let lines = crate::ui::login_view::key_onboarding_lines(onboarding, 70, 200);
     assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
 }
 
 #[test]
-fn the_method_root_hides_the_cursor_like_the_method_choice() {
-    // Nothing to type into — the sign-in method choice's rule.
-    let app = login_app();
-    assert!(!cursor_visible(&app), "a question, not a field");
+fn a_question_lights_the_highlighted_answer_and_a_status_only_its_check() {
+    use crate::ui::theme::{LOGIN_CONFIGURED_MARK, LOGIN_UNCONFIGURED_MARK, model_active_color};
+    let app = login_app_ways();
     let onboarding = app.key_onboarding.as_ref().unwrap();
-    let rows = crate::ui::login_view::key_onboarding_lines(onboarding, 70, 200).len() as u16;
-    let (_, y) = cursor_position(Rect::new(0, 0, 70, rows), &app);
-    assert_eq!(y, DEVICE_CURSOR_ROW, "the title, under the top rule");
-}
-
-#[test]
-fn a_tiny_terminal_keeps_the_root_question_and_seats_the_cursor_on_its_title() {
-    // On a terminal too short for the root page it sheds rows the compact
-    // pages' way — the rules, the rows down to the highlighted one, the hint
-    // — and never its title, which says what the rows answer. Once the top
-    // rule has gone the title is the first row, and the hidden cursor follows
-    // it there rather than landing on an answer.
-    let app = login_app();
-    for height in 1..=12_u16 {
-        let texts = login_page_at(&app, 70, height);
-        assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
-        let title = texts
-            .iter()
-            .position(|t| t == "  Select login method")
-            .unwrap_or_else(|| panic!("{height}: the title stays: {texts:#?}"));
-        if height >= 2 {
-            assert!(
-                texts.iter().any(|t| t == "  → Sign in with an account"),
-                "{height}: the highlighted way in stays: {texts:#?}"
-            );
-        }
-        let area = Rect::new(0, 0, 70, u16::try_from(texts.len()).expect("rows"));
-        let (_, y) = cursor_position(area, &app);
-        assert_eq!(usize::from(y), title, "{height}: on the title: {texts:#?}");
-    }
-}
-
-#[test]
-fn a_short_terminal_keeps_the_ways_in_on_screen() {
-    // On seven rows the title and the gaps yield before any of the three
-    // rows does, and the page still fits whole — nothing flows.
-    let app = login_app();
-    for height in 1..=12_u16 {
-        let texts = login_page_at(&app, 70, height);
-        assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
-        if height >= 2 {
-            assert!(
-                texts.iter().any(|t| t == "  → Sign in with an account"),
-                "{height}: the highlighted row stays: {texts:#?}"
-            );
-        }
-        assert!(
-            crate::ui::view_flow(&app, 70, height, 1000).is_none(),
-            "{height}: nothing flows"
+    let highlighted = page_row(onboarding, 70, "Sign in with an account");
+    for part in ["❯", "1.", "Sign in with an account"] {
+        assert_eq!(
+            span_fg(&highlighted, part),
+            Some(model_selected_color()),
+            "{part}"
         );
     }
-    let seven = login_page_at(&app, 70, 7);
-    for way in ["an account", "an API key", "a local model"] {
-        assert!(
-            seven
-                .iter()
-                .any(|t| t.ends_with(&format!("Sign in with {way}"))),
-            "seven rows keep all three ways in: {seven:#?}"
-        );
-    }
-}
-
-#[test]
-fn the_subscription_step_lists_each_row_under_its_filter() {
-    let app = login_app_subscription();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    // rule(0) ❯(1) gap(2) row(3) counter(4) gap(5) hint(6) rule(7).
-    let mut buf = buffer(70, 8);
-    render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(row(&buf, LOGIN_SEARCH_ROW, 70).contains('❯'), "the filter");
-    let entry = row(&buf, 3, 70);
-    assert!(entry.starts_with("  → GitHub Copilot"), "{entry:?}");
-    assert!(
-        !entry.contains("Sign in with your GitHub account"),
-        "the row is the name and its status, not a sentence: {entry:?}"
-    );
-    assert!(
-        entry.contains("✔ configured"),
-        "already signed in: {entry:?}"
-    );
-    assert!(row(&buf, 4, 70).contains("(1/1)"), "the counter");
-    assert!(row(&buf, 6, 70).contains("enter sign in"), "the hint");
-}
-
-#[test]
-fn a_subscription_is_still_findable_by_words_the_row_no_longer_shows() {
-    // The one-line description left the *display*, not the data: it still
-    // steers the type-to-search, so a query matching only the description
-    // finds the row. Locking it here because a reader who greps the view for
-    // `.description` now finds nothing and could delete the field as dead.
-    let mut app = login_app_subscription();
-    let onboarding = app.key_onboarding.as_mut().unwrap();
-    let described = onboarding.subscriptions[0].description.clone();
-    assert!(
-        described.contains("GitHub"),
-        "the fixture's description: {described:?}"
-    );
-    onboarding.query = "sign in with your github".to_string();
     assert_eq!(
-        onboarding.subscription_matches().len(),
-        1,
-        "a description-only query still finds its row"
+        span_fg(&highlighted, LOGIN_CONFIGURED_MARK),
+        Some(model_active_color())
     );
-    // And the row it finds still shows none of those words.
-    let mut buf = buffer(70, 8);
-    render_key_onboarding(buf.area, &mut buf, app.key_onboarding.as_ref().unwrap());
-    let entry = row(&buf, 3, 70);
-    assert!(entry.contains("GitHub Copilot"), "{entry:?}");
-    assert!(!entry.contains("Sign in with your"), "{entry:?}");
+    assert_eq!(
+        span_fg(&highlighted, "2 configured"),
+        Some(model_meta_color())
+    );
+    let other = page_row(onboarding, 70, "Sign in with a local model");
+    assert_ne!(
+        span_fg(&other, "Sign in with a local model"),
+        Some(model_selected_color())
+    );
+    for part in [LOGIN_UNCONFIGURED_MARK, "unconfigured"] {
+        assert_eq!(span_fg(&other, part), Some(model_meta_color()), "{part}");
+    }
+    let detail = page_row(onboarding, 70, "Anthropic Console");
+    assert_eq!(
+        span_fg(&detail, "Anthropic Console"),
+        Some(model_meta_color())
+    );
+}
+
+#[test]
+fn the_root_names_as_much_of_the_highlighted_way_in_as_fits() {
+    // The names come from the lists themselves and take one row at any
+    // width, so moving the highlight never moves the page.
+    for (selected, width, detail) in [
+        (
+            0,
+            53,
+            "  Anthropic Console, ChatGPT Codex and GitHub Copilot",
+        ),
+        (0, 52, "  Anthropic Console, ChatGPT Codex and 1 more"),
+        (0, 40, "  Anthropic Console and 2 more"),
+        (0, 20, "  Anthropic Console…"),
+        (1, 70, "  OpenRouter and Together AI"),
+        (2, 70, "  LM Studio and Ollama"),
+    ] {
+        let mut app = login_app_ways();
+        let height = login_page_at(&app, width, 200).len();
+        select(&mut app, selected);
+        let texts = login_page_at(&app, width, 200);
+        assert!(texts.iter().any(|t| t == detail), "{detail:?}: {texts:#?}");
+        assert_eq!(texts.len(), height, "{detail:?}: {texts:#?}");
+    }
+}
+
+#[test]
+fn a_narrow_root_gives_up_a_status_before_a_way_in() {
+    // Seven columns of marker and number and twenty-six of label come first;
+    // the status keeps its words from fifty columns, its mark from
+    // thirty-five, and the label is cut only when it alone doesn't fit.
+    let app = login_app_ways();
+    for (width, row) in [
+        (50, "    3. Sign in with a local model   ◯ unconfigured"),
+        (49, "    3. Sign in with a local model ◯"),
+        (35, "    3. Sign in with a local model ◯"),
+        (34, "    3. Sign in with a local model"),
+        (32, "    3. Sign in with a local mod…"),
+    ] {
+        let texts = login_page_at(&app, width, 200);
+        assert!(texts.iter().any(|t| t == row), "{width}: {texts:#?}");
+    }
+    // Every status is on one column, whichever form they take.
+    let texts = login_page_at(&app, 40, 200);
+    let marks: Vec<_> = texts
+        .iter()
+        .filter_map(|t| col_of(t, "✔").or_else(|| col_of(t, "◯")))
+        .collect();
+    assert_eq!(marks, [34, 34, 34], "{texts:#?}");
+}
+
+#[test]
+fn a_way_in_with_nothing_behind_it_says_so() {
+    // A provider file that stands alone (docs/providers/user-providers.md)
+    // may declare no account at all: neither set up nor waiting to be, and
+    // nothing a search failed to match.
+    let mut app = login_app_ways();
+    app.key_onboarding.as_mut().unwrap().subscriptions.clear();
+    let texts = login_page_at(&app, 70, 200);
+    for row in [
+        "  ❯ 1. Sign in with an account",
+        "  None in your provider file",
+    ] {
+        assert!(texts.iter().any(|t| t == row), "{row:?}: {texts:#?}");
+    }
+    app.key_onboarding.as_mut().unwrap().step = KeyStep::Subscription;
+    let texts = login_page_at(&app, 70, 200);
+    assert_eq!(
+        texts[LOGIN_FIRST_ROW], "  None in your provider file",
+        "{texts:#?}"
+    );
+    assert_eq!(texts[texts.len() - 2], "  esc back", "{texts:#?}");
+}
+
+#[test]
+fn the_sign_in_method_choice_is_the_roots_question_about_one_account() {
+    // The account's own description under the title, then the two ways in,
+    // the highlighted one saying what it will ask for: "headless" is the one
+    // word that tells a user on an SSH box which row is theirs, and this
+    // row says why.
+    let rule = "─".repeat(76);
+    let page = |rows: [&str; 2], detail: &str| {
+        [
+            rule.as_str(),
+            "  Select ChatGPT Codex login method",
+            "  Sign in with your ChatGPT Plus/Pro account",
+            "",
+            rows[0],
+            rows[1],
+            "",
+            detail,
+            "",
+            "  ↑↓ navigate  enter select  esc back",
+            rule.as_str(),
+        ]
+        .map(String::from)
+    };
+    let mut app = login_app_signin_method();
+    assert_eq!(
+        login_page_at(&app, 76, 200),
+        page(
+            [
+                "  ❯ 1. Browser login (default)",
+                "    2. Device code login (headless)"
+            ],
+            "  Open a link in a browser on this machine."
+        )
+    );
+    select(&mut app, 1);
+    assert_eq!(
+        login_page_at(&app, 76, 200),
+        page(
+            [
+                "    1. Browser login (default)",
+                "  ❯ 2. Device code login (headless)"
+            ],
+            "  Enter a one-time code in a browser on any device."
+        )
+    );
+    let onboarding = app.key_onboarding.as_ref().unwrap();
+    let lines = crate::ui::login_view::key_onboarding_lines(onboarding, 76, 200);
+    assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
+}
+
+#[test]
+fn an_account_described_in_no_words_leaves_no_blank_under_its_title() {
+    let mut app = login_app_signin_method();
+    for account in &mut app.key_onboarding.as_mut().unwrap().subscriptions {
+        account.description.clear();
+    }
+    let texts = login_page_at(&app, 76, 200);
+    assert_eq!(
+        texts[1..4],
+        [
+            "  Select ChatGPT Codex login method",
+            "",
+            "  ❯ 1. Browser login (default)"
+        ],
+        "{texts:#?}"
+    );
+}
+
+#[test]
+fn a_question_hides_the_cursor_on_its_highlighted_answer() {
+    // Nothing to type into, so the caret hides — and a kitty cursor trail
+    // still animates toward its seat, which is the marker every other menu
+    // seats it on.
+    for (mut app, answers) in [(login_app_ways(), 3), (login_app_signin_method(), 2)] {
+        assert!(!cursor_visible(&app), "a question, not a field");
+        for selected in 0..answers {
+            select(&mut app, selected);
+            let texts = login_page_at(&app, 76, 200);
+            let row = texts
+                .iter()
+                .position(|t| t.starts_with("  ❯ "))
+                .expect("the highlighted answer");
+            let area = Rect::new(0, 0, 76, u16::try_from(texts.len()).expect("rows"));
+            assert_eq!(
+                cursor_position(area, &app),
+                (2, u16::try_from(row).expect("row")),
+                "{texts:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_question_keeps_its_title_and_highlighted_answer_at_every_height() {
+    // The detail yields first, then the line under the title and the gaps,
+    // then the rules, the other answers and the hint. The title says what
+    // the answers answer, so it never goes; nothing flows, and the hidden
+    // cursor stays on the highlighted answer.
+    for (app, width, title, highlighted) in [
+        (
+            login_app_ways(),
+            70,
+            "  Select login method",
+            "  ❯ 1. Sign in with an account",
+        ),
+        (
+            login_app_signin_method(),
+            76,
+            "  Select ChatGPT Codex login method",
+            "  ❯ 1. Browser login (default)",
+        ),
+    ] {
+        for height in 1..=14_u16 {
+            let texts = login_page_at(&app, width, height);
+            assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
+            assert!(texts.iter().any(|t| t == title), "{height}: {texts:#?}");
+            assert!(
+                height < 3 || texts.iter().any(|t| t.contains("esc ")),
+                "{height}: the hint stays: {texts:#?}"
+            );
+            let row = texts.iter().position(|t| t.starts_with(highlighted));
+            assert_eq!(row.is_some(), height >= 2, "{height}: {texts:#?}");
+            if let Some(row) = row {
+                let area = Rect::new(0, 0, width, u16::try_from(texts.len()).expect("rows"));
+                assert_eq!(
+                    cursor_position(area, &app),
+                    (2, u16::try_from(row).expect("row")),
+                    "{height}: {texts:#?}"
+                );
+            }
+            assert!(
+                crate::ui::view_flow(&app, width, height, 1000).is_none(),
+                "{height}: nothing flows"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_short_terminal_keeps_all_three_ways_in_down_to_seven_rows() {
+    let app = login_app_ways();
+    let rule = "─".repeat(70);
+    let ways = [
+        "  ❯ 1. Sign in with an account      ✔ 2 configured",
+        "    2. Sign in with an API key      ✔ 1 configured",
+        "    3. Sign in with a local model   ◯ unconfigured",
+    ];
+    let (rule, hint) = (rule.as_str(), "  ↑↓ navigate  enter select  esc close");
+    let without_detail = [
+        rule,
+        "  Select login method",
+        "  Connect a model provider for all directories",
+        "",
+        ways[0],
+        ways[1],
+        ways[2],
+        "",
+        hint,
+        rule,
+    ];
+    for height in [11, 10] {
+        assert_eq!(login_page_at(&app, 70, height), without_detail, "{height}");
+    }
+    assert_eq!(
+        login_page_at(&app, 70, 9),
+        [
+            rule,
+            "  Select login method",
+            "",
+            ways[0],
+            ways[1],
+            ways[2],
+            "",
+            hint,
+            rule
+        ]
+    );
+    assert_eq!(
+        login_page_at(&app, 70, 7),
+        [
+            rule,
+            "  Select login method",
+            ways[0],
+            ways[1],
+            ways[2],
+            hint,
+            rule
+        ]
+    );
+}
+
+#[test]
+fn a_long_account_name_is_cut_in_the_method_title() {
+    // A name is the provider file's to choose; one that would spill past the
+    // frame is cut with an ellipsis instead.
+    let mut app = login_app_signin_method();
+    for account in &mut app.key_onboarding.as_mut().unwrap().subscriptions {
+        account.name = "An Account With A Very Long Name Indeed".into();
+    }
+    let texts = login_page_at(&app, 30, 200);
+    assert_eq!(texts[1], "  Select An Account With A Ve…", "{texts:#?}");
 }
 
 // --- the device-code page (docs/providers/copilot.md) ---
@@ -917,8 +1036,76 @@ fn the_waiting_page_is_title_status_hint_and_nothing_else() {
     assert_eq!(texts[2], "", "{texts:?}");
     assert!(texts[3].contains("Requesting a code"), "{texts:?}");
     assert_eq!(texts[4], "", "{texts:?}");
-    assert!(texts[5].contains("c copy code"), "{texts:?}");
+    assert_eq!(texts[5], "  esc cancel", "{texts:?}");
     assert!(is_rule(&texts[6]), "{texts:?}");
+}
+
+#[test]
+fn the_sign_in_hint_names_only_the_keys_the_page_takes_now() {
+    // `c` copies once there is a code or a link, and not one that has
+    // failed; Esc stops a sign-in that is under way, and only leaves one that
+    // is over.
+    use crate::app::{DeviceStatus, SigninKind};
+    for (kind, copies) in [
+        (SigninKind::DeviceCode, "  c copy code  esc cancel"),
+        (SigninKind::BrowserLink, "  c copy link  esc cancel"),
+    ] {
+        let mut app = login_app_device();
+        for (status, delivered, hint) in [
+            (DeviceStatus::Starting, false, "  esc cancel"),
+            (DeviceStatus::Waiting, true, copies),
+            (DeviceStatus::Failed("no".into()), true, "  esc back"),
+            (DeviceStatus::Failed("no".into()), false, "  esc back"),
+        ] {
+            let device = app
+                .key_onboarding
+                .as_mut()
+                .and_then(|o| o.device.as_mut())
+                .expect("the sign-in page");
+            device.kind = kind;
+            device.status = status;
+            let (uri, code) = if delivered {
+                ("https://github.com/login/device", "C363-262E")
+            } else {
+                ("", "")
+            };
+            device.verification_uri = uri.into();
+            device.user_code = code.into();
+            let texts = login_page_at(&app, 72, 200);
+            assert_eq!(texts[texts.len() - 2], hint, "{texts:#?}");
+        }
+    }
+}
+
+#[test]
+fn the_code_box_is_lit_while_the_code_is_good() {
+    // The boxed pages' box, in the accent while it is what `c` copies and in
+    // the frame's colour once the sign-in has failed.
+    let mut app = login_app_device();
+    let border = |app: &App| {
+        let onboarding = app.key_onboarding.as_ref().unwrap();
+        span_fg(&page_row(onboarding, 72, "╭"), "╭")
+    };
+    assert_eq!(border(&app), Some(model_selected_color()));
+    app.fail_device_login("The code expired");
+    assert_eq!(border(&app), Some(crate::ui::theme::border_color()));
+}
+
+#[test]
+fn a_narrow_sign_in_page_wraps_the_code_inside_its_box() {
+    // A code cut at the edge is a code typed wrong.
+    let texts = login_page_at(&login_app_device(), 17, 200);
+    assert!(
+        texts.iter().all(|t| crate::ui::wrap::cols(t) <= 17),
+        "{texts:#?}"
+    );
+    let boxed: String = texts
+        .iter()
+        .filter(|t| t.contains('│'))
+        .map(|t| t.replace(['│', ' '], ""))
+        .collect();
+    assert_eq!(boxed, "C363-262E", "{texts:#?}");
+    assert!(texts.iter().any(|t| t.contains('╯')), "{texts:#?}");
 }
 
 #[test]
@@ -992,7 +1179,7 @@ fn the_device_seat_does_not_move_when_the_code_arrives() {
     );
 }
 
-// --- every list row says whether it is configured (docs/llm/llm.md) ---
+// --- the lists: `/skills`' page over accounts, keys and servers (docs/llm/llm.md) ---
 
 /// The foreground of the first span of `line` containing `needle`.
 fn span_fg(line: &Line, needle: &str) -> Option<ratatui::style::Color> {
@@ -1010,85 +1197,349 @@ fn page_row(onboarding: &KeyOnboarding, width: u16, needle: &str) -> Line<'stati
         .unwrap_or_else(|| panic!("no row matched {needle:?}"))
 }
 
-#[test]
-fn a_provider_row_says_whether_its_key_is_configured() {
-    // A bare row used to mean "no key yet" — a fact the reader could only get
-    // from the *absence* of a ✓ two columns further right. Both states are
-    // now spelled out, so the list answers "which of these can I use?" at a
-    // glance.
-    //
-    // **Only the ✔ is coloured.** The mark is the thing worth finding down a
-    // list — it wears the green the `/model` picker's ✓ does — while the word
-    // beside it is a plain fact and stays dim, so a list of statuses reads as
-    // statuses rather than as a column of alerts.
-    use crate::ui::theme::{
-        LOGIN_CONFIGURED_LABEL, LOGIN_CONFIGURED_MARK, LOGIN_UNCONFIGURED_LABEL,
-        LOGIN_UNCONFIGURED_MARK, model_active_color, model_meta_color,
+/// The display column `needle` starts on in `text`.
+fn col_of(text: &str, needle: &str) -> Option<usize> {
+    text.find(needle)
+        .map(|at| crate::ui::wrap::cols(&text[..at]))
+}
+
+/// The account list over three accounts: the first highlighted and not
+/// signed in to, the other two signed in.
+fn login_app_accounts() -> App {
+    let account = |id: &str, name: &str, description: &str, configured| SubscriptionChoice {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        configured,
+        kinds: vec![SigninKind::DeviceCode],
     };
-    let app = login_app_provider();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let keyed = page_row(onboarding, 60, "OpenRouter");
-    assert_eq!(
-        plain(&keyed).trim_end(),
-        format!("  → OpenRouter · {LOGIN_CONFIGURED_MARK}{LOGIN_CONFIGURED_LABEL}")
+    let mut app = App::new();
+    app.open_key_onboarding(
+        login_choices(),
+        vec![
+            account(
+                "anthropic_console",
+                "Anthropic Console",
+                "Sign in with your Anthropic account (billed to your API org)",
+                false,
+            ),
+            account(
+                "chatgpt_codex",
+                "ChatGPT Codex",
+                "Sign in with your ChatGPT Plus/Pro account",
+                true,
+            ),
+            account(
+                "github_copilot",
+                "GitHub Copilot",
+                "Sign in with your GitHub account",
+                true,
+            ),
+        ],
+        login_locals(),
+        "~/.alter-zero/.env",
     );
-    assert_eq!(
-        span_fg(&keyed, LOGIN_CONFIGURED_MARK),
-        Some(model_active_color()),
-        "the ✔ is green"
-    );
-    assert_eq!(
-        span_fg(&keyed, LOGIN_CONFIGURED_LABEL),
-        Some(model_meta_color()),
-        "the word beside it is not"
-    );
+    app.key_onboarding.as_mut().unwrap().step = KeyStep::Subscription;
+    app
+}
 
-    let bare = page_row(onboarding, 60, "Together AI");
+/// Search the open list for `query`.
+fn search(app: &mut App, query: &str) {
+    app.key_onboarding.as_mut().expect("open").query = query.to_string();
+}
+
+#[test]
+fn the_account_list_is_the_skills_page_over_accounts() {
+    // What is being chosen over where the choice is saved, the search line
+    // saying what it searches, the names with their statuses in one column,
+    // and the highlighted account described beside them.
+    let rule = "─".repeat(90);
     assert_eq!(
-        plain(&bare).trim_end(),
-        format!("    Together AI · {LOGIN_UNCONFIGURED_MARK}{LOGIN_UNCONFIGURED_LABEL}")
-    );
-    // Nothing to find on a row with no key: the ◯ is dim like its word, so the
-    // green marks are the only thing standing out down the list.
-    assert_eq!(
-        span_fg(&bare, LOGIN_UNCONFIGURED_MARK),
-        Some(model_meta_color())
-    );
-    assert_eq!(
-        span_fg(&bare, LOGIN_UNCONFIGURED_LABEL),
-        Some(model_meta_color())
+        login_page_at(&login_app_accounts(), 90, 200),
+        [
+            rule.as_str(),
+            "  Select account",
+            "  Sign-ins are saved to ~/.alter-zero/.env for all directories",
+            "",
+            LOGIN_EMPTY_SEARCH,
+            "",
+            "  → Anthropic Console   ◯ unconfigured    Anthropic Console",
+            "    ChatGPT Codex       ✔ configured      Sign in with your Anthropic account (billed to",
+            "    GitHub Copilot      ✔ configured      your API org)",
+            "    (1/3)",
+            "",
+            "  ↑↓ navigate  enter sign in  esc back",
+            rule.as_str(),
+        ]
     );
 }
 
 #[test]
-fn a_subscription_row_says_whether_it_is_signed_in() {
-    use crate::ui::theme::{LOGIN_CONFIGURED_LABEL, LOGIN_CONFIGURED_MARK};
-    let app = login_app_subscription();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let row = page_row(onboarding, 70, "GitHub Copilot");
-    assert_eq!(
-        plain(&row).trim_end(),
-        format!("  → GitHub Copilot · {LOGIN_CONFIGURED_MARK}{LOGIN_CONFIGURED_LABEL}")
-    );
-}
-
-#[test]
-fn the_method_root_rows_carry_no_configured_status() {
-    // The two ways in are the *question*, not an answer: neither is a thing
-    // that can be configured, so neither wears a status.
-    let app = login_app();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    for name in [
-        "Sign in with an account",
-        "Sign in with an API key",
-        "Sign in with a local model",
+fn every_list_is_titled_over_where_its_choice_is_saved() {
+    for (app, title, saved, hint) in [
+        (
+            login_app_accounts(),
+            "  Select account",
+            "  Sign-ins are saved to ~/.alter-zero/.env for all directories",
+            "  ↑↓ navigate  enter sign in  esc back",
+        ),
+        (
+            login_app_provider(),
+            "  Select provider",
+            "  Keys are saved to ~/.alter-zero/.env for all directories",
+            "  ↑↓ navigate  enter select  esc back",
+        ),
+        (
+            login_app_local(),
+            "  Select local server",
+            "  Addresses are saved to ~/.alter-zero/.env for all directories",
+            "  ↑↓ navigate  enter connect  esc back",
+        ),
     ] {
-        let row = plain(&page_row(onboarding, 70, name));
-        assert!(!row.contains("configured"), "{row:?}");
+        let onboarding = app.key_onboarding.as_ref().unwrap();
+        let lines = crate::ui::login_view::key_onboarding_lines(onboarding, 90, 200);
+        assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
+        let texts = login_page_at(&app, 90, 200);
+        assert_eq!(texts[1], title, "{texts:#?}");
+        assert_eq!(texts[2], saved, "{texts:#?}");
+        assert_eq!(texts[usize::from(LOGIN_SEARCH_ROW)], LOGIN_EMPTY_SEARCH);
+        assert_eq!(texts[texts.len() - 2], hint, "{texts:#?}");
     }
 }
 
-// --- the two list steps carry no heading (docs/llm/llm.md) ---
+#[test]
+fn every_status_sits_in_one_column_and_only_the_check_is_coloured() {
+    // "Which of these can I use?" is the question a sign-in list is opened
+    // to answer, so both answers are spelled out, one under the other. The ✔
+    // is what the eye hunts for and wears the green the `/model` picker's
+    // does; its word and the whole of the other state are facts, and dim.
+    use crate::ui::theme::{LOGIN_CONFIGURED_MARK, LOGIN_UNCONFIGURED_MARK, model_active_color};
+    let app = login_app_accounts();
+    let onboarding = app.key_onboarding.as_ref().unwrap();
+    let signed_out = page_row(onboarding, 90, "→ Anthropic Console");
+    let signed_in = page_row(onboarding, 90, "GitHub Copilot");
+    assert_eq!(col_of(&plain(&signed_out), "◯ unconfigured"), Some(24));
+    assert_eq!(col_of(&plain(&signed_in), "✔ configured"), Some(24));
+    assert_eq!(
+        span_fg(&signed_in, LOGIN_CONFIGURED_MARK),
+        Some(model_active_color())
+    );
+    assert_eq!(span_fg(&signed_in, "configured"), Some(model_meta_color()));
+    assert_eq!(
+        span_fg(&signed_out, LOGIN_UNCONFIGURED_MARK),
+        Some(model_meta_color())
+    );
+    assert_eq!(
+        span_fg(&signed_out, "unconfigured"),
+        Some(model_meta_color())
+    );
+}
+
+#[test]
+fn searching_a_list_never_moves_its_columns() {
+    // The status and the description are seated by the whole list, not by
+    // the names a search leaves on screen.
+    let mut app = login_app_accounts();
+    let columns = |app: &App, name: &str, mark: &str| {
+        let texts = login_page_at(app, 90, 200);
+        let row = &texts[LOGIN_FIRST_ROW];
+        assert!(row.starts_with(&format!("  → {name}")), "{texts:#?}");
+        let described = row.rfind(name).expect("described beside the list");
+        (
+            col_of(row, mark).expect("a status"),
+            crate::ui::wrap::cols(&row[..described]),
+        )
+    };
+    let all = columns(&app, "Anthropic Console", "◯");
+    search(&mut app, "copilot");
+    assert_eq!(columns(&app, "GitHub Copilot", "✔"), all);
+}
+
+#[test]
+fn the_highlighted_choice_is_described_beside_the_list_or_under_it() {
+    // The description is where a provider file cautions about an unofficial
+    // sign-in, so it is read before Enter rather than never.
+    let mut app = login_app_accounts();
+    app.key_onboarding.as_mut().unwrap().selected = 2;
+    let wide = login_page_at(&app, 90, 200);
+    assert!(
+        wide[LOGIN_FIRST_ROW].ends_with("    GitHub Copilot"),
+        "{wide:#?}"
+    );
+    assert!(
+        wide[LOGIN_FIRST_ROW + 1].ends_with("    Sign in with your GitHub account"),
+        "{wide:#?}"
+    );
+    assert!(
+        wide[LOGIN_FIRST_ROW + 2].starts_with("  → GitHub Copilot"),
+        "{wide:#?}"
+    );
+    let narrow = login_page_at(&app, 60, 200);
+    let counter = narrow
+        .iter()
+        .position(|t| t == "    (3/3)")
+        .expect("the counter");
+    assert_eq!(
+        narrow[counter + 1..counter + 4],
+        ["", "  GitHub Copilot", "  Sign in with your GitHub account"],
+        "{narrow:#?}"
+    );
+}
+
+#[test]
+fn a_cramped_list_keeps_recognizable_names_and_its_marks() {
+    // Too narrow for the words, the mark alone says it, and the name keeps
+    // the room; either way a cut name shows its cut.
+    let texts = login_page_at(&login_app_accounts(), 20, 200);
+    for row in ["  → Anthropic Con… ◯", "    ChatGPT Codex  ✔"] {
+        assert!(texts.iter().any(|t| t == row), "{row:?}: {texts:#?}");
+    }
+    let mut app = login_app_provider();
+    app.key_onboarding.as_mut().unwrap().providers[0].name =
+        "An Extremely Long Provider Display Name".into();
+    let texts = login_page_at(&app, 30, 200);
+    assert!(
+        texts.iter().any(|t| t == "  → An Extre…   ✔ configured"),
+        "{texts:#?}"
+    );
+}
+
+#[test]
+fn an_empty_search_line_says_what_it_searches_behind_the_caret() {
+    let app = login_app_provider();
+    let onboarding = app.key_onboarding.as_ref().unwrap();
+    let suggestion = page_row(onboarding, 60, "Search by name");
+    assert_eq!(plain(&suggestion), LOGIN_EMPTY_SEARCH);
+    assert_eq!(
+        span_fg(&suggestion, "Search by name"),
+        Some(model_meta_color())
+    );
+    let rows = key_onboarding_height(&app, 60, 40).unwrap();
+    assert_eq!(
+        cursor_position(Rect::new(0, 0, 60, rows), &app),
+        (4, LOGIN_SEARCH_ROW)
+    );
+}
+
+#[test]
+fn a_long_search_shows_its_end_with_the_caret_after_it() {
+    // Four columns for the prompt, five for the query, one for the caret:
+    // two whole wide characters of its tail fit (`/skills`' own rule).
+    let mut app = login_app_provider();
+    search(&mut app, "too-long界界界");
+    let texts = login_page_at(&app, 10, 200);
+    let row = texts
+        .iter()
+        .position(|t| t == "  ❯ 界界")
+        .unwrap_or_else(|| panic!("the query's tail: {texts:#?}"));
+    let area = Rect::new(0, 0, 10, u16::try_from(texts.len()).expect("rows"));
+    assert_eq!(
+        cursor_position(area, &app),
+        (8, u16::try_from(row).expect("row"))
+    );
+}
+
+#[test]
+fn the_list_hint_names_only_what_each_key_does_now() {
+    // Esc clears a search before it goes back, a lone match has nowhere to
+    // move, and Enter does nothing with none. Too narrow, whole clauses give
+    // way from the front and Esc's never does.
+    let mut app = login_app_accounts();
+    for (query, width, hint) in [
+        ("", 90, "  ↑↓ navigate  enter sign in  esc back"),
+        ("c", 90, "  ↑↓ navigate  enter sign in  esc clear search"),
+        ("copilot", 90, "  enter sign in  esc clear search"),
+        ("zzz", 90, "  esc clear search"),
+        ("", 30, "  enter sign in  esc back"),
+        ("", 20, "  esc back"),
+    ] {
+        search(&mut app, query);
+        let texts = login_page_at(&app, width, 200);
+        assert_eq!(
+            texts[texts.len() - 2],
+            hint,
+            "width {width}, query {query:?}"
+        );
+    }
+}
+
+#[test]
+fn a_search_matching_nothing_says_so_and_how_to_undo_it() {
+    let rule = "─".repeat(78);
+    for (mut app, title, saved, placeholder) in [
+        (
+            login_app_accounts(),
+            "  Select account",
+            "  Sign-ins are saved to ~/.alter-zero/.env for all directories",
+            "  No matching accounts",
+        ),
+        (
+            login_app_provider(),
+            "  Select provider",
+            "  Keys are saved to ~/.alter-zero/.env for all directories",
+            "  No matching providers",
+        ),
+        (
+            login_app_local(),
+            "  Select local server",
+            "  Addresses are saved to ~/.alter-zero/.env for all directories",
+            "  No matching servers",
+        ),
+    ] {
+        search(&mut app, "zzz");
+        assert_eq!(
+            login_page_at(&app, 78, 200),
+            [
+                rule.as_str(),
+                title,
+                saved,
+                "",
+                "  ❯ zzz",
+                "",
+                placeholder,
+                "",
+                "  esc clear search",
+                rule.as_str(),
+            ]
+        );
+    }
+}
+
+#[test]
+fn an_account_is_findable_by_the_words_of_its_description() {
+    let mut app = login_app_accounts();
+    search(&mut app, "plus/pro");
+    let texts = login_page_at(&app, 90, 200);
+    assert!(
+        texts[LOGIN_FIRST_ROW].starts_with("  → ChatGPT Codex"),
+        "{texts:#?}"
+    );
+    assert!(
+        texts[LOGIN_FIRST_ROW + 1].starts_with("    (1/1)"),
+        "{texts:#?}"
+    );
+}
+
+#[test]
+fn a_long_env_path_wraps_under_the_title() {
+    // Where a secret is kept is never cut: the path is the end of its line,
+    // so a narrow terminal would lose exactly that.
+    let mut app = login_app_provider();
+    app.key_onboarding.as_mut().unwrap().env_path =
+        "~/.config/alter-zero/deeply/nested/credentials.env".into();
+    let texts = login_page_at(&app, 40, 200);
+    assert!(
+        texts.iter().all(|t| crate::ui::wrap::cols(t) <= 40),
+        "{texts:#?}"
+    );
+    // A path is one long word, so the wrap breaks it wherever the row ends;
+    // without the spaces the pieces read as one again.
+    let all = texts.concat().replace(' ', "");
+    assert!(
+        all.contains("~/.config/alter-zero/deeply/nested/credentials.env"),
+        "{texts:#?}"
+    );
+}
 
 /// A built `/login` page as trailing-trimmed row texts.
 fn page_texts(onboarding: &KeyOnboarding, width: u16) -> Vec<String> {
@@ -1096,34 +1547,6 @@ fn page_texts(onboarding: &KeyOnboarding, width: u16) -> Vec<String> {
         .iter()
         .map(|l| plain(l).trim_end().to_string())
         .collect()
-}
-
-#[test]
-fn the_two_list_steps_open_straight_onto_their_filter() {
-    // The subscription and provider pages used to repeat the method row that
-    // opened them as a cyan heading. It says nothing the hint under the list
-    // and the rows themselves don't, and it pushed every row two lines down —
-    // so all three lists are one shape now: the rule, then the filter.
-    for app in [login_app_subscription(), login_app_provider()] {
-        let onboarding = app.key_onboarding.as_ref().unwrap();
-        let texts = page_texts(onboarding, 70);
-        assert!(
-            texts[1].contains('❯'),
-            "the filter is the first content row: {texts:?}"
-        );
-        for heading in ["Sign in with an account", "Sign in with an API key"] {
-            assert!(
-                !texts.iter().any(|t| t.contains(heading)),
-                "no {heading:?} heading: {texts:?}"
-            );
-        }
-    }
-    // The root asks its question in words — there its rows *are* the answer
-    // set, not a list to filter.
-    let app = login_app();
-    let texts = page_texts(app.key_onboarding.as_ref().unwrap(), 70);
-    assert_eq!(texts[1], "  Select login method", "{texts:?}");
-    assert!(texts[3].contains("Sign in with an account"), "{texts:?}");
 }
 
 // --- the key step introduces the provider it is asking for (docs/llm/llm.md) ---
@@ -1256,123 +1679,6 @@ fn a_provider_is_findable_by_the_words_of_its_description() {
     assert_eq!(onboarding.matches().len(), 1);
 }
 
-// --- the sign-in method choice: browser or device code (docs/providers/chatgpt.md) ---
-
-#[test]
-fn the_sign_in_method_choice_is_a_titled_two_row_question() {
-    // The exact shape: rule(0) title(1) gap(2) rows(3,4) gap(5) hint(6)
-    // rule(7). A title, because the two rows answer a question the
-    // subscription list did not ask; no `❯` filter and no `(1/2)` counter,
-    // because a question with two answers is not searched.
-    use crate::ui::login_view::key_onboarding_lines;
-    let app = login_app_signin_method();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let lines = key_onboarding_lines(onboarding, 76, 200);
-    let texts: Vec<String> = lines
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
-    let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
-    assert_eq!(texts.len(), 8, "{texts:?}");
-    assert!(is_rule(&texts[0]) && is_rule(&texts[7]), "{texts:?}");
-    assert_eq!(texts[1].trim(), "Select ChatGPT Codex login method:");
-    assert_eq!(texts[2], "", "{texts:?}");
-    assert_eq!(texts[3], "  → Browser login (default)", "{texts:?}");
-    assert_eq!(texts[4], "    Device code login (headless)", "{texts:?}");
-    assert_eq!(texts[5], "", "{texts:?}");
-    assert_eq!(
-        texts[6].trim(),
-        "↑↓ navigate  enter select  escape/ctrl+c cancel"
-    );
-    assert!(
-        !texts.iter().any(|t| t.contains('❯')),
-        "no filter: {texts:?}"
-    );
-    assert!(
-        !texts.iter().any(|t| t.contains("(1/2)")),
-        "no counter: {texts:?}"
-    );
-    // The title wears the pages' title dress, the highlighted row the
-    // selection accent, the other row the plain name colour — the root's
-    // rows exactly.
-    assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
-    assert_eq!(span_fg(&lines[3], "Browser"), Some(model_selected_color()));
-    assert_ne!(span_fg(&lines[4], "Device"), Some(model_selected_color()));
-    assert_eq!(span_fg(&lines[6], "navigate"), Some(model_meta_color()));
-}
-
-#[test]
-fn the_highlight_follows_the_selection_on_the_method_choice() {
-    let mut app = login_app_signin_method();
-    app.key_onboarding.as_mut().unwrap().selected = 1;
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let mut buf = buffer(76, 8);
-    render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(
-        row(&buf, 3, 76).starts_with("    Browser login (default)"),
-        "{:?}",
-        row(&buf, 3, 76)
-    );
-    assert!(
-        row(&buf, 4, 76).starts_with("  → Device code login (headless)"),
-        "{:?}",
-        row(&buf, 4, 76)
-    );
-}
-
-#[test]
-fn the_method_choice_hides_the_cursor_and_parks_it_on_the_title() {
-    // A menu with nothing to type into — the device page's rule: a kitty
-    // cursor trail would streak across it on every ↑/↓, so the caret hides
-    // and its seat parks on the frame's first content row, off the rows.
-    let app = login_app_signin_method();
-    assert!(!cursor_visible(&app), "a question, not a field");
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let rows = crate::ui::login_view::key_onboarding_lines(onboarding, 76, 200).len() as u16;
-    let (_, y) = cursor_position(Rect::new(0, 0, 76, rows), &app);
-    assert_eq!(y, DEVICE_CURSOR_ROW, "the title, under the top rule");
-}
-
-#[test]
-fn a_tiny_terminal_keeps_the_sign_in_method_title_and_seats_the_cursor_on_it() {
-    // The choice is the root's shape, so it sheds the root's way — never its
-    // title, the highlighted way in from two rows up — and the hidden cursor
-    // stays on the title wherever the shed rows leave it.
-    let app = login_app_signin_method();
-    for height in 1..=10_u16 {
-        let texts = login_page_at(&app, 76, height);
-        assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
-        let title = texts
-            .iter()
-            .position(|t| t == "  Select ChatGPT Codex login method:")
-            .unwrap_or_else(|| panic!("{height}: the title stays: {texts:#?}"));
-        if height >= 2 {
-            assert!(
-                texts.iter().any(|t| t == "  → Browser login (default)"),
-                "{height}: the highlighted way in stays: {texts:#?}"
-            );
-        }
-        let area = Rect::new(0, 0, 76, u16::try_from(texts.len()).expect("rows"));
-        let (_, y) = cursor_position(area, &app);
-        assert_eq!(usize::from(y), title, "{height}: on the title: {texts:#?}");
-    }
-}
-
-#[test]
-fn a_long_subscription_name_still_fits_the_method_title() {
-    // The title names the row that opened it; a narrow terminal cuts it with
-    // an ellipsis rather than spilling past the frame.
-    use crate::ui::login_view::key_onboarding_lines;
-    let mut app = login_app_signin_method();
-    app.key_onboarding.as_mut().unwrap().subscriptions[1].name =
-        "A Subscription With A Very Long Name Indeed".into();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let lines = key_onboarding_lines(onboarding, 30, 200);
-    let title = plain(&lines[1]);
-    assert!(crate::ui::wrap::cols(&title) <= 30, "{title:?}");
-    assert!(title.contains('…'), "{title:?}");
-}
-
 // --- the compact page: a short terminal keeps the choices on screen ---
 
 /// The `/login` API-key list over seven providers, the first highlighted.
@@ -1385,6 +1691,7 @@ fn seven_providers() -> App {
             id: format!("provider-{i}"),
             name: format!("Provider {i}"),
             env_var: format!("PROVIDER_{i}_API_KEY"),
+            description: format!("What provider {i} serves."),
             ..template.clone()
         })
         .collect();
@@ -1399,119 +1706,138 @@ fn login_page_at(app: &App, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+/// The caret of an open list waits ahead of `suggestion`, on the search line
+/// wherever the page `width` by `height` left it.
+fn assert_caret_ahead_of(app: &App, width: u16, height: u16, suggestion: &str) {
+    let texts = login_page_at(app, width, height);
+    let row = texts
+        .iter()
+        .position(|t| t == suggestion)
+        .unwrap_or_else(|| panic!("{height} rows: the search line: {texts:#?}"));
+    let area = Rect::new(0, 0, width, u16::try_from(texts.len()).expect("rows"));
+    assert_eq!(
+        cursor_position(area, app),
+        (4, u16::try_from(row).expect("row")),
+        "{height} rows: {texts:#?}"
+    );
+}
+
 #[test]
 fn a_short_terminal_keeps_the_provider_choices_on_screen() {
-    // The provider list's whole page — seven rows, the counter, the
-    // where-keys-are-saved note and the hint — is 15 rows; on 12 it flowed
-    // the filter and the highlighted provider into scrollback. The counter
-    // and the note yield, and three providers sit between the slots.
+    // Whole, the page is seventeen rows here. A row short, the description
+    // and the counter yield and three providers sit between the overflow
+    // slots; below twelve rows the header yields too. Bottom-anchored, it
+    // would flow the search line and the highlighted provider into
+    // scrollback instead.
     let app = seven_providers();
-    assert_eq!(login_page_at(&app, 70, 200).len(), 15, "the whole page");
-    let texts = login_page_at(&app, 70, 12);
-    let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
-    assert_eq!(texts.len(), 9, "{texts:#?}");
-    assert!(is_rule(&texts[0]), "{texts:#?}");
-    assert_eq!(
-        texts[LOGIN_SEARCH_ROW as usize], "  ❯",
-        "the filter: {texts:#?}"
-    );
-    assert_eq!(texts[2], "", "{texts:#?}");
-    assert!(texts[3].starts_with("  → Provider 0"), "{texts:#?}");
-    assert!(texts[4].starts_with("    Provider 1"), "{texts:#?}");
-    assert!(texts[5].starts_with("    Provider 2"), "{texts:#?}");
-    assert_eq!(texts[6], "  ↓ 4 more below", "{texts:#?}");
-    assert!(texts[7].contains("esc back"), "the hint: {texts:#?}");
-    assert!(is_rule(&texts[8]), "{texts:#?}");
-    assert!(
-        !texts.iter().any(|t| t.contains("Keys are saved to")),
-        "the note yields: {texts:#?}"
-    );
-    assert!(
-        !texts.iter().any(|t| t.contains("(1/7)")),
-        "no counter: {texts:#?}"
-    );
+    let rule = "─".repeat(90);
+    let whole = login_page_at(&app, 90, 200);
+    assert_eq!(whole.len(), 17, "{whole:#?}");
+    assert_eq!(login_page_at(&app, 90, 17), whole);
+    let compact = [
+        LOGIN_EMPTY_SEARCH,
+        "",
+        "  → Provider 0   ✔ configured",
+        "    Provider 1   ✔ configured",
+        "    Provider 2   ✔ configured",
+        "  ↓ 4 more below",
+        "  ↑↓ navigate  enter select  esc back",
+        rule.as_str(),
+    ];
+    let mut with_header = vec![
+        rule.as_str(),
+        "  Select provider",
+        "  Keys are saved to ~/.alter-zero/.env for all directories",
+        "",
+    ];
+    with_header.extend(compact);
+    assert_eq!(login_page_at(&app, 90, 16), with_header);
+    assert_eq!(login_page_at(&app, 90, 12), with_header);
+    let mut bare = vec![rule.as_str()];
+    bare.extend(compact);
+    assert_eq!(login_page_at(&app, 90, 11), bare);
+}
+
+#[test]
+fn a_description_under_the_list_is_cut_to_one_row_before_the_list_shrinks() {
+    let mut app = seven_providers();
+    app.key_onboarding.as_mut().expect("open").providers[0].description =
+        "One key for hundreds of models from every major lab, billed from a single balance.".into();
+    let whole = login_page_at(&app, 60, 200);
+    let short = login_page_at(&app, 60, u16::try_from(whole.len()).expect("rows") - 1);
+    assert_eq!(short.len(), whole.len() - 1, "{short:#?}");
+    let cut = short
+        .iter()
+        .find(|t| t.contains("One key for hundreds"))
+        .expect("the description");
+    assert!(cut.ends_with('…'), "{cut:?}");
+    let rows = short.iter().filter(|t| t.contains("configured")).count();
+    assert_eq!(rows, 7, "every provider stays: {short:#?}");
 }
 
 #[test]
 fn the_compact_provider_window_rides_the_selection() {
     let mut app = seven_providers();
     app.key_onboarding.as_mut().expect("open").selected = 6;
-    let texts = login_page_at(&app, 70, 12);
+    let texts = login_page_at(&app, 90, 11);
     assert_eq!(texts[2], "  ↑ 4 more above", "{texts:#?}");
     assert!(texts[5].starts_with("  → Provider 6"), "{texts:#?}");
     assert_eq!(texts[6], "", "nothing below the last row: {texts:#?}");
-    let whole = u16::try_from(login_page_at(&app, 70, 200).len()).expect("rows");
-    let has_note = |texts: &[String]| texts.iter().any(|t| t.contains("Keys are saved to"));
-    assert!(
-        has_note(&login_page_at(&app, 70, whole)),
-        "whole at its own height"
-    );
-    assert!(
-        !has_note(&login_page_at(&app, 70, whole - 1)),
-        "compact a row short"
-    );
 }
 
 #[test]
-fn the_cursor_sits_on_the_compact_provider_filter() {
-    let app = seven_providers();
-    let height = key_onboarding_height(&app, 70, 12).expect("open");
-    assert_eq!(height, 9, "the compact page");
-    let area = Rect::new(0, 1, 70, height);
-    let (_, y) = cursor_position(area, &app);
-    assert_eq!(y, 1 + LOGIN_SEARCH_ROW, "on the filter line");
-    assert!(
-        crate::ui::view_flow(&app, 70, 12, 1000).is_none(),
-        "nothing flows"
-    );
-}
-
-#[test]
-fn a_narrow_list_hint_keeps_the_key_that_goes_back() {
-    // Whole clauses give way, the move first; the way back never does
-    // (docs/architecture/tui-design.md *Hints*).
-    let app = seven_providers();
-    let hint = |width| {
-        let texts = login_page_at(&app, width, 200);
-        texts[texts.len() - 2].clone()
-    };
-    assert_eq!(hint(70), "  ↑↓ navigate  enter select  esc back");
-    assert_eq!(hint(30), "  enter select  esc back");
-    assert_eq!(hint(20), "  esc back");
-}
-
-// --- a terminal shorter than the compact page keeps the filter line ---
-
-#[test]
-fn a_tiny_terminal_keeps_the_login_filter_line() {
-    let app = login_app_provider();
-    assert_sheds_to_its_search_line(
-        |height| login_page_at(&app, 70, height),
-        "",
-        "→ OpenRouter",
-        "enter select",
-    );
-    for height in 1..=10 {
-        assert_caret_on_search_line(&app, &login_page_at(&app, 70, height), 70, "");
-    }
-    let app = seven_providers();
-    assert_sheds_to_its_search_line(
-        |height| login_page_at(&app, 70, height),
-        "",
-        "→ Provider 0",
-        "esc back",
-    );
-    for height in 1..=10 {
-        assert_caret_on_search_line(&app, &login_page_at(&app, 70, height), 70, "");
-    }
+fn a_provider_of_the_users_own_shows_beside_the_shipped_seven() {
+    // `providers.toml` ships seven keyed providers: one added to them
+    // (docs/providers/user-providers.md) must not scroll one away, and only
+    // a list longer than that opens windowed.
     let mut app = seven_providers();
-    app.key_onboarding.as_mut().expect("open").query = "zzz".to_string();
+    let mut another = |name: &str| {
+        let onboarding = app.key_onboarding.as_mut().expect("open");
+        let mut own = onboarding.providers[0].clone();
+        own.id = name.to_ascii_lowercase();
+        own.name = name.into();
+        onboarding.providers.push(own);
+        login_page_at(&app, 90, 40)
+    };
+    let shown = |texts: &[String]| texts.iter().filter(|t| t.contains("configured")).count();
+    let eight = another("Zeta");
+    assert_eq!(shown(&eight), 8, "{eight:#?}");
+    let nine = another("Zulu");
+    assert_eq!(shown(&nine), 8, "a ninth scrolls: {nine:#?}");
+    assert!(
+        nine.iter().any(|t| t == "    (1/9)"),
+        "the counter says how many there are: {nine:#?}"
+    );
+}
+
+#[test]
+fn a_list_keeps_its_search_line_and_caret_at_every_height() {
+    let mut app = seven_providers();
+    for width in [40, 90] {
+        assert_sheds_to_its_search_line(
+            |height| login_page_at(&app, width, height),
+            "Search by name or description",
+            "→ Provider 0",
+            "esc back",
+        );
+        for height in 1..=30 {
+            assert_caret_ahead_of(&app, width, height, LOGIN_EMPTY_SEARCH);
+            assert!(
+                crate::ui::view_flow(&app, width, height, 1000).is_none(),
+                "{height} rows: nothing flows"
+            );
+        }
+    }
+    search(&mut app, "zzz");
     assert_sheds_to_its_search_line(
         |height| login_page_at(&app, 70, height),
         "zzz",
         "No matching providers",
-        "esc back",
+        "esc clear search",
     );
+    for height in 1..=12 {
+        assert_caret_on_search_line(&app, &login_page_at(&app, 70, height), 70, "zzz");
+    }
 }
 
 #[test]
@@ -1574,54 +1900,6 @@ fn fixed_server() -> LocalChoice {
 }
 
 #[test]
-fn the_local_list_names_each_server_and_whether_it_is_pointed_at() {
-    use crate::ui::theme::{
-        LOGIN_CONFIGURED_LABEL, LOGIN_CONFIGURED_MARK, LOGIN_UNCONFIGURED_LABEL,
-        LOGIN_UNCONFIGURED_MARK,
-    };
-    let app = login_app_local();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let texts = page_texts(onboarding, 70);
-    assert!(texts[1].contains('❯'), "the filter first: {texts:?}");
-    assert_eq!(
-        texts[3],
-        format!("  → LM Studio · {LOGIN_UNCONFIGURED_MARK}{LOGIN_UNCONFIGURED_LABEL}")
-    );
-    assert_eq!(
-        texts[4],
-        format!("    Ollama · {LOGIN_CONFIGURED_MARK}{LOGIN_CONFIGURED_LABEL}")
-    );
-    assert!(texts.iter().any(|t| t.trim() == "(1/2)"), "{texts:?}");
-    let hint = texts.iter().rev().nth(1).unwrap();
-    assert!(
-        hint.contains("enter connect") && hint.contains("esc back"),
-        "{hint:?}"
-    );
-    // No heading repeating the root's row, like the other two lists.
-    assert!(
-        !texts
-            .iter()
-            .any(|t| t.contains("Sign in with a local model")),
-        "{texts:?}"
-    );
-    assert_frame_hugs_content(
-        "the local list",
-        &crate::ui::login_view::key_onboarding_lines(onboarding, 70, 200),
-    );
-}
-
-#[test]
-fn a_local_filter_matching_nothing_says_so() {
-    let mut app = login_app_local();
-    app.key_onboarding.as_mut().unwrap().query = "zzz".into();
-    let texts = page_texts(app.key_onboarding.as_ref().unwrap(), 70);
-    assert!(
-        texts.iter().any(|t| t.contains("No matching servers")),
-        "{texts:?}"
-    );
-}
-
-#[test]
 fn the_server_page_asks_for_the_address_and_offers_the_one_in_force() {
     let app = login_app_server("lmstudio");
     let onboarding = app.key_onboarding.as_ref().unwrap();
@@ -1662,6 +1940,56 @@ fn the_server_page_asks_for_the_address_and_offers_the_one_in_force() {
         .unwrap();
     let at = texts.iter().position(|t| t.contains('❯')).unwrap();
     assert!(1 < about && about < at, "{texts:?}");
+}
+
+#[test]
+fn the_server_page_says_which_variable_each_answer_is_saved_under() {
+    let mut app = login_app_server("lmstudio");
+    let second = |app: &App| login_page_at(app, 70, 200)[2].clone();
+    assert_eq!(
+        second(&app),
+        "  Saved as LMSTUDIO_HOST in ~/.alter-zero/.env"
+    );
+    server_mut(&mut app).token_for = Some(crate::app::TokenAsk {
+        host: "gpu-box:1234".into(),
+        reason: "LM Studio at gpu-box:1234 wants an API token.".into(),
+    });
+    assert_eq!(
+        second(&app),
+        "  Saved as LM_API_TOKEN in ~/.alter-zero/.env"
+    );
+    // An address the provider block fixes is saved nowhere.
+    let mut fixed = login_app_local();
+    let onboarding = fixed.key_onboarding.as_mut().unwrap();
+    onboarding.locals.push(fixed_server());
+    onboarding.step = KeyStep::Server;
+    onboarding.chosen_local = Some(2);
+    onboarding.server = Some(crate::app::ServerPage::default());
+    assert!(
+        !login_page_at(&fixed, 70, 200)
+            .iter()
+            .any(|t| t.contains("Saved as")),
+        "nothing to save"
+    );
+}
+
+#[test]
+fn a_narrow_form_hint_keeps_the_key_that_goes_back() {
+    // Whole clauses give way from the front, as under the lists: never a
+    // hint that ends on "Esc to go ba…".
+    for (app, width, hint) in [
+        (login_app_key(), 32, "  Enter to save · Esc to go back"),
+        (login_app_key(), 31, "  Esc to go back"),
+        (
+            login_app_server("lmstudio"),
+            41,
+            "  Enter to test and save · Esc to go back",
+        ),
+        (login_app_server("lmstudio"), 40, "  Esc to go back"),
+    ] {
+        let texts = login_page_at(&app, width, 200);
+        assert_eq!(texts[texts.len() - 2], hint, "{width}: {texts:#?}");
+    }
 }
 
 #[test]
@@ -1744,7 +2072,10 @@ fn the_token_step_asks_for_the_token_masked() {
         "the install link is the address step's: {texts:?}"
     );
     let empty = page_row(onboarding, 70, "❯");
-    assert!(plain(&empty).contains("paste the token, then press Enter"));
+    assert_eq!(
+        plain(&empty).trim_end(),
+        "  ❯ Paste the token, then press Enter"
+    );
     server_mut(&mut app).token = "secret".into();
     let onboarding = app.key_onboarding.as_ref().unwrap();
     let field = plain(&page_row(onboarding, 70, "❯"));
@@ -1864,18 +2195,19 @@ fn logout_picker_sheds_to_the_filter_and_confirms_without_showing_secrets() {
         assert!(wears_the_title_dress(&lines[1]));
         let text = login_page_at(&app, width, 40).join("\n");
         assert!(
-            text.contains("ChatGPT Codex · OAuth") && text.contains("OpenRouter · API key"),
+            text.contains("→ ChatGPT Codex   OAuth") && text.contains("OpenRouter      API key"),
             "{text}"
         );
         assert!(!text.contains("private-"));
+        let suggestion = "Search by name or variable";
         assert_sheds_to_its_search_line(
             |height| login_page_at(&app, width, height),
-            "",
+            suggestion,
             "→ ChatGPT",
             "enter",
         );
         for height in 1..=25 {
-            assert_caret_on_search_line(&app, &login_page_at(&app, width, height), width, "");
+            assert_caret_ahead_of(&app, width, height, &format!("  ❯ {suggestion}"));
         }
     }
     app.key_onboarding.as_mut().unwrap().step = KeyStep::ConfirmLogout { selected: 0 };
@@ -1895,6 +2227,69 @@ fn logout_picker_sheds_to_the_filter_and_confirms_without_showing_secrets() {
         assert!(text.contains(part), "{part}: {text}");
     }
     assert!(!text.contains("private-"));
+}
+
+#[test]
+fn logout_says_where_the_highlighted_sign_in_is_saved() {
+    // docs/providers/logout.md: a variable's name alone doesn't say what it
+    // is, so the detail words it as the key page does.
+    use crate::app::LogoutChoice;
+    use crate::llm::{EnvFile, ProvidersFile};
+    let mut app = App::new();
+    let store = EnvFile::parse(
+        "GITHUB_COPILOT_TOKEN=private-token\nOPENROUTER_API_KEY=private-key\n\
+         CHATGPT_CODEX_REFRESH_TOKEN=private-new\nOPENAI_CHATGPT_REFRESH_TOKEN=private-old\n",
+    );
+    let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |name| {
+        matches!(name, "OPENROUTER_API_KEY" | "XAI_GROK_REFRESH_TOKEN")
+    });
+    app.open_logout(choices, "~/.alter-zero/.env");
+    for (row, name, detail) in [
+        (
+            0,
+            "ChatGPT Codex",
+            "Saved as CHATGPT_CODEX_REFRESH_TOKEN, OPENAI_CHATGPT_REFRESH_TOKEN in \
+             ~/.alter-zero/.env",
+        ),
+        (
+            1,
+            "GitHub Copilot",
+            "Saved as GITHUB_COPILOT_TOKEN in ~/.alter-zero/.env",
+        ),
+        // What the shell supplies stays the news: signing out can't end it.
+        (
+            2,
+            "OpenRouter",
+            "Your shell still supplies OPENROUTER_API_KEY.",
+        ),
+        (
+            3,
+            "xAI Grok",
+            "To sign out, unset XAI_GROK_REFRESH_TOKEN in your shell and restart.",
+        ),
+    ] {
+        app.key_onboarding.as_mut().expect("open").selected = row;
+        // Beside the list on a wide terminal, under it on a narrow one.
+        let wide = login_page_at(&app, 160, 40);
+        assert!(
+            wide.iter()
+                .any(|line| line.ends_with(&format!("   {detail}"))),
+            "{name}: {wide:#?}"
+        );
+        let narrow = login_page_at(&app, 50, 40);
+        let title = narrow
+            .iter()
+            .position(|line| line == &format!("  {name}"))
+            .unwrap_or_else(|| panic!("{name} is not described: {narrow:#?}"));
+        let told = narrow[title + 1..]
+            .iter()
+            .take_while(|line| !line.is_empty())
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(told, detail, "{narrow:#?}");
+        assert!(!wide.join("\n").contains("private-"), "{wide:#?}");
+    }
 }
 
 #[test]
@@ -1941,9 +2336,9 @@ fn logout_marks_the_credential_in_use_and_warns_before_signing_out_of_it() {
     };
     let mut app = open(false);
     let list = login_page_at(&app, 90, 40).join("\n");
-    assert!(list.contains("OpenRouter · API key · in use"), "{list}");
+    assert!(list.contains("OpenRouter      API key · in use"), "{list}");
     assert!(
-        list.contains("ChatGPT Codex · OAuth") && !list.contains("OAuth · in use"),
+        list.contains("ChatGPT Codex   OAuth") && !list.contains("OAuth · in use"),
         "{list}"
     );
     // On a narrow row the name gives way; the facts keep their seat.
@@ -1955,7 +2350,7 @@ fn logout_marks_the_credential_in_use_and_warns_before_signing_out_of_it() {
             "{rows:#?}"
         );
         assert!(
-            rows.iter().any(|row| row.ends_with("· API key · in use")),
+            rows.iter().any(|row| row.ends_with("   API key · in use")),
             "{rows:#?}"
         );
     }

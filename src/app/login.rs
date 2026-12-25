@@ -148,6 +148,15 @@ impl LoginMethod {
             Self::Local => "Sign in with a local model",
         }
     }
+
+    /// The list the row opens.
+    const fn step(self) -> KeyStep {
+        match self {
+            Self::Subscription => KeyStep::Subscription,
+            Self::ApiKey => KeyStep::Provider,
+            Self::Local => KeyStep::Local,
+        }
+    }
 }
 
 /// One selectable provider row in the `/login` API-key flow — plain data
@@ -165,9 +174,10 @@ pub struct ProviderChoice {
     /// Whether the provider is already configured (the row's `✔ configured`):
     /// a key resolves — or, for a keyless server, it is pointed at.
     pub configured: bool,
-    /// One line saying what the provider is, shown on the key step above the
-    /// field (`providers.toml`'s `description`). Empty when the file names
-    /// none, which drops the block rather than printing a blank.
+    /// One line saying what the provider is, shown while its row is
+    /// highlighted and on the key step above the field (`providers.toml`'s
+    /// `description`). Empty when the file names none, which drops the block
+    /// rather than printing a blank.
     pub description: String,
     /// Where this provider's keys are created (`providers.toml`'s
     /// `api_key_url`), linked under the description. Empty when unnamed.
@@ -185,8 +195,8 @@ pub struct LocalChoice {
     pub id: String,
     /// The human-readable label (e.g. `LM Studio`).
     pub name: String,
-    /// What the server is — the file's `description`, shown on its page.
-    /// Empty when the file names none.
+    /// What the server is — the file's `description`, shown while its row is
+    /// highlighted and on its page. Empty when the file names none.
     pub description: String,
     /// Where the server comes from (the file's `api_key_url`), linked as
     /// `Install it from …`. Empty when unnamed.
@@ -368,9 +378,10 @@ pub struct SubscriptionChoice {
     pub id: String,
     /// The human-readable label (e.g. `GitHub Copilot`).
     pub name: String,
-    /// What signing in means, shown dim beside the name.
+    /// What signing in means, shown while the row is highlighted.
     pub description: String,
-    /// Whether this subscription is already signed in (shown with a ✓).
+    /// Whether this subscription is already signed in (the row's
+    /// `✔ configured`).
     pub configured: bool,
     /// The sign-in pages this row can open, **the first being the default**.
     /// One kind opens its page at once; more than one puts the choice to the
@@ -444,8 +455,14 @@ impl DeviceLogin {
     /// A browser flow has no code at all, so copying "the code" there would
     /// be a key that does nothing on the only page that really needs it —
     /// its URL is far too long to retype.
+    ///
+    /// Nothing once the sign-in has failed: the code or link still shows, to
+    /// compare with the provider's page, but nothing answers it any more.
     #[must_use]
     pub fn copy_target(&self) -> Option<&str> {
+        if matches!(self.status, DeviceStatus::Failed(_)) {
+            return None;
+        }
         match self.kind {
             SigninKind::DeviceCode => self.code(),
             SigninKind::BrowserLink => {
@@ -505,9 +522,9 @@ pub struct KeyOnboarding {
     pub device: Option<DeviceLogin>,
     /// The open local server page ([`KeyStep::Server`]); `None` otherwise.
     pub server: Option<ServerPage>,
-    /// Where saved keys land (the `~`-relative `.env` path), injected at open by
-    /// the boundary so the provider-step hint names the real file even under an
-    /// `ALTER_ZERO_ENV_FILE` override. See `docs/llm/llm.md`.
+    /// Where a key, a sign-in or an address is saved (the `~`-relative `.env`
+    /// path), injected at open by the boundary so the pages name the real file
+    /// even under an `ALTER_ZERO_ENV_FILE` override. See `docs/llm/llm.md`.
     pub env_path: String,
 }
 
@@ -531,9 +548,32 @@ impl KeyOnboarding {
         self.methods().get(self.selected).copied()
     }
 
+    /// What `method` signs in to, in its list's order: each name, and whether
+    /// it is configured. The root counts and names these, so its rows can
+    /// never disagree with the list one opens.
+    pub(crate) fn method_choices(&self, method: LoginMethod) -> Vec<(&str, bool)> {
+        match method {
+            LoginMethod::Subscription => self
+                .subscriptions
+                .iter()
+                .map(|s| (s.name.as_str(), s.configured))
+                .collect(),
+            LoginMethod::ApiKey => self
+                .providers
+                .iter()
+                .map(|p| (p.name.as_str(), p.configured))
+                .collect(),
+            LoginMethod::Local => self
+                .locals
+                .iter()
+                .map(|l| (l.name.as_str(), l.configured))
+                .collect(),
+        }
+    }
+
     /// Subscriptions whose id, name or description contains the query
-    /// (case-insensitive substring; all of them for an empty query), keeping
-    /// the injected order.
+    /// (case-insensitive substring; all of them for an empty query), in the
+    /// list's order.
     #[must_use]
     pub fn subscription_matches(&self) -> Vec<&SubscriptionChoice> {
         let query = self.query.to_lowercase();
@@ -555,11 +595,11 @@ impl KeyOnboarding {
     }
 
     /// Providers whose id, name or description contains the query
-    /// (case-insensitive substring; every provider for an empty query),
-    /// keeping the injected order. The description is matched for the same
-    /// reason the subscription list matches its own: the row shows a name,
-    /// and a user hunting for `claude` or `local` is describing what they
-    /// want rather than naming it.
+    /// (case-insensitive substring; every provider for an empty query), in
+    /// the list's order. The description is matched for the same reason the
+    /// subscription list matches its own: the row shows a name, and a user
+    /// hunting for `claude` or `local` is describing what they want rather
+    /// than naming it.
     #[must_use]
     pub fn matches(&self) -> Vec<&ProviderChoice> {
         let query = self.query.to_lowercase();
@@ -588,9 +628,8 @@ impl KeyOnboarding {
     }
 
     /// Local servers whose id, name or description contains the query
-    /// (case-insensitive substring; every one for an empty query), keeping
-    /// the injected order — so `ollama`, `studio` and `local` all find
-    /// theirs.
+    /// (case-insensitive substring; every one for an empty query), in the
+    /// list's order — so `ollama`, `studio` and `local` all find theirs.
     #[must_use]
     pub fn local_matches(&self) -> Vec<&LocalChoice> {
         let query = self.query.to_lowercase();
@@ -716,23 +755,36 @@ impl KeyOnboarding {
         self.selected = 0;
         self.query.clear();
     }
+
+    /// Step back to `step` with the row that was opened highlighted again:
+    /// backing out to take its neighbour is what Esc is mostly for. The search
+    /// that may have found it is gone, so `row` counts the whole list.
+    fn back_to(&mut self, step: KeyStep, row: Option<usize>) {
+        self.go(step);
+        self.selected = row.unwrap_or(0);
+    }
 }
 
 impl App {
     /// Open the inline `/login` onboarding flow with the given API-key
     /// provider, subscription and local server choices (built at the boundary
-    /// so the `configured` ✓ reflects real key resolution) and the
-    /// `~`-relative `.env` path the provider-step hint names. Starts on the
-    /// method step; abandons any band / palette / file picker / model picker
-    /// it shares the composer with, staying in [`View::Conversation`]. See
+    /// so each row's `✔ configured` reflects real key resolution) and the
+    /// `~`-relative `.env` path each list's subtitle names. The lists are put
+    /// in the order of the names they show: the boundary reads them by
+    /// provider id, which nobody on the page can see. Starts on the method
+    /// step; abandons any band / palette / file picker / model picker it
+    /// shares the composer with, staying in [`View::Conversation`]. See
     /// `docs/llm/llm.md`.
     pub fn open_key_onboarding(
         &mut self,
-        providers: Vec<ProviderChoice>,
-        subscriptions: Vec<SubscriptionChoice>,
-        locals: Vec<LocalChoice>,
+        mut providers: Vec<ProviderChoice>,
+        mut subscriptions: Vec<SubscriptionChoice>,
+        mut locals: Vec<LocalChoice>,
         env_path: impl Into<String>,
     ) {
+        providers.sort_by_key(|p| p.name.to_lowercase());
+        subscriptions.sort_by_key(|s| s.name.to_lowercase());
+        locals.sort_by_key(|l| l.name.to_lowercase());
         self.open_credentials(KeyOnboarding {
             providers,
             subscriptions,
@@ -884,28 +936,30 @@ impl App {
     /// Keys while `/login` or `/logout` is open. The steps have distinct
     /// grammars:
     ///
-    /// - **The lists** (method / subscription / provider / local / logout): ↑/↓ move
+    /// - **The questions** (the method root, and an account's sign-in method
+    ///   when it offers two): ↑/↓ move wrapping, Home/End jump, `Enter` takes
+    ///   the highlighted answer and a digit the one it numbers, `Esc` closes
+    ///   the root or steps back to the account list. No filter — a handful of
+    ///   rows is not a list to search — so typing does nothing else.
+    /// - **The lists** (subscription / provider / local / logout): ↑/↓ move
     ///   wrapping at the ends, PageUp/PageDown/Home/End jump (clamped),
     ///   type-to-filter with Backspace, `Enter` activates the highlighted row,
-    ///   `Esc` clears a non-empty filter then steps *back* (the method and
-    ///   logout roots close instead), `Ctrl+C` closes. The method step
-    ///   has no filter — three rows are a question, not a list to search —
-    ///   so typing there does nothing.
+    ///   `Esc` clears a non-empty filter, then steps back to the root (the
+    ///   logout list closes instead).
     /// - **Sign-out confirmation** starts on Cancel. A digit or Enter
     ///   picks an answer. Esc returns to the same search and selection.
-    /// - **Sign-in method** (a subscription offering two ways in): ↑/↓ move
-    ///   wrapping, Home/End jump, `Enter` opens the highlighted way's page,
-    ///   `Esc` steps back to the subscription list, `Ctrl+C` closes. No
-    ///   filter — it is a question with two answers — so typing does nothing.
     /// - **Device** (the sign-in page): `c` copies the code — or, on a
-    ///   browser flow, the link — once there is one, `Esc` cancels the
+    ///   browser flow, the link — while there is one to use, `Esc` cancels the
     ///   sign-in back to where it was opened from (the method choice, else
-    ///   the subscription list), `Ctrl+C` closes.
-    /// - **Key** (masked entry — or a host shown plain, [`KeyKind`]):
-    ///   printable keys and Backspace edit the field, `Enter` saves a
-    ///   non-empty value ([`Action::SaveApiKey`]) — or a host field's default
-    ///   when nothing was typed — and closes, `Esc` steps *back* to the
-    ///   provider list, `Ctrl+C` closes.
+    ///   the subscription list).
+    /// - **Key** (masked entry): printable keys and Backspace edit the field,
+    ///   `Enter` saves a non-empty value ([`Action::SaveApiKey`]) and closes,
+    ///   `Esc` steps back to the provider list.
+    /// - **Server** (a local server's address, then its token): see
+    ///   `on_key_server`.
+    ///
+    /// Every `Esc` that steps back highlights the row that was opened, and
+    /// `Ctrl+C` closes the flow from any step.
     ///
     /// Owns **every** key while open (routed at the top of [`on_key`]).
     ///
@@ -930,21 +984,19 @@ impl App {
         };
         match step {
             KeyStep::ConfirmLogout { selected } => self.on_key_logout_confirm(key, selected),
-            KeyStep::Method
-            | KeyStep::Subscription
-            | KeyStep::Provider
-            | KeyStep::Local
-            | KeyStep::Logout => self.on_key_login_list(key),
-            KeyStep::SigninMethod => self.on_key_signin_method(key),
+            KeyStep::Method | KeyStep::SigninMethod => self.on_key_login_question(key),
+            KeyStep::Subscription | KeyStep::Provider | KeyStep::Local | KeyStep::Logout => {
+                self.on_key_login_list(key)
+            }
             KeyStep::Device => self.on_key_device(key),
             KeyStep::Key => self.on_key_login_key(key),
             KeyStep::Server => self.on_key_server(key),
         }
     }
 
-    /// The shared grammar of the three list steps — navigation and
-    /// type-to-filter are identical; only `Enter` and `Esc` differ, and both
-    /// are one match on the step.
+    /// The shared grammar of the list steps — navigation and type-to-filter
+    /// are identical; only `Enter` and `Esc` differ, and both are one match on
+    /// the step.
     fn on_key_login_list(&mut self, key: KeyEvent) -> Action {
         let Some(onboarding) = self.key_onboarding.as_mut() else {
             return Action::None;
@@ -965,23 +1017,24 @@ impl App {
                     onboarding.selected = 0;
                     return Action::None;
                 }
-                // Esc closes either root. The sign-in lists go back a step.
-                if matches!(onboarding.step, KeyStep::Method | KeyStep::Logout) {
+                // `/logout` opens on its list; the sign-in lists go back a
+                // step, to the way in they came from.
+                if onboarding.step == KeyStep::Logout {
                     self.close_key_onboarding();
                     return Action::CloseKeyOnboarding;
                 }
-                onboarding.go(KeyStep::Method);
+                let step = onboarding.step;
+                let way = onboarding.methods().iter().position(|m| m.step() == step);
+                onboarding.back_to(KeyStep::Method, way);
             }
-            // The root shows no filter, so typing there opens none.
-            KeyCode::Backspace if onboarding.step != KeyStep::Method => {
+            KeyCode::Backspace => {
                 onboarding.query.pop();
                 onboarding.selected = 0;
             }
             KeyCode::Char(c)
-                if onboarding.step != KeyStep::Method
-                    && !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
                 onboarding.query.push(c);
                 onboarding.selected = 0;
@@ -991,20 +1044,68 @@ impl App {
         Action::None
     }
 
-    /// `Enter` on a list step: descend into what the highlighted row names.
+    /// Keys on a question — the root, and an account's sign-in method: ↑/↓
+    /// (wrapping), Home and End move, `Enter` takes the highlighted answer and
+    /// a digit the one it numbers, and `Esc` closes the root or steps back to
+    /// the account list. Everything else is swallowed: a handful of rows is
+    /// not a list to search, so there is no filter to type into.
+    fn on_key_login_question(&mut self, key: KeyEvent) -> Action {
+        let Some(onboarding) = self.key_onboarding.as_mut() else {
+            return Action::None;
+        };
+        let len = onboarding.list_len();
+        match key.code {
+            KeyCode::Up => onboarding.selected = wrap_step(onboarding.selected, len, -1),
+            KeyCode::Down => onboarding.selected = wrap_step(onboarding.selected, len, 1),
+            KeyCode::Home | KeyCode::PageUp => onboarding.selected = 0,
+            KeyCode::End | KeyCode::PageDown => onboarding.selected = len.saturating_sub(1),
+            KeyCode::Enter => return self.activate_login_row(),
+            // A digit past the rows names nothing and is ignored.
+            KeyCode::Char(c @ '1'..='9')
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                let index = (c as usize) - ('1' as usize);
+                if index < len {
+                    onboarding.selected = index;
+                    return self.activate_login_row();
+                }
+            }
+            KeyCode::Esc if onboarding.step == KeyStep::Method => {
+                self.close_key_onboarding();
+                return Action::CloseKeyOnboarding;
+            }
+            KeyCode::Esc => {
+                let left = onboarding.chosen_subscription.take();
+                onboarding.back_to(KeyStep::Subscription, left);
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// `Enter` on a question or a list: descend into what the highlighted row
+    /// names.
     fn activate_login_row(&mut self) -> Action {
         let Some(onboarding) = self.key_onboarding.as_mut() else {
             return Action::None;
         };
         match onboarding.step {
             KeyStep::Method => {
-                match onboarding.highlighted_method() {
-                    Some(LoginMethod::Subscription) => onboarding.go(KeyStep::Subscription),
-                    Some(LoginMethod::ApiKey) => onboarding.go(KeyStep::Provider),
-                    Some(LoginMethod::Local) => onboarding.go(KeyStep::Local),
-                    None => {}
+                if let Some(method) = onboarding.highlighted_method() {
+                    onboarding.go(method.step());
                 }
                 Action::None
+            }
+            KeyStep::SigninMethod => {
+                let Some(kind) = onboarding.highlighted_signin_kind() else {
+                    return Action::None;
+                };
+                let Some(choice) = onboarding.chosen_subscription().cloned() else {
+                    return Action::None;
+                };
+                onboarding.open_signin_page(&choice, kind)
             }
             KeyStep::Subscription => {
                 let Some(choice) = onboarding.highlighted_subscription().cloned() else {
@@ -1066,11 +1167,9 @@ impl App {
                 onboarding.step = KeyStep::ConfirmLogout { selected: 0 };
                 Action::None
             }
-            KeyStep::SigninMethod
-            | KeyStep::Device
-            | KeyStep::Key
-            | KeyStep::Server
-            | KeyStep::ConfirmLogout { .. } => Action::None,
+            KeyStep::Device | KeyStep::Key | KeyStep::Server | KeyStep::ConfirmLogout { .. } => {
+                Action::None
+            }
         }
     }
 
@@ -1115,38 +1214,6 @@ impl App {
         }
     }
 
-    /// Keys on the sign-in method choice: ↑/↓ (wrapping) and Home/End move,
-    /// `Enter` opens the highlighted way's page, `Esc` steps back to the
-    /// subscription list. Everything else is swallowed — two rows are a
-    /// question, not a list to search, so there is no filter to type into.
-    fn on_key_signin_method(&mut self, key: KeyEvent) -> Action {
-        let Some(onboarding) = self.key_onboarding.as_mut() else {
-            return Action::None;
-        };
-        let len = onboarding.list_len();
-        match key.code {
-            KeyCode::Up => onboarding.selected = wrap_step(onboarding.selected, len, -1),
-            KeyCode::Down => onboarding.selected = wrap_step(onboarding.selected, len, 1),
-            KeyCode::Home => onboarding.selected = 0,
-            KeyCode::End => onboarding.selected = len.saturating_sub(1),
-            KeyCode::Enter => {
-                let Some(kind) = onboarding.highlighted_signin_kind() else {
-                    return Action::None;
-                };
-                let Some(choice) = onboarding.chosen_subscription().cloned() else {
-                    return Action::None;
-                };
-                return onboarding.open_signin_page(&choice, kind);
-            }
-            KeyCode::Esc => {
-                onboarding.chosen_subscription = None;
-                onboarding.go(KeyStep::Subscription);
-            }
-            _ => {}
-        }
-        Action::None
-    }
-
     /// Keys on the device-code page: `c` copies the code, `Esc` cancels the
     /// sign-in back to where it was opened from — the method choice, with the
     /// way just tried still highlighted (codex's own browser page says "on a
@@ -1166,14 +1233,17 @@ impl App {
                     Action::CopyDeviceCode(target.to_string())
                 }),
             KeyCode::Esc => {
-                let tried = onboarding.device.take().map(|d| d.kind);
+                let left = onboarding.device.take();
                 if onboarding.chosen_subscription().is_some() {
-                    onboarding.go(KeyStep::SigninMethod);
-                    onboarding.selected = tried
-                        .and_then(|kind| onboarding.signin_kinds().iter().position(|k| *k == kind))
-                        .unwrap_or(0);
+                    let tried = left
+                        .and_then(|d| onboarding.signin_kinds().iter().position(|k| *k == d.kind));
+                    onboarding.back_to(KeyStep::SigninMethod, tried);
                 } else {
-                    onboarding.go(KeyStep::Subscription);
+                    let row = left.and_then(|d| {
+                        let mut rows = onboarding.subscriptions.iter();
+                        rows.position(|s| s.id == d.provider_id)
+                    });
+                    onboarding.back_to(KeyStep::Subscription, row);
                 }
                 Action::CancelDeviceLogin
             }
@@ -1206,9 +1276,9 @@ impl App {
             }
             KeyCode::Esc => {
                 // Step back to the provider list rather than closing outright.
-                onboarding.go(KeyStep::Provider);
+                let left = onboarding.chosen.take();
                 onboarding.key_input.clear();
-                onboarding.chosen = None;
+                onboarding.back_to(KeyStep::Provider, left);
                 Action::None
             }
             KeyCode::Backspace => {
@@ -1291,11 +1361,9 @@ impl App {
                 return Action::None;
             }
             (None, KeyCode::Esc) => {
-                // Back to the list, the row just left still highlighted.
                 let left = onboarding.chosen_local.take();
                 onboarding.server = None;
-                onboarding.go(KeyStep::Local);
-                onboarding.selected = left.unwrap_or(0);
+                onboarding.back_to(KeyStep::Local, left);
                 return Action::None;
             }
             (token_for, KeyCode::Backspace) => {

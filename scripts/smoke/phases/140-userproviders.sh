@@ -171,7 +171,7 @@ dump "launched over the user's providers.toml" "$start"
 expect_lacks "$start" -F "providers.toml:" "a valid providers.toml raised a toast"
 keys_list="$(p_key_list "$S140")" || fail "/login's API-key list did not open"
 dump "/login's API-key list" "$keys_list"
-expect_has "$keys_list" -E "Acme Cloud · ✔ configured" \
+expect_has "$keys_list" -E "Acme Cloud +✔ configured" \
 	"the user's provider is not a configured row (ACME_API_KEY did not resolve it)"
 for shipped in "Agent Zero API" "OpenRouter" "Venice" "Anthropic"; do
 	expect_has "$keys_list" -F "$shipped" \
@@ -223,8 +223,11 @@ dump "/login after the file grew mid-session" "$reread"
 expect_has "$reread" -F "Later Labs" "a provider added mid-session is not a row — /login did not re-read the file"
 expect_has "$reread" -F "$P_SHOWN: providers.zeta.base_url is not a known key — set api_base under [providers.zeta.kwargs] (+1 more)" \
 	"the misplaced base_url raised no toast naming the file and the fix"
-expect_lacks "$reread" -F "Zeta ·" "a block with no chat base became a row"
 expect_has "$reread" -F "Acme Cloud" "the edit cost the provider that was already there"
+# Searched for rather than looked for: a row this far down the alphabet can
+# be past the list's window.
+type_text "$S140" "zeta"
+wait_for 5 "$S140" -F "No matching providers" || fail "a block with no chat base became a row"
 p_close "$S140"
 # Said again at the next open — the first toast may have gone unseen.
 sleep 4.5 # outlast the first toast

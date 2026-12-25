@@ -35,9 +35,14 @@ Anything else that speaks the OpenAI API, such as Groq, DeepSeek, llama.cpp or
 vLLM, can be added in a file of your own: see
 [Add your own provider](#add-your-own-provider).
 
-Each list shows `✔ configured` beside the providers you have already
-connected, and you can type to filter it. Enter picks a provider and Esc steps
-back.
+The first page counts what you have already connected in each list and names
+what the highlighted one signs in to. Press **1**, **2** or **3** to open a
+list, or move to it with **↑/↓** and press **Enter**.
+
+Each list shows `✔ configured` beside the providers you have connected and
+describes the highlighted one. Type to search by name or description,
+**Enter** picks a provider, and **Esc** clears the search, then steps back to
+the row you came from.
 
 ## Sign in with an account
 
@@ -86,8 +91,8 @@ altogether.
 ## Add an API key
 
 1. Run `/login`, choose **Sign in with an API key**, and pick the provider.
-2. The page says where to create a key. Paste it (it shows as dots) and press
-   **Enter**.
+2. The page says where to create a key and where yours will be saved. Paste it
+   (it shows as dots) and press **Enter**.
 3. A message confirms where it went, such as
    `Saved OPENROUTER_API_KEY — run /model to use openrouter`.
 

@@ -39,10 +39,11 @@ service reached with a pasted key.
 
 ## The list
 
-The same list page the other two use: a `❯` filter, rows in the injected
-order (alphabetical by id, so `LM Studio` before `Ollama`), the `(n/total)`
-counter, `↑↓ navigate  enter connect  esc back`. Each row says `✔
-configured` or `◯ unconfigured`.
+The same list page the other two use (`docs/llm/llm.md`): `Select local
+server` over where an address is saved, the search line, the servers in name
+order (`LM Studio` before `Ollama`) with `✔ configured` or `◯ unconfigured`
+beside each, the highlighted one's description, the `(n/total)` counter, and
+`↑↓ navigate  enter connect  esc back`.
 
 **Configured means pointed at** (`tui::config::is_configured`, the rule
 `docs/providers/ollama.md` set out for Ollama): the provider's address variable
@@ -59,6 +60,7 @@ without being pointed at would paint `LM Studio unavailable` in red on every
 ```
 ────────────────────────────────────────────────
   Enter your LM Studio server URL                    (title)
+  Saved as LMSTUDIO_HOST in ~/.alter-zero/.env       (where a passing address goes)
 
   Open models running in LM Studio on your own       (the file's description)
   machine — nothing leaves it, and no key is …
@@ -73,6 +75,9 @@ without being pointed at would paint `LM Studio unavailable` in red on every
 ────────────────────────────────────────────────
 ```
 
+- **The line under the title names the variable and the file** a passing test
+  saves to: the address's here, the token's on the token step. An address the
+  provider block fixes is saved nowhere, so its page has no such line.
 - **The field shows the address as typed.** A URL typed blind is a URL typed
   wrong, so nothing is masked. Empty, it shows the **address in force**, dim:
   the variable's value when one is set (as stored), else the file's own

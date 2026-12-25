@@ -168,8 +168,9 @@ spinners' dots, bars and stars.
 - **Windows are short and centred** on the selection
   (`menu::centered_window`): five rows (`SETTINGS_MENU_MAX_ROWS`,
   `HOOKS_MENU_MAX_ROWS`, `MENU_MAX_COMMANDS`, `FILE_MENU_MAX_ROWS`), seven
-  for `/model` (`MODEL_MENU_MAX_ROWS`), ten for `/theme`
-  (`THEME_MENU_MAX_ROWS`), three on a compact page (`COMPACT_LIST_ROWS`).
+  for `/model` (`MODEL_MENU_MAX_ROWS`), eight for `/login`
+  (`LOGIN_MENU_MAX_ROWS`), ten for `/theme` (`THEME_MENU_MAX_ROWS`), three
+  on a compact page (`COMPACT_LIST_ROWS`).
 - **Columns hold still**: a column is sized from every row it could show,
   never the visible window or one row's text (the `/settings` value column,
   `/usage`'s one bar length). The `/model` tag is the exception so a long
@@ -220,17 +221,15 @@ page — is drawn in the composer's place.
   `model_view::model_rule` above and below, blocks joined by exactly one
   blank row — none against a rule, none stacked.
 - **A header names the page**: a picker's title over one dim line saying what
-  a choice changes and how far it reaches (`model_view::picker_header`); the
-  boxed and menu pages' title over a blurb one blank row down. Both wrap,
-  never cut.
+  a choice changes and how far it reaches; the boxed and menu pages' title
+  over a blurb one blank row down. Both wrap, never cut.
 - **The selection is one colour**: marker, number and label in
-  `model_selected_color()`, the label bold (`model_view::marked_row_head`);
-  other rows a marker-wide blank and `model_id_color()`; numbers,
-  descriptions and meta `model_meta_color()`.
-- **Detail goes under the list**: the `(n/total)` counter
-  (`model_view::list_counter_line`) and the highlighted row's description,
-  never a description per row. Where the width allows, a preview drawn by the
-  real renderer sits beside the list instead (`model_view::PreviewLayout`).
+  `model_selected_color()`, the label bold; other rows a marker-wide blank
+  and `model_id_color()`; numbers, descriptions and meta
+  `model_meta_color()`.
+- **Detail goes under the list**: the `(n/total)` counter and the highlighted
+  row's description, never a description per row. Where the width allows, the
+  description, or a preview drawn by the real renderer, sits beside the list.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
   Never open an empty page: a command with nothing to show raises an info
@@ -246,14 +245,15 @@ page — is drawn in the composer's place.
 | --- | --- |
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
 | search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
+| names, their states, the highlighted one described | `model_view::StatusListPage` |
 | a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
-| a placeholder; a terse hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row` |
+| a placeholder; a fitted hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row`, `model_view::spoken_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |
 | shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |
 | a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
-| a two-answer confirmation | `archive_view::confirmation_lines` |
+| a numbered answer; a confirmation | `archive_view::answer_line`; `archive_view::confirmation_lines` |
 | painting a framed page, its flow | `view_flow::render_framed_tail`, `view_flow::view_body_skip` |
 | the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
 | an overlay's title and rules | `transcript::overlay_header`, `transcript::labeled_separator` |
@@ -264,14 +264,14 @@ page — is drawn in the composer's place.
 
 - **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login`'s
   lists, `/logout`, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
-  `model_view::picker_page` over `picker_header`, the `❯` search line
-  (`model_view::search_line`), the window, counter, detail and hint. Typing
-  filters. `/model` aligns dim hyphenated provider tags four spaces past
-  the longest visible id, reserves the active check, narrows the gap to one
-  space before cutting long ids in the middle, and keeps the name and whole
-  capability facts as the window shrinks to three. Like `/skills`, its
-  search field suggests what to type and scrolls with the caret.
-  `/settings` and `/skills` match a row's description too.
+  `model_view::picker_page` over `picker_header`, the `❯` search line, the
+  window, counter, detail and hint. Typing filters. `/skills`, `/login`'s
+  lists and `/logout` are one page (`StatusListPage`). Their search field and
+  `/model`'s suggest what to type and scroll with the caret; they and
+  `/settings` match a row's description too. `/model` aligns dim provider
+  tags four spaces past the longest visible id, narrows that gap before
+  cutting an id in the middle, and keeps its capability facts whole as the
+  window shrinks to three.
   **Terminal title** follows **Thread title** in `/settings`
   (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
@@ -300,7 +300,8 @@ page — is drawn in the composer's place.
   A redirect or a web page answering Meta Muse's device sign-in is an error
   naming the host to check, never quoting the body.
 - **A question is not a list**: two or three rows asking *how*
-  (`Select login method`) get a title, no filter, a hidden cursor.
+  (`Select login method`) are a menu under a picker's header, each answer's
+  state in a column.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
 - **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
@@ -337,7 +338,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | dialect | shape | where |
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · ` with `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/model`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins`' pages |
-| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists and wait pages, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists, questions and waits, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
@@ -345,8 +346,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 A page keeps one dialect on every screen. A hint names keys in the order a
 user reaches for them — move, act, leave — and says what each does *now*
 (`esc to edit prev` while Esc would backtrack), from the predicate the key
-arm uses. It never names a key the page doesn't take. A terse hint is placed
-with `model_view::terse_hint_row`.
+arm uses. It never names a key the page doesn't take.
 
 ### Keys
 
@@ -549,7 +549,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login`, `/logout` | pickers, questions, forms, waits, `archive_view` confirmation | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
+| `login_view` | `/login`, `/logout` | `skills_view` pickers, `archive_view` questions, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |
@@ -602,17 +602,16 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   `background_view`; `wrap::ellipsize` keeps a space before its `…`
   (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
   reachable.
-- Eight copies of the frame's block-join loop wait for
+- Seven copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a shared helper.
-- Terse hints outside the confirmations and the `/login` and `/logout`
-  lists cut on a `…` rather than drop whole clauses.
+- Terse hints outside the confirmations, `/login` and `/logout` cut on a `…`
+  rather than drop whole clauses.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
 - Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
-  itself the resume picker's `❯`, and the `/login` code says `✓` where the
-  row shows `✔`.
+  itself the resume picker's `❯`.
 
 ## Keeping this page true
 

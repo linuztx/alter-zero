@@ -109,7 +109,7 @@ The split every subscription keeps (`docs/providers/chatgpt.md`):
 
 1. The **refresh token** — long-lived, persisted in the `.env` key store under
    the provider's `api_key_env` (`XAI_GROK_REFRESH_TOKEN` as shipped), the
-   store a pasted key lands in, so key resolution, the `/login` row's ✓ and
+   store a pasted key lands in, so key resolution, the `/login` row's ✔ and
    the next launch need no second mechanism.
 2. The **access token** — a JWT minted on demand at `POST {issuer}/oauth2/token`
    (`grant_type=refresh_token`, the client id and the refresh token,

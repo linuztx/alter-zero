@@ -172,7 +172,9 @@ widened for the split.
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
 | `context_view.rs` | The Ctrl+D context-debug overlay. |
 | `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/slash-commands/diff.md`). |
-| `resume_view.rs`, `model_view.rs`, `login_view.rs`, `background_view.rs` | The pickers and the manager band. |
+| `model_view.rs` | The inline `/model` picker, and the kit every page is built from: the header, search line, window, detail, hint and shedding ladder, and `StatusListPage`, the one list `/skills`, `/login` and `/logout` show (`docs/architecture/view-flow.md`). |
+| `login_view.rs` | The `/login` flow's pages — its two questions, its three lists, the sign-in, key and server pages — and `/logout`'s list and confirmation (`docs/llm/llm.md`, `docs/providers/copilot.md`, `docs/providers/logout.md`). |
+| `resume_view.rs`, `background_view.rs` | The session picker and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |
 | `ask_view.rs` | The `AskUserQuestion` modal: the chip strip, option pages, preview panel, review page (`docs/tools/ask.md`). |
 | `reasoning.rs` | The thinking stream's cells: the live `● Thinking…` block, the collapsed `Thought for …` line, and its Ctrl+O expansion (`docs/rendering/thinking-stream.md`). |

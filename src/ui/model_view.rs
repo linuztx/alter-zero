@@ -6,7 +6,7 @@
 //! field with `/skills` and the width-aware key guide with `/plugins`.
 
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, wrap_text};
 use super::*;
 
 /// A two-space-inset single-row line (placeholder / hint / description) in
@@ -26,13 +26,24 @@ pub(super) fn model_placeholder_row(text: &str, color: Color, width: u16) -> Lin
 /// for that last clause cuts it, on a `…`. Never through `wrap::wrap_text`,
 /// which would collapse the two spaces between its clauses.
 pub(super) fn terse_hint_row(text: &str, width: u16) -> Line<'static> {
-    let last = text.matches(TERSE_HINT_SEPARATOR).count();
+    fit_from_the_front(text, TERSE_HINT_SEPARATOR, width)
+}
+
+/// [`terse_hint_row`] for a spoken hint (`Enter to save · Esc to go back`).
+pub(super) fn spoken_hint_row(text: &str, width: u16) -> Line<'static> {
+    fit_from_the_front(text, FOOTER_SEPARATOR, width)
+}
+
+/// A hint whose clauses give way in the order they are written, the last —
+/// the key that closes — never.
+fn fit_from_the_front(text: &str, separator: &str, width: u16) -> Line<'static> {
+    let last = text.matches(separator).count();
     let ranked: Vec<(&str, u8)> = text
-        .split(TERSE_HINT_SEPARATOR)
+        .split(separator)
         .enumerate()
         .map(|(i, clause)| (clause, u8::try_from(last - i).unwrap_or(u8::MAX)))
         .collect();
-    fit_clauses(&ranked, TERSE_HINT_SEPARATOR, width)
+    fit_clauses(&ranked, separator, width)
 }
 
 /// [`model_placeholder_row`] behind `indent` — [`MODEL_DETAIL_INDENT`] for a
@@ -491,6 +502,213 @@ fn lay_beside(
             Line::from(spans)
         })
         .collect()
+}
+
+/// A [`StatusListPage`] row's status: a mark and the words for it
+/// (`✔ enabled`, `◯ unconfigured`), each in its own ink — the check alone is
+/// coloured, being what the eye hunts for down a column of names. One with no
+/// mark is its words (`/logout`'s `API key · in use`).
+pub(super) struct RowStatus {
+    pub mark: &'static str,
+    pub mark_color: Color,
+    pub words: String,
+    pub words_color: Color,
+}
+
+impl RowStatus {
+    /// The columns the whole status takes.
+    pub fn cols(&self) -> usize {
+        self.spans(true)
+            .iter()
+            .map(|span| cols(&span.content))
+            .sum()
+    }
+
+    /// The mark, then its words where the row has room for them.
+    pub fn spans(&self, with_words: bool) -> Vec<Span<'static>> {
+        let mut spans = Vec::with_capacity(3);
+        if !self.mark.is_empty() {
+            spans.push(Span::styled(self.mark, Style::new().fg(self.mark_color)));
+            if with_words {
+                spans.push(Span::raw(" "));
+            }
+        }
+        if with_words {
+            let ink = Style::new().fg(self.words_color);
+            spans.push(Span::styled(self.words.clone(), ink));
+        }
+        spans
+    }
+}
+
+/// One row of a [`StatusListPage`], and what its highlight previews.
+pub(super) struct StatusRow {
+    pub name: String,
+    pub status: RowStatus,
+    /// The preview's title: the name, or what to type for it.
+    pub title: String,
+    pub description: String,
+}
+
+/// The columns a [`StatusListPage`] seats its rows by: the widest name and
+/// the widest status the whole catalog can show, so no search, scroll or
+/// toggle moves a column.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct StatusColumns {
+    pub name: usize,
+    pub status: usize,
+}
+
+impl StatusColumns {
+    /// `{→ }{name}   {✔ enabled}`, every status on one column. On a narrow
+    /// terminal a recognizable part of the name stays and the mark stands for
+    /// its words; a status with no mark has nothing shorter to say, so it
+    /// keeps its seat and the name gives way.
+    fn row(self, row: &StatusRow, selected: bool, width: u16) -> Line<'static> {
+        let mark = cols(row.status.mark);
+        let room = usize::from(width).saturating_sub(row_head_cols());
+        let with_words = mark == 0
+            || room >= self.name.min(SKILLS_MIN_NAME_COLS) + SETTINGS_VALUE_GAP + self.status;
+        let (gap, status) = if with_words {
+            (SETTINGS_VALUE_GAP, self.status)
+        } else {
+            (1, mark)
+        };
+        let name_cols = self.name.min(room.saturating_sub(gap + status));
+        let name = ellipsize(&row.name, name_cols);
+        let pad = name_cols - cols(&name) + gap;
+        let mut spans = marked_row_head(&name, selected);
+        spans.push(Span::raw(" ".repeat(pad)));
+        spans.extend(row.status.spans(with_words));
+        clamp_spans(spans, usize::from(width))
+    }
+}
+
+/// A search-line picker whose rows each end on a status and whose highlighted
+/// row is described — beside the list once both columns fit, under it
+/// otherwise ([`PreviewLayout`]). `/skills`' page, and every `/login` and
+/// `/logout` list's.
+pub(super) struct StatusListPage {
+    pub header: Vec<Line<'static>>,
+    pub search: Line<'static>,
+    pub rows: Vec<StatusRow>,
+    pub selected: usize,
+    pub columns: StatusColumns,
+    /// The most rows the whole page lists at once.
+    pub max_rows: u16,
+    /// What stands in the list's place when it has no rows.
+    pub empty: Vec<Line<'static>>,
+    pub hint: Line<'static>,
+}
+
+impl StatusListPage {
+    /// The page on a terminal `height` rows tall: whole, then its description
+    /// cut short, then the compact page with the header kept, then the rungs
+    /// down to the search line alone ([`compact_page`]). Every reader (paint,
+    /// height, flow and caret) builds this same page.
+    pub fn lines(&self, width: u16, height: u16) -> Vec<Line<'static>> {
+        let tail = std::slice::from_ref(&self.hint);
+        let page = |mut body: Vec<Line<'static>>| {
+            body.push(self.hint.clone());
+            picker_page(&self.header, &self.search, body, width)
+        };
+        if self.rows.is_empty() {
+            // One gap either side of the placeholder, and no counter: nothing
+            // is selectable, and there is no window to compact.
+            let placeholder = || {
+                let mut body = vec![Line::default()];
+                body.extend_from_slice(&self.empty);
+                body.push(Line::default());
+                page(body)
+            };
+            let block = |max| placeholder_window(&self.empty, max);
+            return first_page_that_fits(
+                height,
+                &[&placeholder, &|| {
+                    compact_page(height, &self.search, &block, tail, width)
+                }],
+            );
+        }
+        let selected = self.selected.min(self.rows.len() - 1);
+        let layout = PreviewLayout {
+            list_cols: row_head_cols()
+                + self.columns.name.min(SKILLS_PREVIEW_NAME_MAX)
+                + SETTINGS_VALUE_GAP
+                + self.columns.status,
+            gap: THEME_PREVIEW_GAP,
+            min_cols: SKILLS_PREVIEW_MIN_COLS,
+        };
+        let window = |max, width| {
+            let (above, range, below) = list_window(self.rows.len(), selected, max);
+            let lines: Vec<Line<'static>> = range
+                .map(|i| self.columns.row(&self.rows[i], i == selected, width))
+                .collect();
+            (above, lines, below)
+        };
+        let listed = usize::from(self.max_rows);
+        let list = |width| {
+            let (_, mut lines, _) = window(listed, width);
+            lines.push(list_counter_line(selected, self.rows.len()));
+            lines
+        };
+        let highlighted = &self.rows[selected];
+        let whole = |limit| {
+            page(layout.body(width, &list, &|width| {
+                described_rows(highlighted, width, limit)
+            }))
+        };
+        // Beside the list, the title shares the first list row and the
+        // counter supplies one more row for prose. Stacked, keep one summary
+        // row before falling back to the compact page.
+        let short = if layout.fits_beside(width) {
+            self.rows.len().min(listed)
+        } else {
+            1
+        };
+        let window = |max| window(max, width);
+        first_page_that_fits(
+            height,
+            &[
+                &|| whole(None),
+                &|| whole(Some(short)),
+                &|| compact_page_with_header(&self.header, &self.search, &window, tail, width),
+                &|| compact_page(height, &self.search, &window, tail, width),
+            ],
+        )
+    }
+}
+
+/// A [`StatusListPage`]'s preview: the highlighted row's title, bold, over
+/// its description — which names it whole even where the list had to cut it.
+/// Both wrap on the whole page; `limit` cuts the title to one row and the
+/// description to that many. A row with no description is its title.
+fn described_rows(row: &StatusRow, width: u16, limit: Option<usize>) -> Vec<Line<'static>> {
+    let titles = if limit.is_some() {
+        vec![ellipsize(&row.title, usize::from(width))]
+    } else {
+        wrap_text(&row.title, width.max(1))
+    };
+    let mut lines: Vec<_> = titles
+        .into_iter()
+        .map(|title| Line::styled(title, Style::new().add_modifier(Modifier::BOLD)))
+        .collect();
+    if row.description.is_empty() {
+        return lines;
+    }
+    let mut description = wrap_text(&row.description, width.max(1));
+    if let Some(limit) = limit.filter(|&limit| description.len() > limit) {
+        description.truncate(limit);
+        if let Some(last) = description.last_mut() {
+            last.push_str(STATUS_ELLIPSIS);
+            *last = ellipsize(last, usize::from(width));
+        }
+    }
+    lines.extend(
+        description
+            .into_iter()
+            .map(|line| Line::styled(line, Style::new().fg(model_id_color()))),
+    );
+    lines
 }
 
 /// What one rung of a compact page keeps (`COMPACT_RUNGS`): the frame's

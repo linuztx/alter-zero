@@ -117,9 +117,10 @@ because there they say where one thing ends and the next begins.
 The cursor seats count from that edge: a picker's `❯` search line is found
 in the built page (`view_prompt_row`) rather than pinned — under its header
 on a page with room for one, straight under the top rule once a short
-terminal's rungs have shed it (*Below the compact page*) — a `/login`
-question's title is found the same way (`title_row`, the page's first text
-row), its device page's seat is row 1 (`DEVICE_CURSOR_ROW`), and a permission
+terminal's rungs have shed it (*Below the compact page*) — a page without one
+seats its hidden cursor on the highlighted row, found the same way
+(`menu_marker_seat`), `/login`'s device page, which has neither, on row 1
+(`DEVICE_CURSOR_ROW`), and a permission
 prompt's
 options sit `PERMISSION_TAIL_ROWS` — gap, hint, rule — above the region's
 bottom. The `/mcp` auth page's `URL >` field is **found** in the page the
@@ -165,15 +166,21 @@ the same thing in the same place on every one (`model_view`'s
   line, a placeholder standing in the list's place and the hint keep the
   frame's inset. Where the terminal has room for a preview beside the list,
   `/skills` shows the selected skill's `$name` and wrapped description in
-  that column. The preview moves below the list in a narrow terminal.
+  that column, as `/login`'s lists and `/logout` do the selected provider's
+  (one builder, `model_view::StatusListPage`). The preview moves below the
+  list in a narrow terminal.
 - **A header names the page**: a title in the pages' title dress over one dim
   line — `/skills`' catalog count, or for the others what a choice changes and
   where it is kept (`Changes take effect at once and persist across
-  sessions`, `The startup banner's art — saved for this directory`). It wraps
-  rather than cuts, and each subtitle fits a 60-column terminal on one row.
+  sessions`, `The startup banner's art — saved for this directory`, `Keys are
+  saved to ~/.alter-zero/.env for all directories`). It wraps
+  rather than cuts, and each subtitle fits a 60-column terminal on one row
+  unless it spells out a path, as `/login`'s do.
 - **Short windows.** Five rows (`SETTINGS_MENU_MAX_ROWS`, which `/skills`,
   `/mascot` and `/spinner` share; seven for `/model`), the selection riding
-  the middle, the counter under them saying where it stands. `/theme` keeps
+  the middle, the counter under them saying where it stands. `/login`'s lists
+  and `/logout` take eight (`LOGIN_MENU_MAX_ROWS`), so a provider of the
+  user's own scrolls none of the seven shipped keyed ones away. `/theme` keeps
   ten (`THEME_MENU_MAX_ROWS`): its rows and counter stand no taller than the
   preview beside them, so nearly the whole catalog shows at no cost in
   height. The previewed pickers count too, where they used to name what the
@@ -182,10 +189,10 @@ the same thing in the same place on every one (`model_view`'s
   row with them. On a short terminal `/model` can shrink from seven rows
   to three before giving up the capability summary and counter.
 - `/login`'s root asks its question in words — `Select login method` over
-  its three ways in — and so has no search line at all: typing does nothing
-  and the cursor hides there, as on the sign-in method choice, and its
-  ladder keeps the title in the search line's seat, the hidden cursor seated
-  on it wherever the rungs leave it (`docs/providers/copilot.md`).
+  its three ways in — and so has no search line at all: its rows are a menu's,
+  numbered with the `❯` on the highlighted one, typing filters nothing and the
+  cursor hides there, as on the sign-in method choice, and its ladder keeps
+  the title in the search line's seat (`docs/providers/copilot.md`).
 
 ## A page that sheds rows before it flows: the compact pages
 
