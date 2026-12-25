@@ -218,7 +218,7 @@ fn orbit(ms: u128) -> Vec<LitCell> {
     canvas.cells()
 }
 
-/// Bars that jump on beats of their own, each under a slower swell, so no two
+/// Bars struck by beats of their own, each under a slower swell, so no two
 /// keep together and the eye finds no loop.
 fn bars(ms: u128) -> Vec<LitCell> {
     let apart = SPINNER_BARS_APART.as_millis();
@@ -228,7 +228,7 @@ fn bars(ms: u128) -> Vec<LitCell> {
         .map(|(&(beat, swell), nth)| {
             // The swells start apart; the beats all start from silence.
             let loudness = breath(ms + nth * apart, swell);
-            bar(breath(ms, beat) * at_least(SPINNER_BARS_QUIET, loudness))
+            bar(strike(ms, beat) * at_least(SPINNER_BARS_QUIET, loudness))
         })
         .collect()
 }
@@ -365,6 +365,17 @@ fn swell(t: f32) -> f32 {
 /// A [`swell`] over each `period`, its way out the exact mirror of its way in.
 fn breath(ms: u128, period: Duration) -> f32 {
     swell(ping_pong(ms, period) / 2.0)
+}
+
+/// 0 to 1 and back over each `period` as a level meter's bar goes: up at once,
+/// in [`SPINNER_BARS_JUMP`] of it, and down over the rest.
+fn strike(ms: u128, period: Duration) -> f32 {
+    let at = phase(ms, period);
+    if at < SPINNER_BARS_JUMP {
+        at / SPINNER_BARS_JUMP
+    } else {
+        (1.0 - at) / (1.0 - SPINNER_BARS_JUMP)
+    }
 }
 
 /// 0 to 1 and back over each `period` as a thrown ball goes: fast off the

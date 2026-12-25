@@ -689,3 +689,27 @@ fn the_bars_each_keep_their_own_beat() {
     }
     assert_eq!(frame(Spinner::Bars, 0), "▁▁▁▁▁", "a turn opens on silence");
 }
+
+#[test]
+fn the_bars_jump_up_and_fall_back_slower() {
+    // As a level meter's do: struck by the beat, let go after it. Climbing as
+    // slowly as they fell, they breathed.
+    for bar in 0..5 {
+        let (mut up, mut down) = (0, 0);
+        let mut last = 0.0;
+        let mut climbing = false;
+        for ms in (0..60_000).step_by(8) {
+            let glyph = frame(Spinner::Bars, ms).chars().nth(bar);
+            let height = ink(glyph.expect("five bars"));
+            if height != last {
+                climbing = height > last;
+                last = height;
+            }
+            *(if climbing { &mut up } else { &mut down }) += 1;
+        }
+        assert!(
+            down * 2 > up * 3,
+            "bar {bar} climbs for {up} looks and falls for {down}"
+        );
+    }
+}

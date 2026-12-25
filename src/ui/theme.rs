@@ -3324,6 +3324,10 @@ pub(super) const SPINNER_BARS_BEATS: [(Duration, Duration); 5] = [
 pub(super) const SPINNER_BARS_APART: Duration = Duration::from_millis(370);
 pub(super) const SPINNER_BARS_QUIET: f32 = 0.45;
 
+/// How much of its beat a bar takes to jump up, as a level meter's does; it
+/// falls back over the rest.
+pub(super) const SPINNER_BARS_JUMP: f32 = 0.25;
+
 // --- Slash-command palette. A scrolling, single-line-per-command list pinned
 // **below the input box** (a third live-region band) whenever the input is a bare
 // command token. Each row is the `→ ` marker (on the selection) or its two-space

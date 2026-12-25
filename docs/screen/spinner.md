@@ -120,7 +120,9 @@ What makes each one work:
   what makes it chase rather than turn.
 - **`bars`** gives every bar a beat, and a slower swell that makes some beats
   louder than others. The periods share no small multiple, so no two bars fall
-  into step and the eye never finds the loop.
+  into step and the eye never finds the loop. Struck, a bar is up in a quarter
+  of its beat and falls back over the rest, as a level meter's does. Climbing
+  as slowly as it fell, it breathed.
 
 Every clock is folded in **whole milliseconds** before it becomes a fraction
 (`phase`, `ping_pong`, `hop`), so a way back retraces its way out dot for dot,
@@ -429,7 +431,7 @@ wears it.
   beside the list or under it.
 - `ui::spinner` (private) — `spinner_spans`, a function a style, the braille
   `Canvas` and the `bar` they draw with, and the motion curves (`phase`,
-  `ping_pong`, `swell`, `breath`, `hop`).
+  `ping_pong`, `swell`, `breath`, `strike`, `hop`).
 - `tui::spinner::Session::select_spinner`, `tui::config::{spinner_json_path,
   adopt_look, save_look}`.
 
@@ -456,7 +458,7 @@ wears it.
   the apex over a whole floor in that same dim, as long against one wall as the
   other, the star's twelve frames and that none is an emoji, the pen's trace
   with the gap ahead of it, the comet's fall and its tail, the one arc and its
-  length, the bars out of step.
+  length, the bars out of step and up faster than they come down.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
   at every phase (and opening with the ball on its floor), each style's first
   frame and its one separator space, and `render_live` wearing the session's
