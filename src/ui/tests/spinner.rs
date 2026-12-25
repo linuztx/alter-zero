@@ -734,6 +734,28 @@ fn the_whirl_chases_its_tail_clockwise_stretching_as_it_goes() {
 }
 
 #[test]
+fn the_whirl_is_brightest_at_its_head() {
+    // Lit all along, the arc was two cells of one light, and which way it
+    // turned was hard to tell. Its tail fades now, so it is seen to chase.
+    for ms in (0..1_440).step_by(10) {
+        // The head runs down the right cell for half a lap, then up the left.
+        let head = usize::from((90..450).contains(&(ms % 720)));
+        let spans = spans(Spinner::Whirl, ms);
+        assert_eq!(
+            spans[head].style.fg,
+            Some(header_gradient_at(head, 2)),
+            "the head is lit all the way up at {ms} ms"
+        );
+        let tail = &spans[1 - head];
+        assert!(
+            tail.content.trim().is_empty()
+                || light(tail.style.fg) < light(Some(header_gradient_at(1 - head, 2))),
+            "the tail glows less at {ms} ms: {tail:?}"
+        );
+    }
+}
+
+#[test]
 fn the_bars_jump_and_fall_back_each_on_its_own_beat() {
     let frames: Vec<Vec<usize>> = (0..12_000)
         .map(|ms| bars(&frame(Spinner::Bars, ms)))

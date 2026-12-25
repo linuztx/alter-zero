@@ -389,16 +389,19 @@ fn comet(elapsed: Duration) -> Vec<Span<'static>> {
 
 /// `whirl`: an arc running round a ring no bigger than two cells, stretching
 /// after its own tail over one lap and gathering itself over the next. It
-/// never catches it: a closed ring would stand still.
+/// never catches it: a closed ring would stand still. The tail fades, which
+/// is what shows the way it turns.
 fn whirl(elapsed: Duration) -> Vec<Span<'static>> {
     let mut track = Track::<SPINNER_WHIRL_CELLS>::new();
     let dots = SPINNER_WHIRL_RING.len();
     let head = step(elapsed, SPINNER_WHIRL_LAP, dots);
     let (short, long) = SPINNER_WHIRL_ARC;
     let stretch = swell(phase(elapsed, SPINNER_WHIRL_LAP * 2)) * (long - short) as f32;
-    for behind in 0..short + stretch.round() as usize {
+    let arc = short + stretch.round() as usize;
+    // The oldest first, so a cell shines as bright as its newest dot.
+    for behind in (0..arc).rev() {
         let (col, row) = SPINNER_WHIRL_RING[(head + dots - behind) % dots];
-        track.light(col, row, 1.0);
+        track.light(col, row, 1.0 - behind as f32 / arc as f32);
     }
     track.spans()
 }

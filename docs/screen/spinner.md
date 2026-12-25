@@ -126,11 +126,11 @@ One rule, `ui::spinner::glow`, colours all eleven:
   `docs/screen/header.md`), so the theme's accent rides the status line;
 - a light **going out** fades from the wash to the palette's `ember` role
   first (`spinner_ember_color()`, `docs/rendering/theme.md`): the comet's
-  tail, the trace behind the heartbeat's pen, a bar at its lowest. The ember
-  is fainter than the dim, so a dying light is never taken for something at
-  rest. The `ripple`'s ring is the exception. It is made of the water it runs
-  on, so it fades to the water's dim; ending in the ember it was a hole in
-  the water rather than a ring on it.
+  tail and the whirl's, the trace behind the heartbeat's pen, a bar at its
+  lowest. The ember is fainter than the dim, so a dying light is never taken
+  for something at rest. The `ripple`'s ring is the exception. It is made of
+  the water it runs on, so it fades to the water's dim; ending in the ember
+  it was a hole in the water rather than a ring on it.
 
 A part that dims without going out keeps a fifth of the wash
 (`SPINNER_LOW_LIGHT`). A cell is one glyph and so one colour, and a frame is
@@ -193,7 +193,8 @@ braille.
   burning, so the line is never bare.
 - **`whirl`** stretches its arc from two dots of the ring's eight to six over
   one lap and gathers it in over the next. It never closes the ring, which
-  would stand still.
+  would stand still. Its tail fades: in two cells lit alike it was hard to
+  tell which way it turned.
 - **`bars`** gives each bar a beat of its own under one longer measure, so
   no two move together and no bounce is quite the last one.
 
@@ -513,7 +514,7 @@ wears it.
   frames at the walls, a quarter hop in and at the apex, its floor under
   every cell, its rest against either wall and its gradient, the heartbeat's
   gap and falling light, the comet's fall and its burning tail, the whirl's
-  unbroken arc, the bars' quick rise and slow fall.
+  unbroken arc and its fading tail, the bars' quick rise and slow fall.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
   at every phase, every style opening the line one space before the verb, and
   `render_live` wearing the session's style.
