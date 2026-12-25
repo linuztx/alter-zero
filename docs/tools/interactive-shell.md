@@ -184,7 +184,7 @@ waits out the clock. Here the call returns when the command **settles**
   the process probe nor the progress-display check still indicates work;
 - the call's `timeout` passed.
 
-Five things look like a prompt and are not (`SessionIo`'s `awaiting_keys`):
+Six things look like a prompt and are not (`SessionIo`'s `awaiting_keys`):
 
 - **a busy program.** `Compiling foo... ` left open while the compiler runs,
   `Working... ` before a `sleep`, a download stalled mid-bar: the cursor sits
@@ -194,6 +194,19 @@ Five things look like a prompt and are not (`SessionIo`'s `awaiting_keys`):
   so too when it sees the only waits on things other than the terminal —
   an event loop's socket or timer, `Fetching... ` left open while a Go,
   Node or asyncio program waits on the network (*The kernel's word*, below);
+- **work that says so.** Where the kernel cannot tell — under `sudo`, behind
+  `docker run -it` or `ssh`, off Linux — the text the cursor was left behind
+  often can (`question::under_way`): an ellipsis after words (`checking for
+  gcc... `, `HTTP request sent, awaiting response... `), a percentage beside a
+  count, a rate or what it is busy with (`45% (450/1000)`, apt's `0%
+  [Working]`), a bar, a spinner's frame. `sudo apt install` came back `waiting
+  for input` at `Reading package lists... `, and on a Mac so did any build
+  that paused there. A line that asks is a prompt however it ends (`Press any
+  key to continue...`), as are a REPL's bare `... `, a pager's
+  `--More--(45%)` and a shell that shows its battery; and a program reading
+  key by key is asking for keys whatever it says. Of 2,890 strings the
+  programs of a machine leave open at the cursor the rule took 42 for work,
+  none of them a prompt;
 - **a display.** `gh run watch` switches to the alternate screen, redraws its
   status every few seconds and sleeps in between, reading no key — and a
   quiet alternate screen used to be the surest prompt there was: a wait on it
@@ -260,9 +273,8 @@ wait returns only on an exit, a prompt, or its timeout. That is what lets the
 model wait for a long command in one call instead of polling it. A wait also
 asks more of a prompt: one that appears during it must stay quiet for
 `WAIT_PROMPT_QUIET` (3 s), not 0.5 — the model waits because it believes the
-command busy, and a line a busy command leaves open while it works
-(`Reading package lists... `) looks just like a question. A real question
-still ends the wait within seconds.
+command busy, and a line a busy command leaves open while it works can look
+just like a question. A real question still ends the wait within seconds.
 
 **A screen not yet drawn** (`Screen::undrawn`, `Observation::undrawn`). btop
 1.4 switches to the alternate screen, then probes its GPU for seconds before
@@ -1385,7 +1397,8 @@ Three of this design's choices were kept over it:
   reports `Running` rather than `waiting for input` (the output still shows
   it), and a log line worded like a question, from a program that then goes
   quiet, reads as one; and
-  a busy command that leaves a line open (`Reading package lists... `) can
+  a busy command that leaves a line open without saying that it is at work
+  (`Fetching the index `) can
   read as a prompt to a launch or an input call after 0.5 s of quiet, and
   to a wait after 3 s. Hiding the cursor alone does not change that: a
   hidden question and a paused status line can look identical. A real

@@ -1,19 +1,22 @@
-//! Does a program ask something on a line of its own?
+//! What a program's last words say, where nothing else can tell whether it
+//! waits: does it ask something, or is it getting on with something?
 //! (`docs/tools/interactive-shell.md`, *A question on a line of its own*)
 //!
 //! Most prompts leave the cursor behind their text, and that alone tells
 //! them from output (`pty::session`). Others end the line first:
 //! `print("Continue? [y/N]")` and then `input()`, `echo "Enter your name:"`
 //! and then `read name`. The cursor is then where any line of log leaves it.
-//! The kernel still sees the read — where it can be asked; behind `sudo`,
-//! `ssh` or `docker run -it`, and off Linux, the words are all there is.
+//! And work leaves a line open too: `checking for gcc... `. The kernel still
+//! sees the read, or the work — where it can be asked; behind `sudo`, `ssh`
+//! or `docker run -it`, and off Linux, the words are all there is.
 //!
-//! So this reads them, for a program that has gone quiet and that nothing
-//! says is at work. It knows a question by its mark, a choice that offers a
-//! *no* (`[y/N]`, `(yes/no)`), a line asking for something to be entered,
-//! and `Press any key…`. It is meant to be wrong about a log line rarely, and
-//! a question it misses is reported as it always was: still running, with
-//! the words there to read.
+//! So this reads them, for a program that has gone quiet. [`asks`] knows a
+//! question by its mark, a choice that offers a *no* (`[y/N]`, `(yes/no)`), a
+//! line asking for something to be entered, and `Press any key…`. It is meant
+//! to be wrong about a log line rarely, and a question it misses is reported
+//! as it always was: still running, with the words there to read.
+//! [`under_way`] knows work by an ellipsis, a measure of how far it is or a
+//! spinner, and leaves every other open line the prompt it looks like.
 
 /// The longest line taken for a question, in characters: a paragraph that
 /// happens to end in `?` is output.
@@ -21,6 +24,9 @@ const QUESTION_MAX: usize = 400;
 
 /// The most choices looked past for the question above them.
 const CHOICES_MAX: usize = 20;
+
+/// The shortest run of one character that is a bar: Gradle's `<====--->`.
+const BAR_MIN: usize = 4;
 
 /// How many of the lines above the cursor are worth handing [`asks`]: the
 /// choices under a question, and a few blank lines among them.
@@ -80,6 +86,101 @@ pub fn asks<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
         .take(CHOICES_MAX + 1)
         .find(|line| is_question(line) || !is_choice(line))
         .is_some_and(is_question)
+}
+
+/// Does `line`, left open at the cursor, say that the program is getting on
+/// with something — by an ellipsis after its words (`checking for gcc... `),
+/// a measure of how far it is (`45% (450/1000)`, `[====>   ] 12/25`), or a
+/// spinner's frame before them? Never a line that asks (`Press any key to
+/// continue...`), and never a REPL's bare `... `.
+#[must_use]
+pub fn under_way(line: &str) -> bool {
+    let line = line.trim();
+    if asks_openly(line) {
+        return false;
+    }
+    let spinner = line.starts_with(|c| ('\u{2801}'..='\u{28ff}').contains(&c));
+    let ellipsis = line.ends_with("...") || line.ends_with('…');
+    (ellipsis && line.contains(char::is_alphabetic)) || spinner || has_bar(line) || measures(line)
+}
+
+/// Does a trimmed `line` with the cursor at its end ask, in more ways than one
+/// that ended would ([`is_question`])? `What is your name... `, `Password...`
+/// and `Waiting for your command...` end as work does.
+fn asks_openly(line: &str) -> bool {
+    let all = words(line);
+    let first = all.first().map_or("", String::as_str);
+    let last = all.last().map_or("", String::as_str);
+    is_question(line)
+        || matches!(
+            first,
+            "what" | "which" | "who" | "whose" | "where" | "when" | "why" | "how"
+        )
+        || ASKED_FOR.contains(&last)
+        || (first == "waiting"
+            && matches!(last, "input" | "key" | "keypress" | "command" | "commands"))
+}
+
+/// Does `line` say how far something is: a percentage beside a count
+/// (`45% (450/1000)`), what it is busy with (apt's `0% [Working]`) or a rate
+/// (`45%  1.20MB/s`)? A percentage alone may be a pager's (`--More--(45%)`) or
+/// a battery's in a shell's prompt.
+fn measures(line: &str) -> bool {
+    let mut after = None;
+    for (at, _) in line.match_indices('%') {
+        let digits = line[..at]
+            .rfind(|c: char| !c.is_ascii_digit() && c != '.')
+            .map_or(0, |before| before + 1);
+        // Its own word, or a bar's: `[ 45%]`.
+        let word = line[..digits]
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, '[' | '('));
+        if word && line[digits..at].parse::<f64>().is_ok_and(|n| n <= 100.0) {
+            after = Some(line[at + 1..].trim_start());
+            break;
+        }
+    }
+    let Some(after) = after else {
+        return false;
+    };
+    let count = after
+        .strip_prefix('(')
+        .and_then(|text| text.split_once(')'))
+        .and_then(|(count, _)| count.split_once('/'))
+        .is_some_and(|(done, of)| is_number(done) && is_number(of));
+    count
+        || (after.starts_with('[') && after.ends_with(']'))
+        || line
+            .split_whitespace()
+            .any(|word| word.trim_end_matches([',', ']', ')']).ends_with("B/s"))
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Does `line` draw a bar — a run of one bar character (`#####`, `━━━━`,
+/// `████`), or a bracketed one filling from the left (`[===>    ]`)?
+fn has_bar(line: &str) -> bool {
+    let mut run = 0;
+    let mut last = None;
+    for c in line.chars() {
+        run = if last == Some(c) { run + 1 } else { 1 };
+        last = Some(c);
+        if run >= BAR_MIN && matches!(c, '#' | '=' | '━' | '█' | '▓' | '▒' | '░') {
+            return true;
+        }
+    }
+    let Some((_, inside)) = line.split_once('[') else {
+        return false;
+    };
+    inside.split_once(']').is_some_and(|(bar, _)| {
+        bar.chars().count() > BAR_MIN
+            && bar
+                .chars()
+                .all(|c| matches!(c, ' ' | '=' | '>' | '#' | '-' | '.'))
+    })
 }
 
 /// Does a trimmed `line` ask for something?
@@ -335,6 +436,75 @@ mod tests {
         let long = format!("{} ok?", "lorem ipsum ".repeat(60));
         assert!(!asks([long.as_str()]), "a paragraph of output");
         assert!(!asks([]), "nothing printed");
+    }
+
+    #[test]
+    fn a_line_left_open_over_work_says_so() {
+        for line in [
+            "Working... ",
+            "Compiling foo…",
+            "checking for gcc... ",
+            "Reading package lists... ",
+            "(Reading database ... ",
+            "Unpacking libfoo (1.2-3) ...",
+            "HTTP request sent, awaiting response... ",
+            "Waiting for the database to come up....",
+            "Waiting for user service... ",
+            "0% [Working]",
+            "12% [3 Packages 2,345 kB/5,000 kB 47%]",
+            "<====---> 0% EXECUTING [0s]",
+            "Receiving objects:   0% (1/1000)",
+            "Receiving objects:  45% (450/1000), 1.20 MiB | 500.00 KiB/s",
+            " 45%|████▌     | 45/100 [00:10<00:12,  4.50it/s]",
+            "foo.tar.gz   45%[====>      ]   1.20M   500KB/s    eta 3s    ",
+            "######################                     45.0%",
+            "    ━━━━━━━━━━━━━━━━ 45.0/100.0 MB 5.2 MB/s eta 0:00:11",
+            "  1,234,567  45%    1.20MB/s    0:00:03  ",
+            "    Building [=======>          ] 12/25: serde",
+            "    Building [                  ] 0/25: serde",
+            "⠋ Installing dependencies",
+        ] {
+            assert!(under_way(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_is_not_work_under_way() {
+        for line in [
+            "",
+            ">>> ",
+            "... ",
+            "   ...: ",
+            "   ...> ",
+            "In [1]: ",
+            "irb(main):001:0> ",
+            "postgres=# ",
+            "root@host:/var/log# ",
+            "~/src ❯ ",
+            "[85%] me@host:~$ ",
+            "me@host 45% ",
+            "--More--(45%)",
+            "/etc/services lines 1-40/300 12%",
+            "notes.txt 45%",
+            "(END)",
+            "Name: ",
+            "Do you want to continue? [Y/n] ",
+            "Use 80% of the memory? ",
+            "Use 80% (40/50) of the memory? [y/N] ",
+            "Discount in %: ",
+            "Press any key to continue...",
+            "Press Enter to continue . . . ",
+            "Hit return for more...",
+            "Enter a value... ",
+            "Please type your message... ",
+            "What is your name... ",
+            "Password... ",
+            "Waiting for input... ",
+            "Waiting for your command... ",
+            "Pick one [ ] a [x] b: ",
+        ] {
+            assert!(!under_way(line), "{line:?}");
+        }
     }
 
     #[test]

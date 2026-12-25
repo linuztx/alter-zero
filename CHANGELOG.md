@@ -69,6 +69,11 @@ release heading when a version is cut.
   `ssh` or `docker run -it`, and everywhere on a Mac, so the agent waited for
   a program that was waiting for it. It now reads the words, and answers.
 
+- **`Reading package lists... ` is not a question.** Under `sudo`, behind
+  `docker run -it` or `ssh`, and everywhere on a Mac, a command that paused
+  with its line unfinished was reported as waiting for input half a second
+  later, and the agent could type an answer nobody had asked for.
+
 - **A background command that asks without a prompt is noticed.** A bare
   `read`, or one that comes up long after the command started, waited for
   good: the agent took the command for one still running. It is told within

@@ -1115,11 +1115,15 @@ impl IoState {
             )
     }
 
+    /// Is the cursor where a prompt leaves it, behind text that is not work
+    /// under way ([`question::under_way`]: `checking for gcc... `)?
     /// Hiding the cursor is common to both progress displays and prompt
     /// libraries. Reject it only with evidence of output being updated,
     /// retaining hidden menus and questions after their old rows are erased.
     fn prompt_by_cursor(&self, screen: &Screen) -> bool {
-        screen.cursor_mid_line() && !self.shows_progress()
+        screen.cursor_mid_line()
+            && !self.shows_progress()
+            && !question::under_way(&screen.before_cursor())
     }
 
     /// Positive progress evidence also prevents silence from ending an
@@ -3129,6 +3133,41 @@ mod tests {
             processed_output: true,
         });
         assert!(!waiting(&io));
+    }
+
+    #[test]
+    fn a_line_left_open_over_work_is_no_prompt() {
+        // `checking for gcc... `, `Reading package lists... `: the cursor sits
+        // after text, as at a prompt, and under sudo, behind docker run -it
+        // and on any system but Linux nothing sees the work behind it. A
+        // launch came back asking for input half a second into a build.
+        let waiting = |io: &SessionIo| io.waiting(WaitKind::Launch, io.origin_mark());
+        for probe in [Probe::Unknown, Probe::Polling] {
+            for line in ["Reading package lists... ", "0% [Working]", "⠋ Fetching"] {
+                let io = quiet_after(line.as_bytes(), probe, LONG);
+                assert!(!waiting(&io), "{probe:?} {line:?}");
+            }
+            for line in ["Name: ", "Press any key to continue...", "... "] {
+                let io = quiet_after(line.as_bytes(), probe, settle::PROMPT_QUIET);
+                assert!(waiting(&io), "{probe:?} {line:?}");
+            }
+        }
+        // A read the kernel sees is one whatever was said before it.
+        let io = quiet_after(b"Working... ", Probe::Reading, settle::PROMPT_QUIET);
+        assert!(waiting(&io));
+        // A program that reads key by key does so for keys.
+        let io = quiet_after(b"Type to search... ", Probe::Polling, LONG);
+        io.set_reading_keys(true);
+        assert!(waiting(&io));
+        // In the background it raises no notice, and a prompt still does.
+        let told = |line: &str| {
+            let io = SessionIo::new(true);
+            io.announce();
+            io.absorb(line.as_bytes());
+            io.take_unseen_prompt(Duration::ZERO)
+        };
+        assert!(!told("checking for gcc... "));
+        assert!(told("Overwrite it? "));
     }
 
     #[test]

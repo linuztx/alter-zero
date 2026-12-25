@@ -391,7 +391,7 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | `settle.rs` | When a waiting call returns — exit, prompt, line quiet, timeout. |
 | `probe.rs` | Linux's `/proc` answer to *is the program waiting for input*: the system call each of the session's threads is blocked in (`docs/tools/interactive-shell.md`). |
 | `go.rs` | Linux: was a program built by Go, whose reader may be any of its threads? Read off its ELF section names. |
-| `question.rs` | Does a line of output ask for an answer — a question mark, `[y/N]`, `Enter …:`, `Press any key` — where neither the cursor nor the kernel says so (`docs/tools/interactive-shell.md` *A question on a line of its own*). |
+| `question.rs` | What a line says where neither the cursor nor the kernel can: does it ask for an answer (a question mark, `[y/N]`, `Enter …:`, `Press any key`), or is work under way behind it (`Working... `, `45% (450/1000)`)? (`docs/tools/interactive-shell.md` *A question on a line of its own*). |
 | `pace.rs` | When the running cell is sent its next update — every interval, in a pause between two frames of the output. |
 | `report.rs` | What the model reads: the `Running`/`Stopped` frames over the output or the screen, and the model-only notes. |
 | `session.rs` | `SessionIo` — the two views, the wait, the look, the exit handshake the monitor and the calls share, and the knock that wakes a backed-off monitor when a call begins to wait. |
