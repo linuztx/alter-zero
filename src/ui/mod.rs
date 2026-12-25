@@ -91,6 +91,7 @@ mod spinner_view;
 mod sponsor_view;
 mod status;
 mod stream_render;
+mod strip_floor;
 mod table;
 mod tasks;
 mod theme;
@@ -186,6 +187,7 @@ pub use self::status::{
     status_line_with_verb, styled_status_line, summary_lines,
 };
 pub use self::stream_render::StreamRender;
+pub use self::strip_floor::StripFloor;
 pub use self::tasks::{checklist_lines, idle_task_lines, task_rows};
 pub use self::theme::{
     COMPACTED_NOTICE, LIVE_MIN_HEIGHT, REVIEW_PLUGIN_SCOPE, STATUS_FRAME_INTERVAL,

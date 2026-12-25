@@ -566,4 +566,19 @@ impl App {
     pub const fn stream_preview_rows(&self) -> u16 {
         self.stream_preview_rows
     }
+
+    /// Record how many rows the strip's preview slot must keep open for the
+    /// frame about to be drawn (`ui::StripFloor::settle`): the rows a cell
+    /// that just settled gave back, held blank so the composer does not rise
+    /// (`docs/architecture/slow-stream.md`).
+    pub fn set_strip_floor(&mut self, rows: u16) {
+        self.strip_floor = rows;
+    }
+
+    /// The rows the preview slot keeps open, as last injected by
+    /// [`set_strip_floor`](Self::set_strip_floor); 0 until a frame holds any.
+    #[must_use]
+    pub const fn strip_floor(&self) -> u16 {
+        self.strip_floor
+    }
 }

@@ -57,21 +57,40 @@ pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u
     preview + status
 }
 
-/// The number of **preview** content rows the streaming strip's content
-/// *wants* for `app` at `width` (0 during the pre-stream pause / when idle, so
-/// the strip drops the preview slot and its gap rather than leaving a stray
-/// blank — codex's behaviour). A running backend tool previews its *whole*
-/// collapsed cell (the wrapped header + `⎿ Running…`) so a long command isn't
-/// clipped live and the running state shows; a running `!` shell command and a
-/// streaming reply preview a single row.
+/// The number of **preview** rows the streaming strip *wants* for `app` at
+/// `width`: its content's (`content_preview_rows`), and never fewer than the
+/// rows held open for the next cell (`held_preview_rows`).
 ///
-/// This is what the content asks for, which on a small terminal is more than
+/// This is what the strip asks for, which on a small terminal is more than
 /// the region can give: the conversation view sizes itself from
 /// [`fitted_preview_rows`] instead, which is this clamped to
 /// [`preview_budget`]. Must match exactly what `preview_lines` builds before
-/// its own trim (they share this walk, so they agree by construction).
+/// its own trim (they share these walks, so they agree by construction).
 #[must_use]
 pub fn preview_rows(app: &App, width: u16) -> u16 {
+    content_preview_rows(app, width).max(held_preview_rows(app))
+}
+
+/// The rows the preview slot keeps open under its content while a turn runs
+/// ([`StripFloor`]), so a cell that settles shorter than it ran leaves the
+/// composer where it was. They are held for the turn's next cell, so there
+/// are none without a status line — the frame that ends the turn lets go of
+/// them whatever the last one held.
+pub(super) fn held_preview_rows(app: &App) -> u16 {
+    if strip_has_status(app) {
+        app.strip_floor()
+    } else {
+        0
+    }
+}
+
+/// The preview rows the strip's **content** fills (0 during the pre-stream
+/// pause / when idle, so the strip drops the preview slot and its gap rather
+/// than leaving a stray blank — codex's behaviour). A running backend tool
+/// previews its *whole* collapsed cell (the wrapped header + `⎿ Running…`) so
+/// a long command isn't clipped live and the running state shows; a running
+/// `!` shell command and a streaming reply preview a single row.
+pub(super) fn content_preview_rows(app: &App, width: u16) -> u16 {
     // Live cells — a running or queued call, a live agent group, a `write`
     // still being generated, the open collapsed group, an open thinking
     // phase, in the main conversation or the viewed agent's — preview whole:

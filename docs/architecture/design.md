@@ -62,7 +62,11 @@ release before replacing the running copy and its short name in place
     to interrupt)`, a
     codex/Claude-Code-style indicator (see *Status indicator* below) — then
     another blank gap row so the status clears the box's top rule. Idle, that
-    strip collapses and the box sits directly under the chat.
+    strip collapses and the box sits directly under the chat. While the turn
+    runs the box only ever goes down: a cell that settles shorter than it ran
+    leaves its rows to the strip until something else takes them
+    (`ui::StripFloor`, `docs/architecture/slow-stream.md` *The strip never
+    gives the composer's rows back*).
 - Type a message, press **Enter** to send. The user message is flushed to
   scrollback, then the dummy AI streams a reply.
 - **Streaming → scrollback, line by line.** As the reply grows, each wrapped

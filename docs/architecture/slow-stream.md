@@ -263,6 +263,63 @@ half-parsed — the screen scrolled, the region not yet repainted, the old
 footer a row up — and a real hop lasts a token where a torn frame lasts
 microseconds.
 
+## The strip never gives the composer's rows back
+
+The rule above holds inside one streamed reply. A turn is more than one: a
+thought, a sentence, a round of calls, another sentence. What is live in the
+strip settles **shorter than it ran**, and each time it does the region loses
+rows that never moved to scrollback. A thinking block of four rows commits
+one line and its spacer, so the composer rose three rows; the next words or
+the next call took them back, and it dropped again. Recorded from a turn that
+thinks, says a line and runs a tool, over and over, the way a model narrates
+its steps, with the thinking shown:
+
+| step | the composer | how long it stayed there |
+| --- | --- | --- |
+| the thought settles | 3 rows up | 25 ms |
+| the reply's first words | 3 rows down | until the next thought |
+
+Once a step, at whatever pace the model works. On a fast one it is a frame or
+two, which is a flicker of the whole box, its rules and the footer; on a slow
+one the box sits up there until the model has something to say. A lost
+connection's row, a queued call resolving into fewer rows than it waited in
+and a group's cell losing its hint did it too.
+
+So the invariant covers the turn: **while a turn runs, the composer never
+rises.** `ui::StripFloor` keeps how tall the strip stood on the last painted
+frame. Each frame, once the reply's preview has said its height and before
+anything is sized, the boundary calls `settle` with the rows waiting to
+commit: the strip must stay as tall as it was less what moves to scrollback,
+and the difference becomes `App::strip_floor`, the fewest rows
+`ui::preview_rows` may reserve. `ui::live::preview_lines` draws the rows it
+has and blank ones under them.
+
+- **They are held above the status line**, in the preview slot, so the status
+  line stands still with the box, and what comes next lands on them rather
+  than stacking under them. At most they are the last cell's rows, for as long
+  as the model takes to start the next one.
+- **One row to hold costs two.** The slot comes with its gap, so a strip one
+  row short opens the slot and steps down by one. Down is what a growing
+  region does anyway; the box never steps up.
+- **The rows above the box that come and go on their own aren't counted.** A
+  toast and a queued message sit straight above the composer, under the
+  status line, and leave when their time or their turn comes. Holding rows
+  for them would keep a hole where the user has just watched something go.
+- **It lets go** when the turn ends (the region is reseated under the turn's
+  last rows, `term::set_view_height`), under a modal, which paints no strip,
+  and on every purge rebuild (`StripFloor::restart`), whose box has no last
+  place to keep. Between turns it is always 0.
+- **A short terminal comes first.** The held rows are part of what
+  `ui::fitted_preview_rows` clamps, so they are the first to go when the
+  region has no room, and they never flow into scrollback: they are not
+  content (`docs/architecture/strip-flow.md`).
+
+It is one number about the frame, not about any cell, which is why it is not
+in the cells: each builder knows how tall it is, and none knows what stood in
+the strip before it or what has committed since. `StreamRender` keeps its own
+floor for the same reason one level down, where only it knows what it
+answered a token ago.
+
 ## What stays as it was, and why
 
 - **Every frame hides and re-shows the cursor.** 2 184 hides in the run. The
@@ -308,6 +365,12 @@ microseconds.
   a link's target streams, in a table or in prose).
 - `ui::tests::stream_stress`: the two tour tests above, and the no-shrink
   invariant inside `assert_stream_matches_batch` over the fuzz corpus.
+- `ui::tests::strip_floor`: a turn driven a frame at a time in the boundary's
+  order (an event, the commit, the preview, `settle`, the geometry): each way
+  a cell settles shorter, the row held above a single one, what lets go, and
+  `no_turn_ever_lifts_the_composer`, four hundred random turns of thoughts,
+  replies, calls and batches.
+  `held_rows_never_squeeze_or_flow_a_short_terminal` walks the heights.
 - `scripts/smoke.sh` Phase 121: the three watches, the settled transcript,
   the narrow session; Phase 15: the synchronized-update rule, its liveness
   check on the frames.

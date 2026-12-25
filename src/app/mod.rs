@@ -376,6 +376,10 @@ pub struct App {
     /// [`set_stream_preview_rows`]: App::set_stream_preview_rows
     /// [`set_status_times`]: App::set_status_times
     stream_preview_rows: u16,
+    /// The rows the strip's preview slot keeps open whatever it shows, so the
+    /// composer under it never rises mid-turn — injected each frame by
+    /// `ui::StripFloor` (`docs/architecture/slow-stream.md`).
+    strip_floor: u16,
     /// The live tool calls of the current turn, front-first: the front is the
     /// running (status [`ToolStatus::Running`]) or about-to-run call, and any
     /// calls behind it are [`ToolStatus::Waiting`] siblings of a **parallel

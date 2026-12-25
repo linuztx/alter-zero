@@ -11,8 +11,8 @@ use super::agent::agent_view_cell_lines;
 use super::assistant::expand_code_tabs;
 use super::file_cell::draft_cell_lines;
 use super::layout::{
-    fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
-    strip_other_rows, view_split,
+    content_preview_rows, fit_preview_rows, held_preview_rows, input_box, key_onboarding_rows,
+    live_layout, model_picker_rows, strip_other_rows, view_split,
 };
 use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
@@ -132,13 +132,31 @@ pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
 /// arriving, `StreamRender::preview`'s own rule), while a queue of live cells
 /// or a thinking block keeps its head (the running call, the `● Thinking…`
 /// header — the rows that say what is happening).
+///
+/// Content shorter than the rows held open for it ([`held_preview_rows`])
+/// stands on their first ones, the blank rest between it and the status line:
+/// where the next cell lands (`docs/architecture/slow-stream.md`).
 pub(super) fn preview_lines(
     app: &App,
     width: u16,
     stream_preview: Option<&[Line<'static>]>,
     rows: u16,
 ) -> Vec<Line<'static>> {
-    let rows = usize::from(rows);
+    let mut lines = content_preview_lines(app, width, stream_preview, usize::from(rows));
+    let held = usize::from(rows.min(held_preview_rows(app)));
+    if lines.len() < held {
+        lines.resize(held, Line::default());
+    }
+    lines
+}
+
+/// [`preview_lines`]' content, trimmed to `rows`.
+fn content_preview_lines(
+    app: &App,
+    width: u16,
+    stream_preview: Option<&[Line<'static>]>,
+    rows: usize,
+) -> Vec<Line<'static>> {
     // Live cells keep their head: the running call, the `● Thinking…`
     // header — the rows that say what is happening.
     if let Some(cells) = live_cell_lines(app, width) {
@@ -622,12 +640,14 @@ fn render_strip(
 /// the frontier's dropped rows are not lost — they are the rows *about to be*
 /// committed — and flowing a frontier that grows on every chunk would re-sign
 /// the flow, and purge-rebuild the screen, once per chunk
-/// (`docs/architecture/strip-flow.md`).
+/// (`docs/architecture/strip-flow.md`). So are the rows **held** open under a
+/// cell: they say nothing, so a region without room for them drops them.
 pub(super) fn strip_content_preview_rows(app: &App, width: u16, term_height: u16) -> u16 {
+    let fitted = fitted_preview_rows(app, width, term_height);
     if strip_preview_is_live_cells(app) {
-        preview_rows(app, width)
+        content_preview_rows(app, width).max(fitted)
     } else {
-        fitted_preview_rows(app, width, term_height)
+        fitted
     }
 }
 

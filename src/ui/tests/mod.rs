@@ -66,6 +66,7 @@ mod sponsor_view;
 mod status;
 mod stream_render;
 mod stream_stress;
+mod strip_floor;
 mod table;
 mod tasks;
 mod theme_view;

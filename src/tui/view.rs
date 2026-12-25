@@ -259,6 +259,16 @@ impl Session<'_> {
             // count so the layout reserves it. See `docs/rendering/markdown.md`,
             // `docs/rendering/table-streaming.md`.
             let preview = self.stream_preview_lines();
+            // What settled since the last frame may have shrunk the strip by
+            // more than it commits: the rows between are held, so the
+            // composer stays where it is (docs/architecture/slow-stream.md).
+            let screen = self.term.screen();
+            self.strip_floor.settle(
+                &mut self.app,
+                screen.width,
+                screen.height,
+                self.term.pending_rows(),
+            );
             let height = self.live_region_height();
             self.pose_banner();
             let app = &self.app;
@@ -680,6 +690,9 @@ impl Session<'_> {
             // multi-row) that `live_region_height` below must reserve
             // (docs/rendering/table-streaming.md).
             let preview = self.stream_preview_lines();
+            // Laid out afresh, the strip has no last frame to keep level with.
+            self.strip_floor
+                .restart(&mut self.app, screen.width, screen.height);
             let height = self.live_region_height();
             let tail = ui::repaint_tail(
                 // Only what has actually reached scrollback: the open
@@ -778,6 +791,8 @@ impl Session<'_> {
             // skipped it squeezed a multi-row frontier back to one row for
             // that frame (`docs/agents/agent-view-streaming.md`).
             let preview = self.stream_preview_lines();
+            self.strip_floor
+                .restart(&mut self.app, screen.width, screen.height);
             let height = self.live_region_height();
             // The agent's run is read where it is — borrowed beside
             // `agent_render`, never copied — and its tail is the main view's:

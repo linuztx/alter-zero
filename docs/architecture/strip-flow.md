@@ -102,6 +102,17 @@ the screen, once per chunk. So `strip_content_preview_rows` gives the frontier
 the **reserved** count and it contributes nothing to the flow; only live cells,
 which reach no buffer until they resolve, flow.
 
+### Held rows never flow either
+
+While a turn runs the strip keeps blank rows open where a cell has settled, so
+the composer doesn't rise (`docs/architecture/slow-stream.md` *The strip never
+gives the composer's rows back*). They are geometry, not content:
+`strip_content_preview_rows` asks for the cells' own rows
+(`content_preview_rows`) or what the region reserved, whichever is more, and
+never for the rows held beyond that. On a terminal too short for both, the
+held rows are what the clamp takes first, and the flow is signed and cut
+exactly as it would be with nothing held.
+
 ### Scope: the composer path only
 
 The strip flows while the composer is on screen. A composer-replacing view

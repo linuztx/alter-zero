@@ -70,6 +70,9 @@ never repainted; only the live region at the bottom is redrawn.
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
   the preview gives way first (`docs/architecture/strip-flow.md`).
+- While a turn runs the strip keeps the rows it has taken (`ui::strip_floor`):
+  what leaves it leaves blanks, and the box goes down, never up
+  (`docs/architecture/slow-stream.md`).
 
 ## Tokens
 

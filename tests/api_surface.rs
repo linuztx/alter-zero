@@ -466,6 +466,7 @@ use alter_zero::ui::{
     SessionTranscript,
     SessionTranscriptJob,
     StreamRender,
+    StripFloor,
     TRANSCRIPT_WARM_WINDOW,
     TranscriptCache,
     TranscriptEntry,

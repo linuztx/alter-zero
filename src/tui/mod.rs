@@ -160,6 +160,10 @@ pub(crate) struct Session<'t> {
     /// The same, for an open agent session view's own transcript
     /// (`docs/agents/agent-tool.md`).
     agent_render: ui::StreamRender,
+    /// The rows the last frame's streaming strip stood at, which the next one
+    /// keeps so the composer never rises mid-turn
+    /// (`docs/architecture/slow-stream.md`).
+    strip_floor: ui::StripFloor,
     /// Which live cells blinked in the last frame, so a cell that opens does
     /// it on a lit bullet (`docs/rendering/tool-pulse.md`).
     blink: ui::BulletBlink,
