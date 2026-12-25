@@ -469,9 +469,10 @@ pub struct McpPromptCommand {
 }
 
 impl McpPromptCommand {
-    /// The command as the screen names it: `/vercel:vercel_help (MCP)`. Also
-    /// the label its text is recorded under, which is how a recorded note is
-    /// known for a prompt's ([`is_prompt_label`]).
+    /// The label the prompt's text is recorded under, and Ctrl+O's heading for
+    /// it: `/vercel:vercel_help (MCP)`. A recorded note is known for a prompt's
+    /// by it ([`is_prompt_label`]), so it keeps this spelling whatever the
+    /// palette's row says.
     #[must_use]
     pub fn display_name(&self) -> String {
         format!("/{}{MCP_DISPLAY_SUFFIX}", self.name)

@@ -54,7 +54,7 @@ come last.
 | `/discord` | Join the community on Discord | |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
-| `/server:prompt` | Run a prompt one of your MCP servers offers, shown as `/server:prompt (MCP)`. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
+| `/server:prompt` | Run a prompt one of your MCP servers offers, tagged `[MCP]` in the list. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
 
 ## Keys in the composer
 
