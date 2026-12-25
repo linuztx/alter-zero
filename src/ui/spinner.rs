@@ -3,8 +3,8 @@
 //! default).
 //!
 //! Each style draws one thing that really moves, at the pace it really moves
-//! at: a swell rolls by for seconds, a meteor is gone in under one. They
-//! share two canvases, a braille [`Track`] and a row of block [`bars`], and
+//! at: a swell rolls by for seconds, a comet crosses in under one. They
+//! share two canvases, a braille [`Track`] and a row of [`block_bars`], and
 //! one rule of light ([`glow`]): what rests wears the line's dim, what moves
 //! wears the banner's wash by where it is, and a light going out fades to an
 //! ember first. The glyphs, sizes and times are in `theme`.
@@ -31,16 +31,16 @@ use crate::app::Spinner;
 pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration) -> Vec<Span<'static>> {
     match spinner {
         Spinner::Tide => tide(elapsed),
-        Spinner::Breath => breath(elapsed),
-        Spinner::Helix => helix(elapsed),
         Spinner::Ripple => ripple(elapsed),
-        Spinner::Gravity => gravity(elapsed),
+        Spinner::Helix => helix(elapsed),
+        Spinner::Wave => wave(elapsed),
+        Spinner::Sparkle => sparkle(elapsed),
         Spinner::Orbit => orbit(elapsed),
-        Spinner::Cradle => cradle(elapsed),
+        Spinner::Gravity => gravity(elapsed),
         Spinner::Heartbeat => heartbeat(elapsed),
+        Spinner::Comet => comet(elapsed),
         Spinner::Whirl => whirl(elapsed),
-        Spinner::Tempo => tempo(elapsed),
-        Spinner::Meteor => meteor(elapsed),
+        Spinner::Bars => bars(elapsed),
     }
 }
 
@@ -187,14 +187,24 @@ impl<const CELLS: usize> Track<CELLS> {
     }
 }
 
-/// `count` block **bars** side by side, each `height(bar)` tall: from 0, the
-/// lowest bar, so the row never has a hole in it, to 1, [`SPINNER_BARS`]'
+/// One wave as long as the track, `rolled` of its length along: how high it
+/// stands at dot column `col`, from -1 in the trough to 1 on the crest, and
+/// the dot row nearest that.
+fn undulation(col: usize, rolled: f32) -> (f32, usize) {
+    let cols = Track::<SPINNER_TRACK_CELLS>::COLS as f32;
+    let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR as f32;
+    let height = (TAU * ((col as f32 + 0.5) / cols - rolled)).sin();
+    (height, ((1.0 - height) / 2.0 * floor).round() as usize)
+}
+
+/// `count` **block bars** side by side, each `height(bar)` tall: from 0, the
+/// lowest bar, so the row never has a hole in it, to 1, [`SPINNER_BLOCK_BARS`]'
 /// `crest`th. The higher a bar stands, the brighter it glows.
-fn bars(count: usize, crest: usize, height: impl Fn(usize) -> f32) -> Vec<Span<'static>> {
+fn block_bars(count: usize, crest: usize, height: impl Fn(usize) -> f32) -> Vec<Span<'static>> {
     frame_spans((0..count).map(|bar| {
         let height = height(bar);
         let step = (height * (crest - 1) as f32).round() as usize;
-        (SPINNER_BARS[step], glow(bar, count, dimmed(height)))
+        (SPINNER_BLOCK_BARS[step], glow(bar, count, dimmed(height)))
     }))
 }
 
@@ -204,32 +214,9 @@ fn bars(count: usize, crest: usize, height: impl Fn(usize) -> f32) -> Vec<Span<'
 /// view.
 fn tide(elapsed: Duration) -> Vec<Span<'static>> {
     let rolled = phase(elapsed, SPINNER_TIDE_PERIOD);
-    bars(SPINNER_TRACK_CELLS, SPINNER_TIDE_CREST, |cell| {
+    block_bars(SPINNER_TRACK_CELLS, SPINNER_TIDE_CREST, |cell| {
         swell(cell as f32 / SPINNER_TRACK_CELLS as f32 - rolled)
     })
-}
-
-/// `breath`: an orb that fills, holds, lets go for longer than it filled, as
-/// a breath at rest does, and waits a moment before the next.
-fn breath(elapsed: Duration) -> Vec<Span<'static>> {
-    let [filling, held, emptying] = [SPINNER_BREATH_IN, SPINNER_BREATH_HOLD, SPINNER_BREATH_OUT]
-        .map(|part| part.as_millis() as usize);
-    let ms = into_cycle(elapsed, SPINNER_BREATH_PERIOD);
-    let full = if ms < filling {
-        ms as f32 / filling as f32
-    } else {
-        // Never fuller than full, which is the hold, nor emptier than empty,
-        // which is the rest.
-        let left = (filling + held + emptying).saturating_sub(ms);
-        left.min(emptying) as f32 / emptying as f32
-    };
-    let size = full * (SPINNER_BREATH_ORBS.len() - 1) as f32;
-    let orb = SPINNER_BREATH_ORBS[size.round() as usize];
-    frame_spans(
-        orb.into_iter()
-            .enumerate()
-            .map(|(cell, glyph)| (glyph, glow(cell, orb.len(), dimmed(full)))),
-    )
 }
 
 /// `helix`: two strands turning about the line, each the other's mirror,
@@ -237,12 +224,9 @@ fn breath(elapsed: Duration) -> Vec<Span<'static>> {
 fn helix(elapsed: Duration) -> Vec<Span<'static>> {
     let mut track = Track::<SPINNER_TRACK_CELLS>::new();
     let turned = phase(elapsed, SPINNER_HELIX_PERIOD);
-    let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
-    let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR;
-    for col in 0..cols {
-        let height = (TAU * ((col as f32 + 0.5) / cols as f32 - turned)).sin();
-        let row = ((1.0 - height) / 2.0 * floor as f32).round() as usize;
-        for strand in [row, floor - row] {
+    for col in 0..Track::<SPINNER_TRACK_CELLS>::COLS {
+        let (height, row) = undulation(col, turned);
+        for strand in [row, Track::<SPINNER_TRACK_CELLS>::FLOOR - row] {
             track.light(col, strand, dimmed(height * height));
         }
     }
@@ -283,6 +267,26 @@ fn ripple(elapsed: Duration) -> Vec<Span<'static>> {
         }
     }
     track.spans()
+}
+
+/// `wave`: one line of dots, a whole wave long, rolling down the track. It
+/// shines on its crest and is low in its trough.
+fn wave(elapsed: Duration) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+    let rolled = phase(elapsed, SPINNER_WAVE_PERIOD);
+    for col in 0..Track::<SPINNER_TRACK_CELLS>::COLS {
+        let (height, row) = undulation(col, rolled);
+        track.light(col, row, dimmed((1.0 + height) / 2.0));
+    }
+    track.spans()
+}
+
+/// `sparkle`: a star opening from a point to full bloom and closing the way
+/// it opened. What grows is the star: its light holds.
+fn sparkle(elapsed: Duration) -> Vec<Span<'static>> {
+    let last = SPINNER_SPARKLE_STARS.len() * 2 - 1;
+    let at = step(elapsed, SPINNER_SPARKLE_PERIOD, last + 1);
+    frame_spans([(SPINNER_SPARKLE_STARS[at.min(last - at)], glow(0, 1, 1.0))])
 }
 
 /// `gravity`: a ball ping-ponging along a dim floor at constant speed, one
@@ -338,32 +342,6 @@ fn moon(elapsed: Duration) -> (usize, usize) {
     SPINNER_ORBIT_PATH[0]
 }
 
-/// `cradle`: Newton's cradle. The left ball swings out and back, the click
-/// passes through the middle one, and the right one swings in its turn: a
-/// pendulum, so it hangs at the top of each swing and is quickest as it
-/// strikes.
-fn cradle(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
-    let swing = (TAU * phase(elapsed, SPINNER_CRADLE_PERIOD)).sin().abs();
-    let out = (swing * SPINNER_CRADLE_REACH).round() as usize;
-    let lift = (swing * swing * 2.0).round() as usize;
-    let mut swinging = |col: usize| {
-        let wash = glow(col / 2, SPINNER_TRACK_CELLS, 1.0);
-        track.ball(col, lift, Some(wash));
-    };
-    let [left, middle, right] = SPINNER_CRADLE_BALLS;
-    let resting = if step(elapsed, SPINNER_CRADLE_PERIOD, 2) == 0 {
-        swinging(left - out);
-        right
-    } else {
-        swinging(right + out);
-        left
-    };
-    track.ball(middle, 0, None);
-    track.ball(resting, 0, None);
-    track.spans()
-}
-
 /// `heartbeat`: a monitor's trace. The pen draws the beat across the line,
 /// the line burning down behind it, and a gap runs ahead of the pen so it
 /// never meets what it drew the last time over.
@@ -378,6 +356,35 @@ fn heartbeat(elapsed: Duration) -> Vec<Span<'static>> {
         let (top, bottom) = SPINNER_HEARTBEAT_TRACE[col];
         for row in top..=bottom {
             track.light(col, row, 1.0 - behind as f32 / trace as f32);
+        }
+    }
+    track.spans()
+}
+
+/// `comet`: a head two dots deep falling across, in high on the left and out
+/// low on the right, every column it has crossed burning out behind it. The
+/// next comes in while the last one's tail still glows, so the line is never
+/// bare.
+fn comet(elapsed: Duration) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+    let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
+    for col in 0..cols {
+        // How long ago the head reached this column, counted a comet on: a
+        // turn opens with the tail of the one before it.
+        let reached = SPINNER_COMET_STEP * col as u32;
+        let since = into_cycle(
+            elapsed + SPINNER_COMET_PERIOD - reached,
+            SPINNER_COMET_PERIOD,
+        );
+        let light = 1.0 - since as f32 / SPINNER_COMET_BURN.as_millis() as f32;
+        if light <= 0.0 {
+            continue;
+        }
+        let across = col as f32 / (cols - 1) as f32;
+        let row = (across * SPINNER_COMET_FALL).round() as usize;
+        track.light(col, row, light);
+        if since < SPINNER_COMET_HEAD.as_millis() as usize {
+            track.light(col, row + 1, light);
         }
     }
     track.spans()
@@ -399,43 +406,20 @@ fn whirl(elapsed: Duration) -> Vec<Span<'static>> {
     track.spans()
 }
 
-/// `tempo`: a level meter playing. Each bar jumps and falls back on a beat
+/// `bars`: a level meter playing. Each bar jumps and falls back on a beat
 /// of its own, and a longer measure swells under them all, so no two bars
 /// move together and no bounce is quite the last one.
-fn tempo(elapsed: Duration) -> Vec<Span<'static>> {
-    let measure = phase(elapsed, SPINNER_TEMPO_MEASURE);
-    bars(SPINNER_TEMPO_BEATS.len(), SPINNER_TEMPO_CREST, |bar| {
-        let apart = bar as f32 * SPINNER_TEMPO_STAGGER;
-        let beat = (phase(elapsed, SPINNER_TEMPO_BEATS[bar]) + apart).fract();
-        let bounce = if beat < SPINNER_TEMPO_ATTACK {
-            beat / SPINNER_TEMPO_ATTACK
+fn bars(elapsed: Duration) -> Vec<Span<'static>> {
+    let measure = phase(elapsed, SPINNER_BARS_MEASURE);
+    block_bars(SPINNER_BARS_BEATS.len(), SPINNER_BARS_CREST, |bar| {
+        let apart = bar as f32 * SPINNER_BARS_STAGGER;
+        let beat = (phase(elapsed, SPINNER_BARS_BEATS[bar]) + apart).fract();
+        let bounce = if beat < SPINNER_BARS_ATTACK {
+            beat / SPINNER_BARS_ATTACK
         } else {
-            (1.0 - beat) / (1.0 - SPINNER_TEMPO_ATTACK)
+            (1.0 - beat) / (1.0 - SPINNER_BARS_ATTACK)
         };
-        let loudness = SPINNER_TEMPO_QUIET + (1.0 - SPINNER_TEMPO_QUIET) * swell(measure + apart);
+        let loudness = SPINNER_BARS_QUIET + (1.0 - SPINNER_BARS_QUIET) * swell(measure + apart);
         bounce * loudness
     })
-}
-
-/// `meteor`: a bright body crossing at full tilt, and the embers it sheds,
-/// scattered and burning out one by one where they fell. The last still
-/// glows as the next meteor comes in, so the line is never bare.
-fn meteor(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
-    let crossing = SPINNER_METEOR_CROSSING.as_millis() as usize;
-    let head = into_cycle(elapsed, SPINNER_METEOR_PERIOD) * SPINNER_METEOR_EMBERS.len() / crossing;
-    for (col, (row, burns)) in SPINNER_METEOR_EMBERS.into_iter().enumerate() {
-        match head.checked_sub(col) {
-            Some(behind) if behind < SPINNER_METEOR_BODY => {
-                track.light(col, 1, 1.0);
-                track.light(col, 2, 1.0);
-            }
-            Some(behind) if behind < burns => {
-                track.light(col, row, 1.0 - behind as f32 / SPINNER_METEOR_FADE);
-            }
-            // Burnt out, or not reached yet.
-            _ => {}
-        }
-    }
-    track.spans()
 }

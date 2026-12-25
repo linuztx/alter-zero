@@ -10,8 +10,8 @@ use crate::app::{Spinner, Theme};
 use crate::ui::palette::with_theme;
 use crate::ui::spinner::spinner_spans;
 use crate::ui::theme::{
-    SPINNER_ORBIT_PATH, SPINNER_ORBIT_STAY, STATUS_FRAME_INTERVAL, header_gradient_at,
-    header_gradient_end, header_gradient_start, status_detail_color,
+    SPINNER_ORBIT_PATH, SPINNER_ORBIT_STAY, SPINNER_SPARKLE_STARS, STATUS_FRAME_INTERVAL,
+    header_gradient_at, header_gradient_end, header_gradient_start, status_detail_color,
 };
 use crate::ui::wrap::cols;
 
@@ -70,24 +70,16 @@ fn bars(frame: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Whether `spinner` is drawn in block bars rather than braille dots.
-fn is_barred(spinner: Spinner) -> bool {
-    matches!(spinner, Spinner::Tide | Spinner::Tempo)
-}
-
-/// Everything a frame of `spinner` lights: its braille dots, or each eighth
-/// of its bars.
-fn ink(spinner: Spinner, ms: u64) -> BTreeSet<(usize, usize)> {
-    let frame = frame(spinner, ms);
-    if is_barred(spinner) {
-        let stack = |(cell, height)| (0..height).map(move |eighth| (cell, eighth));
-        bars(&frame)
-            .into_iter()
-            .enumerate()
-            .flat_map(stack)
-            .collect()
-    } else {
-        dots(&frame)
+/// How much of a cell `glyph` fills: a braille cell's dots, a bar's eighths,
+/// or how far open a star is.
+fn ink(glyph: char) -> usize {
+    match glyph {
+        ' ' => 0,
+        '▁'..='█' => bars(&glyph.to_string())[0],
+        _ => match SPINNER_SPARKLE_STARS.iter().position(|&s| s == glyph) {
+            Some(size) => size + 1,
+            None => dots(&glyph.to_string()).len(),
+        },
     }
 }
 
@@ -135,22 +127,39 @@ fn every_frame_of_a_style_is_one_width_in_single_width_glyphs() {
 }
 
 #[test]
-fn every_style_is_drawn_in_dots_or_bars_and_never_leaves_the_line_blank() {
+fn every_style_is_drawn_in_dots_or_bars_and_the_sparkle_alone_in_stars() {
     // Neither alphabet means anything else on screen, so no frame reads as
     // a cell's bullet, the footer's gauge or a task's box
-    // (docs/architecture/tui-design.md *Glyphs*). An unlit cell is a plain
-    // space: some fonts draw the blank braille cell as eight hollow dots.
+    // (docs/architecture/tui-design.md *Glyphs*); the stars are the
+    // sparkle's own. An unlit cell is a plain space: some fonts draw the
+    // blank braille cell as eight hollow dots.
     for spinner in Spinner::ALL {
         for ms in draws() {
             let frame = frame(spinner, ms);
             assert!(
-                frame.chars().all(|c| {
-                    c == ' ' || ('\u{2801}'..='\u{28FF}').contains(&c) || ('▁'..='▇').contains(&c)
+                frame.chars().all(|c| match spinner {
+                    Spinner::Sparkle => SPINNER_SPARKLE_STARS.contains(&c),
+                    _ => {
+                        c == ' '
+                            || ('\u{2801}'..='\u{28FF}').contains(&c)
+                            || ('▁'..='▇').contains(&c)
+                    }
                 }),
                 "{spinner:?} at {ms} ms: {frame:?}"
             );
             assert!(!frame.trim().is_empty(), "{spinner:?} at {ms} ms is blank");
         }
+    }
+}
+
+#[test]
+fn no_star_is_an_emoji_as_well() {
+    // The dingbats that are emoji too. Some terminals draw those as coloured
+    // pictures two columns wide, whatever the width tables say, and the verb
+    // would jump each time one came round.
+    const EMOJI: &str = "✂✅✈✉✊✋✌✍✏✒✔✖✝✡✨✳✴❄❇❌❎❓❔❕❗❣❤➕➖➗➡➰➿";
+    for star in SPINNER_SPARKLE_STARS {
+        assert!(!EMOJI.contains(star), "{star:?}");
     }
 }
 
@@ -174,38 +183,75 @@ fn no_style_stands_still_long_enough_to_look_stuck() {
     }
 }
 
-/// How much of its picture `spinner` redraws a second: the ink that differs
-/// from one draw to the next, over the ink it has lit on average.
-fn turnover(spinner: Spinner) -> f64 {
-    let pictures: Vec<_> = draws().map(|ms| ink(spinner, ms)).collect();
-    let changed: usize = pictures
-        .windows(2)
-        .map(|pair| pair[0].symmetric_difference(&pair[1]).count())
-        .sum();
-    let lit: usize = pictures.iter().map(BTreeSet::len).sum();
-    changed as f64 / lit as f64 / STATUS_FRAME_INTERVAL.as_secs_f64()
+/// How often one cell of `spinner` lights up, a second: the times what it
+/// shows (its ink by its colour's light) climbs past its own average, over a
+/// minute, at the middle cell of the lot. It is what the eye reads as speed,
+/// and it is read off the frames, so no constant can claim it.
+fn flashes_a_second(spinner: Spinner) -> f64 {
+    const SECONDS: u64 = 60;
+    let minute: Vec<Vec<f64>> = (0..SECONDS * 1_000)
+        .step_by(STATUS_FRAME_INTERVAL.as_millis() as usize)
+        .map(|ms| {
+            let shown = |span: &Span| {
+                let glyph = span.content.chars().next().expect("a glyph");
+                ink(glyph) as f64 * f64::from(light(span.style.fg))
+            };
+            spans(spinner, ms).iter().map(shown).collect()
+        })
+        .collect();
+    let mut rates: Vec<f64> = (0..minute[0].len())
+        .map(|cell| {
+            let shown: Vec<f64> = minute.iter().map(|frame| frame[cell]).collect();
+            let low = shown.iter().copied().fold(f64::MAX, f64::min);
+            let high = shown.iter().copied().fold(f64::MIN, f64::max);
+            let average = shown.iter().sum::<f64>() / shown.len() as f64;
+            // A little past the average either way, so a cell resting on it
+            // is not counted for trembling.
+            let play = (high - low) * 0.06;
+            let (mut lit, mut times) = (false, 0);
+            for now in shown {
+                if !lit && now > average + play {
+                    (lit, times) = (true, times + 1);
+                } else if lit && now < average - play {
+                    lit = false;
+                }
+            }
+            f64::from(times) / SECONDS as f64
+        })
+        .collect();
+    rates.sort_by(f64::total_cmp);
+    rates[rates.len() / 2]
 }
 
 #[test]
-fn each_style_moves_at_the_pace_its_description_names() {
-    // Measured off the frames themselves and held to `gravity`, the steady
-    // middle of the catalog (docs/screen/spinner.md *Pace*): a slow style
-    // redraws less of itself a second than the ball's track does, a fast one
-    // well over half as much again.
-    let steady = turnover(Spinner::Gravity);
-    for spinner in Spinner::ALL {
-        let pace = turnover(spinner) / steady;
+fn the_list_runs_from_the_slowest_style_to_the_fastest() {
+    // Every style used to loop in about a second. Each keeps the pace of
+    // what it draws now (docs/screen/spinner.md *Pace*), and the list is in
+    // that order: a swell takes its time, a level meter does not. Slow is
+    // not stuck, though: a crest that took five seconds to come round looked
+    // it.
+    let paces: Vec<(Spinner, f64)> = Spinner::ALL
+        .into_iter()
+        .map(|spinner| (spinner, flashes_a_second(spinner)))
+        .collect();
+    assert!(
+        paces.is_sorted_by(|a, b| a.1 <= b.1),
+        "out of order: {paces:?}"
+    );
+    // The word in a style's description is held to the same ruler, so typing
+    // `slow` lists what moves slowly.
+    for (spinner, pace) in &paces {
         let description = spinner.description();
         let range = if description.contains("slow") {
-            0.0..0.95
+            0.25..0.55
         } else if description.contains("fast") {
-            1.7..f64::INFINITY
+            0.9..2.0
         } else {
-            0.6..1.6
+            0.55..0.9
         };
         assert!(
-            range.contains(&pace),
-            "{spinner:?} moves at {pace:.2} of gravity's pace, not {range:?}: {description:?}"
+            range.contains(pace),
+            "{spinner:?} lights up {pace:.2} times a second, not {range:?}: {description:?}"
         );
     }
 }
@@ -213,19 +259,19 @@ fn each_style_moves_at_the_pace_its_description_names() {
 #[test]
 fn every_cycle_closes_without_a_seam_however_long_the_turn_has_run() {
     // Whole-millisecond phases, so a frame an agentic turn draws hours in is
-    // the very frame it drew in its first cycle, colour included. `tempo` is
+    // the very frame it drew in its first cycle, colour included. `bars` is
     // not here: its beats take seven weeks to line up again.
     for (spinner, cycle) in [
         (Spinner::Tide, 3_400),
-        (Spinner::Breath, 3_200),
-        (Spinner::Helix, 3_000),
         (Spinner::Ripple, 2_800),
+        (Spinner::Helix, 4_000),
+        (Spinner::Wave, 1_800),
+        (Spinner::Sparkle, 1_440),
+        (Spinner::Orbit, 2_400),
         (Spinner::Gravity, 2_400),
-        (Spinner::Orbit, 2_000),
-        (Spinner::Cradle, 1_600),
         (Spinner::Heartbeat, 1_200),
-        (Spinner::Whirl, 1_440),
-        (Spinner::Meteor, 1_100),
+        (Spinner::Comet, 1_056),
+        (Spinner::Whirl, 1_440), // two laps: it stretches over one, gathers over the next
     ] {
         for ms in (0..cycle).step_by(20) {
             let first = spans(spinner, ms);
@@ -252,12 +298,43 @@ fn the_ansi_theme_draws_every_style_in_the_terminals_own_inks() {
                     "{spinner:?}: {ink:?}"
                 );
             }
+            // The sparkle is one cell, and has room for the wash's near end.
+            let from_end_to_end = spinner == Spinner::Sparkle || inks.contains(&Color::Blue);
             assert!(
-                inks.contains(&Color::Cyan) && inks.contains(&Color::Blue),
+                inks.contains(&Color::Cyan) && from_end_to_end,
                 "{spinner:?} wears the wash from end to end"
             );
         }
     });
+}
+
+#[test]
+fn every_style_lights_all_the_way_up_in_every_theme() {
+    // What moves reaches the banner's own colours, accent on the left and
+    // link blue on the right whatever the theme, so the spinner opens the
+    // line in the wash its verb goes on in. None is bold: dots and bars are
+    // dense already, and a synthesized bold blurs them.
+    for theme in Theme::ALL.into_iter().filter(|&t| t != Theme::Ansi) {
+        with_theme(theme, || {
+            for spinner in Spinner::ALL {
+                let mut furthest_off = u8::MAX;
+                for ms in draws() {
+                    let spans = spans(spinner, ms);
+                    for (cell, span) in spans.iter().enumerate() {
+                        assert!(span.style.add_modifier.is_empty(), "{spinner:?}: {span:?}");
+                        let (r, g, b) = rgb_of(span.style.fg.expect("a coloured cell"));
+                        let (wr, wg, wb) = rgb_of(header_gradient_at(cell, spans.len()));
+                        let off = r.abs_diff(wr).max(g.abs_diff(wg)).max(b.abs_diff(wb));
+                        furthest_off = furthest_off.min(off);
+                    }
+                }
+                assert!(
+                    furthest_off <= 8,
+                    "{theme:?}: {spinner:?} stops {furthest_off} short of the wash"
+                );
+            }
+        });
+    }
 }
 
 // ===== slow =====
@@ -285,33 +362,8 @@ fn the_tide_rolls_one_way_in_a_low_smooth_swell() {
 }
 
 #[test]
-fn the_breath_fills_quicker_than_it_lets_go() {
-    let sizes: Vec<usize> = (0..3_200)
-        .map(|ms| dots(&frame(Spinner::Breath, ms)).len())
-        .collect();
-    let mut seen = sizes.clone();
-    seen.dedup();
-    assert_eq!(
-        seen,
-        [4, 8, 12, 16, 20, 16, 12, 8, 4],
-        "the orb grows through every size and back once a breath"
-    );
-    let full_from = sizes.iter().position(|&n| n == 20).expect("full");
-    let full_until = sizes.iter().rposition(|&n| n == 20).expect("full");
-    assert!(
-        full_from < 3_200 - full_until,
-        "in over {full_from} ms, out over {} ms",
-        3_200 - full_until
-    );
-    // It glows as it fills: the middle cell, lit at every size, is dimmest
-    // on the empty breath and brightest on the full one.
-    let glow = |ms| light(spans(Spinner::Breath, ms)[1].style.fg);
-    assert!(glow(0) < glow(500) && glow(500) < glow(1_200));
-}
-
-#[test]
 fn the_helix_twists_one_way_on_two_mirrored_strands() {
-    for ms in (10..3_000).step_by(190) {
+    for ms in (10..4_000).step_by(190) {
         let now = dots(&frame(Spinner::Helix, ms));
         assert_eq!(now.len(), 32, "two unbroken strands at {ms} ms: {now:?}");
         let mirrored: BTreeSet<_> = now.iter().map(|&(col, row)| (col, 3 - row)).collect();
@@ -321,7 +373,7 @@ fn the_helix_twists_one_way_on_two_mirrored_strands() {
             .map(|&(col, row)| ((col + 2) % 16, row))
             .collect();
         assert_eq!(
-            dots(&frame(Spinner::Helix, ms + 375)),
+            dots(&frame(Spinner::Helix, ms + 500)),
             turned,
             "a cell on from {ms} ms"
         );
@@ -378,6 +430,50 @@ fn the_ripple_lands_spreads_to_both_walls_and_goes_still() {
 }
 
 // ===== steady =====
+
+#[test]
+fn the_wave_is_one_line_rolling_one_way() {
+    for ms in (10..1_800).step_by(90) {
+        let now = dots(&frame(Spinner::Wave, ms));
+        let rows: Vec<usize> = now.iter().map(|dot| dot.1).collect();
+        assert_eq!(rows.len(), 16, "one dot a column at {ms} ms: {now:?}");
+        for (col, row) in rows.iter().enumerate() {
+            // The last column runs on into the first: the line is one whole
+            // wave long.
+            assert!(
+                row.abs_diff(rows[(col + 1) % 16]) <= 1,
+                "the line never breaks: at {ms} ms {now:?}"
+            );
+        }
+        let rolled: BTreeSet<_> = now
+            .iter()
+            .map(|&(col, row)| ((col + 2) % 16, row))
+            .collect();
+        assert_eq!(
+            dots(&frame(Spinner::Wave, ms + 225)),
+            rolled,
+            "a cell on from {ms} ms"
+        );
+    }
+    // Lit along the crest, low in the trough.
+    let spans = spans(Spinner::Wave, 0);
+    let glow = |cell: usize| light(spans[cell].style.fg);
+    assert!(glow(1) > glow(3) && glow(3) > glow(5), "{spans:?}");
+}
+
+#[test]
+fn the_sparkle_opens_a_point_into_a_star_and_closes_it() {
+    // Out and back a step at a time, so the point and the full bloom are
+    // each held for two. What grows is the star: its light holds.
+    let twinkle: String = (0..12)
+        .map(|step| frame(Spinner::Sparkle, step * 120))
+        .collect();
+    assert_eq!(twinkle, "·✢✲✶✻✽✽✻✶✲✢·");
+    for ms in draws() {
+        let star = spans(Spinner::Sparkle, ms);
+        assert_eq!(star[0].style.fg, Some(header_gradient_start()), "{ms} ms");
+    }
+}
 
 #[test]
 fn the_gravity_ball_hops_along_the_floor_and_touches_down_at_each_wall() {
@@ -486,7 +582,7 @@ fn the_moon_lingers_far_out_and_whips_past_the_planet() {
     // and the moon spends its time at the other.
     let planet = ball(2, 2);
     let mut lit_for = std::collections::BTreeMap::new();
-    for ms in 0..2_000 {
+    for ms in 0..2_400 {
         let lit = dots(&frame(Spinner::Orbit, ms));
         assert!(lit.is_superset(&planet), "the planet holds still: {ms} ms");
         for dot in &lit - &planet {
@@ -495,7 +591,7 @@ fn the_moon_lingers_far_out_and_whips_past_the_planet() {
     }
     assert_eq!(lit_for.len(), 20, "it goes all the way round: {lit_for:?}");
     let stays = SPINNER_ORBIT_PATH.map(|(col, _)| SPINNER_ORBIT_STAY[col]);
-    assert_eq!(stays.iter().sum::<usize>(), 2_000, "its stays are one lap");
+    assert_eq!(stays.iter().sum::<usize>(), 2_400, "its stays are one lap");
     for far in [(9, 1), (9, 2)] {
         for near in [(2, 0), (3, 0), (2, 3), (3, 3)] {
             assert!(
@@ -508,32 +604,9 @@ fn the_moon_lingers_far_out_and_whips_past_the_planet() {
     }
     // At its farthest the moon is alone at the end of its path, lit, and the
     // planet it left behind is dim.
-    let far_out = spans(Spinner::Orbit, 1_000);
+    let far_out = spans(Spinner::Orbit, 1_200);
     assert_eq!(far_out[1].style.fg, Some(status_detail_color()));
     assert_eq!(far_out[4].style.fg, Some(header_gradient_end()));
-}
-
-#[test]
-fn the_cradle_swings_its_end_balls_in_turn() {
-    let (left, middle, right) = (ball(4, 3), ball(7, 3), ball(10, 3));
-    for ms in (0..1_600).step_by(8) {
-        let lit = dots(&frame(Spinner::Cradle, ms));
-        assert_eq!(lit.len(), 12, "three whole balls at {ms} ms: {lit:?}");
-        assert!(lit.is_superset(&middle), "the middle hangs still: {ms} ms");
-        let resting = if ms < 800 { &right } else { &left };
-        assert!(
-            lit.is_superset(resting),
-            "one end swings at a time: at {ms} ms {lit:?}"
-        );
-    }
-    // Out and up to the wall at the top of each swing, wearing the wash
-    // where it hangs; the balls at rest are dim.
-    for (ms, swung, cell, resting) in [(400, ball(0, 1), 0, 5), (1_200, ball(14, 1), 7, 2)] {
-        assert!(dots(&frame(Spinner::Cradle, ms)).is_superset(&swung));
-        let spans = spans(Spinner::Cradle, ms);
-        assert_eq!(spans[cell].style.fg, Some(header_gradient_at(cell, 8)));
-        assert_eq!(spans[resting].style.fg, Some(status_detail_color()));
-    }
 }
 
 #[test]
@@ -571,6 +644,43 @@ fn the_heartbeat_is_traced_by_a_pen_that_never_meets_its_old_line() {
 // ===== fast =====
 
 #[test]
+fn the_comet_falls_across_and_its_tail_burns_out_behind_it() {
+    let columns = |ms| -> Vec<usize> {
+        let mut lit: Vec<usize> = dots(&frame(Spinner::Comet, ms))
+            .into_iter()
+            .map(|dot| dot.0)
+            .collect();
+        lit.dedup();
+        lit
+    };
+    // Ten dot columns long, the head a column on every 48 ms.
+    for head in 9..16 {
+        assert_eq!(
+            columns(48 * head as u64),
+            (head - 9..=head).collect::<Vec<_>>(),
+            "its head at column {head}"
+        );
+    }
+    // In high, out low.
+    let highest = |ms, col| {
+        let lit = dots(&frame(Spinner::Comet, ms));
+        lit.iter().find(|dot| dot.0 == col).expect("the head").1
+    };
+    assert_eq!(highest(0, 0), 0);
+    assert_eq!(highest(48 * 8, 8), 1);
+    assert_eq!(highest(48 * 15, 15), 2);
+    // Brightest at the head, dimmer the further back.
+    let flying: Vec<u32> = spans(Spinner::Comet, 48 * 15)
+        .iter()
+        .map(|span| light(span.style.fg))
+        .collect();
+    assert!(flying[3..].is_sorted(), "{flying:?}");
+    assert!(flying[3] < flying[7], "{flying:?}");
+    // The next one comes in while the last one's tail is still burning.
+    assert_eq!(columns(0), [0, 13, 14, 15]);
+}
+
+#[test]
 fn the_whirl_chases_its_tail_clockwise_stretching_as_it_goes() {
     /// The ring's eight dots, clockwise.
     const RING: [(usize, usize); 8] = [
@@ -597,9 +707,9 @@ fn the_whirl_chases_its_tail_clockwise_stretching_as_it_goes() {
 }
 
 #[test]
-fn the_tempo_bars_jump_and_fall_back_each_on_its_own_beat() {
+fn the_bars_jump_and_fall_back_each_on_its_own_beat() {
     let frames: Vec<Vec<usize>> = (0..12_000)
-        .map(|ms| bars(&frame(Spinner::Tempo, ms)))
+        .map(|ms| bars(&frame(Spinner::Bars, ms)))
         .collect();
     let played: [Vec<usize>; 5] =
         std::array::from_fn(|bar| frames.iter().map(|heights| heights[bar]).collect());
@@ -624,31 +734,4 @@ fn the_tempo_bars_jump_and_fall_back_each_on_its_own_beat() {
             "bar {i} keeps a beat of its own"
         );
     }
-}
-
-#[test]
-fn the_meteor_streaks_across_and_its_embers_outlast_it() {
-    // The head only ever moves right and is over the far wall inside three
-    // quarters of a second…
-    let front = |ms| dots(&frame(Spinner::Meteor, ms)).last().expect("lit").0;
-    let mut reached = 0;
-    for ms in 0..720 {
-        assert!(front(ms) >= reached, "it never turns back: at {ms} ms");
-        reached = front(ms);
-    }
-    assert_eq!(reached, 15, "it crosses the line");
-    assert_eq!(front(0), 0, "from the near wall");
-    // …and what it leaves burns out behind it, dimmer than the head was and
-    // fewer by the moment, the last still glowing as the next one enters.
-    let head = light(spans(Spinner::Meteor, 700)[7].style.fg);
-    let mut left = usize::MAX;
-    for ms in (830..1_100).step_by(10) {
-        let embers = dots(&frame(Spinner::Meteor, ms)).len();
-        assert!((1..=left).contains(&embers), "{embers} at {ms} ms");
-        left = embers;
-        for span in spans(Spinner::Meteor, ms) {
-            assert!(light(span.style.fg) < head, "at {ms} ms: {span:?}");
-        }
-    }
-    assert!(left <= 2, "all but burnt out: {left}");
 }

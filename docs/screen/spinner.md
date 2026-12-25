@@ -17,31 +17,31 @@ really moves at. They are listed from the calmest to the quickest:
 | name | what it draws | one cycle |
 | --- | --- | --- |
 | `tide` | a swell rolling along a row of block bars | 3.4 s |
-| `breath` | an orb of dots filling and letting go | 3.2 s |
-| `helix` | two strands of dots turning round each other | 3.0 s |
 | `ripple` | a drop landing on still water, and its ring running out | 2.8 s |
+| `helix` | two strands of dots turning round each other | 4.0 s |
+| `wave` | one line of dots rolling down the track | 1.8 s |
+| `sparkle` | a star opening from a point to full bloom and closing | 1.4 s |
+| `orbit` | a moon going round a planet that holds still | 2.4 s |
 | `gravity` | a ball hopping along a track, wall to wall (**the default**) | 2.4 s trip, 0.6 s hop |
-| `orbit` | a moon going round a planet that holds still | 2.0 s |
-| `cradle` | Newton's cradle, its two end balls swinging in turn | 1.6 s |
 | `heartbeat` | a pulse traced across a monitor | 1.2 s |
+| `comet` | a comet falling across, its tail burning out behind it | 1.1 s |
 | `whirl` | an arc chasing its own tail round a ring two cells wide | 0.72 s a lap |
-| `tempo` | five block bars bouncing like a level meter's | 0.37 to 0.64 s a beat |
-| `meteor` | a streak crossing the line, its embers burning out behind it | 1.1 s, 0.72 s of it crossing |
+| `bars` | five block bars bouncing like a level meter's | 0.37 to 0.64 s a beat |
 
 Three moments of each:
 
 ```
-tide        ▁▁▂▄▆▆▅▃    ▃▁▁▂▄▆▆▅    ▅▃▁▁▂▄▆▆
-breath       ⠶          ⠰⣿⠆         ⢾⣿⡷
-helix       ⠶⢎⣉⡱⠶⢎⣉⡱    ⡱⠶⢎⣉⡱⠶⢎⣉    ⣉⡱⠶⢎⣉⡱⠶⢎
+tide        ▁▂▄▅▆▅▄▂    ▃▂▁▂▄▅▆▅    ▆▅▃▂▁▂▄▅
 ripple      ⣀⣀⣀⣐⣂⣀⣀⣀    ⣀⣀⠔⢂⡐⠢⣀⣀    ⠤⢄⣀⣀⣀⣀⡠⠤
-gravity     ⣤⣀⣀⣀⣀⣀⣀⣀    ⣀⣘⣃⣀⣀⣀⣀⣀    ⣀⣀⣀⣠⣄⣀⣀⣀
-orbit       ⠎⠶           ⠶⠈⠉         ⠶  ⠰
-cradle      ⠛  ⢠⡄⣤        ⣤⢠⡄⣤        ⣤⢠⡄  ⠛
-heartbeat   ⠤⠔⠤⡀ ⠔⠢⠤    ⠤⠔⠤⡸⡦⠄ ⠤     ⠔⠤⡸⡦⠔⠢⠄
-whirl       ⠊           ⢀⡱          ⢎⡁
-tempo       ▃▅▁▅▃       ▄▆▂▁▂       ▆▄▄▃▂
-meteor      ⠢⠶⠆         ⠠⠠⠂⠲⠶           ⠁⠠⠈⠔
+helix       ⠶⣉⣉⠶⠶⣉⣉⠶    ⠶⠶⣉⣉⠶⠶⣉⣉    ⣉⠶⠶⣉⣉⠶⠶⣉
+wave        ⠒⠉⠉⠒⠤⣀⣀⠤    ⣀⡠⠔⠊⠉⠑⠢⢄    ⠑⠢⢄⣀⡠⠔⠊⠉
+sparkle     ·           ✲           ✽
+orbit       ⠎⠶           ⠶ ⠉⠁        ⠶  ⠰
+gravity     ⣤⣀⣀⣀⣀⣀⣀⣀    ⣀⣀⣛⣀⣀⣀⣀⣀    ⣀⣀⣀⣠⣄⣀⣀⣀
+heartbeat   ⠤⠔ ⠸⡦⠔⠢⠤    ⠤⠔⠤⡸⡆ ⠢⠤    ⠠⠔⠤⡸⡦⠔⠢
+comet       ⠉⠙⠶         ⠈⠉⠒⠒⠶⠆         ⠒⠒⠒⢤⣤
+whirl       ⠊            ⡱          ⢎⡠
+bars        ▁▅▂▄▄       ▁▄▁▂▃       ▂▂▁▅▄
 ```
 
 The catalog's **identity** — names, order, descriptions, the `from_name`
@@ -57,10 +57,11 @@ Every style keeps these rules, pinned by `ui/tests/spinner.rs`:
 - Every frame is the **same width**, so the verb after it never jitters, and
   eight cells is the most a style may take, so the picker's sample line still
   reads whole beside the list on an 80-column terminal.
-- It is drawn in **braille dots** or in the **lower block bars**, all
-  single-width (a wide glyph would shear the verb and the metrics after it,
-  `docs/rendering/table-streaming.md` *Wide glyphs*), and none of them a glyph
-  that means something elsewhere on screen
+- It is drawn in **braille dots** or in the **lower block bars**, the
+  `sparkle` alone in **stars**, all single-width (a wide glyph would shear
+  the verb and the metrics after it, `docs/rendering/table-streaming.md`
+  *Wide glyphs*). They are the spinners' own set of glyphs: none is a cell's
+  bullet, the footer's gauge or a task's box
   (`docs/architecture/tui-design.md` *Glyphs*). An unlit cell is a plain
   space: some fonts draw the blank braille cell as eight hollow dots.
 - It moves by **shape**, never by colour alone, so it still moves under the
@@ -68,7 +69,7 @@ Every style keeps these rules, pinned by `ui/tests/spinner.rs`:
   700 ms, and none leaves the line blank.
 - Its cycle **closes without a seam**. Phases are worked out in whole
   milliseconds, so a turn hours long draws the very frames its first cycle
-  did. (`tempo` is the exception: its beats and their measure take seven
+  did. (`bars` is the exception: its beats and their measure take seven
   weeks to line up again.)
 
 ### Pace
@@ -78,26 +79,36 @@ A spinner's time comes from the thing it draws. The first catalog's did not.
 drew, six of them glyph tables stepped every 60 to 150 ms, so a breath ran as
 hard as a comet and the whole page looked hurried.
 
-Each description now names its style's pace — slow, steady or fast — so
-typing one of those words in the picker lists the styles that keep it, and
-`each_style_moves_at_the_pace_its_description_names` holds the drawing to the
-word. It measures the frames themselves: how much of its picture a style
-redraws a second, the dots that change from one 32 ms draw to the next over
-the dots it has lit, against `gravity`'s:
+Now each keeps the pace of what it draws, the list runs from the slowest to
+the fastest, and every description names its style's pace in one word, slow,
+steady or fast, so typing one of them in the picker lists the styles that
+keep it.
 
-| style | against `gravity` | pace | why it takes the time it takes |
+`the_list_runs_from_the_slowest_style_to_the_fastest` holds the drawings to
+all of that, off the frames themselves. Its ruler is **how often one cell
+lights up**: the times what a cell shows (its ink by its light) climbs past
+its own average, over a minute, at the middle cell of the picture.
+
+| style | a second | pace | why it takes the time it takes |
 | --- | --- | --- | --- |
-| `tide` | 0.3 | slow | one crest crosses the line a cycle, and the bars slide rather than step |
-| `breath` | 0.3 | slow | nineteen breaths a minute, as a sleeper's; it lets go for longer than it fills |
-| `helix` | 0.9 | slow | a whole turn in three seconds, slow enough to follow one strand by eye |
-| `ripple` | 0.9 | slow | the ring needs the time to reach the walls, and the water to go still before the next drop |
-| `gravity` | 1 | steady | four hops a round trip, so it lands exactly as it meets each wall |
-| `orbit` | 1.1 | steady | Kepler's second law: it lingers far out and whips past close in |
-| `cradle` | 1.5 | steady | a pendulum hangs at the top of its swing and is quickest as it strikes |
-| `heartbeat` | 0.7 | steady | fifty beats a minute, a heart at rest |
-| `whirl` | 2.2 | fast | the smallest style, so the quickest round |
-| `tempo` | 1.8 | fast | a level meter: it jumps at once and falls back slower |
-| `meteor` | 3.0 | fast | across in under a second, and only its embers left before the next |
+| `tide` | 0.30 | slow | one crest crosses the line a cycle, and the bars slide rather than step |
+| `ripple` | 0.37 | slow | one drop at a time, and the ring needs the time to reach the walls |
+| `helix` | 0.52 | slow | a whole turn in four seconds, slow enough to follow one strand by eye |
+| `wave` | 0.57 | steady | one strand of the helix on its own, and over twice as quick |
+| `sparkle` | 0.70 | steady | a twinkle, 120 ms a size, out and back |
+| `orbit` | 0.83 | steady | Kepler's second law: it lingers far out and whips past close in |
+| `gravity` | 0.83 | steady | four hops a round trip, so it lands exactly as it meets each wall |
+| `heartbeat` | 0.85 | steady | fifty beats a minute, a heart at rest |
+| `comet` | 0.95 | fast | across in three quarters of a second, the next one in as the tail leaves |
+| `whirl` | 1.40 | fast | the smallest of them, so the quickest round |
+| `bars` | 1.75 | fast | a level meter: it jumps at once and falls back slower |
+
+The first ruler here counted the dots that changed from one draw to the next.
+It misread thin things: a line of dots replaces every dot it has each time it
+moves one along, so `wave` measured faster than `whirl`. What the eye follows
+is a crest coming round, and that is what lighting up counts. By this ruler a
+`helix` turning once in three seconds is quicker than the `wave`, and an
+`orbit` of two seconds is quicker than `gravity`, so both take longer.
 
 A new style takes its time from its subject the same way, and names its pace.
 
@@ -106,15 +117,15 @@ A new style takes its time from its subject the same way, and names its pace.
 One rule, `ui::spinner::glow`, colours all eleven:
 
 - what **rests** is dim (`status_detail_color()`): the ball's floor, the
-  water, the planet, the balls of the cradle that hang still;
+  water, the planet;
 - what **moves** wears the banner's wash, the theme's accent running into its
   link colour, by where it stands along the line (`header_gradient_at`,
   `docs/screen/header.md`), so the theme's accent rides the status line;
 - a light **going out** fades from the wash to the palette's `ember` role
-  first (`spinner_ember_color()`, `docs/rendering/theme.md`): the meteor's
-  tail, the trace behind the heartbeat's pen, a bar at its lowest, the orb
-  let go. The ember is fainter than the dim, so a dying light is never taken
-  for something at rest.
+  first (`spinner_ember_color()`, `docs/rendering/theme.md`): the comet's
+  tail, the trace behind the heartbeat's pen, a bar at its lowest. The ember
+  is fainter than the dim, so a dying light is never taken for something at
+  rest.
 
 A part that dims without going out keeps a fifth of the wash
 (`SPINNER_LOW_LIGHT`). A cell is one glyph and so one colour, and a frame is
@@ -123,26 +134,36 @@ is bold: dots and bars are dense already, and a synthesized bold blurs them.
 
 ### How each is drawn
 
-Nine of them draw on a **braille track** (`ui::spinner::Track`): 2 × 4 dots a
-cell, so eight cells are sixteen dot columns by four dot rows inside a single
-text row. That is the resolution that lets a ball visibly *hop* and a ring
-visibly *spread* where a table of glyphs could only step. `tide` and `tempo`
-stand **block bars** side by side (`ui::spinner::bars`), an eighth of a cell
-a step, brighter the higher they stand, and never the full block, which would
-touch the row above. They also read in a font that has no braille.
+Eight of them draw on a **braille track** (`ui::spinner::Track`): 2 × 4 dots
+a cell, so eight cells are sixteen dot columns by four dot rows inside a
+single text row. That is the resolution that lets a ball visibly *hop* and a
+ring visibly *spread* where a table of glyphs could only step. `tide` and
+`bars` stand **block bars** side by side (`ui::spinner::block_bars`), an
+eighth of a cell a step, brighter the higher they stand, and never the full
+block, which would touch the row above. They also read in a font that has no
+braille.
 
 - **`tide`** is a raised cosine a line long, so a crest and a trough are
   always in view. It stops two eighths short of the cell's top, so it lies
   beside the verb rather than walling it off.
-- **`breath`** is five orbs from let go to full, a ring of dots at a time
-  (`SPINNER_BREATH_ORBS`), 1.1 s in, held for 0.3, 1.5 out, and a rest. Its
-  light follows its size.
-- **`helix`** puts a dot of each strand on every dot column, each the other's
-  mirror. They are brightest where they stand furthest apart and dimmest
-  where they cross, which is what reads as depth.
 - **`ripple`** drops two dots from the top row, gathering speed, onto a dim
   line of water. The ring runs outward both ways, sinking and dimming as it
   goes, and leaves the line at the walls instead of stopping there.
+- **`helix`** puts a dot of each strand on every dot column, each the other's
+  mirror. They are brightest where they stand furthest apart and dimmest
+  where they cross, which is what reads as depth.
+- **`wave`** is one strand of the same shape, a wave as long as the track, so
+  its end meets its beginning. It shines on the crest and is low in the
+  trough.
+- **`sparkle`** steps through six stars and back (`SPINNER_SPARKLE_STARS`),
+  so the point and the full bloom are each held for two steps. What grows is
+  the star: its light holds, in the accent the verb beside it begins in. The
+  third star is `✲` and not the commoner `✳`, which is an emoji too: some
+  terminals paint that one as a coloured picture two columns wide.
+- **`orbit`** has its planet near one end of the path, as a sun sits at one
+  focus of an ellipse. `SPINNER_ORBIT_STAY` is how long the moon keeps to
+  each dot, the area between that dot and the planet: equal areas in equal
+  times. Two fading dots follow it.
 - **`gravity`** hops a ball two dots square along a dim floor. Horizontally
   it **ping-pongs** at constant speed with a hard reversal at each wall (one
   round trip per `SPINNER_GRAVITY_SWEEP`), its column the *nearest* dot:
@@ -153,49 +174,55 @@ touch the row above. They also read in a font that has no braille.
   floor's, so it reads as landing rather than hovering; at the apex it sits
   whole in the top two dot rows. It wears the accent at the left wall and the
   link colour at the right, and the cell it sits in takes its colour.
-- **`orbit`** has its planet near one end of the path, as a sun sits at one
-  focus of an ellipse. `SPINNER_ORBIT_STAY` is how long the moon keeps to
-  each dot, the area between that dot and the planet: equal areas in equal
-  times. Two fading dots follow it.
-- **`cradle`** swings its left ball out and back, then its right. Both the
-  reach and the lift follow the sine of one pendulum, and the middle ball
-  never moves.
 - **`heartbeat`** draws `SPINNER_HEARTBEAT_TRACE` a dot column at a time:
   the small bump, the dip, the spike, the rounder bump. The line burns down
   behind the pen and three columns stay clear ahead of it, so it never runs
   into its own old trace.
+- **`comet`** comes in high on the left and goes out low on the right, a dot
+  column every 48 ms. The head is three columns two dots deep. Each column
+  glows from the moment the head reaches it and burns out where it is, which
+  is the tail. The next comet enters while the last one's tail is still
+  burning, so the line is never bare.
 - **`whirl`** stretches its arc from two dots of the ring's eight to six over
   one lap and gathers it in over the next. It never closes the ring, which
   would stand still.
-- **`tempo`** gives each bar a beat of its own under one longer measure, so
+- **`bars`** gives each bar a beat of its own under one longer measure, so
   no two move together and no bounce is quite the last one.
-- **`meteor`** is a body three dots long and the embers it sheds, one a
-  column, each with its own row and its own time to burn
-  (`SPINNER_METEOR_EMBERS`). The table is uneven on purpose, so the tail
-  comes apart rather than following the body off the line, and its last ember
-  still glows as the next meteor comes in.
 
-### Styles that left
+### What became of the first catalog
 
-The first catalog had nine styles, and eight of them are gone. `gravity`
-stayed, and touches both walls now.
+The first catalog had nine styles. `gravity` stayed, and touches both walls
+now. Four were drawn again under their own names, so a `spinner.json` that
+names one opens on the same thing drawn better:
+
+| style | what it was | what it is |
+| --- | --- | --- |
+| `comet` | `(●•·   )` sweeping between two brackets in 0.8 s, its `●` a cell's bullet everywhere else | one that falls across and burns out |
+| `wave` | one wave rushing by three times in 1.7 s, then back the way it came | one you can follow, always rolling the same way |
+| `sparkle` | a star from a point to full bloom, an emoji (`✳`) among its sizes | the same without the emoji, resting a moment at both ends |
+| `bars` | one bar running up and down in 0.84 s | five of them, each on its own beat |
+
+Four are gone:
 
 | style | why it left |
 | --- | --- |
-| `comet` | `(●•·   )` swept its walls in 0.8 s, in glyphs that already mean something here: `●` is a cell's bullet and `·` stands between facts |
-| `wave` | two dots a cell running three wavelengths across the line in 1.7 s, too quick to see as a wave; `tide` is what it meant to be |
-| `sparkle` | `· ✢ ✳ ✶ ✻ ✽`, dingbats from outside the design; some terminals paint `✳` as an emoji |
-| `dots` | `⠋ ⠙ ⠹ ⠸`, the stock spinner of command-line tools everywhere |
+| `dots` | `⠋ ⠙ ⠹ ⠸`, the stock spinner of command-line tools everywhere; `whirl` is nearly as small and draws something |
 | `blocks` | `▙ ▛ ▜ ▟`, one glyph jerking a quarter turn every 150 ms |
-| `pulse` | a `●` breathing by colour alone: a cell's bullet again, and quite still under `ansi`; `breath` breathes by shape |
-| `bars` | one bar running up and down in 0.84 s; `tempo` is five of them playing |
-| `line` | `\| / - \`, ASCII beside a page of braille and block art; a font with no braille still has `tide` and `tempo` |
+| `pulse` | a `●` breathing by colour alone: a cell's bullet again, and quite still under `ansi` |
+| `line` | `\| / - \`, ASCII beside a page of braille and block art; a font with no braille still has `tide` and `bars` |
 
-A `spinner.json` that names one of them still opens. That choice alone reads
-as none made: the directory takes the last style chosen anywhere, and with
-none of those either, `gravity`. It isn't swapped for a lookalike, because
-the choice was one of taste and `/spinner` is a few keys away
-(`a_style_the_catalog_no_longer_holds_costs_only_its_own_choice`).
+Three more were drawn for this catalog and dropped before it shipped. A
+**Newton's cradle** and an **orb filling and letting go** did what they were
+meant to and still looked like dots shuffling about: at four dots high there
+is no string to hang a ball from and no room for a round thing to grow. A
+**meteor** shedding embers one a column read as scattered specks; the comet's
+unbroken tail reads as one body moving.
+
+A `spinner.json` that names one of the four that are gone still opens. That
+choice alone reads as none made: the directory takes the last style chosen
+anywhere, and with none of those either, `gravity`. It isn't swapped for a
+lookalike, because the choice was one of taste and `/spinner` is a few keys
+away (`a_style_the_catalog_no_longer_holds_costs_only_its_own_choice`).
 
 ## The `/spinner` picker
 
@@ -210,12 +237,12 @@ columns over this catalog — the preview sits **beside** the list, the
 
   ❯
 
-    helix       ⣉⠶⢎⣉⣉⠶⢎⣉      Gravity
-    ripple      ⣀⣀⡐⠒⠒⢂⣀⣀      A ball hopping wall to wall at a steady pace
-  → gravity     ⣀⣀⣀⣰⣆⣀⣀⣀ ✓
-    orbit        ⠶  ⠑         ⣀⣀⣀⣰⣆⣀⣀⣀ Hatching… (0s · esc to interrupt)
-    cradle       ⣤ ⢠⡄⣤
-    (5/11)
+    sparkle     ✽             Gravity
+    orbit        ⠶ ⠈⠁         A ball hopping wall to wall at a steady pace
+  → gravity     ⣀⣀⣀⣠⣄⣀⣀⣀ ✓
+    heartbeat   ⠤⠔⠤⡸⡆ ⠢⠤      ⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (0s · esc to interrupt)
+    comet         ⠒⠒⠒⠲⣤
+    (7/11)
 
   ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
@@ -230,17 +257,17 @@ On a narrower one the same preview stacks under the list:
 
   ❯
 
-    helix       ⣉⠶⢎⣉⣉⠶⢎⣉
-    ripple      ⣀⣀⡐⠒⠒⢂⣀⣀
-  → gravity     ⣀⣀⣀⣰⣆⣀⣀⣀ ✓
-    orbit        ⠶  ⠑
-    cradle       ⣤ ⢠⡄⣤
-    (5/11)
+    sparkle     ✽
+    orbit        ⠶ ⠈⠁
+  → gravity     ⣀⣀⣀⣠⣄⣀⣀⣀ ✓
+    heartbeat   ⠤⠔⠤⡸⡆ ⠢⠤
+    comet         ⠒⠒⠒⠲⣤
+    (7/11)
 
   Gravity
   A ball hopping wall to wall at a steady pace
 
-  ⣀⣀⣀⣰⣆⣀⣀⣀ Hatching… (0s · esc to interrupt)
+  ⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (0s · esc to interrupt)
 
   ↑/↓ to navigate · Type to search · Enter to choose · Esc …
 ────────────────────────────────────────────────────────────
@@ -305,7 +332,7 @@ navigation — plus the thing a spinner picker exists for: the page is
   disappears. An empty result has no moving rows or preview. A running
   turn above it still animates, and a matching search restarts the preview.
 - **The page never moves while it animates.** Styles differ in width, from
-  the whirl's two cells to the wide ones' eight, but every style is exactly
+  the sparkle's one cell to the wide ones' eight, but every style is exactly
   one row, so neither the selection nor the clock changes the page
   height — the `/settings` always-emit rule, pinned by
   `the_page_height_is_stable_across_selections_and_ticks`. Laid side by
@@ -412,8 +439,7 @@ wears it.
   run to hundreds of entries. Drawing from `elapsed` costs a few dozen dot
   writes a frame and keeps every spinner pure: the phase comes from the
   boundary clock, nothing else. What is a table is a shape, not a frame:
-  the breath's five orbs, the heartbeat's trace, the orbit's path, the
-  meteor's embers.
+  the sparkle's stars, the heartbeat's trace, the orbit's path.
 - **Why four hops a round trip?** So the ball lands exactly as it reaches
   each wall. A bounce that drifts against the walls reads as random; a whole
   ratio reads as a rhythm.
@@ -444,7 +470,7 @@ wears it.
   (`gravity`) case.
 - `ui::spinner` (private) — `spinner_spans`, one function a style, and what
   they share: the time helpers (`into_cycle`, `ping_pong`, `hop`, `swell`),
-  `glow`, the braille `Track` and `bars`.
+  `glow`, the braille `Track` and `block_bars`.
 - `ui::spinner_view` — `spinner_view_lines` (the page builder; its length is
   the reserved height, `docs/architecture/view-flow.md`), `spinner_picker_height`,
   `render_spinner_picker`; `ui::model_view::PreviewLayout` (over
@@ -460,22 +486,25 @@ wears it.
   gravity the default, of the enum and of a fresh `App`; distinct bare-word
   names, `from_name` round-trip), the per-directory persistence format (the
   round trip under the `spinner` key, the last-and-pinned rule, the names
-  that left, the lenient parse that refuses the mascot key), the `/spinner`
+  that left and the ones redrawn under theirs, the lenient parse that refuses
+  the mascot key), the `/spinner`
   command opening the picker (listed beside `/mascot`), the animation-frame
   request while open, the preview clock counting from the open, the Ctrl+B
   hint blanked, and the whole key grammar (filter, the wrapping ↑/↓ against
   the clamping jump keys, Enter/Space select, Esc/Ctrl+C, owns-every-key,
   mid-turn use leaving the turn untouched).
 - `ui/tests/spinner.rs` — the rules every style keeps (one width in
-  single-width glyphs, dots or bars alone, never blank, never still for long,
-  the pace its description names, cycles without a seam, the ANSI theme's
-  inks), then what each one is a picture of: the tide's one-way roll, the
-  breath's longer way out, the helix's mirrored strands, the ripple's fall,
-  ring and calm, the gravity ball's exact frames at the walls, a quarter hop
-  in and at the apex, its floor under every cell and its gradient over it,
-  the moon's stays, the cradle's turns, the heartbeat's gap and falling
-  light, the whirl's unbroken arc, the tempo's quick rise and slow fall, the
-  meteor's crossing and its embers.
+  single-width glyphs, dots or bars alone and the sparkle's stars, none of
+  them an emoji, never blank, never still for long, the list slowest to
+  fastest and each pace the one its description names, cycles without a seam,
+  the full wash reached in every theme, the ANSI theme's inks), then what
+  each one is a picture of: the tide's one-way roll, the ripple's fall, ring
+  and calm, the helix's mirrored strands, the wave's unbroken line, the
+  sparkle's stars out and back, the moon's stays, the gravity ball's exact
+  frames at the walls, a quarter hop in and at the apex, its floor under
+  every cell, its rest against either wall and its gradient, the heartbeat's
+  gap and falling light, the comet's fall and its burning tail, the whirl's
+  unbroken arc, the bars' quick rise and slow fall.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
   at every phase, every style opening the line one space before the verb, and
   `render_live` wearing the session's style.
@@ -498,8 +527,8 @@ wears it.
 - `scripts/smoke.sh` Phase 110 — the picker end to end in a real terminal:
   open from the palette seated on the default gravity (its ✓ on a fresh
   config home) with the preview beside the list on 90 columns, the live rows
-  (the ball on its floor, the helix without one) and the track previewing,
-  ↑↑ moving the preview onto the helix, that preview turning between two
+  (the ball on its floor, the sparkle without one) and the track previewing,
+  four ↑ moving the preview onto the helix, that preview turning between two
   captures with no turn running, `fast` narrowing the list to the three quick
   styles, Enter switching the style with a toast and a `spinner.json` write,
   the very next turn's status line opening with the new style mid pre-stream

@@ -34,46 +34,46 @@ const SPINNER_PAGE: usize = TOOL_VIEW_PAGE;
 pub enum Spinner {
     /// A swell rolling along a row of block bars.
     Tide,
-    /// An orb of dots filling and letting go.
-    Breath,
-    /// Two strands of dots turning round each other.
-    Helix,
     /// A drop landing on still water, its ring running out to both walls.
     Ripple,
+    /// Two strands of dots turning round each other.
+    Helix,
+    /// One line of dots rolling down the track.
+    Wave,
+    /// A star opening from a point to full bloom and closing again.
+    Sparkle,
+    /// A moon going round a still planet, lingering far out and whipping
+    /// past close in.
+    Orbit,
     /// A ball hopping along a braille track and bouncing off both walls. The
     /// default: what a session with no `spinner.json` entry opens with.
     #[default]
     Gravity,
-    /// A moon going round a still planet, lingering far out and whipping
-    /// past close in.
-    Orbit,
-    /// Newton's cradle: three balls, the two at the ends swinging in turn.
-    Cradle,
     /// A pulse traced across a monitor, the trace burning down behind the
     /// pen.
     Heartbeat,
+    /// A comet falling across, its tail burning out behind it.
+    Comet,
     /// An arc chasing its own tail round a ring two cells wide.
     Whirl,
     /// Five block bars bouncing like a level meter's, each on its own beat.
-    Tempo,
-    /// A meteor streaking across, its embers burning out behind it.
-    Meteor,
+    Bars,
 }
 
 impl Spinner {
     /// Every style, in the order the `/spinner` picker lists them.
     pub const ALL: [Self; 11] = [
         Self::Tide,
-        Self::Breath,
-        Self::Helix,
         Self::Ripple,
-        Self::Gravity,
+        Self::Helix,
+        Self::Wave,
+        Self::Sparkle,
         Self::Orbit,
-        Self::Cradle,
+        Self::Gravity,
         Self::Heartbeat,
+        Self::Comet,
         Self::Whirl,
-        Self::Tempo,
-        Self::Meteor,
+        Self::Bars,
     ];
 
     /// The lowercase name the picker lists and `spinner.json` records.
@@ -81,16 +81,16 @@ impl Spinner {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Tide => "tide",
-            Self::Breath => "breath",
-            Self::Helix => "helix",
             Self::Ripple => "ripple",
-            Self::Gravity => "gravity",
+            Self::Helix => "helix",
+            Self::Wave => "wave",
+            Self::Sparkle => "sparkle",
             Self::Orbit => "orbit",
-            Self::Cradle => "cradle",
+            Self::Gravity => "gravity",
             Self::Heartbeat => "heartbeat",
+            Self::Comet => "comet",
             Self::Whirl => "whirl",
-            Self::Tempo => "tempo",
-            Self::Meteor => "meteor",
+            Self::Bars => "bars",
         }
     }
 
@@ -102,16 +102,16 @@ impl Spinner {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Tide => "A slow swell rolling through, crest after crest",
-            Self::Breath => "An orb filling and letting go, slow as sleep",
+            Self::Ripple => "A drop on still water, its ring slow to fade",
             Self::Helix => "Two strands in a slow twist round each other",
-            Self::Ripple => "A drop on still water, its rings slow to fade",
-            Self::Gravity => "A ball hopping wall to wall at a steady pace",
+            Self::Wave => "A steady wave rolling down the line",
+            Self::Sparkle => "A star in a steady twinkle, opening and closing",
             Self::Orbit => "A moon on a steady orbit, quickest up close",
-            Self::Cradle => "Newton's cradle, clicking at a steady beat",
+            Self::Gravity => "A ball hopping wall to wall at a steady pace",
             Self::Heartbeat => "A steady pulse traced across a monitor",
+            Self::Comet => "A fast comet falling, its tail burning out",
             Self::Whirl => "A tiny ring chasing its own tail, fast",
-            Self::Tempo => "Five bars bouncing to a fast beat",
-            Self::Meteor => "A fast streak, its tail burning out behind it",
+            Self::Bars => "Five bars bouncing to a fast beat",
         }
     }
 

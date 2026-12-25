@@ -84,8 +84,8 @@ pub(super) struct Palette {
     pub diff_del_bg: Color,
     pub diff_add_mark_bg: Color,
     pub diff_del_mark_bg: Color,
-    /// What a spinner's light fades toward before it goes out: a meteor's
-    /// tail, a bar at its lowest, an orb let go (`docs/screen/spinner.md`).
+    /// What a spinner's light fades toward before it goes out: a comet's
+    /// tail, a bar at its lowest (`docs/screen/spinner.md`).
     /// Between `dim` and the ground, so an ember still shows but never reads
     /// as the resting structure beside it.
     pub ember: Color,

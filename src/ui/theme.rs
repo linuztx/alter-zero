@@ -1817,7 +1817,7 @@ pub(super) const MASCOT_PREVIEW_MIN_COLS: usize = 43;
 // room for each row's live spinner, and the live status-line preview laid
 // BESIDE the list once the terminal has the room and stacked under it when
 // it doesn't. The styles' own glyphs, sizes and times sit with the status
-// indicator's consts below (`SPINNER_TIDE_*` … `SPINNER_METEOR_*`). ---
+// indicator's consts below (`SPINNER_TIDE_*` … `SPINNER_BARS_*`). ---
 
 /// The page's title, in the pages' title dress.
 pub(super) const SPINNER_TITLE: &str = "Select spinner";
@@ -3213,14 +3213,14 @@ pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 // here, beside every other styling decision, and `ui::spinner` draws the one
 // from the other. A style is a picture of one thing that really moves, and
 // its times below are that thing's own, so the catalog runs from a swell
-// more than three seconds long to a meteor gone in under one. Every style
-// keeps the same rules, pinned by `ui::tests::spinner`:
+// more than three seconds long to a level meter's beats, two a second. Every
+// style keeps the same rules, pinned by `ui::tests::spinner`:
 //
 // - every frame is one width, `SPINNER_TRACK_CELLS` at most, in single-width
 //   glyphs (docs/rendering/table-streaming.md "Wide glyphs"), so the verb after it
 //   never jitters;
-// - it is drawn in braille dots or in the lower block bars, never in a glyph
-//   that means something elsewhere on screen;
+// - it is drawn in braille dots or in the lower block bars, the sparkle alone
+//   in stars, never in a glyph that means something elsewhere on screen;
 // - what rests is dim, what moves wears the banner's wash, and a light going
 //   out fades to an ember first;
 // - it moves by shape and not by colour alone, so it still moves under a
@@ -3241,47 +3241,25 @@ pub(super) fn spinner_ember_color() -> Color {
 }
 
 /// The share of the wash a moving part keeps at its dimmest: a bar at its
-/// lowest, a strand where it crosses the other, an orb let go.
+/// lowest, a strand where it crosses the other, a wave in its trough.
 pub(super) const SPINNER_LOW_LIGHT: f32 = 0.2;
 
-/// The block bars `tide` and `tempo` stand up, an eighth of a cell a step.
+/// The block bars `tide` and `bars` stand up, an eighth of a cell a step.
 /// The full block is left out, so a bar always stands clear of the row
 /// above it.
-pub(super) const SPINNER_BARS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
+pub(super) const SPINNER_BLOCK_BARS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 
 /// `tide` — how long the swell takes to roll its own length, which is the
 /// whole line's.
 pub(super) const SPINNER_TIDE_PERIOD: Duration = Duration::from_millis(3400);
 
-/// The `tide`'s height at its crest, in [`SPINNER_BARS`] steps: low enough
+/// The `tide`'s height at its crest, in [`SPINNER_BLOCK_BARS`] steps: low enough
 /// that a row of it lies beside the verb rather than walling it off.
 pub(super) const SPINNER_TIDE_CREST: usize = 6;
 
-/// `breath` — the orb from let go to full, a ring of dots at a time.
-pub(super) const SPINNER_BREATH_ORBS: [[char; 3]; 5] = [
-    [' ', '⠶', ' '],
-    ['⠰', '⠶', '⠆'],
-    ['⠰', '⣿', '⠆'],
-    ['⢸', '⣿', '⡇'],
-    ['⢾', '⣿', '⡷'],
-];
-
-/// One `breath`: the three parts below, and a rest for what they leave of
-/// it. Nineteen a minute, as a sleeper's.
-pub(super) const SPINNER_BREATH_PERIOD: Duration = Duration::from_millis(3200);
-
-/// How long the `breath` takes to fill.
-pub(super) const SPINNER_BREATH_IN: Duration = Duration::from_millis(1120);
-
-/// How long it is held, full.
-pub(super) const SPINNER_BREATH_HOLD: Duration = Duration::from_millis(320);
-
-/// How long it takes to let go: longer than it took to fill.
-pub(super) const SPINNER_BREATH_OUT: Duration = Duration::from_millis(1520);
-
 /// `helix` — one whole turn of its strands, which reads as a twist rolling
-/// along the line.
-pub(super) const SPINNER_HELIX_PERIOD: Duration = Duration::from_millis(3000);
+/// along the line. Slow enough to follow one strand by eye.
+pub(super) const SPINNER_HELIX_PERIOD: Duration = Duration::from_millis(4000);
 
 /// `ripple` — from one drop to the next.
 pub(super) const SPINNER_RIPPLE_PERIOD: Duration = Duration::from_millis(2800);
@@ -3302,6 +3280,17 @@ pub(super) const SPINNER_RIPPLE_HALF_WIDTH: f32 = 2.25;
 /// as it runs.
 pub(super) const SPINNER_RIPPLE_HEIGHT: f32 = 2.6;
 
+/// `wave` — how long its line takes to roll its own length, which is the
+/// whole track's.
+pub(super) const SPINNER_WAVE_PERIOD: Duration = Duration::from_millis(1800);
+
+/// `sparkle` — a star from a point to full bloom, all of them single-width.
+/// `✲` and not `✳`, which some terminals draw as an emoji two columns wide.
+pub(super) const SPINNER_SPARKLE_STARS: [char; 6] = ['·', '✢', '✲', '✶', '✻', '✽'];
+
+/// One twinkle: 120 ms a size, out and back.
+pub(super) const SPINNER_SPARKLE_PERIOD: Duration = Duration::from_millis(1440);
+
 /// `gravity` — one round trip of the ball along the track (left wall → right
 /// wall → left) at constant speed, reversing hard at each wall.
 pub(super) const SPINNER_GRAVITY_SWEEP: Duration = Duration::from_millis(2400);
@@ -3314,7 +3303,7 @@ pub(super) const SPINNER_GRAVITY_HOP: Duration = Duration::from_millis(600);
 pub(super) const SPINNER_ORBIT_CELLS: usize = 5;
 
 /// One lap of the `orbit`'s moon.
-pub(super) const SPINNER_ORBIT_PERIOD: Duration = Duration::from_millis(2000);
+pub(super) const SPINNER_ORBIT_PERIOD: Duration = Duration::from_millis(2400);
 
 /// The left dot column of the planet, which sits near the path's near end as
 /// a sun sits at one focus of an ellipse.
@@ -3349,24 +3338,15 @@ pub(super) const SPINNER_ORBIT_PATH: [(usize, usize); 20] = [
 /// so each stay is the area between that dot and the planet, and the moon
 /// lingers far out and whips by close in. A lap of them is a
 /// [`SPINNER_ORBIT_PERIOD`].
-pub(super) const SPINNER_ORBIT_STAY: [usize; 10] = [110, 90, 60, 60, 60, 60, 60, 60, 170, 270];
+pub(super) const SPINNER_ORBIT_STAY: [usize; 10] = [132, 108, 72, 72, 72, 72, 72, 72, 204, 324];
 
 /// The moon and the trail behind it: how long ago it was there, and how much
 /// of its light is left. The oldest first, so the moon itself is drawn last.
 pub(super) const SPINNER_ORBIT_TRAIL: [(Duration, f32); 3] = [
-    (Duration::from_millis(120), 0.4),
-    (Duration::from_millis(60), 0.7),
+    (Duration::from_millis(144), 0.4),
+    (Duration::from_millis(72), 0.7),
     (Duration::ZERO, 1.0),
 ];
-
-/// `cradle` — both balls' swings, there and back.
-pub(super) const SPINNER_CRADLE_PERIOD: Duration = Duration::from_millis(1600);
-
-/// The left dot column each of the three balls hangs at, a dot apart.
-pub(super) const SPINNER_CRADLE_BALLS: [usize; 3] = [4, 7, 10];
-
-/// How far out an end ball swings, in dot columns: to the wall.
-pub(super) const SPINNER_CRADLE_REACH: f32 = 4.0;
 
 /// `heartbeat` — one sweep of the pen, and so one beat: fifty a minute, a
 /// heart at rest.
@@ -3397,6 +3377,25 @@ pub(super) const SPINNER_HEARTBEAT_TRACE: [(usize, usize); 16] = [
 /// The dot columns kept clear ahead of the pen.
 pub(super) const SPINNER_HEARTBEAT_GAP: usize = 3;
 
+/// `comet` — from one comet to the next.
+pub(super) const SPINNER_COMET_PERIOD: Duration = Duration::from_millis(1056);
+
+/// How long the `comet`'s head takes over a dot column: across the line in
+/// three quarters of a second.
+pub(super) const SPINNER_COMET_STEP: Duration = Duration::from_millis(48);
+
+/// How long a column glows once the head has reached it. That is the tail,
+/// ten dot columns of it.
+pub(super) const SPINNER_COMET_BURN: Duration = Duration::from_millis(480);
+
+/// How long a column stays two dots deep. That is the head, three dot
+/// columns of it.
+pub(super) const SPINNER_COMET_HEAD: Duration = Duration::from_millis(144);
+
+/// How many dot rows the `comet` falls on its way across: as many as its
+/// head leaves it in a cell of four.
+pub(super) const SPINNER_COMET_FALL: f32 = 2.0;
+
 /// `whirl` — the cells of its ring.
 pub(super) const SPINNER_WHIRL_CELLS: usize = 2;
 
@@ -3419,9 +3418,9 @@ pub(super) const SPINNER_WHIRL_RING: [(usize, usize); 8] = [
 /// tail at least, and always a gap in the ring for it to chase across.
 pub(super) const SPINNER_WHIRL_ARC: (usize, usize) = (2, 6);
 
-/// `tempo` — each bar's own beat. No two share a multiple short enough to
+/// `bars` — each bar's own beat. No two share a multiple short enough to
 /// notice, so the bars never fall into step.
-pub(super) const SPINNER_TEMPO_BEATS: [Duration; 5] = [
+pub(super) const SPINNER_BARS_BEATS: [Duration; 5] = [
     Duration::from_millis(430),
     Duration::from_millis(560),
     Duration::from_millis(370),
@@ -3429,57 +3428,22 @@ pub(super) const SPINNER_TEMPO_BEATS: [Duration; 5] = [
     Duration::from_millis(490),
 ];
 
-/// The `tempo`'s height at its loudest, in [`SPINNER_BARS`] steps.
-pub(super) const SPINNER_TEMPO_CREST: usize = 7;
+/// The `bars`' height at their loudest, in [`SPINNER_BLOCK_BARS`] steps.
+pub(super) const SPINNER_BARS_CREST: usize = 7;
 
 /// How much of its beat a bar spends jumping up; the rest is its fall, as a
 /// level meter's needle does.
-pub(super) const SPINNER_TEMPO_ATTACK: f32 = 0.22;
+pub(super) const SPINNER_BARS_ATTACK: f32 = 0.22;
 
 /// The swell under the beats, from loud to quiet and back.
-pub(super) const SPINNER_TEMPO_MEASURE: Duration = Duration::from_millis(1700);
+pub(super) const SPINNER_BARS_MEASURE: Duration = Duration::from_millis(1700);
 
 /// How high a bar still jumps at the measure's quietest, of its full height.
-pub(super) const SPINNER_TEMPO_QUIET: f32 = 0.4;
+pub(super) const SPINNER_BARS_QUIET: f32 = 0.4;
 
 /// How far apart, in turns, each bar starts from the one before it, in its
 /// beat and in the measure.
-pub(super) const SPINNER_TEMPO_STAGGER: f32 = 0.4;
-
-/// `meteor` — from one meteor to the next.
-pub(super) const SPINNER_METEOR_PERIOD: Duration = Duration::from_millis(1100);
-
-/// How long a `meteor` takes to cross the line.
-pub(super) const SPINNER_METEOR_CROSSING: Duration = Duration::from_millis(720);
-
-/// The dot columns the `meteor`'s body takes.
-pub(super) const SPINNER_METEOR_BODY: usize = 3;
-
-/// The ember shed on each dot column: its dot row, and how many columns the
-/// meteor gets past it before it burns out. Uneven on purpose, so the tail
-/// comes apart rather than following the body off the line.
-pub(super) const SPINNER_METEOR_EMBERS: [(usize, usize); 16] = [
-    (1, 6),
-    (2, 9),
-    (0, 5),
-    (2, 11),
-    (1, 7),
-    (3, 4),
-    (1, 10),
-    (2, 6),
-    (0, 12),
-    (1, 5),
-    (3, 8),
-    (2, 13),
-    (1, 6),
-    (0, 9),
-    (2, 11),
-    (1, 8),
-];
-
-/// The columns over which an ember's light fades to nothing: a little longer
-/// than the longest burns, so each goes out while it still shows.
-pub(super) const SPINNER_METEOR_FADE: f32 = 14.0;
+pub(super) const SPINNER_BARS_STAGGER: f32 = 0.4;
 
 // --- Slash-command palette. A scrolling, single-line-per-command list pinned
 // **below the input box** (a third live-region band) whenever the input is a bare

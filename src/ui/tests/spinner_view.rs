@@ -124,11 +124,11 @@ fn the_page_is_titled_and_its_five_rows_wear_the_pickers_arrow() {
             .expect("the search line");
         assert_eq!(texts[search + 1], "", "a gap under it: {texts:#?}");
         let first = search + 2;
-        assert!(texts[first].starts_with("    helix "), "{texts:#?}");
+        assert!(texts[first].starts_with("    sparkle "), "{texts:#?}");
         assert!(texts[first + 2].starts_with("  → gravity "), "{texts:#?}");
-        assert!(texts[first + 4].starts_with("    cradle "), "{texts:#?}");
+        assert!(texts[first + 4].starts_with("    comet "), "{texts:#?}");
         assert!(
-            texts[first + 5].starts_with(&format!("    (5/{})", Spinner::ALL.len())),
+            texts[first + 5].starts_with(&format!("    (7/{})", Spinner::ALL.len())),
             "the counter closes the five rows: {texts:#?}"
         );
         assert_eq!(
@@ -160,7 +160,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             texts[4], "  ❯",
             "the ❯ search line under the header: {texts:#?}"
         );
-        for name in ["helix", "ripple", "gravity", "orbit", "cradle"] {
+        for name in ["sparkle", "orbit", "gravity", "heartbeat", "comet"] {
             row_for(&texts, name);
         }
         assert!(
@@ -188,7 +188,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t.contains("(5/11)")),
+            texts.iter().any(|t| t.contains("(7/11)")),
             "the (n/total) counter says where the window stands: {texts:#?}"
         );
     }
@@ -208,7 +208,7 @@ fn rows_wear_the_pickers_marker_and_indent() {
             row_for(&texts, "heartbeat").starts_with("  → heartbeat"),
             "{texts:#?}"
         );
-        for name in ["orbit", "cradle", "whirl", "tempo"] {
+        for name in ["orbit", "gravity", "comet", "whirl"] {
             assert!(
                 row_for(&texts, name).starts_with(&format!("    {name}")),
                 "{name} is indented under the marker: {texts:#?}"
@@ -262,15 +262,15 @@ fn a_wide_terminal_lays_the_preview_beside_the_list() {
     // highlighted style's caption and sample status line on the right,
     // every preview row starting on one column.
     let texts = texts(&open_app(), WIDE);
-    let first = row_for(&texts, "helix");
+    let first = row_for(&texts, "sparkle");
     assert!(
         first.contains("Gravity"),
         "the caption's title sits beside the first row: {texts:#?}"
     );
     let column = col_of(first, "Gravity");
     for (row, piece) in [
-        ("ripple", Spinner::Gravity.description()),
-        ("orbit", "⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
+        ("orbit", Spinner::Gravity.description()),
+        ("heartbeat", "⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
     ] {
         let text = row_for(&texts, row);
         assert!(text.contains(piece), "{piece:?} beside {row}: {texts:#?}");
@@ -307,7 +307,7 @@ fn a_narrow_terminal_stacks_the_preview_under_the_list() {
     assert_eq!(texts[caption - 1], "", "a gap over the caption: {texts:#?}");
     assert_eq!(
         texts[caption - 2],
-        "    (5/11)",
+        "    (7/11)",
         "the list's counter just above the gap: {texts:#?}"
     );
     assert_eq!(texts[caption + 2], "", "a gap over the sample: {texts:#?}");
@@ -398,17 +398,17 @@ fn the_caption_is_a_bold_title_over_a_dim_description() {
     // /theme's caption: the highlighted style's name as a bold title, and
     // under it its description in the frame's dim.
     let mut app = open_app();
-    select(&mut app, 6); // cradle
+    select(&mut app, 3); // wave
     for width in [WIDE, NARROW] {
         let lines = spinner_view_lines(&app, width, TALL);
         let at = lines
             .iter()
-            .position(|l| l.spans.iter().any(|s| s.content == "Cradle"))
+            .position(|l| l.spans.iter().any(|s| s.content == "Wave"))
             .expect("the title row");
         let title = lines[at]
             .spans
             .iter()
-            .find(|s| s.content == "Cradle")
+            .find(|s| s.content == "Wave")
             .expect("the title span");
         assert!(
             title.style.add_modifier.contains(Modifier::BOLD),
@@ -417,7 +417,7 @@ fn the_caption_is_a_bold_title_over_a_dim_description() {
         let blurb = lines[at + 1]
             .spans
             .iter()
-            .find(|s| s.content.contains(Spinner::Cradle.description()))
+            .find(|s| s.content.contains(Spinner::Wave.description()))
             .unwrap_or_else(|| panic!("the description span: {:?}", lines[at + 1]));
         assert!(
             !blurb.style.add_modifier.contains(Modifier::BOLD),
@@ -510,11 +510,11 @@ fn the_rows_and_the_preview_tick_with_the_frame_clock() {
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
         for spinner in [
-            Spinner::Helix,
-            Spinner::Ripple,
-            Spinner::Gravity,
+            Spinner::Sparkle,
             Spinner::Orbit,
-            Spinner::Cradle,
+            Spinner::Gravity,
+            Spinner::Heartbeat,
+            Spinner::Comet,
         ] {
             let (then, now) = (frame(spinner, 0), frame(spinner, 3_120));
             assert_ne!(now, then, "{spinner:?} has moved on by 3.12 s");
@@ -541,7 +541,7 @@ fn the_rows_and_the_preview_tick_with_the_frame_clock() {
 #[test]
 fn the_preview_follows_the_selection() {
     let mut app = open_app();
-    select(&mut app, 8); // whirl
+    select(&mut app, 9); // whirl
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
         let preview = preview(&texts);
@@ -566,7 +566,7 @@ fn the_preview_follows_the_selection() {
 
 #[test]
 fn the_page_height_is_stable_across_selections_and_ticks() {
-    // Styles differ in width (the tide is eight cells, the whirl two) but
+    // Styles differ in width (the tide is eight cells, the sparkle one) but
     // never in height: moving the selection or advancing the clock must not
     // move the frame (the /settings always-emit rule), beside the list or
     // under it.
@@ -765,14 +765,14 @@ fn a_short_terminal_keeps_the_spinner_choices_on_screen() {
         assert!(is_rule(&texts[0]), "{texts:#?}");
         assert_eq!(texts[1], "  Select spinner", "the header: {texts:#?}");
         assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
-        assert_eq!(texts[5], "  ↑ 3 more above", "{texts:#?}");
-        assert!(texts[6].starts_with("    ripple"), "{texts:#?}");
+        assert_eq!(texts[5], "  ↑ 5 more above", "{texts:#?}");
+        assert!(texts[6].starts_with("    orbit"), "{texts:#?}");
         assert!(
             texts[7].starts_with("  → gravity"),
             "the open seats on it: {texts:#?}"
         );
-        assert!(texts[8].starts_with("    orbit"), "{texts:#?}");
-        assert_eq!(texts[9], "  ↓ 5 more below", "{texts:#?}");
+        assert!(texts[8].starts_with("    heartbeat"), "{texts:#?}");
+        assert_eq!(texts[9], "  ↓ 3 more below", "{texts:#?}");
         assert!(texts[10].contains("Enter to choose"), "{texts:#?}");
         assert!(is_rule(&texts[11]), "{texts:#?}");
         assert!(

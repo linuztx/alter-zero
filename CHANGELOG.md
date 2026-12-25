@@ -14,20 +14,20 @@ release heading when a version is cut.
 
 ### Changed
 
-- **Spinners that move like what they draw.** `/spinner` has ten new styles
-  beside `gravity`, each at its own pace: `tide`, `breath`, `helix` and
-  `ripple` are slow, `orbit`, `cradle` and `heartbeat` are steady, and
-  `whirl`, `tempo` and `meteor` are fast. The ones they replace all hurried,
-  whatever they drew. What moves wears your theme's colours and what rests is
-  dim. Type `slow`, `steady` or `fast` in the picker to list one group.
+- **Spinners that move like what they draw.** The styles in `/spinner` all
+  hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
+  and `helix` are slow, `wave`, `sparkle`, `orbit`, `gravity` and `heartbeat`
+  are steady, and `comet`, `whirl` and `bars` are fast. Six of them are new,
+  and `comet`, `wave`, `sparkle` and `bars` are drawn again from scratch.
+  What moves wears your theme's colours and what rests is dim. Type `slow`,
+  `steady` or `fast` in the picker to list one group.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
 
 ### Removed
 
-- **The `comet`, `wave`, `sparkle`, `dots`, `blocks`, `pulse`, `bars` and
-  `line` spinners.** `gravity` stays, and is still the default. If you had
-  picked one of the others, you are back on the last style you chose in any
-  folder, or on `gravity`.
+- **The `dots`, `blocks`, `pulse` and `line` spinners.** If you had picked
+  one of them, you are back on the last style you chose in any folder, or on
+  `gravity`, which is still the default.
 
 ### Fixed
 

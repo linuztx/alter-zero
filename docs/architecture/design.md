@@ -77,7 +77,7 @@ release before replacing the running copy and its short name in place
   with the session's **spinner** — by default `gravity`, a ball hopping along
   a braille track and bouncing off both walls; `/spinner` picks among eleven
   styles, each one thing that really moves drawn at its own pace, from a slow
-  tide to a meteor (`docs/screen/spinner.md`, `ui::spinner::spinner_spans`),
+  tide to a level meter (`docs/screen/spinner.md`, `ui::spinner::spinner_spans`),
   then a per-turn whimsical **verb** (`Hatching`, `Spelunking`, …, walked by
   a turn counter through a sixty-word catalog held to the rules in
   `docs/screen/status-indicator.md` *The verb catalog*, from a start the boundary

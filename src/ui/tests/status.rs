@@ -1104,21 +1104,21 @@ fn render_live_wears_the_session_spinner_on_the_status_row() {
     // one thing `/spinner` exists to change — through the same renderer the
     // picker previews with.
     let mut app = App::new();
-    app.set_spinner(Spinner::Breath);
+    app.set_spinner(Spinner::Sparkle);
     app.begin_stream();
-    // 3.2 s: one whole breath on, so the orb is back at its smallest.
-    let elapsed = Duration::from_millis(3_200);
+    // 3.5 s: into its third twinkle, the star at full bloom.
+    let elapsed = Duration::from_millis(3_500);
     app.set_status_times(elapsed, None);
     let mut buf = buffer(60, 5); // status + gap + (two rules + one input)
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, 0, 60).trim_end(),
-        " ⠶  Hatching… (3s · esc to interrupt)",
-        "the status row opens with the breath's orb"
+        "✽ Hatching… (3s · esc to interrupt)",
+        "the status row opens with the star"
     );
     assert_eq!(
-        Some(buf[(1, 0)].fg),
-        spinner_spans(Spinner::Breath, elapsed)[1].style.fg,
-        "in the orb's own colour"
+        Some(buf[(0, 0)].fg),
+        spinner_spans(Spinner::Sparkle, elapsed)[0].style.fg,
+        "in the star's own colour"
     );
 }

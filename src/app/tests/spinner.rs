@@ -29,16 +29,16 @@ fn the_catalog_lists_its_styles_from_the_calmest_to_the_quickest() {
         names,
         [
             "tide",
-            "breath",
-            "helix",
             "ripple",
-            "gravity",
+            "helix",
+            "wave",
+            "sparkle",
             "orbit",
-            "cradle",
+            "gravity",
             "heartbeat",
+            "comet",
             "whirl",
-            "tempo",
-            "meteor"
+            "bars"
         ]
     );
 }
@@ -162,21 +162,20 @@ fn a_spinner_choice_is_the_directorys_own_and_the_last_made_anywhere() {
     let mut file = SpinnerFile::parse(r#"{"spinner": "helix"}"#);
     assert_eq!(file.choice_for("/a"), Some(Spinner::Helix));
     assert!(file.adopt("/a"));
-    file.record("/b", Spinner::Meteor);
+    file.record("/b", Spinner::Comet);
     assert_eq!(file.choice_for("/a"), Some(Spinner::Helix), "pinned");
-    assert_eq!(file.choice_for("/b"), Some(Spinner::Meteor));
-    assert_eq!(file.last, Some(Spinner::Meteor));
-    assert_eq!(file.choice_for("/c"), Some(Spinner::Meteor));
+    assert_eq!(file.choice_for("/b"), Some(Spinner::Comet));
+    assert_eq!(file.last, Some(Spinner::Comet));
+    assert_eq!(file.choice_for("/c"), Some(Spinner::Comet));
 }
 
 #[test]
 fn a_style_the_catalog_no_longer_holds_costs_only_its_own_choice() {
-    // The first catalog's other eight styles are gone (docs/screen/spinner.md
-    // *Styles that left*). A file that names one still opens: that choice
-    // reads as none made, and everything beside it stands.
-    for gone in [
-        "comet", "wave", "sparkle", "dots", "blocks", "pulse", "bars", "line",
-    ] {
+    // Four of the first catalog's nine styles are gone
+    // (docs/screen/spinner.md *What became of the first catalog*). A file
+    // that names one still opens: that choice reads as none made, and
+    // everything beside it stands.
+    for gone in ["dots", "blocks", "pulse", "line"] {
         assert_eq!(Spinner::from_name(gone), None, "{gone}");
         let file = SpinnerFile::parse(&format!(
             r#"{{"spinner": "{gone}", "projects": {{"/a": {{"spinner": "{gone}"}}, "/b": {{"spinner": "orbit"}}}}}}"#
@@ -191,6 +190,24 @@ fn a_style_the_catalog_no_longer_holds_costs_only_its_own_choice() {
             Some(Spinner::Tide),
             "{gone}: the last choice made anywhere stands in"
         );
+    }
+}
+
+#[test]
+fn a_style_redrawn_under_its_name_keeps_the_choice_that_named_it() {
+    // The first catalog's other five are here still, so a file written before
+    // they were redrawn opens on the same thing, drawn better.
+    for (name, style) in [
+        ("comet", Spinner::Comet),
+        ("gravity", Spinner::Gravity),
+        ("wave", Spinner::Wave),
+        ("sparkle", Spinner::Sparkle),
+        ("bars", Spinner::Bars),
+    ] {
+        let file = SpinnerFile::parse(&format!(
+            r#"{{"spinner": "tide", "projects": {{"/a": {{"spinner": "{name}"}}}}}}"#
+        ));
+        assert_eq!(file.choice_for("/a"), Some(style), "{name}");
     }
 }
 
@@ -240,11 +257,11 @@ fn the_palette_lists_spinner_beside_mascot() {
 #[test]
 fn the_open_lands_on_the_active_style() {
     let mut app = App::new();
-    app.set_spinner(Spinner::Tempo);
+    app.set_spinner(Spinner::Whirl);
     app.open_spinner_picker();
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Tempo),
+        Some(Spinner::Whirl),
         "the picker opens with the current style highlighted"
     );
 }
@@ -329,7 +346,7 @@ fn up_and_down_wrap_at_the_ends() {
     app.on_key(key(KeyCode::Up));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Ripple),
+        Some(Spinner::Orbit),
         "↑ steps up the list"
     );
     app.on_key(key(KeyCode::Home));
@@ -337,7 +354,7 @@ fn up_and_down_wrap_at_the_ends() {
     app.on_key(key(KeyCode::Up));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Meteor),
+        Some(Spinner::Bars),
         "↑ from the first row wraps to the last"
     );
     app.on_key(key(KeyCode::Down));
@@ -349,7 +366,7 @@ fn up_and_down_wrap_at_the_ends() {
     app.on_key(key(KeyCode::End));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Meteor),
+        Some(Spinner::Bars),
         "End clamps at the bottom"
     );
     app.on_key(key(KeyCode::PageUp));
@@ -365,9 +382,9 @@ fn up_and_down_wrap_at_the_ends() {
 fn typing_filters_the_rows_and_resets_the_selection() {
     let mut app = spinner_app();
     app.on_key(key(KeyCode::Down));
-    type_chars(&mut app, "met");
-    assert_eq!(names(&app), ["meteor"]);
-    assert_eq!(app.highlighted_spinner(), Some(Spinner::Meteor));
+    type_chars(&mut app, "com");
+    assert_eq!(names(&app), ["comet"]);
+    assert_eq!(app.highlighted_spinner(), Some(Spinner::Comet));
     for _ in 0..3 {
         app.on_key(key(KeyCode::Backspace));
     }
@@ -377,23 +394,26 @@ fn typing_filters_the_rows_and_resets_the_selection() {
 #[test]
 fn the_search_matches_descriptions_too() {
     let mut app = spinner_app();
-    type_chars(&mut app, "newton");
+    type_chars(&mut app, "planet");
+    assert!(names(&app).is_empty(), "no description says it");
+    app.on_key(key(KeyCode::Esc));
+    type_chars(&mut app, "moon");
     assert_eq!(
         names(&app),
-        ["cradle"],
-        "Newton's cradle is found by its description"
+        ["orbit"],
+        "the moon is found by its description"
     );
 }
 
 #[test]
 fn enter_selects_the_highlighted_style_and_closes() {
     let mut app = spinner_app();
-    app.on_key(key(KeyCode::Down)); // gravity (the open seat) → orbit
+    app.on_key(key(KeyCode::Down)); // gravity (the open seat) → heartbeat
     let action = app.on_key(key(KeyCode::Enter));
-    assert_eq!(action, Action::SelectSpinner(Spinner::Orbit));
+    assert_eq!(action, Action::SelectSpinner(Spinner::Heartbeat));
     assert_eq!(
         app.spinner(),
-        Spinner::Orbit,
+        Spinner::Heartbeat,
         "the pure state already moved"
     );
     assert!(app.spinner_picker.is_none(), "the picker closed");
@@ -404,7 +424,7 @@ fn space_selects_like_enter() {
     let mut app = spinner_app();
     app.on_key(key(KeyCode::End));
     let action = app.on_key(key(KeyCode::Char(' ')));
-    assert_eq!(action, Action::SelectSpinner(Spinner::Meteor));
+    assert_eq!(action, Action::SelectSpinner(Spinner::Bars));
     assert!(app.spinner_picker.is_none());
 }
 
@@ -452,9 +472,9 @@ fn typing_reseats_the_highlight_on_the_first_match() {
     // the end of what is now listed.
     let mut app = spinner_app();
     app.on_key(key(KeyCode::End));
-    type_chars(&mut app, "bre");
-    assert_eq!(names(&app), ["breath"]);
-    assert_eq!(app.highlighted_spinner(), Some(Spinner::Breath));
+    type_chars(&mut app, "spa");
+    assert_eq!(names(&app), ["sparkle"]);
+    assert_eq!(app.highlighted_spinner(), Some(Spinner::Sparkle));
 }
 
 #[test]
@@ -484,7 +504,7 @@ fn the_picker_works_mid_turn_without_touching_the_turn() {
     app.on_key(key(KeyCode::Down));
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::SelectSpinner(Spinner::Orbit)
+        Action::SelectSpinner(Spinner::Heartbeat)
     );
     assert!(app.is_streaming(), "the turn is untouched");
     assert!(app.turn_active());

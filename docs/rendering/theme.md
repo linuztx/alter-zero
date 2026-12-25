@@ -63,7 +63,7 @@ chrome paints is one of these or derived from one:
 | `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
-| `ember` | what a spinner's light fades to before it goes out: a meteor's tail, the trace behind a heartbeat's pen, a bar at its lowest (`spinner_ember_color()`, `docs/screen/spinner.md` *Light*); fainter than `dim`, which is what rests |
+| `ember` | what a spinner's light fades to before it goes out: a comet's tail, the trace behind a heartbeat's pen, a bar at its lowest (`spinner_ember_color()`, `docs/screen/spinner.md` *Light*); fainter than `dim`, which is what rests |
 | `shine` | the light that crosses the banner mascot — its sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`, `docs/screen/mascot-animation.md` *Light*): white over a dark ground (Gruvbox's `fg0`, Solarized's `base3`, where the theme has a warm white of its own), `text` on Latte, the terminal's own foreground under ANSI. Never the reply text on a dark theme: that is about as bright as the cyan the mascot wears, and a lit cell stood 1.05:1 against it |
 | `code` | the `highlight::CodeTheme` the code blocks and file cells are coloured with |
 

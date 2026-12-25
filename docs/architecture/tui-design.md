@@ -55,8 +55,8 @@ never repainted; only the live region at the bottom is redrawn.
 ```
 
 - A page replaces the box and nothing else: the strip keeps its rows above
-  it, squeezed first (`layout::view_split`), so a page opened mid-turn hides
-  nothing of the turn.
+  it, squeezed first (`layout::view_split`), so one opened mid-turn hides
+  none of it.
 - At most one band sits below the box — the `/` palette (including goal
   controls), `@` files, `$` skills, `?` shortcuts — and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
@@ -155,7 +155,8 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 
 A feature's own set stays its own: the tasks' `◻ ◼ ✔` and `› blocked by`,
 the ask chips' `☐ ☒`, the effort track's `●━◉─○`, `/resume`'s `›`, the agent
-tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`.
+tree's `├ └ │`, the theme swatches' `●`, the footer gauge's `▰ ▱`, the
+spinners' dots, bars and stars.
 
 ### Geometry
 
@@ -232,7 +233,7 @@ page — is drawn in the composer's place.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
   Never open an empty page: a command with nothing to show raises an info
-  toast and opens nothing (`Nothing to export`).
+  toast (`Nothing to export`).
 - **No text entry, no cursor**: the hardware cursor hides and its seat
   follows the highlighted row (`ui::cursor_visible`). A field brings the
   caret back, seated on the row found in the built page
@@ -529,8 +530,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## Every page
 
-Each page's sibling, hint and doc page. A new page adds its row in the same
-commit.
+Each page's sibling, hint and doc page; a new page adds its row.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
