@@ -345,6 +345,22 @@ fn push_shell_arg(cmd: &mut Command, shell: &Path) {
     }
 }
 
+/// Why `command` could not be started, as the model reads it
+/// (`docs/tools/bash-tools.md`). Linux takes 128 KB in one argument, and a
+/// command is one: `Argument list too long` names a list nobody wrote, where
+/// the model needs to hear what to do instead.
+#[must_use]
+pub fn launch_error(err: &io::Error, command: &str) -> String {
+    if err.kind() == io::ErrorKind::ArgumentListTooLong {
+        return format!(
+            "failed to run command: it is {} KB long, more than the system lets one command \
+             be. Put the text in a file with the write tool, and have the command read it.",
+            command.len().div_ceil(1024)
+        );
+    }
+    format!("failed to run command: {err}")
+}
+
 /// Spawn a command under the host's default shell, detached from the app's
 /// terminal. Stdin is null and stdout/stderr are piped. On Unix the child
 /// leads its process group; on Windows it owns a Job Object.
@@ -755,6 +771,22 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_command_that_would_not_start_says_what_to_do_about_it() {
+        let err = |kind: io::ErrorKind| io::Error::from(kind);
+        let long = "x".repeat(130 * 1024 + 1);
+        assert_eq!(
+            launch_error(&err(io::ErrorKind::ArgumentListTooLong), &long),
+            "failed to run command: it is 131 KB long, more than the system lets one command \
+             be. Put the text in a file with the write tool, and have the command read it."
+        );
+        let gone = err(io::ErrorKind::NotFound);
+        assert_eq!(
+            launch_error(&gone, "ls"),
+            format!("failed to run command: {gone}")
+        );
+    }
+
     #[test]
     fn the_tool_shell_is_the_first_bash_on_path() {
         let path = OsString::from("relative:/opt/none::/usr/local/bin:/usr/bin");

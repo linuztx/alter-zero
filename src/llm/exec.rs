@@ -422,7 +422,7 @@ fn run_piped(
         command,
     ) {
         Ok(child) => child,
-        Err(err) => return ToolOutcome::error(format!("failed to run command: {err}")),
+        Err(err) => return ToolOutcome::error(crate::subprocess::launch_error(&err, command)),
     };
 
     // Drain both pipes on their own threads (so a chatty command can't deadlock
@@ -4736,6 +4736,31 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             "the sleep still runs as the task"
         );
         registry.kill_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_command_too_long_to_start_says_how_to_run_it() {
+        // Linux takes 128 KB in one argument. `Argument list too long (os
+        // error 7)` names a list the model never wrote.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let command = format!("cat > /dev/null <<'EOF'\n{}\nEOF", "x".repeat(140_000));
+        for wait in [1, 0] {
+            let out = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({"command": command, "wait": wait}).to_string(),
+            );
+            assert!(!out.ok);
+            assert_eq!(
+                out.output,
+                "failed to run command: it is 137 KB long, more than the system lets one \
+                 command be. Put the text in a file with the write tool, and have the \
+                 command read it.",
+                "wait {wait}"
+            );
+        }
     }
 
     #[cfg(unix)]

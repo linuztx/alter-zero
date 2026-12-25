@@ -97,6 +97,10 @@ release heading when a version is cut.
   the terminal nearly always ended the server first and nothing was said: the
   next `curl` just failed.
 
+- **A command too long to run says what to do.** One holding more than 128 KB,
+  such as a big file written inside it, failed with `Argument list too long`.
+  The agent is now told to put the text in a file and have the command read it.
+
 - **A background command that asks without a prompt is noticed.** A bare
   `read`, or one that comes up long after the command started, waited for
   good: the agent took the command for one still running. It is told within

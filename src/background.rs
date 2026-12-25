@@ -767,7 +767,7 @@ impl BackgroundRegistry {
             crate::subprocess::tool_shell(),
             command,
         )
-        .map_err(|err| format!("failed to run command: {err}"))?;
+        .map_err(|err| crate::subprocess::launch_error(&err, command))?;
 
         // Drain both pipes on their own threads (a chatty command must never
         // block on a full pipe), forwarding raw chunks for the monitor to

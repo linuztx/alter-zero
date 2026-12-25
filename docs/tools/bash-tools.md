@@ -78,6 +78,11 @@ follows when it exits. A command that ends in a lone `&` is taken the same
 way — the `&` dropped — since that is what the model asked for, and `&` in a
 command whose shell then exits would otherwise stop what it started.
 
+A command is one argument to the shell, and Linux takes 128 KB in one: a file
+of more than that written inside a heredoc cannot start. The error says so and
+names the way out, the `write` tool (`subprocess::launch_error`), where
+`Argument list too long (os error 7)` named a list the model never wrote.
+
 Nothing a model wrote before is refused. The executor still reads the old
 spellings — `timeout` / `timeout_ms` in milliseconds, `run_in_background:
 true` as `wait: 0`, `tty` (every command has a terminal now) — so a hook's
