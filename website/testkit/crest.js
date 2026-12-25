@@ -4,7 +4,7 @@ import { TINT } from '../public/js/paints.js';
 /** He is 18 dots across, and drawn up to four times as big. */
 const STEPS = 18 * 12;
 /** His own blues, from one side of him to the other. */
-export const BLUES = new Set(Array.from({ length: STEPS }, (_, i) => TINT.crest(i / STEPS)));
+export const BLUES = new Set(Array.from({ length: STEPS + 1 }, (_, i) => TINT.crest(i / STEPS)));
 
 /** How bright an ink is, from 0 to 1, as WCAG counts it. */
 export const luminance = (dot) => [0.2126, 0.7152, 0.0722].reduce((sum, share, i) => {

@@ -19,6 +19,7 @@ class Context {
     /** How many layers as big as itself this frame has laid on it, and the most that any frame did. */
     this.laid = 0;
     this.most = 0;
+    this.transform = [1, 0, 0, 1, 0, 0];
     /** Where text has been written, as [left, top, right, bottom]: a letter is a solid block here. */
     this.blocks = [];
   }
@@ -39,6 +40,10 @@ class Context {
   putImageData(image) {
     if (image.data.length !== this.canvas.width * this.canvas.height * 4) throw new Error('the picture is not the canvas\'s size');
     this.sheet = image;
+    this.marks += 1;
+    // It covers the canvas and wipes out what was there, so a frame starts over with it
+    this.laid = 1;
+    this.most = Math.max(this.most, this.laid);
   }
   drawImage(image, ...numbers) {
     if (!image.width || !image.height) throw new Error('an empty sheet was drawn');
@@ -54,6 +59,7 @@ class Context {
   /** A canvas is fitted to its box when a frame begins. */
   setTransform(...numbers) {
     this.mark('setTransform', numbers);
+    this.transform = numbers;
     this.laid = 0;
   }
   fillText(text, ...numbers) {
@@ -100,6 +106,10 @@ export function browser(file, {
       offsetLeft: () => from(0), offsetTop: () => from(1), offsetParent: base,
     };
     for (const [name, get] of Object.entries(read)) Object.defineProperty(element, name, { get });
+    element.focus = () => {
+      if (element.closest('[hidden]')) throw new Error('something hidden was given the focus');
+      page.focused = element;
+    };
     element.getBoundingClientRect = () => {
       const [left, top, w, h] = box();
       return { left, top: top - page.scrollY, width: w, height: h, right: left + w, bottom: top - page.scrollY + h };
@@ -122,7 +132,7 @@ export function browser(file, {
   const listeners = {};
 
   const page = {
-    document, scrollY: 0, copied: [], errors: [], selected: null,
+    document, scrollY: 0, copied: [], errors: [], selected: null, focused: null,
     find: (selector) => document.querySelector(selector) || missing(selector),
     findAll: (selector) => [...document.querySelectorAll(selector)],
     /** Lets `ms` go by: timers and frames run in the order they are due. */
@@ -140,14 +150,21 @@ export function browser(file, {
       now = end;
       await Promise.resolve();
     },
-    async press(target) {
+    async press(target, [x, y] = [1, 1]) {
       const element = typeof target === 'string' ? page.find(target) : target;
-      element.dispatch('click', { clientX: 1, clientY: 1, pointerType: 'mouse' });
+      element.dispatch('click', { clientX: x, clientY: y, pointerType: 'mouse' });
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     },
-    move(x, y) { for (const listener of listeners.pointermove || []) listener({ clientX: x, clientY: y }); },
-    tap(x, y) { for (const listener of listeners.pointerdown || []) listener({ clientX: x, clientY: y }); },
-    scrollTo(y) { page.scrollY = y; },
+    /** Presses a key while `target` has the focus, and says whether the page kept it from the browser. */
+    key(target, key, held = {}) {
+      let kept = false;
+      const element = typeof target === 'string' ? page.find(target) : target;
+      element.dispatch('keydown', { key, ...held, preventDefault() { kept = true; } });
+      return kept;
+    },
+    move(x, y) { tell('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' }); },
+    tap(x, y) { tell('pointerdown', { clientX: x, clientY: y, pointerType: 'touch' }); },
+    scrollTo(y) { page.scrollY = y; tell('scroll', {}); },
     resize(w, h) { page.width = w; page.height = h; for (const observer of sized) observer.call(); },
     setCalm(on) { motion.matches = on; for (const listener of motion.listeners) listener(); },
     /** Is anything still booked? A page at rest has nothing. */
@@ -157,10 +174,12 @@ export function browser(file, {
     sheet: (canvas) => canvas.context?.sheet,
     /** The most that one frame has laid on a canvas, in layers as big as the canvas is. */
     layers: (canvas) => canvas.context?.most ?? 0,
+    transform: (canvas) => canvas.context?.transform,
     /** Everything written on the canvases so far. */
     get words() { return new Set(page.findAll('canvas').flatMap((canvas) => [...(canvas.context?.words ?? [])])); },
     width, height,
   };
+  const tell = (type, event) => { for (const listener of listeners[type] || []) listener({ type, ...event }); };
   const missing = (selector) => { throw new Error(`the page has no ${selector}`); };
 
   // What an IntersectionObserver would say, worked out from the layout

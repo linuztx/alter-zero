@@ -33,6 +33,8 @@ export class Element {
   }
 
   classes() { return (this.attributes.class || '').split(/\s+/).filter(Boolean); }
+  get className() { return this.attributes.class || ''; }
+  set className(names) { this.attributes.class = names; }
   get id() { return this.attributes.id || ''; }
   get tagName() { return this.tag.toUpperCase(); }
   get children() { return this.nodes.filter((node) => node instanceof Element); }

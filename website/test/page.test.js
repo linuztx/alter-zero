@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { exists, read, table } from '../testkit/repo.js';
 import { parse } from '../testkit/html.js';
-import { AGENTS, BENCH, COMMANDS, DOMAIN } from '../public/js/facts.js';
-import { TABS } from '../public/js/camp/pitches.js';
+import { AGENTS, COMMANDS, DOMAIN } from '../public/js/facts.js';
+import { FINDS } from '../public/js/dungeon/map.js';
+import { OILS } from '../public/js/dungeon/oils.js';
+import { BUGS, CHESTS, FLOORS } from '../public/js/dungeon/run.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const file = (path) => readFileSync(new URL(path, PUBLIC), 'utf8');
@@ -52,7 +54,7 @@ for (const { name, page: html } of PAGES) {
     for (const link of html.querySelectorAll('a')) assert.ok(words(link), link.getAttribute('href'));
     for (const canvas of html.querySelectorAll('canvas')) {
       const described = canvas.getAttribute('role') === 'img' && canvas.getAttribute('aria-label');
-      assert.ok(described || canvas.getAttribute('aria-hidden') === 'true');
+      assert.ok(described || canvas.closest('[aria-hidden=true]'), canvas.parentNode.getAttribute('class'));
     }
     for (const image of html.querySelectorAll('img')) {
       assert.ok(image.getAttribute('alt'));
@@ -149,11 +151,10 @@ test('the results are the README\'s table, version for version', () => {
   assert.deepEqual(rows, table(README, 'Coding agent').map(([name, version, ...figures]) => [`${name} ${version}`, ...figures]));
 });
 
-test('the race to pitch says its result to somebody who can\'t see it', () => {
-  const label = page.querySelector('#sites canvas[role=img]').getAttribute('aria-label');
-  for (const [i, time] of BENCH.startup.values.entries()) assert.ok(label.includes(`${AGENTS[i]} in ${time} ms`), label);
-  // And the same before the scripts have come as after
-  assert.equal(label, TABS.startup.seen('startup'));
+test('the four doors say what they show to somebody who can\'t see them, and where to read it', () => {
+  const label = page.querySelector('#doors .stage[role=img]').getAttribute('aria-label');
+  for (const agent of AGENTS) assert.ok(label.includes(agent), label);
+  assert.match(label, /The table below lists every value/);
 });
 
 test('it says when and on what the agents were measured, as the benchmark\'s own pages do', () => {
@@ -164,19 +165,34 @@ test('it says when and on what the agents were measured, as the benchmark\'s own
   assert.match(read('docs/performance/startup.md'), /Intel Core i5-13420H/);
 });
 
-test('everything he packed has a label that says what it is, and one is out to read', () => {
-  const things = [...page.querySelectorAll('[data-gear]')];
-  assert.equal(things.length, 14);
-  assert.deepEqual([...page.querySelectorAll('[data-card]')].map((card) => card.dataset.card), things.map((thing) => thing.dataset.gear));
-  const pressed = things.filter((thing) => thing.getAttribute('aria-pressed') === 'true').map((thing) => thing.dataset.gear);
+test('every chest has a card that says what came out of it, and one is open to begin with', () => {
+  const chests = [...page.querySelectorAll('[data-chest]')];
+  assert.equal(chests.length, CHESTS);
+  assert.deepEqual([...page.querySelectorAll('[data-card]')].map((card) => card.dataset.card), chests.map((chest) => chest.dataset.chest));
+  const pressed = chests.filter((chest) => chest.getAttribute('aria-pressed') === 'true').map((chest) => chest.dataset.chest);
   assert.deepEqual(pressed, ['map']);
   assert.deepEqual([...page.querySelectorAll('[data-card][data-on=true]')].map((card) => card.dataset.card), pressed);
+  // The words over them count too: two of the fourteen aren't features
+  assert.match(words(page.querySelector('#chests .head')), /Fourteen chests, twelve real features\. One of the others bites\./);
+});
+
+test('the bar at the foot opens on the entrance, with as much done as a run begins with', () => {
+  assert.equal(words(page.querySelector('.says')), FLOORS[0]);
+  assert.equal(words(page.querySelector('.tallies')), `Bugs 0/${BUGS} Chests 1/${CHESTS}`);
+  assert.equal(page.querySelectorAll('.slab').length, FLOORS.length - 1);
+});
+
+test('the places that parse a date are on the map, as many as it says', () => {
+  const listed = Object.fromEntries([...page.querySelectorAll('.finds [data-find]')].map((place) => [place.dataset.find, words(place)]));
+  assert.deepEqual(listed, FINDS);
+  assert.equal(Object.keys(listed).length, 8);
+  assert.match(words(page.querySelector('#party .verdict')), /^Eight places in here/);
 });
 
 // The app's name for a provider, where the page calls it by the name on the bill
 const CALLED = { 'Agent Zero API': 'Agent Zero', 'ChatGPT Codex': 'ChatGPT' };
 
-test('there is gas for every provider the app ships with, on the shelf for how you connect to it', () => {
+test('there is oil for every provider the app ships with, on the shelf for how you connect to it', () => {
   const providers = read('providers.toml').split(/^\[providers\.(?=\w+\]$)/m).slice(1);
   const expected = providers.map((text) => {
     const own = text.split(/^\[/m)[0];
@@ -186,23 +202,52 @@ test('there is gas for every provider the app ships with, on the shelf for how y
     return `${way}: ${CALLED[value('name')] || value('name')}`;
   });
   const shelves = [...page.querySelectorAll('[data-way]')];
-  const gas = shelves.flatMap((shelf) => [...shelf.querySelectorAll('[data-gas]')].map((can) => `${shelf.dataset.way}: ${words(can)}`));
-  assert.deepEqual(gas.toSorted(), expected.toSorted());
+  const bottles = shelves.flatMap((shelf) => [...shelf.querySelectorAll('[data-oil]')].map((bottle) => `${shelf.dataset.way}: ${words(bottle)}`));
+  assert.deepEqual(bottles.toSorted(), expected.toSorted());
+  assert.deepEqual(shelves.flatMap((shelf) => [...shelf.querySelectorAll('[data-oil]')].map((bottle) => bottle.dataset.oil)).toSorted(), Object.keys(OILS).toSorted());
 });
 
-test('the fire has the app\'s permission modes, most careful first, and is lit for its default', () => {
+test('the keys can be tried in each of the app\'s permission modes, most careful first, and its default is on', () => {
   const source = read('src/permission.rs').match(/pub enum PermissionMode \{([\s\S]*?)\n\}/)[1];
   const modes = [...source.matchAll(/^ {4}(\w+),$/gm)].map(([, mode]) => mode);
   const choices = [...page.querySelectorAll('[data-mode]')];
-  assert.deepEqual(choices.map((choice) => words(choice.querySelector('b'))), modes);
+  assert.deepEqual(choices.map(words), modes);
   const [, usual] = source.match(/#\[default\]\n\s+(\w+),/);
   const pressed = choices.filter((choice) => choice.getAttribute('aria-pressed') === 'true');
   assert.deepEqual(pressed.map((choice) => choice.dataset.mode), [usual.toLowerCase()]);
-  assert.match(words(pressed[0]), /the default/);
+  assert.match(words(page.querySelector('.rule [data-note]')), /^You start with this one\./);
+});
+
+test('the prompt asks, and a refusal answers, in the app\'s own words', () => {
+  // As the app writes them, with a gap for the name
+  const app = read('src/permission.rs').replaceAll('{}', '§');
+  const says = (text) => assert.ok(app.includes(`"${text}"`), text);
+  const prompts = Object.fromEntries([...page.querySelectorAll('.guard .ask')].map((prompt) => [prompt.dataset.show, prompt]));
+  const options = (prompt) => [...prompt.querySelectorAll('.opt')].map((option) => words(option).replace(/^\d\. /, ''));
+  for (const [name, target] of [['askRun', 'python3 *'], ['askRm', 'rm *']]) {
+    assert.ok(words(prompts[name]).includes('This command requires approval Do you want to proceed?'));
+    assert.deepEqual(options(prompts[name]), ['Yes', `Yes, and don't ask again for: ${target}`, 'No']);
+    assert.match(words(prompts[name]), /Esc to cancel · Tab to amend · ctrl\+e to explain$/);
+  }
+  says('Do you want to proceed?');
+  says("Yes, and don't ask again for: §");
+  assert.ok(words(prompts.askChange).includes('Do you want to make this edit to pages.py?'));
+  says('Do you want to make this edit to §?');
+  assert.deepEqual(options(prompts.askChange), ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No']);
+  says('Yes, allow all edits during this session (shift+tab)');
+  assert.match(words(prompts.askChange), /Esc to cancel · Tab to amend$/);
+
+  const guard = words(page.querySelector('.guard'));
+  for (const [shown, said] of [['User rejected edit to pages.py', 'User rejected edit to §'], ['User rejected command', 'User rejected command']]) {
+    assert.ok(guard.includes(shown));
+    says(said);
+  }
+  assert.match(guard, /Denied by auto mode classifier ?Reason: It would delete everything/);
+  assert.ok(read('src/llm/agent.rs').includes('"Denied by auto mode classifier"'));
 });
 
 test('the cron line is the one in the guide, and its flags are the app\'s', () => {
-  const listing = page.querySelector('#night .listing');
+  const listing = page.querySelector('#keys .listing');
   const line = words(listing);
   assert.ok(read('docs/guides/scripting-and-ci.md').includes(line), line);
   const cli = read('src/cli.rs');
@@ -218,7 +263,7 @@ test('the cron line is the one in the guide, and its flags are the app\'s', () =
 test('the slash commands and keys it mentions are the app\'s', () => {
   const guide = read('docs/guides/commands-and-keys.md');
   const commands = [...page.querySelectorAll('code.chip')].map(words).filter((text) => text.startsWith('/'));
-  assert.deepEqual(commands, ['/goal', '/mcp', '/skills', '/resume', '/secrets', '/hooks', '/login', '/model']);
+  assert.deepEqual(commands, ['/goal', '/mcp', '/skills', '/resume', '/secrets', '/hooks', '/mascot', '/login', '/model']);
   for (const command of commands) assert.ok(guide.includes(`\`${command}\``) || guide.includes(`\`${command} `), command);
   const keys = [...page.querySelectorAll('kbd.chip')].map(words);
   assert.deepEqual(keys, ['Esc Esc', 'Ctrl+O', 'Ctrl+D', 'Ctrl+B', 'Shift+Tab']);
@@ -227,7 +272,7 @@ test('the slash commands and keys it mentions are the app\'s', () => {
 
 test('how to leave is what the guide says, for either system', () => {
   const guide = read('docs/guides/installation.md');
-  const [unix, windows] = page.querySelectorAll('.leave [data-os]');
+  const [unix, windows] = page.querySelectorAll('.bye [data-os]');
   assert.deepEqual([unix, windows].map((way) => [way.dataset.os, way.hidden]), [['unix', false], ['windows', true]]);
   const steps = [unix, windows].map((way) => [...way.querySelectorAll('code')].map(words));
   assert.deepEqual(steps, [
@@ -251,24 +296,26 @@ const media = (query) => {
   return body.replace(/^ {2}/gm, '');
 };
 
+test('the styles and the scenes agree about what a phone is', () => {
+  // A scene asks for less than 760 pixels, and a zoomed window can be a fraction of one wide
+  const widths = [...file('style.css').matchAll(/\(max-width: (7[56][\d.]+)px\)/g)].map(([, width]) => width);
+  assert.deepEqual(widths, ['759.98', '759.98']);
+});
+
 test('with everything in one column, what a button changes is still in sight when it is pressed', () => {
-  // The twig lies right under the tent it is heard in
-  const narrow = media('(max-width: 1239px)');
-  assert.equal(rule('.telling', narrow).display, 'flex');
-  assert.equal(rule('.telling .tools', narrow).order, '-1');
-
-  // What a thing is, and the fire, stay at the top of the window while their buttons go by
-  const tall = media('(max-width: 1239px) and (min-height: 540px)');
-  for (const picture of ['.label', '.blaze']) assert.equal(rule(picture, tall).position, 'sticky', picture);
-  // with nothing showing through the picture, which has holes
-  assert.equal(rule('.blaze', tall).background, rule('#fire').background);
-  // and whoever goes back up through the buttons with a keyboard doesn't end up under them
-  for (const button of ['.item', '.rules button']) assert.ok(rule(button, tall)['scroll-margin-top'], button);
-  // The label leaves with the box it lies in, so that has to be the one the things lie in
-  assert.equal(rule('#bag .tell', tall).display, 'contents');
-
-  // With JavaScript off there is nothing to press, and the label says everything at once
-  assert.equal(rule('.label', file('no-script.css')).position, 'static');
+  // What came out of a chest and what is in a bottle stay at the top of the window while their buttons go by
+  for (const [query, panel] of [['(max-width: 1080px)', '.found'], ['(max-width: 759.98px)', '.label']]) {
+    const { position, top } = rule(panel, media(query));
+    assert.deepEqual([position, top], ['sticky', '8px'], panel);
+  }
+  // On top of the shelf, where it would be under it otherwise
+  assert.equal(rule('.label', media('(max-width: 759.98px)')).order, '-1');
+  // Nobody who goes through the page with a keyboard ends up under the bar at the foot
+  assert.match(rule('a, button, .map')['scroll-margin'], / 96px$/);
+  // With JavaScript off there is nothing to press, and every card is out at once
+  const plain = file('no-script.css');
+  assert.equal(rule('.found', plain).position, 'static');
+  assert.equal(rule('.card', plain).display, 'block');
 });
 
 /** What the app paints with a role of its default theme. */
@@ -277,7 +324,7 @@ const role = (name) => {
   return `#${theme.match(new RegExp(`\\b${name}: Color::Rgb\\(0x(..), 0x(..), 0x(..)\\)`)).slice(1).join('')}`.toLowerCase();
 };
 
-test('the stories are told in the app\'s own colours', () => {
+test('the screens are painted in the app\'s own colours', () => {
   const screen = rule('.screen');
   // The app's dim is under 4.5 to 1 on this ground, so the page's is a shade lighter
   const roles = ['text', 'text_muted', 'accent', 'link', 'success', 'error', 'warning', 'purple', 'user_fg', 'user_bg', 'diff_add_bg', 'diff_del_bg'];
@@ -285,33 +332,42 @@ test('the stories are told in the app\'s own colours', () => {
   assert.equal(screen.color, 'var(--text)');
 });
 
-test('in a story the agent speaks behind a bullet of its text\'s colour, and only a finished tool has the green one', () => {
+test('the agent speaks behind a bullet of its text\'s colour, and only a finished tool has the green one', () => {
   const theme = read('src/ui/theme.rs');
   const paints = (accessor) => theme.match(new RegExp(`fn ${accessor}\\(\\) -> Color \\{\\s*palette\\(\\)\\.(\\w+)`))[1];
   assert.match(read('src/ui/message.rs'), /Role::Assistant => \(AI_BULLET, ai_color\(\)\)/);
-  assert.deepEqual([paints('ai_color'), paints('tool_ok_color')], ['text', 'success']);
-  assert.equal(rule('.screen .ok').color, 'var(--success)');
-  for (const tale of [...page.querySelectorAll('[data-tale]')].filter((element) => element.tag === 'div')) {
-    const said = [...tale.querySelectorAll('.said')], tools = [...tale.querySelectorAll('.tool')];
-    assert.ok(said.length >= 2, 'the agent says what it found, and what it did');
-    for (const [lines, classes] of [[said, []], [tools, ['ok']]]) {
-      for (const line of lines) {
-        const bullet = line.children[0];
-        assert.equal(bullet.textContent, '●');
-        assert.deepEqual(bullet.classes(), classes, words(line));
-      }
+  assert.deepEqual([paints('ai_color'), paints('tool_ok_color'), paints('error_color')], ['text', 'success', 'error']);
+  assert.equal(rule('.screen .ok, .screen .plus').color, 'var(--success)');
+  assert.equal(rule('.screen .minus').color, 'var(--error)');
+
+  const bullet = (line) => {
+    const [first] = line.children;
+    assert.equal(first.textContent, '●');
+    return first.classes();
+  };
+  const screens = [...page.querySelectorAll('.screen')];
+  assert.equal(screens.length, 2);
+  for (const screen of screens) {
+    const said = [...screen.querySelectorAll('.said')], tools = [...screen.querySelectorAll('.tool')];
+    for (const line of said) assert.deepEqual(bullet(line), [], words(line));
+    for (const line of tools) {
+      const [, result] = words(line).split(/ ?⎿ /);
+      const colour = /^Waiting…$/.test(result) ? 'dim' : /rejected|Denied/.test(result) ? 'minus' : 'ok';
+      assert.deepEqual(bullet(line), [colour], words(line));
+      if (colour === 'ok') assert.match(words(line), /^● Edit\((\w+\.py)\) ?⎿ Updated \1 \(\+\d+ -\d+\)$/);
     }
-    for (const line of tools) assert.match(words(line), /^● Edit\(\w+\.py\) ⎿ Updated \w+\.py \(\+\d+ -\d+\)$/);
     // Nothing else on the screen wears a bullet
-    assert.equal([...tale.textContent].filter((c) => c === '●').length, said.length + tools.length);
+    assert.equal([...screen.textContent].filter((c) => c === '●').length, said.length + tools.length);
   }
+  for (const tale of page.querySelectorAll('.tale')) assert.equal(tale.querySelectorAll('.said').length, 2, 'the agent says what it found, and what it did');
 });
 
-test('a story\'s diff adds up to what its header says', () => {
-  const tales = [...page.querySelectorAll('[data-tale]')].filter((element) => element.querySelector('.diff'));
-  assert.equal(tales.length, 2);
-  for (const tale of tales) {
-    const [, added, removed] = words(tale.querySelector('.tool')).match(/\(\+(\d+) -(\d+)\)/).map(Number);
-    assert.deepEqual([tale.querySelectorAll('.add').length, tale.querySelectorAll('.del').length], [added, removed]);
+test('a diff adds up to what its header says', () => {
+  const edits = [...page.querySelectorAll('.diff')].filter((diff) => !diff.classes().includes('dash'));
+  assert.equal(edits.length, 4);
+  for (const diff of edits) {
+    const lines = diff.parentNode.children;
+    const [, added, removed] = words(lines[lines.indexOf(diff) - 1]).match(/\(\+(\d+) -(\d+)\)$/).map(Number);
+    assert.deepEqual([diff.querySelectorAll('.add').length, diff.querySelectorAll('.del').length], [added, removed]);
   }
 });

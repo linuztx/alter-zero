@@ -19,7 +19,12 @@ export class Stage {
     this.booked = 0;
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.motion.addEventListener('change', () => this.redraw());
-    document.fonts.ready.then(() => this.redraw());
+    /** Whether the typefaces are in, so that what is written on a canvas has its own. */
+    this.lettered = false;
+    document.fonts.ready.then(() => {
+      this.lettered = true;
+      this.redraw();
+    });
   }
 
   /** The visitor asked for less motion, so every scene is one finished frame. */

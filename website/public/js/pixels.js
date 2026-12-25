@@ -149,15 +149,20 @@ export class Pix {
     });
   }
 
+  /** The sheet as a picture a canvas takes. The two share their dots, so it never has to be made again. */
+  get image() {
+    this.made ||= new ImageData(new Uint8ClampedArray(this.d.buffer), this.w, this.h);
+    return this.made;
+  }
+
   /** The sheet as a canvas, ready to be drawn at any size. */
   canvas() {
     if (!this.cv) {
       this.cv = document.createElement('canvas');
       this.cv.width = this.w;
       this.cv.height = this.h;
-      this.im = new ImageData(new Uint8ClampedArray(this.d.buffer), this.w, this.h);
     }
-    this.cv.getContext('2d').putImageData(this.im, 0, 0);
+    this.cv.getContext('2d').putImageData(this.image, 0, 0);
     return this.cv;
   }
 }

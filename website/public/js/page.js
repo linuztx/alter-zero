@@ -11,14 +11,14 @@ export class Page {
   constructor(root, stage) {
     this.root = root;
     this.stage = stage;
-    /** Where in the window the pointer last was, and when. */
-    this.pointer = { x: -9999, y: -9999, t: -Infinity };
+    /** Where in the window the pointer last was, and when. Only a mouse is still there after that. */
+    this.pointer = { x: -9999, y: -9999, t: -Infinity, mouse: false };
     this.timers = new Map();
     this.sheets = new Map();
     // A finger that taps has nothing to move
     for (const type of ['pointermove', 'pointerdown']) {
       addEventListener(type, (event) => {
-        this.pointer = { x: event.clientX, y: event.clientY, t: performance.now() };
+        this.pointer = { x: event.clientX, y: event.clientY, t: performance.now(), mouse: event.pointerType === 'mouse' };
       }, { passive: true });
     }
   }

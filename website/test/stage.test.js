@@ -146,6 +146,15 @@ test('a tap counts as pointing there, since a finger has no pointer to move', ()
   assert.deepEqual([root.pointer.x, root.pointer.y], [60, 70]);
 });
 
+test('a mouse stays where it was left, and the page knows it from a finger', () => {
+  const { page, stage } = open();
+  const root = new Page(page.document.documentElement, stage);
+  page.move(60, 70);
+  assert.equal(root.pointer.mouse, true);
+  page.tap(120, 340);
+  assert.equal(root.pointer.mouse, false);
+});
+
 test('a timer set again forgets the time it was set before', async () => {
   const { page, stage } = open();
   const root = new Page(page.document.documentElement, stage);

@@ -1,33 +1,34 @@
-// The camp's paints. A letter names an ink, so that a sprite can be typed out
+// The dungeon's paints. A letter names an ink, so that a sprite can be typed out
 // and a run of shades written as a word. See docs/distribution/website.md *How
 // it is drawn*.
 import { clamp, ink, mixInk } from './pixels.js';
 
-const inks = (paints) => Object.fromEntries(Object.entries(paints).map(([name, hex]) => [name, ink(hex)]));
-
 /** Light to dark in each row; `K` draws every outline. */
-export const INK = inks({
-  K: '#12211f', k: '#1d332d',
-  // Cream, straw and rope
-  W: '#fff6d8', w: '#e9d9ab', v: '#bfa877', e: '#8d7750',
-  // Grass and firs, noon to midnight
-  G: '#a9cf5d', g: '#74ad4b', h: '#458a47', i: '#2b6b45', j: '#1b5140', J: '#143f36', q: '#0e2f2b', Q: '#0a2322',
-  // Wood and earth
-  L: '#f0cb8e', l: '#d9a765', B: '#c98f55', b: '#a06a3b', n: '#7a4a2a', N: '#5a3420', m: '#40241a', M: '#291613',
-  // Tent canvas, and rock with the sun on it
-  O: '#ffb36b', o: '#ff8a3d', p: '#f2661f', P: '#c8451a', r: '#8f2c1c', R: '#5c1c1c',
-  // Fire
-  Y: '#ffeb9c', y: '#ffcf3f', z: '#f0a326', Z: '#b9701c', t: '#e8432f', T: '#a92a2c',
-  // Stone and steel
-  S: '#eef0de', s: '#c3cab8', d: '#8f9b8f', D: '#5f6e68', x: '#3d4c49', X: '#27363a',
-  // Enamel and water
-  U: '#8fd8e0', u: '#4ea6c0', c: '#2f7396', V: '#234c6b',
-  // Heather, roses and mint
-  a: '#c9b1e8', A: '#7f62a8', f: '#4a3a6a', F: '#f39ab0', H: '#bf5a7c', I: '#7fd6a0', E: '#39937a',
-});
+export const INK = Object.fromEntries(Object.entries({
+  K: '#07070d', k: '#14121c',
+  // Parchment and bone
+  W: '#fff6d8', w: '#e6d6b4', v: '#b8a584', e: '#7d6c5c',
+  // Iron and steel
+  S: '#e4e9f2', s: '#b0b9c9', d: '#7b8599', D: '#4f586d', x: '#333a4e', X: '#212636',
+  // Gold
+  Y: '#fff2a8', y: '#ffd24a', z: '#e59a2b', Z: '#a45a1f', q: '#64321a',
+  // Wood
+  L: '#f3cf9a', l: '#d8a56c', B: '#cf9760', b: '#a26b3f', n: '#7a4a2e', N: '#57331f', m: '#3c2219', M: '#261511',
+  // Fire and blood
+  O: '#ffbf7a', o: '#ff9340', p: '#ef6124', P: '#c23f1c', r: '#8a2a1e', R: '#561a1c', t: '#ec4b3c', T: '#a92b33',
+  // Water
+  U: '#9be0f2', u: '#4fa7d6', c: '#2f6ea6', V: '#23406e',
+  // Moss
+  G: '#b5dc6a', g: '#79b352', h: '#478a4c', i: '#2c6147', j: '#1c4238',
+  // Magic, and roses
+  a: '#cdb3f0', A: '#8f6ec4', f: '#5b4290', F: '#37285c', H: '#f39ab8', I: '#b9537f',
+}).map(([name, hex]) => [name, ink(hex)]));
 
 /** A run of shades for `pickInk`, written as the letters of its inks. */
 export const ramp = (letters) => [...letters].map((letter) => INK[letter]);
+
+/** A run of shades that no letters name. */
+export const shades = (...hexes) => hexes.map(ink);
 
 const SKY_BLUE = ink('#89dceb');
 const BLUE = ink('#89b4fa');
@@ -45,8 +46,10 @@ export const TINT = {
 /** The dark line round every mascot, and his eyes. */
 export const SEAM = ink('#0b1a22');
 
-/** The page's two typefaces, for text drawn on a canvas. */
+/** The page's four typefaces, for text drawn on a canvas. */
 export const FONT = {
-  text: "'National Park', 'Trebuchet MS', sans-serif",
-  code: "'Intel One Mono', ui-monospace, Menlo, monospace",
+  title: "'Jacquard 24', 'Texturina', serif",
+  text: "'Texturina', Georgia, serif",
+  code: "'Spline Sans Mono', ui-monospace, Menlo, monospace",
+  log: "'VT323', 'Spline Sans Mono', monospace",
 };

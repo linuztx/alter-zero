@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { exists } from '../testkit/repo.js';
 import { parse } from '../testkit/html.js';
 import { Host } from '../scripts/host.js';
@@ -57,7 +58,7 @@ test('every file goes out as what it is', () => {
 test('anything else is the 404 page, and nothing outside public/ is ever served', () => {
   const missing = get('/no/such/site');
   assert.equal(missing.status, 404);
-  assert.match(String(missing.body), /The raccoon ate this page/);
+  assert.match(String(missing.body), /That page was a mimic/);
   const paths = ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/..%5cpackage.json', '/%', '/js', '/js/', '/_headers', '/_redirects'];
   for (const path of paths) assert.equal(get(path).status, 404, path);
 });
@@ -68,10 +69,10 @@ test('the page is light enough for a phone on a train', () => {
   for (const link of page.querySelectorAll('link')) {
     if (['stylesheet', 'preload', 'modulepreload'].includes(link.getAttribute('rel'))) first.push(link.getAttribute('href'));
   }
-  const size = (path) => get(path).body.length;
+  // The host compresses what it sends, and a typeface is compressed already
+  const size = (path) => (path.endsWith('.woff2') ? get(path).body : gzipSync(get(path).body)).length;
   const kilobytes = first.reduce((sum, path) => sum + size(path), 0) / 1024;
-  // Before the host compresses it
-  assert.ok(kilobytes < 320, `${Math.round(kilobytes)} KB to open`);
+  assert.ok(kilobytes < 280, `${Math.round(kilobytes)} KB to open`);
 });
 
 test('it is deployed as files and nothing more, with its own 404 page', () => {
@@ -85,7 +86,7 @@ test('it is deployed as files and nothing more, with its own 404 page', () => {
 test('each typeface comes with its licence', () => {
   const fonts = host.files().filter((name) => name.startsWith('fonts/'));
   const faces = new Set(fonts.filter((name) => name.endsWith('.woff2')).map((name) => name.match(/fonts\/([\w-]+)/)[1]));
-  assert.equal(faces.size, 2);
+  assert.equal(faces.size, 4);
   for (const face of faces) {
     const licence = fonts.find((name) => name.startsWith(`fonts/${face}`) && name.endsWith('.txt'));
     assert.match(String(get(`/${licence}`).body), /SIL OPEN FONT LICENSE Version 1\.1/, face);
