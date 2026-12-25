@@ -3241,8 +3241,9 @@ pub(super) fn spinner_ember_color() -> Color {
 }
 
 /// The share of the wash a moving part keeps at its dimmest: a bar at its
-/// lowest, a strand where it crosses the other, a wave in its trough.
-pub(super) const SPINNER_LOW_LIGHT: f32 = 0.2;
+/// lowest, a strand where it crosses the other, a wave in its trough. Well
+/// under the crest, and still in sight in the themes with the faintest ember.
+pub(super) const SPINNER_LOW_LIGHT: f32 = 0.3;
 
 /// The block bars `tide` and `bars` stand up, an eighth of a cell a step.
 /// The full block is left out, so a bar always stands clear of the row

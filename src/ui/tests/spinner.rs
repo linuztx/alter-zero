@@ -11,7 +11,8 @@ use crate::ui::palette::with_theme;
 use crate::ui::spinner::spinner_spans;
 use crate::ui::theme::{
     SPINNER_ORBIT_PATH, SPINNER_ORBIT_STAY, SPINNER_SPARKLE_STARS, STATUS_FRAME_INTERVAL,
-    header_gradient_at, header_gradient_end, header_gradient_start, status_detail_color,
+    header_gradient_at, header_gradient_end, header_gradient_start, spinner_ember_color,
+    status_detail_color,
 };
 use crate::ui::wrap::cols;
 
@@ -181,6 +182,31 @@ fn no_style_stands_still_long_enough_to_look_stuck() {
             );
         }
     }
+}
+
+#[test]
+fn the_low_part_of_a_moving_shape_stays_in_sight() {
+    // A trough, a strand behind the other and a bar between beats dim without
+    // going out. One Dark has one of the faintest embers, and on a fifth of
+    // the light the bottom of a wave was lost there, so its line fell into
+    // pieces. Three tenths, give or take the rounding of a colour.
+    with_theme(Theme::OneDark, || {
+        for spinner in [Spinner::Tide, Spinner::Helix, Spinner::Wave, Spinner::Bars] {
+            for ms in draws() {
+                let spans = spans(spinner, ms);
+                for (cell, span) in spans.iter().enumerate() {
+                    let [ink, ember, wash] = [
+                        light(span.style.fg),
+                        light(Some(spinner_ember_color())),
+                        light(Some(header_gradient_at(cell, spans.len()))),
+                    ]
+                    .map(|light| light as f32);
+                    let kept = (ink - ember) / (wash - ember);
+                    assert!(kept > 0.28, "{spinner:?} at {ms} ms, cell {cell}: {kept}");
+                }
+            }
+        }
+    });
 }
 
 #[test]

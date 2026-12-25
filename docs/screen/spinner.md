@@ -132,8 +132,10 @@ One rule, `ui::spinner::glow`, colours all eleven:
   the water it runs on, so it fades to the water's dim; ending in the ember
   it was a hole in the water rather than a ring on it.
 
-A part that dims without going out keeps a fifth of the wash
-(`SPINNER_LOW_LIGHT`). A cell is one glyph and so one colour, and a frame is
+A part that dims without going out keeps three tenths of the wash
+(`SPINNER_LOW_LIGHT`). On a fifth the bottom of a wave stood barely 2:1
+against the backgrounds One Dark and Dracula are made for, and its one line
+fell into pieces. A cell is one glyph and so one colour, and a frame is
 one span a cell, the last ending in the separator space before the verb. None
 is bold: dots and bars are dense already, and a synthesized bold blurs them.
 
