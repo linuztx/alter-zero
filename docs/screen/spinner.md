@@ -32,7 +32,7 @@ Three moments of each:
 
 ```
 tide        ▁▂▄▅▆▅▄▂    ▃▂▁▂▄▅▆▅    ▆▅▃▂▁▂▄▅
-ripple      ⣀⣀⣀⣐⣂⣀⣀⣀    ⣀⣀⠔⢂⡐⠢⣀⣀    ⠤⢄⣀⣀⣀⣀⡠⠤
+ripple      ⣀⣀⣀⣈⣁⣀⣀⣀    ⣀⣀⡐⠑⠊⢂⣀⣀    ⡠⠤⣀⣀⣀⣀⠤⢄
 helix       ⠶⣉⣉⠶⠶⣉⣉⠶    ⠶⠶⣉⣉⠶⠶⣉⣉    ⣉⠶⠶⣉⣉⠶⠶⣉
 wave        ⠒⠉⠉⠒⠤⣀⣀⠤    ⣀⡠⠔⠊⠉⠑⠢⢄    ⠑⠢⢄⣀⡠⠔⠊⠉
 sparkle     ·           ✲           ✽
@@ -66,7 +66,10 @@ Every style keeps these rules, pinned by `ui/tests/spinner.rs`:
   space: some fonts draw the blank braille cell as eight hollow dots.
 - It moves by **shape**, never by colour alone, so it still moves under the
   `ansi` theme, which can't blend. No style holds one shape for longer than
-  700 ms, and none leaves the line blank.
+  300 ms.
+- It is never **blank**, and never **dark** for longer than 200 ms: something
+  brighter than what rests is always on the line or about to be. A longer
+  rest reads as a turn that has stopped.
 - Its cycle **closes without a seam**. Phases are worked out in whole
   milliseconds, so a turn hours long draws the very frames its first cycle
   did. (`bars` is the exception: its beats and their measure take seven
@@ -125,7 +128,9 @@ One rule, `ui::spinner::glow`, colours all eleven:
   first (`spinner_ember_color()`, `docs/rendering/theme.md`): the comet's
   tail, the trace behind the heartbeat's pen, a bar at its lowest. The ember
   is fainter than the dim, so a dying light is never taken for something at
-  rest.
+  rest. The `ripple`'s ring is the exception. It is made of the water it runs
+  on, so it fades to the water's dim; ending in the ember it was a hole in
+  the water rather than a ring on it.
 
 A part that dims without going out keeps a fifth of the wash
 (`SPINNER_LOW_LIGHT`). A cell is one glyph and so one colour, and a frame is
@@ -147,8 +152,11 @@ braille.
   always in view. It stops two eighths short of the cell's top, so it lies
   beside the verb rather than walling it off.
 - **`ripple`** drops two dots from the top row, gathering speed, onto a dim
-  line of water. The ring runs outward both ways, sinking and dimming as it
-  goes, and leaves the line at the walls instead of stopping there.
+  line of water. The splash leaps as high as the drop fell from, and its ring
+  runs outward both ways, sinking back into the water, and leaves the line at
+  the walls instead of stopping there. Its run is timed from one landing to
+  the next, so it is gone only a moment before the next drop appears: a ring
+  that sank sooner left the water dark for two thirds of a second.
 - **`helix`** puts a dot of each strand on every dot column, each the other's
   mirror. They are brightest where they stand furthest apart and dimmest
   where they cross, which is what reads as depth.
@@ -495,11 +503,12 @@ wears it.
   mid-turn use leaving the turn untouched).
 - `ui/tests/spinner.rs` — the rules every style keeps (one width in
   single-width glyphs, dots or bars alone and the sparkle's stars, none of
-  them an emoji, never blank, never still for long, the list slowest to
-  fastest and each pace the one its description names, cycles without a seam,
-  the full wash reached in every theme, the ANSI theme's inks), then what
-  each one is a picture of: the tide's one-way roll, the ripple's fall, ring
-  and calm, the helix's mirrored strands, the wave's unbroken line, the
+  them an emoji, never blank, never still or dark for long, the list slowest
+  to fastest and each pace the one its description names, cycles without a
+  seam, the full wash reached in every theme, the ANSI theme's inks), then
+  what each one is a picture of: the tide's one-way roll, the ripple's fall
+  and its ring that is never darker than the water, the helix's mirrored
+  strands, the wave's unbroken line, the
   sparkle's stars out and back, the moon's stays, the gravity ball's exact
   frames at the walls, a quarter hop in and at the apex, its floor under
   every cell, its rest against either wall and its gradient, the heartbeat's

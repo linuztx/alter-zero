@@ -3267,18 +3267,17 @@ pub(super) const SPINNER_RIPPLE_PERIOD: Duration = Duration::from_millis(2800);
 /// How long the drop takes to reach the water, gathering speed.
 pub(super) const SPINNER_RIPPLE_FALL: Duration = Duration::from_millis(380);
 
-/// How far out the ring has run by the next drop, in dot columns from the
-/// middle. The walls are 7.5 away, so it leaves the line rather than
-/// stopping at them, and the water is still for a moment before it is hit
-/// again.
-pub(super) const SPINNER_RIPPLE_REACH: f32 = 11.0;
+/// How far out the ring has run by the time the next drop lands, in dot
+/// columns from the middle. The walls are 7.5 away, so it leaves the line
+/// rather than stopping at them.
+pub(super) const SPINNER_RIPPLE_REACH: f32 = 9.5;
 
 /// Half the ring's width, in dot columns.
 pub(super) const SPINNER_RIPPLE_HALF_WIDTH: f32 = 2.25;
 
-/// The ring's height as it leaves the drop, in dot rows; it sinks to nothing
-/// as it runs.
-pub(super) const SPINNER_RIPPLE_HEIGHT: f32 = 2.6;
+/// The ring's height as it leaves the drop, in dot rows: a splash as high as
+/// the drop fell from. It sinks to nothing as it runs.
+pub(super) const SPINNER_RIPPLE_HEIGHT: f32 = 3.0;
 
 /// `wave` — how long its line takes to roll its own length, which is the
 /// whole track's.

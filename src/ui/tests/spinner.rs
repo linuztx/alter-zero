@@ -167,7 +167,7 @@ fn no_star_is_an_emoji_as_well() {
 fn no_style_stands_still_long_enough_to_look_stuck() {
     // The spinner is what says a turn is alive, and in a theme whose colours
     // can't blend it says so by shape alone, so even the calmest style takes
-    // a new shape well inside a second.
+    // a new shape three times a second.
     for spinner in Spinner::ALL {
         let (mut last, mut since) = (frame(spinner, 0), 0);
         for ms in draws() {
@@ -176,9 +176,29 @@ fn no_style_stands_still_long_enough_to_look_stuck() {
                 (last, since) = (now, ms);
             }
             assert!(
-                ms - since <= 700,
+                ms - since <= 300,
                 "{spinner:?} holds {last:?} from {since} ms to {ms} ms"
             );
+        }
+    }
+}
+
+#[test]
+fn no_style_goes_dark_between_one_beat_and_the_next() {
+    // Between one drop and the next the ripple lay as bare, dim water for two
+    // thirds of a second, and the line read as stopped. A pause is a breath,
+    // not a silence: something brighter than what rests is back within a
+    // fifth of a second.
+    let rests = light(Some(status_detail_color()));
+    for spinner in Spinner::ALL {
+        let mut lit_at = 0;
+        for ms in draws() {
+            let shines =
+                |span: &Span| !span.content.trim().is_empty() && light(span.style.fg) > rests;
+            if spans(spinner, ms).iter().any(shines) {
+                lit_at = ms;
+            }
+            assert!(ms - lit_at <= 200, "{spinner:?} is dark from {lit_at} ms");
         }
     }
 }
@@ -381,7 +401,7 @@ fn the_helix_twists_one_way_on_two_mirrored_strands() {
 }
 
 #[test]
-fn the_ripple_lands_spreads_to_both_walls_and_goes_still() {
+fn the_ripple_lands_and_spreads_to_both_walls_sinking_into_the_water() {
     let water: BTreeSet<_> = (0..16).map(|col| (col, 3)).collect();
     let above = |ms| -> BTreeSet<(usize, usize)> {
         dots(&frame(Spinner::Ripple, ms))
@@ -416,15 +436,22 @@ fn the_ripple_lands_spreads_to_both_walls_and_goes_still() {
             assert!(col >= edge, "the ring never comes back: at {ms} ms");
             (edge, last_lift) = (col, ms);
         }
+        // It is made of the water, so it never shows darker than the water.
+        for span in spans(Spinner::Ripple, ms) {
+            assert!(
+                light(span.style.fg) >= light(Some(status_detail_color())),
+                "a hole in the water at {ms} ms: {span:?}"
+            );
+        }
     }
     assert_eq!(edge, 15, "it reaches the walls");
-    // The calm before the next drop: bare, dim water.
+    // The calm before the next drop: a moment of bare, dim water.
     assert!(
-        (2_100..2_500).contains(&last_lift),
+        (2_600..2_790).contains(&last_lift),
         "still from {last_lift} ms"
     );
-    assert_eq!(dots(&frame(Spinner::Ripple, 2_700)), water);
-    for span in spans(Spinner::Ripple, 2_700) {
+    assert_eq!(dots(&frame(Spinner::Ripple, 2_790)), water);
+    for span in spans(Spinner::Ripple, 2_790) {
         assert_eq!(span.style.fg, Some(status_detail_color()), "{span:?}");
     }
 }

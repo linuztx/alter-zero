@@ -234,36 +234,33 @@ fn helix(elapsed: Duration) -> Vec<Span<'static>> {
 }
 
 /// `ripple`: a drop falling on still water, and the one ring it raises
-/// running out to both walls, sinking and dimming as it goes.
+/// running out to both walls and sinking back into the water as it goes. It
+/// is gone only a moment before the next drop appears, so the line is never
+/// dark for long.
 fn ripple(elapsed: Duration) -> Vec<Span<'static>> {
     let mut track = Track::<SPINNER_TRACK_CELLS>::new();
     let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
     let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR;
-    let ms = into_cycle(elapsed, SPINNER_RIPPLE_PERIOD);
-    let fall = SPINNER_RIPPLE_FALL.as_millis() as usize;
-    if ms < fall {
-        for col in 0..cols {
-            track.dot(col, floor, None);
-        }
-        let fallen = ms as f32 / fall as f32;
-        let row = (fallen * fallen * floor as f32) as usize;
-        for col in [cols / 2 - 1, cols / 2] {
-            track.light(col, row, 1.0);
-        }
-        return track.spans();
-    }
-    let run = (ms - fall) as f32 / (SPINNER_RIPPLE_PERIOD.as_millis() as usize - fall) as f32;
+    // The ring's run is timed from one landing to the next.
+    let landed = elapsed + SPINNER_RIPPLE_PERIOD - SPINNER_RIPPLE_FALL;
+    let run = phase(landed, SPINNER_RIPPLE_PERIOD);
     for col in 0..cols {
         let out = (col as f32 - (cols - 1) as f32 / 2.0).abs();
         let off = (out - run * SPINNER_RIPPLE_REACH) / SPINNER_RIPPLE_HALF_WIDTH;
-        let crest = if off.abs() < 1.0 {
-            (FRAC_PI_2 * off).cos()
-        } else {
-            0.0
-        };
-        match ((1.0 - run) * SPINNER_RIPPLE_HEIGHT * crest).round() as usize {
-            0 => track.dot(col, floor, None),
-            lift => track.light(col, floor - lift, dimmed(1.0 - run)),
+        let crest = (FRAC_PI_2 * off.clamp(-1.0, 1.0)).cos();
+        let lift = ((1.0 - run) * SPINNER_RIPPLE_HEIGHT * crest).round() as usize;
+        // It fades to the dim the water rests in and not to an ember, which
+        // is darker: the ring would end as a hole in the water.
+        let wash = header_gradient_at(col / 2, SPINNER_TRACK_CELLS);
+        let sinking = blend_color(wash, status_detail_color(), 1.0 - run);
+        track.dot(col, floor - lift, (lift > 0).then_some(sinking));
+    }
+    let falling = into_cycle(elapsed, SPINNER_RIPPLE_PERIOD) as f32;
+    let fallen = falling / SPINNER_RIPPLE_FALL.as_millis() as f32;
+    if fallen < 1.0 {
+        let row = (fallen * fallen * floor as f32) as usize;
+        for col in [cols / 2 - 1, cols / 2] {
+            track.light(col, row, 1.0);
         }
     }
     track.spans()
