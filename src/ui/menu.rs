@@ -9,7 +9,6 @@ use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, truncate_cols, wrap_text};
 use super::*;
 use crate::app::PromptArguments;
-use crate::mcp::{MCP_DISPLAY_SUFFIX, McpPromptCommand};
 
 /// How many rows the command palette occupies for `app` at `width`: 0 when
 /// closed, otherwise **the built line count** of [`command_menu_lines`] — the
@@ -188,53 +187,78 @@ fn menu_row_lines(cmd: &SlashCommand, selected: bool, width: u16) -> Vec<Line<'s
     lines
 }
 
-/// A skill's palette entry: [`skill_row`], its description led by the
-/// [`MENU_SKILL_LABEL`] that tells it from a command
-/// (`docs/input/slash-skills.md`).
-fn menu_skill_line(cmd: &SlashCommand, selected: bool, width: u16) -> Line<'static> {
+/// A skill's or an MCP prompt's palette entry: [`clipped_row`], its
+/// description led by the `label` that tells it from a command
+/// (`docs/input/slash-skills.md`, `docs/extensions/mcp-prompts.md`).
+fn menu_labelled_line(
+    cmd: &SlashCommand,
+    label: &str,
+    column: usize,
+    selected: bool,
+    width: u16,
+) -> Line<'static> {
     let (marker, name_style) = menu_row_head(selected);
-    let name = Span::styled(format!("/{}", cmd.name), name_style);
-    skill_row(
-        marker,
-        vec![name],
-        MENU_SKILL_LABEL,
-        &cmd.description,
-        width,
-    )
+    let name = vec![Span::styled(format!("/{}", cmd.name), name_style)];
+    clipped_row(marker, name, label, &cmd.description, column, width)
 }
 
-/// A skill's row, in the palette and in the `$` picker alike: a command's
-/// ([`menu_row_lines`]) held to one line, `label` ahead of the description.
-/// That was written for the model and runs to several sentences, so it ends on
-/// `…` at the edge rather than wrapping the rows around it out of the band,
-/// and goes whole where the label has no room. The name is what the user came
-/// for: one wider than the column (a plugin's, `commit-commands:commit-push-pr`)
-/// moves its description along instead of losing characters to it, and only a
-/// terminal narrower than the name cuts it.
-fn skill_row(
+/// The column the MCP prompts' labels start at: the skills', or past the
+/// longest name where that is too long for it. Every name opens on a server's,
+/// so many are, and the labels stay in line only by moving together. One that
+/// takes over half the row doesn't count, and moves its own alone.
+fn prompt_desc_col(matches: &[&SlashCommand], width: u16) -> usize {
+    let longest = matches
+        .iter()
+        .filter(|cmd| matches!(cmd.effect, CommandEffect::McpPrompt(_)))
+        .map(|cmd| cols(MENU_MARKER) + cols("/") + cols(&cmd.name))
+        .filter(|named| named * 2 <= usize::from(width))
+        .max()
+        .unwrap_or(0);
+    column_past(longest, MENU_DESC_COL)
+}
+
+/// The column that follows a name `named` columns wide, marker included:
+/// `column`, or past a name too long for it.
+fn column_past(named: usize, column: usize) -> usize {
+    if named < column {
+        column
+    } else {
+        named + FILE_MENU_GAP
+    }
+}
+
+/// A row held to one line, where a command's ([`menu_row_lines`]) wraps: a
+/// skill's and an MCP prompt's in the palette, `label` ahead of the
+/// description, and a skill's in the `$` picker. The description was written
+/// for the model, or by whoever runs the server, and may run to several
+/// sentences, so it ends on `…` at the edge rather than wrapping the rows
+/// around it out of the band, and goes whole where the label has no room. The
+/// name is what the user came for: one wider than `column` (a plugin's,
+/// `commit-commands:commit-push-pr`) moves its description along instead of
+/// losing characters to it, and only a terminal narrower than the name cuts it.
+fn clipped_row(
     marker: Span<'static>,
     name: Vec<Span<'static>>,
     label: &str,
     description: &str,
+    column: usize,
     width: u16,
 ) -> Line<'static> {
     let desc_style = marker.style;
     let mut row = vec![marker];
     row.extend(name);
     let named: usize = row.iter().map(|span| cols(&span.content)).sum();
-    let desc_col = if named < MENU_DESC_COL {
-        MENU_DESC_COL
-    } else {
-        named + FILE_MENU_GAP
-    };
+    let desc_col = column_past(named, column);
     let desc_room = usize::from(width).saturating_sub(desc_col);
+    // A prompt may come without a description, and its label then ends the row.
     let desc = format!("{label}{description}");
-    let desc = if cols(&desc) <= desc_room {
-        desc
+    let desc = desc.trim_end();
+    let desc = if cols(desc) <= desc_room {
+        desc.to_string()
     } else {
         // The `…` sits against the last word kept, never alone or beside
         // part of the label.
-        let head = truncate_cols(&desc, desc_room.saturating_sub(1));
+        let head = truncate_cols(desc, desc_room.saturating_sub(1));
         let head = head.trim_end();
         if head.is_empty() || !head.starts_with(label.trim_end()) {
             String::new()
@@ -248,52 +272,6 @@ fn skill_row(
     row.push(Span::raw(" ".repeat(desc_col - named)));
     row.push(Span::styled(desc, desc_style));
     Line::from(row)
-}
-
-/// An MCP prompt's command with its tag, as wide as its row shows it.
-fn prompt_name_cols(prompt: &McpPromptCommand) -> usize {
-    cols("/") + cols(&prompt.name) + cols(MCP_DISPLAY_SUFFIX)
-}
-
-/// The column the prompts' descriptions start at: past the longest command,
-/// though one that would take over half the row only pushes its own.
-fn prompt_desc_col(widest: usize, width: u16) -> usize {
-    let name = widest.min(usize::from(width) / 2);
-    (cols(MENU_MARKER) + name + FILE_MENU_GAP).max(MENU_DESC_COL)
-}
-
-/// One MCP prompt's row: `/server:prompt (MCP)`, then what its server says it
-/// does. Always one row, `…`-cut like the `$` band's, since nobody here chose
-/// how long that is. A narrow terminal loses the description first, then the
-/// tag, then the end of the name.
-fn prompt_row_line(
-    prompt: &McpPromptCommand,
-    selected: bool,
-    desc_col: usize,
-    width: u16,
-) -> Line<'static> {
-    let (marker, name_style) = menu_row_head(selected);
-    let style = marker.style;
-    let width = usize::from(width);
-    let room = width.saturating_sub(cols(MENU_MARKER));
-    let name = format!("/{}", prompt.name);
-    let named = prompt_name_cols(prompt);
-    let tagged = named <= room;
-    let mut spans = vec![
-        marker,
-        Span::styled(ellipsize(&name, room.max(1)), name_style),
-    ];
-    if tagged {
-        spans.push(Span::styled(MCP_DISPLAY_SUFFIX, style));
-    }
-    let used = cols(MENU_MARKER) + named;
-    let desc_at = desc_col.max(used + FILE_MENU_GAP);
-    let desc_room = width.saturating_sub(desc_at);
-    if desc_room >= MENU_MIN_DESC_WIDTH && !prompt.summary().is_empty() {
-        spans.push(Span::raw(" ".repeat(desc_at - used)));
-        spans.push(Span::styled(ellipsize(prompt.summary(), desc_room), style));
-    }
-    clamp_spans(spans, width)
 }
 
 /// The rows naming the arguments of the prompt command being typed, the one
@@ -417,15 +395,6 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let max_rows = usize::from(MENU_MAX_ROWS) - 1;
     // A skill or a prompt is always one row, so only the window's are built:
     // a server may list thousands.
-    let widest = matches
-        .iter()
-        .filter_map(|cmd| match &cmd.effect {
-            CommandEffect::McpPrompt(prompt) => Some(prompt_name_cols(prompt)),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(0);
-    let desc_col = prompt_desc_col(widest, width);
     let heights: Vec<usize> = matches
         .iter()
         .map(|cmd| match cmd.effect {
@@ -433,6 +402,7 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             _ => menu_row_lines(cmd, false, width).len(),
         })
         .collect();
+    let prompt_col = prompt_desc_col(&matches, width);
     let (start, end) = centered_window_rows(&heights, menu.selected, max_rows, MENU_MAX_COMMANDS);
     // `take(max_rows)` only ever bites on a lone entry taller than the whole
     // budget (a degenerately narrow terminal): its first rows show.
@@ -443,11 +413,10 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         .take(end.saturating_sub(start))
         .flat_map(|(i, cmd)| {
             let selected = i == menu.selected;
-            match &cmd.effect {
-                CommandEffect::Skill => vec![menu_skill_line(cmd, selected, width)],
-                CommandEffect::McpPrompt(prompt) => {
-                    vec![prompt_row_line(prompt, selected, desc_col, width)]
-                }
+            let labelled = |label, col| vec![menu_labelled_line(cmd, label, col, selected, width)];
+            match cmd.effect {
+                CommandEffect::Skill => labelled(MENU_SKILL_LABEL, MENU_DESC_COL),
+                CommandEffect::McpPrompt(_) => labelled(MENU_PROMPT_LABEL, prompt_col),
                 _ => menu_row_lines(cmd, selected, width),
             }
         })
@@ -635,7 +604,7 @@ pub fn skill_menu_rows(app: &App, width: u16) -> u16 {
     u16::try_from(skill_menu_lines(app, width).len()).unwrap_or(u16::MAX)
 }
 
-/// One skill-picker row, the palette's own ([`skill_row`]): the skill as the
+/// One skill-picker row, the palette's own ([`clipped_row`]): the skill as the
 /// message will say it, `$name`, then its description. It wears no label,
 /// since every row here is a skill:
 ///
@@ -658,7 +627,7 @@ fn skill_menu_row(m: &crate::skills::SkillMatch, selected: bool, width: u16) -> 
         file_menu_highlight(&mut name, &m.name, 0, &m.indices, base, matched);
         name
     };
-    skill_row(marker, name, "", &m.description, width)
+    clipped_row(marker, name, "", &m.description, MENU_DESC_COL, width)
 }
 
 /// The styled lines for the open skill picker: a *No matching skills*

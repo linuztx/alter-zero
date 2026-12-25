@@ -3486,10 +3486,6 @@ pub(super) const MENU_MAX_ROWS: u16 = 8;
 /// leave every description (≤ 53 columns) its own row.
 pub(super) const MENU_DESC_COL: usize = 27;
 
-/// The fewest columns an MCP prompt's description is worth showing in: its
-/// command can take most of the row, and a word's first letters say nothing.
-pub(super) const MENU_MIN_DESC_WIDTH: usize = 8;
-
 /// What the band under a prompt's command says of each argument it names
 /// (`docs/extensions/mcp-prompts.md`), before its description.
 pub(super) const MENU_ARGUMENT_REQUIRED: &str = "required";
@@ -3520,6 +3516,11 @@ pub(super) fn menu_dim_color() -> Color {
 /// tells them apart (`docs/input/slash-skills.md` *The `/` menu*). In brackets,
 /// so it doesn't read as the description's first word.
 pub(super) const MENU_SKILL_LABEL: &str = "[Skill] ";
+
+/// What an MCP prompt's row says there. What it sends is its server's words,
+/// and a plugin's skill may have a name just like it
+/// (`docs/extensions/mcp-prompts.md` *Names*).
+pub(super) const MENU_PROMPT_LABEL: &str = "[MCP] ";
 
 /// The palette's single placeholder row when the `/token` matches no command.
 pub(super) const MENU_NO_MATCH: &str = "No matching commands";
@@ -3570,7 +3571,7 @@ pub(super) const FILE_MENU_FILE_LABEL: &str = "File";
 // cursor sits in a usable `$mention`: one row per matching skill — `$name`,
 // matched characters bolded, then the skill's own description, `…`-cut at the
 // width — over the palette's dim `(n/total)` counter. The rows are the
-// palette's own for a skill (`skill_row`): its marker, inset and colours, and
+// palette's own for a skill (`clipped_row`): its marker, inset and colours, and
 // its `MENU_DESC_COL`. See docs/input/skill-mentions.md. ---
 
 /// The most skill rows shown at once — the `/` palette's five, a row each,

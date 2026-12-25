@@ -188,17 +188,17 @@ line, the same goes in with `--client-id`, `--client-secret` and
 
 A prompt is a ready-made request a server offers: ask for a code review its
 way, load a product's usage guide, get help with the server itself. Each one
-from a connected server is a slash command, listed after the built-in ones and
-your skills as `/server:prompt (MCP)`. With the `everything` server added as
-above:
+from a connected server is a slash command, `/server:prompt`. Typing `/` lists
+them under the built-in commands and your skills, each tagged `[MCP]`. With the
+`everything` server added as above:
 
 ```text
 ❯ /everything
 ────────────────────────────────────────────────────────────────
-→ /everything:simple-prompt (MCP)   A prompt with no arguments
-  /everything:args-prompt (MCP)     A prompt with two arguments…
-  /everything:completable-prompt (MCP)  First argument choice n…
-  /everything:resource-prompt (MCP)  A prompt that includes an …
+→ /everything:simple-prompt       [MCP] A prompt with no argume…
+  /everything:args-prompt         [MCP] A prompt with two argum…
+  /everything:completable-prompt  [MCP] First argument choice n…
+  /everything:resource-prompt     [MCP] A prompt that includes…
   (1/4)
 ```
 

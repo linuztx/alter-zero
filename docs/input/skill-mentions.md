@@ -192,7 +192,7 @@ The band shares the palette's slot: `band_rows += skill_menu_rows`.
   query's matched bytes **bolded** (`file_menu_highlight` reused at offset 0),
   or the selected name bold whole while there is no query, as in the palette.
   The skill's own description follows in the palette's column
-  (`MENU_DESC_COL`), `…`-cut at the width. One builder, `skill_row`, draws a
+  (`MENU_DESC_COL`), `…`-cut at the width. One builder, `clipped_row`, draws a
   skill's row in both lists, so the two look alike but for the sigil and the
   `[Skill]` tag, which only a list of commands and skills needs
   (`docs/input/slash-skills.md` *The `/` menu*). The column was sized to the

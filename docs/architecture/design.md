@@ -416,10 +416,10 @@ release before replacing the running copy and its short name in place
   skill that does not load ends the turn there, on a notice saying why, and
   one whose instructions a compaction takes out of a running turn is called
   for again (`SkillStarts`). A built-in command keeps its name over a skill's.
-  **MCP servers' prompts list last**, as `/server:prompt (MCP)`
-  (`docs/extensions/mcp-prompts.md`, `smoke.sh` Phase 204). Enter opens an
-  ordinary turn on the command as typed, a worker fetches the prompt's text
-  from its server, and the request goes out with both; one that needs an
+  **MCP servers' prompts list last**, as `/server:prompt` in a skill's row that
+  says `[MCP]` (`docs/extensions/mcp-prompts.md`, `smoke.sh` Phase 204). Enter
+  opens an ordinary turn on the command as typed, a worker fetches the prompt's
+  text from its server, and the request goes out with both; one that needs an
   argument is written into the box, over a band naming its arguments. The text
   is a note beside the user's message, one `Loaded prompt · 12 lines` row
   inline and whole in Ctrl+O. A skill keeps its name over a prompt's.
