@@ -70,12 +70,17 @@ class Context {
     if (this.reads) this.blocks.push([x, y - this.size * CAP, x + this.measureText(text).width, y]);
   }
   strokeText(text, ...numbers) { this.fillText(text, ...numbers); }
+  clearRect(...numbers) {
+    this.mark('clearRect', numbers);
+    const [x, y, w, h] = numbers;
+    this.blocks = this.blocks.filter(([left, top, right, bottom]) => left < x || top < y || right > x + w || bottom > y + h);
+  }
   mark(what, numbers) {
     if (!numbers.every(Number.isFinite)) throw new Error(`${what}(${numbers.join(', ')})`);
     this.marks += 1;
   }
 }
-for (const name of ['arc', 'clearRect', 'fillRect', 'moveTo', 'rect', 'rotate', 'scale', 'translate']) {
+for (const name of ['arc', 'fillRect', 'lineTo', 'moveTo', 'rect', 'rotate', 'scale', 'translate']) {
   Context.prototype[name] = function (...numbers) { this.mark(name, numbers); };
 }
 for (const name of ['beginPath', 'fill', 'restore', 'save']) Context.prototype[name] = () => {};
@@ -88,11 +93,11 @@ class Canvas extends Element {
  * Opens `file` from public/, or a page given as its markup. `layout` gives an element its place on the page as
  * `[left, top, width, height]`, or nothing for a plain block; `positioned` says
  * which elements the ones inside them are placed from. `fps` is how often the
- * screen is refreshed.
+ * screen is refreshed, and `faces` the typefaces its style sheet names.
  */
 export function browser(file, {
   width = 1440, height = 900, calm = false, host = 'localhost', platform = 'Linux x86_64', clipboard = true, fps = 60,
-  layout = () => undefined, positioned = '.nothing',
+  layout = () => undefined, positioned = '.nothing', faces = [],
 } = {}) {
   const FRAME = 1000 / fps;
   const html = file.startsWith('<') ? file : readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
@@ -119,7 +124,13 @@ export function browser(file, {
   const document = parse(html, make);
   document.documentElement = document.querySelector('html');
   document.createElement = make;
-  document.fonts = { ready: Promise.resolve(), check: () => true };
+  document.fonts = new Set(faces.map((family) => ({
+    family,
+    load() {
+      page.fetched.push(family);
+      return family === 'missing' ? Promise.reject(new Error('no such typeface')) : Promise.resolve(this);
+    },
+  })));
   document.createRange = () => ({ selectNodeContents(element) { this.element = element; } });
 
   let now = 0, ids = 0;
@@ -132,7 +143,7 @@ export function browser(file, {
   const listeners = {};
 
   const page = {
-    document, scrollY: 0, copied: [], errors: [], selected: null, focused: null,
+    document, scrollY: 0, copied: [], errors: [], fetched: [], selected: null, focused: null,
     find: (selector) => document.querySelector(selector) || missing(selector),
     findAll: (selector) => [...document.querySelectorAll(selector)],
     /** Lets `ms` go by: timers and frames run in the order they are due. */

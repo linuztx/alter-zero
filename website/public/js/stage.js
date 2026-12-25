@@ -21,7 +21,8 @@ export class Stage {
     this.motion.addEventListener('change', () => this.redraw());
     /** Whether the typefaces are in, so that what is written on a canvas has its own. */
     this.lettered = false;
-    document.fonts.ready.then(() => {
+    // The browser fetches a typeface for the text of the page, but not in time for what is only written on a canvas
+    Promise.allSettled([...document.fonts].map((face) => face.load())).then(() => {
       this.lettered = true;
       this.redraw();
     });

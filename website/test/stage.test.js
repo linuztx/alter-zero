@@ -67,6 +67,20 @@ test('turning Reduce Motion on stops the page where it is, and off starts it aga
   assert.ok(stills.length > 5 && stills.at(-1) === false);
 });
 
+test('every typeface is fetched, even one that is only written on a canvas, and what was written before is drawn again', async () => {
+  const { page, stage, near } = open({ faces: ['Dela Gothic One', 'DotGothic16'] });
+  const looks = [];
+  stage.play(near, 0, () => looks.push(stage.lettered));
+  await page.advance(100);
+  assert.deepEqual(page.fetched, ['Dela Gothic One', 'DotGothic16']);
+  assert.deepEqual([stage.lettered, looks.at(-1)], [true, true]);
+
+  // One that never comes doesn't keep the others waiting
+  const other = open({ faces: ['Dela Gothic One', 'missing'] });
+  await other.page.advance(100);
+  assert.equal(other.stage.lettered, true);
+});
+
 test('a painting is done once for each size of its canvas, and keeps no clock running', async () => {
   const { page, stage, near } = open();
   let painted = 0;
