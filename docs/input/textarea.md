@@ -23,7 +23,7 @@ pub struct TextArea {
     wrap_cache: RefCell<Option<WrapCache>>,    // cached wrapped rows, keyed on width
     preferred_col: Option<usize>,              // remembered column for vertical motion
 }
-struct WrapCache { width: u16, rows: Vec<Range<usize>> }
+struct WrapCache { width: u16, rows: Option<Vec<Range<usize>>> }
 ```
 
 This mirrors codex's `TextArea` exactly (same four load-bearing fields), minus
@@ -33,11 +33,11 @@ the vim/element/kill-buffer/keymap state.
   grapheme-cluster boundary (so CJK, emoji-ZWJ sequences and combining marks
   move as one). Editing inserts/deletes *at the cursor*, not at the end.
 - **`wrap_cache`** — codex technique #5. Wrapping the input to visual rows is
-  recomputed only when the width changes; every edit clears the cache
-  (`wrap_cache.replace(None)`). It stores byte ranges per visual row so the
-  cursor can be mapped to a (row, col) and back. The cache is filled lazily by
-  the render path (`wrapped_rows(width)`), so vertical motion can read it without
-  knowing the terminal width (see below).
+  recomputed only when the width changes; every edit drops the rows and keeps
+  the width. It stores byte ranges per visual row so the cursor can be mapped
+  to a (row, col) and back. The cache is filled lazily by the render path
+  (`wrapped_rows(width)`), so vertical motion can go by the field's rows
+  without being told the terminal's width (see below).
 - **`preferred_col`** — when you move up/down through lines of differing length,
   the column you *want* is remembered, so a short line in the middle does not
   permanently snap the cursor left. Any horizontal move or edit clears it.
@@ -100,14 +100,17 @@ scratch — minus the sentinel: the caret's column above is what stands in for i
   chunk boundary shows at the start of the next row; at a soft break the
   consumed space keeps the cursor before it on its own row.
 - **(row, target_col) → cursor**: walk graphemes across the row accumulating
-  display width until it exceeds `target_col`. Used by vertical motion.
+  display width until it exceeds `target_col`. Used by vertical motion. The
+  last place in a row of a hard-broken word is its last character, since the
+  byte after that one is the next row's head: aiming past the text there, ↓
+  used to skip a row, and ↑ to move the caret to the start of its own.
 
 ## Movement
 
 | Key | Method | Behaviour |
 |-----|--------|-----------|
 | ←/→ (Ctrl+B/Ctrl+F) | `move_left`/`move_right` | one **grapheme**; clears `preferred_col` (Ctrl+B only while nothing backgroundable runs — see below) |
-| ↑/↓ (Ctrl+P/Ctrl+N) | `move_up`/`move_down` | across **wrapped visual rows**, keeping `preferred_col`; falls back to logical-line motion when the wrap cache is cold |
+| ↑/↓ (Ctrl+P/Ctrl+N) | `move_up`/`move_down` | across **wrapped visual rows**, one at a time, keeping `preferred_col`; by logical line before a first draw |
 | Home/End (Ctrl+A/Ctrl+E) | `move_home`/`move_end` | start/end of the current **logical** line (between `'\n'`s) |
 | Alt+B/Alt+F, Ctrl/Alt+←/→ | `move_word_left`/`move_word_right` | by **readline words** (runs of alphanumerics — `foo/bar.txt` is three stops); left lands at a word's start, right at its end (Emacs' `forward-word`) |
 | Backspace (Ctrl+H) | `delete_backward` | delete the grapheme before the cursor |
@@ -115,11 +118,14 @@ scratch — minus the sentinel: the caret's column above is what stands in for i
 | char | `insert_char` | insert at the cursor |
 | Ctrl+J / Alt+Enter / Shift+Enter | `insert_newline` | insert `'\n'` at the cursor (see `docs/input/shift-enter.md`) |
 
-Vertical motion reads the wrap cache **without a width argument** — exactly like
-codex's `move_cursor_up`/`down`. The cache is populated by the most recent render
-(which knows the width); between an edit and the next render the cache is cold and
-motion falls back to logical-line navigation. This is what keeps `App::on_key`
-width-agnostic: the pure state machine never has to know the terminal size.
+Vertical motion goes by the wrap cache **without a width argument** — exactly like
+codex's `move_cursor_up`/`down`. The most recent render, which knows the width,
+left it there, and it outlives an edit: an ↑ that arrives before the edit is
+drawn goes by the rows as they will be. (It used to fall back to logical lines
+until the next frame, so in a wrapped one-line draft that ↑ jumped to the very
+start.) Before a first draw there is no width, and motion is by logical line.
+This is what keeps `App::on_key` width-agnostic: the pure state machine never has
+to know the terminal size.
 
 Up/Down are *visual* (wrapped) while Home/End are *logical* — this is codex's
 behaviour, kept for fidelity.
