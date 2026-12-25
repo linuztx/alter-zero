@@ -2,6 +2,7 @@
 //! group cells, the footer roster, and the inline session view.
 //! See `docs/agents/agent-tool.md`.
 
+use super::status::tokens_text;
 use super::theme::*;
 use super::tool::{bullet_span, result_row, shown_args};
 use super::wrap::{cols, truncate_cols};
@@ -24,8 +25,8 @@ fn agent_counters_clause(tool_uses: usize, tokens: u64) -> String {
         let plural = if tool_uses == 1 { "" } else { "s" };
         clause.push_str(&format!(" · {tool_uses} tool use{plural}"));
         clause.push_str(&format!(
-            " · {} tokens",
-            format_token_count(usize::try_from(tokens).unwrap_or(usize::MAX))
+            " · {}",
+            tokens_text(usize::try_from(tokens).unwrap_or(usize::MAX))
         ));
     }
     clause
@@ -164,9 +165,9 @@ fn agent_cell_header(color: Color, blink: Option<Duration>, description: &str) -
 /// [`format_elapsed`] contract every runtime display shares.
 fn agent_done_clause(tool_uses: usize, tokens: u64, secs: u64) -> String {
     format!(
-        "Done ({tool_uses} tool use{} · {} tokens · {})",
+        "Done ({tool_uses} tool use{} · {} · {})",
         if tool_uses == 1 { "" } else { "s" },
-        format_token_count(usize::try_from(tokens).unwrap_or(usize::MAX)),
+        tokens_text(usize::try_from(tokens).unwrap_or(usize::MAX)),
         format_elapsed(secs),
     )
 }
@@ -718,9 +719,9 @@ pub fn agent_list_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         let mut suffix = format!(" {}", format_elapsed(run.runtime.as_secs()));
         if run.tokens > 0 {
             suffix.push_str(&format!(
-                " · {} {} tokens",
+                " · {} {}",
                 STATUS_ARROW_DOWN,
-                format_token_count(usize::try_from(run.tokens).unwrap_or(usize::MAX))
+                tokens_text(usize::try_from(run.tokens).unwrap_or(usize::MAX))
             ));
         }
         let lead = format!("{marker}{bullet}");

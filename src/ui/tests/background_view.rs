@@ -69,10 +69,9 @@ fn the_manager_empty_state_says_no_tasks_running() {
         .collect();
     assert_eq!(texts[1], "  Background");
     assert_eq!(texts[3], "  No tasks currently running");
-    assert_eq!(texts[5], "  ↑/↓ to select · Enter to view · Esc to close");
-    assert!(
-        !texts.iter().any(|l| l.contains("x to stop")),
-        "nothing to stop in the empty state: {texts:?}"
+    assert_eq!(
+        texts[5], "  Esc to close",
+        "with no row to move to, view or stop, the hint offers none of it"
     );
 }
 

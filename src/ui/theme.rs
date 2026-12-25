@@ -501,8 +501,9 @@ pub(super) const BG_EMPTY: &str = "No tasks currently running";
 /// The list page's key hints.
 pub(super) const BG_LIST_HINTS: &str = "↑/↓ to select · Enter to view · x to stop · Esc to close";
 
-/// The empty state's key hints (nothing to stop).
-pub(super) const BG_EMPTY_HINTS: &str = "↑/↓ to select · Enter to view · Esc to close";
+/// The empty state's key hint: with no row to move to, view or stop, the page
+/// takes only the key that closes it.
+pub(super) const BG_EMPTY_HINTS: &str = "Esc to close";
 
 /// The details page's key hints.
 pub(super) const BG_DETAILS_HINTS: &str = "← to go back · Esc/Enter/Space to close · x to stop";
@@ -2850,7 +2851,7 @@ pub(super) const REVIEW_CAPPED_DETAIL_ROWS: usize = 3;
 /// The list page's title + hint.
 pub(super) const MCP_TITLE: &str = "Manage MCP servers";
 pub(super) const MCP_LIST_HINT: &str = "↑/↓ to navigate · Enter to confirm · Esc to cancel";
-pub(super) const MCP_SERVER_HINT: &str = "↑/↓ to navigate · Enter to select · Esc to back";
+pub(super) const MCP_SERVER_HINT: &str = "↑/↓ to navigate · Enter to select · Esc to go back";
 /// The empty list names both config files — "why isn't my server here?" is
 /// its only question (the skills empty-state posture).
 pub(super) const MCP_NONE_FOUND: &str = "No MCP servers configured. Add one at:";

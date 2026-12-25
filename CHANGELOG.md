@@ -82,6 +82,10 @@ release heading when a version is cut.
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 
+- **Counts and hints that say what they mean.** One token is `1 token` and one
+  hidden line `+1 line`, and the empty list of background shells no longer
+  offers keys that do nothing.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

@@ -576,9 +576,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - Hints: `/skills` and the `/plugins` list join terse words with ` · ` and
   capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
   and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
-  spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
-  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
-  manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
+  spellings; `/diff` paints its keys in `ai_color()`; ↑/↓'s verb varies
+  (`navigate`, `select`, `move`).
 - Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
   `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
   `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
@@ -597,7 +596,7 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its
   own.
 - Silent `truncate_cols` cuts in the modals, `ui::menu` and
-  `background_view`; `+1 lines` and `1 tokens` are reachable.
+  `background_view`.
 - Seven copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a shared helper.
 - Terse hints outside the confirmations, `/login` and `/logout` cut on a `…`

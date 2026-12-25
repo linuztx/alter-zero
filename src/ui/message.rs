@@ -134,9 +134,9 @@ pub fn compaction_lines(compaction: &crate::app::Compaction, width: u16) -> Vec<
     if compaction.before > 0 || compaction.after > 0 {
         spans.push(Span::styled(
             format!(
-                " · {} → {} tokens",
+                " · {} → {}",
                 format_token_count(usize::try_from(compaction.before).unwrap_or(usize::MAX)),
-                format_token_count(usize::try_from(compaction.after).unwrap_or(usize::MAX)),
+                super::status::tokens_text(usize::try_from(compaction.after).unwrap_or(usize::MAX)),
             ),
             dim,
         ));

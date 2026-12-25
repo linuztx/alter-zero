@@ -89,6 +89,13 @@ fn shimmer_spans_over(
 // helper, so it lives beside the state that formats with it.
 pub use crate::app::{format_elapsed, format_timeout, format_token_count};
 
+/// A token count with its noun, humanized by [`format_token_count`]:
+/// `842 tokens`, `8.1k tokens`, `1 token`.
+pub(super) fn tokens_text(tokens: usize) -> String {
+    let noun = if tokens == 1 { "token" } else { "tokens" };
+    format!("{} {noun}", format_token_count(tokens))
+}
+
 /// The live status line shown in the strip above the box while a turn is in
 /// flight:
 /// `⣤⣀⣀⣀⣀⣀⣀⣀ {verb}… ({elapsed}[ · {arrow} {n} tokens][ · retrying {a}/{max} |
@@ -190,7 +197,7 @@ pub(super) fn render_status_line(
             TokenArrow::Up => STATUS_ARROW_UP,
         };
         spans.push(Span::styled(
-            format!(" · {arrow} {} tokens", format_token_count(status.tokens)),
+            format!(" · {arrow} {}", tokens_text(status.tokens)),
             dim,
         ));
     }
@@ -264,10 +271,7 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
         } else {
             ""
         };
-        text.push_str(&format!(
-            "{FOOTER_SEPARATOR}{mark}{} tokens",
-            format_token_count(total)
-        ));
+        text.push_str(&format!("{FOOTER_SEPARATOR}{mark}{}", tokens_text(total)));
         let mut cache: Vec<String> = Vec::new();
         if summary.cached > 0 {
             cache.push(format!("{} cached", format_token_count(summary.cached)));

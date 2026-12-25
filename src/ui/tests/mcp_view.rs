@@ -417,7 +417,7 @@ fn the_server_page_counts_its_prompts_and_shows_them() {
             "  ❯ 1. args prompt",
             "    2. simple-prompt",
             "",
-            "  ↑/↓ to navigate · Enter to select · Esc to back",
+            "  ↑/↓ to navigate · Enter to select · Esc to go back",
         ]
     );
 }

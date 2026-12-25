@@ -39,6 +39,26 @@ fn agent_group_lines_render_the_finished_tree() {
 }
 
 #[test]
+fn an_agent_of_one_token_is_not_plural() {
+    use crate::agents::AgentStatus;
+    let one = |id: &str| crate::app::AgentGroupEntry {
+        tool_uses: 1,
+        tokens: 1,
+        ..agent_entry(id, "Say hi", AgentStatus::Done)
+    };
+    let group = |agents| crate::app::AgentGroup {
+        background: false,
+        agents,
+        timestamp: String::new(),
+        batch: None,
+    };
+    let tree = agent_group_lines(&group(vec![one("a1"), one("a2")]), 80);
+    assert_eq!(plain(&tree[1]), "   ├ Say hi · 1 tool use · 1 token");
+    let alone = agent_group_lines(&group(vec![one("a1")]), 80);
+    assert_eq!(plain(&alone[1]), "  ⎿  Done (1 tool use · 1 token · 39s)");
+}
+
+#[test]
 fn agent_group_lines_render_the_background_launch() {
     use crate::agents::AgentStatus;
     let group = crate::app::AgentGroup {
